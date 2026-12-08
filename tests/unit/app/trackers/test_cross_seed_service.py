@@ -1,13 +1,16 @@
-"""K6 P12 — the cross-seed's gestures: cut, exclude, undo (DESIGN § 2.8).
+"""K6 P12, P13 — the cross-seed's gestures: cut, exclude, undo, hand search (DESIGN § 2.8).
 
-Fake client, real acquire store over a tmp ``acquire.db``, a real event bus. Each call of the service
-opens its own store on the file, as the composition does; the ``store`` fixture reads what it left.
+Fake client, real acquire store over a tmp ``acquire.db``, a real event bus, the real run queue over a
+tmp ``app.db``. Each call of the service opens its own store on the file, as the composition does; the
+``store`` fixture reads what it left.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -23,13 +26,19 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppUnavailable, RefusalCode
-from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclusion
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunTrigger
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclusion, SearchAsked
+from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.app.trackers.removal import DownloadNotFound
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from tests.unit.app.trackers.read_fixtures import NoTunnels
 
 _NOW = 1_800_000_000
 _ORIGIN = "a" * 40
@@ -117,29 +126,49 @@ def events() -> tuple[EventBus, list[Event]]:
     return bus, seen
 
 
-def _service(client: FakeClient | None, tmp_path: Path, bus: EventBus) -> CrossSeedService:
-    """Build the service over the fakes, with the trackers ``c411``, ``draupnirr`` and ``v3x``.
+def _service(
+    client: FakeClient | None,
+    tmp_path: Path,
+    bus: EventBus,
+    *,
+    config: Config | None = None,
+    app_store: AppStore | None = None,
+    now: float = _NOW,
+) -> CrossSeedService:
+    """Build the service over the fakes.
 
     Args:
         client: The fake client; ``None`` is a configuration with no download client.
-        tmp_path: Where ``acquire.db`` sits.
+        tmp_path: Where ``acquire.db`` and ``app.db`` sit.
         bus: The event bus.
+        config: The configuration; by default the trackers ``c411``, ``draupnirr`` and ``v3x``.
+        app_store: The ``app.db`` the searches are queued in.
+        now: The clock's instant.
 
     Returns:
         The service, its clock fixed.
     """
-    config = Config.model_construct(
+    held = config or Config.model_construct(
         tracker=TrackerConfig(
             providers={name: TrackerProviderConfig(enabled=True) for name in ("c411", "draupnirr", "v3x")}
         )
     )
+    queue = app_store or AppStore(tmp_path / "app.db")
+
+    def asked() -> list[CrossSeedJob]:
+        runs = queue.runs
+        return [request.cross_seed_job for request in (*runs.running(Lane.CROSS_SEED), *runs.queued(Lane.CROSS_SEED))]
+
     return CrossSeedService(
-        config=config,
+        config=held,
         session=lambda: nullcontext(client),
         open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
         event_bus=bus,
         title_ids=AcquireTitleIds,
-        clock=lambda: _NOW,
+        pairs=PairsRead(NoTunnels(), asked),
+        switches=lambda: held,
+        runs=RunService(store=queue, data_dir=tmp_path),
+        clock=lambda: now,
     )
 
 
@@ -305,7 +334,7 @@ def test_a_pair_that_does_not_run_is_not_cut(
     assert client.deletes == []
 
 
-@pytest.mark.parametrize("gesture", ["cut", "exclude", "undo"])
+@pytest.mark.parametrize("gesture", ["cut", "exclude", "undo", "search"])
 def test_an_origin_the_client_does_not_hold_is_not_found(
     store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path, gesture: str
 ) -> None:
@@ -318,7 +347,7 @@ def test_an_origin_the_client_does_not_hold_is_not_found(
     assert not _excluded(store, _ORIGIN, "draupnirr")
 
 
-@pytest.mark.parametrize("gesture", ["cut", "exclude", "undo"])
+@pytest.mark.parametrize("gesture", ["cut", "exclude", "undo", "search"])
 def test_an_account_without_trackers_control_is_refused_before_anything_is_read(
     events: tuple[EventBus, list[Event]], tmp_path: Path, gesture: str
 ) -> None:
@@ -333,6 +362,9 @@ def test_an_account_without_trackers_control_is_refused_before_anything_is_read(
         open_store=_never,  # type: ignore[arg-type]
         event_bus=events[0],
         title_ids=AcquireTitleIds,
+        pairs=PairsRead(NoTunnels(), _never),  # type: ignore[arg-type]
+        switches=_never,  # type: ignore[arg-type]
+        runs=None,  # type: ignore[arg-type]
     )
 
     with pytest.raises(AppForbidden) as refused:
@@ -506,3 +538,282 @@ def test_a_pair_undo_under_an_excluded_title_says_still_excluded(
 
     assert result == Exclusion(info_hash=_ORIGIN, tracker="draupnirr", excluded=True)
     assert _excluded(store, _ORIGIN, "draupnirr")
+
+
+# -- search ---------------------------------------------------------------------------------------
+
+_FILM = "Film.2020.1080p.BluRay.x264-GROUP"
+_TRACKERS = ("c411", "draupnirr", "v3x", "digitalcore")
+
+
+def _search_config(
+    *,
+    engine: bool = True,
+    max_searches: int = 250,
+    switched_off: tuple[str, ...] = (),
+    takes_films: tuple[str, ...] = _TRACKERS,
+) -> Config:
+    """Four trackers on and switched on, the engine on.
+
+    Args:
+        engine: The engine's own switch.
+        max_searches: The daily quota.
+        switched_off: The trackers whose cross-seed switch is off.
+        takes_films: The trackers a film is searched on.
+
+    Returns:
+        The configuration.
+    """
+    return Config.model_construct(
+        tracker=TrackerConfig(
+            providers={
+                name: TrackerProviderConfig(enabled=True, cross_seed=name not in switched_off) for name in _TRACKERS
+            },
+            priority=list(_TRACKERS),
+            priority_by_media_type={"movie": list(takes_films)},
+        ),
+        cross_seed=CrossSeedConfig(enabled=engine, max_searches_per_day=max_searches),
+    )
+
+
+def _film_client(*, progress: float = 1.0) -> FakeClient:
+    """Return a client holding the origin, a film.
+
+    Args:
+        progress: Its download progress.
+
+    Returns:
+        The client.
+    """
+    client = FakeClient()
+    client.items = [TorrentItem(hash=_ORIGIN, name=_FILM, size_bytes=1, progress=progress, state="uploading")]
+    return client
+
+
+def _queued(app_store: AppStore) -> list[tuple[CrossSeedJob, RunTrigger]]:
+    """Read what the cross-seed lane holds, oldest ask first."""
+    return [(request.cross_seed_job, request.trigger) for request in app_store.runs.queued(Lane.CROSS_SEED)]
+
+
+def _hand(tracker: str | None) -> tuple[CrossSeedJob, RunTrigger]:
+    """Return the request a hand search of the origin queues."""
+    return CrossSeedJob(_ORIGIN, tracker, by_hand=True), RunTrigger.WEB
+
+
+@pytest.fixture
+def app_store(tmp_path: Path) -> Iterator[AppStore]:
+    """Yield the ``app.db`` the searches are queued in, closed afterwards."""
+    held = AppStore(tmp_path / "app.db")
+    try:
+        yield held
+    finally:
+        held.close()
+
+
+def test_a_pair_searched_yesterday_is_accepted(
+    store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
+) -> None:
+    """The re-search window is the sweep's alone: a hand search ignores it."""
+    store.cross_seed.record_search(_ORIGIN, "v3x")
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    asked = service.search(_CONTROL, _ORIGIN.upper(), "v3x")
+
+    assert asked == SearchAsked(trackers=("v3x",), starts_at=None)
+    assert _queued(app_store) == [_hand("v3x")]
+
+
+def test_a_pair_asked_twice_is_a_duplicate(app_store: AppStore, tmp_path: Path) -> None:
+    """409 ``cross_seed.duplicate``; the one request stays."""
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+    service.search(_CONTROL, _ORIGIN, "v3x")
+
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, "v3x")
+
+    assert refused.value.code is RefusalCode.CROSS_SEED_DUPLICATE
+    assert _queued(app_store) == [_hand("v3x")]
+
+
+def test_a_swipe_asks_the_due_pairs_in_one_search_and_names_them(
+    store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
+) -> None:
+    """One request for the active, excluded and due pairs; the due ones named."""
+    _running(store, _ORIGIN, "draupnirr", _ENTRY)
+    store.cross_seed_pairs.exclude_pair(_ORIGIN, "c411")
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    asked = service.search(_CONTROL, _ORIGIN, None)
+
+    assert asked == SearchAsked(trackers=("v3x", "digitalcore"), starts_at=None)
+    assert _queued(app_store) == [_hand(None)]
+
+
+def test_a_swipe_asks_only_the_pairs_not_already_asked(app_store: AppStore, tmp_path: Path) -> None:
+    """The asked pair is not asked again; with none left, ``cross_seed.duplicate``."""
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+    service.search(_CONTROL, _ORIGIN, "v3x")
+
+    asked = service.search(_CONTROL, _ORIGIN, None)
+
+    assert asked.trackers == ("c411", "draupnirr", "digitalcore")
+    assert _queued(app_store) == [_hand("v3x"), _hand("c411"), _hand("draupnirr"), _hand("digitalcore")]
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, None)
+    assert refused.value.code is RefusalCode.CROSS_SEED_DUPLICATE
+    assert len(_queued(app_store)) == 4
+
+
+def test_a_swipe_takes_the_search_the_sweep_queued(app_store: AppStore, tmp_path: Path) -> None:
+    """The sweep's queued request becomes the hand's: no second search."""
+    RunService(store=app_store, data_dir=tmp_path).ask_cross_seed(
+        _CONTROL, CrossSeedJob(_ORIGIN, None, by_hand=False), trigger=RunTrigger.SCHEDULE
+    )
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    service.search(_CONTROL, _ORIGIN, None)
+
+    assert _queued(app_store) == [_hand(None)]
+
+
+def test_a_spent_quota_dates_the_start_at_the_next_local_midnight(
+    store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
+) -> None:
+    """Queued all the same, starting when the day's quota opens again."""
+    now = time.time()
+    store.cross_seed.claim_search(1, 5, now)
+    service = _service(
+        _film_client(), tmp_path, EventBus(), config=_search_config(max_searches=1), app_store=app_store, now=now
+    )
+
+    asked = service.search(_CONTROL, _ORIGIN, "v3x")
+
+    midnight = datetime.combine(date.fromtimestamp(now) + timedelta(days=1), datetime.min.time())
+    assert asked == SearchAsked(trackers=("v3x",), starts_at=midnight.timestamp())
+    assert _queued(app_store) == [_hand("v3x")]
+
+
+def _exclude_pair(store: ConcreteAcquireStore) -> None:
+    """Exclude the origin on ``v3x``."""
+    store.cross_seed_pairs.exclude_pair(_ORIGIN, "v3x")
+
+
+def _exclude_title(store: ConcreteAcquireStore) -> None:
+    """Exclude the origin's title."""
+    _season(store, _ORIGIN, 1)
+    store.cross_seed_pairs.exclude_title(AcquireTitleIds(store).keys_of(_ORIGIN))
+
+
+def _run(store: ConcreteAcquireStore) -> None:
+    """Make the origin's cross-seed on ``v3x`` run."""
+    _running(store, _ORIGIN, "v3x", _ENTRY)
+
+
+def _hold_off(store: ConcreteAcquireStore) -> None:
+    """Switch ``v3x`` off for a failure."""
+    store.tracker_health.disable("v3x", "unreachable", "down", _NOW)
+
+
+@pytest.mark.parametrize("tracker", ["v3x", None])
+@pytest.mark.parametrize(
+    ("client", "config", "code"),
+    [
+        (_film_client(), _search_config(engine=False), RefusalCode.CROSS_SEED_ENGINE_OFF),
+        (_film_client(progress=0.5), _search_config(), RefusalCode.CROSS_SEED_NOT_SEARCHABLE),
+    ],
+    ids=["engine-off", "origin-incomplete"],
+)
+def test_a_search_the_origin_or_engine_forbids_queues_nothing(
+    client: FakeClient, config: Config, code: RefusalCode, tracker: str | None, app_store: AppStore, tmp_path: Path
+) -> None:
+    """The engine off or the origin incomplete: refused with its code."""
+    service = _service(client, tmp_path, EventBus(), config=config, app_store=app_store)
+
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, tracker)
+
+    assert refused.value.code is code
+    assert _queued(app_store) == []
+
+
+@pytest.mark.parametrize(
+    ("seed", "config"),
+    [
+        (_exclude_pair, _search_config()),
+        (_exclude_title, _search_config()),
+        (_run, _search_config()),
+        (_hold_off, _search_config()),
+        (None, _search_config(switched_off=("v3x",))),
+        (None, _search_config(takes_films=("c411",))),
+    ],
+    ids=["pair-excluded", "title-excluded", "active", "held-off", "switched-off", "takes-no-film"],
+)
+def test_a_pair_that_is_not_searchable_queues_nothing(
+    seed: Callable[[ConcreteAcquireStore], None] | None,
+    config: Config,
+    store: ConcreteAcquireStore,
+    app_store: AppStore,
+    tmp_path: Path,
+) -> None:
+    """409 ``cross_seed.not_searchable`` on each reason."""
+    if seed is not None:
+        seed(store)
+    service = _service(_film_client(), tmp_path, EventBus(), config=config, app_store=app_store)
+
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, "v3x")
+
+    assert refused.value.code is RefusalCode.CROSS_SEED_NOT_SEARCHABLE
+    assert _queued(app_store) == []
+
+
+def test_a_swipe_with_no_due_pair_is_not_searchable(
+    store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
+) -> None:
+    """Every pair excluded: ``cross_seed.not_searchable``, not a duplicate."""
+    for name in _TRACKERS:
+        store.cross_seed_pairs.exclude_pair(_ORIGIN, name)
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, None)
+
+    assert refused.value.code is RefusalCode.CROSS_SEED_NOT_SEARCHABLE
+    assert _queued(app_store) == []
+
+
+def test_a_search_on_a_cross_seeds_own_entry_is_not_found(
+    store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
+) -> None:
+    """A cross-seed's own entry is no origin, nor is a hash the client lacks."""
+    _running(store, _ORIGIN, "v3x", _ENTRY)
+    service = _service(FakeClient(_ORIGIN, _ENTRY), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    for info_hash in (_ENTRY, _OTHER_ENTRY):
+        with pytest.raises(DownloadNotFound):
+            service.search(_CONTROL, info_hash, None)
+    assert _queued(app_store) == []
+
+
+def test_a_search_on_an_unknown_tracker_is_refused(app_store: AppStore, tmp_path: Path) -> None:
+    """400 ``request.invalid``, as an exclusion on an unknown tracker."""
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    with pytest.raises(AppBadRequest) as refused:
+        service.search(_CONTROL, _ORIGIN, "nowhere")
+
+    assert refused.value.code is RefusalCode.REQUEST_INVALID
+    assert _queued(app_store) == []
+
+
+def test_a_search_with_no_client_answering_queues_nothing(app_store: AppStore, tmp_path: Path) -> None:
+    """503 ``download.client_unavailable``."""
+    client = _film_client()
+    client.down = True
+    service = _service(client, tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    with pytest.raises(AppUnavailable) as refused:
+        service.search(_CONTROL, _ORIGIN, None)
+
+    assert refused.value.code is RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE
+    assert _queued(app_store) == []

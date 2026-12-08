@@ -125,7 +125,22 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "ProviderExhaustedEvent": ("readDependencies",),
         "LockedCapabilityUnresolved": ("readErrors",),
         "ConfigurationChanged": ("readSettings", "readConfigurationStatus", "readConfigurationFile"),
+        # The writes made by hand that no engine event names.
+        "DecisionsChanged": ("readDecisions",),
+        "StagingChanged": ("readStaging", "readDeletionJournal"),
+        "LibraryItemsDeleted": (
+            "readLibraryItems",
+            "readLibraryCategories",
+            "readLibraryIncomplete",
+            "readLibraryMembership",
+            "readMediaSheet",
+            "readMediaSeasons",
+            "readDisks",
+            "readDeletionJournal",
+            "readFollows",
+        ),
         # Acquisition.
+        "AcquisitionChanged": ("readFollows", "readAcquisitionQueue"),
         "SeriesFollowed": ("readFollows", "readSuggestions"),
         "SeriesUnfollowed": ("readFollows", "readSuggestions"),
         "FilmAcquired": (
@@ -154,6 +169,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "TrackerDisabled": ("readTrackers",),
         "TrackerReenabled": ("readTrackers",),
         "RatioMeasured": ("readTrackers",),
+        "BrokenObligationSeen": ("readTrackers",),
         "SeedObligationRecorded": ("readObligations",),
         "SeedObligationSatisfied": ("readObligations",),
         "SeedObligationReleased": ("readObligations",),
@@ -204,6 +220,8 @@ EVENT_RIGHTS: Final[Mapping[str, EventRequirement]] = MappingProxyType(
         # E8: no account learns another's rights moved. No read follows it: it is the
         # accounts' own.
         "AccountRightsChanged": Addressed("account_ids"),
+        # A deck is its account's own (O-9 A): no other account learns what it rejected.
+        "SuggestionsChanged": Addressed("account_ids"),
     }
 )
 

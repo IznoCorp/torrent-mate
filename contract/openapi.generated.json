@@ -2308,6 +2308,27 @@
         "title": "GrabReleaseBody",
         "type": "object"
       },
+      "Health": {
+        "additionalProperties": false,
+        "description": "``readHealth``'s answer (the contract's ``GET /health`` 200).\n\nAttributes:\n    status: ``\"ok\"``: the process answers.\n    build_commit: The git commit it booted with, or ``\"dev\"``.",
+        "properties": {
+          "buildCommit": {
+            "title": "Buildcommit",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "buildCommit"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
       "IncompleteShow": {
         "additionalProperties": false,
         "description": "The contract's ``IncompleteShow``: a show missing aired episodes.\n\nAttributes:\n    title: The title the library files it under.\n    owned: Its aired episodes held.\n    aired: Its aired episodes.\n    year: Its year, or ``None`` when nothing states one.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    category: The engine leaf category it is stored under.\n    kind: Always ``show``.",
@@ -5462,6 +5483,9 @@
           "download.not_found",
           "download.client_unavailable",
           "cross_seed.not_running",
+          "cross_seed.duplicate",
+          "cross_seed.engine_off",
+          "cross_seed.not_searchable",
           "maintenance.action_unknown",
           "maintenance.duplicate",
           "maintenance.dry_run_first",
@@ -14866,6 +14890,85 @@
           }
         },
         "summary": "Unresolve Decision"
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "That the process answers, and the commit it serves; public, and it opens no store.\n\nArgs:\n    app_services: The application services.\n\nReturns:\n    The commit read once at boot, so a deploy catches a process that did not restart.",
+        "operationId": "readHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Health"
       }
     },
     "/library/categories": {

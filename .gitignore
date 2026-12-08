@@ -176,6 +176,8 @@ webui/violations.json
 # TorrentMate web UI — built SPA output (gitignored; Vite build fills this dir at deploy time)
 personalscraper/web/static/*
 !personalscraper/web/static/.gitkeep
+# v1's build stamp, written by the deploy scripts (the deploys refuse a dirty tree)
+personalscraper/build_stamp/
 
 # Run artifacts of the maquette harness. `audit.py` writes its findings beside
 # itself after every run; the file is output, never a source, and one copy of it

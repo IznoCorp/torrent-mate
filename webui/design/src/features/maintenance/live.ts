@@ -34,6 +34,13 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
       + "panel it was asked from still open",
   },
   {
+    types: ["StagingChanged", "LibraryItemsDeleted"],
+    keys: [DESTRUCTIVE_LOG_KEY],
+    because:
+      "a staged folder discarded or deleted and a library deletion are each "
+      + "journaled; a folder moved by hand reads the journal again and finds it as it was",
+  },
+  {
     types: ["ItemDispatched"],
     keys: [DESTRUCTIVE_LOG_KEY],
     // A `moved` DESTROYS NOTHING and journals nothing; the event carries which

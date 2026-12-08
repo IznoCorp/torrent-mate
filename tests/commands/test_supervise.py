@@ -613,7 +613,7 @@ class TestWatchHelpers:
             snapshots.append(dict(args[-1]))  # type: ignore[call-overload]
             return None, {"hash": "ratio"}
 
-        with patch("personalscraper.commands.supervise.watch_command._poll", side_effect=poll):
+        with patch("personalscraper.commands.supervise.watching._poll", side_effect=poll):
             assert helpers.poll() is None
             helpers.poll()
 

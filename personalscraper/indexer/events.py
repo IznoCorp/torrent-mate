@@ -168,10 +168,24 @@ class BackfillCompleted(Event):
     ratings_added_count: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class LibraryItemsDeleted(Event):
+    """Media were deleted from the library on an operator's order: folders, index rows or both.
+
+    Emitted once the deletions of one order are done, never when none of them removed anything.
+
+    Attributes:
+        media_count: How many media lost a folder or a row.
+    """
+
+    media_count: int
+
+
 __all__ = [
     "DiskFullWarning",
     "LibraryScanCompleted",
     "LibraryScanSkipped",
+    "LibraryItemsDeleted",
     "ScanSkipReason",
     "BackfillStarted",
     "BackfillItemCompleted",

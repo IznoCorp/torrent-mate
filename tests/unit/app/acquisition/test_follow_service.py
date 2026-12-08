@@ -20,7 +20,7 @@ import pytest
 
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire.domain import FollowRequester
-from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
+from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId
@@ -837,6 +837,27 @@ class TestTheFollowsAnnounce:
             world.follows.remove(actor(ALICE), SHOW)
 
         assert seen == [(SHOW.ref(), True)]
+
+
+class TestTheSettingsAnnounce:
+    """A pause, a floor or a requester moved is said on the bus, so another screen's follows and queue move."""
+
+    def test_each_write_that_changes_a_follow_is_announced_and_a_repeat_is_not(self, world: FollowWorld) -> None:
+        """Pause, resume, floor, generic pause and reassign each publish ``AcquisitionChanged`` once."""
+        _create(world, ALICE)
+        changed: list[AcquisitionChanged] = []
+        world.bus.subscribe(AcquisitionChanged, changed.append)
+
+        for _ in range(2):
+            world.follows.set_pause(actor(ALICE), SHOW, True)
+        for _ in range(2):
+            world.follows.set_status(actor(ALICE), SHOW, "up_to_date")
+        for _ in range(2):
+            world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_status(actor(ALICE), SHOW, "disabled")
+        world.follows.reassign(actor(ERIN), "follow", SHOW, ALICE, BOB)
+
+        assert [one.media_ref for one in changed] == [SHOW.ref()] * 5
 
 
 def _stored_requester(followed_id: int, account: AccountId, *, via: str) -> FollowRequester:

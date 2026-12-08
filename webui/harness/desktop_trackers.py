@@ -10,7 +10,8 @@ WHAT IS READ, out of the harness's phone frame, at 1024, 1280 and 1440:
   1. the roster: every switch inside the column, at most a column's width from its row's first fact;
   2. the torrents: every card within the column;
   3. the torrent panel and a tracker's panel: every row of the side sheet within its 440 px;
-  4. a cross-seed confirmation within its 480 px card.
+  4. a cross-seed confirmation within its 480 px card;
+  5. the filter zone's divider: it starts and ends where the torrent cards do.
 """
 import asyncio
 
@@ -42,6 +43,13 @@ CARDS = """(cap) => {
   return {cards: cards.length, wide: cards.filter((r) => r.width > cap + 1 || r.left < view.left - 1 || r.right > view.right + 1).length};
 }"""
 
+DIVIDER = """() => {
+  const zone = document.querySelector('[data-part="torrents/filters"]').getBoundingClientRect();
+  const cards = [...document.querySelectorAll('#view [data-part="torrents/row"]')].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+  return {left: Math.round(zone.left - Math.min(...cards.map((r) => r.left))),
+          right: Math.round(zone.right - Math.max(...cards.map((r) => r.right)))};
+}"""
+
 # Every box the sheet draws, against the sheet: a row wider than the sheet is a row the side sheet did not hold.
 WITHIN = """([selector, cap]) => {
   const layer = document.querySelector(selector);
@@ -66,6 +74,9 @@ async def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             seen = await read_at(page, "trackers-page", CARDS, COLUMN, wait=PANEL_IN * 2)
             journal.check(f"{width}: every torrent card within the column", seen["cards"] >= 3 and seen["wide"] == 0, f"{seen}")
+            seen = await page.evaluate(DIVIDER)
+            journal.check(f"{width}: the filter divider ends with the cards", seen["left"] == 0 and seen["right"] == 0,
+                          f"{seen}")
             seen = await read_at(page, "trackers-roster", ROSTER, COLUMN)
             journal.check(f"{width}: every roster switch inside the column", seen["switches"] >= 4 and seen["outside"] == 0,
                           f"{seen}")
