@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -205,9 +206,11 @@ class TestEveryDueTracker:
         """No return at the first match: each tracker gets its entry, its active pair and its obligation."""
         draupnirr, v3x = _torrent("draupnirr"), _torrent("v3x")
         scene = _scene(tmp_path, store, {"draupnirr": [draupnirr], "v3x": [v3x]})
+        before = time.time()
 
         result = scene.service.check(_SOURCE_HASH)
 
+        after = time.time()
         hashes = [_derive_injected_hash(draupnirr), _derive_injected_hash(v3x)]
         assert result.injected == hashes
         pairs = {p.tracker: p for p in store.cross_seed_pairs.of_source(_SOURCE_HASH)}
@@ -216,6 +219,8 @@ class TestEveryDueTracker:
             "v3x": ("active", hashes[1], "search"),
         }
         assert pairs["v3x"].candidate == f"{_NAME}.v3x.0"
+        # ``at`` is the injection's instant, which the interface reads as the last injection.
+        assert all(pair.at is not None and before <= pair.at <= after for pair in pairs.values())
         assert scene.obligations() == sorted([(hashes[0], "draupnirr"), (hashes[1], "v3x")])
 
     def test_the_origin_and_the_switched_off_tracker_receive_no_query(
@@ -293,6 +298,21 @@ class TestEveryDueTracker:
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, "v3x")
         assert pair is not None and (pair.state, pair.reason) == ("error", "self_candidate")
         assert scene.obligations() == [(_derive_injected_hash(shared), "draupnirr")]
+
+    def test_the_entry_of_an_earlier_pass_is_left_alone(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """A tracker asked later, offering the hash already running, neither adds, rechecks nor deletes it."""
+        shared = _torrent("shared")
+        scene = _scene(tmp_path, store, {"draupnirr": [shared], "v3x": [shared]})
+        scene.registry.seed_errored({"v3x"})
+        scene.service.check(_SOURCE_HASH)
+        scene.registry.seed_errored(set())
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert len(scene.client.injected) == 1
+        assert scene.client.deleted == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, "v3x")
+        assert pair is not None and (pair.state, pair.reason) == ("error", "self_candidate")
 
     def test_an_untagged_c411_torrent_is_not_searched_on_c411(
         self, tmp_path: Path, store: ConcreteAcquireStore
@@ -493,6 +513,23 @@ class TestDueTrackers:
                 enqueued_at=1,
                 followed_id=followed_id,
             )
+        )
+        store.wanted.mark_grabbed(wanted_id, _SOURCE_HASH)
+        scene = _scene(tmp_path, store, {"draupnirr": []})
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.trackers["draupnirr"].searches == 0
+
+    @pytest.mark.parametrize(("kind", "episode"), [("season", None), ("episode", 2)])
+    def test_an_unfollowed_show_s_torrent_is_still_its_show_s(
+        self, tmp_path: Path, store: ConcreteAcquireStore, kind: Any, episode: int | None
+    ) -> None:
+        """With no follow left, the wanted row's own ids name the show, never a film of the same number."""
+        ref = MediaRef(tvdb_id=7)
+        store.cross_seed_pairs.exclude_title(title_keys("9" * 40, "show", ref))
+        wanted_id = store.wanted.add(
+            WantedItem(media_ref=ref, kind=kind, season=1, episode=episode, status="searching", enqueued_at=1)
         )
         store.wanted.mark_grabbed(wanted_id, _SOURCE_HASH)
         scene = _scene(tmp_path, store, {"draupnirr": []})
