@@ -45,6 +45,8 @@ One loop, two cadences (:meth:`Supervisor.run`):
   arrival sweep, settled at once, never a batch run (O-7 A) — a dry run stays the batch's preview,
   which moves nothing. The cycle's poll also leaves one batched ``DownloadRates`` event (K5 E10) when
   torrents are moving bytes, built from the listings it already made.
+- **The components**, handed to a thread (:meth:`Supervisor.tick_components`): the other PM2 services
+  of the site and the dependencies are looked at when due (K8 DESIGN § 2.5), never waited for.
 - **The lifts**, on the watcher's cadence while ``pipeline.tunnels.enabled`` (:meth:`Supervisor.tick_lifts`):
   the lift watch probes each external cause blocking a tunnel once, and resumes the tunnels the
   lifted ones held (K4b P9) — the lease kept meanwhile, as for the watcher.
@@ -70,6 +72,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.launcher import (
@@ -91,6 +94,7 @@ from personalscraper.app.supervisor.model import (
     WaitReason,
 )
 from personalscraper.app.supervisor.sweeps import record_sweep
+from personalscraper.app.system.components import SUPERVISOR
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.conf.environment import current_environment
 from personalscraper.indexer.library_view import IndexUnavailable
@@ -282,6 +286,22 @@ class Schedules(Protocol):
         ...
 
 
+class Looks(Protocol):
+    """The component looks (``app.system.components.SupervisorLooks``)."""
+
+    def tick(self, now: float) -> None:
+        """Start the looks that are due, without waiting for them.
+
+        Args:
+            now: The tick's epoch.
+        """
+        ...
+
+    def close(self) -> None:
+        """Wait a moment for the looks in flight."""
+        ...
+
+
 class DecisionEngine(Protocol):
     """The watcher's decision engine (:class:`WatcherService`)."""
 
@@ -413,6 +433,7 @@ class Supervisor:
         self._lifts = lifts
         self._lift_probes = lift_probes
         self._scheduler = scheduler
+        self._components: Looks | None = None
         self._holding = False
         self._held_logged = False
         self._seen: set[str] = set()
@@ -485,6 +506,14 @@ class Supervisor:
         """Whether this supervisor held the lease at its last tick."""
         return self._holding
 
+    def attach_components(self, looks: Looks) -> None:
+        """Give the supervisor the component looks its loop ticks; without them it watches nothing.
+
+        Args:
+            looks: The looks.
+        """
+        self._components = looks
+
     def run(self, should_stop: Callable[[], bool], sleep: Callable[[float], None] = time.sleep) -> None:
         """Tick until *should_stop* answers ``True``, then release the lease.
 
@@ -505,12 +534,15 @@ class Supervisor:
             while not should_stop():
                 self._guarded(self.tick_admission, failures)
                 self._guarded(self.tick_schedules, failures)
+                self._guarded(self.tick_components, failures)
                 if self._clock() >= next_watch:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)
         finally:
+            if self._components is not None:
+                self._components.close()
             self.stop()
 
     def stop(self) -> None:
@@ -565,6 +597,11 @@ class Supervisor:
             if self._watcher is not None:
                 # Tunnels on, the cycle still cross-seeds and publishes; only its batch trigger is gone.
                 self._watch_cycle(self._watcher, batch=arrivals is None)
+
+    def tick_components(self) -> None:
+        """Hand the due component looks to their thread, under the lease alone: one look for everyone."""
+        if self._holding and self._components is not None:
+            self._components.tick(self._clock())
 
     def tick_lifts(self) -> None:
         """Run one lift cycle: each external cause probed once, the tunnels it lifted resumed — the lease kept.
@@ -729,6 +766,8 @@ class Supervisor:
         self._holding = True
         self._held_logged = False
         log.info("supervisor.lease_taken", pid=self._pid, host=self._host, expires_at=claimed.expires_at)
+        # The engine is back, whether or not the web's watch saw it down: its next outage is pushed again.
+        push_memory_of(self._config).forget(component_entry(SUPERVISOR))
         for request in self._store.runs.running():
             log.info(
                 "supervisor.adopted", uid=request.uid, worker_pid=request.worker_pid, heartbeat_at=request.heartbeat_at

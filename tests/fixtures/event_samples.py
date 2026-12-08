@@ -12,9 +12,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from personalscraper.app.accounts.events import AccountRightsChanged, PlexSessionOpened, RightsChangeCause
+from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import RunKind, RunTrigger, Settlement
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import (
     CircuitBreakerClosed,
     CircuitBreakerHalfOpened,
@@ -250,6 +252,14 @@ _SAMPLE_RUN_UID = RunUid("0123456789abcdef0123456789abcdef")
 def make_run_queued() -> RunQueued:
     """Realistic :class:`RunQueued` factory."""
     return RunQueued(uid=_SAMPLE_RUN_UID, kind=RunKind.PIPELINE, trigger=RunTrigger.WEB, joined=False)
+
+
+@register_factory(ServiceStateChanged)
+def make_service_state_changed() -> ServiceStateChanged:
+    """Realistic :class:`ServiceStateChanged` factory."""
+    return ServiceStateChanged(
+        component="plex", kind=ComponentKind.DEPENDENCY, state=ServiceState.OFFLINE, since=1_700_000_000.0
+    )
 
 
 @register_factory(RunAdmitted)

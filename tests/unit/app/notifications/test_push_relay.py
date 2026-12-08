@@ -22,7 +22,10 @@ from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.push_memory import PushMemory
+from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.i18n import Language
@@ -484,3 +487,81 @@ def test_a_bus_carries_one_relay_the_last_subscribed(store: AppStore, push: _Pus
     event_bus.emit(_breaker_opened("trakt"))
 
     assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb"]
+
+
+def _changed(component: str, state: ServiceState) -> ServiceStateChanged:
+    """A component changing state.
+
+    Args:
+        component: Its id.
+        state: What it is now.
+
+    Returns:
+        The event.
+    """
+    kind = ComponentKind.SERVICE if component in ("web", "supervisor") else ComponentKind.DEPENDENCY
+    return ServiceStateChanged(component=component, kind=kind, state=state, since=1.0)
+
+
+def _remembering_bus(store: AppStore, push: _Push, memory: PushMemory) -> EventBus:
+    """A bus with a relay of its own over a shared memory, as another process of the environment has.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+        memory: The environment's memory.
+
+    Returns:
+        The bus.
+    """
+    event_bus = EventBus()
+    PushRelay(
+        AppStoreAccounts(store), AppStoreSwitches(store), push, memory=memory, defer=lambda send: send()
+    ).subscribe(event_bus)
+    return event_bus
+
+
+def test_a_component_down_is_pushed_once_until_it_answers_again(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """One outage, one push across processes; unknown says nothing and forgets nothing."""
+    memory = PushMemory(tmp_path / "pushed.json")
+    first, second = (_remembering_bus(store, push, memory) for _ in range(2))
+
+    first.emit(_changed("web", ServiceState.OFFLINE))
+    second.emit(_changed("web", ServiceState.UNKNOWN))
+    second.emit(_changed("web", ServiceState.OFFLINE))
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, "system.service_down", {"service": "web"}, "/system")
+    ]
+
+    second.emit(_changed("web", ServiceState.REACHABLE))
+    assert len(push.sent) == 1
+    first.emit(_changed("web", ServiceState.OFFLINE))
+
+    assert len(push.sent) == 2
+
+
+def test_the_supervisor_down_has_its_own_type(bus: EventBus, push: _Push, operator: str) -> None:
+    """``system.supervisor_down``, no parameter; the account's switch of ``service_down`` does not silence it."""
+    bus.emit(_changed("supervisor", ServiceState.OFFLINE))
+
+    assert [(account, m.code, dict(m.params)) for account, m in push.sent] == [(operator, "system.supervisor_down", {})]
+
+
+@pytest.mark.parametrize("breaker_first", [True, False])
+def test_a_dependency_and_its_breaker_are_one_outage(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, breaker_first: bool
+) -> None:
+    """Whichever of the watch and the breaker speaks first, one push; back, the next outage is pushed."""
+    event_bus = _remembering_bus(store, push, PushMemory(tmp_path / "pushed.json"))
+    outage: list[Event] = [_breaker_opened(), _changed("tmdb", ServiceState.OFFLINE)]
+
+    for event in outage if breaker_first else reversed(outage):
+        event_bus.emit(event)
+    assert len(push.sent) == 1
+
+    event_bus.emit(_changed("tmdb", ServiceState.REACHABLE))
+    event_bus.emit(_changed("tmdb", ServiceState.OFFLINE))
+
+    assert len(push.sent) == 2
