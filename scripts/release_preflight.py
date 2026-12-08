@@ -9,8 +9,10 @@ It reads and writes nothing. One line per check:
 - the two PM2 apps name their environment, overlay and secrets file;
 - the secrets file holds each name production needs, and none that was not to be copied;
 - production's overlay loads in ``prod`` and holds the four settings v1's production needs;
+- its torrent client carries production's scope, and its data folder is not v0's and is marked
+  ``prod``;
 - every disk is mounted, and the data folder, the staging folder and a disk keep their room;
-- no v0 run holds ``pipeline.lock``;
+- no v0 run holds ``pipeline.lock``, and no v0 ``scrape-resolve`` holds its item's lock;
 - v0's overlay has not moved since production's was copied from it (production's is a git clone
   of it: v0's head is part of its history);
 - v1's clone is built on the commit ``staging`` serves, the rehearsed one;
@@ -42,10 +44,16 @@ from structlog.testing import capture_logs
 from personalscraper.api.notify.fcm import FcmSender, PushMessage
 from personalscraper.api.plex import PlexClient
 from personalscraper.conf.environment import ENV_VAR, Environment
+from personalscraper.conf.isolation import (
+    ENVIRONMENT_MARKER,
+    EnvironmentIsolationError,
+    assert_prod_scoped,
+    read_marker,
+)
 from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite._fs_probe import is_mounted
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import any_scrape_resolve_active, is_lock_held
 
 #: The PM2 apps of v1's production (ecosystem.config.js), and the names each must carry.
 _APPS = ("torrentmate-app", "torrentmate-supervisor")
@@ -154,6 +162,48 @@ def overlay_lines(config: Config) -> list[Line]:
     return [Line(ok, f"overlay: {key} set" if ok else f"overlay: {key} is not set") for key, ok in settings]
 
 
+def scope_lines(config: Config) -> list[Line]:
+    """Judge that production takes its own part of the shared torrent client.
+
+    The day's silent sweep relies on this reading, and v1 refuses to start without it.
+
+    Args:
+        config: Production's overlay, loaded.
+
+    Returns:
+        One line.
+    """
+    try:
+        assert_prod_scoped(config, Environment.PROD)
+    except EnvironmentIsolationError as exc:
+        return [Line(False, f"overlay: {exc}")]
+    active = config.torrent.active
+    entry = config.torrent.clients.get(active)
+    if entry is None or entry.production_scope is None:
+        return [Line(False, f"overlay: the active torrent client {active!r} has no production_scope")]
+    return [Line(True, f"overlay: torrent client {active!r} has its production_scope")]
+
+
+def data_folder_lines(config: Config, v0_data: Path) -> list[Line]:
+    """Judge that production's data folder is its own.
+
+    Args:
+        config: Production's overlay, loaded.
+        v0_data: v0's data folder.
+
+    Returns:
+        One line per fault, or one green line.
+    """
+    data = config.paths.data_dir
+    lines: list[Line] = []
+    # samefile, not the two paths compared: a link or another case names the same folder.
+    if data.is_dir() and v0_data.is_dir() and data.samefile(v0_data):
+        lines.append(Line(False, f"production's data folder {data} is v0's"))
+    if read_marker(data) is not Environment.PROD:
+        lines.append(Line(False, f"production's data folder {data} is not marked 'prod' ({ENVIRONMENT_MARKER})"))
+    return lines or [Line(True, f"production's data folder {data} is its own, marked 'prod'")]
+
+
 def disk_lines(config: Config) -> list[Line]:
     """Judge that the disks are mounted and that there is room.
 
@@ -181,20 +231,25 @@ def disk_lines(config: Config) -> list[Line]:
 
 
 def v0_run_lines(v0_data: Path) -> list[Line]:
-    """Judge that v0 runs nothing: its ``pipeline.lock`` is only read.
+    """Judge that v0 runs nothing: its ``pipeline.lock`` and its scrape locks are only read.
 
     Args:
         v0_data: v0's data folder.
 
     Returns:
-        One line.
+        One line per run in progress, or one line.
     """
-    lock = v0_data / "pipeline.lock"
     if not v0_data.is_dir():
         return [Line(False, f"v0's data folder {v0_data} does not exist")]
+    lines: list[Line] = []
+    lock = v0_data / "pipeline.lock"
     if is_lock_held(lock):
-        return [Line(False, f"a v0 run holds {lock}")]
-    return [Line(True, "no v0 run in progress")]
+        lines.append(Line(False, f"a v0 run holds {lock}"))
+    # v0's web spawns scrape-resolve, which holds its item's lock and never pipeline.lock.
+    scrape_locks = v0_data / "locks" / "scrape"
+    if any_scrape_resolve_active(scrape_locks):
+        lines.append(Line(False, f"a v0 scrape-resolve holds a lock in {scrape_locks}"))
+    return lines or [Line(True, "no v0 run in progress")]
 
 
 def _git(repository: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -330,7 +385,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         lines.append(Line(False, f"the overlay {args.config} does not load in 'prod': {' '.join(str(exc).split())}"))
     else:
         lines.append(Line(True, f"the overlay {args.config} loads in 'prod'"))
-        lines += overlay_lines(config) + disk_lines(config)
+        lines += overlay_lines(config) + scope_lines(config)
+        lines += data_folder_lines(config, args.v0_data) + disk_lines(config)
     lines += v0_run_lines(args.v0_data)
     lines += config_copy_lines(args.v0_config, args.config)
     lines += build_lines(args.clone)

@@ -120,6 +120,10 @@ class Production:
             },
             "pipeline": {"tunnels": {"enabled": True}},
             "schedules": {"enabled": True},
+            "torrent": {
+                "active": "qbittorrent",
+                "clients": {"qbittorrent": {"production_scope": {"sandbox_categories": ["tm-preprod"]}}},
+            },
         }
         self.write_overlay()
 
@@ -348,6 +352,59 @@ def test_a_v0_run_in_progress_is_said(
     assert status == 1
     assert len(red) == 1 and "pipeline.lock" in red[0], printed
     assert lock.read_text(encoding="utf-8") == str(os.getpid())
+
+
+def test_a_v0_scrape_resolve_in_progress_is_said(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """v0's web spawns `scrape-resolve`, which holds its item's lock and never `pipeline.lock`."""
+    lock = production.v0_data / "locks" / "scrape" / "item.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text(str(os.getpid()), encoding="utf-8")
+    status, red, printed = _run(preflight, production.argv(), capsys)
+    assert status == 1
+    assert len(red) == 1 and "scrape-resolve" in red[0], printed
+    assert lock.read_text(encoding="utf-8") == str(os.getpid())
+
+
+@pytest.mark.parametrize(
+    "client",
+    [
+        {},  # the whole client: the sandboxes' torrents would be taken for production's
+        {"enabled": False},  # no scope, and nothing v1's own start check would refuse
+    ],
+)
+def test_a_torrent_client_without_production_scope_is_said(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str], client: dict[str, object]
+) -> None:
+    """The silent sweep does not check it, and v1 refuses to start on it, v0 already stopped."""
+    production.overlay["torrent"]["clients"]["qbittorrent"] = client  # type: ignore[index]
+    production.write_overlay()
+    status, red, printed = _run(preflight, production.argv(), capsys)
+    assert status == 1
+    assert len(red) == 1 and "production_scope" in red[0], printed
+
+
+def test_a_data_folder_that_is_v0s_is_said(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """v1 on v0's folder would write v0's stores, and the way back would find them changed."""
+    (production.v0_data / ".tm-environment").write_text("prod\n", encoding="utf-8")
+    production.overlay["paths"]["data_dir"] = str(production.v0_data)  # type: ignore[index]
+    production.write_overlay()
+    status, red, printed = _run(preflight, production.argv(), capsys)
+    assert status == 1
+    assert len(red) == 1 and "is v0's" in red[0], printed
+
+
+def test_a_data_folder_not_marked_prod_is_said(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Production's processes accept an unmarked folder: the preflight does not."""
+    (production.data / ".tm-environment").unlink()
+    status, red, printed = _run(preflight, production.argv(), capsys)
+    assert status == 1
+    assert len(red) == 1 and "not marked 'prod'" in red[0], printed
 
 
 @pytest.mark.parametrize("committed", [True, False])
