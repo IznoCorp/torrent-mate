@@ -242,11 +242,11 @@ def _print_reconcile_rich(payload: dict[str, object]) -> None:
         ("path_missing", "path_missing_sample"),
     ]
     for label, key in samples:
-        sample = cast("list[str]", payload.get(key, []))
+        sample = cast("list[int]", payload.get(key, []))
         if sample:
             console.print(_styled("yellow", t("cli_library.audit.sample_header", label=label, number=len(sample))))
             for s in sample[:5]:
-                console.print("  " + s)
+                console.print("  " + str(s))
 
     if payload.get("enqueued_repairs", 0):
         console.print(

@@ -58,8 +58,12 @@ AS = """async ([identity, role, rights]) => {
   window.__mocks.setIdentity(identity);
   await window.__queries.resetQueries();
 }"""
-FORCE = f"""async () => (await fetch(
-  `/api/v1/torrents/{UPLOADABLE}/cross-seed/${{encodeURIComponent('{TRACKER}')}}/upload`, {{ method: 'POST' }})).status"""
+# The upload names the sheet that was read (K7-G3): its digest first, as the interface sends it.
+FORCE = f"""async () => {{
+  const path = `/api/v1/torrents/{UPLOADABLE}/cross-seed/${{encodeURIComponent('{TRACKER}')}}/upload`;
+  const sheet = await (await fetch(path)).json();
+  return (await fetch(path, {{ method: 'POST', body: JSON.stringify({{ sheet: sheet.digest }}) }})).status;
+}}"""
 
 
 async def as_identity(page, identity, rights=None):

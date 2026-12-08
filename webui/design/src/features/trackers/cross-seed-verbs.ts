@@ -7,10 +7,10 @@
 // writes. Turning a switch back ON, and undoing an exclusion, destroy nothing
 // and ask nothing.
 //
-// A TORRENT CREATED AND PUBLISHED AT A THIRD PARTY asks first too (L23 § 2.3,
-// NE-DOIT-PAS-6 in the creating direction): the confirmation names the tracker
-// and the files that will be packaged and sent there. A tracker's « accepte les
-// uploads » switch writes at once, both ways: off, it cuts nothing published.
+// A TORRENT CREATED AND PUBLISHED AT A THIRD PARTY has its own verbs
+// (`publication-verbs.ts`). A tracker's « accepte les uploads » switch writes at
+// once, both ways: off, it cuts nothing published — and a cut says that a
+// publication stays on the tracker (K7-G10).
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
@@ -19,7 +19,8 @@ import { pendingEdits } from "../../lib/pending-edits-door";
 import { refusalWords } from "../../lib/refusal";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
-import { CATALOGUE_KEY, gesture, refresh, say } from "./cross-seed-gesture";
+import { CATALOGUE_KEY, gesture, originOf, refresh, say } from "./cross-seed-gesture";
+import { isPublished } from "./publication-verbs";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
 
 // The file the trackers' settings are kept in.
@@ -187,6 +188,8 @@ export function openSwitchConfirm(tracker: string): void {
           stopRunning = checked;
         },
       },
+      ...(running.some(isPublished)
+        ? [{ type: "paragraph" as const, runs: [{ text: say("switchPublished", { tracker }) }] }] : []),
       ...(ending.length === 0 ? [] : [{ type: "paragraph" as const, runs: [{ text: say("switchEnding") }] }]),
       ...obligationParagraphs(ending),
     ];
@@ -208,18 +211,6 @@ registerVerb("cross-seed-switch", (tracker) => {
   if (summary.crossSeed.enabled) openSwitchConfirm(tracker);
   else void writeSwitch(tracker, true, false);
 });
-
-/**
- * An origin entry and its pairs, as held.
- *
- * @param downloads The client's entries.
- * @param infoHash The origin's hash.
- * @returns The origin — on a tracker, or on none of the configured ones — or
- *     undefined when the client no longer holds it.
- */
-function originOf(downloads: Schemas["Downloads"], infoHash: string): Schemas["Download"] | undefined {
-  return downloads.downloads.find((entry) => entry.infoHash === infoHash && entry.crossSeed !== null);
-}
 
 /**
  * Opens the confirmation for cutting one pair: its entry leaves the client
@@ -247,6 +238,7 @@ export function openCutConfirm(infoHash: string, tracker: string): void {
           }],
         },
         { type: "paragraph", runs: [{ text: say("cutMemory", { tracker }) }] },
+        ...(isPublished(pair) ? [{ type: "paragraph" as const, runs: [{ text: say("cutPublished", { tracker }) }] }] : []),
         ...obligationParagraphs(ending),
       ],
       actions: [
@@ -285,6 +277,9 @@ export function openTitleConfirm(infoHash: string): void {
           type: "paragraph" as const,
           runs: [{ text: say("titleRunning", { trackers: running.map((pair) => pair.tracker).join(", ") }) }],
         }]),
+        ...running.filter(isPublished).map((published) => ({
+          type: "paragraph" as const, runs: [{ text: say("cutPublished", { tracker: published.tracker }) }],
+        })),
         ...obligationParagraphs(ending),
         {
           type: "paragraph",
@@ -386,60 +381,4 @@ async function writeUploads(tracker: string, on: boolean): Promise<void> {
 registerVerb("uploads-switch", (tracker) => {
   const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
   if (summary !== undefined) void writeUploads(tracker, !summary.crossSeed.acceptsUploads);
-});
-
-/** The uploads asked and not yet answered: a second tap asks nothing (DOIT-4). */
-const uploading = new Set<string>();
-
-/**
- * Asks ONE upload and says it is queued, never « occupé »; the pair reads « en
- * file » until its outcome arrives on the stream — the SAME two events a found
- * cross-seed ends by (F59).
- *
- * @param infoHash The origin's hash.
- * @param tracker The tracker the torrent is published on.
- */
-function upload(infoHash: string, tracker: string): void {
-  const subject = `${infoHash}:${tracker}`;
-  if (uploading.has(subject)) return;
-  uploading.add(subject);
-  void send("POST", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/${encodeURIComponent(tracker)}/upload`)
-    .then(() => toast?.show({ message: say("uploadQueued", { tracker }) }))
-    // THE REFUSAL IS SAID, never swallowed: a duplicate, or a pair the engine no longer acts on.
-    .catch(() => toast?.show({ message: say("uploadRefused", { tracker }) }))
-    .then(refresh)
-    .finally(() => uploading.delete(subject));
-}
-
-/**
- * Opens the confirmation for « Créer et publier un torrent »: it names the
- * tracker, the release whose files are packaged, and that the tracker's own
- * rules decide — the interface pre-validates nothing (round 11 OPEN 3 = A).
- *
- * @param infoHash The origin's hash.
- * @param tracker The tracker the torrent would be published on.
- */
-export function openUploadConfirm(infoHash: string, tracker: string): void {
-  void held().then(([downloads]) => {
-    const origin = originOf(downloads, infoHash);
-    if (origin === undefined) return;
-    dialog?.open({
-      heading: say("uploadHeading", { tracker }),
-      body: [
-        { type: "paragraph", runs: [{ text: say("uploadBody", { title: origin.title, tracker }) }] },
-        { type: "paragraph", runs: [{ text: say("uploadFiles"), strong: true }, { text: ` ${origin.name}` }] },
-        { type: "paragraph", runs: [{ text: say("uploadRules", { tracker }) }] },
-      ],
-      actions: [
-        { text: say("uploadConfirm"), run: () => upload(infoHash, tracker) },
-        { text: say("cancel"), tone: "ghost", dismiss: true },
-      ],
-    });
-  }, quietWhenCancelled);
-}
-
-/* « CRÉER ET PUBLIER UN TORRENT » on a pair, from the torrent's panel: `<origin hash>:<tracker>`. */
-registerVerb("cross-seed-upload", (value) => {
-  const [infoHash, tracker] = value.split(":");
-  if (infoHash && tracker) openUploadConfirm(infoHash, tracker);
 });
