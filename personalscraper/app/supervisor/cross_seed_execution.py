@@ -106,7 +106,7 @@ def publications_of(config: Config, store: AppStore, engine: CrossSeedService) -
         publishers=lambda bus: {"c411": C411Publisher.from_env(os.environ, event_bus=bus)},
         medium=lambda acquire: LibrarySheetMedium(acquire, store.tunnels, index),
         streams=MediaInfoWrapper(min_size_mb=0),
-        read_config=lambda: load_config(),
+        read_config=load_config,
     )
 
 
