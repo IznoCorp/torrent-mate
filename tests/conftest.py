@@ -104,6 +104,26 @@ def _patch_tenacity_sleep() -> None:
 _patch_tenacity_sleep()
 
 
+def _patch_fakeredis_database() -> None:
+    """Give every fake server its database before any thread can connect to it.
+
+    fakeredis creates a server's database when a connection first asks for it, through an
+    unguarded ``defaultdict``, and redis-py opens a connection outside its pool's lock. Two
+    threads connecting at once (a publisher's worker and the test polling its stream) each get
+    a database of their own: the writes succeed, and the reader sees an empty stream.
+    """
+    _original_init = fakeredis.FakeServer.__init__
+
+    def _patched_init(self: fakeredis.FakeServer, *args: Any, **kwargs: Any) -> None:
+        _original_init(self, *args, **kwargs)
+        self.dbs[0]  # the first read creates it; every client here uses database 0
+
+    fakeredis.FakeServer.__init__ = _patched_init
+
+
+_patch_fakeredis_database()
+
+
 def make_cli_runner() -> _RawCliRunner:
     """Return a CliRunner that separates stdout from stderr across click versions.
 
