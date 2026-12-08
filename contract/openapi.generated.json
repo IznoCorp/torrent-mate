@@ -369,6 +369,37 @@
         "title": "ClosureModel",
         "type": "object"
       },
+      "CodeErrors": {
+        "additionalProperties": false,
+        "description": "``readErrors``' answer (the contract's ``CodeErrors``).\n\nAttributes:\n    total: How many runs failed over the last seven days.\n    out_of: How many ran over the same days.\n    latest: The latest failed one; ``None`` when none failed.",
+        "properties": {
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outOf": {
+            "title": "Outof",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "outOf",
+          "latest"
+        ],
+        "title": "CodeErrors",
+        "type": "object"
+      },
       "ContinueAsk": {
         "additionalProperties": false,
         "description": "``continueStagedMedia``'s ask.\n\nAttributes:\n    outcome: ``resolved`` (agreed with a candidate) or ``left`` (agreed with the machine).\n    choice: The title picked, when one was.",
@@ -1006,6 +1037,79 @@
         "title": "DeletedModel",
         "type": "object"
       },
+      "DeletionJournal": {
+        "additionalProperties": false,
+        "description": "``readDeletionJournal``'s answer (the contract's ``DeletionJournal``).\n\nAttributes:\n    total: The rows of the whole journal.\n    rows: The page, newest first.",
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/JournalRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "rows"
+        ],
+        "title": "DeletionJournal",
+        "type": "object"
+      },
+      "DependencyFact": {
+        "additionalProperties": false,
+        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.",
+        "properties": {
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
+          "id": {
+            "enum": [
+              "redis",
+              "qbittorrent",
+              "plex",
+              "tmdb",
+              "tvdb"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ServiceState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "since",
+          "checkedAt"
+        ],
+        "title": "DependencyFact",
+        "type": "object"
+      },
       "DetectionLaunched": {
         "additionalProperties": false,
         "description": "The contract's ``runDetection`` answer.\n\nAttributes:\n    run_uid: The request answering the ask, whose figures are read from the run.",
@@ -1060,6 +1164,59 @@
         ],
         "title": "DiscardedModel",
         "type": "object"
+      },
+      "DiskFact": {
+        "additionalProperties": false,
+        "description": "One disk (the contract's ``DiskFact``).\n\nAttributes:\n    id: Its configured id; ``staging`` for the staging disk.\n    state: Offline, under its floor, or with room.\n    free_bytes: ``None`` when it cannot be read.\n    total_bytes: ``None`` when it cannot be read.",
+        "properties": {
+          "freeBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freebytes"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DiskState"
+          },
+          "totalBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalbytes"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "freeBytes",
+          "totalBytes"
+        ],
+        "title": "DiskFact",
+        "type": "object"
+      },
+      "DiskState": {
+        "description": "Whether a disk still takes media.",
+        "enum": [
+          "room",
+          "nearly_full",
+          "offline"
+        ],
+        "title": "DiskState",
+        "type": "string"
       },
       "DownloadDeferralModel": {
         "additionalProperties": false,
@@ -2035,6 +2192,175 @@
         "title": "IncompleteShow",
         "type": "object"
       },
+      "IndexFact": {
+        "additionalProperties": false,
+        "description": "One figure of the index's health (the contract's ``IndexFact``).\n\nAttributes:\n    id: Which figure.\n    count: The figure; ``None`` for the last scan.\n    state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a\n        running scan.\n    parts: What the figure is made of.\n    at: When the last scan started, epoch seconds.\n    mode: The last scan's mode.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "id": {
+            "enum": [
+              "items",
+              "last_scan",
+              "repair_queue",
+              "outbox",
+              "nfo",
+              "soft_deleted",
+              "unidentified"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "to_clean",
+              "succeeded",
+              "late",
+              "failed",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "count",
+          "state",
+          "parts",
+          "at",
+          "mode"
+        ],
+        "title": "IndexFact",
+        "type": "object"
+      },
+      "IndexState": {
+        "description": "What a figure of the index's health says.",
+        "enum": [
+          "none",
+          "to_clean",
+          "succeeded",
+          "late",
+          "failed"
+        ],
+        "title": "IndexState",
+        "type": "string"
+      },
+      "JournalRow": {
+        "additionalProperties": false,
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.",
+        "properties": {
+          "actor": {
+            "enum": [
+              "cli",
+              "dispatch",
+              "disk-clean",
+              "maintenance",
+              "preprod-purge",
+              "web"
+            ],
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "op": {
+            "enum": [
+              "overwrite",
+              "delete",
+              "metadata-refresh"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "runUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runuid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "at",
+          "op",
+          "path",
+          "title",
+          "actor",
+          "runUid"
+        ],
+        "title": "JournalRow",
+        "type": "object"
+      },
       "JourneyAsked": {
         "additionalProperties": false,
         "description": "The 202 of ``requeueJourney`` and ``rescrapeJourney``: the ask is accepted, running or in file.\n\nAttributes:\n    queued: The request answering waits in the supervisor's queue rather than running now.\n    run_uid: That request's uid, never ``None``.",
@@ -2277,6 +2603,62 @@
         ],
         "title": "Language",
         "type": "string"
+      },
+      "LatestError": {
+        "additionalProperties": false,
+        "description": "The latest failed run (the contract's ``LatestError``).\n\nAttributes:\n    at: When it started, epoch seconds.\n    run_uid: Its uid.\n    command: A maintenance run's command; ``None`` for a pipeline run.\n    step: The step that failed, by its code.\n    code: The failure's code.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "runUid": {
+            "title": "Runuid",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "at",
+          "runUid",
+          "command",
+          "step",
+          "code"
+        ],
+        "title": "LatestError",
+        "type": "object"
       },
       "LibraryCategory": {
         "additionalProperties": false,
@@ -2636,6 +3018,122 @@
           "resumedAt"
         ],
         "title": "LiftedBlockModel",
+        "type": "object"
+      },
+      "LockHolder": {
+        "description": "What holds ``pipeline.lock``.",
+        "enum": [
+          "pipeline",
+          "rescrape",
+          "maintenance",
+          "decision",
+          "unknown"
+        ],
+        "title": "LockHolder",
+        "type": "string"
+      },
+      "LockState": {
+        "additionalProperties": false,
+        "description": "The pipeline's lock (the contract's ``LockState``).\n\nAttributes:\n    held: A live process holds it.\n    age_s: How long the file has stood; ``None`` without one.\n    stale: The file stands and its process is gone.\n    pid: The process it names.\n    holder: What holds it; ``None`` when it is free.\n    command: The maintenance command holding it.\n    run_uid: The run holding it.",
+        "properties": {
+          "ageS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ages"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "holder": {
+            "enum": [
+              "pipeline",
+              "rescrape",
+              "maintenance",
+              "decision",
+              "unknown",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          },
+          "runUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runuid"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "held",
+          "ageS",
+          "stale",
+          "holder",
+          "command",
+          "runUid"
+        ],
+        "title": "LockState",
+        "type": "object"
+      },
+      "Locks": {
+        "additionalProperties": false,
+        "description": "``readLocks``' answer (the contract's ``Locks``).\n\nAttributes:\n    pipeline_lock: The lock.\n    sentinels: The pauses.\n    sweep: The walk's result.",
+        "properties": {
+          "pipelineLock": {
+            "$ref": "#/components/schemas/LockState"
+          },
+          "sentinels": {
+            "$ref": "#/components/schemas/Sentinels"
+          },
+          "sweep": {
+            "$ref": "#/components/schemas/TmpOrphanSweep"
+          }
+        },
+        "required": [
+          "pipelineLock",
+          "sentinels",
+          "sweep"
+        ],
+        "title": "Locks",
         "type": "object"
       },
       "MarkNoticesReadBody": {
@@ -5178,6 +5676,117 @@
         "title": "RunAnswer",
         "type": "object"
       },
+      "RunOutcome": {
+        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).",
+        "enum": [
+          "success",
+          "error",
+          "killed",
+          "running",
+          "paused"
+        ],
+        "title": "RunOutcome",
+        "type": "string"
+      },
+      "SchedulerFact": {
+        "additionalProperties": false,
+        "description": "One scheduled job (the contract's ``SchedulerFact``).\n\nAttributes:\n    id: The job.\n    enabled: Whether it is fired.\n    cron: Its cadence.\n    last_at: Its last pass, epoch seconds; ``None`` before any.\n    last_outcome: How it ended.\n    last_run_uid: Its run, when one is recorded.\n    next_at: Its next time; ``None`` when it is off.\n    state: On time, late, or the engine down.",
+        "properties": {
+          "cron": {
+            "title": "Cron",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "enum": [
+              "index-full",
+              "index-enrich",
+              "backfill-ids",
+              "suggestions-refresh",
+              "follow-detect",
+              "search",
+              "grab",
+              "health-check",
+              "seed-sweep",
+              "seed-purge",
+              "library-catalogue-refresh"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "lastAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastat"
+          },
+          "lastOutcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastRunUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrunuid"
+          },
+          "nextAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextat"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SchedulerState"
+          }
+        },
+        "required": [
+          "id",
+          "enabled",
+          "cron",
+          "lastAt",
+          "lastOutcome",
+          "lastRunUid",
+          "nextAt",
+          "state"
+        ],
+        "title": "SchedulerFact",
+        "type": "object"
+      },
+      "SchedulerState": {
+        "description": "Whether a scheduled job keeps its time.",
+        "enum": [
+          "on_time",
+          "late",
+          "offline"
+        ],
+        "title": "SchedulerState",
+        "type": "string"
+      },
       "SearchAsk": {
         "additionalProperties": false,
         "description": "``searchForDecision``'s ask.\n\nAttributes:\n    query: The title searched.",
@@ -5495,6 +6104,108 @@
         ],
         "title": "SeasonSummaryModel",
         "type": "object"
+      },
+      "Sentinels": {
+        "additionalProperties": false,
+        "description": "The two pauses, each with its age (the contract's ``Sentinels``).\n\nAttributes:\n    pause: The pipeline is paused.\n    pause_age_s: Since how long.\n    watcher_paused: The automatic trigger is off.\n    watcher_paused_age_s: Since how long.",
+        "properties": {
+          "pause": {
+            "title": "Pause",
+            "type": "boolean"
+          },
+          "pauseAgeS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pauseages"
+          },
+          "watcherPaused": {
+            "title": "Watcherpaused",
+            "type": "boolean"
+          },
+          "watcherPausedAgeS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watcherpausedages"
+          }
+        },
+        "required": [
+          "pause",
+          "pauseAgeS",
+          "watcherPaused",
+          "watcherPausedAgeS"
+        ],
+        "title": "Sentinels",
+        "type": "object"
+      },
+      "ServiceFact": {
+        "additionalProperties": false,
+        "description": "One service of this site (the contract's ``ServiceFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.",
+        "properties": {
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
+          "id": {
+            "enum": [
+              "web",
+              "supervisor",
+              "autodeploy"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ServiceState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "since",
+          "checkedAt"
+        ],
+        "title": "ServiceFact",
+        "type": "object"
+      },
+      "ServiceState": {
+        "description": "What a component is said to be: the contract's ``ComponentState``.\n\n``app.db`` keeps the two judged states and holds nothing for ``unknown``.",
+        "enum": [
+          "reachable",
+          "offline",
+          "unknown"
+        ],
+        "title": "ServiceState",
+        "type": "string"
       },
       "SessionRevoked": {
         "additionalProperties": false,
@@ -5982,6 +6693,73 @@
           "count"
         ],
         "title": "SuggestionReasonModel",
+        "type": "object"
+      },
+      "SweepStatus": {
+        "description": "Whether the walk for temporary entries has ended once.",
+        "enum": [
+          "pending",
+          "ready"
+        ],
+        "title": "SweepStatus",
+        "type": "string"
+      },
+      "TmpOrphan": {
+        "additionalProperties": false,
+        "description": "A temporary entry a crash left behind (the contract's ``TmpOrphan``).\n\nAttributes:\n    path: Where it is.\n    prefix: The marker of its name.\n    age_s: Its age when it was found.",
+        "properties": {
+          "ageS": {
+            "title": "Ages",
+            "type": "number"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "prefix",
+          "ageS"
+        ],
+        "title": "TmpOrphan",
+        "type": "object"
+      },
+      "TmpOrphanSweep": {
+        "additionalProperties": false,
+        "description": "What the last walk found (the contract's ``TmpOrphanSweep``).\n\nAttributes:\n    status: ``pending`` until a walk has ended.\n    age_s: Since how long it ended.\n    orphans: The entries; no answer while ``pending``.",
+        "properties": {
+          "ageS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ages"
+          },
+          "orphans": {
+            "items": {
+              "$ref": "#/components/schemas/TmpOrphan"
+            },
+            "title": "Orphans",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SweepStatus"
+          }
+        },
+        "required": [
+          "status",
+          "orphans"
+        ],
+        "title": "TmpOrphanSweep",
         "type": "object"
       },
       "TorrentCrossSeedModel": {
@@ -12844,6 +13622,439 @@
         "summary": "Read Library Recent"
       }
     },
+    "/maintenance/destructive-log": {
+      "get": {
+        "description": "What has been deleted, and when.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    limit: The most rows.\n    offset: How many to skip.\n\nReturns:\n    The page, newest first, and the journal's total.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readDeletionJournal",
+        "parameters": [
+          {
+            "description": "how many rows, at most; newest first",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "how many rows, at most; newest first",
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "how many to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "how many to skip",
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionJournal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Deletion Journal"
+      }
+    },
+    "/maintenance/disks": {
+      "get": {
+        "description": "The disks, and how full each is.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One per configured disk, the staging disk last.",
+        "operationId": "readDisks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiskFact"
+                  },
+                  "title": "Response Readdisks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Disks"
+      }
+    },
+    "/maintenance/index-health": {
+      "get": {
+        "description": "The indexer's own figures.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The figures; no ``last_scan`` before the first scan.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readIndexHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IndexFact"
+                  },
+                  "title": "Response Readindexhealth",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Index Health"
+      }
+    },
+    "/maintenance/locks": {
+      "get": {
+        "description": "What holds the pipeline, the two pauses, and what temporary entries a crash left behind.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The locks; the walk for temporary entries is ``pending`` until it has ended once.",
+        "operationId": "readLocks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Locks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Locks"
+      }
+    },
+    "/maintenance/schedulers": {
+      "get": {
+        "description": "The scheduled jobs, their cadence and their last pass.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One per job.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readSchedulers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SchedulerFact"
+                  },
+                  "title": "Response Readschedulers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Schedulers"
+      }
+    },
     "/media/{provider}/{providerId}": {
       "get": {
         "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
@@ -16033,6 +17244,251 @@
           }
         },
         "summary": "Reclassify Staged Media"
+      }
+    },
+    "/system/dependencies": {
+      "get": {
+        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down.",
+        "operationId": "readDependencies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DependencyFact"
+                  },
+                  "title": "Response Readdependencies",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Dependencies"
+      }
+    },
+    "/system/errors": {
+      "get": {
+        "description": "How many runs failed over the last seven days, out of how many, and the latest.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The tally.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readErrors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeErrors"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Errors"
+      }
+    },
+    "/system/services": {
+      "get": {
+        "description": "This site's services, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The services; what the engine watched is ``unknown`` while it is down.",
+        "operationId": "readServices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceFact"
+                  },
+                  "title": "Response Readservices",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Services"
       }
     },
     "/trackers": {

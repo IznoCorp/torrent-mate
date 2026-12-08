@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 115 |
-| operations v1 serves | 89 |
-| required and not served | 26 |
+| operations v1 serves | 97 |
+| required and not served | 18 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -48,17 +48,9 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/config/secrets` | `readSecrets` | Which secrets are defined — never their values |
 | `GET /api/v1/config/status` | `readConfigurationStatus` | Whether a restart is owed |
 | `GET /api/v1/maintenance/actions` | `readMaintenanceActions` | The maintenance actions, and how risky each is |
-| `GET /api/v1/maintenance/destructive-log` | `readDeletionJournal` | What has been deleted, and when |
-| `GET /api/v1/maintenance/disks` | `readDisks` | The disks, and how full each is |
-| `GET /api/v1/maintenance/index-health` | `readIndexHealth` | The indexer's own figures |
-| `GET /api/v1/maintenance/locks` | `readLocks` | What holds the pipeline, whether it is paused, whether the automatic trigger is paused, and what temporary entries a crash left behind |
-| `GET /api/v1/maintenance/schedulers` | `readSchedulers` | The schedulers, their cadence and their last pass |
 | `GET /api/v1/media/{provider}/{providerId}/cross-seed` | `readMediaCrossSeed` | The medium's cross-seed, tracker by tracker |
 | `GET /api/v1/pipeline/history` | `readPipelineHistory` | The recent runs, a page at a time, and whether the list can be trusted |
 | `GET /api/v1/pipeline/history/{runUid}` | `readRun` | One passage: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output |
-| `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
-| `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
-| `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |

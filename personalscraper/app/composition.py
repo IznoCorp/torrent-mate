@@ -33,6 +33,7 @@ from personalscraper.app.services import (
     AcquisitionServices,
     AppServices,
     NotificationServices,
+    SystemServices,
     TrackerServices,
     TunnelServices,
 )
@@ -591,10 +592,43 @@ def build_app_services(
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
         trackers=_build_tracker_services(config, app_store, event_bus),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
+        system=_build_system_services(config, app_store),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,
     )
+
+
+def _build_system_services(config: Config, app_store: AppStore) -> SystemServices:
+    """Build the system pages' services (K8), inert: the stores are opened and the disks read at each call.
+
+    One :class:`~personalscraper.app.system.reads.SystemReads` per process: the memory of its walk for
+    temporary entries lives on it. The cadences are read again from the files, so one saved shows
+    without a restart.
+
+    Args:
+        config: The typed configuration; ``indexer.db_path`` is resolved.
+        app_store: The environment's ``app.db``.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.system.reads import SystemReads  # noqa: PLC0415 — idem
+    from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
+    from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    reads = SystemReads(
+        config,
+        app_store,
+        library_db=index_db,
+        environment=current_environment(),
+        schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
+    )
+    return SystemServices(reads=SystemService(reads))
 
 
 def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
