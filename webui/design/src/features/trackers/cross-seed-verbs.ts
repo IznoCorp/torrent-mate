@@ -13,20 +13,17 @@
 // uploads » switch writes at once, both ways: off, it cuts nothing published.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { dialog, panel, toast } from "../../lib/shell-doors";
+import { dialog, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { refusalWords } from "../../lib/refusal";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
+import { CATALOGUE_KEY, gesture, refresh, say } from "./cross-seed-gesture";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
 
-// The file the trackers' settings are kept in, and the settings catalogue's key.
+// The file the trackers' settings are kept in.
 const TRACKER_FILE = "tracker";
-const CATALOGUE_KEY = ["/api/v1/config/schema"];
-
-/** Every read a cross-seed write moves: the summary, the entries, their obligations, the settings. */
-const MOVED = [trackersKey, downloadsKey, obligationsKey, CATALOGUE_KEY];
 
 /** What a switch's write did: turned on, off, or off with the running ones cut. */
 export type SwitchWrite = "on" | "off" | "offStopped";
@@ -40,17 +37,6 @@ const SWITCH_DONE: Readonly<Record<SwitchWrite, string>> = {
   off: "switchOffDone",
   offStopped: "switchOffStoppedDone",
 };
-
-/**
- * The words of the cross-seed's confirmations, in the interface's language.
- *
- * @param key The sentence.
- * @param values What it names.
- * @returns The sentence.
- */
-function say(key: string, values: Record<string, string> = {}): string {
-  return i18next.t(`verbs.crossSeed.${key}`, values);
-}
 
 /**
  * The setting one tracker's cross-seed switch is kept under — the one Réglages draws.
@@ -70,12 +56,6 @@ export function crossSeedSetting(tracker: string): string {
  */
 export function uploadsSetting(tracker: string): string {
   return `${TRACKER_FILE}:tracker.providers.${tracker}.accepts_uploads`;
-}
-
-/** Asks every read a cross-seed write moves again, so every reader agrees in one render. */
-async function refresh(): Promise<void> {
-  await Promise.all(MOVED.map((queryKey) => sharedQueryClient?.invalidateQueries({ queryKey })));
-  panel.redraw();
 }
 
 /**
@@ -229,21 +209,16 @@ registerVerb("cross-seed-switch", (tracker) => {
   else void writeSwitch(tracker, true, false);
 });
 
-/** An origin entry: on its tracker, holding its pairs. */
-type Origin = Schemas["Download"] & { tracker: string };
-
 /**
  * An origin entry and its pairs, as held.
  *
  * @param downloads The client's entries.
  * @param infoHash The origin's hash.
- * @returns The origin, or undefined when the client no longer holds it. An origin
- *     runs on a tracker: an entry on none has no pair.
+ * @returns The origin — on a tracker, or on none of the configured ones — or
+ *     undefined when the client no longer holds it.
  */
-function originOf(downloads: Schemas["Downloads"], infoHash: string): Origin | undefined {
-  return downloads.downloads.find(
-    (entry): entry is Origin => entry.infoHash === infoHash && entry.crossSeed !== null && entry.tracker !== null,
-  );
+function originOf(downloads: Schemas["Downloads"], infoHash: string): Schemas["Download"] | undefined {
+  return downloads.downloads.find((entry) => entry.infoHash === infoHash && entry.crossSeed !== null);
 }
 
 /**
@@ -263,7 +238,14 @@ export function openCutConfirm(infoHash: string, tracker: string): void {
     dialog?.open({
       heading: say("cutHeading", { tracker }),
       body: [
-        { type: "paragraph", runs: [{ text: say("cutBody", { title: origin.title, tracker, origin: origin.tracker }) }] },
+        {
+          type: "paragraph",
+          runs: [{
+            text: origin.tracker === null
+              ? say("cutBodyAlone", { title: origin.title, tracker })
+              : say("cutBody", { title: origin.title, tracker, origin: origin.tracker }),
+          }],
+        },
         { type: "paragraph", runs: [{ text: say("cutMemory", { tracker }) }] },
         ...obligationParagraphs(ending),
       ],
@@ -271,8 +253,10 @@ export function openCutConfirm(infoHash: string, tracker: string): void {
         {
           text: say("cutConfirm"),
           tone: "danger",
-          run: () => void send("POST", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/${encodeURIComponent(tracker)}/cut`)
-            .then(refresh).then(() => toast?.show({ message: say("cutDone", { tracker }) })),
+          run: () => void gesture(
+            "POST", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/${encodeURIComponent(tracker)}/cut`,
+            undefined, () => say("cutDone", { tracker }),
+          ),
         },
         { text: say("cancel"), tone: "ghost", dismiss: true },
       ],
@@ -302,14 +286,21 @@ export function openTitleConfirm(infoHash: string): void {
           runs: [{ text: say("titleRunning", { trackers: running.map((pair) => pair.tracker).join(", ") }) }],
         }]),
         ...obligationParagraphs(ending),
-        { type: "paragraph", runs: [{ text: say("titleOrigin", { origin: origin.tracker }) }] },
+        {
+          type: "paragraph",
+          runs: [{
+            text: origin.tracker === null ? say("titleOriginAlone") : say("titleOrigin", { origin: origin.tracker }),
+          }],
+        },
       ],
       actions: [
         {
           text: say("titleConfirm"),
           tone: "danger",
-          run: () => void send("PUT", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/exclusions`, { tracker: null })
-            .then(refresh).then(() => toast?.show({ message: say("titleDone", { title: origin.title }) })),
+          run: () => void gesture(
+            "PUT", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/exclusions`, { tracker: null },
+            () => say("titleDone", { title: origin.title }),
+          ),
         },
         { text: say("cancel"), tone: "ghost", dismiss: true },
       ],
@@ -325,8 +316,7 @@ export function openTitleConfirm(infoHash: string): void {
  * @param message What is said once it is lifted.
  */
 function include(infoHash: string, tracker: string | null, message: string): void {
-  void send("DELETE", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/exclusions`, { tracker })
-    .then(refresh).then(() => toast?.show({ message }));
+  void gesture("DELETE", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/exclusions`, { tracker }, () => message);
 }
 
 /* A PAIR'S CUT, from the torrent's panel: `<origin hash>:<tracker>`. */
@@ -364,17 +354,10 @@ function search(infoHash: string, tracker: string | null): void {
   const subject = `${infoHash}:${tracker ?? ""}`;
   if (asking.has(subject)) return;
   asking.add(subject);
-  void send<{ queued: boolean; trackers: string[]; startsAt: number | null }>(
+  void gesture<{ queued: boolean; trackers: string[]; startsAt: number | null }>(
     "POST", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/search`, { tracker },
-  )
-    .then((answer) => {
-      const waiting = typeof answer === "object" && answer !== null && answer.startsAt !== null;
-      toast?.show({ message: say(waiting ? "searchWaiting" : "searchQueued") });
-    })
-    // THE ONE REFUSAL (a duplicate) is said, never swallowed.
-    .catch(() => toast?.show({ message: say("searchDuplicate") }))
-    .then(refresh)
-    .finally(() => asking.delete(subject));
+    (answer) => say(answer !== undefined && answer.startsAt !== null ? "searchWaiting" : "searchQueued"),
+  ).finally(() => asking.delete(subject));
 }
 
 /* « CHERCHER UN CROSS-SEED » on a pair, from the torrent's panel: `<origin hash>:<tracker>`. */

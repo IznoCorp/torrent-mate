@@ -309,6 +309,29 @@ def _folder_identity(folder: Path) -> tuple[int, int] | None:
     return stat.st_dev, stat.st_ino
 
 
+def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]) -> tuple[GroupReport, ...]:
+    """Add to each dry-run report the parent folders its deletion would leave empty.
+
+    Walked in the order the real run deletes in, one set of folders gone for them all: a parent
+    two groups empty between them is named once, under the second.
+
+    Args:
+        judged: Each group's report and its deletion plan.
+
+    Returns:
+        The reports.
+    """
+    gone: set[Path] = set()
+    reports: list[GroupReport] = []
+    for report, plan in judged:
+        emptied: list[Path] = []
+        for root, directory in plan.targets if plan is not None else ():
+            gone.add(directory)
+            emptied.extend(remove_empty_parents(directory, root, gone=gone))
+        reports.append(replace(report, emptied=tuple(str(parent) for parent in emptied)))
+    return tuple(reports)
+
+
 class LibraryDeletion:
     """Deletes media everywhere: their folders, their index rows, their Plex entries."""
 
@@ -516,7 +539,7 @@ class LibraryDeletion:
             decided = _Decided.read(permit, [plan for _report, plan in judged if plan is not None])
             judged = [self._held_back(report, plan, decided) for report, plan in judged]
             if not apply:
-                return tuple(report for report, _plan in judged)
+                return _with_emptied_parents(judged)
             done = {
                 plan.item_id: self._delete_one(actor, plan, decided) for _report, plan in judged if plan is not None
             }

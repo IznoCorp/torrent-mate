@@ -133,6 +133,38 @@ def test_has_active_obligation_false_without_store() -> None:
     assert auth.has_active_obligation("anything") is False
 
 
+def test_has_active_obligation_survives_an_unreadable_pair_table(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The obligation answers first: an owing torrent stays owing, another is « unknown », never an error."""
+
+    def _locked(source_hash: str) -> list[object]:
+        raise sqlite3.OperationalError("database is locked")
+
+    store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
+    monkeypatch.setattr(store.cross_seed_pairs, "of_source", _locked)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
+
+    assert auth.has_active_obligation("hashOwe") is True
+    assert auth.has_active_obligation("hashFree") is False
+
+
+@pytest.mark.parametrize("state", ["stopped", "error", "noMatch"])
+def test_has_active_obligation_false_for_a_pair_that_does_not_run(store: ConcreteAcquireStore, state: str) -> None:
+    """Only an active pair seeds the origin's files."""
+    pairs = store.cross_seed_pairs
+    if state == "stopped":
+        pairs.write_outcome("hashorigin", "v3x", state="active", at=1_800_000_000, entry_hash="hashentry")
+        assert pairs.stop("hashorigin", "v3x", "removed", 1_800_000_100)
+    else:
+        pairs.write_outcome("hashorigin", "v3x", state=state, at=1_800_000_000)  # type: ignore[arg-type]
+    pair = pairs.get("hashorigin", "v3x")
+    assert pair is not None and pair.state == state
+    auth = build_delete_authority(store=store, event_bus=EventBus())
+
+    assert auth.has_active_obligation("hashorigin") is False
+
+
 def test_lookup_exception_fail_open_with_mutation_proof(
     store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

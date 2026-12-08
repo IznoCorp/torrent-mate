@@ -65,6 +65,12 @@ export const downloadsKey = ["/api/v1/acquisition/downloads"];
 export const obligationsKey = ["/api/v1/acquisition/obligations"];
 
 /**
+ * The key a media sheet's cross-seed block is cached under — its own, one entry
+ * per medium: the stream's cross-seed events and the cross-seed's gestures refresh it.
+ */
+export const mediaCrossSeedKey = ["/api/v1/media/cross-seed"];
+
+/**
  * Every entry the download client holds, one per tracker it runs on.
  *
  * @returns The query, its answer in the contract's names.

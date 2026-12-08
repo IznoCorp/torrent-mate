@@ -556,8 +556,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     # transient client hiccup) but still carries an ACTIVE seed
     # obligation is ALSO copied — moving it would destroy the
     # download-dir payload and break a seed the tracker still
-    # expects (a hit-and-run). Only a torrent that is neither
-    # seeding nor obligated is moved (space reclaim).
+    # expects (a hit-and-run). The origin of a running cross-seed
+    # counts as obligated: its entry seeds the same files. Only a
+    # torrent that is neither seeding nor obligated is moved (space
+    # reclaim).
     owes_seed = ctx.seed_checker is not None and ctx.seed_checker.has_active_obligation(torrent_hash)
     force_copy = getattr(config.ingest, "force_copy", False)
     is_copy = force_copy or client.is_seeding(torrent) or owes_seed

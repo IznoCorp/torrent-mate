@@ -9,6 +9,7 @@
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { ChipTone } from "../../ui/variants";
+import { dayOf } from "./format";
 
 /** One (torrent, tracker) pair of a cross-seed, in the contract's names. */
 export type CrossSeedPair = Schemas["CrossSeedPair"];
@@ -83,6 +84,45 @@ export function reasonSentence(reason: CrossSeedReason): string {
  */
 export function familyWord(reason: CrossSeedReason): string {
   return i18next.t(`screens.crossSeed.families.${REASON_FAMILY[reason]}`);
+}
+
+/** The sentence a stop is dated by, for each of its causes. */
+const STOPPED_BY: Readonly<Record<NonNullable<CrossSeedPair["stopCause"]>, string>> = {
+  switch: "stoppedBySwitch",
+  removed: "stoppedByCut",
+  gone: "stoppedOutside",
+};
+
+/**
+ * When a pair's state was taken, in words — or nothing when the server has no date.
+ *
+ * @param pair The pair.
+ * @returns The sentence, or null.
+ */
+export function dateSentence(pair: CrossSeedPair): string | null {
+  const say = (key: string, at: number) => i18next.t(`screens.crossSeed.panel.${key}`, { date: dayOf(at) });
+  if (pair.state === "stopped" && pair.stoppedAt !== null) return say(STOPPED_BY[pair.stopCause ?? "removed"], pair.stoppedAt);
+  if (pair.at === null) return null;
+  const uploaded = pair.via === "upload";
+  if (pair.state === "active") return say(uploaded ? "published" : "injected", pair.at);
+  return say(uploaded ? "publishTried" : "tried", pair.at);
+}
+
+// The seconds in a minute, and the delay from which it is said in minutes: under
+// two, rounding to a minute would misstate it (the default 30 s read « 1 min »).
+const SECONDS_PER_MINUTE = 60;
+const SAID_IN_MINUTES_FROM = 2 * SECONDS_PER_MINUTE;
+
+/**
+ * The engine's delay between two searches, in words.
+ *
+ * @param seconds The delay.
+ * @returns The delay in seconds under two minutes, in minutes above.
+ */
+export function delayWords(seconds: number): string {
+  return seconds < SAID_IN_MINUTES_FROM
+    ? i18next.t("screens.crossSeed.panel.delaySeconds", { seconds })
+    : i18next.t("screens.crossSeed.panel.delayMinutes", { minutes: Math.round(seconds / SECONDS_PER_MINUTE) });
 }
 
 /**
@@ -166,14 +206,17 @@ export function trackerOffBy(tracker: Schemas["Tracker"] | undefined): TrackerOf
  *     (§ 17 point 1), whatever the pair's state.
  * @param trackerOn Whether the pair's tracker is itself on — neither switched
  *     off by the operator nor down.
+ * @param engineEnabled Whether the engine's own switch is on: off, it refuses
+ *     every search, on every tracker (M6). Unread, it is not said off.
  * @returns True on a pair with no match, in error, not yet searched or stopped,
  *     neither excluded nor already searching, its original complete, its
- *     tracker on and its switch on.
+ *     tracker on, its switch on and the engine on.
  */
 export function isSearchable(
   pair: CrossSeedPair, titleExcluded: boolean, originComplete: boolean, trackerEnabled: boolean, trackerOn: boolean,
+  engineEnabled = true,
 ): boolean {
-  return isEligible(pair, titleExcluded, originComplete) && trackerOn && trackerEnabled;
+  return isEligible(pair, titleExcluded, originComplete) && trackerOn && trackerEnabled && engineEnabled;
 }
 
 /**

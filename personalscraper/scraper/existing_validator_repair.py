@@ -48,6 +48,7 @@ def _fetch_season_episodes(
     tmdb: TMDBClient,
     tmdb_id: int,
     season_numbers: list[int],
+    failed: list[int] | None = None,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     """Fetch TMDB episode data for one or more seasons.
 
@@ -55,6 +56,7 @@ def _fetch_season_episodes(
         tmdb: TMDBClient instance.
         tmdb_id: TMDB series ID.
         season_numbers: List of season numbers to fetch.
+        failed: When given, receives each season the provider did not answer for.
 
     Returns:
         Dict mapping ``(season, episode)`` to the per-episode payload (title,
@@ -73,6 +75,8 @@ def _fetch_season_episodes(
                 api_episodes[(s_num, e_num)] = _repair_episode_payload(ep)
         except (OSError, ConnectionError, TimeoutError) as e:
             log.warning("repair_season_fetch_failed", season=s_num, error=str(e))
+            if failed is not None:
+                failed.append(s_num)
     return api_episodes
 
 
@@ -80,6 +84,7 @@ def _fetch_season_episodes_tvdb(
     tvdb: TVDBClient,
     tvdb_id: int,
     season_numbers: list[int],
+    failed: list[int] | None = None,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     """Fetch TVDB episode data for one or more seasons.
 
@@ -90,6 +95,7 @@ def _fetch_season_episodes_tvdb(
         tvdb: TVDBClient instance.
         tvdb_id: TVDB series ID.
         season_numbers: List of season numbers to fetch.
+        failed: When given, receives each season the provider did not answer for.
 
     Returns:
         Dict mapping ``(season, episode)`` to the per-episode payload (title,
@@ -107,6 +113,8 @@ def _fetch_season_episodes_tvdb(
                 api_episodes[(s_num, e_num)] = _repair_episode_payload(ep)
         except (OSError, ConnectionError, TimeoutError) as e:
             log.warning("repair_season_fetch_failed_tvdb", season=s_num, error=str(e))
+            if failed is not None:
+                failed.append(s_num)
     return api_episodes
 
 

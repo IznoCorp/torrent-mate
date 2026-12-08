@@ -1264,3 +1264,60 @@ def test_a_sandbox_never_deletes_its_own_root(
 
     assert client.deletes == [(_HASH_A, False)]
     assert result.files_kept_because == ("outsideSandbox",)
+
+
+# -- K6 P5: an entry that leaves with its origin stops its cross-seed pair ------------------------
+
+
+def _active_pair(store: ConcreteAcquireStore, origin: str, entry: str, tracker: str) -> None:
+    """Write an active pair of *origin* whose cross-seed is *entry*."""
+    store.cross_seed_pairs.write_outcome(origin, tracker, state="active", at=_NOW - 50, via="search", entry_hash=entry)
+
+
+def test_a_pair_whose_entry_left_is_stopped_removed_and_not_excluded(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """The origin leaves with its cross-seed: that pair stops ``removed``; a pair whose entry stays runs on."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient(
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
+    )
+    _active_pair(store, _HASH_A, _HASH_B, "draupnirr")
+    _active_pair(store, _HASH_A, _HASH_C, "v3x")
+    bus, _ = events
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    left = store.cross_seed_pairs.get(_HASH_A, "draupnirr")
+    stayed = store.cross_seed_pairs.get(_HASH_A, "v3x")
+    assert left is not None and stayed is not None
+    assert (left.state, left.stop_cause, left.stopped_at, left.entry_hash) == ("stopped", "removed", _NOW, None)
+    assert not store.cross_seed_pairs.is_excluded(_HASH_A, "draupnirr", (f"hash:{_HASH_A}",))
+    assert (stayed.state, stayed.entry_hash) == ("active", _HASH_C)
+
+
+def test_a_pair_store_fault_does_not_undo_the_removal(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The entry has left: a pair table that fails is logged, the obligation is released and the event sent."""
+
+    def _locked(entry_hash: str) -> list[object]:
+        raise sqlite3.OperationalError("database is locked")
+
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release.2026.1080p")])
+    oid = _obligation(store, _HASH_A)
+    monkeypatch.setattr(store.cross_seed_pairs, "by_entry", _locked)
+    bus, seen = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert result.removed == (_HASH_A,)
+    assert _released(store, oid)[1] == "removedHere"
+    assert len(seen) == 1

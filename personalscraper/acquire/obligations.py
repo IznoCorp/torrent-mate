@@ -13,7 +13,12 @@ One pass asks the torrent client ONCE about every unreleased obligation
   the torrent is gone) — a client
   restarting and answering before its torrents are loaded must not release
   anything, because a FALSE release lets the disk cleaner delete files a
-  torrent still seeds (``DeleteAuthority`` stops vetoing a released row);
+  torrent still seeds (``DeleteAuthority`` stops vetoing a released row). A cross-seed
+  pair running that torrent is excluded and stopped (``gone``) with the release: what was
+  removed outside the application does not come back by itself;
+* a running pair whose entry has no unreleased obligation is looked up in the same call
+  and confirmed gone the same way, on its own ``absent_since``. An entry with an
+  obligation is timed by the obligation alone;
 * a client error ends the pass with no write (fail-soft, logged).
 
 Pure of any clock: the caller passes ``now``. After each write that changed a row
@@ -34,8 +39,10 @@ from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Sequence
+
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import SatisfiedBy, SeedObligation
+    from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.core.event_bus import EventBus
@@ -137,6 +144,91 @@ class ObligationSweepReport:
     client_error: bool
 
 
+def _running_pairs(store: AcquireStore) -> list[CrossSeedPair]:
+    """Return the active pairs that name a client entry.
+
+    Fail-soft: the obligations are settled whatever the pair table answers.
+
+    Args:
+        store: The acquire store.
+
+    Returns:
+        The pairs, empty when the table cannot be read.
+    """
+    try:
+        return [p for p in store.cross_seed_pairs.all() if p.state == "active" and p.entry_hash is not None]
+    except Exception:  # fail-soft: the next pass reads them again
+        log.warning("acquire.obligations.pairs_unreadable", exc_info=True)
+        return []
+
+
+def _stop_gone(store: AcquireStore, pair: CrossSeedPair, now: int) -> None:
+    """Exclude and stop one running pair whose cross-seed left the client outside the application.
+
+    Args:
+        store: The acquire store.
+        pair: The pair whose entry is confirmed gone.
+        now: Unix epoch seconds of the pass.
+    """
+    # Excluded first: a stop that then fails leaves a pair the engine will not put back.
+    store.cross_seed_pairs.exclude_pair(pair.source_hash, pair.tracker)
+    store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "gone", now)
+    log.info("acquire.obligations.pair_gone", info_hash=pair.source_hash, tracker=pair.tracker)
+
+
+def _stop_released_pairs(store: AcquireStore, entry_hash: str, now: int) -> None:
+    """Stop the running pairs of an entry whose obligation was just released as gone.
+
+    Fail-soft: the release stands whatever the pair table answers. A pair left running has no
+    obligation any more, so its own clock takes it from the next pass.
+
+    Args:
+        store: The acquire store.
+        entry_hash: The info-hash of the entry confirmed gone.
+        now: Unix epoch seconds of the pass.
+    """
+    try:
+        for pair in store.cross_seed_pairs.by_entry(entry_hash):
+            if pair.state == "active":
+                _stop_gone(store, pair, now)
+    except Exception:  # fail-soft: the release is written; the pass goes on
+        log.warning("acquire.obligations.pair_stop_failed", info_hash=entry_hash, exc_info=True)
+
+
+def _time_pairs(
+    store: AcquireStore,
+    pairs: Sequence[CrossSeedPair],
+    *,
+    obliged: Collection[str],
+    held: Collection[str],
+    now: int,
+    confirm_absent_after_s: int,
+) -> None:
+    """Run the absence clock of the running pairs whose entry has no obligation of its own.
+
+    Fail-soft, pair by pair: a write that fails is retried by the next pass.
+
+    Args:
+        store: The acquire store.
+        pairs: The running pairs read at the start of the pass.
+        obliged: The lower-case hashes with an unreleased obligation: timed there, never here.
+        held: The lower-case hashes the client holds, in this instance's scope or not.
+        now: Unix epoch seconds of the pass.
+        confirm_absent_after_s: How long an entry must stay absent before its pair is stopped.
+    """
+    for pair in pairs:
+        try:
+            if pair.entry_hash in obliged or pair.entry_hash in held:
+                if pair.absent_since is not None:
+                    store.cross_seed_pairs.clear_absent(pair.source_hash, pair.tracker)
+            elif pair.absent_since is None:
+                store.cross_seed_pairs.mark_absent(pair.source_hash, pair.tracker, now)
+            elif now - pair.absent_since >= confirm_absent_after_s:
+                _stop_gone(store, pair, now)
+        except Exception:  # fail-soft: one pair's write never ends the pass
+            log.warning("acquire.obligations.pair_stop_failed", info_hash=pair.entry_hash, exc_info=True)
+
+
 def sweep_obligations(
     store: AcquireStore,
     client: _SweepClient,
@@ -147,17 +239,17 @@ def sweep_obligations(
     scope: TorrentScope | None,
     confirm_absent_after_s: int = 1800,
 ) -> ObligationSweepReport:
-    """Run one sweep pass over the unreleased obligations.
+    """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.
 
     Args:
-        store: The acquire store (``store.seed`` is read and written).
+        store: The acquire store (``store.seed`` and ``store.cross_seed_pairs`` are read and written).
         client: A torrent client answering ``get_by_hashes``.
         now: Unix epoch seconds stamped on every write of this pass.
         rule: The reading of « met ».
         event_bus: Bus the ``SeedObligationSatisfied`` / ``SeedObligationReleased``
             events are emitted on, one per write that changed a row.
         confirm_absent_after_s: How long a torrent must stay absent before its
-            obligation is released.
+            obligation is released, or its pair stopped.
         scope: REQUIRED — what this instance owns in a shared client, or ``None`` (the whole
             client, as before); never defaulted, so a caller
             cannot silently act unscoped. Under a scope an obligation whose torrent sits in
@@ -168,11 +260,14 @@ def sweep_obligations(
         The :class:`ObligationSweepReport` of the pass.
     """
     open_rows = store.seed.list_unreleased()
-    if not open_rows:
+    pairs = _running_pairs(store)
+    obliged = {o.info_hash.lower() for o in open_rows}
+    wanted = obliged | {p.entry_hash for p in pairs if p.entry_hash is not None}
+    if not wanted:
         return ObligationSweepReport(0, 0, 0, 0, client_error=False)
 
     try:
-        items, foreign = lookup_scoped(client, {o.info_hash.lower() for o in open_rows}, scope)
+        items, foreign = lookup_scoped(client, wanted, scope)
     except Exception:  # fail-soft: a client failure ends the pass with no write, the next tick retries
         log.warning("acquire.obligations.client_error", open=len(open_rows), exc_info=True)
         return ObligationSweepReport(len(open_rows), 0, 0, 0, client_error=True)
@@ -205,6 +300,8 @@ def sweep_obligations(
         elif now - obligation.absent_since >= confirm_absent_after_s:
             if store.seed.release(obligation.id, now, "goneFromClient"):
                 released += 1
+                # Before the event: whoever reads on hearing it sees the pair stopped.
+                _stop_released_pairs(store, obligation.info_hash, now)
                 event_bus.emit(
                     SeedObligationReleased(
                         info_hash=obligation.info_hash,
@@ -212,6 +309,15 @@ def sweep_obligations(
                         released_by="goneFromClient",
                     )
                 )
+
+    _time_pairs(
+        store,
+        pairs,
+        obliged=obliged,
+        held=by_hash.keys() | foreign,
+        now=now,
+        confirm_absent_after_s=confirm_absent_after_s,
+    )
 
     log.info(
         "acquire.obligations.swept",

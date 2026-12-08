@@ -28,7 +28,7 @@ from personalscraper.acquire.domain import (
 
 _PAIR_COLUMNS = (
     "source_hash, tracker, state, reason, candidate, via, at, stopped_at, stop_cause, entry_hash, "
-    "attempt_hash, attempt_at"
+    "attempt_hash, attempt_at, absent_since"
 )
 
 
@@ -54,6 +54,7 @@ def _row_to_pair(row: sqlite3.Row | tuple[object, ...]) -> CrossSeedPair:
         entry_hash=cast("str | None", row[9]),
         attempt_hash=cast("str | None", row[10]),
         attempt_at=cast("float | None", row[11]),
+        absent_since=cast("float | None", row[12]),
     )
 
 
@@ -250,7 +251,7 @@ class _CrossSeedPairSubStore:
                     return False
             self._conn.execute(
                 f"INSERT OR REPLACE INTO cross_seed_pair ({_PAIR_COLUMNS}) "  # noqa: S608
-                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL)",
                 (source, tracker, state, reason, candidate, via, at, entry),
             )
         return True
@@ -273,11 +274,43 @@ class _CrossSeedPairSubStore:
         with self._write_tx(self._conn):
             cursor = self._conn.execute(
                 "UPDATE cross_seed_pair SET state = 'stopped', stop_cause = ?, stopped_at = ?, "
-                "entry_hash = NULL, attempt_hash = NULL, attempt_at = NULL "
+                "entry_hash = NULL, attempt_hash = NULL, attempt_at = NULL, absent_since = NULL "
                 "WHERE source_hash = ? AND tracker = ? AND (state = 'active' OR attempt_hash IS NOT NULL)",
                 (cause, at, source_hash.lower(), tracker),
             )
         return cursor.rowcount == 1
+
+    def mark_absent(self, source_hash: str, tracker: str, seen_at: float) -> bool:
+        """Record the first pass that did not find a running pair's entry in the client.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            seen_at: When that pass ran.
+
+        Returns:
+            ``True`` when this call marked it; ``False`` when the pair is not active or already marked.
+        """
+        with self._write_tx(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE cross_seed_pair SET absent_since = ? "
+                "WHERE source_hash = ? AND tracker = ? AND state = 'active' AND absent_since IS NULL",
+                (seen_at, source_hash.lower(), tracker),
+            )
+        return cursor.rowcount == 1
+
+    def clear_absent(self, source_hash: str, tracker: str) -> None:
+        """Forget a pair's absence.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE cross_seed_pair SET absent_since = NULL WHERE source_hash = ? AND tracker = ?",
+                (source_hash.lower(), tracker),
+            )
 
     def exclude_pair(self, source_hash: str, tracker: str) -> None:
         """Exclude one pair from the engine's passes; excluding it again changes nothing.
