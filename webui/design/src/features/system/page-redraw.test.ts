@@ -1,9 +1,8 @@
 // The Système page draws again for what it reads, never because its host did.
 //
-// The host draws again for every answer of a re-read (`useRights` follows the whole cache), and a page that
-// followed it drew all its sections once per answer: on a slow processor the pull's wheel outlived its reload
-// (R223). No renderer that can update is installed here, so what is held is that React is told to skip the
-// page when its parent draws.
+// A page that follows its host's draws draws all its sections at each: when the host drew at every answer of
+// a re-read, the pull's wheel outlived its reload on a slow processor (R223). No renderer that can update is
+// installed here, so what is held is that React is told to skip the page when its parent draws.
 import { describe, expect, it } from "vitest";
 import { SystemPage } from "./page";
 
