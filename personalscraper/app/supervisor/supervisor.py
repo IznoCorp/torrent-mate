@@ -21,7 +21,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   pauses and waits on ``pipeline.lock`` as the pipeline lane does, and the two lanes exclude each
   other: no tunnel starts while a pipeline-lane request waits or runs (O-13 A: the waiting one runs
   once the running tunnels end), and no pipeline-lane request starts while a tunnel runs (its worker
-  would lose ``pipeline.lock`` to the tunnel's lock). The admission is saved BEFORE the worker is
+  would lose ``pipeline.lock`` to the tunnel's lock). The jobs lane (K8) takes no lock and does not
+  pause: two requests at once, at most one heavy job, never two identical ones. A maintenance write is
+  a pipeline-lane request and follows its rules. The admission is saved BEFORE the worker is
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
   request settled, its ``pipeline_run`` row still ``running`` is closed ``killed``, and the
@@ -68,6 +70,7 @@ from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
+from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.launcher import (
     KILLED_EXIT,
@@ -83,6 +86,7 @@ from personalscraper.app.supervisor.model import (
     RunOptions,
     RunRequest,
     RunTrigger,
+    ScheduledJob,
     Settlement,
     WaitReason,
 )
@@ -135,6 +139,9 @@ MAX_CONSECUTIVE_TICK_FAILURES: Final = 30
 #: Attempts to start a request's worker that fail for a transient cause before it is abandoned
 #: (about ten seconds of admission ticks: an fd or memory shortage that lasts longer is not brief).
 MAX_WORKER_START_ATTEMPTS: Final = 5
+
+#: How many requests of the jobs lane run at once: a long index never delays the hourly passes.
+JOBS_ROOM: Final = 2
 
 #: The ``errno`` of a start failure that may pass (a resource shortage): the head is retried.
 _TRANSIENT_START_ERRNOS: Final = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN})
@@ -312,6 +319,19 @@ def pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _heavy(request: RunRequest) -> bool:
+    """Whether a jobs-lane request writes the index for a long time.
+
+    Args:
+        request: The request.
+
+    Returns:
+        ``True`` for a scheduled job the catalogue marks heavy.
+    """
+    job = request.asked_job
+    return isinstance(job, ScheduledJob) and any(spec.heavy and spec.id == job.job for spec in JOBS.values())
 
 
 def _settlement_of(code: int) -> Settlement:
@@ -849,15 +869,15 @@ class Supervisor:
                 self._settle(request, Settlement.INTERRUPTED, now, exit_code=None, dead_pid=dead_pid)
             return
         self._unreadable_reads.pop(request.uid, None)
-        # Only a lane that takes ``pipeline.lock`` can lose it: an acquisition worker that vanished
-        # unseen may have run (its passes write as they go), so it is settled, never run a second time.
+        # Only a lane that takes ``pipeline.lock`` can lose it: an acquisition or job worker that vanished
+        # unseen may have run (it writes as it goes), so it is settled, never run a second time.
         # A gone tunnel worker is settled from its tunnel (``_settle_gone_tunnel``); one here is silent
         # but alive, and its run is not started twice beside it.
         if (
             gone
             and outcome is None
             and request.heartbeat_at == request.admitted_at
-            and request.kind is not RunKind.ACQUISITION
+            and request.kind.lane is Lane.PIPELINE
         ):
             self._requeue_lost_lock(request)
             return
@@ -987,9 +1007,6 @@ class Supervisor:
             if lane is Lane.TUNNEL and not self._config.pipeline.tunnels.enabled:
                 # Tunnels off (production's default): the lane admits nothing; nothing asks one either.
                 continue
-            if lane is Lane.JOBS:
-                # No worker body runs a job yet, and nothing asks one.
-                continue
             self._admit_lane(lane, now)
 
     def _room(self, lane: Lane) -> int:
@@ -999,15 +1016,19 @@ class Supervisor:
             lane: The lane.
 
         Returns:
-            ``pipeline.tunnels.max_parallel`` for the tunnel lane, one for the others.
+            ``pipeline.tunnels.max_parallel`` for the tunnel lane, :data:`JOBS_ROOM` for the jobs lane,
+            one for the others.
         """
+        if lane is Lane.JOBS:
+            return JOBS_ROOM
         return self._config.pipeline.tunnels.max_parallel if lane is Lane.TUNNEL else 1
 
     def _admit_lane(self, lane: Lane, now: float) -> None:
         """Start the heads of *lane* while it has room and nothing blocks it; else record why they wait.
 
         The pipeline and acquisition lanes record the reason on their head; the tunnel lane on every
-        tunnel still queued, so each card reads its wait (DESIGN § 2.3, « the others wait visibly »).
+        tunnel still queued, so each card reads its wait (DESIGN § 2.3, « the others wait visibly »);
+        the jobs lane on every request still queued, since one passed over is not its head.
 
         Args:
             lane: The lane.
@@ -1025,7 +1046,7 @@ class Supervisor:
             if not self._start(head, now):
                 return
             head = self._head(lane, held)
-        if lane is Lane.TUNNEL:
+        if lane in (Lane.TUNNEL, Lane.JOBS):
             for waiting in runs.queued(lane):
                 # One waiting on a held folder waits behind the run that holds it, whatever stops the lane.
                 self._wait(waiting, WaitReason.BEHIND_RUN if waiting.uid in held else reason)
@@ -1064,10 +1085,13 @@ class Supervisor:
         Returns:
             The oldest queued request — in the tunnel lane, the oldest whose tunnel has no request
             running (a rescrape queued behind its tunnel's run waits for it: its worker would only
-            find the tunnel's lock held) and that does not wait on a held folder; ``None`` when there
+            find the tunnel's lock held) and that does not wait on a held folder; in the jobs lane, the
+            oldest identical to none running, and not heavy while a heavy one runs; ``None`` when there
             is none.
         """
         runs = self._store.runs
+        if lane is Lane.JOBS:
+            return self._head_job()
         if lane is not Lane.TUNNEL:
             return runs.first_queued(lane)
         running = {request.tunnel_job.tunnel_id for request in runs.running(lane)}
@@ -1076,6 +1100,25 @@ class Supervisor:
                 request
                 for request in runs.queued(lane)
                 if request.tunnel_job.tunnel_id not in running and request.uid not in held
+            ),
+            None,
+        )
+
+    def _head_job(self) -> RunRequest | None:
+        """The request the jobs lane starts next.
+
+        Returns:
+            The oldest queued request that may run beside those running; ``None`` when there is none.
+        """
+        runs = self._store.runs
+        running = runs.running(Lane.JOBS)
+        asked = {request.options_json for request in running}
+        heavy_running = any(_heavy(request) for request in running)
+        return next(
+            (
+                request
+                for request in runs.queued(Lane.JOBS)
+                if request.options_json not in asked and not (heavy_running and _heavy(request))
             ),
             None,
         )
@@ -1092,9 +1135,9 @@ class Supervisor:
             (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
             the tunnel lane, O-13 A); ``pipeline_lock_held`` when ``pipeline.lock`` or a scrape-resolve
             lock is held (the worker would lose the race); ``None`` otherwise, and always for the
-            acquisition lane, which neither pauses nor locks.
+            acquisition and jobs lanes, which neither pause nor lock.
         """
-        if lane is Lane.ACQUISITION:
+        if lane in (Lane.ACQUISITION, Lane.JOBS):
             return None
         if self._excluded(lane):
             return WaitReason.BEHIND_RUN
