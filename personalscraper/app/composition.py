@@ -33,6 +33,7 @@ from personalscraper.app.services import (
     AcquisitionServices,
     AppServices,
     NotificationServices,
+    SystemServices,
     TrackerServices,
     TunnelServices,
 )
@@ -591,9 +592,32 @@ def build_app_services(
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
         trackers=_build_tracker_services(config, app_store, event_bus),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
+        system=_build_system_services(config, app_store, runs),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,
+    )
+
+
+def _build_system_services(config: Config, app_store: AppStore, runs: RunService) -> SystemServices:
+    """Build the system's and maintenance's services (K8), inert: the stores are opened at each call.
+
+    Args:
+        config: The typed configuration; ``indexer.db_path`` is resolved.
+        app_store: The environment's ``app.db``.
+        runs: The queue's one enqueue.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return SystemServices(
+        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db),
+        history=RunHistory(index_db),
     )
 
 

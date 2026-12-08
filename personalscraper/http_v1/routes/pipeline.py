@@ -1,4 +1,4 @@
-"""The ``pipeline`` tag's routes: asking a run, reading the pipeline and moving its levers (K4b P21, § 20, L20).
+"""The ``pipeline`` tag's routes: asking a run, reading the pipeline, its levers (K4b P21, § 20, L20), its history.
 
 The levers act over every lane (O-6 A): the pause stops admission and each tunnel at its next rung
 boundary, the kill signals every running tunnel and pipeline-lane worker (each tunnel left
@@ -7,11 +7,13 @@ boundary, the kill signals every running tunnel and pipeline-lane worker (each t
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path, Query
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.history import reads
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunOptions, RunTrigger
 from personalscraper.app.tunnels.levers import PipelineView
@@ -24,6 +26,9 @@ from personalscraper.http_v1.models.pipeline import (
     PipelineStateAnswer,
     PipelineStep,
     RunAnswer,
+    RunDetail,
+    RunHistory,
+    RunSummary,
     WatcherAnswer,
     WatcherBody,
 )
@@ -234,3 +239,69 @@ def run_pipeline(
     """
     asked = app_services.runs.ask_run(signed_in, trigger=RunTrigger.WEB, options=RunOptions())
     return RunAnswer(state=asked.state, uid=asked.uid)
+
+
+@router.get(
+    "/pipeline/history",
+    operation_id="readPipelineHistory",
+    response_model=RunHistory,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_pipeline_history(
+    app_services: Annotated[AppServices, Depends(services)],
+    limit: Annotated[int, Query(description="how many runs, at most")] = reads.DEFAULT_PAGE_SIZE,
+    offset: Annotated[int, Query(description="how many to skip")] = 0,
+    sort: Annotated[
+        Literal["started_at", "-started_at"], Query(description="oldest or newest first; newest by default")
+    ] = "-started_at",
+    kind: Annotated[reads.RunKindFilter, Query(description="which runs; all by default")] = reads.RunKindFilter.ALL,
+) -> RunHistory:
+    """The recent runs, a page at a time, and whether the list can be trusted.
+
+    Args:
+        app_services: The application services.
+        limit: The most runs.
+        offset: How many to skip.
+        sort: Oldest or newest first.
+        kind: Which runs.
+
+    Returns:
+        The page; ``degraded`` when the history cannot be read.
+
+    Raises:
+        AppForbidden: ``right.missing`` (``system.view``), from the perimeter.
+    """
+    page = app_services.system.history.page(limit=limit, offset=offset, ascending=sort == "started_at", kind=kind)
+    return RunHistory(runs=[RunSummary.of(run) for run in page.runs], total=page.total, degraded=page.degraded)
+
+
+@router.get(
+    "/pipeline/history/{runUid}",
+    operation_id="readRun",
+    response_model=RunDetail,
+    status_code=200,
+    responses={**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]},
+)
+def read_run(
+    run_uid: Annotated[str, Path(alias="runUid", description="the run")],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> RunDetail:
+    """One passage: what triggered it, how it ended, its steps and its raw output.
+
+    Args:
+        run_uid: The run.
+        app_services: The application services.
+
+    Returns:
+        The run.
+
+    Raises:
+        AppForbidden: ``right.missing`` (``system.view``), from the perimeter.
+        AppNotFound: ``route.unknown`` when no run has that uid.
+        AppUnavailable: ``library.unavailable`` when the history cannot be read.
+    """
+    run = app_services.system.history.run(run_uid)
+    if run is None:
+        raise AppNotFound("No run carries that identifier.", code=RefusalCode.ROUTE_UNKNOWN)
+    return RunDetail.of(run)
