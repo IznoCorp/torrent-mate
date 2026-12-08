@@ -7,6 +7,10 @@
       "notesHidden": "Notes masquées.",
       "hint": "Ouvrez le menu pour afficher les notes de conception."
     },
+    "frame": {
+      "leave": "Sortir du cadre",
+      "enter": "Revenir au cadre"
+    },
     "scenarioToggle": {
       "toDense": "Passer au monde dense",
       "toReal": "Revenir au monde réel",

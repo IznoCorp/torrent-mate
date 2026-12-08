@@ -44,7 +44,7 @@ class SuggestionRejectionRepository:
         self._lock = lock if lock is not None else threading.RLock()
 
     @serialised
-    def add(self, account_id: str, key: SuggestionKey, *, now: float) -> None:
+    def add(self, account_id: str, key: SuggestionKey, *, now: float) -> bool:
         """Record that an account rejected a title; one already recorded is left as it was.
 
         Args:
@@ -52,14 +52,18 @@ class SuggestionRejectionRepository:
             key: The title, ``(provider, provider_id, kind)``.
             now: When it was rejected (epoch seconds).
 
+        Returns:
+            Whether it was recorded now.
+
         Raises:
             sqlite3.IntegrityError: The account does not exist.
         """
-        self._conn.execute(
+        cursor = self._conn.execute(
             "INSERT INTO suggestion_rejection (account_id, provider, provider_id, kind, rejected_at)"
             " VALUES (?, ?, ?, ?, ?) ON CONFLICT (account_id, provider, provider_id, kind) DO NOTHING",
             (account_id, *key, now),
         )
+        return cursor.rowcount > 0
 
     @serialised
     def remove(self, account_id: str, key: SuggestionKey) -> bool:
@@ -125,14 +129,17 @@ class AccountRejections:
         """
         return self._app_store.suggestion_rejections.rejected(actor.account_id, keys)
 
-    def reject(self, actor: Actor, key: SuggestionKey) -> None:
+    def reject(self, actor: Actor, key: SuggestionKey) -> bool:
         """Record that the actor's account rejected a title.
 
         Args:
             actor: Whose rejection it is.
             key: The title.
+
+        Returns:
+            Whether the account had not rejected it before.
         """
-        self._app_store.suggestion_rejections.add(actor.account_id, key, now=self._clock())
+        return self._app_store.suggestion_rejections.add(actor.account_id, key, now=self._clock())
 
     def undo(self, actor: Actor, key: SuggestionKey) -> bool:
         """Forget the actor's account's rejection of a title.

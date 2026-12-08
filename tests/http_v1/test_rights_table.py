@@ -25,10 +25,12 @@ _MAQUETTE_TABLE = DESIGN_SRC / "mocks" / "operation-rights.ts"
 _WRITE_METHODS = frozenset({"post", "put", "patch", "delete"})
 
 #: The ruled corrections to the source's ``null`` (DESIGN C.6): the sign-in
-#: operations ask no session; the account's own writes (notification choices and
-#: devices, its password, its seen mark on a closed tunnel, the end of one of its sessions, its notices marked
-#: read) are refused on a read-only instance (2026-10-03: no right, but a write).
+#: operations and the deploy's health read (K9-G1) ask no session; the account's own
+#: writes (notification choices and devices, its password, its seen mark on a closed
+#: tunnel, the end of one of its sessions, its notices marked read) are refused on a
+#: read-only instance (2026-10-03: no right, but a write).
 _OVERRIDES: dict[str, Requirement] = {
+    "readHealth": Public(),
     "signIn": Public(),
     "signInWithPlex": Public(),
     "startPlexSignIn": Public(),

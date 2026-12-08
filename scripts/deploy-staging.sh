@@ -84,6 +84,9 @@ rsync -a --delete \
 
 # ── Stamp: "branch @ sha" so staging's /api/version shows the branch context ──
 printf '%s @ %s\n' "$branch" "$sha" > personalscraper/web/static/BUILD_COMMIT
+# v1 reads its own folder (GET /api/v1/health, /api/v1/version).
+mkdir -p personalscraper/build_stamp
+printf '%s @ %s\n' "$branch" "$sha" > personalscraper/build_stamp/BUILD_COMMIT
 
 # ── Reinstall the backend (from the lock) into the staging venv (per-clone isolation) ─────────
 # --locked: install exactly uv.lock (fails if it disagrees with pyproject.toml, never re-resolves);

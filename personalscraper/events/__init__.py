@@ -24,6 +24,8 @@ from __future__ import annotations
 from personalscraper import pipeline_events as _pipeline_events  # noqa: F401
 from personalscraper.acquire import events as _acquire_events  # noqa: F401
 from personalscraper.acquire.events import (
+    AcquisitionChanged,
+    BrokenObligationSeen,
     CrossSeedInjected,
     CrossSeedRejected,
     CrossSeedSearched,
@@ -38,6 +40,7 @@ from personalscraper.acquire.events import (
     SeedObligationSatisfied,
     SeriesFollowed,
     SeriesUnfollowed,
+    SuggestionsChanged,
     TrackerAuthFailed,
     TrackerDisabled,
     TrackerReenabled,
@@ -68,6 +71,7 @@ from personalscraper.indexer.events import (
     BackfillSkipped,
     BackfillStarted,
     DiskFullWarning,
+    LibraryItemsDeleted,
     LibraryScanCompleted,
     LibraryScanSkipped,
 )
@@ -87,10 +91,12 @@ from personalscraper.verify import events as _verify_events  # noqa: F401
 from personalscraper.verify.events import VerifyItemDone
 
 __all__ = [
+    "AcquisitionChanged",
     "BackfillCompleted",
     "BackfillItemCompleted",
     "BackfillSkipped",
     "BackfillStarted",
+    "BrokenObligationSeen",
     "CircuitBreakerClosed",
     "CircuitBreakerHalfOpened",
     "CircuitBreakerOpened",
@@ -102,6 +108,7 @@ __all__ = [
     "GrabSucceeded",
     "ItemDispatched",
     "ItemProgressed",
+    "LibraryItemsDeleted",
     "LibraryScanCompleted",
     "LibraryScanSkipped",
     "LockedCapabilityUnresolved",
@@ -125,6 +132,7 @@ __all__ = [
     "StepCompleted",
     "StepErrored",
     "StepStarted",
+    "SuggestionsChanged",
     "TrackerAuthFailed",
     "TrackerDisabled",
     "TrackerReenabled",

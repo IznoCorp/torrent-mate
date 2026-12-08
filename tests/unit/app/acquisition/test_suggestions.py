@@ -23,6 +23,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.suggestions import SuggestionKey, Suggestions
 from personalscraper.app.errors import AppBadRequest, AppForbidden, RefusalCode
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 
 _CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
@@ -142,6 +143,7 @@ def _service(
         cursor_key=lambda: key,
         rejections=rejections if rejections is not None else _Rejections({}),
         owner=lambda: "account-owner",
+        bus=EventBus(),
     )
     return service, held
 

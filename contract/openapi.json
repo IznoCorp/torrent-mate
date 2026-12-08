@@ -5373,6 +5373,63 @@
         "x-unseeded": "whether a restart is owed: layer state the engine holds in its STORE, not in a fixture. The instance's read-only ceiling left this answer: it is the account's forbidden writes (ruling 23, F66)."
       }
     },
+    "/health": {
+      "get": {
+        "operationId": "readHealth",
+        "x-rights": null,
+        "summary": "That the server answers, and the commit it serves",
+        "description": "PUBLIC, no session (K9-G1): a deploy script reads it, not the interface. `buildCommit` is the commit the process booted with, never read again afterwards, or `dev` where no deploy stamped one.",
+        "tags": [
+          "system"
+        ],
+        "responses": {
+          "200": {
+            "description": "the server answers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    },
+                    "buildCommit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "buildCommit",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "the build's commit: the maquette is not a server and has no build of its own, so it is answered empty rather than invented."
+      }
+    },
     "/version": {
       "get": {
         "operationId": "readVersion",

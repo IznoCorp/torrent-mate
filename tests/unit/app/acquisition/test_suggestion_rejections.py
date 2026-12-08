@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, SuggestionReason, SuggestionRow
+from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -20,9 +21,10 @@ from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
 from personalscraper.app.acquisition.suggestions import Suggestions
-from personalscraper.app.errors import AppForbidden, RefusalCode
+from personalscraper.app.errors import AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexUnavailable
 
@@ -148,7 +150,14 @@ def _unreadable() -> AbstractContextManager[_Index]:
     raise IndexUnavailable("no index")
 
 
-def _service(tmp_path: Path, app_store: AppStore, index: _Index | None = None, *, readable: bool = True) -> Suggestions:
+def _service(
+    tmp_path: Path,
+    app_store: AppStore,
+    index: _Index | None = None,
+    *,
+    readable: bool = True,
+    bus: EventBus | None = None,
+) -> Suggestions:
     """The service over the test's two stores and a fake library."""
     held = index if index is not None else _Index({})
     return Suggestions(
@@ -158,6 +167,7 @@ def _service(tmp_path: Path, app_store: AppStore, index: _Index | None = None, *
         cursor_key=lambda: b"k" * 32,
         owner=lambda: _OWNER,
         rejections=AccountRejections(app_store),
+        bus=bus if bus is not None else EventBus(),
     )
 
 
@@ -251,6 +261,28 @@ class TestTheDoorInProcess:
             getattr(_service(tmp_path, app_store), act)(_actor(read_only=True), "show:tmdb:1")
 
         assert refused.value.code is RefusalCode.INSTANCE_FORBIDDEN_WRITE
+
+
+class TestADeckThatMovesIsAnnounced:
+    """A rejection made or taken back is said on the bus, naming the one account whose deck moved."""
+
+    def test_a_rejection_and_its_undo_are_announced_and_a_repeat_is_not(
+        self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """``SuggestionsChanged`` once per move, the actor's account alone."""
+        acquire.suggestions.replace_deck([_row("1", "similar_to_owned", "tmdb:9")])
+        bus = EventBus()
+        changed: list[SuggestionsChanged] = []
+        bus.subscribe(SuggestionsChanged, changed.append)
+        service = _service(tmp_path, app_store, bus=bus)
+
+        service.reject(_actor(), "show:tmdb:1")
+        service.reject(_actor(), "show:tmdb:1")
+        service.undo_rejection(_actor(), "show:tmdb:1")
+        with pytest.raises(AppNotFound):
+            service.undo_rejection(_actor(), "show:tmdb:1")
+
+        assert [one.account_ids for one in changed] == [(_MINE,), (_MINE,)]
 
 
 class TestTheReasonsTitles:

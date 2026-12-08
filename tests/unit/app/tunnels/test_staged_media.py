@@ -29,6 +29,7 @@ from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, TunnelAction
+from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -1416,3 +1417,27 @@ class TestFiledTunnel:
         _media(config, store, tracker).reclassify(_OPERATOR, media_id, "autres")
 
         assert not folder.exists()
+
+
+class TestTheStagingMovesAreAnnounced:
+    """A folder moved or removed by hand is said on the bus, so another screen's staging moves."""
+
+    def test_each_move_is_announced_and_a_refused_one_is_not(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """Reclassify, restore, discard and delete each publish ``StagingChanged`` with the id they were given."""
+        _, book = _folder(config, "001-MOVIES", "Some Audiobook")
+        _, film = _folder(config, "001-MOVIES", "Dune (2021)")
+        bus = EventBus()
+        said: list[StagingChanged] = []
+        bus.subscribe(StagingChanged, said.append)
+        media = _media(config, store, tracker, bus=bus)
+
+        with pytest.raises(UnknownDestination):
+            media.reclassify(_OPERATOR, book, "nowhere")
+        moved = media.reclassify(_OPERATOR, book, "audio")
+        media.restore(_OPERATOR, moved.media_id)
+        media.discard(_OPERATOR, book)
+        media.delete(_OPERATOR, film)
+
+        assert [one.media_id for one in said] == [book, moved.media_id, book, film]

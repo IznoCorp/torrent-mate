@@ -52,6 +52,44 @@ class SeriesUnfollowed(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class AcquisitionChanged(Event):
+    """A standing follow or request was changed: its pause, its quality floor or who asks for it.
+
+    Emitted once the write is committed, never for a write that changed nothing. A follow made or
+    left is ``SeriesFollowed`` / ``SeriesUnfollowed``.
+
+    Attributes:
+        media_ref: Provider-ID key of the medium.
+    """
+
+    media_ref: MediaRef
+
+
+@dataclass(frozen=True, kw_only=True)
+class SuggestionsChanged(Event):
+    """An account's own deck changed: it rejected a suggestion, or took a rejection back.
+
+    Attributes:
+        account_ids: The accounts whose deck changed; the stream delivers it to them alone.
+    """
+
+    account_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class BrokenObligationSeen(Event):
+    """A broken seed obligation was marked seen: the tracker's page no longer counts it new.
+
+    Attributes:
+        info_hash: The torrent the obligation was owed on.
+        source_tracker: The tracker it is owed to.
+    """
+
+    info_hash: str
+    source_tracker: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class FilmAcquired(Event):
     """A followed FILM is now in the library — auto-removed from the follows.
 
@@ -251,11 +289,12 @@ class GrabReswitched(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class SeedObligationRecorded(Event):
-    """A seed obligation was created.
+    """A seed obligation was created, or given the path its media was dispatched to.
 
     Emitted once a new ``SeedObligation`` row is written: at grab, at dispatch
-    (before the move), and for a grab recovered from the crash window. A
-    cross-seed's row is announced by ``CrossSeedInjected``.
+    (before the move), and for a grab recovered from the crash window; and once a
+    dispatch writes a new ``dispatched_path`` on a row that stands. A cross-seed's
+    row is announced by ``CrossSeedInjected``.
 
     Attributes:
         info_hash: Torrent info-hash (hex string).

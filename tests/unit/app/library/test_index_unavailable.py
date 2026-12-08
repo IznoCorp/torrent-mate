@@ -11,6 +11,7 @@ from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.library.deleting import LibraryDeletion
 from personalscraper.app.library.listing import LibrarySort
 from personalscraper.app.library.reads import LibraryReads
+from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.library.world import World
 
@@ -38,7 +39,7 @@ def _deletion_over(world: World, index_db: Path) -> LibraryDeletion:
     Returns:
         The deletion; it opens nothing until a deletion asks.
     """
-    return LibraryDeletion(index=LibraryIndex(index_db), index_db=index_db, data_dir=world.data_dir)
+    return LibraryDeletion(index=LibraryIndex(index_db), index_db=index_db, data_dir=world.data_dir, bus=EventBus())
 
 
 @pytest.mark.parametrize("case", ["zero_byte", "schema_less"])
