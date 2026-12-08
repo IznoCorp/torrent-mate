@@ -17,7 +17,7 @@
 // descriptor names, which are what the delegated click handlers read.
 import { useTranslation } from "react-i18next";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { useMemo, type ReactElement } from "react";
+import { memo, useMemo, type ReactElement } from "react";
 import { PipelinePanel } from "./pipeline-panel";
 import { RunList } from "./run-list";
 import { schedulersDown, servicesDown } from "./fault";
@@ -40,9 +40,9 @@ import { dependencyRow, diskRow, errorRows, indexRow, schedulerRow, serviceRow }
 /**
  * A read's lines, composed once per answer.
  *
- * NOT ON EVERY DRAWING: the page draws again for each answer of a re-read, and composing every line each
- * time held the pull wheel past its reload on a slow processor. When the answer came is a key too, so an
- * answer saying the same facts still says their ages anew.
+ * NOT ON EVERY DRAWING: the page draws again as its reads answer, and composing every line each time held
+ * the pull wheel past its reload on a slow processor. When the answer came is a key too, so an answer
+ * saying the same facts still says their ages anew.
  *
  * @param read The read: what it holds, when it was answered, and whether its section says a refusal
  *     instead, in which case nothing of what it holds is composed.
@@ -61,7 +61,16 @@ function useLines<Answer>(
   );
 }
 
-export function SystemPage(): ReactElement | null {
+/**
+ * The machine's page, drawn for what it reads and never because its host drew.
+ *
+ * MEMOISED: the host draws again for every answer the cache takes (`useRights`), and the page followed it,
+ * all its sections once per answer of a re-read — most of what a slow processor spent between a pull's
+ * answers and its wheel stopping. Whatever it draws, it or its sections subscribe to.
+ *
+ * @returns The page's content, its skeleton or its failure.
+ */
+export const SystemPage = memo(function SystemPage(): ReactElement | null {
   const state = useUiState();
   const { t } = useTranslation();
   // FROM THE CACHE (invariant 4). Both fault variants are derived here from
@@ -190,4 +199,4 @@ export function SystemPage(): ReactElement | null {
       />
     </>
   );
-}
+});
