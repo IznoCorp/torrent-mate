@@ -1,0 +1,438 @@
+"""Tests of the scheduler's tick (K8 P10, DESIGN § 2.2).
+
+A ``tmp_path`` ``app.db`` and configuration directory, a clock the test moves, and the machine's
+local time pinned to Europe/Paris, whose two clock changes the week tests walk through.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import WRITE_RIGHTS
+from personalscraper.app.schedulers.scheduler import LiveSchedules, Scheduler
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import (
+    AcquisitionJob,
+    JobKind,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    ScheduledJob,
+)
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.schedules import JobId, SchedulesConfig
+
+_ACCOUNT = AccountId("account-admin")
+_ADMIN = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=_ACCOUNT, name="admin")
+_READ_ONLY = Actor.system(InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True), account_id=_ACCOUNT, name="admin")
+
+#: The acquisition passes, by the job's id.
+_PASSES = {JobKind.DETECT: JobId.FOLLOW_DETECT, JobKind.SEARCH: JobId.SEARCH, JobKind.GRAB: JobId.GRAB}
+
+
+@pytest.fixture(autouse=True)
+def paris(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Read local time as Europe/Paris, whatever machine runs the test.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+
+    Yields:
+        Nothing; the process's zone is restored afterwards.
+    """
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def _at(*moment: int) -> float:
+    """The epoch of a local date and time.
+
+    Args:
+        *moment: Year, month, day, hour, minute, second.
+
+    Returns:
+        The epoch.
+    """
+    return datetime(*moment).timestamp()  # type: ignore[arg-type]
+
+
+class _World:
+    """One scheduler over a real queue, its files and its clock.
+
+    Attributes:
+        config_dir: The configuration directory.
+        store: The ``app.db``.
+        now: The epoch the clock reads.
+        actor: Who the scheduler asks as.
+        runs: The run service.
+    """
+
+    def __init__(self, root: Path) -> None:
+        """Build the directory with a master that declares the ``schedules`` file.
+
+        Args:
+            root: The test's temporary directory.
+        """
+        self.config_dir = root / "config"
+        self.config_dir.mkdir()
+        (self.config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
+        self.write({"enabled": True})
+        self.store = AppStore(root / "app.db")
+        self.now = 0.0
+        self.actor = _ADMIN
+        self.runs = RunService(store=self.store, data_dir=root, clock=lambda: self.now)
+        self.scheduler = self.restarted()
+
+    def write(self, schedules: dict[str, object]) -> None:
+        """Save the ``schedules`` file.
+
+        Args:
+            schedules: The value of its ``schedules`` key.
+        """
+        (self.config_dir / "schedules.json5").write_text(json.dumps({"schedules": schedules}), encoding="utf-8")
+
+    def restarted(self, environment: Environment = Environment.STAGING) -> Scheduler:
+        """A scheduler as a process just started builds it.
+
+        Args:
+            environment: The environment whose catalogue it reads.
+
+        Returns:
+            The scheduler, which also becomes this world's.
+        """
+        self.scheduler = Scheduler(
+            store=self.store,
+            runs=self.runs,
+            system_actor=lambda: self.actor,
+            schedules=LiveSchedules(self.config_dir, SchedulesConfig(), clock=lambda: self.now),
+            environment=environment,
+        )
+        return self.scheduler
+
+    def tick(self, now: float) -> list[RunRequest]:
+        """Move the clock, tick once, and empty the queue so the next ask joins none.
+
+        Args:
+            now: The tick's epoch.
+
+        Returns:
+            What the tick asked, in the queue's order.
+        """
+        self.now = now
+        self.scheduler.tick(now)
+        asked = list(self.store.runs.queued())
+        for request in asked:
+            request.abandon(now)
+            self.store.runs.save(request)
+        return asked
+
+    def jobs(self, now: float) -> list[JobId]:
+        """Tick once.
+
+        Args:
+            now: The tick's epoch.
+
+        Returns:
+            The jobs it asked.
+        """
+        return [_job_of(request) for request in self.tick(now)]
+
+
+def _job_of(request: RunRequest) -> JobId:
+    """The scheduled job a request is the pass of.
+
+    Args:
+        request: An acquisition or a job request.
+
+    Returns:
+        The job.
+    """
+    if request.kind is RunKind.ACQUISITION:
+        return _PASSES[request.job.kind]
+    asked = request.asked_job
+    assert isinstance(asked, ScheduledJob)
+    return JobId(asked.job)
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[_World]:
+    """A scheduler switched on, in the preprod's catalogue.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The world.
+    """
+    built = _World(tmp_path)
+    try:
+        yield built
+    finally:
+        built.store.close()
+
+
+def _daily(days: list[date], *times: tuple[int, int]) -> list[datetime]:
+    """Wall-clock times on each of *days*.
+
+    Args:
+        days: The days.
+        *times: ``(hour, minute)`` pairs.
+
+    Returns:
+        The local datetimes.
+    """
+    return [datetime(day.year, day.month, day.day, hour, minute) for day in days for hour, minute in times]
+
+
+def _expected(monday: date) -> dict[JobId, list[float]]:
+    """The preprod's boundaries of one week, written out: each wall-clock time once.
+
+    A time the spring change skips has the epoch of the hour after it, and one the autumn change
+    repeats has the epoch of its first occurrence: both are what ``datetime.timestamp`` answers.
+
+    Args:
+        monday: The week's Monday.
+
+    Returns:
+        Each job's fire epochs.
+    """
+    week = [monday + timedelta(days=offset) for offset in range(7)]
+    wednesday, sunday = [week[2]], [week[6]]
+    hours = range(24)
+    local = {
+        JobId.INDEX_FULL: _daily(wednesday, (1, 0)),
+        JobId.INDEX_ENRICH: _daily(sunday, (5, 0)),
+        JobId.BACKFILL_IDS: _daily(sunday, (5, 30)),
+        JobId.SUGGESTIONS_REFRESH: _daily(sunday, (6, 0)),
+        JobId.FOLLOW_DETECT: _daily(week, (3, 30)),
+        JobId.SEARCH: _daily(week, (3, 40), (15, 40)),
+        JobId.GRAB: _daily(week, (3, 50), (15, 50)),
+        JobId.HEALTH_CHECK: _daily(week, *[(hour, 20) for hour in hours]),
+        JobId.SEED_SWEEP: _daily(week, *[(hour, 50) for hour in hours]),
+        JobId.SEED_PURGE: _daily(week, (2, 0)),
+        JobId.CATALOGUE_REFRESH: _daily(week, (6, 30)),
+    }
+    return {job: sorted({moment.timestamp() for moment in moments}) for job, moments in local.items()}
+
+
+@pytest.mark.parametrize(
+    ("monday", "hourly_fires"),
+    [(date(2026, 10, 19), 168), (date(2027, 3, 22), 167)],
+    ids=["clock-goes-back", "clock-goes-forward"],
+)
+def test_a_week_fires_each_job_at_its_boundaries_and_only_there(world: _World, monday: date, hourly_fires: int) -> None:
+    """A tick every minute of a week asks each job once per boundary, the clock-change day included."""
+    start = datetime(monday.year, monday.month, monday.day).timestamp()
+    end = datetime.combine(monday + timedelta(days=7), datetime.min.time()).timestamp()
+    world.tick(start - 60)
+
+    fired: dict[JobId, list[float]] = {job: [] for job in JobId}
+    now = start
+    while now < end:
+        for job in world.jobs(now):
+            fired[job].append(now)
+        now += 60
+
+    assert fired == _expected(monday)
+    assert len(fired[JobId.HEALTH_CHECK]) == hourly_fires
+
+
+def test_a_pass_is_an_acquisition_request_and_every_other_job_a_job_one(world: _World) -> None:
+    """Detect, search and grab go to the acquisition lane, the rest to the jobs lane, all as the schedule."""
+    world.tick(_at(2026, 11, 27, 3, 25))
+
+    detect = world.tick(_at(2026, 11, 27, 3, 30))
+    health = world.tick(_at(2026, 11, 27, 4, 20))
+
+    assert [(request.kind, request.job) for request in detect] == [
+        (RunKind.ACQUISITION, AcquisitionJob(JobKind.DETECT))
+    ]
+    jobs = [request for request in health if request.kind is RunKind.JOB]
+    assert [request.asked_job for request in jobs] == [ScheduledJob(JobId.HEALTH_CHECK)]
+    assert {(request.trigger, request.asked_by) for request in [*detect, *health]} == {(RunTrigger.SCHEDULE, _ACCOUNT)}
+
+
+def test_the_boundary_and_the_ask_are_remembered_together(world: _World) -> None:
+    """The row holds the boundary fired, when it was asked and the request that answered."""
+    world.tick(_at(2026, 11, 27, 3, 0))
+
+    [request] = world.tick(_at(2026, 11, 27, 3, 20, 30))
+
+    state = world.store.schedules.get(JobId.HEALTH_CHECK)
+    assert state is not None
+    assert (state.last_boundary, state.last_asked_at, state.last_uid) == (
+        _at(2026, 11, 27, 3, 20),
+        _at(2026, 11, 27, 3, 20, 30),
+        request.uid,
+    )
+
+
+def test_an_ask_still_waiting_is_joined(world: _World) -> None:
+    """A pass asked by hand and not started yet answers the schedule's: nothing is queued twice."""
+    world.tick(_at(2026, 11, 27, 3, 25))
+    world.now = _at(2026, 11, 27, 3, 29)
+    waiting = world.runs.ask_acquisition(_ADMIN, AcquisitionJob(JobKind.DETECT)).uid
+
+    world.now = _at(2026, 11, 27, 3, 30)
+    world.scheduler.tick(world.now)
+
+    state = world.store.schedules.get(JobId.FOLLOW_DETECT)
+    assert [request.uid for request in world.store.runs.queued()] == [waiting]
+    assert state is not None and state.last_uid == waiting
+
+
+def test_switched_off_it_fires_nothing_and_writes_nothing(world: _World) -> None:
+    """``schedules.enabled: false``: a day of ticks leaves the queue and ``schedule_state`` empty."""
+    world.write({"enabled": False})
+
+    asked = [job for minute in range(0, 24 * 60, 10) for job in world.jobs(_at(2026, 11, 27, 0, 0) + minute * 60)]
+
+    assert asked == []
+    assert world.store.schedules.all() == ()
+
+
+def test_a_job_switched_off_is_not_fired(world: _World) -> None:
+    """One job off: the others keep their boundaries."""
+    world.write({"enabled": True, "jobs": {"health-check": {"enabled": False}}})
+    world.tick(_at(2026, 11, 27, 4, 0))
+
+    assert JobId.HEALTH_CHECK not in world.jobs(_at(2026, 11, 27, 4, 20))
+    assert world.jobs(_at(2026, 11, 27, 4, 50)) == [JobId.SEED_SWEEP]
+
+
+def test_a_first_start_fires_nothing_and_remembers_now(world: _World) -> None:
+    """Switched on at any time, no job is due: each one's last boundary is that instant."""
+    now = _at(2026, 11, 27, 3, 40)
+
+    assert world.jobs(now) == []
+    assert {(state.job, state.last_boundary) for state in world.store.schedules.all()} == {
+        (job.value, now) for job in JobId
+    }
+
+
+def test_switched_on_again_it_fires_none_of_what_passed_meanwhile(world: _World) -> None:
+    """Off then on: what passed while it was off was another scheduler's, and is not caught up."""
+    world.tick(_at(2026, 11, 27, 1, 0))
+    world.write({"enabled": False})
+    world.tick(_at(2026, 11, 27, 1, 2))
+
+    world.write({"enabled": True})
+
+    assert world.jobs(_at(2026, 11, 27, 12, 0)) == []
+    assert world.jobs(_at(2026, 11, 27, 12, 20)) == [JobId.HEALTH_CHECK]
+
+
+def test_a_crash_before_the_commit_loses_nothing(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The boundary and the ask are one transaction: neither survives alone, and the next tick asks once."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+    saved = world.store.schedules.save
+
+    def crash(*_args: object) -> None:
+        """Stand for the process dying as it writes the boundary."""
+        raise RuntimeError("died")
+
+    monkeypatch.setattr(world.store.schedules, "save", crash)
+    with pytest.raises(RuntimeError):
+        world.tick(_at(2026, 11, 27, 4, 20))
+    assert world.store.runs.queued() == ()
+    monkeypatch.setattr(world.store.schedules, "save", saved)
+
+    assert world.jobs(_at(2026, 11, 27, 4, 20, 2)) == [JobId.HEALTH_CHECK]
+
+
+def test_a_restart_after_the_ask_repeats_nothing(world: _World) -> None:
+    """A scheduler started again just after an ask reads the boundary and stays quiet."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+    assert world.jobs(_at(2026, 11, 27, 4, 20)) == [JobId.HEALTH_CHECK]
+    world.restarted()
+
+    assert world.jobs(_at(2026, 11, 27, 4, 20, 2)) == []
+
+
+def test_a_stop_of_three_hours_over_a_daily_boundary_fires_it_once(world: _World) -> None:
+    """The detect missed while the supervisor was down runs once when it is back."""
+    world.tick(_at(2026, 11, 27, 2, 55))
+    world.restarted()
+
+    caught_up = world.jobs(_at(2026, 11, 27, 5, 55))
+
+    assert caught_up.count(JobId.FOLLOW_DETECT) == 1
+    assert JobId.FOLLOW_DETECT not in world.jobs(_at(2026, 11, 27, 5, 56))
+
+
+def test_an_hourly_job_never_catches_up(world: _World) -> None:
+    """A missed health check waits for its next hour, however recent its boundary."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+    world.restarted()
+
+    assert world.jobs(_at(2026, 11, 27, 4, 40)) == []
+    assert world.jobs(_at(2026, 11, 27, 4, 50)) == [JobId.SEED_SWEEP]
+
+
+def test_a_tick_held_up_for_a_few_minutes_still_fires(world: _World) -> None:
+    """A loop busy over a boundary asks it late: that is no missed pass."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+
+    assert world.jobs(_at(2026, 11, 27, 4, 30)) == [JobId.HEALTH_CHECK]
+
+
+def test_a_saved_cadence_is_followed_within_a_minute(world: _World) -> None:
+    """The file is read again when it changes, with no restart."""
+    world.tick(_at(2026, 11, 27, 10, 0))
+    world.write({"enabled": True, "jobs": {"index-full": {"cron": "5 10 * * *"}}})
+
+    assert world.jobs(_at(2026, 11, 27, 10, 1)) == []
+    assert world.jobs(_at(2026, 11, 27, 10, 5)) == [JobId.INDEX_FULL]
+
+
+def test_a_cadence_saved_over_a_time_already_gone_fires_nothing(world: _World) -> None:
+    """Moving a job to an earlier hour of the day does not run it at once: nothing was missed."""
+    world.tick(_at(2026, 11, 27, 10, 0))
+    world.write({"enabled": True, "jobs": {"library-catalogue-refresh": {"cron": "0 8 * * *"}}})
+
+    assert world.jobs(_at(2026, 11, 27, 10, 2)) == []
+
+
+def test_a_cadence_saved_just_before_its_time_still_fires(world: _World) -> None:
+    """A time that passes between the save and the next read of the file is not lost."""
+    world.tick(_at(2026, 11, 27, 10, 4, 5))
+    world.write({"enabled": True, "jobs": {"index-full": {"cron": "5 10 * * *"}}})
+
+    assert world.jobs(_at(2026, 11, 27, 10, 5, 8)) == [JobId.INDEX_FULL]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    ["{schedules: ", '{schedules: {enabled: true, jobs: {"health-check": {cron: "nope"}}}}'],
+    ids=["not-json5", "refused-cron"],
+)
+def test_an_unreadable_file_keeps_the_last_cadences(world: _World, broken: str) -> None:
+    """A file half written or refused changes nothing."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+    (world.config_dir / "schedules.json5").write_text(broken, encoding="utf-8")
+
+    assert world.jobs(_at(2026, 11, 27, 4, 20)) == [JobId.HEALTH_CHECK]
+
+
+def test_a_refused_ask_is_not_retried_at_every_tick(world: _World) -> None:
+    """A read-only instance refuses the ask: the boundary is passed, nothing is queued, the tick goes on."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+    world.actor = _READ_ONLY
+
+    assert world.jobs(_at(2026, 11, 27, 4, 20)) == []
+    state = world.store.schedules.get(JobId.HEALTH_CHECK)
+    assert state is not None
+    assert (state.last_boundary, state.last_asked_at) == (_at(2026, 11, 27, 4, 20), None)

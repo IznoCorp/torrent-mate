@@ -212,7 +212,14 @@ class RunService:
     # ``test_keys_are_the_contract_operations_and_the_pending_ones``, refuses another id), so this ask has
     # none of its own: the job's rights are checked in the body.
     @requires("dismissClosure")
-    def ask_acquisition(self, actor: Actor, job: AcquisitionJob, *, trigger: RunTrigger = RunTrigger.WEB) -> RunAsked:
+    def ask_acquisition(
+        self,
+        actor: Actor,
+        job: AcquisitionJob,
+        *,
+        trigger: RunTrigger = RunTrigger.WEB,
+        recording: Callable[[RunUid], None] | None = None,
+    ) -> RunAsked:
         """Ask one acquisition pass: join the equal one waiting, else queue it in the acquisition lane.
 
         Two equal asks queued together are one request; a pass already running does not absorb a new
@@ -228,6 +235,7 @@ class RunService:
             actor: Who asks.
             job: The pass.
             trigger: What the ask comes from.
+            recording: Written with the ask, in its transaction, with the uid that answers it.
 
         Returns:
             The request answering the ask.
@@ -240,17 +248,25 @@ class RunService:
         authorise(actor, _job_requirement(job.kind))
         self._authorise_target(actor, job)
         asked = RunRequest.ask(RunKind.ACQUISITION, trigger, job, actor.account_id, self._clock())
-        return self._ask(asked)
+        return self._ask(asked, recording=recording)
 
     # A scheduled job has no contract operation of its own: it takes the right that runs an action.
     @requires("runMaintenanceAction")
-    def ask_job(self, actor: Actor, job: ScheduledJob, *, trigger: RunTrigger = RunTrigger.SCHEDULE) -> RunAsked:
+    def ask_job(
+        self,
+        actor: Actor,
+        job: ScheduledJob,
+        *,
+        trigger: RunTrigger = RunTrigger.SCHEDULE,
+        recording: Callable[[RunUid], None] | None = None,
+    ) -> RunAsked:
         """Ask one scheduled job: join the equal one waiting, else queue it in the jobs lane.
 
         Args:
             actor: Who asks; needs the right to pilot the pipeline.
             job: The job, any but the acquisition passes (:meth:`ask_acquisition`).
             trigger: What the ask comes from.
+            recording: Written with the ask, in its transaction, with the uid that answers it.
 
         Returns:
             The request answering the ask.
@@ -262,7 +278,8 @@ class RunService:
         """
         if JobId(job.job) in PASS_JOBS:
             raise ValueError(f"{job.job} is an acquisition pass, not a job")
-        return self._ask(RunRequest.ask(RunKind.JOB, trigger, job, actor.account_id, self._clock()))
+        asked = RunRequest.ask(RunKind.JOB, trigger, job, actor.account_id, self._clock())
+        return self._ask(asked, recording=recording)
 
     @requires("runMaintenanceAction")
     def ask_maintenance(
@@ -350,13 +367,17 @@ class RunService:
         """
         return self._store.runs.get(uid)
 
-    def _ask(self, asked: RunRequest, *, promised: bool = False) -> RunAsked:
+    def _ask(
+        self, asked: RunRequest, *, promised: bool = False, recording: Callable[[RunUid], None] | None = None
+    ) -> RunAsked:
         """Queue a freshly made ask, or answer it with the request it joins; one transaction.
 
         Args:
             asked: The ask, made by :meth:`RunRequest.ask`.
             promised: Whether its uid was supplied by the caller: such an ask joins no other request,
                 and a request already stored under that uid answers it.
+            recording: Called with the answering uid inside the transaction: what it writes is
+                committed with the ask, and what it raises undoes both.
 
         Returns:
             The answer.
@@ -378,6 +399,8 @@ class RunService:
             else:
                 runs.insert(asked)
                 answer = RunAsked(uid=asked.uid, state="queued", joined=False)
+            if recording is not None:
+                recording(answer.uid)
         log.info(
             "app.runs.joined" if answer.joined else "app.runs.asked",
             uid=answer.uid,
