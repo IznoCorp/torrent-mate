@@ -1,16 +1,20 @@
 """Tests for personalscraper.lock — PID-based pipeline lock file."""
 
 import os
+import signal
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 
 import pytest
 
+from personalscraper import lock
 from personalscraper.lock import (
     PARENT_LOCK_ENV,
     acquire_lock,
     acquire_pipeline_lock,
+    command_under_parent_lock,
     is_lock_held,
     release_lock,
 )
@@ -347,3 +351,72 @@ def test_a_child_whose_parent_died_never_removes_the_next_holders_lock(tmp_path,
     release_lock(lock_file)
 
     assert lock_file.read_text() == str(os.getppid())
+
+
+def test_a_command_told_of_no_parent_is_left_as_it_was(monkeypatch):
+    """v0's runner, a command typed by hand, a cron: no lock looked up, no signal handler changed."""
+    monkeypatch.delenv(PARENT_LOCK_ENV, raising=False)
+    monkeypatch.setattr(lock, "_default_lock_file", lambda: pytest.fail("the lock was looked up"))
+    handler = signal.getsignal(signal.SIGTERM)
+
+    with command_under_parent_lock():
+        assert signal.getsignal(signal.SIGTERM) is handler
+
+
+@pytest.mark.parametrize("way_out", [None, RuntimeError, SystemExit])
+def test_a_command_holds_the_lock_to_its_end_past_its_own_claim(tmp_path, monkeypatch, way_out):
+    """A command that claims and releases the lock itself leaves it to the take-over, handed back at the end."""
+    lock_file = _under_parent(tmp_path, monkeypatch)
+    monkeypatch.setattr(lock, "_default_lock_file", lambda: lock_file)
+
+    with pytest.raises(way_out) if way_out else nullcontext():
+        with command_under_parent_lock():
+            assert acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape") is True
+            release_lock()
+            assert lock_file.read_text() == str(os.getpid())
+            if way_out:
+                raise way_out
+
+    assert lock_file.read_text() == str(os.getppid())
+
+
+@pytest.mark.parametrize("holder", ["999999", None])
+def test_a_command_whose_parent_no_longer_holds_the_lock_runs_nothing(tmp_path, monkeypatch, logged_events, holder):
+    """The parent is dead, its lock still there or already removed: refused, and the log says why."""
+    lock_file = tmp_path / "pipeline.lock"
+    if holder:
+        lock_file.write_text(holder)
+    monkeypatch.setenv(PARENT_LOCK_ENV, "999999")
+    monkeypatch.setattr(lock, "_default_lock_file", lambda: lock_file)
+    monkeypatch.setattr(lock, "configure_logging", lambda: None)
+    ran = []
+
+    with logged_events() as events, pytest.raises(SystemExit) as refused:
+        with command_under_parent_lock():
+            ran.append(True)
+
+    assert (refused.value.code, ran) == (3, [])
+    assert (lock_file.read_text() if lock_file.exists() else None) == holder
+    assert [event["event"] for event in events] == ["command_refused_parent_lock_lost"]
+
+
+_STOPPED_COMMAND = """
+import pathlib, signal, sys
+from personalscraper import lock
+
+lock._default_lock_file = lambda: pathlib.Path(sys.argv[1])
+with lock.command_under_parent_lock():
+    signal.raise_signal(signal.SIGTERM)
+"""
+
+
+def test_a_stopped_command_hands_the_lock_back_and_dies_of_the_signal(tmp_path):
+    """SIGTERM, as the worker's kill sends it."""
+    lock_file = tmp_path / "pipeline.lock"
+    lock_file.write_text(str(os.getpid()))
+    env = {**os.environ, PARENT_LOCK_ENV: str(os.getpid())}
+
+    stopped = subprocess.run([sys.executable, "-c", _STOPPED_COMMAND, str(lock_file)], env=env, timeout=60)
+
+    assert stopped.returncode == -signal.SIGTERM
+    assert lock_file.read_text() == str(os.getpid())

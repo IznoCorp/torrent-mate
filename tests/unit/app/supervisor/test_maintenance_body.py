@@ -13,24 +13,32 @@ import os
 import shutil
 import signal
 import sqlite3
+import subprocess
 import sys
 import textwrap
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.maintenance import execution
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import ensure_library_schema
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import acquire_pipeline_lock, is_lock_held, scrape_locks_dir_for
 from personalscraper.pipeline_history import PipelineRunWriter
+from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[4] / "config.example"
 
@@ -473,3 +481,121 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
     row = _row(config, request.uid)
     assert (code, row["outcome"]) == (0, "success"), row["output_tail"]
     assert held_after_child == [str(os.getpid())], "the child released its parent's lock"
+
+
+#: A command of the real CLI entry that takes no lock itself: it appends to a file until told to stop.
+_WRITING_COMMAND = """
+import os, pathlib, runpy, sys, time
+import personalscraper.cli
+from personalscraper.cli_app import app
+
+root = pathlib.Path(sys.argv[1])
+
+@app.command("harmless-writer")
+def writer() -> None:
+    (root / "command.pid").write_text(str(os.getpid()))
+    deadline = time.monotonic() + 60
+    while not (root / "stop").exists() and time.monotonic() < deadline:
+        with (root / "written").open("a") as out:
+            out.write("x")
+        time.sleep(0.02)
+
+sys.argv = ["personalscraper", "harmless-writer"]
+runpy.run_module("personalscraper", run_name="__main__", alter_sys=True)
+"""
+
+#: The real worker over one admitted request, the writing command put in the place of its action's.
+_REAL_WORKER = """
+import pathlib, sys, time
+from personalscraper.app.maintenance import execution
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import worker
+from personalscraper.conf.loader import load_config
+
+root, uid, command = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+execution._build_argv = lambda *_: [sys.executable, "-c", command, str(root)]
+while not (root / "admitted").exists():
+    time.sleep(0.02)
+worker.run_request(uid, config=load_config(root / "config"), settings=None, store=AppStore(root / "app.db"))
+"""
+
+
+def _wait_until(done: Any, what: str) -> None:
+    """Wait up to 60 seconds for another process to reach a state.
+
+    Args:
+        done: Whether it has.
+        what: What is waited for, said when it never comes.
+    """
+    deadline = time.monotonic() + 60
+    while not done():
+        assert time.monotonic() < deadline, f"{what} never came"
+        time.sleep(0.02)
+
+
+def _gone(pid: int) -> bool:
+    """Whether no process has *pid* any more.
+
+    Args:
+        pid: The process id.
+
+    Returns:
+        ``True`` once it is gone.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_a_killed_workers_command_keeps_the_lock_until_it_ends(
+    store: AppStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SIGKILL of the worker, one supervisor pass: no second writer while the command writes."""
+    config_dir = _real_config(tmp_path)
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(tmp_path / "no.env"))
+    config = load_config(config_dir)
+    _migrate(config)
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-gc", False), AccountId("account-a"), time.time()
+    )
+    store.runs.insert(request)
+    admin = Actor.system(
+        InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
+    )
+    supervisor = Supervisor(
+        store=store,
+        runs=RunService(store=store, data_dir=config.paths.data_dir),
+        system_actor=lambda: admin,
+        event_bus=EventBus(),
+        config=config,
+        launcher=FakeWorkerLauncher(),
+        pid=os.getpid(),
+        host="host-a",
+    )
+    pid_file, written = tmp_path / "command.pid", tmp_path / "written"
+    holder = subprocess.Popen([sys.executable, "-c", _REAL_WORKER, str(tmp_path), request.uid, _WRITING_COMMAND])
+    try:
+        request.admit(holder.pid, time.time())
+        store.runs.save(request)
+        (tmp_path / "admitted").touch()
+        _wait_until(written.exists, "the command's first write")
+
+        holder.kill()
+        holder.wait()
+        supervisor.tick_admission()
+
+        size = written.stat().st_size
+        _wait_until(lambda: written.stat().st_size > size, "the orphaned command's next write")
+        second = acquire_pipeline_lock(_lock(config), scrape_locks_dir_for(config.paths.data_dir))
+        assert second is False, "a second writer claimed the lock while the command still wrote"
+        assert _lock(config).read_text() == pid_file.read_text()
+    finally:
+        holder.kill()
+        (tmp_path / "stop").touch()
+        if pid_file.exists():
+            _wait_until(lambda: _gone(int(pid_file.read_text())), "the command's end")
+
+    assert not _lock(config).exists(), "the orphan left the lock it had taken over"

@@ -38,23 +38,26 @@ Lock order (a holder of several takes them in this order, never the reverse):
 ``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``.
 
 A maintenance worker (K8) holds ``pipeline.lock`` for the command it runs as its child, and names
-itself in :data:`PARENT_LOCK_ENV`: a command that takes the lock itself then does not refuse its own
-parent. Only the direct child of the named holder is believed. It takes the lock over, writing its own
-pid, so a parent killed outright leaves the lock held by the process that writes; at its release it
-hands the lock back to its parent, or removes it once the parent is gone. A process told of such a
+itself in :data:`PARENT_LOCK_ENV`. Only the direct child of the named holder is believed. The command
+takes the lock over at its start (:func:`command_under_parent_lock`), writing its own pid, so a parent
+killed outright leaves the lock held by the process that writes; at its end it hands the lock back to
+its parent, or removes it once the parent is gone. A command whose parent no longer holds the lock for
+it runs nothing. Its own claims of the lock meanwhile find it held for it. A process told of such a
 parent removes no lock but its own: orphaned, it must not remove the next holder's.
 """
 
 import hashlib
 import math
 import os
+import signal
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from types import FrameType
 from typing import Final
 
 from personalscraper.core.sqlite import SqliteLockError, db_lock
-from personalscraper.logger import get_logger
+from personalscraper.logger import configure_logging, get_logger
 
 log = get_logger("lock")
 
@@ -72,6 +75,9 @@ PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
 
 #: The locks this process took over from its parent (resolved paths), handed back at their release.
 _taken_from_parent: set[Path] = set()
+
+#: The locks held for this whole command (resolved paths): its inner claims and releases leave them as they are.
+_held_for_command: set[Path] = set()
 
 
 def _default_lock_file() -> Path:
@@ -158,6 +164,60 @@ def _hand_back(lock_file: Path) -> None:
         return
     lock_file.unlink(missing_ok=True)
     log.debug("lock_released", lock_file=str(lock_file))
+
+
+@contextmanager
+def command_under_parent_lock() -> Iterator[None]:
+    """Hold the parent's ``pipeline.lock`` under this command's pid for the whole ``with`` block.
+
+    Does nothing unless :data:`PARENT_LOCK_ENV` is set. The lock is handed back to the parent on every
+    way out, a SIGTERM included (which still ends the process), or removed once the parent is gone.
+
+    Yields:
+        ``None`` — the command runs.
+
+    Raises:
+        SystemExit: 3 (lock busy) when the declared parent no longer holds the lock for this process;
+            the block never runs.
+    """
+    declared = os.environ.get(PARENT_LOCK_ENV)
+    if declared is None:
+        yield
+        return
+    lock_file = _default_lock_file()
+    scrape_locks_dir = scrape_locks_dir_for(lock_file.parent)
+    if not (_held_by_parent(lock_file) and acquire_pipeline_lock(lock_file, scrape_locks_dir)):
+        # A dead parent reads this process's output no more: only the log file says why nothing ran.
+        configure_logging()
+        log.error("command_refused_parent_lock_lost", lock_file=str(lock_file), parent=declared)
+        raise SystemExit(3)
+    key = lock_file.resolve()
+    _held_for_command.add(key)
+
+    def _release() -> None:
+        """End the command's hold: the lock goes back to the parent, or away once it is gone."""
+        _held_for_command.discard(key)
+        release_lock(lock_file)
+
+    def _on_sigterm(signum: int, _frame: FrameType | None) -> None:
+        """Hand the lock back, then die of the signal as an unhandled one would.
+
+        Args:
+            signum: The signal.
+            _frame: The frame it interrupted.
+        """
+        try:
+            _release()
+        finally:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+
+    previous = signal.signal(signal.SIGTERM, _on_sigterm)
+    try:
+        yield
+    finally:
+        _release()
+        signal.signal(signal.SIGTERM, previous)
 
 
 def acquire_lock(lock_file: Path | None = None) -> bool:
@@ -266,13 +326,16 @@ def is_lock_held(lock_file: Path | None = None) -> bool:
 def release_lock(lock_file: Path | None = None) -> None:
     """Remove the lock file; a process run under its parent's lock removes none but its own.
 
-    A lock taken over from the parent (:data:`PARENT_LOCK_ENV`) is handed back to it instead.
+    A lock taken over from the parent (:data:`PARENT_LOCK_ENV`) is handed back to it instead; one held
+    for the whole command (:func:`command_under_parent_lock`) is left to be handed back at its end.
 
     Args:
         lock_file: Path to the lock file. Defaults to settings.data_dir/pipeline.lock.
     """
     if lock_file is None:
         lock_file = _default_lock_file()
+    if _held_for_command and lock_file.resolve() in _held_for_command:
+        return
     if _taken_from_parent and lock_file.resolve() in _taken_from_parent:
         _taken_from_parent.discard(lock_file.resolve())
         _hand_back(lock_file)
@@ -363,8 +426,11 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
         item holder is active (in which case the just-acquired global lock is
         released before returning so it is never leaked). ``True`` too when this process's parent
         holds the lock for it (:data:`PARENT_LOCK_ENV`): the lock is taken over, this process's pid
-        written in it, and the checks are the parent's, passed when it claimed it.
+        written in it, and the checks are the parent's, passed when it claimed it. ``True`` as well
+        when the command already holds it so (:func:`command_under_parent_lock`).
     """
+    if _held_for_command and lock_file.resolve() in _held_for_command:
+        return True
     if _held_by_parent(lock_file):
         _write_holder(lock_file, os.getpid())
         _taken_from_parent.add(lock_file.resolve())
