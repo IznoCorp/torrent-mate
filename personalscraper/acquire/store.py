@@ -62,6 +62,7 @@ from pathlib import Path
 
 from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._candidate_store import _CandidateSubStore
+from personalscraper.acquire._cross_seed_pair_store import _CrossSeedPairSubStore
 from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._provenance_store import _ProvenanceSubStore
@@ -1541,6 +1542,7 @@ class ConcreteAcquireStore:
         seed: ``seed_obligation`` sub-store (deletion authority, lazy).
         ratio: ``ratio_state`` sub-store (data-carrier, lazy).
         cross_seed: ``cross_seed_history`` + ``cross_seed_quota`` sub-store (lazy).
+        cross_seed_pairs: ``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (lazy).
         watch: ``watch_state`` KV sub-store (watcher daemon state, lazy).
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
@@ -1568,6 +1570,7 @@ class ConcreteAcquireStore:
         self._seed: _SeedSubStore | None = None
         self._ratio: _RatioSubStore | None = None
         self._cross_seed: _CrossSeedSubStore | None = None
+        self._cross_seed_pairs: _CrossSeedPairSubStore | None = None
         self._watch: _WatchSubStore | None = None
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
@@ -1662,6 +1665,13 @@ class ConcreteAcquireStore:
         if self._cross_seed is None:
             self._cross_seed = _CrossSeedSubStore(conn, _write_tx)
         return self._cross_seed
+
+    @property
+    def cross_seed_pairs(self) -> _CrossSeedPairSubStore:
+        """``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (ensures open)."""
+        if self._cross_seed_pairs is None:
+            self._cross_seed_pairs = _CrossSeedPairSubStore(self._ensure_open(), _write_tx)
+        return self._cross_seed_pairs
 
     @property
     def watch(self) -> _WatchSubStore:

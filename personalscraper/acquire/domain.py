@@ -58,6 +58,32 @@ ReleasedBy = Literal["removedHere", "goneFromClient"]
 #: Why a tracker is switched off by failure: its identifier was refused, or it stayed unreachable.
 TrackerDisabledReason = Literal["identifierRefused", "unreachable"]
 
+#: What an attempt on a cross-seed pair ends in.
+CrossSeedOutcome = Literal["active", "error", "noMatch"]
+#: The stored state of a cross-seed pair: an attempt's outcome, or stopped after it ran or was attempted.
+CrossSeedPairState = Literal[CrossSeedOutcome, "stopped"]
+#: Why a pair's candidate was refused or failed: the contract's closed list.
+CrossSeedReason = Literal[
+    "piece_length_mismatch",
+    "file_list_mismatch",
+    "root_name_mismatch",
+    "v2_hybrid",
+    "self_candidate",
+    "fetch_failed",
+    "verify_timeout",
+    "recheck_failed",
+    "magnet_not_supported",
+    "parse_failed",
+    "inject_failed",
+    "obligation_write_failed",
+    "creation_failed",
+    "publish_failed",
+]
+#: How a pair got its candidate: found on the tracker, or created here and published there.
+CrossSeedVia = Literal["search", "upload"]
+#: Why a pair was stopped: the tracker's switch, a removal by the application, or its entry gone from the client.
+CrossSeedStopCause = Literal["switch", "removed", "gone"]
+
 #: The ``failure_kind`` of a refusal of the tracker's identifier (HTTP 401/403, Torznab 100-102): the one
 #: kind that counts toward ``TrackerHealthRow.auth_failures``.
 TRACKER_FAILURE_AUTH: Final = "auth"
@@ -681,6 +707,39 @@ class TrackerHealthRow:
     updated_at: int
 
 
+@dataclass(frozen=True)
+class CrossSeedPair:
+    """What is stored of one (origin torrent, other tracker) pair (``cross_seed_pair``, migration 031).
+
+    Attributes:
+        source_hash: The origin's info-hash, lower case.
+        tracker: The other tracker.
+        state: The pair's state, ``None`` only while a first attempt is in progress.
+        reason: The code of a failure or a mismatch.
+        candidate: The candidate's release name on that tracker.
+        via: How the pair got its candidate.
+        at: Unix epoch seconds the state was taken (the injection, for a pair that ran).
+        stopped_at: Unix epoch seconds of the stop.
+        stop_cause: Why it was stopped.
+        entry_hash: The cross-seed's own client entry, while active.
+        attempt_hash: The info-hash of an injection in progress.
+        attempt_at: Unix epoch seconds that injection began.
+    """
+
+    source_hash: str
+    tracker: str
+    state: CrossSeedPairState | None = None
+    reason: CrossSeedReason | None = None
+    candidate: str | None = None
+    via: CrossSeedVia | None = None
+    at: float | None = None
+    stopped_at: float | None = None
+    stop_cause: CrossSeedStopCause | None = None
+    entry_hash: str | None = None
+    attempt_hash: str | None = None
+    attempt_at: float | None = None
+
+
 __all__ = [
     "RELEASE_HANDLE_SEPARATOR",
     "CHOSEN_RELEASE_FAILED",
@@ -691,6 +750,12 @@ __all__ = [
     "TRACKER_FAILURE_AUTH",
     "AiredEpisode",
     "AiredEpisodeRow",
+    "CrossSeedOutcome",
+    "CrossSeedPair",
+    "CrossSeedPairState",
+    "CrossSeedReason",
+    "CrossSeedStopCause",
+    "CrossSeedVia",
     "FollowRequester",
     "FollowScope",
     "FollowedSeries",
