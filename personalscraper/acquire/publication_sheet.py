@@ -85,15 +85,19 @@ _FRENCH_AUDIO_TAGS: Final = frozenset({"VFF", "VFQ", "VFI", "VOF", "TRUEFRENCH",
 _FRENCH_SUBTITLE_TAGS: Final = frozenset({"VOSTFR", "SUBFRENCH"})
 #: Tokens of a subtitle file's name that say it is French.
 _FRENCH_FILE_TOKENS: Final = frozenset({"fr", "fre", "fra", "french", "vostfr", "vff", "vfq"})
-#: The widths of a video each resolution tag names: a cropped film keeps its width, not its height.
-_WIDTHS: Final = {
-    "2160p": range(3600, 4097),
-    "4k": range(3600, 4097),
-    "uhd": range(3600, 4097),
-    "1080p": range(1800, 2049),
-    "720p": range(1200, 1367),
-    "480p": range(600, 961),
+#: The widths and heights of a video each resolution tag names. An encode crops the bars away: a
+#: wide picture keeps the width, a narrow one (4:3, 1.66) the height.
+_UHD: Final = (range(3600, 4097), range(2080, 2177))
+_SIZES: Final = {
+    "2160p": _UHD,
+    "4k": _UHD,
+    "uhd": _UHD,
+    "1080p": (range(1800, 2049), range(1040, 1089)),
+    "720p": (range(1200, 1367), range(696, 737)),
+    "480p": (range(600, 961), range(460, 489)),
 }
+#: A resolution said by its line count, which wins over ``4K`` and ``UHD``.
+_LINE_COUNT: Final = re.compile(r"\b(2160p|1080p|720p|480p)\b", re.IGNORECASE)
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
 _FIRST_MARKER: Final = re.compile(
     r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE
@@ -137,6 +141,11 @@ class StreamTrack(Protocol):
     @property
     def height(self) -> int | None:
         """The video height."""
+        ...
+
+    @property
+    def forced(self) -> bool | None:
+        """Whether a subtitle track is a forced one."""
         ...
 
 
@@ -303,10 +312,32 @@ def _tokens(text: str) -> set[str]:
     return {token for token in re.split(r"[\W_]+", text) if token}
 
 
+def _after_title(title: str) -> str:
+    """Return the release's name from where the medium's title stops, the whole of it when unmarked."""
+    first = _FIRST_MARKER.search(title)
+    return title[first.start() :] if first else title
+
+
 def _markers(title: str) -> set[str]:
     """Return the upper-case tokens after the medium's title, so that a title word is not a tag."""
-    first = _FIRST_MARKER.search(title)
-    return {token.upper() for token in _tokens(title[first.start() :] if first else title)}
+    return {token.upper() for token in _tokens(_after_title(title))}
+
+
+def _language_tag(title: str) -> str | None:
+    """Read the name's language tag, a title word (``The French Dispatch``) left out.
+
+    Args:
+        title: The release's name.
+
+    Returns:
+        The tag, ``None`` when the name has none.
+    """
+    tail = _after_title(title)
+    tag = parse_title_quality(tail)["language"]
+    # A resolution does not end the title: with no year nor season, the tag may stand before it.
+    if tag is None and _LINE_COUNT.match(tail):
+        return parse_title_quality(title)["language"]
+    return tag
 
 
 def _languages(tracks: Sequence[StreamTrack], kind: str) -> list[str | None]:
@@ -320,11 +351,11 @@ def _starts_with(name: str, stem: str) -> bool:
 
 
 def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[str, int]]) -> set[str]:
-    """Return the videos a French subtitle file of the torrent belongs to.
+    """Return the videos a full French subtitle file of the torrent belongs to.
 
-    A file belongs to the video whose name it starts with, else to the only video. Its language is
-    read in what its name adds to that video's or the release's: their own tags and title words say
-    nothing of it.
+    A file belongs to the video with the longest name it starts with, else to the only video. Its
+    language is read in what its name adds to the longer of that video's and the release's: their
+    own tags and title words say nothing of it. A forced file subtitles no dialogue.
 
     Args:
         title: The release's name.
@@ -341,15 +372,15 @@ def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[s
         if path.suffix.lower() not in _SUBTITLE_EXTENSIONS:
             continue
         stem = path.stem.lower()
-        owners = [entry for entry, video in stems.items() if _starts_with(stem, video)]
-        if not owners and len(videos) == 1:
-            owners = [videos[0]]
-        for owner in owners:
-            known = (stems[owner], title.lower())
-            prefix = next((before for before in known if _starts_with(stem, before)), None)
-            added = _tokens(stem[len(prefix) :]) if prefix else _tokens(stem) - _tokens(" ".join(known))
-            if added & _FRENCH_FILE_TOKENS:
-                subtitled.add(owner)
+        started = [entry for entry, video in stems.items() if _starts_with(stem, video)]
+        owner = max(started, key=lambda entry: len(stems[entry]), default=videos[0] if len(videos) == 1 else None)
+        if owner is None:
+            continue
+        known = (stems[owner], title.lower())
+        prefix = max((before for before in known if _starts_with(stem, before)), key=len, default=None)
+        added = _tokens(stem[len(prefix) :]) if prefix else _tokens(stem) - _tokens(" ".join(known))
+        if "forced" not in added and added & _FRENCH_FILE_TOKENS:
+            subtitled.add(owner)
     return subtitled
 
 
@@ -383,24 +414,32 @@ def _language_holds(
         # Another language than French is claimed: a track that names none may be French.
         elif not audio or None in audio or "fr" in audio:
             return False
-        if tag in _FRENCH_SUBTITLE_TAGS and "fr" not in _languages(tracks, "subtitle") and video not in subtitled:
+        full = [track for track in tracks if not track.forced]
+        if tag in _FRENCH_SUBTITLE_TAGS and "fr" not in _languages(full, "subtitle") and video not in subtitled:
             return False
     return bool(readings)
 
 
 def _resolution_holds(resolution: str, readings: Sequence[Sequence[StreamTrack] | None]) -> bool:
-    """Check the name's resolution tag against every video's width.
+    """Check the name's resolution tag against every video's size.
 
     Args:
         resolution: The name's tag.
         readings: Each video's tracks, ``None`` for one that could not be read.
 
     Returns:
-        ``True`` only when every video has a video track of that width.
+        ``True`` only when every video has a video track of the tag's width, or of its height and no
+        wider.
     """
-    widths = _WIDTHS[resolution.lower()]
+    widths, heights = _SIZES[resolution.lower()]
     return all(
-        tracks is not None and any(track.kind == "video" and track.width in widths for track in tracks)
+        tracks is not None
+        and any(
+            track.kind == "video"
+            and track.width is not None
+            and (track.width in widths or (track.height in heights and track.width < widths.stop))
+            for track in tracks
+        )
         for tracks in readings
     )
 
@@ -572,6 +611,8 @@ def build_sheet(
     main = _local_file(origin, ordered[0]) if ordered else None
 
     quality = parse_title_quality(title)
+    line_count = _LINE_COUNT.search(title)
+    quality["resolution"] = line_count.group(1) if line_count else quality["resolution"]
     markers = _markers(title)
     quality["source"] = quality["source"] or ("WEB" if "WEB" in markers else None)
     if quality["source"] is None:
@@ -580,7 +621,7 @@ def build_sheet(
         issues.add("forbidden_source")
     if videos and quality["resolution"] is not None and not _resolution_holds(quality["resolution"], readings):
         issues.add("quality_unknown")
-    language = quality["language"]
+    language = _language_tag(title)
     if videos and (
         language is None or not _language_holds(language, ordered, readings, _french_subtitled(title, ordered, files))
     ):

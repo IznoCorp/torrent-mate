@@ -40,6 +40,7 @@ class FakeTrack:
     channels: int | None = None
     width: int | None = None
     height: int | None = None
+    forced: bool | None = None
 
 
 _VIDEO = FakeTrack("video", codec="AVC", width=1920, height=1080)
@@ -391,17 +392,91 @@ def test_every_episode_bears_the_name_s_tags_out(
         ("720p", 1920, 1080, ("quality_unknown",)),
         ("480p", 720, 480, ()),
         ("1080p", None, None, ("quality_unknown",)),
+        ("1080p", 1440, 1080, ()),
+        ("1080p", 1480, 1080, ()),
+        ("1080p", 1792, 1080, ()),
+        ("720p", 960, 720, ()),
+        ("720p", 1196, 720, ()),
+        ("2160p", 3584, 2160, ()),
     ],
 )
 def test_the_resolution_is_the_one_the_video_bears(
     tmp_path: Path, resolution: str, width: int | None, height: int | None, issues: tuple[str, ...]
 ) -> None:
-    """The width bears the name's resolution: a cropped film keeps it."""
+    """The width or the height bears the name's resolution: a cropped picture keeps one of them."""
     tracks = (FakeTrack("video", width=width, height=height), _FRENCH)
 
     sheet = _sheet(tmp_path, [f"Great.Film.2024.FRENCH.{resolution}.BluRay.x265-GRP.mkv"], streams=FakeStreams(tracks))
 
     assert sheet.issues == issues
+
+
+@pytest.mark.parametrize(
+    ("names", "issues"),
+    [
+        (("Great.Film.mkv", f"{_VOSTFR}.en.srt"), ("language_unknown",)),
+        ((f"{_VOSTFR}.mkv", f"{_VOSTFR}.extras.mkv", f"{_VOSTFR}.extras.fr.srt"), ("language_unknown",)),
+        ((f"{_VOSTFR}.mkv", f"{_VOSTFR}.fr.forced.srt"), ("language_unknown",)),
+        ((f"{_VOSTFR}.mkv", f"{_VOSTFR}.fr.forced.srt", f"{_VOSTFR}.fr.srt"), ()),
+    ],
+)
+def test_a_subtitle_file_subtitles_its_own_video_in_full(
+    tmp_path: Path, names: tuple[str, ...], issues: tuple[str, ...]
+) -> None:
+    """The longest name a file starts with is read; forced subtitles do not subtitle the dialogue."""
+    sheet = _sheet(tmp_path, [f"{_VOSTFR}/{name}" for name in names], streams=FakeStreams((_VIDEO, _ENGLISH)))
+
+    assert sheet.issues == issues
+
+
+def test_a_subtitle_file_belongs_to_the_longest_name_it_starts_with(tmp_path: Path) -> None:
+    """The extras' file subtitles the extras, not the film whose name theirs goes on from."""
+    names = [f"{_VOSTFR}/{name}" for name in (f"{_VOSTFR}.mkv", f"{_VOSTFR}.extras.mkv", f"{_VOSTFR}.extras.fr.srt")]
+    film = (_VIDEO, _ENGLISH, FakeTrack("subtitle", lang="fra"))
+    streams = FakeStreams((_VIDEO, _ENGLISH), by_name={f"{_VOSTFR}.mkv": film})
+
+    sheet = _sheet(tmp_path, names, streams=streams)
+
+    assert sheet.issues == ()
+
+
+@pytest.mark.parametrize(
+    ("subtitles", "issues"),
+    [
+        ((FakeTrack("subtitle", lang="fra", forced=True),), ("language_unknown",)),
+        ((FakeTrack("subtitle", lang="fra", forced=True), FakeTrack("subtitle", lang="fra", forced=False)), ()),
+    ],
+)
+def test_a_forced_french_track_alone_is_not_vostfr(
+    tmp_path: Path, subtitles: tuple[FakeTrack, ...], issues: tuple[str, ...]
+) -> None:
+    """An embedded forced track translates the inserts, not the dialogue."""
+    sheet = _sheet(tmp_path, [f"{_VOSTFR}.mkv"], streams=FakeStreams((_VIDEO, _ENGLISH, *subtitles)))
+
+    assert sheet.issues == issues
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Great.Film.1984.FRENCH.4K.Remastered.1080p.BluRay.x264-GRP.mkv",
+        "Great.Film.2024.FRENCH.UHD.BluRay.1080p.x265-GRP.mkv",
+    ],
+)
+def test_a_line_count_is_the_resolution_over_4k_or_uhd(tmp_path: Path, name: str) -> None:
+    """``4K`` and ``UHD`` name the master or the disc when the name also counts its lines."""
+    sheet = _sheet(tmp_path, [name])
+
+    assert (sheet.publication.resolution, sheet.issues) == ("1080p", ())
+
+
+def test_a_title_word_is_not_the_language_tag(tmp_path: Path) -> None:
+    """« French » in a title does not win over the release's own tag."""
+    tracks = (_VIDEO, _ENGLISH, FakeTrack("subtitle", lang="fra"))
+
+    sheet = _sheet(tmp_path, ["The.French.Dispatch.2021.VOSTFR.1080p.BluRay.x264-GRP.mkv"], streams=FakeStreams(tracks))
+
+    assert (sheet.publication.language, sheet.issues) == ("VOSTFR", ())
 
 
 def test_a_file_that_cannot_be_read_bears_out_neither_language_nor_resolution(tmp_path: Path) -> None:
