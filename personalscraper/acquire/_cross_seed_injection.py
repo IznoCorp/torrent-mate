@@ -671,8 +671,9 @@ class CrossSeedInjection:
         verified = entry.progress >= 1.0
         origin = next(iter(self._lister.get_by_hashes({source})), None)
         origin_tracker = None if origin is None else self._entry_tracker.of(origin)
-        if self._excluded(source, tracker):
-            if self._withdraw(source, tracker, attempted, True, "removed").stopped:
+        cause = self._stop_cause(source, tracker)
+        if cause is not None:
+            if self._withdraw(source, tracker, attempted, True, cause).stopped:
                 record(source, tracker, entry.save_path, PairOutcome("stopped"), origin_tracker)
             return
         if not verified:

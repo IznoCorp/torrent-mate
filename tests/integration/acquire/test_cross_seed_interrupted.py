@@ -38,6 +38,7 @@ from tests.integration.acquire.test_cross_seed_service import (
     FakeTorrentClient,
     _derive_injected_hash,
     _source_item,
+    _tracker_provider,
 )
 
 _TARGET = "draupnirr"
@@ -319,6 +320,25 @@ class TestAKilledProcess:
         assert scene.client.deleted == [(candidate, False)]
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
         assert pair is not None and (pair.state, pair.stop_cause) == ("stopped", "removed")
+        assert scene.obligations() == []
+
+    def test_a_tracker_switched_off_ends_the_left_attempt_stopped(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Verified but switched off meanwhile: removed, never ``active``."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        self._kill(scene)
+        booted = scene.service._config
+        providers = {**booted.tracker.providers, _TARGET: _tracker_provider(cross_seed=False)}
+        off = booted.model_copy(update={"tracker": booted.tracker.model_copy(update={"providers": providers})})
+        scene.service.use_switches(lambda: off)
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.client.resumed == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.stop_cause) == ("stopped", "switch")
         assert scene.obligations() == []
 
     def test_a_running_process_keeps_its_attempt(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
