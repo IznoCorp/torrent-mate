@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 71 production event classes, almost all
+The v1 catalog defines exactly 72 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 71`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 72`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 70 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 71 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -238,8 +238,9 @@ self-register before any envelope round-trip. The count is pinned by
 | `RatioAlertRaised` | `personalscraper.acquire.events` | `tracker: str`, `ratio: float`, `threshold: float` | app/trackers/ — `RatioAlert`, once per crossing under the tracker's alert threshold, re-armed at the threshold + 0.05; pushed by `PushRelay`, NOT relayed to Telegram (O6) |
 | `ConfigurationChanged` | `personalscraper.app.configuration.events` | `file: str` | app/configuration/ — `ConfigurationSave`, once a save is written and committed; the file's name only, no key and no value |
 | `WatcherRunTriggered`        | `personalscraper.acquire.events`                | `reason: str` (`completion`/`safety_net`/`manual`)                                                                              | `personalscraper run --trigger-reason <reason>` — emitted before `PipelineStarted` when the Watcher daemon triggers a run                                           |
-| `CrossSeedInjected`          | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`, `source_hash: str`, `save_path: str`                                                   | acquire/ — `CrossSeedService` after a cross-seed torrent is injected + verified and its obligation record is persisted (emit-after-persist)                         |
+| `CrossSeedInjected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `source_tracker: str`, `source_hash: str`, `save_path: str`                                   | acquire/ — `CrossSeedService` after a cross-seed torrent is injected + verified and its obligation record is persisted (emit-after-persist)                         |
 | `CrossSeedRejected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `reason: str` (closed set, e.g. `fetch_failed`/`parse_failed`/`v2_hybrid`), `source_hash: str` | acquire/ — `CrossSeedService` at each rejection point: fetch failure, magnet, parse error, structural mismatch, or recheck failure                                  |
+| `CrossSeedSearched`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `state: str` (`active`/`error`/`noMatch`)                                                     | acquire/ — `CrossSeedService` once per (origin, tracker) pair a pass searched, after the pair and the search history are written                                    |
 | `DownloadStarted`            | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `provider: str`, `kind: str` (`movie`/`episode`/`season`)                                       | acquire/ — reconcile sweep (O4) on first sighting of a hash-carrying OPEN wanted with progress < 1.0; exactly-once via the `download_marks` table                   |
 | `DownloadProgressed`         | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `progress: float`, `threshold_pct: int` (`25`/`50`/`75`)                                        | acquire/ — reconcile sweep (O4) when progress crosses a milestone; only the HIGHEST threshold crossed per pass fires (D8 anti-spam), never re-emitted on regression |
 | `DownloadCompleted`          | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `provider: str`, `kind: str` (`movie`/`episode`/`season`)                                       | acquire/ — reconcile sweep (O4) on first observation with progress ≥ 1.0; an already-complete first sighting emits ONLY this event (no synthetic backfill)          |

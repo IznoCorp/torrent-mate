@@ -617,8 +617,9 @@ class CrossSeedPairSubStore(Protocol):
         entry_hash: str | None = None,
         tracker_reason: str | None = None,
         upload_issue: CrossSeedUploadIssue | None = None,
-    ) -> None:
-        """Write what an attempt ended in, replacing the earlier row and closing the attempt."""
+        keep_claim: bool = False,
+    ) -> bool:
+        """Write what an attempt ended in, replacing the earlier row; ``False`` when *keep_claim* held back."""
         ...
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:

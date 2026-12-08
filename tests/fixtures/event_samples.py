@@ -505,6 +505,7 @@ def make_registry_boot_validated() -> RegistryBootValidated:
 from personalscraper.acquire.events import (  # noqa: E402
     CrossSeedInjected,
     CrossSeedRejected,
+    CrossSeedSearched,
     DownloadCompleted,
     DownloadProgressed,
     DownloadRate,
@@ -709,6 +710,7 @@ def make_cross_seed_injected() -> CrossSeedInjected:
     """Realistic CrossSeedInjected factory — injected on c411 from the original source torrent."""
     return CrossSeedInjected(
         info_hash="d" * 40,
+        tracker="c411",
         source_tracker="c411",
         source_hash="b" * 40,
         save_path="/Volumes/Disk1/TV Shows/Breaking Bad (2008)",
@@ -724,6 +726,12 @@ def make_cross_seed_rejected() -> CrossSeedRejected:
         reason="structural_mismatch: root_name",
         source_hash="b" * 40,
     )
+
+
+@register_factory(CrossSeedSearched)
+def make_cross_seed_searched() -> CrossSeedSearched:
+    """Realistic CrossSeedSearched factory — c411 was asked and held no candidate."""
+    return CrossSeedSearched(info_hash="b" * 40, tracker="c411", state="noMatch")
 
 
 @register_factory(WatcherRunTriggered)

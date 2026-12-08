@@ -223,11 +223,12 @@ class _CrossSeedPairSubStore:
         entry_hash: str | None = None,
         tracker_reason: str | None = None,
         upload_issue: CrossSeedUploadIssue | None = None,
-    ) -> None:
+        keep_claim: bool = False,
+    ) -> bool:
         """Write what an attempt on a pair ended in, replacing the whole earlier row.
 
         The open attempt is closed with it, so a caller :meth:`begin_attempt` refused writes no outcome
-        for that pair.
+        for that pair: one that claimed none passes *keep_claim*.
 
         Args:
             source_hash: The origin's info-hash.
@@ -240,14 +241,27 @@ class _CrossSeedPairSubStore:
             entry_hash: The cross-seed's own client entry, on ``active``.
             tracker_reason: The tracker's words on a refused publication, already bounded and cleaned.
             upload_issue: Why TorrentMate sent nothing.
+            keep_claim: Write nothing when an attempt is open on the pair, whoever holds it.
+
+        Returns:
+            ``False`` when *keep_claim* left the pair to the open attempt.
         """
+        source = source_hash.lower()
         entry = entry_hash.lower() if entry_hash is not None else None
         with self._write_tx(self._conn):
+            if keep_claim:
+                claimed = self._conn.execute(
+                    "SELECT 1 FROM cross_seed_pair WHERE source_hash = ? AND tracker = ? AND attempt_hash IS NOT NULL",
+                    (source, tracker),
+                ).fetchone()
+                if claimed is not None:
+                    return False
             self._conn.execute(
                 f"INSERT OR REPLACE INTO cross_seed_pair ({_PAIR_COLUMNS}) "  # noqa: S608
                 "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)",
-                (source_hash.lower(), tracker, state, reason, candidate, via, at, entry, tracker_reason, upload_issue),
+                (source, tracker, state, reason, candidate, via, at, entry, tracker_reason, upload_issue),
             )
+        return True
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
         """Mark a running pair stopped: it holds no entry and no attempt any more.
