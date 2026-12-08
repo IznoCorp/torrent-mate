@@ -6,6 +6,7 @@ The real supervisor admits and settles, the real tunnel body climbs fake kernels
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -40,6 +41,7 @@ from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -219,6 +221,97 @@ def _passes(world: _World, *rungs: Rung) -> dict[Rung, RungKernel]:
         return medium
 
     return dict.fromkeys(rungs, run)
+
+
+def _pausing_after(world: _World) -> RungKernel:
+    """A kernel that passes its rung and asks the pause: the climb stops at the next boundary.
+
+    Args:
+        world: The environment.
+
+    Returns:
+        The kernel.
+    """
+
+    def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        pause = world.config.paths.data_dir / "pipeline.pause"
+        pause.parent.mkdir(parents=True, exist_ok=True)
+        pause.touch()
+        return medium
+
+    return run
+
+
+def _plex_waiting(tunnel: Tunnel, medium: Path | None) -> Path | None:
+    """A Plex check that has nothing to read yet."""
+    raise RungWaiting("not scanned yet")
+
+
+def _plex_refusing(tunnel: Tunnel, medium: Path | None) -> Path | None:
+    """A Plex check whose match is refused."""
+    raise RungBlocked(BlockReason.PLEX_MATCH, {}, "matched another medium")
+
+
+@contextmanager
+def _refused_writes(world: _World, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Hold ``library.db``'s write lock, as an index job does: the history's line is refused.
+
+    Args:
+        world: The environment.
+        monkeypatch: Pytest's patcher, so the writer does not wait for the lock.
+
+    Yields:
+        While the lock is held.
+    """
+
+    def impatient(conn: sqlite3.Connection) -> None:
+        apply_pragmas(conn)
+        conn.execute("PRAGMA busy_timeout=0")
+
+    monkeypatch.setattr("personalscraper.pipeline_history.apply_pragmas", impatient)
+    holder = sqlite3.connect(world.library_db, isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        yield
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+
+
+def _resume(world: _World) -> None:
+    """Lift the tunnel's block.
+
+    Args:
+        world: The environment.
+    """
+    tunnel = world.store.tunnels.get(_TUNNEL)
+    assert tunnel is not None
+    tunnel.resume(int(world.clock.now))
+    world.store.tunnels.save(tunnel)
+
+
+def _close(world: _World) -> None:
+    """Close the tunnel, its torrent gone from the client.
+
+    Args:
+        world: The environment.
+    """
+    tunnel = world.store.tunnels.get(_TUNNEL)
+    assert tunnel is not None
+    tunnel.close(ClosureReason.TORRENT_REMOVED, None, int(world.clock.now))
+    world.store.tunnels.save(tunnel)
+
+
+def _lines(world: _World) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Each listed run's uid with its steps' names and statuses, newest first.
+
+    Args:
+        world: The environment.
+
+    Returns:
+        Them.
+    """
+    return [(row.run_uid, [(step.name, step.status) for step in row.steps]) for row in world.rows()]
 
 
 @pytest.fixture
@@ -481,3 +574,122 @@ def test_with_the_tunnels_off_nothing_is_written(world: _World) -> None:
     world.settle(uid, code)
 
     assert world.rows() == []
+
+
+def test_a_plex_recheck_that_ends_blocked_says_the_step_it_stayed_at(world: _World) -> None:
+    """The re-check blocks the wait in place, adding no stay: its line is the Plex rung, blocked."""
+    world.tunnel(release_name="Refused")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+
+    second = world.run({Rung.PLEX: _plex_refusing}, TunnelAction.RESUME)
+
+    assert _lines(world) == [
+        (second, [("plex", "blocked")]),
+        (first, [("dispatch", "success"), ("plex", "unfinished")]),
+    ]
+    newest = world.rows()[0]
+    assert (newest.outcome, newest.blocked_count) == (RunOutcome.SUCCESS, 1)
+
+
+def test_a_refused_write_is_made_at_a_later_tick(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``library.db`` held while the request settles: its line is still owed, and written once it is free."""
+    world.tunnel(release_name="Locked")
+    uid = world.ask()
+    code = world.execute(uid, _passes(world, Rung.INGEST))
+    with _refused_writes(world, monkeypatch):
+        world.settle(uid, code)
+    assert world.rows() == []
+
+    world.supervisor.tick_admission()
+
+    assert _lines(world) == [(uid, [("ingest", "success")])]
+
+
+def test_a_line_written_late_holds_its_own_stays_only(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Written after a later request climbed, the line takes none of that request's rungs."""
+    world.tunnel(release_name="Late")
+
+    def broken(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise OSError("no")
+
+    with _refused_writes(world, monkeypatch):
+        first = world.run({**_passes(world, Rung.INGEST), Rung.SORT: broken})
+        _resume(world)
+        second = world.run(_passes(world, Rung.SORT), TunnelAction.RESUME)
+
+    world.supervisor.tick_admission()
+
+    assert _lines(world) == [
+        (second, [("sort", "success")]),
+        (first, [("ingest", "success"), ("sort", "error")]),
+    ]
+
+
+def test_a_recheck_line_written_late_keeps_its_own_blocked_wait(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refused re-check's line is written after the block was lifted and Plex blocked again."""
+    world.tunnel(release_name="Refused late")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+    with _refused_writes(world, monkeypatch):
+        second = world.run({Rung.PLEX: _plex_refusing}, TunnelAction.RESUME)
+        _resume(world)
+        third = world.run({Rung.PLEX: _plex_refusing}, TunnelAction.RESUME)
+
+    world.supervisor.tick_admission()
+
+    assert _lines(world) == [
+        (third, [("plex", "blocked")]),
+        (second, [("plex", "blocked")]),
+        (first, [("dispatch", "success"), ("plex", "unfinished")]),
+    ]
+
+
+def test_a_medium_closed_between_two_rungs_is_not_said_filed(world: _World) -> None:
+    """Paused at a boundary, its torrent removed meanwhile: the passage was cut short, not a success."""
+    world.tunnel(release_name="Removed")
+    uid = world.ask()
+    code = world.execute(uid, {**_passes(world, Rung.SORT), Rung.INGEST: _pausing_after(world)})
+    assert code == PAUSED_EXIT
+    world.settle(uid, code)
+    _close(world)
+    (world.config.paths.data_dir / "pipeline.pause").unlink()
+
+    world.settle(uid, world.execute(uid, _passes(world, Rung.SORT)))
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.KILLED
+    assert _lines(world) == [(uid, [("ingest", "success")])]
+
+
+def test_a_closure_after_the_settlement_leaves_a_late_line_as_it_ended(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line written late says how its request ended, not what became of the tunnel since."""
+    world.tunnel(release_name="Closed later")
+
+    def full(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungBlocked(BlockReason.LIBRARY_FULL, {}, "no disk has room")
+
+    with _refused_writes(world, monkeypatch):
+        uid = world.run({**_passes(world, Rung.INGEST), Rung.SORT: full})
+        world.clock.now += 10
+        _close(world)
+
+    world.supervisor.tick_admission()
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.SUCCESS
+    assert _lines(world) == [(uid, [("ingest", "success"), ("sort", "blocked")])]
+
+
+def test_a_torn_mark_is_dropped_at_once(world: _World) -> None:
+    """A mark that says no count (its worker died writing it) is removed, never read again."""
+    world.tunnel(release_name="Torn")
+    uid = world.ask()
+    code = world.execute(uid, _passes(world, Rung.INGEST))
+    mark = world.config.paths.data_dir / "passage_marks" / uid
+    mark.write_text("")
+
+    world.settle(uid, code)
+
+    assert world.rows() == []
+    assert not mark.exists()

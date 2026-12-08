@@ -222,7 +222,7 @@ class PipelineRunWriter:
         command: str,
         options_json: str,
         error: str | None = None,
-    ) -> None:
+    ) -> bool:
         """Insert a pipeline run already ended, in one statement: no reader ever sees it ``running``.
 
         A row already there under *run_uid* stands. Fail-soft — never raises.
@@ -237,6 +237,9 @@ class PipelineRunWriter:
             command: The command it is recorded under.
             options_json: What it says it was asked.
             error: The error message when ``outcome`` is ``'error'``.
+
+        Returns:
+            Whether the statement committed, a row already there included; ``False`` when it was refused.
         """
         try:
             conn = self._connect()
@@ -248,10 +251,12 @@ class PipelineRunWriter:
                 (run_uid, trigger, started_at, ended_at, outcome, json.dumps(steps), error, command, options_json),
             )
             conn.commit()
+            return True
         except _DbMissing:
-            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
+            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
         except Exception:
             log.warning("pipeline_history.insert_settled_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
         finally:
             try:
                 conn.close()

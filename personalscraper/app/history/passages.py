@@ -6,9 +6,10 @@ stopped on when it stayed blocked. The row is inserted already ended, never ``ru
 
 Which stays are a request's is told by a mark its worker leaves before it climbs: how many stays the
 tunnel had then. Kept across a pause or an interrupted worker, so the request's one line holds all of
-its executions; a request that only went back into a wait (a Plex re-check) added none and writes none.
-The mark is removed once the line is written, so a request given up from outside the supervisor, or one
-the supervisor stopped before recording, is recorded at a later tick.
+its executions. A request that only went back into a wait (a Plex re-check) added none: it writes a line
+only when it ends that wait blocked. The mark is removed once the line is written, so a refused write, a
+request given up from outside the supervisor, or one the supervisor stopped before recording, is recorded
+at a later tick.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ from personalscraper.app.tunnels.model import (
     RungState,
     Tunnel,
     TunnelId,
-    TunnelState,
 )
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -70,10 +70,10 @@ def mark_passage_start(data_dir: Path, uid: RunUid, stays: int) -> None:
 
 
 def record_passage(config: Config, store: AppStore, request: RunRequest) -> None:
-    """Write the line of a settled tunnel request, if it climbed a rung; its mark is removed.
+    """Write the line of a settled tunnel request, if one is owed; its mark is removed with it.
 
     Nothing is written while the tunnels are off. Fail-soft: the supervisor's tick goes on whatever
-    the line costs.
+    the line costs, and a line refused stays owed.
 
     Args:
         config: Loaded configuration.
@@ -84,11 +84,15 @@ def record_passage(config: Config, store: AppStore, request: RunRequest) -> None
     try:
         if not mark.exists():
             return
-        stays = mark.read_text()
-        # Removed before it is read as a number: a torn mark is logged once, never at every tick.
-        mark.unlink()
-        if config.pipeline.tunnels.enabled:
-            _write(config, store, request, int(stays))
+        try:
+            before = int(mark.read_text())
+        except ValueError:
+            # A torn mark says nothing of what was climbed: removed, so it is logged once.
+            mark.unlink()
+            log.warning("app.history.passage_mark_torn", uid=request.uid)
+            return
+        if not config.pipeline.tunnels.enabled or _write(config, store, request, before):
+            mark.unlink()
     except Exception:  # the history is a record of the run, never a condition of it
         log.warning("app.history.passage_failed", uid=request.uid, exc_info=True)
 
@@ -109,22 +113,25 @@ def record_left_passages(config: Config, store: AppStore) -> None:
             record_passage(config, store, request)
 
 
-def _write(config: Config, store: AppStore, request: RunRequest, before: int) -> None:
-    """Write the row of the stays *request* added to its tunnel.
+def _write(config: Config, store: AppStore, request: RunRequest, before: int) -> bool:
+    """Write the row of the stays *request* climbed.
 
     Args:
         config: Loaded configuration.
         store: The environment's ``app.db``.
         request: The settled request.
         before: How many stays the tunnel had before it climbed.
+
+    Returns:
+        ``False`` when the line was refused and is still owed; ``True`` once written, or when none is.
     """
     db_path = config.indexer.db_path
     tunnel = store.tunnels.get(TunnelId(request.tunnel_job.tunnel_id))
     if db_path is None or tunnel is None or request.settled_at is None:
-        return
-    stays = tunnel.rungs[before:]
+        return True
+    stays = _stays_of(tunnel, before, request.admitted_at, request.settled_at)
     if not stays:
-        return
+        return True
     # A rung entered twice (an interrupted worker) is one step: from its first entry to its last exit.
     by_rung: dict[str, list[RungEntry]] = {}
     for stay in stays:
@@ -151,9 +158,10 @@ def _write(config: Config, store: AppStore, request: RunRequest, before: int) ->
         else:
             step.update(status="unfinished")
         steps.append(step)
-    # Closed inside a rung (its release gone, or supplanted): cut short, never a success.
-    cut_short = tunnel.state is TunnelState.CLOSED and stays[-1].state is RungState.RUNNING
-    PipelineRunWriter(Path(db_path)).insert_settled(
+    # Closed on its way (its release gone, or supplanted), its medium never filed: cut short, never a
+    # success. A closure after the request settled is not this passage's.
+    cut_short = tunnel.closed_at is not None and tunnel.closed_at <= request.settled_at
+    return PipelineRunWriter(Path(db_path)).insert_settled(
         request.uid,
         trigger=request.trigger.value,
         started_at=float(stays[0].entered_at),
@@ -164,6 +172,30 @@ def _write(config: Config, store: AppStore, request: RunRequest, before: int) ->
         options_json=json.dumps({"subject": _title(config, tunnel)}, ensure_ascii=False),
         error=error,
     )
+
+
+def _stays_of(tunnel: Tunnel, before: int, admitted_at: float | None, settled_at: float) -> list[RungEntry]:
+    """The stays a request's line holds: those it added, else the wait it ended blocked.
+
+    Bounded by the request's own times: a line written late takes nothing of a later request.
+
+    Args:
+        tunnel: The tunnel.
+        before: How many stays it had before the request climbed.
+        admitted_at: When the request was last admitted; ``None`` for one given up while queued.
+        settled_at: When it ended.
+
+    Returns:
+        The stays; none when the request owes no line.
+    """
+    added = [stay for stay in tunnel.rungs[before:] if stay.entered_at <= settled_at]
+    if added or before == 0 or admitted_at is None:
+        return added
+    # A Plex re-check goes back into the open stay, and a block, a kill or a failure ends it in place.
+    wait = tunnel.rungs[before - 1]
+    if wait.state is RungState.BLOCKED and wait.left_at is not None and int(admitted_at) <= wait.left_at <= settled_at:
+        return [wait]
+    return []
 
 
 def _block_of(tunnel: Tunnel, stay: RungEntry) -> tuple[BlockReason | None, BlockDetails]:

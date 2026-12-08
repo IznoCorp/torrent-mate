@@ -634,9 +634,6 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         data_dir = config.paths.data_dir
         open_kernels = opener or partial(_open_engine_kernels, filings=store.tunnels)
         mark = kill_mark(data_dir, request.uid)
-        before = store.tunnels.get(tunnel_id)
-        # What it climbs from here is the passage the history records once it settles.
-        mark_passage_start(data_dir, request.uid, 0 if before is None else len(before.rungs))
 
         def killed() -> bool:
             return mark.exists()
@@ -644,6 +641,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         with events(config) as bus, _KillSwitch(killed) as switch, listening_for_filed(switch.filed):
             blank = TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus)
             try:
+                before = store.tunnels.get(tunnel_id)
+                # What it climbs from here is the passage the history records once it settles.
+                mark_passage_start(data_dir, request.uid, 0 if before is None else len(before.rungs))
                 switch.deliver_held()
                 with open_kernels(config, settings) as kernels:
                     context = TunnelRunContext(
