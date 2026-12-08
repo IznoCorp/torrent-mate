@@ -477,6 +477,7 @@ def rename_episodes(
     dry_run: bool = False,
     skipped: list[tuple[Path, Path]] | None = None,
     on_sibling_deleted: Callable[[Path], None] | None = None,
+    on_moved: Callable[[Path, Path], None] | None = None,
 ) -> int:
     """Rename matched episodes and their subtitles to standard format.
 
@@ -494,6 +495,7 @@ def rename_episodes(
             episode left where it was because its destination already exists, so
             the caller can report them; ``None`` keeps them in the log only.
         on_sibling_deleted: Called with each stale sidecar once it is deleted.
+        on_moved: Called with ``(source, destination)`` once each video or subtitle is renamed.
 
     Returns:
         Number of episodes successfully renamed.
@@ -552,11 +554,13 @@ def rename_episodes(
             season_dir.mkdir(parents=True, exist_ok=True)
             video_path.rename(dest)
             log.info("episode_renamed", source=video_path.name, dest=dest.name)
+            if on_moved is not None:
+                on_moved(video_path, dest)
 
         renamed_count += 1
 
         # Rename associated subtitle files
-        _rename_subtitles(video_path, new_stem, season_dir, dry_run)
+        _rename_subtitles(video_path, new_stem, season_dir, dry_run, on_moved)
 
         # Cleanup orphan sibling .nfo and ``-thumb.jpg`` left behind by
         # the rename. ``_generate_episode_nfos`` writes the new NFO and
@@ -643,6 +647,7 @@ def _rename_subtitles(
     new_stem: str,
     dest_dir: Path,
     dry_run: bool,
+    on_moved: Callable[[Path, Path], None] | None = None,
 ) -> None:
     """Rename subtitle files associated with a video file.
 
@@ -656,6 +661,7 @@ def _rename_subtitles(
         new_stem: New base filename stem (without extension).
         dest_dir: Destination directory for renamed subtitles.
         dry_run: If True, log without renaming.
+        on_moved: Called with ``(source, destination)`` once each subtitle is renamed.
     """
     video_stem = video_path.stem
     parent = video_path.parent
@@ -692,3 +698,5 @@ def _rename_subtitles(
         else:
             sub_file.rename(dest)
             log.info("subtitle_renamed", source=sub_file.name, dest=new_sub_name)
+            if on_moved is not None:
+                on_moved(sub_file, dest)

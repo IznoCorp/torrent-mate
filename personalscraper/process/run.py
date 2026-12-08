@@ -229,7 +229,9 @@ def run_clean(
         extract_failed_total += extract_report.error_count
         clean_report.details.extend(extract_report.details)
         clean_report.details.extend(strip_report.details)
+        clean_report.error_count += strip_report.error_count
         clean_report.warnings.extend(extract_report.warnings)
+        clean_report.warnings.extend(strip_report.warnings)
         clean_report.reasons.extend(extract_report.reasons)
         clean_report.reasons.extend(strip_report.reasons)
 
@@ -338,7 +340,9 @@ def clean_item(
     strip_report = strip_sample_artifacts(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
     report.details.extend(extract_report.details)
     report.details.extend(strip_report.details)
+    report.error_count += strip_report.error_count
     report.warnings.extend(extract_report.warnings)
+    report.warnings.extend(strip_report.warnings)
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)
 

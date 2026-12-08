@@ -1515,7 +1515,8 @@
       "op": {
         "overwrite": "contenu remplacé par une nouvelle version",
         "delete": "supprimé",
-        "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé"
+        "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé",
+        "move": "renommé ou déplacé"
       },
       "actor": {
         "dispatch": "par le pipeline",
@@ -3160,6 +3161,7 @@
         "extract_no_video": "{{name}} : l'archive ne contient aucune vidéo",
         "sample_stripped": "Échantillon retiré : {{path}}",
         "would_strip_sample": "Échantillon qui serait retiré : {{path}}",
+        "sample_strip_failed": "L'échantillon {{path}} n'a pas pu être retiré ({{errorClass}})",
         "renamed": "{{name}} → renommé {{newName}}",
         "would_rename": "{{name}} → serait renommé {{newName}}",
         "rename_propagated": "Renommage reporté sur {{disksSaid}}",

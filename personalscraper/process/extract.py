@@ -236,6 +236,23 @@ def extract_release_archives(
     return report
 
 
+def _record_strip_failure(report: StepReport, rel: Path, params: dict[str, ReasonParam], exc: OSError) -> None:
+    """Count and name a sample artifact that could not be removed.
+
+    Args:
+        report: The strip's report, updated in place.
+        rel: The artifact, relative to the directory being stripped.
+        params: The reason's parameters naming the artifact.
+        exc: Why the removal failed.
+    """
+    log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
+    report.error_count += 1
+    report.warnings.append(f"Failed to remove sample {rel}: {exc}")
+    report.reasons.append(
+        StepReason(StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED, {**params, "errorClass": type(exc).__name__})
+    )
+
+
 def strip_sample_artifacts(
     category_dir: Path,
     dry_run: bool = False,
@@ -257,7 +274,7 @@ def strip_sample_artifacts(
 
     Returns:
         StepReport with ``success_count`` = sample artifacts removed (or that
-        would be removed in dry-run).
+        would be removed in dry-run) and ``error_count`` = removals that failed.
     """
     report = StepReport(name="sample_strip")
     if not category_dir.exists():
@@ -288,8 +305,7 @@ def strip_sample_artifacts(
             report.details.append(str(rel))
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
         except OSError as exc:
-            log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
-            report.error_count += 1
+            _record_strip_failure(report, rel, params, exc)
 
     # Remove loose ``*-sample.*`` files not inside a Sample/ dir (those are
     # already handled by the directory removal above — skip them so dry-run does
@@ -316,7 +332,6 @@ def strip_sample_artifacts(
             report.details.append(str(rel))
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
         except OSError as exc:
-            log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
-            report.error_count += 1
+            _record_strip_failure(report, rel, params, exc)
 
     return report
