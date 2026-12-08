@@ -76,6 +76,10 @@ ALLOWLIST: frozenset[str] = frozenset(
         # _snapshot's connection is the throwaway target of ``conn.backup``, which takes the source's
         # pages: it must not carry the writer PRAGMA set.
         str(PACKAGE_ROOT / "core" / "sqlite" / "_migrate.py"),
+        # The reprise's reader of v0's stores (_connect): ``file:...?mode=ro``, ``immutable`` when a
+        # closed WAL store has no side file. It must never write v0's files, which the writer PRAGMA
+        # set (WAL ``journal_mode``) would, and connect_read_only's ``mode=rw`` retry could.
+        str(PACKAGE_ROOT / "app" / "reprise" / "source.py"),
     }
 )
 

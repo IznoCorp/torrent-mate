@@ -1,0 +1,80 @@
+{
+  "help": "Dire ce qui serait repris du dossier de données de l'ancienne version (à blanc : aucune base n'est écrite)",
+  "from_help": "Le dossier de données de l'ancienne version",
+  "title": "Reprise — à blanc",
+  "source": "Lu depuis {{path}}",
+  "written": "Rapport écrit : {{path}}",
+  "does_not_add_up": "ERREUR : les comptes ne tombent pas juste pour {{table}} : des lignes lues ne sont pas comptées.",
+  "blocking": "Obligations qui ne peuvent pas être reprises : {{total}}. Ce sont des dettes : le jour de la bascule s'arrête.",
+  "old_credentials": "Nom d'utilisateur, empreinte du mot de passe et clé de session de l'ancienne version : les nouveaux comptes les remplacent",
+  "counted": "- {{what}} : {{total}}",
+  "column": {
+    "table": "Table",
+    "read": "Lues"
+  },
+  "end": {
+    "carried": "Reprises",
+    "already_there": "Déjà là",
+    "left": "Laissées",
+    "cannot_be_carried": "Impossibles à reprendre"
+  },
+  "section": {
+    "cannot": "Lignes impossibles à reprendre",
+    "differs": "Lignes déjà là avec d'autres valeurs, gardées telles quelles",
+    "removed_tracker": "Historique d'un tracker retiré du code : sa date est reprise, jamais une paire",
+    "left": "Lignes laissées, par motif",
+    "left_behind": "Laissé derrière"
+  },
+  "table": {
+    "followed_series": "Suivis",
+    "acquisition_requester": "Demandeurs",
+    "wanted": "Recherches",
+    "seed_obligation": "Obligations de partage",
+    "ratio_state": "États de ratio",
+    "cross_seed_history": "Historique de cross-seed",
+    "destructive_op": "Journal des destructions",
+    "ingested_torrents": "Torrents déjà ingérés",
+    "staging_provenance": "Médias en route",
+    "media_item": "Dates d'entrée en bibliothèque"
+  },
+  "reason": {
+    "owned": "la bibliothèque le possède",
+    "filed": "déjà rangé",
+    "no_follow": "aucun suivi",
+    "follow_not_carried": "son suivi ne peut pas être repris",
+    "follow_ambiguous": "deux suivis portent son identifiant dans la nouvelle version",
+    "no_provider_id": "aucun identifiant de fournisseur",
+    "invalid_value": "une valeur que la nouvelle version refuse",
+    "unknown_tracker": "un tracker que le code ne connaît pas",
+    "tracker_removed": "un tracker retiré du code",
+    "polled_again": "le premier relevé le remplit de nouveau",
+    "duplicate_line": "une autre ligne de même clé",
+    "not_in_new_index": "le titre n'est pas dans le nouvel index",
+    "title_ambiguous": "plusieurs titres du nouvel index portent son identifiant",
+    "no_date": "aucune date connue"
+  },
+  "left_behind": {
+    "runs": "Exécutions",
+    "decisions": "Décisions",
+    "index_files": "Fichiers de l'index, reconstruit depuis les disques",
+    "repair_queue": "File de réparation",
+    "deleted_titles": "Titres supprimés",
+    "watcher_state": "État de la veille",
+    "download_marks": "Marques de téléchargement",
+    "quotas": "Jours de quota de cross-seed",
+    "aired_cache": "Cache des épisodes diffusés",
+    "trailers": "États des bandes-annonces"
+  },
+  "refusal": {
+    "wrong_environment": "Refusé : {{path}} ne nomme pas cet environnement ({{environment}}).",
+    "pipeline_running": "Refusé : un processus de l'ancienne version tient {{path}}.",
+    "supervisor_running": "Refusé : le superviseur tient son bail (processus {{pid}}).",
+    "no_owner": "Refusé : aucun compte n'est lié comme propriétaire du serveur Plex. Le propriétaire se connecte d'abord.",
+    "several_owners": "Refusé : {{total}} comptes sont liés comme propriétaire du serveur Plex.",
+    "index_empty": "Refusé : l'index ne contient aucun fichier. Scanner la bibliothèque d'abord.",
+    "index_not_linked": "Refusé : {{linked}} fichiers de l'index sur {{live}} sont liés à un titre, moins de {{percent}} %. Lancer library-relink --apply.",
+    "source_missing": "Refusé : {{path}} n'existe pas.",
+    "source_unreadable": "Refusé : {{path}} est illisible ({{error}}).",
+    "source_schema": "Refusé : {{path}} est au schéma {{found}} ; ce code ne lit que le schéma {{known}}."
+  }
+}

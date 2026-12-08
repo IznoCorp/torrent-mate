@@ -1,0 +1,80 @@
+{
+  "help": "Report what would be carried from the old version's data folder (dry run: no store is written)",
+  "from_help": "The old version's data folder",
+  "title": "Reprise — dry run",
+  "source": "Read from {{path}}",
+  "written": "Report written: {{path}}",
+  "does_not_add_up": "ERROR: the counts do not add up for {{table}}: lines were read and not accounted for.",
+  "blocking": "Obligations that cannot be carried: {{total}}. They are debts: the switchover day stops.",
+  "old_credentials": "The old version's user name, password hash and session key: replaced by the new accounts",
+  "counted": "- {{what}}: {{total}}",
+  "column": {
+    "table": "Table",
+    "read": "Read"
+  },
+  "end": {
+    "carried": "Carried",
+    "already_there": "Already there",
+    "left": "Left",
+    "cannot_be_carried": "Cannot be carried"
+  },
+  "section": {
+    "cannot": "Lines that cannot be carried",
+    "differs": "Lines already there with other values, kept as they are",
+    "removed_tracker": "History of a tracker no longer in the code: its date is carried, never a pair",
+    "left": "Lines left, by reason",
+    "left_behind": "Left behind"
+  },
+  "table": {
+    "followed_series": "Follows",
+    "acquisition_requester": "Requesters",
+    "wanted": "Wanted",
+    "seed_obligation": "Seed obligations",
+    "ratio_state": "Ratio states",
+    "cross_seed_history": "Cross-seed history",
+    "destructive_op": "Destructive journal",
+    "ingested_torrents": "Ingested torrents",
+    "staging_provenance": "Media on their way",
+    "media_item": "Library entry dates"
+  },
+  "reason": {
+    "owned": "the library holds it",
+    "filed": "already filed",
+    "no_follow": "no follow",
+    "follow_not_carried": "its follow cannot be carried",
+    "follow_ambiguous": "two follows hold its id in the new version",
+    "no_provider_id": "no provider id",
+    "invalid_value": "a value the new version refuses",
+    "unknown_tracker": "a tracker the code does not know",
+    "tracker_removed": "a tracker no longer in the code",
+    "polled_again": "the first poll fills it again",
+    "duplicate_line": "another line of the same key",
+    "not_in_new_index": "the title is not in the new index",
+    "title_ambiguous": "several titles of the new index hold its id",
+    "no_date": "no known date"
+  },
+  "left_behind": {
+    "runs": "Runs",
+    "decisions": "Decisions",
+    "index_files": "Files of the index, rebuilt from the disks",
+    "repair_queue": "Repair queue",
+    "deleted_titles": "Deleted titles",
+    "watcher_state": "Watcher state",
+    "download_marks": "Download marks",
+    "quotas": "Cross-seed quota days",
+    "aired_cache": "Aired episodes cache",
+    "trailers": "Trailer states"
+  },
+  "refusal": {
+    "wrong_environment": "Refused: {{path}} does not name this environment ({{environment}}).",
+    "pipeline_running": "Refused: a process of the old version holds {{path}}.",
+    "supervisor_running": "Refused: the supervisor holds its lease (process {{pid}}).",
+    "no_owner": "Refused: no account is linked as the Plex server's owner. The owner signs in first.",
+    "several_owners": "Refused: {{total}} accounts are linked as the Plex server's owner.",
+    "index_empty": "Refused: the index holds no file. Scan the library first.",
+    "index_not_linked": "Refused: {{linked}} of the index's {{live}} files are linked to a title, less than {{percent}} %. Run library-relink --apply.",
+    "source_missing": "Refused: {{path}} does not exist.",
+    "source_unreadable": "Refused: {{path}} cannot be read ({{error}}).",
+    "source_schema": "Refused: {{path}} is at schema version {{found}}; this code reads version {{known}} only."
+  }
+}
