@@ -1594,7 +1594,7 @@
         "operationId": "readMediaCrossSeed",
         "x-rights": "trackers.view",
         "summary": "The medium's cross-seed, tracker by tracker",
-        "description": "Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it.",
+        "description": "Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer. A medium with no torrent in the client answers an empty list, never a 404.",
         "tags": [
           "media",
           "trackers"
@@ -7584,7 +7584,7 @@
         "operationId": "cutCrossSeed",
         "x-rights": "trackers.control",
         "summary": "Cut one torrent's cross-seed on one tracker",
-        "description": "« Couper le cross-seed sur ce tracker » (round 9 Q5, Q8; M4): the cross-seed's own client entry on that tracker is REMOVED without its files — the origin keeps its copy and keeps seeding — the pair reads `stopped`, `stopCause: removed`, dated; a running obligation there is closed « libérée » (`releasedAt` set, never left in breach); and the pair is EXCLUDED from future passes in the SAME call (round 9 Q11).",
+        "description": "« Couper le cross-seed sur ce tracker » (round 9 Q5, Q8; M4): the cross-seed's own client entry on that tracker is REMOVED without its files — the origin keeps its copy and keeps seeding — the pair reads `stopped`, `stopCause: removed`, dated; a running obligation there is closed « libérée » (`releasedAt` set, never left in breach); and the pair is EXCLUDED from future passes in the SAME call (round 9 Q11). Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_running`, the pair does not run; 503 `download.client_unavailable`, the download client does not answer, and the exclusion stays as it was.",
         "tags": [
           "trackers"
         ],
@@ -7672,7 +7672,7 @@
         "operationId": "searchCrossSeed",
         "x-rights": "trackers.control",
         "summary": "Search a cross-seed for one torrent, on one tracker or on every eligible one",
-        "description": "« Chercher un cross-seed » (OPEN 3 = A, round 9 Q10; demand E): ONE search, asked once, bounded ONLY by the engine's daily quota and its delay between searches — never by the 3-day exclusion window, which governs the automatic sweep alone (F45). The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3); a second ask on a pair already searching is the one refusal (409, a duplicate). `tracker` names one pair (the torrent's panel); null asks every eligible pair in the engine's one search (the card's swipe). Its outcome arrives on the stream (`CrossSeedSearched`).",
+        "description": "« Chercher un cross-seed » (OPEN 3 = A, round 9 Q10; demand E): ONE search, asked once, bounded ONLY by the engine's daily quota and its delay between searches — never by the 3-day exclusion window, which governs the automatic sweep alone (F45). The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3); a second ask on a pair already waiting or running is refused as a duplicate. `tracker` names one pair (the torrent's panel); null asks every eligible pair in the engine's one search (the card's swipe). Its outcome arrives on the stream (`CrossSeedSearched`). Refused, and nothing is queued: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.duplicate`, the pair is already waiting or running (with `tracker` null only the pairs not already asked are asked, and this is answered when none is left); 409 `cross_seed.engine_off`, the engine's own switch is off (M6); 409 `cross_seed.not_searchable`, the pair is excluded or active, the origin is incomplete, or the tracker is off; 503 `download.client_unavailable`, the download client does not answer.",
         "tags": [
           "trackers"
         ],
@@ -7736,7 +7736,7 @@
                         "number",
                         "null"
                       ],
-                      "description": "when the engine's delay lets it start, Unix-epoch seconds, or null when at once"
+                      "description": "null when it may start now; else when the quota opens again, Unix-epoch seconds"
                     }
                   },
                   "required": [
@@ -7778,7 +7778,7 @@
         "operationId": "writeCrossSeedExclusion",
         "x-rights": "trackers.control",
         "summary": "Exclude one pair, or a whole title, from the engine's future cross-seed passes",
-        "description": "« Ne plus partager ce titre » with `tracker` null (round 9 Q11): every running pair is cut the way `cutCrossSeed` cuts one, and the WHOLE title is excluded from every future pass on every tracker; the origin itself keeps seeding. With a tracker, one pair is excluded (a cut does this in its own call).",
+        "description": "« Ne plus partager ce titre » with `tracker` null (round 9 Q11): every running pair is cut the way `cutCrossSeed` cuts one, and the WHOLE title is excluded from every future pass on every tracker; the origin itself keeps seeding. With a tracker, one pair is excluded (a cut does this in its own call). Refused: 404 `download.not_found`, the client holds no such origin; 503 `download.client_unavailable`, the download client does not answer.",
         "tags": [
           "trackers"
         ],
@@ -7879,7 +7879,7 @@
         "operationId": "undoCrossSeedExclusion",
         "x-rights": "trackers.control",
         "summary": "Lift an exclusion, of one pair or of a whole title",
-        "description": "The undo (round 9 Q11): never destructive, so never confirmed; the pair (or the title) is searchable again — by the engine's next pass or by « Chercher un cross-seed ». A stopped pair stays `stopped` until a search moves it.",
+        "description": "The undo (round 9 Q11): never destructive, so never confirmed; the pair (or the title) is searchable again — by the engine's next pass or by « Chercher un cross-seed ». A stopped pair stays `stopped` until a search moves it. Refused: 404 `download.not_found`, the client holds no such origin; 503 `download.client_unavailable`, the download client does not answer.",
         "tags": [
           "trackers"
         ],
@@ -10986,7 +10986,7 @@
               "goneFromClient",
               null
             ],
-            "description": "how it ended early: `removedHere`, « Retirer de qBittorrent » confirmed in the application; `goneFromClient`, the torrent left the download client by any other way (removed by hand in qBittorrent, a reswitch, an ingest's delete — the sweep's confirmed absence). Null exactly when `releasedAt` is null. What the torrent's in-app message says as its why"
+            "description": "how it ended early: `removedHere`, a removal confirmed in the application — « Retirer de qBittorrent », a cross-seed cut (`cutCrossSeed`, or « Ne plus partager ce titre »), or a tracker's cross-seed switch turned off with `stopRunningCrossSeeds`; `goneFromClient`, the torrent left the download client by any other way (removed by hand in qBittorrent, a reswitch, an ingest's delete — the sweep's confirmed absence). Null exactly when `releasedAt` is null. What the torrent's in-app message says as its why"
           },
           "crossSeedOf": {
             "oneOf": [
@@ -12291,14 +12291,15 @@
                 "type": "string",
                 "enum": [
                   "switch",
-                  "removed"
+                  "removed",
+                  "gone"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "on `stopped`: the tracker's switch cut with its « running ones too » option, or the pair cut from the torrent (or its origin removed); null otherwise. The engine's own switch is NEVER a stop cause (M6)"
+            "description": "on `stopped`: `switch`, the tracker's switch cut with its « running ones too » option; `removed`, the pair cut from the torrent (or its origin removed); `gone`, its entry left the download client outside the application, which excludes the pair as a cut does; null otherwise. The engine's own switch is NEVER a stop cause (M6)"
           },
           "entryHash": {
             "type": [
@@ -12424,8 +12425,11 @@
             "description": "the torrent's name in the client"
           },
           "tracker": {
-            "type": "string",
-            "description": "the tracker the origin was grabbed on"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the tracker the origin was grabbed on, or null when it came from none of the configured trackers"
           },
           "pairs": {
             "type": "array",
@@ -12534,7 +12538,7 @@
           "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -12869,6 +12873,10 @@
           "tracker.broken_obligation_not_found",
           "download.not_found",
           "download.client_unavailable",
+          "cross_seed.not_running",
+          "cross_seed.duplicate",
+          "cross_seed.engine_off",
+          "cross_seed.not_searchable",
           "maintenance.action_unknown",
           "maintenance.duplicate",
           "maintenance.dry_run_first",

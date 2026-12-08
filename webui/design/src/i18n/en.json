@@ -2102,9 +2102,11 @@
         "uploadOff": "Publish here: {{tracker}} does not accept uploads",
         "stoppedBySwitch": "stopped on {{date}} — the tracker's switch cut the cross-seeds in progress",
         "stoppedByCut": "stopped on {{date}} — cut from this torrent",
+        "stoppedOutside": "stopped on {{date}} — removed outside TorrentMate",
         "tried": "searched on {{date}}",
         "candidate": "Candidate: {{name}} on {{tracker}}",
         "source": "Source: {{name}} on {{tracker}}",
+        "sourceAlone": "Source: {{name}}",
         "wait": "Why: {{reason}}",
         "excluded": "Excluded from the engine's next passes",
         "titleExcluded": "Title excluded: no more cross-seed, on any tracker.",
@@ -2117,7 +2119,9 @@
         "queued": "Queued — the search is waiting its turn in the engine",
         "upload": "Create and publish a torrent",
         "uploadQueued": "Queued — the publication is waiting its turn in the engine",
-        "quota": "Searches today: {{used}} of {{perDay}} · at most one every {{delay}} min"
+        "quota": "Searches today: {{used}} of {{perDay}} · at most one every {{delay}}",
+        "delaySeconds": "{{seconds}} sec",
+        "delayMinutes": "{{minutes}} minutes"
       },
       "switch": {
         "engineOff": "The cross-seed engine is off: no tracker starts a new one, what is running continues.",
@@ -2137,7 +2141,8 @@
       },
       "media": {
         "heading": "Cross-seed, tracker by tracker",
-        "origin": "{{name}} — the original, on {{tracker}}"
+        "origin": "{{name}} — the original, on {{tracker}}",
+        "originAlone": "{{name}} — the original"
       }
     },
     "devLots": {
@@ -2822,6 +2827,7 @@
       "cancel": "Cancel",
       "cutHeading": "Stop cross-seed on {{tracker}}?",
       "cutBody": "The entry for “{{title}}” on {{tracker}} leaves qBittorrent, without its files: the original keeps its copy and keeps sharing on {{origin}}.",
+      "cutBodyAlone": "The entry for “{{title}}” on {{tracker}} leaves qBittorrent, without its files: the original keeps its copy and keeps sharing.",
       "cutMemory": "{{tracker}} is excluded from the engine's next passes for this title; undoing this lets it be searched again.",
       "cutConfirm": "Stop",
       "cutDone": "Cross-seed stopped on {{tracker}}.",
@@ -2829,13 +2835,19 @@
       "titleBody": "The title is excluded from all the engine's next passes, on every tracker.",
       "titleRunning": "The cross-seeds in progress are stopped: {{trackers}} — their entries leave qBittorrent, without their files.",
       "titleOrigin": "The original stays shared on {{origin}}.",
+      "titleOriginAlone": "The original stays shared.",
       "titleConfirm": "Stop sharing",
       "titleDone": "“{{title}}” is no longer shared by cross-seed.",
       "includeDone": "{{tracker}} is no longer excluded for this title.",
       "includeTitleDone": "“{{title}}” can be shared by cross-seed again.",
       "searchQueued": "Cross-seed search queued.",
       "searchWaiting": "Queued: today's quota is reached, the search will go out tomorrow.",
-      "searchDuplicate": "A search is already queued for this cross-seed.",
+      "refused": {
+        "download": {
+          "not_found": "qBittorrent no longer holds this torrent: the request did not complete.",
+          "client_unavailable": "qBittorrent does not answer: the request did not complete."
+        }
+      },
       "uploadHeading": "Create and publish a torrent on {{tracker}}?",
       "uploadBody": "The engine creates a torrent from the files of “{{title}}” and publishes it on {{tracker}}, in your name, to open a cross-seed there.",
       "uploadFiles": "Files published:",
@@ -3150,6 +3162,12 @@
     "download": {
       "not_found": "Nothing was removed: qBittorrent no longer holds this torrent.",
       "client_unavailable": "The removal did not complete: qBittorrent does not answer."
+    },
+    "cross_seed": {
+      "not_running": "This cross-seed no longer runs: nothing was cut.",
+      "duplicate": "A search is already queued for this cross-seed.",
+      "engine_off": "The cross-seed engine is off: no search was queued.",
+      "not_searchable": "Nothing to search here: the tracker is off, this cross-seed is excluded or already active, or the original is not complete."
     },
     "maintenance": {
       "action_unknown": "This command no longer exists: nothing was started.",

@@ -6,9 +6,11 @@
 // INVENTED, like its seed: no engine route answers any of these today.
 import { DELETE, GET, POST, PUT, field, route } from "./shared";
 import { mockState } from "../state";
-import { crossSeedKey, crossSeedOfEntry, crossSeedState, nowSeconds, stopRunningOn, switchOf, uploadsKey } from "../cross-seed-state";
+import {
+  ENGINE_KEY, crossSeedKey, crossSeedOfEntry, crossSeedState, nowSeconds, stopRunningOn, switchOf, uploadsKey,
+} from "../cross-seed-state";
 import { enabledKey, trackersState } from "../trackers-state";
-import { refused, type MockRoute } from "../router";
+import { refused, type MockRoute, type Refusal } from "../router";
 import { emit } from "../stream";
 import type { components } from "../../contract/types";
 
@@ -42,6 +44,8 @@ const NO_PAIR = "that torrent has no cross-seed pair on that tracker";
 const NOT_RUNNING = "that pair is not running: there is nothing to cut";
 const NOT_SEARCHABLE = "a search is offered only on a pair with no match, in error, not yet searched or stopped, not excluded, its own tracker on and its switch on, its original complete";
 const DUPLICATE = "a search is already queued for that pair";
+const ENGINE_OFF = "the engine's own switch is off: it searches nothing";
+const CLIENT_AWAY = "the download client does not answer";
 const NOT_UPLOADABLE = "an upload is offered only on a pair with no match, in error or not yet searched, not excluded, its original active in the client, complete and seeding, its tracker on and its cross-seed and « accepte les uploads » switches on";
 const DUPLICATE_UPLOAD = "an upload is already queued for that pair";
 
@@ -68,6 +72,20 @@ function torrentOf(infoHash: string): Schemas["TorrentCrossSeed"] | undefined {
 }
 
 /**
+ * The origin a gesture is asked on, or the refusal the server would answer first:
+ * the client away, then no such origin in it.
+ *
+ * @param infoHash The origin's hash.
+ * @returns The torrent's cross-seed, or the refusal.
+ */
+function originFor(infoHash: string): Schemas["TorrentCrossSeed"] | Refusal {
+  if (!trackersState().clientAvailable) return refused(503, CLIENT_AWAY, "download.client_unavailable");
+  const torrent = torrentOf(infoHash);
+  const held = trackersState().downloads.some((entry) => entry.infoHash === infoHash);
+  return torrent === undefined || !held ? refused(404, NO_TORRENT, "download.not_found") : torrent;
+}
+
+/**
  * Removes one cross-seed's client entry WITHOUT its files, and closes its
  * running obligation « libérée » — never left reading in breach (M4).
  *
@@ -82,7 +100,7 @@ function removeEntry(entryHash: string | null): { removed: string[]; released: s
   const released: string[] = [];
   for (const obligation of held.obligations) {
     if (obligation.infoHash !== entryHash || obligation.releasedAt !== null) continue;
-    obligation.releasedAt = nowSeconds();
+    Object.assign(obligation, { releasedAt: nowSeconds(), releasedBy: "removedHere" });
     released.push(entryHash);
   }
   return { removed, released };
@@ -198,7 +216,7 @@ function mediaCrossSeed(provider: string, providerId: string): Schemas["MediaCro
     .filter((entry) => entry.provenance === "downloaded" && String(entry.ids?.[provider] ?? "") === providerId)
     .flatMap((entry) => {
       const crossSeed = crossSeedOfEntry(entry);
-      return crossSeed === null || entry.tracker === null ? [] : [{
+      return crossSeed === null ? [] : [{
         infoHash: entry.infoHash, name: entry.name, tracker: entry.tracker,
         pairs: crossSeed.pairs, titleExcluded: crossSeed.titleExcluded,
       }];
@@ -210,31 +228,37 @@ function mediaCrossSeed(provider: string, providerId: string): Schemas["MediaCro
 export function crossSeedRoutes(): MockRoute[] {
   return [
     route("readMediaCrossSeed", GET, "/media/{provider}/{providerId}/cross-seed",
-          (request) => mediaCrossSeed(request.parameters.provider, request.parameters.providerId)),
+          (request) => trackersState().clientAvailable
+            ? mediaCrossSeed(request.parameters.provider, request.parameters.providerId)
+            : refused(503, CLIENT_AWAY, "download.client_unavailable")),
     route("cutCrossSeed", POST, "/torrents/{infoHash}/cross-seed/{tracker}/cut", (request) => {
-      const torrent = torrentOf(request.parameters.infoHash);
-      if (torrent === undefined) return refused(404, NO_TORRENT);
+      const torrent = originFor(request.parameters.infoHash);
+      if (!("pairs" in torrent)) return torrent;
       const pair = torrent.pairs.find((one) => one.tracker === request.parameters.tracker);
-      if (pair === undefined) return refused(404, NO_PAIR);
-      if (pair.state !== "active") return refused(409, NOT_RUNNING);
+      if (pair?.state !== "active") return refused(409, NOT_RUNNING, "cross_seed.not_running");
       return cutPair(pair);
     }),
     route("searchCrossSeed", POST, "/torrents/{infoHash}/cross-seed/search", (request) => {
       const infoHash = request.parameters.infoHash;
-      const torrent = torrentOf(infoHash);
-      if (torrent === undefined) return refused(404, NO_TORRENT);
+      const torrent = originFor(infoHash);
+      if (!("pairs" in torrent)) return torrent;
+      // THE ENGINE OFF SEARCHES NOTHING, asked by hand or not (M6).
+      if (!switchOf(ENGINE_KEY)) return refused(409, ENGINE_OFF, "cross_seed.engine_off");
       // THE ENGINE SEARCHES NOTHING FOR AN ORIGIN STILL DOWNLOADING.
       const complete = trackersState().downloads.some((entry) => entry.infoHash === infoHash && entry.progress >= 1);
       const tracker = field(request.body, "tracker");
       const asked = typeof tracker === "string" ? torrent.pairs.filter((one) => one.tracker === tracker) : torrent.pairs;
-      if (typeof tracker === "string" && asked.length === 0) return refused(404, NO_PAIR);
-      // A SECOND ASK ON A PAIR ALREADY SEARCHING is the one refusal (DOIT-4).
-      if (asked.some((one) => one.searching) && typeof tracker === "string") return refused(409, DUPLICATE);
+      // A SECOND ASK ON A PAIR ALREADY SEARCHING is a duplicate (DOIT-4).
+      const duplicate = refused(409, DUPLICATE, "cross_seed.duplicate");
+      if (asked.some((one) => one.searching) && typeof tracker === "string") return duplicate;
       // NOTHING IS OFFERED THE ENGINE WOULD REFUSE (§ 17 point 1): a tracker off or
       // down, or whose own cross-seed switch is off, searches nothing there, whatever the pair's state.
       const pairs = asked.filter((one) => SEARCHABLE.has(one.state) && !one.excluded && !one.searching
         && !torrent.titleExcluded && complete && trackerOn(one.tracker) && switchOf(crossSeedKey(one.tracker)));
-      if (pairs.length === 0) return refused(409, NOT_SEARCHABLE);
+      // WITH NO TRACKER NAMED, only the pairs not already asked are asked: none left is a duplicate.
+      if (pairs.length === 0) {
+        return asked.some((one) => one.searching) ? duplicate : refused(409, NOT_SEARCHABLE, "cross_seed.not_searchable");
+      }
       const held = crossSeedState();
       held.searches.push({ infoHash, tracker: typeof tracker === "string" ? tracker : null });
       // THE QUOTA IS THE ENGINE'S: spent, the search waits for the next day — still « en file ».
@@ -272,8 +296,8 @@ export function crossSeedRoutes(): MockRoute[] {
     }),
     route("writeCrossSeedExclusion", PUT, "/torrents/{infoHash}/cross-seed/exclusions", (request) => {
       const infoHash = request.parameters.infoHash;
-      const torrent = torrentOf(infoHash);
-      if (torrent === undefined) return refused(404, NO_TORRENT);
+      const torrent = originFor(infoHash);
+      if (!("pairs" in torrent)) return torrent;
       const tracker = field(request.body, "tracker");
       if (typeof tracker === "string") {
         const pair = torrent.pairs.find((one) => one.tracker === tracker);
@@ -291,8 +315,8 @@ export function crossSeedRoutes(): MockRoute[] {
     }),
     route("undoCrossSeedExclusion", DELETE, "/torrents/{infoHash}/cross-seed/exclusions", (request) => {
       const infoHash = request.parameters.infoHash;
-      const torrent = torrentOf(infoHash);
-      if (torrent === undefined) return refused(404, NO_TORRENT);
+      const torrent = originFor(infoHash);
+      if (!("pairs" in torrent)) return torrent;
       const tracker = field(request.body, "tracker");
       if (typeof tracker === "string") {
         const pair = torrent.pairs.find((one) => one.tracker === tracker);
