@@ -159,8 +159,7 @@ def test_a_device_registered_is_removed_and_then_unknown(app_server: AppServer, 
     page.add_init_script(_ASKABLE_PERMISSION)
     page.add_init_script(_PUSH_SUBSCRIPTION)
     page.goto(app_server.origin + "/account")
-    # The lane's server answers the document for `boot/`, so the page's own registration of its worker never
-    # runs here; the SDK is given that worker, as on a deployment.
+    # The page registers its worker once loaded: asked again here, so the SDK has one before the press.
     page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
 
     with page.expect_response(lambda response: response.url.endswith("/api/v1/notifications/devices")) as registered:
