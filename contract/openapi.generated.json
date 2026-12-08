@@ -13997,6 +13997,16 @@
             },
             "description": "A refusal, answered as a Problem."
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
           "500": {
             "content": {
               "application/json": {

@@ -178,7 +178,7 @@ def read_secrets(
     operation_id="updateSecrets",
     response_model=SecretsAnswer,
     status_code=200,
-    responses=PROBLEM_RESPONSES,
+    responses={**PROBLEM_RESPONSES, 422: PROBLEM_RESPONSES[400]},
 )
 def update_secrets(
     values: Annotated[dict[str, str], Body()],
