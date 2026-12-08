@@ -41,19 +41,19 @@
   "seed": {
     "group_help": "Pose l'étiquette seed-pure sur des torrents en seed seul, ou affiche la liste.",
     "mark": {
-      "help": "Applique l'étiquette ``seed-pure`` à un torrent déjà présent dans le client.\n\nIdempotent : étiqueter un torrent qui porte déjà ``seed-pure`` ne fait rien\nau niveau du client.\n\nArguments :\n    ctx: contexte Typer portant la ``Config`` chargée dans ``ctx.obj``.\n    info_hash: info-hash du torrent à étiqueter, en hexadécimal minuscule.\n\nLève :\n    typer.Exit: code de sortie 1 quand aucun client torrent n'est configuré.",
+      "help": "Applique l'étiquette ``seed-pure`` à un torrent déjà présent dans le client.\n\nSous ``production_scope``, l'étiquette est ``seed-only``, posée avec l'étiquette\nd'instance qui la fait lire, et refusée sur un torrent qui n'est pas de la production.\n\nIdempotent : étiqueter un torrent qui porte déjà ``seed-pure`` ne fait rien\nau niveau du client.\n\nArguments :\n    ctx: contexte Typer portant la ``Config`` chargée dans ``ctx.obj``.\n    info_hash: info-hash du torrent à étiqueter, en hexadécimal minuscule.\n\nLève :\n    typer.Exit: code de sortie 1 quand aucun client torrent n'est configuré.",
       "hash_help": "Info-hash du torrent à étiqueter, en hexadécimal minuscule.",
       "done_label": "Étiqueté",
       "done": "{{info_hash}} comme {{tag}}."
     },
     "unmark": {
-      "help": "Retire l'étiquette ``seed-pure`` d'un torrent du client.\n\nIdempotent : retirer l'étiquette d'un torrent qui ne la porte pas ne fait rien\nau niveau du client.\n\nArguments :\n    ctx: contexte Typer portant la ``Config`` chargée dans ``ctx.obj``.\n    info_hash: info-hash du torrent dont retirer l'étiquette, en hexadécimal minuscule.\n\nLève :\n    typer.Exit: code de sortie 1 quand aucun client torrent n'est configuré.",
+      "help": "Retire l'étiquette ``seed-pure`` d'un torrent du client.\n\nSous ``production_scope``, l'étiquette est ``seed-only``, l'étiquette d'instance\nrestant, et le retrait est refusé sur un torrent qui n'est pas de la production.\n\nIdempotent : retirer l'étiquette d'un torrent qui ne la porte pas ne fait rien\nau niveau du client.\n\nArguments :\n    ctx: contexte Typer portant la ``Config`` chargée dans ``ctx.obj``.\n    info_hash: info-hash du torrent dont retirer l'étiquette, en hexadécimal minuscule.\n\nLève :\n    typer.Exit: code de sortie 1 quand aucun client torrent n'est configuré.",
       "hash_help": "Info-hash du torrent dont retirer l'étiquette, en hexadécimal minuscule.",
       "done_label": "Étiquette retirée",
       "done": "{{info_hash}} ({{tag}})."
     },
     "list": {
-      "help": "Liste tous les torrents terminés actuellement étiquetés ``seed-pure``.\n\nInterroge le client torrent sur les torrents terminés et ne garde que ceux\ndont la liste ``tags`` contient ``SEED_PURE``. La sortie est un tableau Rich\naux colonnes : Hash, Nom, Étiquettes, État.\n\nArguments :\n    ctx: contexte Typer portant la ``Config`` chargée dans ``ctx.obj``.\n\nLève :\n    typer.Exit: code de sortie 1 quand aucun client torrent n'est configuré.",
+      "help": "Liste tous les torrents terminés actuellement étiquetés ``seed-pure``.\n\nSous ``production_scope``, sont listés ceux dont la production lit ``seed-only``.\n\nInterroge le client torrent sur les torrents terminés et ne garde que ceux\ndont la liste ``tags`` contient ``SEED_PURE``. La sortie est un tableau Rich\naux colonnes : Hash, Nom, Étiquettes, État.\n\nArguments :\n    ctx: contexte Typer portant la ``Config`` chargée dans ``ctx.obj``.\n\nLève :\n    typer.Exit: code de sortie 1 quand aucun client torrent n'est configuré.",
       "none": "Aucun torrent terminé n'est étiqueté {{tag}}.",
       "title": "Torrents étiquetés « {{tag}} »",
       "col_hash": "Hash",
@@ -78,7 +78,8 @@
       "no_journal": "La purge est refusée : son journal {{path}} n'existe pas, et aucun torrent n'est supprimé sans ligne de journal."
     },
     "error_label": "Erreur :",
-    "no_client": "Aucun client torrent configuré. Vérifiez config/torrent.json5."
+    "no_client": "Aucun client torrent configuré. Vérifiez config/torrent.json5.",
+    "not_own": "{{info_hash}} n'est pas un torrent de la production : absent du client, ou à un environnement d'essai. Rien n'a été changé."
   },
   "spine": {
     "rescrape": {

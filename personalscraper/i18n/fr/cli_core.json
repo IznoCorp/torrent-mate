@@ -65,7 +65,16 @@
     "row": "  {{state}} {{progress}}%  {{size}} Go  {{seeding}}  {{name}}",
     "total_label": "Total :",
     "total": "{{completed}} terminés (sur {{tracked}} torrents suivis)",
-    "list_help": "Liste les torrents terminés du client qBittorrent actif.\n\nAffiche une ligne par torrent terminé (état / progression / taille / partage / nom) et un total.\nSort avec le code 2 et un message clair quand le client torrent est injoignable (verrouillage\nd'authentification, IP bannie, démon arrêté), pour que les outils de supervision puissent brancher\nsur le code de sortie. Utilisé par l'inventaire GATE 0 du skill ``pipeline-monitor``.\n\nLe format de sortie respecte l'option globale ``--format``."
+    "list_help": "Liste les torrents terminés du client qBittorrent actif.\n\nAffiche une ligne par torrent terminé (état / progression / taille / partage / nom) et un total.\nSort avec le code 2 et un message clair quand le client torrent est injoignable (verrouillage\nd'authentification, IP bannie, démon arrêté), pour que les outils de supervision puissent brancher\nsur le code de sortie. Utilisé par l'inventaire GATE 0 du skill ``pipeline-monitor``.\n\nLe format de sortie respecte l'option globale ``--format``.",
+    "group_help": "Commandes sur les torrents que tient le client.",
+    "adopt": {
+      "help": "Marque comme ceux de la production les torrents déjà dans le client ; un aperçu sans --apply.\n\nChaque torrent hors des environnements d'essai prend les tags de l'instance, et\nseed-only en plus s'il porte seed-pure. Rien n'est mis en pause, déplacé, recatégorisé\nni retiré. Demande production_scope sur le client actif.",
+      "apply_help": "Ajoute les tags ; sans elle rien n'est écrit.",
+      "no_production_scope": "Le client torrent actif n'a pas de production_scope : rien ne dit quels torrents sont ceux de la production.",
+      "refused": "Le client a refusé les tags de {{info_hash}}.",
+      "summary": "{{marked}} marqués sur les {{owed}} à marquer ; {{own}} torrents sont ceux de la production, {{left}} laissés aux environnements d'essai.",
+      "summary_dry_run": "Aperçu : {{owed}} à marquer ; {{own}} torrents sont ceux de la production, {{left}} laissés aux environnements d'essai."
+    }
   },
   "watch": {
     "disabled": "Le démon de surveillance est désactivé (config.watch.enabled=false).",
@@ -81,7 +90,8 @@
     "no_client": "Aucun client torrent actif : le watcher est au repos, les exécutions demandées sont toujours lancées.",
     "stopped": "Superviseur arrêté ; bail libéré.",
     "library_unavailable": "La base de la bibliothèque ne peut pas être migrée : {{error}}",
-    "library_refused": "La base de la bibliothèque a été refusée et un redémarrage n'y changera rien : le superviseur reste arrêté : {{error}}"
+    "library_refused": "La base de la bibliothèque a été refusée et un redémarrage n'y changera rien : le superviseur reste arrêté : {{error}}",
+    "unscoped_client": "Le superviseur reste arrêté : {{error}}"
   },
   "health_check": {
     "lookback_help": "Fenêtre des erreurs récentes.",

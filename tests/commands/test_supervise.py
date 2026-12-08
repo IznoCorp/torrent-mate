@@ -1247,3 +1247,28 @@ class TestTrackerAnswering:
             assert (answering("c411"), answering("v3x"), answering("draupnirr")) == (True, False, False)
         finally:
             store.close()
+
+
+def test_production_refuses_an_unscoped_torrent_client(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under ``prod`` an enabled client with no scope: the supervisor takes no lease and stays stopped.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
+
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry()})
+    leases: list[Lease | None] = []
+
+    result = _invoke(cli_runner, test_config.model_copy(update={"torrent": torrent}), leases)
+
+    assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT, result.output
+    assert "production_scope" in result.stderr
+    assert leases == []
+    assert not list(test_config.paths.data_dir.glob("app*.db"))

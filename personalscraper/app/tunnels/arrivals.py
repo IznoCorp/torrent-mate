@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.tunnels.service import TunnelService
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.conf.models.config import Config
 
 __all__ = [
@@ -384,7 +384,7 @@ class ArrivalWatch:
         folders: StagedFolderFacts,
         ingested: Callable[[], IngestRecord],
         grabs: GrabDates,
-        scope: TorrentScope | None,
+        scope: ClientScope | None,
         settle_s: float,
         staging_root: PurePath,
         quiet: Callable[[], bool],

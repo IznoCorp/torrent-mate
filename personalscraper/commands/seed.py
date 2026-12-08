@@ -32,7 +32,7 @@ from rich.table import Table
 
 from personalscraper import cli_helpers
 from personalscraper.acquire.preprod_purge import PurgeDecision, purge_preprod_downloads
-from personalscraper.api.torrent._base import scoped
+from personalscraper.api.torrent._base import lookup_scoped, scoped, tags_to_take, triage_skip_reason
 from personalscraper.api.tracker._factory import build_tracker_client
 from personalscraper.app.jobs import seed_purge as seed_purge_job
 from personalscraper.app.jobs import seed_sweep as seed_sweep_job
@@ -47,13 +47,15 @@ from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.conf.environment import store_path
+from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.tags import SEED_PURE
+from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.api.torrent._base import HashLookup, TorrentItem
     from personalscraper.conf.models.config import Config
 
 log = get_logger("cli.seed")
@@ -64,23 +66,64 @@ seed_app = typer.Typer(help=t("cli_acquisition.seed.group_help"))
 console = Console()
 
 
+def _seed_tag(scope: object) -> str:
+    """Return the tag ``seed`` writes and lists: the one the instance's triage skips.
+
+    Args:
+        scope: The active client's scope.
+
+    Returns:
+        ``seed-only`` under production's scope, else ``seed-pure``.
+    """
+    return SEED_ONLY if isinstance(scope, ProductionScope) else SEED_PURE
+
+
+def _own_torrent(client: HashLookup, info_hash: str, scope: ProductionScope) -> TorrentItem:
+    """Return the torrent of a hash, refusing one that is not production's.
+
+    Args:
+        client: The torrent client.
+        info_hash: The hash asked for.
+        scope: Production's scope.
+
+    Returns:
+        The torrent.
+
+    Raises:
+        typer.Exit: Code 1 when the client holds no such torrent, or a sandbox does.
+    """
+    own, _foreign = lookup_scoped(client, {info_hash.lower()}, scope)
+    if not own:
+        log.error("seed_not_own", info_hash=info_hash)
+        console.print(
+            "[red]"
+            + t("cli_acquisition.seed.error_label")
+            + "[/red] "
+            + t("cli_acquisition.seed.not_own", info_hash=info_hash)
+        )
+        raise typer.Exit(code=1)
+    return own[0]
+
+
 @seed_app.command("mark", help=t("cli_acquisition.seed.mark.help"))
 @handle_cli_errors
 def seed_mark(
     ctx: typer.Context,
     info_hash: str = typer.Argument(..., help=t("cli_acquisition.seed.mark.hash_help")),
 ) -> None:
-    """Apply the ``seed-pure`` tag to a torrent already in the client.
+    """Mark a torrent already in the client as seeded only, never triaged.
 
-    Idempotent: tagging a torrent that already carries ``seed-pure`` is a
-    no-op at the client level.
+    The tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, written with the
+    instance tag it is read with, and refused on a torrent that is not production's.
+    Idempotent: tagging a torrent that already carries them is a no-op at the client level.
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
         info_hash: Lowercase-hex info hash of the torrent to tag.
 
     Raises:
-        typer.Exit: Exit code 1 when no torrent client is configured.
+        typer.Exit: Exit code 1 when no torrent client is configured, or, under
+            ``production_scope``, when the torrent is not production's.
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
@@ -91,9 +134,14 @@ def seed_mark(
                 "[red]" + t("cli_acquisition.seed.error_label") + "[/red] " + t("cli_acquisition.seed.no_client")
             )
             raise typer.Exit(code=1)
-        app_context.torrent_client.add_tags(info_hash, [SEED_PURE])
-        log.info("seed_marked", info_hash=info_hash, tag=SEED_PURE)
-        tag = "[bold]" + SEED_PURE + "[/bold]"
+        scope = config.torrent.active_scope()
+        marker = _seed_tag(scope)
+        tags = [marker]
+        if isinstance(scope, ProductionScope):
+            tags += tags_to_take(_own_torrent(app_context.torrent_client, info_hash, scope), scope)
+        app_context.torrent_client.add_tags(info_hash, tags)
+        log.info("seed_marked", info_hash=info_hash, tag=marker)
+        tag = "[bold]" + marker + "[/bold]"
         done = t("cli_acquisition.seed.mark.done", info_hash=info_hash, tag=tag)
         console.print("[green]" + t("cli_acquisition.seed.mark.done_label") + "[/green] " + str(done))
 
@@ -104,17 +152,20 @@ def seed_unmark(
     ctx: typer.Context,
     info_hash: str = typer.Argument(..., help=t("cli_acquisition.seed.unmark.hash_help")),
 ) -> None:
-    """Remove the ``seed-pure`` tag from a torrent in the client.
+    """Remove the seeded-only mark from a torrent in the client.
 
-    Idempotent: removing the tag from a torrent that does not carry it is a
-    no-op at the client level.
+    The tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, the instance tag
+    staying, and refused on a torrent that is not production's.
+    Idempotent: removing the tag from a torrent that does not carry it is a no-op at the
+    client level.
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
         info_hash: Lowercase-hex info hash of the torrent to untag.
 
     Raises:
-        typer.Exit: Exit code 1 when no torrent client is configured.
+        typer.Exit: Exit code 1 when no torrent client is configured, or, under
+            ``production_scope``, when the torrent is not production's.
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
@@ -125,9 +176,13 @@ def seed_unmark(
                 "[red]" + t("cli_acquisition.seed.error_label") + "[/red] " + t("cli_acquisition.seed.no_client")
             )
             raise typer.Exit(code=1)
-        app_context.torrent_client.remove_tags(info_hash, [SEED_PURE])
-        log.info("seed_unmarked", info_hash=info_hash, tag=SEED_PURE)
-        tag = "[bold]" + SEED_PURE + "[/bold]"
+        scope = config.torrent.active_scope()
+        marker = _seed_tag(scope)
+        if isinstance(scope, ProductionScope):
+            _own_torrent(app_context.torrent_client, info_hash, scope)
+        app_context.torrent_client.remove_tags(info_hash, [marker])
+        log.info("seed_unmarked", info_hash=info_hash, tag=marker)
+        tag = "[bold]" + marker + "[/bold]"
         done = t("cli_acquisition.seed.unmark.done", info_hash=info_hash, tag=tag)
         console.print("[green]" + t("cli_acquisition.seed.unmark.done_label") + "[/green] " + str(done))
 
@@ -135,11 +190,12 @@ def seed_unmark(
 @seed_app.command("list", help=t("cli_acquisition.seed.list.help"))
 @handle_cli_errors
 def seed_list(ctx: typer.Context) -> None:
-    """List all completed torrents currently tagged ``seed-pure``.
+    """List all completed torrents currently marked as seeded only.
 
-    Queries the torrent client for completed torrents and filters those
-    whose ``tags`` list contains ``SEED_PURE``. Output is a Rich table
-    with columns: Hash, Name, Tags, State.
+    Queries the torrent client for completed torrents and filters those whose
+    ``tags`` list contains ``seed-pure``; under ``production_scope``, those whose
+    ``seed-only`` production reads. Output is a Rich table with columns: Hash,
+    Name, Tags, State.
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
@@ -156,18 +212,23 @@ def seed_list(ctx: typer.Context) -> None:
                 "[red]" + t("cli_acquisition.seed.error_label") + "[/red] " + t("cli_acquisition.seed.no_client")
             )
             raise typer.Exit(code=1)
-        torrents = scoped(app_context.torrent_client.get_completed(), config.torrent.active_scope())
-        seed_pure_torrents = [x for x in torrents if SEED_PURE in (getattr(x, "tags", None) or [])]
-        log.info("seed_list", total=len(torrents), seed_pure=len(seed_pure_torrents))
-        if not seed_pure_torrents:
-            console.print(t("cli_acquisition.seed.list.none", tag="[bold]" + SEED_PURE + "[/bold]"))
+        scope = config.torrent.active_scope()
+        marker = _seed_tag(scope)
+        torrents = scoped(app_context.torrent_client.get_completed(), scope)
+        if isinstance(scope, ProductionScope):
+            marked = [x for x in torrents if triage_skip_reason(x, scope) == "seed_only"]
+        else:
+            marked = [x for x in torrents if SEED_PURE in (getattr(x, "tags", None) or [])]
+        log.info("seed_list", total=len(torrents), marked=len(marked), tag=marker)
+        if not marked:
+            console.print(t("cli_acquisition.seed.list.none", tag="[bold]" + marker + "[/bold]"))
             return
-        table = Table(title=t("cli_acquisition.seed.list.title", tag=SEED_PURE), show_lines=True)
+        table = Table(title=t("cli_acquisition.seed.list.title", tag=marker), show_lines=True)
         table.add_column(t("cli_acquisition.seed.list.col_hash"), style="dim", no_wrap=True)
         table.add_column(t("cli_acquisition.seed.list.col_name"))
         table.add_column(t("cli_acquisition.seed.list.col_tags"))
         table.add_column(t("cli_acquisition.seed.list.col_state"))
-        for torrent in seed_pure_torrents:
+        for torrent in marked:
             table.add_row(
                 torrent.hash,
                 torrent.name,

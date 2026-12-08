@@ -80,6 +80,7 @@ from personalscraper.api.torrent._base import TorrentLimits, category_refusal, i
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, TorrentLimiter, TorrentLister
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._ranking import rank
+from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.logger import get_logger
 
@@ -94,7 +95,7 @@ if TYPE_CHECKING:
     from personalscraper.api.tracker._ranking import RankingConfig
     from personalscraper.api.tracker._registry import TrackerRegistry
     from personalscraper.conf.models.acquire import BandwidthConfig
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
 
@@ -457,9 +458,9 @@ def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentSc
 
 
 def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_categories: tuple[str, ...]) -> str | None:
-    """Say why an unscoped instance must not add a torrent a sandbox already holds.
+    """Say why prod must not add a torrent a sandbox already holds.
 
-    The unscoped counterpart of :func:`_scope_refusal`: an add of a hash a sandbox holds is
+    Prod's counterpart (production's scope, or unscoped) of :func:`_scope_refusal`: an add of a hash a sandbox holds is
     idempotent, and prod would then treat the sandbox's torrent as its own. Only a hash held under
     a sandbox category, or a subcategory of one, is refused (a hash prod itself holds keeps today's
     add). The decision rests on the torrent's own category, looked up by hash: a category filter
@@ -491,19 +492,36 @@ def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_catego
     return None
 
 
+def _add_marks(scope: ClientScope | None, provider: str) -> tuple[str | None, list[str]]:
+    """Say where an add is filed and what it is tagged.
+
+    Args:
+        scope: What this instance owns in the client, or ``None``.
+        provider: The tracker the release came from.
+
+    Returns:
+        ``(category, tags)``: no category and the provider alone unscoped; a sandbox's category with
+        its tags; production's tags under no category.
+    """
+    if scope is None:
+        return None, [provider]
+    category = scope.category if isinstance(scope, TorrentScope) else None
+    return category, [provider, *scope.grab_tags]
+
+
 def _add_in_scope(
     client: TorrentAdder,
     source: TorrentSource,
     *,
     provider: str,
-    scope: TorrentScope | None,
+    scope: ClientScope | None,
     limits: TorrentLimits | None,
 ) -> str:
     """Add a torrent, inside the instance's scope when one is configured.
 
     ``scope`` ``None`` is today's add, verbatim. Under a scope the add carries
-    the scope's category and instance tags; the caller has already passed
-    :func:`_scope_refusal`.
+    the marks :func:`_add_marks` gives; the caller has already passed
+    :func:`_scope_refusal` or :func:`_sandbox_refusal`.
 
     The check-then-add is not atomic: another instance could add the same hash
     between the listing and the add. That residue is accepted — one instance
@@ -519,9 +537,8 @@ def _add_in_scope(
     Returns:
         The client's info hash.
     """
-    if scope is None:
-        return client.add(source, category=None, tags=[provider], limits=limits)
-    return client.add(source, category=scope.category, tags=[provider, *scope.grab_tags], limits=limits)
+    category, tags = _add_marks(scope, provider)
+    return client.add(source, category=category, tags=tags, limits=limits)
 
 
 def _build_limits(bw: BandwidthConfig, *, client_is_limiter: bool) -> TorrentLimits | None:
@@ -589,7 +606,7 @@ class GrabOrchestrator:
         original_title_resolver: Callable[[WantedItem], str | None] | None = None,
         episode_count_resolver: Callable[[WantedItem], int | None] | None = None,
         bandwidth: BandwidthConfig,
-        scope: TorrentScope | None = None,
+        scope: ClientScope | None = None,
         sandbox_categories: tuple[str, ...] = (),
         tracker_ratio_state_resolver: Callable[[str], str | None] | None = None,
     ) -> None:
@@ -631,12 +648,15 @@ class GrabOrchestrator:
                 (O4). Carries per-torrent limits applied at add time and
                 global limits re-asserted at run start.
             scope: What this instance owns in a shared torrent client. ``None``
-                (the default, prod today) = the whole client: no category, no
-                instance tags, global caps applied. Set = adds land in the
-                scope's category with its tags, a hash already in the client is
-                refused, and the global caps are left to the other instance.
+                (the default, v0 prod) = the whole client: no category, no
+                instance tags, global caps applied. A sandbox's = adds land in its
+                category with its tags, a hash already in the client is refused, and
+                the global caps are left to the other instance. Production's = adds
+                carry its tags under no category, its list of sandboxes applies, and
+                the global caps stay its own.
             sandbox_categories: Unscoped instance only: the categories that belong to the
                 sandboxes sharing the client. A hash held under one is refused, never adopted.
+                Production's scope carries its own list.
             tracker_ratio_state_resolver: Tracker name → its ratio standing
                 (:meth:`personalscraper.acquire.standing.RatioStanding.of`), a seam like the
                 title resolvers so the orchestrator keeps no store dependency. The standing is
@@ -645,7 +665,9 @@ class GrabOrchestrator:
         """
         self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
         self._scope = scope
-        self._sandbox_categories = sandbox_categories if scope is None else ()
+        if isinstance(scope, ProductionScope):
+            sandbox_categories = scope.sandbox_categories
+        self._sandbox_categories = () if isinstance(scope, TorrentScope) else sandbox_categories
         self._tracker_registry = tracker_registry
         self._torrent_client = torrent_client
         self._event_bus = event_bus
@@ -667,7 +689,7 @@ class GrabOrchestrator:
         bw = self._bandwidth
         if bw.global_down is None and bw.global_up is None:
             return
-        if self._scope is not None:
+        if isinstance(self._scope, TorrentScope):
             # The client is shared: a global cap would throttle the other
             # instance's torrents too.
             log.info("acquire.global_limits_skipped", category=self._scope.category)
@@ -700,7 +722,7 @@ class GrabOrchestrator:
         Returns:
             ``True`` when the pass may proceed, ``False`` when it must be skipped.
         """
-        if self._scope is None or self._torrent_client is None:
+        if not isinstance(self._scope, TorrentScope) or self._torrent_client is None:
             return True
         try:
             reason = category_refusal(self._torrent_client, self._scope)
@@ -1248,7 +1270,7 @@ class GrabOrchestrator:
                 attempt = resolve_first_available(remaining, self._tracker_registry.transports(), top=top)
                 if attempt.source is None:
                     break
-                if self._scope is not None:
+                if isinstance(self._scope, TorrentScope):
                     refusal = _scope_refusal(self._torrent_client, attempt.source, self._scope)
                 elif self._sandbox_categories:
                     refusal = _sandbox_refusal(self._torrent_client, attempt.source, self._sandbox_categories)
@@ -1351,12 +1373,13 @@ class GrabOrchestrator:
             provider=top.provider,
             kind=item.kind,
         )
+        added_category, added_tags = _add_marks(self._scope, top.provider)
         return GrabOutcome(
             disposition="success",
             info_hash=info_hash,
             chosen=top,
-            category=None if self._scope is None else self._scope.category,
-            tags=(top.provider,) if self._scope is None else (top.provider, *self._scope.grab_tags),
+            category=added_category,
+            tags=tuple(added_tags),
             found=len(result.ranked),
         )
 

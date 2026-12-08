@@ -71,8 +71,8 @@ class WatcherInput:
         completed_hashes: Set of info-hashes from ``get_completed()``.
         ingested_hashes: Set of already-ingested hashes.
         triage_skipped_hashes: Hashes the triage leaves alone (skip these):
-            SEED_PURE-tagged unscoped; under a scope, the untagged and the
-            own SEED_ONLY ones (``api.torrent._base.triage_skip_reason``).
+            SEED_PURE-tagged unscoped; under a scope, those not the instance's
+            and its own SEED_ONLY ones (``api.torrent._base.triage_skip_reason``).
         sentinel_present: True if ``data_dir/watch.trigger`` exists.
         pipeline_lock_held: True if the lock is held by a live process
             (``is_lock_held`` probe; manual run in progress).
