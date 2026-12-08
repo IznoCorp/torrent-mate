@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.acquire.catalogue import ProviderClients
 from personalscraper.app.decisions import search as search_module
 from personalscraper.app.decisions.search import ProviderSearchError, search_candidates, v1_candidate_search
 from personalscraper.conf.models.config import Config
@@ -55,10 +56,10 @@ _CONFIG: Any = object()
 _SETTINGS: Any = object()
 
 
-@pytest.mark.usefixtures("both_down")
 def test_the_v1_search_of_a_show_with_both_providers_down_raises() -> None:
     """The binding enqueueForResolution uses tells « unreachable » from « no match »."""
-    search = v1_candidate_search(_CONFIG, _SETTINGS)
+    down: Any = _Down()
+    search = v1_candidate_search(_CONFIG, _SETTINGS, ProviderClients(tvdb=down, tmdb=down))
 
     with pytest.raises(ProviderSearchError):
         search("tvshow", "Dark", 2017)

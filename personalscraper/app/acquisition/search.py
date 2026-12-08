@@ -46,10 +46,9 @@ from personalscraper.scraper.search_ranking import (
 )
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.catalogue import ProviderLookup
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.api.metadata._base import SearchResult
-    from personalscraper.conf.models.config import Config
-    from personalscraper.config import Settings
 
 __all__ = [
     "DEFAULT_LIMIT",
@@ -171,63 +170,29 @@ class SearchPage:
 
 
 @contextmanager
-def scoped_provider_clients(config: Config, settings: Settings) -> Iterator[tuple[object, object]]:
-    """Yield request-scoped TMDB and TVDB clients, then release the registry.
+def scoped_provider_clients(providers: ProviderLookup) -> Iterator[tuple[object, object]]:
+    """Yield the process's TMDB and TVDB clients for one call.
 
-    A fresh application context and provider registry for this single call, never stored on
-    the application (the composition-boundary rule): a live search is an infrequent operator
-    action, not a hot polling endpoint.
-
-    Two properties this seam owns:
-
-    * **Bounded**: the providers are built with ONE attempt (``ONE_ATTEMPT``) through the
-      registry's ``retry`` parameter, a real construction seam. The pipeline's default (4
-      attempts and an exponential backoff over a 10 s / 15 s timeout) is right for a background
-      step and wrong for a user waiting: against a host that accepts the TCP connection and
-      never answers, one lookup burned ~60-75 s with the worker thread held throughout.
-    * **Closed**: ``ProviderRegistry.close()`` releases each provider's session and its
-      connection pool. It runs in a ``finally``, so it also runs when the body raises.
+    They are the process registry's: a failing provider is counted on the circuits every other
+    caller reads, and its events go out on the process's bus. That registry makes ONE attempt
+    per call (``ONE_ATTEMPT``), so a dead provider cannot hold a user's request, and it outlives
+    the call: its owner closes it.
 
     Args:
-        config: The typed JSON5 configuration.
-        settings: The environment settings (API keys).
+        providers: Where the process's TMDB and TVDB clients are found.
 
     Yields:
         A ``(tmdb_client, tvdb_client)`` tuple of provider client objects.
 
     Raises:
-        AppUnavailable: ``provider.unavailable`` when the provider registry cannot be built.
+        AppUnavailable: ``provider.unavailable`` when either client is unavailable.
     """
-    from personalscraper.app.composition import (  # noqa: PLC0415 — composition imports the app layer
-        ONE_ATTEMPT,
-        build_app_context,
-    )
-
-    try:
-        app_context = build_app_context(config, settings, provider_retry=ONE_ATTEMPT)
-    except Exception as exc:
-        logger.error("acquisition_search_registry_failed", error=str(exc))
-        raise AppUnavailable("A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE) from exc
-    try:
-        try:
-            tmdb_client = app_context.provider_registry.get("tmdb")
-            tvdb_client = app_context.provider_registry.get("tvdb")
-        except Exception as exc:  # inside the teardown's scope: a built registry is always closed
-            logger.error("acquisition_search_registry_failed", error=str(exc))
-            raise AppUnavailable("A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE) from exc
-        yield tmdb_client, tvdb_client
-    finally:
-        # Teardown mirrors the CLI's ``per_step_boundary``: registry first, then the acquisition
-        # handle. Fail-soft: a teardown error must never turn a served answer into a failure.
-        try:
-            app_context.provider_registry.close()
-        except Exception:  # teardown must not mask the answer
-            logger.warning("acquisition_provider_registry_close_failed", exc_info=True)
-        if app_context.acquire is not None:
-            try:
-                app_context.acquire.close()
-            except Exception:  # same contract
-                logger.warning("acquisition_acquire_context_close_failed", exc_info=True)
+    tmdb_client = providers.get("tmdb")
+    tvdb_client = providers.get("tvdb")
+    if tmdb_client is None or tvdb_client is None:
+        logger.error("acquisition_search_registry_failed", error="a provider client is unavailable")
+        raise AppUnavailable("A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE)
+    yield tmdb_client, tvdb_client
 
 
 class ProviderSearch:
@@ -245,8 +210,8 @@ class ProviderSearch:
         """Hold the seams; no provider is asked and no database opened yet.
 
         Args:
-            clients: Opens the ``(tmdb, tvdb)`` clients for one call and closes them after;
-                :func:`scoped_provider_clients` over the configuration in production.
+            clients: Opens the ``(tmdb, tvdb)`` clients for one call;
+                :func:`scoped_provider_clients` over the process's providers in production.
             indexer_db: ``library.db``'s path, or ``None`` when no indexer is configured (no
                 result is then flagged owned).
             ownership: Builds the ownership probe over ``library.db``; the indexer's own
