@@ -745,6 +745,9 @@ class PublicationService:
         # Ours may still be beside the tracker's torrent added here.
         if claimed != ours and ours is not None and not self._remove(ours):
             return "nothing"
+        _, moved = lookup_scoped(self._client, {claimed}, self._read_config().torrent.active_scope())
+        if moved:
+            return "nothing"  # another instance's now: never removed from here, its claim kept while it is there
         injection.withdraw(publication.source_hash, publication.tracker, claimed, True)
         return "nothing"
 

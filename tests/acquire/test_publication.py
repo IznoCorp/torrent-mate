@@ -1931,3 +1931,47 @@ def test_a_gesture_that_dies_while_it_finishes_is_finished_by_the_next_pass(
     world.service().settle_publications()
 
     assert world.pair().state == "active" and len(world.publisher.sent) == 1
+
+
+def _left_in_another_category(world: World) -> str:
+    """Leave the tracker's torrent claimed by a pass that did not end, then moved to another instance's category.
+
+    Returns:
+        The hash of the tracker's torrent.
+    """
+    _scoped(world)
+    theirs = _rewritten(world)
+    world.client.on_delete = _refusing_removal
+    assert world.publish() == "unfinished"
+    world.client.on_delete = None
+    world.client.change(theirs, category="prod")
+    return theirs
+
+
+@pytest.mark.parametrize("settled_between", [True, False])
+def test_an_exclusion_leaves_a_claimed_entry_of_another_category(world: World, settled_between: bool) -> None:
+    """The torrent is another instance's now: an exclusion made here never removes it."""
+    theirs = _left_in_another_category(world)
+    if settled_between:
+        world.service().settle_publications()
+    world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+    world.service().settle_publications()
+
+    assert world.client.item(theirs) is not None and world.pair().attempt_hash == theirs
+    assert world.client.item(world.built_hash()) is None  # ours is still this instance's to take back
+
+
+def test_a_failure_and_the_claim_it_takes_again_are_one_write(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A death between the two never leaves the tracker's torrent unclaimed."""
+    theirs = _left_in_another_category(world)
+
+    def die(*args: Any) -> Any:
+        raise Killed
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.store.cross_seed_pairs, "begin_attempt", die)
+        with pytest.raises(Killed):
+            world.service().settle_publications()
+
+    assert world.pair().attempt_hash == theirs
