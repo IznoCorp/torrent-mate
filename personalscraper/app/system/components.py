@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
 
 __all__ = [
+    "DEPENDENCY_IDS",
     "SUPERVISOR",
     "ComponentWatch",
     "LeaseWatch",
@@ -57,6 +58,9 @@ log = get_logger("app.system.components")
 WEB: Final = "web"
 SUPERVISOR: Final = "supervisor"
 AUTODEPLOY: Final = "autodeploy"
+
+#: The dependencies' ids, as the contract's ``DependencyFact`` names them, in its order.
+DEPENDENCY_IDS: Final = ("redis", "qbittorrent", "plex", "tmdb", "tvdb")
 
 #: Seconds between two looks at the PM2 services, at the dependencies, and at the supervisor's lease.
 SERVICE_LOOK_INTERVAL_S: Final = 60.0

@@ -1,4 +1,4 @@
-"""The system's reads (K8 DESIGN § 2.6): errors, disks, index, locks, journal, schedulers."""
+"""The system's reads (K8 DESIGN § 2.5, § 2.6): components, errors, disks, index, locks, journal, schedulers."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import pytest
 
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import AppUnavailable
+from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.app.store.schedule_repository import ScheduleState
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
@@ -27,6 +28,7 @@ from personalscraper.app.supervisor.model import (
     RunTrigger,
 )
 from personalscraper.app.system import reads
+from personalscraper.app.system.components import dependency_probes
 from personalscraper.app.system.reads import SystemReads
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
@@ -873,3 +875,118 @@ def test_the_asked_runs_own_scan_leaves_the_run_standing(config: Config, store: 
     fact = _facts(_reads(config, store, clock))["index-full"]
 
     assert (fact.last_run_uid, fact.last_outcome, fact.last_at) == ("asked-full", "error", asked)
+
+
+# --- the services and the dependencies ---------------------------------------
+
+
+def _seen(
+    store: AppStore,
+    kind: ComponentKind,
+    component: str,
+    state: ComponentState | None,
+    *,
+    since: float | None,
+    checked_at: float,
+) -> None:
+    """Store what the watch last saw of a component.
+
+    Args:
+        store: ``app.db``.
+        kind: A service or a dependency.
+        component: Its id.
+        state: What it was judged to be.
+        since: Since when.
+        checked_at: When it was looked at.
+    """
+    store.components.save(Component(kind, component, state, since, checked_at))
+
+
+def _shown(facts: tuple[Any, ...]) -> list[tuple[str, str, float | None, float | None]]:
+    """The facts as tuples.
+
+    Args:
+        facts: Services or dependencies.
+
+    Returns:
+        ``(id, state, since, checked_at)`` of each, in order.
+    """
+    return [(fact.id, fact.state, fact.since, fact.checked_at) for fact in facts]
+
+
+def test_the_sites_services_are_what_the_watch_saw(config: Config, store: AppStore, clock: _Clock) -> None:
+    """With the engine up, each service of the site is served as stored; one never looked at is unknown."""
+    _supervisor_up(store, clock)
+    _seen(store, ComponentKind.SERVICE, "web", ComponentState.REACHABLE, since=10.0, checked_at=20.0)
+    _seen(store, ComponentKind.SERVICE, "supervisor", ComponentState.REACHABLE, since=11.0, checked_at=21.0)
+
+    assert _shown(_reads(config, store, clock).services()) == [
+        ("web", "reachable", 10.0, 20.0),
+        ("supervisor", "reachable", 11.0, 21.0),
+        ("autodeploy", "unknown", None, None),
+    ]
+
+
+def test_dev_lists_no_automatic_deployment(config: Config, store: AppStore, clock: _Clock) -> None:
+    """No poller deploys dev: its site has a website and an engine."""
+    assert config.indexer.db_path is not None
+    system = SystemReads(
+        config, store, library_db=Path(config.indexer.db_path), environment=Environment.DEV, clock=clock
+    )
+
+    assert [fact.id for fact in system.services()] == ["web", "supervisor"]
+
+
+def test_with_no_supervisor_what_it_watched_is_unknown(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Not known is not reachable (DESIGN § 2.5): the engine's own state is the web's watch, which stands."""
+    _seen(store, ComponentKind.SERVICE, "web", ComponentState.REACHABLE, since=10.0, checked_at=20.0)
+    _seen(store, ComponentKind.SERVICE, "supervisor", ComponentState.OFFLINE, since=30.0, checked_at=40.0)
+    _seen(store, ComponentKind.SERVICE, "autodeploy", ComponentState.OFFLINE, since=12.0, checked_at=22.0)
+    _seen(store, ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, since=13.0, checked_at=23.0)
+    system = _reads(config, store, clock)
+
+    assert _shown(system.services()) == [
+        ("web", "unknown", None, 20.0),
+        ("supervisor", "offline", 30.0, 40.0),
+        ("autodeploy", "unknown", None, 22.0),
+    ]
+    assert _shown(system.dependencies())[2] == ("plex", "unknown", None, 23.0)
+
+
+def test_the_five_dependencies_are_served_whatever_was_looked_at(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """One never looked at, or that a look could not judge, is unknown; they are the probes' five."""
+    _supervisor_up(store, clock)
+    _seen(store, ComponentKind.DEPENDENCY, "redis", None, since=None, checked_at=5.0)
+    _seen(store, ComponentKind.DEPENDENCY, "tvdb", ComponentState.OFFLINE, since=6.0, checked_at=7.0)
+
+    facts = _reads(config, store, clock).dependencies()
+
+    assert _shown(facts) == [
+        ("redis", "unknown", None, 5.0),
+        ("qbittorrent", "unknown", None, None),
+        ("plex", "unknown", None, None),
+        ("tmdb", "unknown", None, None),
+        ("tvdb", "offline", 6.0, 7.0),
+    ]
+    assert tuple(fact.id for fact in facts) == tuple(dependency_probes(config, registry=None, plex=None))
+
+
+def test_the_schedules_are_read_at_each_call(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A cadence saved after the process booted shows without a restart."""
+    saved = [SchedulesConfig()]
+    assert config.indexer.db_path is not None
+    system = SystemReads(
+        config,
+        store,
+        library_db=Path(config.indexer.db_path),
+        environment=Environment.PROD,
+        clock=clock,
+        schedules=lambda: saved[0],
+    )
+    assert _facts(system)["follow-detect"].cron == "0 3 * * *"
+
+    saved[0] = SchedulesConfig(jobs={JobId.FOLLOW_DETECT: JobScheduleConfig(cron="5 4 * * *")})
+
+    assert _facts(system)["follow-detect"].cron == "5 4 * * *"
