@@ -758,3 +758,35 @@ def test_a_pass_on_one_follow_is_no_pass_of_the_scheduled_job(config: Config, st
 
     assert (fact.last_run_uid, fact.last_at, fact.last_outcome) == ("scheduled", yesterday, "success")
     assert fact.state == "late"
+
+
+def test_an_index_scan_after_the_asked_run_ended_is_the_last_pass(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Once the scheduler stops asking, the passes run otherwise are read: the job is not late for good."""
+    _supervisor_up(store, clock)
+    asked = datetime(2026, 2, 23, 1, 0).timestamp()
+    _run_row(config, "asked-full", asked, command="library-index", ended_at=asked + 600)
+    store.schedules.save(ScheduleState("index-full", asked, asked, RunUid("asked-full")))
+    scanned = int(datetime(2026, 3, 16, 1, 0).timestamp())
+    _sql(config, "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('full', 'ok', ?, 1)", scanned)
+
+    fact = _facts(_reads(config, store, clock))["index-full"]
+
+    assert (fact.last_at, fact.last_outcome, fact.last_run_uid, fact.state) == (scanned, "success", None, "on_time")
+
+
+def test_the_asked_runs_own_scan_leaves_the_run_standing(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The scan that started while the asked run ran is that run's: its uid and its outcome stand."""
+    asked = clock.now - 900
+    _run_row(config, "asked-full", asked, outcome="error", command="library-index", ended_at=asked + 600)
+    store.schedules.save(ScheduleState("index-full", asked, asked, RunUid("asked-full")))
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('full', 'ok', ?, 1)",
+        int(asked) + 5,
+    )
+
+    fact = _facts(_reads(config, store, clock))["index-full"]
+
+    assert (fact.last_run_uid, fact.last_outcome, fact.last_at) == ("asked-full", "error", asked)

@@ -549,8 +549,9 @@ def _last_pass(
 ) -> tuple[float | None, RunOutcome | None, str | None]:
     """When a job last ran, how it ended, and its run.
 
-    The two index jobs record the same command: the run the scheduler asked names itself, else the last
-    scan of the job's mode stands, which names no run.
+    The two index jobs record the same command: the run the scheduler asked names itself. The last scan
+    of the job's mode stands instead, naming no run, when there is no such run or when the scan started
+    after it ended (a pass run by other hands since).
 
     Args:
         reader: The open index.
@@ -565,8 +566,8 @@ def _last_pass(
         row = reader.last_run_of(_command_of_job(job))
     else:
         row = None if state is None or state.last_uid is None else reader.run(state.last_uid)
-        scan = None if row is not None else reader.last_scan(mode)
-        if scan is not None:
+        scan = reader.last_scan(mode)
+        if scan is not None and (row is None or (row.ended_at is not None and scan.started_at > row.ended_at)):
             return scan.started_at, _SCAN_OUTCOMES.get(scan.status), None
     if row is None:
         return None, None, None
