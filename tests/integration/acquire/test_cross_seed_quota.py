@@ -215,6 +215,31 @@ class TestCheckClaimsBeforeItsSearch:
         assert other.searches == 1
         assert _counted(store) == 2
 
+    def test_check_claims_again_after_a_wait(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Another process takes the turn during the wait, so this check waits a second delay."""
+        other_process = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        try:
+            other_process.cross_seed.claim_search(_PER_DAY, _DELAY, time.time())
+            slept: list[tuple[float, int]] = []
+            taken: list[SearchClaim] = []
+
+            def during_the_wait(seconds: float) -> None:
+                """On the first wait only, the other process claims the turn that just opened."""
+                slept.append((seconds, other.searches))
+                if len(slept) == 1:
+                    taken.append(other_process.cross_seed.claim_search(_PER_DAY, _DELAY, service._wall_clock()))
+
+            service, _, other = _service(tmp_path, store, sleep=during_the_wait)
+
+            service.check(_SOURCE_HASH)
+
+            assert taken == [SearchClaim()]
+            assert slept == [(_DELAY, 0), (_DELAY, 0)]
+            assert other.searches == 1
+            assert _counted(store) == 3
+        finally:
+            other_process.close()
+
     def test_a_spent_quota_sends_no_search(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
         """The torrent is skipped as it is: no search, no pair, no history."""
         store.cross_seed.claim_search(1, _DELAY, time.time())
