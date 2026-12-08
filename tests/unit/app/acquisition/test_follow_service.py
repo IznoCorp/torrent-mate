@@ -859,6 +859,24 @@ class TestTheSettingsAnnounce:
 
         assert [one.media_ref for one in changed] == [SHOW.ref()] * 5
 
+    def test_leaving_a_one_off_request_is_announced(self, world: FollowWorld) -> None:
+        """A request is no follow, so no ``SeriesUnfollowed``; its card names its requesters, who moved."""
+        row = world.legacy_follow(SHOW.ref(), title="Request")
+        world.store.requesters.save_follow(
+            row,
+            [_stored_requester(row, ALICE, via="request")],
+            removed_at=None,
+            min_resolution=None,
+            active=True,
+            scope="request",
+        )
+        changed: list[AcquisitionChanged] = []
+        world.bus.subscribe(AcquisitionChanged, changed.append)
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert [one.media_ref for one in changed] == [SHOW.ref()]
+
 
 def _stored_requester(followed_id: int, account: AccountId, *, via: str) -> FollowRequester:
     """A stored requester with no setting, asking since :data:`NOW`.
