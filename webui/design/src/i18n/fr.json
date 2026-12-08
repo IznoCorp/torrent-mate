@@ -2991,7 +2991,7 @@
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",
-        "body": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée. Voir Système."
+        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque est refusée. Voir Système."
       }
     },
     "account": {
@@ -3064,7 +3064,7 @@
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
-          "description": "Le superviseur refuse de démarrer : sa bibliothèque est refusée et il reste arrêté."
+          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque est refusée."
         }
       },
       "account": {

@@ -2991,7 +2991,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor did not start: its library was refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
       }
     },
     "account": {
@@ -3064,7 +3064,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor refuses to start: its library is refused and it stays stopped."
+          "description": "The supervisor is stopped, or refuses to start: its library is refused."
         }
       },
       "account": {

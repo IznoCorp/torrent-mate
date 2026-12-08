@@ -23,6 +23,7 @@ from _repo_paths import DESIGN_SRC, ROOT
 
 # Import the library commands package to register all @app.command callbacks.
 import personalscraper.commands.library  # noqa: F401 — triggers @app.command registration
+from personalscraper.app.maintenance.actions import CATALOGUE
 from personalscraper.app.maintenance.registry import REGISTRY
 from personalscraper.cli_app import app
 
@@ -245,27 +246,18 @@ def test_destructive_actions_support_dry_run() -> None:
 
 _MAQUETTE_SEED = DESIGN_SRC / "mocks/seeds/maintenance-actions.json"
 
-# The maquette draws v1's catalogue, not v0's registry (DESIGN § 2.4 of the K8 lot):
-# these four need a mandatory option, which the contract's action does not carry and
-# the interface does not send, so they cannot run from the page.
-_LEFT_OUT_OF_V1 = frozenset({"library-search", "library-show", "library-rescrape-item", "library-refresh-path"})
-# And these two are in v1's catalogue only: in the shared registry they would appear
-# at once on v0's Maintenance page in production.
-_ADDED_BY_V1 = frozenset({"acquisition-follow-duplicates", "acquisition-follows-reproject"})
-
 
 def test_maquette_seed_matches_registry() -> None:
     """The maquette's maintenance seed draws exactly v1's action ids.
 
-    v1's catalogue is the registry less ``_LEFT_OUT_OF_V1`` plus ``_ADDED_BY_V1``.
-    A command added to (or removed from) the registry must be mirrored in the
-    seed, otherwise the maquette's parity rule fails only in the slow harness.
+    v1's catalogue is ``app/maintenance/actions.py``'s. A command added to (or removed
+    from) it must be mirrored in the seed, otherwise the maquette's parity rule fails only in the slow harness.
 
     Raises:
         AssertionError: When ids are missing from or extra in the seed; the
             message names them and the seed file to edit.
     """
-    catalogue_ids = ({action.id for action in REGISTRY} - _LEFT_OUT_OF_V1) | _ADDED_BY_V1
+    catalogue_ids = set(CATALOGUE)
     seed_ids = {entry["id"] for entry in json.loads(_MAQUETTE_SEED.read_text(encoding="utf-8"))}
     missing = sorted(catalogue_ids - seed_ids)
     extra = sorted(seed_ids - catalogue_ids)

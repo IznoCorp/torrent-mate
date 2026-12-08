@@ -18,7 +18,7 @@ from _repo_paths import DESIGN_SRC
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
 from personalscraper.app.acquisition.runner import _ROW_COMMANDS
-from personalscraper.app.maintenance.registry import REGISTRY
+from personalscraper.app.maintenance.actions import CATALOGUE
 from personalscraper.app.pipeline_queue import PIPELINE_QUEUE_COMMAND
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
@@ -35,11 +35,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CONTRACT = json.loads((_REPO_ROOT / "contract" / "openapi.json").read_text(encoding="utf-8"))
 _LANGUAGES = ("fr", "en")
 
-# v1's catalogue (DESIGN § 2.4): the registry's actions, less the four with a mandatory option,
-# plus the two of row 40. ``app/maintenance/actions.py`` states it once it exists (P12).
-_LEFT_OUT = {"library-search", "library-show", "library-rescrape-item", "library-refresh-path"}
-_ADDED = {"acquisition-follow-duplicates", "acquisition-follows-reproject"}
-_ACTIONS = sorted(({action.id for action in REGISTRY} - _LEFT_OUT) | _ADDED)
+_ACTIONS = sorted(CATALOGUE)
 
 # A word the interface composes from several parameters before the sentence takes it.
 _COMPOSED = {StepReasonCode.SCRAPE_SCRAPED: {"found"}}
@@ -217,3 +213,15 @@ def test_every_recorded_command_has_a_word(language: str, command: str) -> None:
         or _said(language, f"screens.system.job.{command}")
         or _said(language, f"screens.system.command.{command}")
     ), f"{command} has no word in {language}"
+
+
+@pytest.mark.parametrize(("language", "stopped"), [("fr", "arrêté"), ("en", "stopped")])
+def test_a_stopped_supervisor_is_not_said_as_a_refused_boot_alone(language: str, stopped: str) -> None:
+    """The web raises ``system.supervisor_down`` for any stop: the push and its switch say both cases."""
+    words = _words(language)
+    body = words["push"]["system"]["supervisor_down"]["body"]
+    description = words["notifications"]["types"]["system"]["supervisor_down"]["description"]
+    assert stopped in body, body
+    assert stopped in description.split(",")[0], description
+    declared = _CONTRACT["components"]["schemas"]["NotificationType"]["description"]
+    assert "the web's watch of the supervisor" in declared

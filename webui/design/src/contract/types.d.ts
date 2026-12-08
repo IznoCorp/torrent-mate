@@ -3292,7 +3292,7 @@ export interface components {
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
          *     - `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`
-         *     - `system.supervisor_down` — right `system.view`; raised by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), pushed by the supervisor itself just before it exits, to the Admin accounts; lands on `/system`
+         *     - `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`
          *     - `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended
          * @enum {string}
          */
