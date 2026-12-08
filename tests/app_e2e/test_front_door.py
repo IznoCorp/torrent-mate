@@ -29,11 +29,18 @@ from personalscraper.http_v1.app import V1_PREFIX
 from personalscraper.http_v1.interface import PUBLIC_FILES
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
-from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_PASSWORD, AppServer, assert_the_app_document, running
+from tests.app_e2e.conftest import (
+    OWNER_EMAIL,
+    OWNER_PASSWORD,
+    PAGE_TIMEOUT_MS,
+    AppServer,
+    assert_the_app_document,
+    running,
+)
 from tests.unit.app.accounts.test_plex_sign_in import SERVER_TOKEN, USER_TOKEN, _Clock, _PlexTv, _Server
 
 if TYPE_CHECKING:
-    from playwright.sync_api import BrowserContext, Page, Route
+    from playwright.sync_api import Browser, BrowserContext, Page, Route
 
 pytestmark = pytest.mark.app_e2e
 
@@ -231,25 +238,43 @@ def test_a_former_address_signed_in_links_home(app_server: AppServer, signed_in_
     page.wait_for_url("**/acquisition")
 
 
-def test_a_deep_link_opens_and_a_sign_out_closes_the_door(app_server: AppServer, signed_in_page: Page) -> None:
-    """Signed in, a screen address opens; signed out, the next load is the sign-in page and no bundle is given."""
-    page = signed_in_page
-    arrival = page.goto(app_server.origin + "/accounts/new")
-    assert arrival is not None and arrival.status == 200
-    assert page.url.endswith("/accounts/new")
-    bundle = page.locator('script[type="module"]').get_attribute("src")
-    assert bundle and page.request.get(app_server.origin + bundle).status == 200
+@pytest.mark.parametrize("viewport", [(390, 844), (1440, 900)], ids=["phone", "desktop"])
+def test_a_deep_link_signs_in_opens_and_signs_out(
+    app_server: AppServer, browser: Browser, viewport: tuple[int, int]
+) -> None:
+    """A screen address asked signed out opens once signed in; signed out again, the door is closed.
 
-    page.goto(app_server.origin + "/account")
-    with page.expect_response(lambda response: response.url.endswith("/api/v1/auth/logout")):
-        page.click('[data-part="card/foot"][data-signout="1"]')
-    page.locator('[data-part="login"]').wait_for()
+    Closed means the sign-in page on the next load, and no bundle for the browser that just held one.
+    """
+    context = browser.new_context(locale="en-US", viewport={"width": viewport[0], "height": viewport[1]})
+    context.set_default_timeout(PAGE_TIMEOUT_MS)
+    try:
+        page = context.new_page()
+        arrival = page.goto(app_server.origin + "/accounts/new")
+        assert arrival is not None and arrival.status == 401
 
-    again = page.reload()
-    assert again is not None and again.status == 401
-    assert page.locator("#loginform").count() == 1
-    assert page.locator('script[type="module"]').count() == 0
-    assert page.request.get(app_server.origin + bundle).status == 401
+        page.click('[data-part="login/password-disclosure"]')
+        page.fill('#loginform input[name="username"]', OWNER_EMAIL)
+        page.fill('#loginform input[name="password"]', OWNER_PASSWORD)
+        page.click('[data-part="login/submit"]')
+
+        page.wait_for_url("**/accounts/new")
+        page.locator('[data-part="creation/submit"]').wait_for()
+        bundle = page.locator('script[type="module"]').get_attribute("src")
+        assert bundle and page.request.get(app_server.origin + bundle).status == 200
+
+        page.goto(app_server.origin + "/account")
+        with page.expect_response(lambda response: response.url.endswith("/api/v1/auth/logout")):
+            page.click('[data-part="card/foot"][data-signout="1"]')
+        page.locator('[data-part="login"]').wait_for()
+
+        again = page.reload()
+        assert again is not None and again.status == 401
+        assert page.locator("#loginform").count() == 1
+        assert page.locator('script[type="module"]').count() == 0
+        assert page.request.get(app_server.origin + bundle).status == 401
+    finally:
+        context.close()
 
 
 def _status(origin: str, address: str, session: str | None) -> int:
