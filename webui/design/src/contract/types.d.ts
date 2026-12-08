@@ -1267,7 +1267,10 @@ export interface paths {
          * @description A configuration file, parsed — the read its editors open on (the ranking editor opens `ranking.json5`). The backend answers it already; the maquette's contract declared only the write.
          */
         get: operations["readConfigurationFile"];
-        /** Write one configuration file */
+        /**
+         * Write some of one configuration file's settings
+         * @description Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`), `configuration.cross_seed_stop`, `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`).
+         */
         put: operations["updateConfigurationFile"];
         post?: never;
         delete?: never;
@@ -1285,7 +1288,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restart the web process so a change takes */
+        /**
+         * Restart this environment's web and supervisor so a change takes
+         * @description 409 `restart.not_configured` where this instance names no application to restart; nothing is asked then.
+         */
         post: operations["restartWeb"];
         delete?: never;
         options?: never;
@@ -2303,7 +2309,7 @@ export interface components {
             } | null;
         };
         Setting: {
-            /** @description the configuration file that owns it */
+            /** @description the configuration file that owns it, without its extension; `local` where `local.json5` overrides it, and `config` for the master's own keys — neither of the two is saved by `updateConfigurationFile` */
             file: string;
             /** @description its full dotted key */
             key: string;
@@ -2314,31 +2320,22 @@ export interface components {
             type: "boolean" | "duration" | "empty" | "list" | "number" | "path" | "schedule" | "structure" | "text";
             /** @description the value as the file holds it */
             raw: unknown;
-            /** @description its short name inside the file */
-            name: string;
-            /** @description what it is for */
-            note?: string;
-            /**
-             * @deprecated
-             * @description B-090, AND WHAT IS LEFT OF IT. This is the engine's own French summary of the value, rendered for a screen — 59 of the 159 fields differ from `String(raw)`, and two of them LOSE information: a four-element list reads « multi, vf, vostfr +1 » and an eighteen-file list reads « paths.json5, disks.json5, categories.json5 +15 ». NO SURFACE READS IT ANY MORE: the settings panel says the value from `raw` through the interface's own formatter, and `precision` carries the one fact `raw` cannot. It stays declared for one reason — it is what the formatter's test asserts against, 159 strings extracted from `engine/legacy.js@c0a5062ac` and held byte for byte against it while it lived — all 159 of them, `precision` and the `schedule` kind included — which is the only non-vacuous oracle available for a rendering. The engine is gone and the field outlived it: the settings seed (`mocks/seeds/settings.json`) still carries the 159 strings and the formatter's test still holds them, so it dies with that test.
-             */
-            displayedValue?: string;
-            /** @description how many decimals the value is WRITTEN with, when it has any. JSON holds one number for 4 and 4.0 and the interface shows two different settings — a size in whole gigabytes and a ratio to one decimal — so the schema is the only thing that knows which. Seven fields carry it. B-090: the field this replaces was `displayedValue`, a French summary rendered for a screen, which no control could edit and which had lost the fourth element of a four-element list. */
+            /** @description how many decimals the value is WRITTEN with, when it has any. JSON holds one number for 4 and 4.0 and the interface shows two different settings — a size in whole gigabytes and a ratio to one decimal — so the schema is the only thing that knows which. */
             precision?: number;
         };
         SettingsTopic: {
+            /** @description the topic, by the address the page opens it at; the interface words it */
             id: string;
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            title: string;
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            secondaryLine: string;
             fileNames: string[];
+            /** @description the same files, each with the digest a save of it compares against; empty for a file the environment does not declare yet */
+            files: {
+                name: string;
+                digest: string;
+            }[];
             settings: components["schemas"]["Setting"][];
         };
         Secret: {
             key: string;
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            label: string;
             /** @description whether a value exists. NEVER the value itself */
             defined: boolean;
         };
@@ -2553,7 +2550,7 @@ export interface components {
             code?: components["schemas"]["RefusalCode"];
             /** @description the values the code's words name, by name (e.g. `minimum` for `password.too_short`) */
             params?: {
-                [key: string]: string | number;
+                [key: string]: string | number | string[];
             };
         };
         Episode: {
@@ -6172,7 +6169,12 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    [key: string]: unknown;
+                    /** @description each dotted key to write, and its value */
+                    edits: {
+                        [key: string]: unknown;
+                    };
+                    /** @description the digest of the file as it was read; empty for a file not declared yet */
+                    digest: string;
                 };
             };
         };
@@ -6192,6 +6194,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
@@ -6246,6 +6249,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         restartRequired: boolean;
+                        /** @description the processes holding something else than what is on disk */
+                        processes: ("supervisor" | "web")[];
                     };
                 };
             };

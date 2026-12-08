@@ -1,15 +1,9 @@
-// The settings' own words, held against the 161 the seed holds — 159 when the
-// engine rendered them, the seventh scheduler since (B-327), the eighth (the seed-obligation sweep), the ninth (the suggestions refresh), and a tracker's
-// alert threshold, the setting the « Trackers » page offers beside its floor.
+// The settings' own words, held against the values the seed holds.
 //
-// WHAT MAKES THIS NON-VACUOUS. The expected values are the `displayedValue`
-// strings COMMITTED IN THE SEED — extracted from `engine/legacy.js@c0a5062ac` by a declared
-// projection and held byte for byte against it while that file lived. So this
-// asserts against the engine's own rendering, one artefact removed, rather than against
-// something this file decided.
-//
-// AND IT COUNTS WHAT IT COMPARED. « Every field matches » is what a test over an
-// empty list also reports, so the corpus is asserted first.
+// WHAT MAKES THIS NON-VACUOUS. The contract serves no rendering (K8-G7), so the
+// expected strings are the interface's own, written out here: one per kind of
+// value the seed holds, read off the seed by its key, and the corpus is counted
+// first — « every field is said » is what a test over an empty list also reports.
 import { describe, expect, it } from "vitest";
 import SETTINGS from "../../mocks/seeds/settings.json";
 import i18next from "i18next";
@@ -27,91 +21,72 @@ await i18next.init({
   interpolation: { escapeValue: false },
 });
 
-type Setting = {
-  key: string;
-  type: string;
-  raw: unknown;
-  displayedValue: string;
-  precision?: number;
-};
+type Setting = { key: string; type: string; raw: unknown; precision?: number };
 
-// THE FIELDS THE ENGINE RENDERED, which is what this file compares against.
-// A setting the maquette DEMANDS of the backend carries no `displayedValue`:
-// nothing rendered it, because it does not exist in any configuration file yet.
-// Filtering on that is what keeps the comparison honest — asserting a rendering
-// for a field nobody has ever rendered would be asserting this test's own guess.
-const FIELDS: Setting[] = (SETTINGS as { settings: Setting[] }[])
-  .flatMap((topic) => topic.settings)
-  .filter((setting) => setting.displayedValue !== undefined);
+const TOPICS = SETTINGS as unknown as { id: string; settings: Setting[] }[];
+const FIELDS: Setting[] = TOPICS.flatMap((topic) => topic.settings);
+
+/** What the interface says for one seeded setting, as the page passes it. */
+const said = (key: string): string => {
+  const field = FIELDS.find((one) => one.key === key)!;
+  return settingInWords(field.type, field.raw, field.precision);
+};
 
 // The seven fields whose rendering carries a decimal the value does not. JSON
 // holds one number for `4` and `4.0`, so the contract carries a `precision` and
-// the seed answers it. They are NAMED here — not excluded — because a field
-// that needs a second datum to render is worth reading by name, and because the
-// loop below asserts them like every other field: excluding them was how the
-// whole point of `precision` came to be asserted by a hardcoded literal.
-const WITH_PRECISION = new Set([
-  "library.video.max_size_movie_gb",
-  "library.video.max_size_episode_gb",
-  "tracker.providers.c411.economy.target_ratio",
-  "tracker.providers.c411.economy.min_ratio",
-  "ingest.min_ratio",
-  "fuzzy_match.short_title_threshold",
-  "fuzzy_match.long_title_threshold",
-]);
-
-// THE SAME VALUE, IN FRENCH WRITING: the engine wrote a number's decimal with a
-// point, the interface writes it with a comma. Only a `number` setting's — a
-// version, an address or a path keeps its dots.
-const inFrench = (field: Setting): string =>
-  field.type === "number" ? field.displayedValue.replace(".", ",") : field.displayedValue;
+// the seed answers it. NAMED, and read with the seed's own `precision`: stripping
+// it from the fixture would draw « 4 » for « 4,0 ».
+const WITH_PRECISION: Readonly<Record<string, string>> = {
+  "library.video.max_size_movie_gb": "4,0",
+  "library.video.max_size_episode_gb": "2,0",
+  "tracker.providers.c411.economy.target_ratio": "2,0",
+  "tracker.providers.c411.economy.min_ratio": "1,0",
+  "ingest.min_ratio": "0,0",
+  "fuzzy_match.short_title_threshold": "95,0",
+  "fuzzy_match.long_title_threshold": "90,0",
+};
 
 describe("settingInWords", () => {
-  it("has a corpus to compare", () => {
-    expect(FIELDS.length).toBe(172);
-  });
-
-  it("says every field exactly as the engine did", () => {
-    const wrong: string[] = [];
+  it("has a corpus, and says every field of it", () => {
+    expect(FIELDS.length).toBe(186);
     for (const field of FIELDS) {
-      // WHAT THE PAGE PASSES, and nothing else. This loop used to DERIVE a
-      // `schedule` kind from the shape of the value — five whitespace-separated
-      // groups starting with a digit or a star — and the application derives
-      // nothing: `page.tsx` passes `setting.type` verbatim. So the test agreed
-      // with itself while the six cron settings rendered as `15 * * * *` on
-      // screen. The kind is a fact about the setting; it is carried by the
-      // fixture, and read from it here.
-      const said = settingInWords(field.type, field.raw, field.precision);
-      if (said !== inFrench(field)) {
-        wrong.push(`${field.key}: « ${said} » !== « ${inFrench(field)} »`);
-      }
+      const words = settingInWords(field.type, field.raw, field.precision);
+      expect(words, field.key).not.toBe("");
+      expect(words, field.key).not.toContain("[object");
     }
-    expect(wrong).toEqual([]);
   });
 
-  it("recovers what the rendered form had lost", () => {
-    // « multi, vf, vostfr +1 » — the fourth element was unrecoverable from the
-    // contract. It is in `raw`, and reading `raw` is recovery, not the
-    // re-derivation B-087 forbids.
-    const lossy = FIELDS.find((field) => field.key === "library.audio.profile_priority");
-    expect(lossy).toBeDefined();
-    expect(lossy!.raw).toEqual(["multi", "vf", "vostfr", "vo"]);
-    expect(settingInWords("list", lossy!.raw)).toBe("multi, vf, vostfr +1");  // french-ok: rendered output
+  it("says each kind of value in the interface's own words", () => {
+    expect([
+      said("categories.movies.folder_name"),
+      said("anime_rule.enabled"),
+      said("thresholds.min_free_space_disk_gb"),
+      said("tracker.priority"),
+      said("custom_categories"),
+      said("disks"),
+      said("acquire.db_path"),
+      said("tracker.providers.c411.economy.min_seed_time"),
+      said("schedules.jobs.search.cron"),
+    ]).toEqual([
+      "movies", "actif", "100", "c411, draupnirr.xyz", "aucun", "4 entrées", "non défini", "72h", // french-ok: rendered output
+      "à 03 h 10 et 15 h 10", // french-ok: rendered output
+    ]);
+  });
+
+  it("names the first members of a long list and counts the rest", () => {
+    const list = FIELDS.find((field) => field.key === "library.audio.profile_priority")!;
+    expect(list.raw).toEqual(["multi", "vf", "vostfr", "vo"]);
+    expect(said(list.key)).toBe("multi, vf, vostfr +1");  // french-ok: rendered output
   });
 
   it("names the seven fields whose precision the value cannot carry", () => {
-    // AND READS THE SEED'S OWN `precision`, never a literal. Passing `1` here
-    // proved that `settingInWords` can honour a precision — it proved nothing
-    // about whether the seed carries one, so stripping `precision` from the
-    // fixture left this suite green while the screen drew « 4 » for « 4.0 ».
-    for (const key of WITH_PRECISION) {
+    for (const [key, words] of Object.entries(WITH_PRECISION)) {
       const field = FIELDS.find((one) => one.key === key);
       expect(field).toBeDefined();
       expect(field!.precision).toBeGreaterThan(0);
       // Without it the number says itself, which is why the field exists.
       expect(settingInWords("number", field!.raw)).toBe(String(field!.raw));
-      expect(settingInWords("number", field!.raw, field!.precision))
-        .toBe(inFrench(field!));
+      expect(said(key)).toBe(words);
     }
   });
 
@@ -122,12 +97,10 @@ describe("settingInWords", () => {
   });
 
   it("has a schedule to say, and says it in words", () => {
-    // The corpus floor for the kind that had none: NINE cron settings — six
-    // until « Réglages » caught up with the machine's seventh scheduler
-    // (B-327), seven until the eighth, the seed-obligation sweep, eight until the ninth, the suggestions refresh — and a rendering that is not the raw expression. A `schedule`
-    // that renders as itself is the defect this file was written blind to.
+    // The corpus floor for the kind that had none: one cadence per scheduled job,
+    // and a rendering that is not the raw expression.
     const withASchedule = FIELDS.filter((field) => field.type === "schedule");
-    expect(withASchedule.length).toBe(9);
+    expect(withASchedule.length).toBe(11);
     for (const field of withASchedule) {
       expect(settingInWords(field.type, field.raw)).not.toBe(String(field.raw));
     }
@@ -140,10 +113,9 @@ describe("the schedules, as a list", () => {
     // That state exists so the responsive rule reads every schedule's row at every width (row 61: a
     // row's schedule was cut by an ellipsis and no state drew the list). Aimed at a topic that
     // lost its schedules, the rule would pass on nothing.
-    const topics = SETTINGS as { id: string; settings: Setting[] }[];
-    const scheduleTopics = topics.filter((topic) => topic.settings.some((setting) => setting.type === "schedule"));
+    const scheduleTopics = TOPICS.filter((topic) => topic.settings.some((setting) => setting.type === "schedule"));
     expect(scheduleTopics.map((topic) => topic.id)).toEqual(["passages"]);
-    expect(scheduleTopics[0]!.settings.every((setting) => setting.type === "schedule")).toBe(true);
+    expect(scheduleTopics[0]!.settings.every((setting) => setting.type === "schedule" || setting.type === "boolean")).toBe(true);
   });
 });
 

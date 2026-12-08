@@ -70,16 +70,6 @@
   },
   "settings": {
     "labels": {
-      "personalscraper-health-check": "Contrôle de santé du système",
-      "personalscraper-search": "Recherche des releases suivies",
-      "personalscraper-grab": "Récupération des releases trouvées",
-      "personalscraper-follow-detect": "Détection des épisodes diffusés",
-      "personalscraper-index-enrich": "Enrichissement de l'index",
-      "personalscraper-index-full": "Analyse complète de l'index",
-      "personalscraper-backfill-ids": "Complétion des identifiants croisés",
-      "personalscraper-suggestions-refresh": "Rafraîchissement des suggestions",
-      "personalscraper-seed-sweep": "Suivi des obligations de seed",
-      "personalscraper-preprod-purge": "Purge des torrents de la préproduction",
       "torrent_complete_dir": "Dossier où qBittorrent dépose les torrents terminés",
       "staging_dir": "Dossier de transit avant rangement",
       "data_dir": "Dossier des données du pipeline",
@@ -170,7 +160,9 @@
       "scraper.language": "Langue visée par le scrapage",
       "scraper.fallback_language": "Langue de repli du scrapage",
       "scraper.prefer_local_title": "Préférer le titre local au scrapage",
-      "web.enabled": "Serveur web activé"
+      "web.enabled": "Serveur web activé",
+      "cron": "Horaire",
+      "schedules.enabled": "Passages programmés par l'application"
     },
     "subjects": {
       "c411": "C411",
@@ -247,6 +239,138 @@
       "addedItem": "valeur {{position}}",
       "undefinedPlaceholder": "non défini",
       "durationFormat": "format 72h"
+    },
+    "topics": {
+      "rangement": {
+        "title": "Où vont les médias",
+        "line": "Les disques, les dossiers, et la catégorie dans laquelle chaque média atterrit."
+      },
+      "nommage": {
+        "title": "Comment ils sont nommés",
+        "line": "Les motifs de renommage et l'encodage des noms de fichiers."
+      },
+      "acquisition": {
+        "title": "Ce qu'on va chercher",
+        "line": "Les trackers, le classement des releases, les seuils et les obligations de partage."
+      },
+      "identite": {
+        "title": "Ce qu'on en sait",
+        "line": "Les fournisseurs de métadonnées, le scrapage et les bandes-annonces."
+      },
+      "service": {
+        "title": "Ce qui tourne",
+        "line": "L'index, les notifications et le serveur web."
+      },
+      "passages": {
+        "title": "Les passages programmés",
+        "line": "À quelle heure le moteur cherche, récupère, et remet son index à jour."
+      }
+    },
+    "secrets": {
+      "QBIT_USERNAME": "Nom d'utilisateur qBittorrent",
+      "QBIT_PASSWORD": "Mot de passe qBittorrent",
+      "TRANSMISSION_USERNAME": "Nom d'utilisateur Transmission",
+      "TRANSMISSION_PASSWORD": "Mot de passe Transmission",
+      "TMDB_API_KEY": "Clé API TMDB",
+      "TVDB_API_KEY": "Clé API TVDB",
+      "TRAKT_CLIENT_ID": "Identifiant client Trakt",
+      "PLEX_URL": "Adresse du serveur Plex",
+      "PLEX_TOKEN": "Jeton Plex",
+      "FCM_SERVICE_ACCOUNT_FILE": "Fichier du compte de service Firebase",
+      "HEALTHCHECK_URL": "Adresse du service Healthchecks.io",
+      "YOUTUBE_API_KEY": "Clé API YouTube Data v3",
+      "YOUTUBE_COOKIES_FILE": "Fichier cookies.txt YouTube",
+      "YOUTUBE_COOKIES_FROM_BROWSER": "Navigateur source des cookies YouTube",
+      "OMDB_API_KEY": "Clé API OMDb",
+      "PERSONALSCRAPER_RESOLVE_QUEUE_TIMEOUT": "Attente maximale d'une identification en file",
+      "PERSONALSCRAPER_MAINT_QUEUE_TIMEOUT": "Attente maximale d'une commande en file",
+      "PERSONALSCRAPER_PIPELINE_QUEUE_TIMEOUT": "Attente maximale d'un passage en file",
+      "C411_API_KEY": "Clé API C411",
+      "DRAUPNIRR_API_KEY": "Clé API Draupnirr",
+      "V3X_API_KEY": "Clé API V3X",
+      "DIGITALCORE_API_KEY": "Clé API DigitalCore",
+      "DIGITALCORE_PASSKEY": "Passkey DigitalCore"
+    },
+    "trackerReasons": {
+      "key_refused": "identifiant refusé",
+      "circuit_open": "coupé après des erreurs répétées",
+      "api_error": "il répond par une erreur",
+      "no_answer": "il ne répond pas",
+      "no_credential": "aucune clé n'est définie",
+      "no_client": "ce tracker n'est pas pris en charge",
+      "unprobeable": "il ne peut pas être vérifié"
+    },
+    "notes": {
+      "config_version": "Version du format de la configuration.",
+      "overlays": "Les fichiers que la configuration lit, dans l'ordre. Chacun tient ses propres réglages.",
+      "paths.torrent_complete_dir": "Là où qBittorrent dépose les torrents terminés.",
+      "paths.staging_dir": "Le dossier de transit, avant le rangement sur les disques.",
+      "paths.data_dir": "Là où le pipeline garde son état : index, verrous, analyses.",
+      "disks": "Les disques de stockage : leur identifiant, leur chemin et les catégories que chacun accepte.",
+      "custom_categories": "Vos catégories en plus des catégories fournies. Chacune doit aussi être décrite parmi les catégories.",
+      "categories.*.folder_name": "Le nom du dossier de cette catégorie sur les disques.",
+      "categories.*.aliases": "Les autres noms acceptés pour cette catégorie.",
+      "category_rules": "Les règles de classement, lues dans l'ordre : la première qui correspond gagne, avant le genre.",
+      "anime_rule.requires_genre_id": "Le genre « Animation » de TMDB, que la règle exige.",
+      "anime_rule.requires_origin_country": "Les pays d'origine qui déclenchent la règle, en code ISO.",
+      "anime_rule.maps_to": "La catégorie où la règle range le média.",
+      "anime_rule.applies_to": "Les médias que la règle regarde : films, séries ou les deux.",
+      "genre_mapping.default_movies_category": "La catégorie d'un film dont aucun genre ne correspond.",
+      "genre_mapping.default_tv_category": "La catégorie d'une série dont aucun genre ne correspond.",
+      "genre_mapping.tmdb_movies": "La catégorie de chaque genre de film de TMDB.",
+      "genre_mapping.tmdb_tv": "La catégorie de chaque genre de série de TMDB.",
+      "genre_mapping.tvdb": "La catégorie de chaque genre de TVDB.",
+      "staging_dirs": "Les sous-dossiers du transit. Un seul reçoit les nouveaux téléchargements.",
+      "library.video.preferred_codec": "Le codec vers lequel les recommandations d'encodage tendent.",
+      "library.video.fallback_codecs": "Les codecs acceptés, jamais signalés.",
+      "library.video.rejected_codecs": "Les codecs toujours signalés.",
+      "library.video.preferred_resolution": "La résolution visée.",
+      "library.video.max_size_movie_gb": "Au-delà de cette taille, un film est signalé.",
+      "library.video.max_size_episode_gb": "Au-delà de cette taille, un épisode est signalé.",
+      "library.audio.profile_priority": "L'ordre de préférence des pistes audio : multi, vf, vostfr, vo.",
+      "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
+      "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
+      "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
+      "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
+      "tracker.providers.*.enabled": "Ce tracker est interrogé par les recherches. Activé sans sa clé, il empêche le service de démarrer.",
+      "tracker.providers.*.cross_seed": "Partager sur ce tracker les releases déjà téléchargées ailleurs.",
+      "tracker.providers.*.accepts_uploads": "Permet de créer et publier un torrent sur ce tracker. Rien n'y est publié tant que c'est inactif.",
+      "thresholds.min_free_space_staging_gb": "En dessous, plus rien n'est ingéré dans le transit.",
+      "thresholds.min_free_space_disk_gb": "En dessous, plus rien n'est rangé sur un disque de stockage.",
+      "thresholds.circuit_breaker_threshold": "Après ce nombre d'erreurs d'affilée, un fournisseur n'est plus interrogé.",
+      "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
+      "ingest.min_ratio": "Le ratio qu'un torrent doit atteindre avant d'être ingéré. 0 : aucune attente.",
+      "ingest.force_copy": "Toujours copier à l'ingestion, en gardant le fichier du client intact.",
+      "sort.verify_seed_pure": "Le tri vérifie qu'il ne touche à aucun torrent qu'il ne doit pas toucher.",
+      "process_clean.verify_seed_pure": "Réservé : sans effet pour l'instant.",
+      "trailers.state_file": "Le fichier où les bandes-annonces gardent l'état de chaque média.",
+      "trailers.languages": "Les langues des vidéos TMDB, dans l'ordre : la première trouvée gagne.",
+      "trailers.search_query_format": "La requête YouTube quand TMDB ne donne rien. {title} et {year} sont remplacés.",
+      "trailers.fallback_youtube_search": "Si la vidéo trouvée par TMDB ne se télécharge pas, en chercher une autre sur YouTube.",
+      "indexer.db_path": "La base de l'index. Vide : elle est placée dans le dossier des données.",
+      "indexer.scan.budget_seconds": "La durée maximale d'un balayage, en secondes.",
+      "indexer.scan.checkpoint_every_n_files": "Un point de reprise est écrit tous les tant de fichiers.",
+      "indexer.scan.max_workers_total": "Le nombre de balayages menés en parallèle.",
+      "indexer.scan.n_strikes_for_softdelete": "Après tant de balayages sans le voir, un fichier est tenu pour disparu.",
+      "indexer.scan.read_rate_mb_per_sec": "La vitesse de lecture maximale, en Mo/s. Vide : sans limite.",
+      "indexer.scan.drop_indexes_during_full_scan": "Un balayage complet reconstruit les index de la base, pour écrire plus vite.",
+      "indexer.scan.paranoia_window_seconds": "La période relue par un balayage rapide, en secondes.",
+      "indexer.drift.merkle_delta_freeze_threshold": "Au-delà de cette part de fichiers changés, le balayage s'arrête. 1 : jamais.",
+      "indexer.spotlight.use_when_available": "Se servir de Spotlight pour repérer les changements quand il est disponible.",
+      "indexer.log.deleted_item_retention_days": "Le nombre de jours où la trace d'un élément supprimé est gardée.",
+      "indexer.post_dispatch_maintenance.enabled": "Entretenir l'index après chaque rangement.",
+      "torrent.clients.*.scope.v0_seed_pure": "Obsolète : marque que la version en production ne touche pas ce torrent.",
+      "schedules.jobs.index-full.cron": "Tout l'index est reparcouru.",
+      "schedules.jobs.index-enrich.cron": "L'index est complété : pistes, durées, détails des fichiers.",
+      "schedules.jobs.backfill-ids.cron": "Les identifiants manquants chez les fournisseurs sont complétés.",
+      "schedules.jobs.suggestions-refresh.cron": "La pile de suggestions est reconstruite.",
+      "schedules.jobs.follow-detect.cron": "Les épisodes parus des séries suivies entrent en file.",
+      "schedules.jobs.search.cron": "Les trackers sont interrogés pour ce qui est suivi.",
+      "schedules.jobs.grab.cron": "Les releases trouvées sont récupérées.",
+      "schedules.jobs.health-check.cron": "La santé du système est contrôlée et signalée.",
+      "schedules.jobs.seed-sweep.cron": "Les obligations de partage atteintes sont notées.",
+      "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
+      "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues."
     }
   },
   "screens": {
@@ -1697,7 +1821,6 @@
       "clearLabel": "Effacer la recherche",
       "saveBarLabel": "Modifications non enregistrées",
       "conflictLead": "Conflit de version.",
-      "conflictRest": " Le fichier a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'a été écrit.",
       "conflictReload": "Recharger les réglages",
       "restartConfirmHeading": "Redémarrer le service ?",
       "restartConfirmBody": "Le service s'arrête et repart. Il est indisponible pendant quelques secondes — pour tous les comptes de la maison, pas seulement pour vous, et une acquisition en cours reprendra où elle s'est arrêtée.",
@@ -1710,7 +1833,10 @@
       "leaveBodyMany": "{{count}} modifications attendent d'être enregistrées. Que faire avant de quitter {{page}} ?",
       "leaveSave": "Enregistrer",
       "leaveAbandon": "Abandonner les modifications",
-      "leaveStay": "Rester sur {{page}}"
+      "leaveStay": "Rester sur {{page}}",
+      "conflictRest": " Le fichier a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'a été écrit.",
+      "conflictFiles_one": " {{files}} a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
+      "conflictFiles_other": " {{files}} ont changé sur le disque pendant que vous les éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -2241,7 +2367,8 @@
       "nothingWritten": "Rien n'est écrit tant que la barre du bas n'est pas utilisée. Elle dit quels fichiers seront touchés.",
       "cancelledToast": "Modification annulée — rien n'avait été écrit.",
       "savedToast": "Enregistré — {{files}}.",
-      "commit": "Valider"
+      "commit": "Valider",
+      "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici."
     },
     "sort": {
       "title": "Trier la médiathèque",
@@ -2608,7 +2735,8 @@
       "uploadQueued": "Publication en file pour {{tracker}}.",
       "uploadRefused": "{{tracker}} ne peut pas recevoir cette publication maintenant.",
       "uploadsOnDone": "{{tracker}} accepte les uploads.",
-      "uploadsOffDone": "{{tracker}} n'accepte plus les uploads : aucun torrent n'y sera publié."
+      "uploadsOffDone": "{{tracker}} n'accepte plus les uploads : aucun torrent n'y sera publié.",
+      "conflict": "Rien n'a été enregistré : la configuration a changé entre-temps. Recommencez."
     }
   },
   "discover": {
@@ -2894,7 +3022,7 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
-      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours, il n'est pas activé."
+      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours ({{reasonSaid}}), il n'est pas activé."
     },
     "configuration": {
       "file_unknown": "Rien n'a été enregistré : ce fichier de configuration n'existe pas ici.",

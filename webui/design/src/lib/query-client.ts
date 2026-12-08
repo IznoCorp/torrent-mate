@@ -273,7 +273,7 @@ export type RequestFailure = {
   /** The closed reason a surface says in its own words (`lib/refusal.ts`; gap G-1). */
   code?: components["schemas"]["RefusalCode"];
   /** The values the code's words name. */
-  params?: Record<string, string | number>;
+  params?: Record<string, string | number | string[]>;
 };
 
 /**

@@ -28,7 +28,7 @@ export type MockAnswer = unknown;
 const REFUSAL = Symbol("refusal");
 
 /** The closed reason a refusal carries (gap G-1), and the values its words name. */
-type Coded = { code: RefusalCode; params?: Record<string, string | number> };
+type Coded = { code: RefusalCode; params?: Record<string, string | number | string[]> };
 
 /** A handler's own refusal: the status it chose, the reason it gives, and its code when it has one. */
 export type Refusal = { [REFUSAL]: true; status: number; detail: string; coded?: Coded };
@@ -54,7 +54,7 @@ export function refused(
   status: number,
   detail: string,
   code?: RefusalCode,
-  params?: Record<string, string | number>,
+  params?: Record<string, string | number | string[]>,
 ): Refusal {
   return { [REFUSAL]: true, status, detail, ...(code ? { coded: { code, ...(params ? { params } : {}) } } : {}) };
 }

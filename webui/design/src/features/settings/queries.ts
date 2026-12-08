@@ -5,7 +5,7 @@
 // whether each is defined.
 import { useQuery } from "@tanstack/react-query";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
-import { flattenSettings } from "./catalog";
+import { digestOf, flattenSettings } from "./catalog";
 import type { Secret, Setting, SettingsTopic } from "./types";
 
 /**
@@ -25,6 +25,16 @@ export const settingsQuery = {
 /** The settings, by topic. */
 export function useSettings() {
   return useQuery(settingsQuery);
+}
+
+/**
+ * The digest the cache holds for one file, for a caller that is not a component.
+ *
+ * @param file The file.
+ * @returns The digest; empty when the catalogue has not been read.
+ */
+export function heldDigest(file: string): string {
+  return digestOf(sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey) ?? [], file);
 }
 
 /**
@@ -98,26 +108,25 @@ export async function writeSecret(key: string, value: string) {
 export type WriteOutcome = { restartRequired: boolean; conflict: boolean };
 
 /**
- * Writes one configuration file, and says what came back.
+ * Writes some of one configuration file's settings, and says what came back.
  *
  * THE CONFLICT IS A FIELD OF THE ANSWER, not a status. The contract declares
- * `updateConfigurationFile` answering `{ restartRequired, conflict }` on 200
- * and it declares 409 for a refusal — so « the file moved under the editor » is
- * something the write SUCCEEDS in telling, and drawing it from an error branch
- * would be drawing it from a case the contract does not describe. Recorded
- * because the brief that asked for this banner said production answers 412: the
- * maquette's contract is its own artefact (D7), and this follows it.
+ * `updateConfigurationFile` answering `{ restartRequired, conflict }` on 200:
+ * « the file moved under the editor » is something the write SUCCEEDS in
+ * telling, and nothing is written then.
  *
  * Args:
  *     name: The file.
- *     values: What to write into it.
+ *     edits: Each dotted key to write, and its value.
+ *     digest: The digest the file was read at.
  *
  * Returns:
  *     What the layer answered.
  */
 export async function writeConfigurationFile(
   name: string,
-  values: Record<string, unknown>,
+  edits: Record<string, unknown>,
+  digest: string,
 ): Promise<WriteOutcome | undefined | typeof HELD> {
   // `HELD` AND `undefined` ARE REAL ANSWERS AND NEITHER IS AN OUTCOME. Offline,
   // the outbox keeps the write and `send` answers the symbol; a 204 answers
@@ -126,5 +135,5 @@ export async function writeConfigurationFile(
   // flattened — which is what lets it tell « the file moved » from « nobody has
   // answered yet ».
   return send<WriteOutcome>(
-    "PUT", `/api/v1/config/files/${encodeURIComponent(name)}`, values);
+    "PUT", `/api/v1/config/files/${encodeURIComponent(name)}`, { edits, digest });
 }

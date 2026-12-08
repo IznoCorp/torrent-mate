@@ -7,7 +7,7 @@
 // FILES are this feature's.
 import { store } from "../../lib/store-access";
 import { settingIdentifier } from "./catalog";
-import { heldSettings } from "./queries";
+import { heldDigest, heldSettings } from "./queries";
 import type { Setting } from "./types";
 import { SETTINGS_STATE } from "./state";
 
@@ -64,6 +64,13 @@ export function changeSetting(identifier: string, value: unknown, kept = false):
   const setting = heldSettings().find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
   const pending = SETTINGS_STATE.modifs;
+  // THE VERSION THE EDIT WAS MADE ON, kept from a file's FIRST pending edit: a
+  // read that lands meanwhile moves what is shown, never what the save compares
+  // against, or another operator's write would be overwritten unseen.
+  if (![...pending.keys()].some((one) => one.startsWith(`${setting.file}:`))) {
+    SETTINGS_STATE.digests.set(setting.file, heldDigest(setting.file));
+  }
+  SETTINGS_STATE.refused.delete(identifier);
   if (!kept && sameValue(value, setting.raw)) pending.delete(identifier);
   else pending.set(identifier, value);
   store.touch();

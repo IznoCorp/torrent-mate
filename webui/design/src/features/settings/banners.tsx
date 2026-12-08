@@ -18,7 +18,10 @@ import { useTranslation } from "react-i18next";
 import { useStoreContent } from "../../lib/store-access";
 import type { ReactElement } from "react";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
-import { useConfigurationStatus } from "./queries";
+import { useConfigurationStatus, useSettings } from "./queries";
+import { flattenSettings, settingIdentifier } from "./catalog";
+import { settingLabel } from "./labels";
+import { writeRefusalWords } from "../../lib/refusal";
 import { actionButton, loadErrorAction } from "../../ui/variants";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { saveBar } from "./variants";
@@ -42,6 +45,16 @@ export function SettingsBanners(): ReactElement {
   const restartOwed = Boolean(status?.restartRequired);
   // THE INSTANCE'S CEILING, said where the writes would have been (ruling 23).
   const rights = useRights();
+  const { data: topics = [] } = useSettings();
+  // A REFUSED OR FAILED SAVE IS SAID HERE (§8), one notice per reason, naming the
+  // settings it holds: a refused edit leaves the pending ones, and without this
+  // the save of Réglages would end in silence.
+  const refusals = new Map<string, string[]>();
+  for (const [identifier, refusal] of SETTINGS_STATE.refused) {
+    const setting = flattenSettings(topics).find((one) => settingIdentifier(one) === identifier);
+    const words = writeRefusalWords(refusal) ?? t("refusals.internal");
+    refusals.set(words, [...(refusals.get(words) ?? []), setting === undefined ? identifier : settingLabel(setting)]);
+  }
   return (
     <>
       {rights.forbidden.includes("configuration.write") ? (
@@ -59,12 +72,25 @@ export function SettingsBanners(): ReactElement {
       {SETTINGS_STATE.conflict ? (
         <div data-part="settings/notice"><SurfaceError tone="warning" part="notice">
           <b>{t("screens.settings.conflictLead")}</b>
-          {t("screens.settings.conflictRest")}{" "}
+          {SETTINGS_STATE.conflictFiles.length === 0
+            ? t("screens.settings.conflictRest")
+            : t("screens.settings.conflictFiles", {
+                count: SETTINGS_STATE.conflictFiles.length,
+                files: SETTINGS_STATE.conflictFiles.map(fileName).join(", "),
+              })}{" "}
           <button className={loadErrorAction()} data-reloadsettings="1">
             {t("screens.settings.conflictReload")}
           </button>
         </SurfaceError></div>
       ) : null}
+      {[...refusals].map(([words, labels]) => (
+        <div data-part="settings/notice" data-refused="" key={words}>
+          <SurfaceError tone="warning" part="notice">
+            <b>{labels.join(", ")}.</b>{" "}
+            {words}
+          </SurfaceError>
+        </div>
+      ))}
       {restartOwed ? (
         <div data-part="settings/notice"><SurfaceError tone="warning" part="notice">
           <b>{t("screens.settings.restartLead")}</b>{" "}

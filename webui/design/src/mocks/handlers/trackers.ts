@@ -68,16 +68,20 @@ function disabledOf(tracker: Omit<Schemas["Tracker"], "crossSeed">, enabled: boo
   return { by: "operator", reason: null, message: null, since: null };
 }
 
+// The engine's probe code for each kind of failure the layer holds.
+const PROBE_REASONS = { identifierRefused: "key_refused", unreachable: "no_answer", other: "api_error" } as const;
+
 /**
- * The refusal a write switching trackers on earns: the first of them whose failure persists.
+ * Why a write would not switch a tracker back on, as the engine answers it by code.
  *
- * @param values The write, keyed `<file>:<key>`.
- * @returns The engine's words, or null when the write may land.
+ * @param edits The write's keys and values.
+ * @returns The first tracker the write switches on while it still fails, and why; or null.
  */
-export function activationRefusal(values: Record<string, unknown>): string | null {
+export function activationRefusal(edits: Record<string, unknown>): { tracker: string; reason: string } | null {
   for (const tracker of trackersState().trackers) {
-    const asked = values[`tracker:${enabledKey(tracker.name)}`];
-    if (asked === true && tracker.disabled?.by === "failure") return tracker.disabled.message ?? "";
+    if (edits[enabledKey(tracker.name)] === true && tracker.disabled?.by === "failure") {
+      return { tracker: tracker.name, reason: PROBE_REASONS[tracker.disabled.reason ?? "other"] };
+    }
   }
   return null;
 }

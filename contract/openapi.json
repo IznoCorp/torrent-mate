@@ -5146,7 +5146,7 @@
       "put": {
         "operationId": "updateConfigurationFile",
         "x-rights": "configuration.write",
-        "summary": "Write one configuration file",
+        "summary": "Write some of one configuration file's settings",
         "tags": [
           "configuration"
         ],
@@ -5182,16 +5182,19 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
           "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
             "$ref": "#/components/responses/Problem"
           },
           "500": {
             "$ref": "#/components/responses/Problem"
           },
           "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
             "$ref": "#/components/responses/Problem"
           }
         },
@@ -5224,21 +5227,35 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
-                "required": [],
-                "additionalProperties": true
+                "properties": {
+                  "edits": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "each dotted key to write, and its value"
+                  },
+                  "digest": {
+                    "type": "string",
+                    "description": "the digest of the file as it was read; empty for a file not declared yet"
+                  }
+                },
+                "required": [
+                  "edits",
+                  "digest"
+                ],
+                "additionalProperties": false
               }
             }
           }
         },
-        "x-unseeded": "whether a restart is owed and whether the file moved under the edit. Derived from the request."
+        "x-unseeded": "whether a restart is owed and whether the file moved under the edit. Derived from the request.",
+        "description": "Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`), `configuration.cross_seed_stop`, `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`)."
       }
     },
     "/config/restart-web": {
       "post": {
         "operationId": "restartWeb",
         "x-rights": "configuration.write",
-        "summary": "Restart the web process so a change takes",
+        "summary": "Restart this environment's web and supervisor so a change takes",
         "tags": [
           "configuration"
         ],
@@ -5285,7 +5302,8 @@
           {
             "$ref": "#/components/parameters/IdempotencyKey"
           }
-        ]
+        ],
+        "description": "409 `restart.not_configured` where this instance names no application to restart; nothing is asked then."
       }
     },
     "/config/status": {
@@ -5309,10 +5327,22 @@
                   "properties": {
                     "restartRequired": {
                       "type": "boolean"
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "supervisor",
+                          "web"
+                        ]
+                      },
+                      "description": "the processes holding something else than what is on disk"
                     }
                   },
                   "required": [
-                    "restartRequired"
+                    "restartRequired",
+                    "processes"
                   ]
                 }
               }
@@ -9293,7 +9323,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "description": "the configuration file that owns it"
+            "description": "the configuration file that owns it, without its extension; `local` where `local.json5` overrides it, and `config` for the master's own keys — neither of the two is saved by `updateConfigurationFile`"
           },
           "key": {
             "type": "string",
@@ -9317,28 +9347,14 @@
           "raw": {
             "description": "the value as the file holds it"
           },
-          "name": {
-            "type": "string",
-            "description": "its short name inside the file"
-          },
-          "note": {
-            "type": "string",
-            "description": "what it is for"
-          },
-          "displayedValue": {
-            "type": "string",
-            "deprecated": true,
-            "description": "B-090, AND WHAT IS LEFT OF IT. This is the engine's own French summary of the value, rendered for a screen — 59 of the 159 fields differ from `String(raw)`, and two of them LOSE information: a four-element list reads « multi, vf, vostfr +1 » and an eighteen-file list reads « paths.json5, disks.json5, categories.json5 +15 ». NO SURFACE READS IT ANY MORE: the settings panel says the value from `raw` through the interface's own formatter, and `precision` carries the one fact `raw` cannot. It stays declared for one reason — it is what the formatter's test asserts against, 159 strings extracted from `engine/legacy.js@c0a5062ac` and held byte for byte against it while it lived — all 159 of them, `precision` and the `schedule` kind included — which is the only non-vacuous oracle available for a rendering. The engine is gone and the field outlived it: the settings seed (`mocks/seeds/settings.json`) still carries the 159 strings and the formatter's test still holds them, so it dies with that test."
-          },
           "precision": {
             "type": "integer",
-            "description": "how many decimals the value is WRITTEN with, when it has any. JSON holds one number for 4 and 4.0 and the interface shows two different settings — a size in whole gigabytes and a ratio to one decimal — so the schema is the only thing that knows which. Seven fields carry it. B-090: the field this replaces was `displayedValue`, a French summary rendered for a screen, which no control could edit and which had lost the fourth element of a four-element list."
+            "description": "how many decimals the value is WRITTEN with, when it has any. JSON holds one number for 4 and 4.0 and the interface shows two different settings — a size in whole gigabytes and a ratio to one decimal — so the schema is the only thing that knows which."
           }
         },
         "required": [
           "file",
           "key",
-          "name",
           "raw",
           "type"
         ]
@@ -9347,20 +9363,32 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
-          },
-          "title": {
             "type": "string",
-            "description": "INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
-          },
-          "secondaryLine": {
-            "type": "string",
-            "description": "INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
+            "description": "the topic, by the address the page opens it at; the interface words it"
           },
           "fileNames": {
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "description": "the same files, each with the digest a save of it compares against; empty for a file the environment does not declare yet",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "digest": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "digest"
+              ]
             }
           },
           "settings": {
@@ -9372,10 +9400,9 @@
         },
         "required": [
           "fileNames",
+          "files",
           "id",
-          "secondaryLine",
-          "settings",
-          "title"
+          "settings"
         ]
       },
       "Secret": {
@@ -9384,10 +9411,6 @@
           "key": {
             "type": "string"
           },
-          "label": {
-            "type": "string",
-            "description": "INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
-          },
           "defined": {
             "type": "boolean",
             "description": "whether a value exists. NEVER the value itself"
@@ -9395,8 +9418,7 @@
         },
         "required": [
           "defined",
-          "key",
-          "label"
+          "key"
         ]
       },
       "Account": {
@@ -10102,8 +10124,12 @@
             "additionalProperties": {
               "type": [
                 "string",
-                "integer"
-              ]
+                "integer",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              }
             },
             "description": "the values the code's words name, by name (e.g. `minimum` for `password.too_short`)"
           }

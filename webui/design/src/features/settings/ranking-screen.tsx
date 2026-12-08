@@ -14,7 +14,8 @@ import { Icon } from "../../ui/icon";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { bridge, toast } from "../../lib/shell-doors";
-import { HELD, read } from "../../lib/query-client";
+import { HELD, isRequestFailure, read } from "../../lib/query-client";
+import { refusalWords } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
 import {
   actionButton, backAction, body, factDetail, factList, factName, factRow, factRowBody, loadError, loadErrorAction,
@@ -96,6 +97,9 @@ export function RankingScreen(): ReactElement {
   const [typed, setTyped] = useState<TypedByCriterion>({});
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
+  // THE VERSION THE FIRST WEIGHT WAS TYPED ON: the save compares against it, so
+  // a file that moved meanwhile is a conflict even once it has been read again.
+  const [typedOn, setTypedOn] = useState<string | null>(null);
   const ranking = (file?.values as { ranking?: { criteria?: Criterion[] } } | undefined)?.ranking;
   const criteria = ranking?.criteria ?? [];
   const saveOpen = Object.keys(typed).length > 0 && Object.values(typed).every(isWeight) && !saving;
@@ -114,10 +118,19 @@ export function RankingScreen(): ReactElement {
     setSaving(true);
     let answered: Awaited<ReturnType<typeof writeConfigurationFile>>;
     try {
+      // ONE EDIT, THE LIST OF CRITERIA, under the key the settings serve it by.
       answered = await writeConfigurationFile(
-        file.name, { values: withTyped(file.values, typed), digest: file.digest });
-    } catch {
-      toast?.show({ message: t("screens.ranking.saveRefused") });
+        file.name,
+        { "ranking.criteria": (withTyped(file.values, typed).ranking as { criteria: Criterion[] }).criteria },
+        typedOn ?? file.digest,
+      );
+    } catch (failure) {
+      // A REFUSAL OF THE VALUES is said by its code; anything else by the screen's own words.
+      toast?.show({
+        message: isRequestFailure(failure) && (failure.status === 422 || failure.status === 404)
+          ? refusalWords(failure, "screens.ranking.saveRefused")
+          : t("screens.ranking.saveRefused"),
+      });
       return;
     } finally {
       setSaving(false);
@@ -128,6 +141,7 @@ export function RankingScreen(): ReactElement {
       return;
     }
     setTyped({});
+    setTypedOn(null);
     await client.invalidateQueries({ queryKey: rankingFileKey });
     await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
     toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
@@ -136,6 +150,7 @@ export function RankingScreen(): ReactElement {
   const readAgain = () => {
     setConflict(false);
     setTyped({});
+    setTypedOn(null);
     void client.invalidateQueries({ queryKey: rankingFileKey });
   };
   return (
@@ -174,6 +189,7 @@ export function RankingScreen(): ReactElement {
                   aria-label={t("screens.ranking.weightLabel", { field: criterion.field })}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
+                    if (typedOn === null && file !== undefined) setTypedOn(file.digest);
                     setTyped((before) => ({ ...before, [criterion.field]: value }));
                   }} />
               </li>

@@ -112,7 +112,6 @@ export function liveCrossSeedSettings(settings: Schemas["SettingsTopic"][]): Sch
   for (const setting of settings.flatMap((topic) => topic.settings)) {
     if (!isCrossSeedSwitch(setting.key)) continue;
     setting.raw = true;
-    setting.displayedValue = String(true);
   }
   return settings;
 }
@@ -138,7 +137,6 @@ function setSwitch(key: string, value: boolean): void {
   for (const setting of mockState().settings.flatMap((topic) => topic.settings)) {
     if (setting.key !== key) continue;
     setting.raw = value;
-    setting.displayedValue = String(value);
   }
 }
 

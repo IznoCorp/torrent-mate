@@ -31,6 +31,10 @@ export type SettingsState = {
   topic: string | null;
   q: string;
   conflict: boolean;
+  /** The files the last save found moved under the editor. */
+  conflictFiles: string[];
+  /** Per file with pending edits, the digest it was read at when the first was filed. */
+  digests: Map<string, string>;
   /** Per setting, the failure its last write earned — its status and the layer's
    * words — kept until it is written again. */
   refused: Map<string, WriteRefusal>;

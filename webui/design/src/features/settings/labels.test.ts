@@ -1,6 +1,7 @@
 // A setting's subject: a tracker keyed by its domain is ONE subject (B-606).
 import { describe, expect, it } from "vitest";
-import { settingLabels } from "./labels";
+import i18next from "../../i18n";
+import { settingLabels, settingNote } from "./labels";
 import type { Setting } from "./types";
 
 /**
@@ -10,7 +11,7 @@ import type { Setting } from "./types";
  * @returns The setting.
  */
 function trackerSetting(key: string): Setting {
-  return { file: "tracker", key, name: key.split(".").pop() ?? key, type: "boolean", raw: true };
+  return { file: "tracker", key, type: "boolean", raw: true };
 }
 
 describe("a tracker's subject", () => {
@@ -27,5 +28,30 @@ describe("a tracker's subject", () => {
     expect(settingLabels.subject(trackerSetting("tracker.providers.c411.cross_seed"))).toBe("C411");
     expect(settingLabels.subject(trackerSetting("tracker.providers.c411.economy.min_ratio"))).toMatch(/^C411 · /);
     expect([...settingLabels.unnamedSubjects].filter((segment) => ["v3x", "club", "xyz"].includes(segment))).toEqual([]);
+  });
+});
+
+describe("a setting's words, in the interface's language", () => {
+  it("labels and explains in English once the interface reads English", async () => {
+    await i18next.changeLanguage("en");
+    try {
+      expect(settingLabels.label(trackerSetting("tracker.providers.c411.enabled"))).toBe("C411 — Enabled");
+      expect(settingNote("thresholds.min_free_space_disk_gb")).toBe("Below it, nothing more is filed onto a storage disk.");
+    } finally {
+      await i18next.changeLanguage("fr");
+    }
+  });
+
+  it("gives every tracker, category and genre of a table the table's note", () => {
+    expect(settingNote("tracker.providers.v3x.club.cross_seed")).toBe(settingNote("tracker.providers.c411.cross_seed"));
+    expect(settingNote("tracker.providers.v3x.club.cross_seed")).toBeDefined();
+    expect(settingNote("categories.anime.folder_name")).toBeDefined();
+    expect(settingNote("genre_mapping.tmdb_tv.16")).toBeDefined();
+    expect(settingNote("web.port")).toBeUndefined();
+  });
+
+  it("names a scheduled job's cadence after the job", () => {
+    expect(settingLabels.label({ file: "schedules", key: "schedules.jobs.grab.cron", type: "schedule", raw: "0 3 * * *" }))
+      .toBe("Récupération des releases — Horaire"); // french-ok: the rendered words
   });
 });

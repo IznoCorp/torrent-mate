@@ -27,7 +27,7 @@ export function configurationFiles(): FileContent[] {
 }
 
 /**
- * A digest the written content answers from now on.
+ * A digest of what a file holds: the one a read answers and a write compares against.
  *
  * NOT THE SHA-256 THE ENGINE COMPUTES, and it need not be: what the layer owes
  * a write is that the digest read before it no longer matches after it, so a
@@ -37,7 +37,7 @@ export function configurationFiles(): FileContent[] {
  * @param values The file's new content.
  * @returns Its digest.
  */
-function contentDigest(values: unknown): string {
+export function contentDigest(values: unknown): string {
   const text = JSON.stringify(values);
   let hash = 0x811c9dc5;
   for (let index = 0; index < text.length; index += 1) {
