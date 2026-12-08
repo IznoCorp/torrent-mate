@@ -25,7 +25,14 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.jobs import cross_seed_sweep
 from personalscraper.app.jobs.base import JobResult
 from personalscraper.app.store.store import build_app_store
-from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunRequest, RunTrigger, Settlement
+from personalscraper.app.supervisor.model import (
+    CrossSeedAct,
+    CrossSeedJob,
+    Lane,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+)
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -171,11 +178,12 @@ class _World:
         for _ in range(units):
             self.acquire.cross_seed.claim_search(self.config.cross_seed.max_searches_per_day, 0, time.time())
 
-    def run(self, *, engine: Any = "wired") -> JobResult:
+    def run(self, *, engine: Any = "wired", at: float | None = None) -> JobResult:
         """Run one pass of the job.
 
         Args:
             engine: What the context holds as its engine; the real one by default.
+            at: The wall clock's reading; now by default.
 
         Returns:
             Its result.
@@ -194,7 +202,68 @@ class _World:
             event_bus=EventBus(),
             row=None,
             step_boundary=boundary,
+            clock=time.time if at is None else lambda: at,
         )
+
+    def publication(
+        self,
+        number: int,
+        state: str,
+        *,
+        tracker: str = _TRACKER_C411,
+        at: float | None = None,
+    ) -> str:
+        """Write the publication of the origin *number*, as its passes would have left it.
+
+        Args:
+            number: The origin.
+            state: ``prepared``, ``sending``, ``sent``, ``unanswered``, ``draft`` or ``draft_missing``.
+            tracker: The tracker.
+            at: When it was sent.
+
+        Returns:
+            The origin's hash.
+        """
+        store, source = self.acquire.publications, _hash(number)
+        when = time.time() if at is None else at
+        act = "draft" if state.startswith("draft") else "publication"
+        assert store.prepare(source, tracker, title="Movie", sheet_digest="d", asked_by="a", at=when, act=act)  # type: ignore[arg-type]
+        if state == "prepared":
+            return source
+        assert store.claim_sending(source, tracker, when)
+        moves: dict[str, Any] = {
+            "sending": lambda: True,
+            "sent": lambda: store.answered_sent(source, tracker, when),
+            "unanswered": lambda: store.unanswered(source, tracker),
+            "draft": lambda: store.drafted(source, tracker, draft_id=str(number)),
+            "draft_missing": lambda: store.draft_missing(source, tracker, when),
+        }
+        assert moves[state]()
+        return source
+
+    def follows(self) -> list[tuple[str, str | None]]:
+        """Read the follow-ups waiting in the lane.
+
+        Returns:
+            Their ``(origin hash, tracker)``, oldest ask first.
+        """
+        jobs = [request.cross_seed_job for request in self.queued()]
+        return [(job.info_hash, job.tracker) for job in jobs if job.act is CrossSeedAct.FOLLOW]
+
+    def serve(self, at: float) -> None:
+        """End every waiting request, as the lane's workers would: a follow-up of an origin dates it.
+
+        Args:
+            at: When they ran.
+        """
+        for request in self.queued():
+            job = request.cross_seed_job
+            if job.act is CrossSeedAct.FOLLOW and job.tracker is not None:
+                self.acquire.publications.followed(job.info_hash, job.tracker, at)
+            request.admit(1, at)
+            assert self.app.runs.save(request)
+            request.settle(Settlement.SUCCESS, at)
+            assert self.app.runs.save(request)
 
     def queued(self) -> tuple[RunRequest, ...]:
         """Read the cross-seed lane's queue.
@@ -442,6 +511,149 @@ class TestTheEngineOff:
             assert world.queued() == ()
         finally:
             world.close()
+
+
+_HOUR = 3_600.0
+
+
+class TestTheFollowUps:
+    """What a publication leaves to ask of the lane (K7 P12, DESIGN § 2.9 and § 2.13)."""
+
+    @pytest.mark.parametrize("state", ["sent", "unanswered", "draft_missing"])
+    def test_a_waiting_publication_is_asked_once_in_24_hourly_passes(self, world: _World, state: str) -> None:
+        """Once a day, then again."""
+        start = time.time()
+        source = world.publication(1, state, at=start)
+        asked = 0
+
+        for hour in range(24):
+            now = start + hour * _HOUR
+            world.run(at=now)
+            asked += world.follows().count((source, _TRACKER_C411))
+            world.serve(now + 60)
+
+        assert asked == 1
+        world.run(at=start + 25 * _HOUR)
+        assert world.follows() == [(source, _TRACKER_C411)]
+
+    def test_after_30_days_it_is_not_asked_about(self, world: _World) -> None:
+        """A publication the tracker has yet to list is left."""
+        now = time.time()
+        world.publication(1, "sent", at=now - 31 * _DAY)
+
+        assert world.run(at=now) == JobResult(0, {"asked": 0})
+        assert world.queued() == ()
+
+    def test_a_tracker_switched_off_is_not_asked_about(self, tmp_path: Path) -> None:
+        """Nothing is searched there."""
+        world = _World(tmp_path)
+        try:
+            providers = dict(world.config.tracker.providers)
+            providers[_TRACKER_C411] = providers[_TRACKER_C411].model_copy(update={"enabled": False})
+            tracker = world.config.tracker.model_copy(update={"providers": providers})
+            world.config = world.config.model_copy(update={"tracker": tracker})
+            world.publication(1, "sent")
+
+            world.run()
+
+            assert world.queued() == ()
+        finally:
+            world.close()
+
+    def test_one_follow_up_a_tracker_waits_at_a_time(self, world: _World) -> None:
+        """One request towards a tracker each hour (NE-DOIT-PAS-8): the others take the next passes."""
+        now = time.time()
+        first = world.publication(1, "sent", at=now - 2 * _HOUR)
+        second = world.publication(2, "sent", at=now - _HOUR)
+        other = world.publication(3, "sent", tracker=_TRACKER_DRAUPNIRR, at=now)
+
+        world.run(at=now)
+        world.run(at=now + _HOUR)
+
+        assert world.follows() == [(first, _TRACKER_C411), (other, _TRACKER_DRAUPNIRR)]
+        world.serve(now + _HOUR)
+        world.run(at=now + 2 * _HOUR)
+        assert world.follows() == [(second, _TRACKER_C411)]
+
+    def test_three_drafts_are_one_follow_up_an_hour(self, world: _World) -> None:
+        """One read of the list, whatever the number of drafts; it names no origin."""
+        for number in (1, 2, 3):
+            world.publication(number, "draft")
+
+        for hour in range(3):
+            assert world.run(at=time.time() + hour * _HOUR) == JobResult(0, {"asked": 1})
+            assert world.follows() == [("", _TRACKER_C411)]
+            world.serve(time.time())
+
+    def test_with_nothing_open_nothing_is_asked(self, world: _World) -> None:
+        """No draft, no publication, no follow-up."""
+        assert world.run() == JobResult(0, {"asked": 0})
+        assert world.queued() == ()
+
+    def test_a_draft_still_there_after_30_days_is_still_looked_at(self, world: _World) -> None:
+        """The person may publish it on the site any day."""
+        now = time.time()
+        world.publication(1, "draft", at=now - 90 * _DAY)
+
+        world.run(at=now)
+
+        assert world.follows() == [("", _TRACKER_C411)]
+
+    @pytest.mark.parametrize("state", ["prepared", "sending", "unanswered", "draft", "draft_missing"])
+    def test_with_the_engine_off_only_the_settlement_and_the_lists_are_asked(self, tmp_path: Path, state: str) -> None:
+        """A killed publication is still settled, a draft still looked at, and nothing is searched."""
+        world = _World(tmp_path, cross_seed_enabled=False)
+        try:
+            world.origins(3)
+            world.publication(5, state)
+
+            assert world.run() == JobResult(0, {"asked": 1})
+            assert world.follows() == [("", _TRACKER_C411)]
+            assert (world.opened, world.client.listings) == ([], 0)
+        finally:
+            world.close()
+
+    def test_with_the_engine_off_a_published_one_is_not_asked_about(self, tmp_path: Path) -> None:
+        """Taken by the tracker and finished, it only waited for a search."""
+        world = _World(tmp_path, cross_seed_enabled=False)
+        try:
+            world.publication(1, "sent")
+
+            assert world.run() == JobResult(0, {"asked": 0})
+            assert world.queued() == ()
+        finally:
+            world.close()
+
+    def test_a_pair_whose_request_still_runs_is_not_settled_over_it(self, world: _World) -> None:
+        """The publication at work is not a dead one."""
+        source = world.publication(1, "prepared")
+        job = CrossSeedJob(source, _TRACKER_C411, True, CrossSeedAct.UPLOAD, "d", "account-admin")
+        world.runs.ask_cross_seed(_ADMIN, job, trigger=RunTrigger.WEB)
+
+        world.run()
+
+        assert world.follows() == []
+
+    def test_the_quota_share_does_not_hold_a_follow_up_back(self, world: _World) -> None:
+        """The list costs no unit, and a settlement none."""
+        world.origins(3)
+        world.use_quota(250)
+        world.publication(5, "draft")
+
+        assert world.run() == JobResult(0, {"asked": 1})
+        assert world.follows() == [("", _TRACKER_C411)]
+        assert world.acquire.cross_seed.daily_searches_remaining(250) == 0
+
+    def test_a_waiting_follow_up_holds_back_nothing_of_the_back_catalogue(self, world: _World) -> None:
+        """Only a search of an earlier pass does."""
+        hashes = world.origins(30)
+        world.publication(99, "draft")
+        world.runs.ask_cross_seed(
+            _ADMIN, CrossSeedJob("", _TRACKER_C411, False, CrossSeedAct.FOLLOW), trigger=RunTrigger.SCHEDULE
+        )
+
+        assert world.run() == JobResult(0, {"asked": 11})
+        assert [request.cross_seed_job.info_hash for request in world.queued()][1:] == hashes[:11]
 
 
 def test_with_no_client_able_to_inject_the_pass_fails(world: _World) -> None:
