@@ -263,7 +263,7 @@ export function signInStates(): NamedState[] {
     [
       "accounts-owner-password",
       "Comptes — le propriétaire Plex : son mot de passe de secours ne se change que sur le serveur",
-      () => accountPanel("izno"),
+      () => accountPanel("camille"),
     ],
     [
       "accounts-plex-no-password",

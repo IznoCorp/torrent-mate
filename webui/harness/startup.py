@@ -382,7 +382,7 @@ async def main():
         await played.evaluate("()=>window.__go('signin')")
         await played.wait_for_timeout(350)
         await played.evaluate("""()=>{
-          document.querySelector('[name=username]').value = 'izno';
+          document.querySelector('[name=username]').value = 'camille';
           document.querySelector('[name=password]').value = 'x';
           document.querySelector('#loginform').requestSubmit();}""")
         t1 = time.monotonic()
@@ -405,7 +405,7 @@ async def main():
         await played.evaluate("()=>window.__go('signin')")
         await played.wait_for_timeout(300)
         await played.evaluate("""()=>{
-          document.querySelector('[name=username]').value = 'izno';
+          document.querySelector('[name=username]').value = 'camille';
           document.querySelector('[name=password]').value = 'x';
           document.querySelector('#loginform').requestSubmit();}""")
         await played.wait_for_timeout(700)

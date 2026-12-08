@@ -276,7 +276,7 @@ export function signedIn(): Schemas["Account"] {
     name: held.name,
     email: held.email,
     // EACH ACCOUNT CARRIES ITS OWN PICTURE, never the owner's (the reader's L18
-    // round, izno's face on Tom): an account seeded without one has the field
+    // round, camille's face on Tom): an account seeded without one has the field
     // absent, and the header draws its initial.
     ...(held.avatar ? { avatar: held.avatar } : {}),
     role: roleFor(held.role),

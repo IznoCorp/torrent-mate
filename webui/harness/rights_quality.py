@@ -53,7 +53,7 @@ async def main():
         forced = await page.evaluate(AS, ["guest", "PUT", "quality", {"profile": "720p"}])
         journal.check("R-L18-l: a guest forcing a floor answers 403", forced == 403, str(forced))
 
-        for who in ("guest-with-quality", "izno"):
+        for who in ("guest-with-quality", "camille"):
             await page.evaluate(AS, [who, "PUT", "pause", {"paused": True}])
         follow = await page.evaluate(FOLLOW, KYMA)
         journal.check("R-L18-l-bis: once every holder asked, the follow is paused", follow.get("paused") is True,

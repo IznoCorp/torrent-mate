@@ -209,7 +209,7 @@ async def main():
             speaks(other, "fr") and other["language"] == "fr",
             f"lang {other['lang']} · page {other['page']!r}",
         )
-        await page.evaluate(SIGN_IN_AS, "izno")
+        await page.evaluate(SIGN_IN_AS, "camille")
         await page.wait_for_timeout(SETTLED)
         back = await page.evaluate(READ)
         journal.check(

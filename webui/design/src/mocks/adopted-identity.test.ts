@@ -97,7 +97,7 @@ describe("an adopted account", () => {
     const identity = await layer();
     identity.adoptAccount(GUEST);
     identity.adoptAccount(null);
-    expect(identity.signedInId()).toBe("izno");
+    expect(identity.signedInId()).toBe("camille");
     expect(await status(ADMIN_ONLY)).toBe(200);
   });
 
@@ -110,7 +110,7 @@ describe("an adopted account", () => {
     );
     expect(
       identity.requestersOf("Some Title").map((one) => one.id),
-    ).not.toContain("izno");
+    ).not.toContain("camille");
     identity.claimRequest("Other Title", false);
     identity.releaseRequest("Other Title");
     expect(
@@ -120,7 +120,7 @@ describe("an adopted account", () => {
 
   it("holds a session the seed's cut does not end", async () => {
     const identity = await layer();
-    identity.roster.setAccess("izno", false);
+    identity.roster.setAccess("camille", false);
     expect(identity.sessionEnded()).toBe(true);
     identity.adoptAccount(OWNER);
     expect(identity.sessionEnded()).toBe(false);
@@ -159,7 +159,7 @@ describe("on the design host, the real server's answers", () => {
     const identity = await layer();
     identity.adoptAccount(GUEST);
     await status("/api/v1/auth/logout", "POST");
-    expect(identity.signedInId()).toBe("izno");
+    expect(identity.signedInId()).toBe("camille");
   });
 
   it("release it on any 401", async () => {
@@ -170,6 +170,6 @@ describe("on the design host, the real server's answers", () => {
     const identity = await layer();
     identity.adoptAccount(GUEST);
     await status("/api/v1/accounts");
-    expect(identity.signedInId()).toBe("izno");
+    expect(identity.signedInId()).toBe("camille");
   });
 });

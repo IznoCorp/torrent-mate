@@ -150,14 +150,14 @@ describe("the requesters of a medium, by key", () => {
   it("moves one requester under every title the medium is drawn with", () => {
     const [first] = FOLLOWS;
     const answer = call("POST", "/acquisition/requesters/reassign", {
-      kind: "follow", acquisition: KEY(first), from: "izno", to: "household-member" });
+      kind: "follow", acquisition: KEY(first), from: "camille", to: "household-member" });
     expect(answer.status).toBe(200);
     expect(answer.payload.requesters.map((one: { id: string }) => one.id)).toEqual(["household-member"]);
   });
 
   it("answers 404 to an acquisition no key names", () => {
     const answer = call("POST", "/acquisition/requesters/reassign", {
-      kind: "follow", acquisition: "tvdb:0", from: "izno", to: "household-member" });
+      kind: "follow", acquisition: "tvdb:0", from: "camille", to: "household-member" });
     expect(answer.status).toBe(404);
   });
 });
