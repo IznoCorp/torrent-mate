@@ -14,10 +14,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
+from personalscraper.acquire.catalogue import ProviderClients
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.metadata._base import SearchResult
@@ -26,6 +27,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.search import ProviderSearch, scoped_provider_clients
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
+from personalscraper.app.composition import LazyProviders
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
@@ -416,142 +418,26 @@ class TestPerimeterAndSeams:
 
         assert service._cache is SEARCH_CACHE
 
-    def test_scoped_provider_clients_closes_the_registry_when_the_body_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The registry lives for one ``with`` block and is closed even on a failure."""
-        closed: list[str] = []
-
-        class _Registry:
-            def get(self, name: str) -> str:
-                return name
-
-            def close(self) -> None:
-                closed.append("registry")
-
-        class _Context:
-            provider_registry = _Registry()
-            acquire = None
-
-        monkeypatch.setattr("personalscraper.app.composition.build_app_context", lambda *_a, **_kw: _Context())
-
-        with pytest.raises(RuntimeError, match="boom"), scoped_provider_clients(object(), object()) as (tmdb, tvdb):  # type: ignore[arg-type]
-            assert (tmdb, tvdb) == ("tmdb", "tvdb")
-            raise RuntimeError("boom")
-
-        assert closed == ["registry"]
-
-    def test_scoped_provider_clients_maps_a_registry_failure_to_provider_unavailable(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_scoped_provider_clients_maps_a_registry_failure_to_provider_unavailable(self) -> None:
         """A registry that cannot be built is v0's 502, here ``provider.unavailable``."""
 
-        def _broken(*_a: object, **_kw: object) -> object:
+        def _broken() -> Any:
             raise RuntimeError("no api key sk-secret")
 
-        monkeypatch.setattr("personalscraper.app.composition.build_app_context", _broken)
-
         with pytest.raises(AppUnavailable) as refused:
-            with scoped_provider_clients(object(), object()):  # type: ignore[arg-type]
+            with scoped_provider_clients(LazyProviders(_broken)):
                 pass
 
         assert refused.value.code is RefusalCode.PROVIDER_UNAVAILABLE
         assert "sk-secret" not in refused.value.detail
 
-
-class TestScopedClientsTeardown:
-    """The registry's lifetime: bounded retry, closed on every path, a teardown failure never masks."""
-
-    @staticmethod
-    def _context(
-        monkeypatch: pytest.MonkeyPatch, *, registry: object, acquire: object = None
-    ) -> list[dict[str, object]]:
-        """Patch ``build_app_context`` to return a context over the given registry.
-
-        Returns:
-            The keyword arguments each build received.
-        """
-        built: list[dict[str, object]] = []
-
-        class _Context:
-            provider_registry = registry
-
-        _Context.acquire = acquire  # type: ignore[attr-defined]
-
-        def build(_config: object, _settings: object, **kwargs: object) -> object:
-            built.append(kwargs)
-            return _Context()
-
-        monkeypatch.setattr("personalscraper.app.composition.build_app_context", build)
-        return built
-
-    def test_the_scope_passes_the_bounded_retry_and_closes_on_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The registry is built with ONE attempt and closed after a normal ``with`` block."""
-        from personalscraper.app.composition import ONE_ATTEMPT
-
-        closed: list[str] = []
-
-        class _Registry:
-            def get(self, name: str) -> str:
-                return name
-
-            def close(self) -> None:
-                closed.append("registry")
-
-        built = self._context(monkeypatch, registry=_Registry())
-
-        with scoped_provider_clients(object(), object()):  # type: ignore[arg-type]
-            assert closed == []
-
-        assert built == [{"provider_retry": ONE_ATTEMPT}]
-        assert closed == ["registry"]
-
-    def test_a_registry_without_a_provider_is_closed_and_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A built registry that cannot hand a client over is still closed (no leaked session)."""
-        closed: list[str] = []
-
-        class _Registry:
-            def get(self, name: str) -> str:
-                if name == "tvdb":
-                    raise KeyError(name)
-                return name
-
-            def close(self) -> None:
-                closed.append("registry")
-
-        self._context(monkeypatch, registry=_Registry())
-
+    def test_a_missing_provider_is_refused(self) -> None:
+        """A lookup that cannot hand one of the two clients over is ``provider.unavailable``."""
         with pytest.raises(AppUnavailable) as refused:
-            with scoped_provider_clients(object(), object()):  # type: ignore[arg-type]
+            with scoped_provider_clients(ProviderClients(tvdb=None, tmdb=object())):  # type: ignore[arg-type]
                 pass
 
         assert refused.value.code is RefusalCode.PROVIDER_UNAVAILABLE
-        assert closed == ["registry"]
-
-    def test_a_failing_teardown_never_masks_the_answer(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A registry or acquisition handle that fails to close leaves the served answer intact."""
-        attempted: list[str] = []
-
-        class _Registry:
-            def get(self, name: str) -> str:
-                return name
-
-            def close(self) -> None:
-                attempted.append("registry")
-                raise RuntimeError("close failed")
-
-        class _Acquire:
-            def close(self) -> None:
-                attempted.append("acquire")
-                raise RuntimeError("close failed")
-
-        self._context(monkeypatch, registry=_Registry(), acquire=_Acquire())
-
-        with scoped_provider_clients(object(), object()) as clients:  # type: ignore[arg-type]
-            served = clients
-
-        assert served == ("tmdb", "tvdb")
-        assert attempted == ["registry", "acquire"]
 
 
 def test_the_ownership_probe_gets_the_provider_id_as_a_media_ref(tmp_path: Path) -> None:
