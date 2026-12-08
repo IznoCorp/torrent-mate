@@ -363,6 +363,19 @@ def test_an_episode_follows_the_season_row_that_stands_at_the_key(ready: World) 
     assert _acquire(ready, "SELECT absorbed_by FROM wanted WHERE kind = 'episode'") == [(season,)]
 
 
+def test_a_closed_season_is_written_before_the_older_episodes_it_absorbed(ready: World) -> None:
+    """Their ids say otherwise: the episodes were queued before the season row that took them."""
+    show = ready.v0.follow("Show", media_ref(tvdb=300))
+    ref = media_ref(tvdb=300)
+    ready.v0.wanted(show, ref, status="absorbed", season=5, absorbed_by=100)
+    ready.v0.wanted(show, ref, id=100, status="fallback_episodes", kind="season", season=5, episode=None)
+
+    _apply(ready)
+
+    ((season,),) = _acquire(ready, "SELECT id FROM wanted WHERE kind = 'season'")
+    assert _acquire(ready, "SELECT absorbed_by FROM wanted WHERE kind = 'episode'") == [(season,)]
+
+
 @pytest.mark.parametrize(
     "line",
     [
