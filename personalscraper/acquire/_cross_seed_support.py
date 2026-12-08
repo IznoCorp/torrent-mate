@@ -164,21 +164,27 @@ def _normalize_qbit_files(
 def _candidate_id(candidate: object) -> str:
     """Return a stable identifier string for a tracker search result.
 
-    Prefers ``info_hash`` (hex or base32) when available; falls back to
-    a truncated download URL for results that carry no hash.
+    Prefers ``info_hash`` (hex or base32) when available, then
+    ``<provider>:<tracker_id>``.  The download URL is never read: it carries
+    the tracker's key, and this identifier goes into ``CrossSeedRejected`` and
+    the CLI's output.
 
     Args:
         candidate: A :class:`~personalscraper.api.tracker._base.TrackerResult`
-            or compatible object with ``info_hash`` and ``download_url``
-            attributes.
+            or compatible object with ``info_hash``, ``provider`` and
+            ``tracker_id`` attributes.
 
     Returns:
-        A human-readable identifier string (≤ 80 chars).
+        An identifier string (≤ 80 chars), ``"unknown"`` when the result has
+        neither a hash nor an id that is safe to show.
     """
     info_hash = getattr(candidate, "info_hash", None)
     if info_hash:
         return str(info_hash)[:80]
-    download_url = getattr(candidate, "download_url", None)
-    if download_url:
-        return str(download_url)[:80]
+    provider = getattr(candidate, "provider", None)
+    tracker_id = getattr(candidate, "tracker_id", None)
+    # A Torznab ``<guid>`` may be a permalink, so an id can be a URL holding the key too,
+    # absolute or relative.  No tracker's own id holds a ``/`` or a ``?``.
+    if provider and tracker_id and not {"/", "?"} & set(str(tracker_id)):
+        return f"{provider}:{tracker_id}"[:80]
     return "unknown"
