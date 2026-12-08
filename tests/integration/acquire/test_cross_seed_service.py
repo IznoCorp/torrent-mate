@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -90,6 +90,7 @@ def make_torrent_bytes(
     files: list[tuple[str, int]] | None = None,
     piece_length: int = 262144,
     meta_version: int | None = None,
+    source: str | None = None,
 ) -> bytes:
     """Craft a minimal valid ``.torrent`` file as bencoded bytes.
 
@@ -104,6 +105,7 @@ def make_torrent_bytes(
             ``length=1000`` entry.
         piece_length: ``info.piece length`` in bytes.
         meta_version: Optional ``info.meta version`` integer (v2 hybrid marker).
+        source: Optional ``info.source`` marker a private tracker adds: the same layout under another info-hash.
 
     Returns:
         Raw bencoded bytes suitable for ``TorrentSource.from_file``.
@@ -129,6 +131,8 @@ def make_torrent_bytes(
 
     if meta_version is not None:
         info_items.append((b"meta version", _bencode_int(meta_version)))
+    if source is not None:
+        info_items.append((b"source", _bencode_str(source.encode())))
 
     torrent = _bencode_dict_items(
         [
@@ -551,16 +555,19 @@ class FakeRegistry:
         query: str,
         media_type: MediaType = MediaType.MOVIE,
         year: int | None = None,
+        *,
+        only: Collection[str] | None = None,
     ) -> SearchOutcome:
-        """Search every tracker in priority order and return a raw :class:`SearchOutcome`.
+        """Search every tracker, or the named ones, in priority order and return a raw :class:`SearchOutcome`.
 
         Args:
             query: Search query string.
             media_type: Media type filter.
             year: Optional release year.
+            only: Names of the only trackers that may be queried, ``None`` for all of them.
 
         Returns:
-            Merged :class:`SearchOutcome` with results from all configured trackers.
+            Merged :class:`SearchOutcome` with the results of the trackers queried.
         """
         self.last_media_type = media_type
         all_results: list[TrackerResult] = []
@@ -569,6 +576,8 @@ class FakeRegistry:
         errored_names: list[str] = []
         queried_names: list[str] = []
         for name in self._priority_for(str(media_type)):
+            if only is not None and name not in only:
+                continue
             tracker = self._trackers.get(name)
             if tracker is None:
                 continue

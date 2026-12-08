@@ -613,8 +613,9 @@ class CrossSeedPairSubStore(Protocol):
         candidate: str | None = None,
         via: CrossSeedVia | None = None,
         entry_hash: str | None = None,
-    ) -> None:
-        """Write what an attempt ended in, replacing the earlier row and closing the attempt."""
+        keep_claim: bool = False,
+    ) -> bool:
+        """Write what an attempt ended in, replacing the earlier row; ``False`` when *keep_claim* held back."""
         ...
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:

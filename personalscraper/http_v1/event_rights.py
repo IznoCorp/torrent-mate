@@ -138,6 +138,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "SeedObligationBreached": ("readObligations", "readTrackers"),
         "CrossSeedInjected": ("readTrackers", "readDownloads", "readObligations", "readMediaCrossSeed"),
         "CrossSeedRejected": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
+        "CrossSeedSearched": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
     }
 )
 
@@ -146,7 +147,6 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType(
     {
         "BlockLifted": "the engine emits no event of this name (demand BK2)",
-        "CrossSeedSearched": "the engine emits no event of this name: a search's outcome has none yet",
     }
 )
 
