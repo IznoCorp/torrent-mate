@@ -221,7 +221,8 @@ class _Shape:
         self.secrets = secrets
         self.catalogue = catalogue
         self.refusal = refusal
-        self.kept: list[str] = []
+        #: Each kept text with the name that holds it.
+        self.kept: list[tuple[str, str]] = []
         self.dropped: set[str] = set()
 
     def reduce(self, body: Any) -> Any:
@@ -318,7 +319,7 @@ class _Shape:
             facts, secrets = _torrent_facts(torrent)
             self.secrets += secrets
             if facts["source"]:
-                self.kept.append(facts["source"])
+                self.kept.append(("source", facts["source"]))
             return {"base64": len(text), "torrent": facts}
         if text[:1] in ("{", "["):
             try:
@@ -329,7 +330,7 @@ class _Shape:
                 return {"json_text": self._walk(parsed, path)}
         if self._allowed(path, text):
             words = clean_words(text, self.secrets) if self.refusal else text
-            self.kept.append(words)
+            self.kept.append((path[-1], words))
             return words
         if len(text) >= capture._MIN_DROPPED_SCAN:
             self.dropped.add(text)
@@ -569,9 +570,11 @@ class _Probe:
             text = capture.redact(json.dumps(content, indent=2, ensure_ascii=False) + "\n", self.secrets)
             capture.check(text, self.secrets, name)
             for shape in shapes:
-                views = [view for kept in shape.kept if kept not in _PROBE_TITLES for view in capture._views(kept)]
-                if any(dropped in view for dropped in shape.dropped for view in views):
-                    raise capture.RedactionLeak(f"a dropped value reappears in a kept one in {name}; nothing written")
+                for field, kept in shape.kept:
+                    if any(dropped in view for dropped in shape.dropped for view in capture._views(kept)):
+                        raise capture.RedactionLeak(
+                            f"a dropped value reappears at « {field} » in {name}; nothing written"
+                        )
             files.append((name, text))
         if not files:
             return

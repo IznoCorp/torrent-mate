@@ -367,6 +367,8 @@ def test_what_survives_in_a_kept_value_refuses_the_whole_set(tmp_path: Path, pla
 
     assert list(tmp_path.iterdir()) == []
     assert planted not in "\n".join(said)
+    assert "drafts-read.json" in said[-1]
+    assert ("« status »" in said[-1]) is (planted == USERNAME)
 
 
 def test_a_key_named_after_the_account_is_not_written(tmp_path: Path) -> None:
