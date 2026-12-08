@@ -91,7 +91,7 @@ _LANGUAGES: Final = {
     "VOSTFR": "vostfr",
     "SUBFRENCH": "vostfr",
 }
-#: The French audio tags of France, which beside ``VFQ`` make a release more than a Quebec one.
+#: The French audio tags of France: one beside ``VFQ`` makes the release a ``VF2``.
 _FRANCE_TAGS: Final = frozenset({"VFF", "VFI", "VOF", "TRUEFRENCH"})
 #: The quality value of a web download, by resolution; a 720p one has no documented value.
 _WEB_QUALITIES: Final[Mapping[str | None, str]] = {
@@ -124,9 +124,9 @@ def _language(publication: Publication) -> str | None:
     if publication.language != "MULTI":
         return _LANGUAGES.get(publication.language)
     markers = _markers(publication.title)
-    if "VF2" in markers:
+    if "VF2" in markers or ("VFQ" in markers and markers & _FRANCE_TAGS):
         return "multi-vf2-fr-qc"
-    if "VFQ" in markers and not markers & _FRANCE_TAGS:
+    if "VFQ" in markers:
         return "multi-qc-inclus"
     return "multi-fr-inclus"
 
@@ -286,19 +286,21 @@ class C411Publisher:
             raise ValueError("C411_PASSKEY is not set")
         return f"{C411_DESCRIPTOR.base_url}/announce/{self._passkey}"
 
-    def check(self, publication: Publication) -> tuple[str, ...]:
+    def check(self, publication: Publication, *, read_rules: bool = True) -> tuple[str, ...]:
         """Return the issues C411 adds for a sheet.
 
-        The options are read last, and only for a sheet with nothing else against it.
+        The options are read last, and only when neither the caller nor this publisher already holds
+        something against the sheet.
 
         Args:
             publication: The sheet's content; its torrent is not read.
+            read_rules: ``False`` when the sheet is already blocked: C411 is then asked nothing.
 
         Returns:
             The issue codes, empty when it can be sent.
         """
         issues = self._issues(publication)
-        if not issues:
+        if read_rules and not issues:
             try:
                 self._options(publication)
             except RulesUnread:

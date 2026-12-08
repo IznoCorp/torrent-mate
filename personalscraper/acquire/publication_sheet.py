@@ -2,9 +2,9 @@
 
 :func:`build_sheet` builds it from what the machine knows: the release's name and files, the medium
 the library names, the file's headers and the tracker's own rules. It calls no tracker and no
-torrent client itself; the publisher's ``check`` may read the tracker's rules. What TorrentMate
-refuses to send is said as issues, a closed list: a doubtful field is an issue, never a default. The
-sheet's digest says whether what is sent is what was read.
+torrent client itself; the publisher's ``check`` may read the tracker's rules, for a sheet nothing
+else stops. What TorrentMate refuses to send is said as issues, a closed list: a doubtful field is an
+issue, never a default. The sheet's digest says whether what is sent is what was read.
 
 Nothing here imports ``app/`` or the indexer: the medium and the file's streams come through ports.
 """
@@ -599,7 +599,7 @@ def build_sheet(
 
     Returns:
         The sheet. The files are read for their headers only; only the publisher's ``check`` may
-        call its tracker.
+        call its tracker, and only when the sheet has no issue of its own.
     """
     issues: set[CrossSeedUploadIssue] = set()
     title, release_files = _release_layout(files)
@@ -675,9 +675,11 @@ def build_sheet(
     if publisher is None:
         issues.add("tracker_unsupported")
     else:
-        issues.update(cast("tuple[CrossSeedUploadIssue, ...]", publisher.check(publication)))
         if len(publication.nfo) > publisher.rules.max_nfo_bytes:
             issues.add("file_too_large")
+        # A sheet already blocked is never sent: its tracker has nothing to be asked.
+        added = publisher.check(publication, read_rules=not issues)
+        issues.update(cast("tuple[CrossSeedUploadIssue, ...]", added))
 
     return PublicationSheet(
         publication=publication,

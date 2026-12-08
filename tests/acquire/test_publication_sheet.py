@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+import responses
 
 from personalscraper.acquire.domain import CrossSeedUploadIssue
 from personalscraper.acquire.publication_sheet import (
@@ -24,7 +25,9 @@ from personalscraper.acquire.publication_sheet import (
 )
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.tracker._publish import Publication, PublicationRules, Published
+from personalscraper.api.tracker.c411_publish import C411Publisher
 from personalscraper.conf import ids as CID
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 
 _HASH = "a" * 40
@@ -124,7 +127,7 @@ class FakePublisher:
         """Fail: a sheet needs no announce URL."""
         raise AssertionError("announce_url")
 
-    def check(self, publication: Publication) -> tuple[str, ...]:
+    def check(self, publication: Publication, *, read_rules: bool = True) -> tuple[str, ...]:
         """Record the publication and return the canned issues."""
         self.checked.append(publication)
         return self.issues
@@ -792,3 +795,41 @@ def test_a_height_does_not_bear_a_wider_picture(tmp_path: Path, width: int, issu
 def test_the_issues_are_the_ones_the_store_holds() -> None:
     """One list: what a sheet says is what the pair's column accepts."""
     assert UPLOAD_ISSUES == get_args(CrossSeedUploadIssue)
+
+
+_HDLIGHT = "Great.Film.2024.MULTi.1080p.BluRay.HDLight.x264-GRP"
+
+
+@pytest.mark.parametrize(
+    ("extra", "tracks", "issues"),
+    [
+        (("extras.rar", b"x"), (_VIDEO, _FRENCH, _ENGLISH), ("archive_files",)),
+        (None, (replace(_VIDEO, codec="HEVC"), _FRENCH, _ENGLISH), ("quality_unknown",)),
+        (None, (_VIDEO, _ENGLISH), ("language_unknown",)),
+        ((f"{_HDLIGHT}.nfo", b"x" * 3_000_001), (_VIDEO, _FRENCH, _ENGLISH), ("file_too_large",)),
+        (None, (_VIDEO, _FRENCH, _ENGLISH), ("rules_unread",)),
+    ],
+    ids=["archive", "codec", "tracks-language", "nfo-too-large", "nothing-else"],
+)
+def test_a_blocked_sheet_asks_c411_nothing(
+    tmp_path: Path,
+    extra: tuple[str, bytes] | None,
+    tracks: tuple[FakeTrack, ...],
+    issues: tuple[str, ...],
+) -> None:
+    """The options are read only for a sheet nothing else stops; unserved here, they then read as unread."""
+    entries = [(f"{_HDLIGHT}/{_HDLIGHT}.mkv", b"x")]
+    if extra is not None:
+        entries.append((f"{_HDLIGHT}/{extra[0]}", extra[1]))
+    origin, files = _seed(tmp_path, entries)
+    publisher = C411Publisher.from_env(
+        {"C411_UPLOAD_API_KEY": "PLANTEDsheetupload5555ffff", "C411_PASSKEY": "PLANTEDsheetpass6666aaaa"},
+        event_bus=EventBus(),
+    )
+
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as http:
+        sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(tracks), publisher)
+        asked = [call.request.method for call in http.calls]
+
+    assert sheet.issues == issues
+    assert asked == (["GET"] if issues == ("rules_unread",) else [])

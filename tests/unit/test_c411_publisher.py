@@ -13,6 +13,7 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 import requests
@@ -31,8 +32,10 @@ from personalscraper.api.tracker._publish import (
 from personalscraper.api.tracker.c411 import C411Client
 from personalscraper.api.tracker.c411_publish import C411Publisher
 from personalscraper.api.transport._rate import RateLimiter
+from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.api_config import TrackerProviderConfig
+from personalscraper.core.circuit import CircuitBreakerOpened
 from personalscraper.core.event_bus import EventBus
 
 BASE = "https://c411.org"
@@ -371,7 +374,10 @@ def test_each_library_category_has_its_sub_category(
         ("F.2024.TRUEFRENCH.2160p.UHD.BluRay.x265-G", "TRUEFRENCH", "UHD.BluRay", "2160p", {"1": [2], "2": 10}),
         ("F.2024.VFQ.1080p.BluRay.BDMV.AVC-G", "VFQ", "BluRay", "1080p", {"1": [6], "2": 11}),
         ("F.2024.MULTi.VF2.WEB.H264-G", "MULTI", "WEB", None, {"1": [422], "2": 24}),
-        ("F.2024.MULTi.VFF.VFQ.4K.WEB.H265-G", "MULTI", "WEB", "4K", {"1": [4], "2": 26}),
+        ("F.2024.MULTi.VFF.VFQ.4K.WEB.H265-G", "MULTI", "WEB", "4K", {"1": [422], "2": 26}),
+        ("F.2024.MULTi.TRUEFRENCH.VFQ.1080p.WEB.H264-G", "MULTI", "WEB", "1080p", {"1": [422], "2": 25}),
+        ("F.2024.MULTi.VFF.1080p.WEB.H264-G", "MULTI", "WEB", "1080p", {"1": [4], "2": 25}),
+        ("F.2024.MULTi.VFQ.1080p.WEB.H264-G", "MULTI", "WEB", "1080p", {"1": [5], "2": 25}),
         ("F.2024.SUBFRENCH.1080p.WEBDL.H264-G", "SUBFRENCH", "WEBDL", "1080p", {"1": [8], "2": 25}),
     ],
 )
@@ -566,20 +572,42 @@ def test_a_4xx_is_refused_with_its_words(http: responses.RequestsMock, answer: d
     assert len(_posts(http)) == 1
 
 
+def _watched() -> tuple[C411Publisher, MagicMock, list[CircuitBreakerOpened]]:
+    """Return a publisher whose bus the real tracker health of ``c411`` listens to, over a fake store."""
+    bus = EventBus()
+    store = MagicMock()
+    store.get.return_value = None
+    TrackerHealth(store, lambda: 0.0, event_bus=bus, trackers={"c411"}).attach(bus)
+    opened: list[CircuitBreakerOpened] = []
+    bus.subscribe(CircuitBreakerOpened, opened.append)
+    return C411Publisher.from_env(ENV, event_bus=bus), store, opened
+
+
 @pytest.mark.parametrize("status", [401, 403])
 def test_a_refused_key_leaves_the_tracker_s_standing_alone(http: responses.RequestsMock, status: int) -> None:
-    """No auth error is raised and no breaker opens: the next request still leaves."""
+    """Nothing is written of the tracker's health, and the next request still leaves."""
     _serve_options(http, 6)
     http.post(UPLOAD_URL, status=status, json={"message": "no upload scope"})
-    publisher = _publisher()
+    publisher, store, _opened = _watched()
 
     for _ in range(6):
-        with pytest.raises(Refused) as raised:
+        with pytest.raises(Refused):
             publisher.send(_publication())
-        # Not an ``ApiError``: the standing counts the ``TrackerAuthError``s, which are.
-        assert type(raised.value) is Refused
 
     assert len(_posts(http)) == 6
+    assert store.method_calls == []
+
+
+def test_the_options_failing_leave_the_tracker_s_standing_alone(http: responses.RequestsMock) -> None:
+    """The upload's own breaker opens; the tracker's health is not written for it."""
+    _serve_options(http, 6, status=500, body="boom")
+    publisher, store, opened = _watched()
+
+    for _ in range(5):
+        assert publisher.check(_publication(torrent=None)) == ("rules_unread",)
+
+    assert len(opened) == 1
+    assert store.method_calls == []
 
 
 @pytest.mark.parametrize(

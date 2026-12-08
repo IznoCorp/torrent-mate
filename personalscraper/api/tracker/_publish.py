@@ -145,10 +145,11 @@ class TorrentPublisher(Protocol):
         """Return the announce URL, passkey included. It is never logged nor stored."""
         ...
 
-    def check(self, publication: Publication) -> tuple[str, ...]:
+    def check(self, publication: Publication, *, read_rules: bool = True) -> tuple[str, ...]:
         """Return the issue codes this tracker adds for a sheet; empty when it can be sent.
 
-        It may read the tracker's rules; it never sends anything.
+        It may read the tracker's rules, unless ``read_rules`` is ``False`` (the sheet is already
+        blocked); it never sends anything.
         """
         ...
 
