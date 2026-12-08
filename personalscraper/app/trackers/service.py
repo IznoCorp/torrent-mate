@@ -171,4 +171,3 @@ class DownloadService:
             # The type only: a connection error's text carries the client's URL.
             log.warning("app.trackers.service.client_unavailable", error=type(exc).__name__)
             raise client_unavailable() from None
-
