@@ -312,16 +312,32 @@ def test_a_disk_under_its_floor_is_nearly_full_and_an_unmounted_one_offline(
     ]
 
 
-def test_a_staging_disk_that_is_not_mounted_is_offline(
+def test_a_staging_whose_volume_is_not_mounted_is_offline(
     config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No volume, no figure."""
+    """A folder left on the system disk under an unmounted volume's name is not that volume: no figure."""
     monkeypatch.setattr(reads, "get_disk_status", lambda disk: SimpleNamespace(is_mounted=False, free_space_gb=0.0))
     monkeypatch.setattr(reads, "is_mounted", lambda path: False)
+    monkeypatch.setattr(reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=1, total=2, used=0))
+    paths = config.paths.model_copy(update={"staging_dir": Path("/Volumes/Absent/staging")})
+
+    staging = _reads(config.model_copy(update={"paths": paths}), store, clock).disks()[-1]
+
+    assert (staging.id, staging.state, staging.free_bytes) == ("staging", "offline", None)
+
+
+def test_a_staging_on_the_system_disk_is_read(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The system disk is always there, though it is no mounted volume."""
+    monkeypatch.setattr(reads, "get_disk_status", lambda disk: SimpleNamespace(is_mounted=False, free_space_gb=0.0))
+    monkeypatch.setattr(reads, "is_mounted", lambda path: False)
+    config.paths.staging_dir.mkdir(parents=True, exist_ok=True)
 
     staging = _reads(config, store, clock).disks()[-1]
 
-    assert (staging.id, staging.state, staging.free_bytes) == ("staging", "offline", None)
+    assert staging.state != "offline"
+    assert staging.free_bytes is not None
 
 
 # --- the index's health -------------------------------------------------------

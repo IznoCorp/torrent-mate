@@ -32,6 +32,7 @@ from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, cadence
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunTrigger
+from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.staging import staging_path
 from personalscraper.core.sqlite import is_mounted
@@ -671,9 +672,12 @@ class SystemReads:
             for disk in self._config.disks
         ]
         staging = self._config.paths.staging_dir
+        # The staging may live on the system disk, which is always there; under an unmounted volume's
+        # name, the folder the engine creates again on the system disk is not that volume.
+        volume = volume_of(str(staging))
         facts.append(
             _disk(STAGING_DISK_ID, staging, self._config.thresholds.min_free_space_staging_gb * _GIB)
-            if is_mounted(staging)
+            if volume is None or is_mounted(volume)
             else DiskFact(STAGING_DISK_ID, DiskState.OFFLINE, None, None)
         )
         return tuple(facts)
