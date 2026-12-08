@@ -65,7 +65,16 @@
     "row": "  {{state}} {{progress}}%  {{size}} GB  {{seeding}}  {{name}}",
     "total_label": "Total:",
     "total": "{{completed}} completed (of {{tracked}} tracked torrents)",
-    "list_help": "List completed torrents from the active qBittorrent client.\n\nPrints one line per completed torrent (state / progress / size /\nseeding / name) and a summary count. Exits 2 with a friendly\nmessage when the torrent client is unreachable (auth lockout, IP\nban, daemon down) so monitoring tools can branch on the exit\ncode. Used by the ``pipeline-monitor`` skill's GATE 0 inventory.\n\nOutput format respects the global ``--format`` flag."
+    "list_help": "List completed torrents from the active qBittorrent client.\n\nPrints one line per completed torrent (state / progress / size /\nseeding / name) and a summary count. Exits 2 with a friendly\nmessage when the torrent client is unreachable (auth lockout, IP\nban, daemon down) so monitoring tools can branch on the exit\ncode. Used by the ``pipeline-monitor`` skill's GATE 0 inventory.\n\nOutput format respects the global ``--format`` flag.",
+    "group_help": "Commands over the torrents the client holds.",
+    "adopt": {
+      "help": "Mark the torrents already in the client as production's; a preview unless --apply.\n\nEvery torrent outside the sandboxes takes the instance tags, and seed-only too\nwhere it is seed-pure. Nothing is paused, moved, re-categorised nor removed.\nNeeds production_scope on the active client.",
+      "apply_help": "Add the tags; without it nothing is written.",
+      "no_production_scope": "The active torrent client has no production_scope: nothing says which torrents are production's.",
+      "refused": "The client refused the tags of {{info_hash}}.",
+      "summary": "Marked {{marked}} of the {{owed}} to mark; {{own}} torrents are production's, {{left}} left to the sandboxes.",
+      "summary_dry_run": "Dry run: {{owed}} to mark; {{own}} torrents are production's, {{left}} left to the sandboxes."
+    }
   },
   "watch": {
     "disabled": "Watch daemon is disabled (config.watch.enabled=false).",
@@ -81,7 +90,8 @@
     "no_client": "No active torrent client: the watcher is idle, asked runs are still started.",
     "stopped": "Supervisor stopped; lease released.",
     "library_unavailable": "The library database cannot be migrated: {{error}}",
-    "library_refused": "The library database was refused and restarting cannot fix it, so the supervisor stays stopped: {{error}}"
+    "library_refused": "The library database was refused and restarting cannot fix it, so the supervisor stays stopped: {{error}}",
+    "unscoped_client": "The supervisor stays stopped: {{error}}"
   },
   "health_check": {
     "lookback_help": "Recent-error window.",

@@ -247,6 +247,36 @@ def test_a_film_that_shares_a_show_s_number_does_not_give_its_category(
     assert (medium.title, medium.category) == ("Followed Show", None)
 
 
+def test_a_show_is_found_beside_a_film_that_bears_its_number(
+    stores: Stores, library: FixtureIndex, reader: LibrarySheetMedium
+) -> None:
+    """The film hides nothing: the show's own row names it."""
+    followed_id = stores.follow("Followed Show", ref=MediaRef(tmdb_id=1396))
+    stores.grabbed(HASH_A, followed_id, ref=MediaRef(tmdb_id=1396))
+    library.item("Library Show", kind="show", tmdb="1396")
+    library.item("A Film", tmdb="1396", category="movies_documentary")
+
+    medium = reader.medium_of(HASH_A)
+
+    assert medium is not None
+    assert (medium.title, medium.category) == ("Library Show", "tv_shows")
+
+
+@pytest.mark.parametrize("kind", [TunnelKind.SEASON, TunnelKind.EPISODE])
+def test_a_season_s_or_an_episode_s_tunnel_names_its_show(
+    tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium, kind: TunnelKind
+) -> None:
+    """Not the film that bears the same number."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=kind)
+    library.item("Library Show", kind="show", tmdb="1396")
+    library.item("A Film", tmdb="1396")
+
+    medium = reader.medium_of(HASH_A)
+
+    assert medium is not None
+    assert (medium.title, medium.category) == ("Library Show", "tv_shows")
+
+
 def test_rows_that_disagree_on_the_category_give_none(
     tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium
 ) -> None:

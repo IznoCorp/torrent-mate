@@ -1,7 +1,7 @@
 """The download client's entries, as the trackers' read models list them (K5 DESIGN § 2.5).
 
-One listing of the whole client, filtered as the watcher's poll filters it: a scoped instance keeps
-its own category, an unscoped one leaves out the sandboxes sharing the client. The hashes of every
+One listing of the whole client, filtered as the watcher's poll filters it: a sandbox keeps its own
+category; production, scoped or not, leaves out the sandboxes sharing the client. The hashes of every
 entry are kept beside them, since « the torrent left the client » is true only of a hash NO category
 holds.
 """
@@ -13,14 +13,15 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, in_sandbox, scoped
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, in_sandbox, scoped, triage_skip_reason
+from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister
-    from personalscraper.conf.models.api_config import TorrentConfig, TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope, TorrentConfig
 
 __all__ = ["ClientEntries", "ClientSession", "is_cross_seed", "own_entries", "read_client"]
 
@@ -70,7 +71,7 @@ def read_client(torrent: TorrentConfig, session: ClientSession) -> ClientEntries
 def own_entries(items: Iterable[TorrentItem], torrent: TorrentConfig) -> tuple[TorrentItem, ...]:
     """Keep the entries this instance owns in a shared client.
 
-    A scoped instance owns its category; an unscoped one the whole client but the sandboxes' categories.
+    ``scoped`` says which by the scope; an unscoped instance also leaves out the sandboxes it lists.
 
     Args:
         items: Torrents as the client lists them.
@@ -83,15 +84,17 @@ def own_entries(items: Iterable[TorrentItem], torrent: TorrentConfig) -> tuple[T
     return tuple(item for item in scoped(items, torrent.active_scope()) if not in_sandbox(item.category, sandboxes))
 
 
-def is_cross_seed(item: TorrentItem, scope: TorrentScope | None) -> bool:
+def is_cross_seed(item: TorrentItem, scope: ClientScope | None) -> bool:
     """Say whether an entry carries the cross-seed tag.
 
     Args:
         item: A torrent of the client.
         scope: The instance's scope: a scoped instance tags its cross-seeds ``seed-only``, an
-            unscoped one ``seed-pure`` (``TorrentScope.cross_seed_tags``).
+            unscoped one ``seed-pure``. Production reads ``seed-only`` as its triage does.
 
     Returns:
         ``True`` when it carries that tag.
     """
+    if isinstance(scope, ProductionScope):
+        return triage_skip_reason(item, scope) == "seed_only"
     return (SEED_PURE if scope is None else SEED_ONLY) in item.tags

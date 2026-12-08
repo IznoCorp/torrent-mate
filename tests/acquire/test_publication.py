@@ -39,6 +39,7 @@ from personalscraper.api.tracker._publish import (
 from personalscraper.conf import ids
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
+    ProductionScope,
     TorrentClientEntry,
     TorrentConfig,
     TorrentScope,
@@ -1355,6 +1356,37 @@ def test_a_scoped_removal_leaves_another_categorys_entry(world: World) -> None:
     assert world.publish() == "refused"
 
     assert world.client.deleted == [] and built in world.entries()
+
+
+def _production(world: World) -> None:
+    """Make the client a shared one, this instance being production."""
+    entry = TorrentClientEntry(production_scope=ProductionScope(sandbox_categories=("tm-preprod", "tm-dev")))
+    torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": entry})
+    world.config = world.config.model_copy(update={"torrent": torrent})
+    world.origin = replace(world.origin, tags=[_ORIGIN_TRACKER, "tm-prod"])
+    world.client._completed = [world.origin]
+
+
+@pytest.mark.parametrize(
+    ("shape", "taken_by"), [(_scoped, "prod"), (_production, "tm-preprod")], ids=["sandbox", "production"]
+)
+@pytest.mark.parametrize(
+    ("answer", "result"), [(Unanswered("timeout"), "unanswered"), (Published(), "unfinished")], ids=["lost", "taken"]
+)
+def test_our_entry_another_instance_took_is_neither_resumed_nor_tagged(
+    world: World, shape: Callable[[World], None], taken_by: str, answer: Any, result: str
+) -> None:
+    """Our hash is another instance's by the time the answer comes: it is left to it."""
+    shape(world)
+    built = world.built_hash()
+    world.publisher.answer = answer
+    _while_sending(world, lambda: world.client.change(built, category=taken_by))
+
+    assert world.publish() == result
+    world.service().settle_publications()
+
+    assert world.client.resumed == [built]  # the first seeding, before it moved
+    assert (world.client.tags_added, world.client.deleted) == ({}, [])
 
 
 def test_a_scoped_instance_adds_nothing_outside_its_root(world: World, tmp_path: Path) -> None:

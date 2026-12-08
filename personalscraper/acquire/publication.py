@@ -877,7 +877,7 @@ class PublicationService:
         """
         claimed = self._claimed(publication)
         if claimed is not None:
-            for entry in self._client.get_by_hashes({claimed}):
+            for entry in self._own(claimed):
                 injection.resume_and_tag(entry.hash, entry.save_path)
         self._fail(publication, "publish_failed")
         self._rejected(publication, "publish_failed")
@@ -1039,7 +1039,7 @@ class PublicationService:
         except _Later:
             return "unfinished"
         publication = self._publication(source, tracker)  # which may have learnt the tracker's hash
-        entry = None if entry_hash is None else next(iter(self._client.get_by_hashes({entry_hash})), None)
+        entry = None if entry_hash is None else next(iter(self._own(entry_hash)), None)
         if entry is None or entry.progress < 1.0:
             self._fail(publication, "inject_failed")
             self._rejected(publication, "inject_failed")
@@ -1300,6 +1300,11 @@ class PublicationService:
         if pair is None or pair.attempt_hash is None:
             return None
         return pair.attempt_hash if pair.attempt_hash in (publication.info_hash, publication.site_hash) else None
+
+    def _own(self, info_hash: str) -> list[TorrentItem]:
+        """Return the entry of that hash if it is this instance's: another's is never resumed nor tagged."""
+        own, _foreign = lookup_scoped(self._client, {info_hash}, self._read_config().torrent.active_scope())
+        return own
 
     def _remove(self, info_hash: str) -> bool:
         """Remove an entry of this publication, without its files.

@@ -7,7 +7,8 @@ rather than using string literals, so a rename touches one file only.
 
 Which tag a reader honours depends on the instance: an unscoped one (the v0
 prod) skips :data:`SEED_PURE`; a scoped one (a v1 instance sharing the client)
-triages the torrents carrying its instance tag and skips :data:`SEED_ONLY`
+skips :data:`SEED_ONLY` beside its instance tag. A sandbox triages only the
+torrents carrying that tag, production every torrent outside the sandboxes
 (``api.torrent._base.triage_skip_reason`` holds the rule).
 """
 
@@ -26,7 +27,8 @@ SEED_ONLY = "seed-only"
 """v1 tag: keep seeding, never triage.
 
 A scoped instance tags its cross-seeds with it beside its instance tag, and
-its triage skips any of its own torrents carrying it.
+its triage skips any torrent carrying both. ``seed mark`` writes it under
+production's scope.
 """
 
 __all__ = ["SEED_ONLY", "SEED_PURE"]

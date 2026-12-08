@@ -36,6 +36,7 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.conf.envfile import write_env_keys
 from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.isolation import EnvironmentIsolationError, assert_prod_scoped
 from personalscraper.conf.loader import resolve_config_path
 from personalscraper.config import env_file_path, get_settings
 from personalscraper.http_v1.standalone import build_standalone_v1_app
@@ -204,7 +205,8 @@ def serve_v1(
             ``/api/v1`` alone.
 
     Raises:
-        typer.Exit: Code 1 under ``prod`` or ``staging`` without ``web.plex_forward_url``.
+        typer.Exit: Code 1 under ``prod`` or ``staging`` without ``web.plex_forward_url``, and
+            under ``prod`` with a torrent client that has no ``production_scope``.
         SqliteSchemaNewerError: The index's schema is newer than the code's.
         FileNotFoundError: ``--interface`` is no published build.
     """
@@ -218,6 +220,12 @@ def serve_v1(
         typer.echo(refusal, err=True)
         log.error("web_serve_v1_refused", reason="setting_missing", setting=_FORWARD_URL_KEY)
         raise typer.Exit(code=1)
+    try:
+        assert_prod_scoped(config, environment)
+    except EnvironmentIsolationError as exc:
+        typer.echo(t("cli_web.serve_v1.unscoped_client", error=str(exc)), err=True)
+        log.error("web_serve_v1_refused", reason="unscoped_torrent_client", client=config.torrent.active)
+        raise typer.Exit(code=1) from exc
 
     log.info("web_serve_v1_starting", host=host, port=port, environment=environment.value)
     settings = get_settings()
