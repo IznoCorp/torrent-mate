@@ -11,9 +11,11 @@ import wave
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
+from personalscraper.acquire.domain import CrossSeedUploadIssue
 from personalscraper.acquire.publication_sheet import (
     UPLOAD_ISSUES,
     PublicationSheet,
@@ -457,15 +459,15 @@ def test_a_forced_french_track_alone_is_not_vostfr(
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "codec"),
     [
-        "Great.Film.1984.FRENCH.4K.Remastered.1080p.BluRay.x264-GRP.mkv",
-        "Great.Film.2024.FRENCH.UHD.BluRay.1080p.x265-GRP.mkv",
+        ("Great.Film.1984.FRENCH.4K.Remastered.1080p.BluRay.x264-GRP.mkv", "AVC"),
+        ("Great.Film.2024.FRENCH.UHD.BluRay.1080p.x265-GRP.mkv", "HEVC"),
     ],
 )
-def test_a_line_count_is_the_resolution_over_4k_or_uhd(tmp_path: Path, name: str) -> None:
+def test_a_line_count_is_the_resolution_over_4k_or_uhd(tmp_path: Path, name: str, codec: str) -> None:
     """``4K`` and ``UHD`` name the master or the disc when the name also counts its lines."""
-    sheet = _sheet(tmp_path, [name])
+    sheet = _sheet(tmp_path, [name], streams=FakeStreams((replace(_VIDEO, codec=codec), _FRENCH, _ENGLISH)))
 
     assert (sheet.publication.resolution, sheet.issues) == ("1080p", ())
 
@@ -703,3 +705,90 @@ def test_the_title_is_the_release_s_not_the_client_s_display_name(tmp_path: Path
 
     assert first.publication.title == second.publication.title == _FILM
     assert first.digest == second.digest
+
+
+@pytest.mark.parametrize(
+    ("tag", "codec", "issues"),
+    [
+        ("x265", "AVC", ("quality_unknown",)),
+        ("x265", "V_MPEG4/ISO/AVC", ("quality_unknown",)),
+        ("x264", "V_MPEGH/ISO/HEVC", ("quality_unknown",)),
+        ("HEVC", "avc1", ("quality_unknown",)),
+        ("AV1", "HEVC", ("quality_unknown",)),
+        ("x264", "MPEG Video", ("quality_unknown",)),
+        ("x265", "V_MPEGH/ISO/HEVC", ()),
+        ("H265", "hvc1", ()),
+        ("H.265", "36", ()),
+        ("x264", "avc1", ()),
+        ("H264", "27", ()),
+        ("AV1", "V_AV1", ()),
+        ("AV1", "av01", ()),
+        ("XviD", "XVID", ()),
+        ("DivX", "DX50", ()),
+        ("x265", None, ()),
+    ],
+)
+def test_the_codec_is_the_one_the_video_bears(
+    tmp_path: Path, tag: str, codec: str | None, issues: tuple[str, ...]
+) -> None:
+    """A name saying one codec over a track of another is not published."""
+    tracks = (replace(_VIDEO, codec=codec), _FRENCH)
+
+    sheet = _sheet(tmp_path, [f"Great.Film.2024.FRENCH.1080p.BluRay.{tag}-GRP.mkv"], streams=FakeStreams(tracks))
+
+    assert sheet.issues == issues
+
+
+def test_every_episode_bears_the_codec_out(tmp_path: Path) -> None:
+    """One episode of another codec is enough."""
+    names = [f"{_EPISODES}/Some.Show.S02E0{number}.mkv" for number in (1, 2)]
+    other = (replace(_VIDEO_720, codec="HEVC"), _FRENCH)
+    streams = FakeStreams(_TRACKS_720, by_name={"Some.Show.S02E02.mkv": other})
+
+    sheet = _sheet(tmp_path, names, medium=_medium(CID.TV_SHOWS), streams=streams)
+
+    assert sheet.issues == ("quality_unknown",)
+
+
+@pytest.mark.parametrize("subtitle", ["Sample/sample.fr.srt", f"Sample/{_VOSTFR}-sample.fr.srt", "sample.fr.srt"])
+def test_a_sample_s_subtitle_file_does_not_count_for_the_film(tmp_path: Path, subtitle: str) -> None:
+    """The sample's subtitles are not the film's."""
+    names = [f"{_VOSTFR}/{name}" for name in (f"{_VOSTFR}.mkv", subtitle)]
+
+    sheet = _sheet(tmp_path, names, streams=FakeStreams((_VIDEO, _ENGLISH)))
+
+    assert sheet.issues == ("language_unknown",)
+
+
+def test_a_film_named_sample_keeps_its_subtitle_file(tmp_path: Path) -> None:
+    """The title's own word marks no sample."""
+    name = "The.Sample.2024.VOSTFR.1080p.BluRay.x264-GRP"
+
+    sheet = _sheet(tmp_path, [f"{name}/{name}.mkv", f"{name}/{name}.fr.srt"], streams=FakeStreams((_VIDEO, _ENGLISH)))
+
+    assert sheet.issues == ()
+
+
+@pytest.mark.parametrize("word", ["forces", "forc\u00e9", "force\u0301", "forc\u00e9s"])
+def test_a_french_word_for_forced_is_read_too(tmp_path: Path, word: str) -> None:
+    """A forced file subtitles no dialogue, whatever the language that says it."""
+    names = [f"{_VOSTFR}/{name}" for name in (f"{_VOSTFR}.mkv", f"{_VOSTFR}.fr.{word}.srt")]
+
+    sheet = _sheet(tmp_path, names, streams=FakeStreams((_VIDEO, _ENGLISH)))
+
+    assert sheet.issues == ("language_unknown",)
+
+
+@pytest.mark.parametrize(("width", "issues"), [(2048, ()), (2049, ("quality_unknown",)), (2560, ("quality_unknown",))])
+def test_a_height_does_not_bear_a_wider_picture(tmp_path: Path, width: int, issues: tuple[str, ...]) -> None:
+    """A 1080-line picture wider than 1080p's widest is another format."""
+    tracks = (replace(_VIDEO, width=width), _FRENCH, _ENGLISH)
+
+    sheet = _sheet(tmp_path, streams=FakeStreams(tracks))
+
+    assert sheet.issues == issues
+
+
+def test_the_issues_are_the_ones_the_store_holds() -> None:
+    """One list: what a sheet says is what the pair's column accepts."""
+    assert UPLOAD_ISSUES == get_args(CrossSeedUploadIssue)
