@@ -148,6 +148,12 @@ describe("the layer answers the new codes", () => {
     expect(refusal(search(REFUSED, null))).toEqual([409, "cross_seed.duplicate"]);
   });
 
+  it("refuses a search on a tracker nothing holds 400 request.invalid, engine off or not", () => {
+    expect(refusal(search(REFUSED, "nowhere.example"))).toEqual([400, "request.invalid"]);
+    crossSeedDials.poseCrossSeedEngineOff();
+    expect(refusal(search(REFUSED, "nowhere.example"))).toEqual([400, "request.invalid"]);
+  });
+
   it("refuses an excluded or a running pair as not searchable", () => {
     expect(refusal(search(REFUSED, "draupnirr.xyz"))).toEqual([409, "cross_seed.not_searchable"]);
     expect(refusal(search(RUNNING, "v3x.club"))).toEqual([409, "cross_seed.not_searchable"]);
