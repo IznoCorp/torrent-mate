@@ -112,7 +112,9 @@ jobs:
       # playwright comes from the lock too, through the `e2e` extra every lane shares.
       - uses: ./.github/actions/locked-install
       - run: uv sync --locked --python 3.12 --extra dev --extra e2e
+      # A package mirror that stalls would hold the shard for the job's six hours.
       - run: python -m playwright install --with-deps chromium webkit
+        timeout-minutes: 10
       - run: npm ci --prefix webui/design
       - run: webui/harness/run.sh --ci --shard ${{ matrix.shard }}/4
         env:
