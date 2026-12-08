@@ -22,7 +22,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   other: no tunnel starts while a pipeline-lane request waits or runs (O-13 A: the waiting one runs
   once the running tunnels end), and no pipeline-lane request starts while a tunnel runs (its worker
   would lose ``pipeline.lock`` to the tunnel's lock). The jobs lane (K8) takes no lock and does not
-  pause: two requests at once, at most one heavy job, never two identical ones. A maintenance write is
+  pause: two requests at once, at most one heavy job, never two identical ones. The cross-seed lane
+  (K6) takes no lock and does not pause either: one at a time, a hand search first, then a
+  completion's, then the schedule's. A maintenance write is
   a pipeline-lane request and follows its rules. The admission is saved BEFORE the worker is
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
@@ -1128,12 +1130,16 @@ class Supervisor:
             The oldest queued request — in the tunnel lane, the oldest whose tunnel has no request
             running (a rescrape queued behind its tunnel's run waits for it: its worker would only
             find the tunnel's lock held) and that does not wait on a held folder; in the jobs lane, the
-            oldest identical to none running, and not heavy while a heavy one runs; ``None`` when there
-            is none.
+            oldest identical to none running, and not heavy while a heavy one runs; in the cross-seed
+            lane, the oldest of the highest rank (:attr:`RunRequest.cross_seed_rank`); ``None`` when
+            there is none.
         """
         runs = self._store.runs
         if lane is Lane.JOBS:
             return self._head_job()
+        if lane is Lane.CROSS_SEED:
+            # ``min`` keeps the first of equals, and the queue is read oldest first.
+            return min(runs.queued(lane), key=lambda request: request.cross_seed_rank, default=None)
         if lane is not Lane.TUNNEL:
             return runs.first_queued(lane)
         running = {request.tunnel_job.tunnel_id for request in runs.running(lane)}
@@ -1177,9 +1183,9 @@ class Supervisor:
             (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
             the tunnel lane, O-13 A); ``pipeline_lock_held`` when ``pipeline.lock`` or a scrape-resolve
             lock is held (the worker would lose the race); ``None`` otherwise, and always for the
-            acquisition and jobs lanes, which neither pause nor lock.
+            acquisition, jobs and cross-seed lanes, which neither pause nor lock.
         """
-        if lane in (Lane.ACQUISITION, Lane.JOBS):
+        if lane in (Lane.ACQUISITION, Lane.JOBS, Lane.CROSS_SEED):
             return None
         if self._excluded(lane):
             return WaitReason.BEHIND_RUN

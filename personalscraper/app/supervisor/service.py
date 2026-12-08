@@ -433,6 +433,8 @@ class RunService:
                 if joinable is not None and not asked.joins(joinable):
                     joinable = None
             if joinable is not None:
+                if asked.kind is RunKind.CROSS_SEED and not promised and joinable.promote(asked):
+                    runs.save(joinable)
                 answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)
             else:
                 runs.insert(asked)
