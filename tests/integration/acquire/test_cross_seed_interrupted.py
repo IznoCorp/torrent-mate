@@ -149,6 +149,23 @@ def _die() -> None:
     raise _Killed
 
 
+def _gestures(scene: _Scene, tmp_path: Path) -> GestureService:
+    """Return the operator's gestures over the scene's client and store."""
+    client = scene.client
+    client.get_all_hashes = lambda: {item.hash for item in client._completed}  # type: ignore[attr-defined]
+    config = scene.service._config
+    return GestureService(
+        config=config,
+        session=lambda: nullcontext(client),  # type: ignore[arg-type, return-value]
+        open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+        event_bus=EventBus(),
+        title_ids=AcquireTitleIds,
+        pairs=PairsRead(NoTunnels(), lambda: []),
+        switches=lambda: config,
+        runs=MagicMock(),
+    )
+
+
 class TestAHashAlreadyHeld:
     """The client holds the candidate: it is adopted or refused, never touched."""
 
@@ -208,18 +225,7 @@ class TestAHashAlreadyHeld:
         store.seed.add(_obligation(candidate))
         scene.service.check(_SOURCE_HASH)
         client = scene.client
-        client.get_all_hashes = lambda: {item.hash for item in client._completed}  # type: ignore[attr-defined]
-        config = scene.service._config
-        gestures = GestureService(
-            config=config,
-            session=lambda: nullcontext(client),  # type: ignore[arg-type, return-value]
-            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
-            event_bus=EventBus(),
-            title_ids=AcquireTitleIds,
-            pairs=PairsRead(NoTunnels(), lambda: []),
-            switches=lambda: config,
-            runs=MagicMock(),
-        )
+        gestures = _gestures(scene, tmp_path)
 
         if gesture == "removed":
             assert gestures.cut(_actor(Right.TRACKERS_CONTROL), _SOURCE_HASH, _TARGET) == Cut(removed=(), released=())
@@ -230,6 +236,23 @@ class TestAHashAlreadyHeld:
         assert scene.obligations() == [(candidate, _TARGET)]
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
         assert pair is not None and (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", gesture, None)
+
+    @pytest.mark.parametrize("gesture", ["removed", "switch"])
+    def test_an_injected_entry_leaves_by_the_cut_and_the_switch(
+        self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
+    ) -> None:
+        """The engine added it: removed without its files, and nothing is owed any more."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        scene.service.check(_SOURCE_HASH)
+        gestures = _gestures(scene, tmp_path)
+
+        if gesture == "removed":
+            gestures.cut(_actor(Right.TRACKERS_CONTROL), _SOURCE_HASH, _TARGET)
+        else:
+            gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.obligations() == []
 
     @pytest.mark.parametrize(
         ("changes", "files"),
@@ -661,11 +684,13 @@ class _AddingClient(FakeTorrentClient):
 class TestATrackerSwitchedOffDuringThePass:
     """The switch is read again from the files beside the exclusions, in the engine production composes."""
 
-    @pytest.mark.parametrize("moment", ["download", "check"])
+    @pytest.mark.parametrize("moment", ["download", "check", "resume"])
     def test_nothing_runs_towards_a_tracker_switched_off(
-        self, tmp_path: Path, store: ConcreteAcquireStore, moment: str
+        self, tmp_path: Path, store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, moment: str
     ) -> None:
-        """Off while the candidate downloads: nothing is sent. Off during the check: removed, ``stopped``."""
+        """Off while the candidate downloads: nothing is sent. Off during the check or the resume: ``stopped``."""
+        # The composed registry refuses an enabled tracker with no key, and no `.env` may be needed.
+        monkeypatch.setenv("DRAUPNIRR_API_KEY", "dummy-for-tests")
         config_dir = tmp_path / "config"
         shutil.copytree(Path(__file__).resolve().parents[3] / "config.example", config_dir)
         tracker_file = config_dir / "tracker.json5"
@@ -706,6 +731,15 @@ class TestATrackerSwitchedOffDuringThePass:
                 return real_bytes(url)
 
             built.transports[_TARGET].get_bytes = _downloading  # type: ignore[method-assign]
+        elif moment == "resume":
+            real_resume = client.resume
+
+            def _resuming(info_hash: str) -> None:
+                """Switch off once the entry seeds, its obligation written."""
+                real_resume(info_hash)
+                _switch_off()
+
+            client.resume = _resuming  # type: ignore[method-assign]
         else:
             real_inject = client.inject
 
