@@ -60,6 +60,25 @@ def test_web_attaches_the_tracker_health(cli_runner: CliRunner, test_config: Con
     context.tracker_health.attach.assert_called_once_with(context.event_bus)
 
 
+def test_serve_v1_attaches_the_tracker_health(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``web serve-v1`` subscribes the health to the bus its services share, before serving."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    context = _context()
+    with (
+        patch(_PATCH_RESOLVE_PATH, return_value=test_config.paths.data_dir / "fake.json5"),
+        patch(_PATCH_LOAD_CONFIG, return_value=test_config),
+        patch("personalscraper.commands.web.build_app_context", return_value=context),
+        patch("personalscraper.commands.web.uvicorn.run"),
+        patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
+    ):
+        result = cli_runner.invoke(cli_app, ["web", "serve-v1"])
+
+    assert result.exit_code == 0, result.output
+    context.tracker_health.attach.assert_called_once_with(context.event_bus)
+
+
 def test_supervise_attaches_the_tracker_health(
     cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:

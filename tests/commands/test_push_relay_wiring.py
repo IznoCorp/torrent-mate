@@ -13,6 +13,8 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from personalscraper.api.notify.fcm import PushMessage
@@ -305,6 +307,31 @@ def test_the_web_daemon_pushes_what_its_bus_carries(loaded: Config, push: _Push)
         patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
     ):
         _invoke(["web"])
+    _trip(context.event_bus, "after")
+
+    assert push.codes == ["system.service_down"]
+
+
+def test_serve_v1_pushes_what_its_contexts_bus_carries(loaded: Config, push: _Push) -> None:
+    """``web serve-v1``: its services' relay listens on the application context's bus, and stops with them."""
+    config = loaded.model_copy(
+        update={"web": loaded.web.model_copy(update={"plex_forward_url": "https://tm.example.org/"})}
+    )
+    context = _context()
+
+    def _serve(app: FastAPI, **_kwargs: object) -> None:
+        """Trip a breaker while serving; the lifespan's exit drains the relay."""
+        with TestClient(app):
+            _trip(context.event_bus)
+
+    with (
+        patch("personalscraper.conf.loader.load_config", return_value=config),
+        patch("personalscraper.commands.web.build_app_context", return_value=context),
+        patch("personalscraper.app.composition.push_channel_of", lambda store, service_account_file: push),
+        patch("personalscraper.commands.web.uvicorn.run", _serve),
+        patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
+    ):
+        _invoke(["web", "serve-v1"])
     _trip(context.event_bus, "after")
 
     assert push.codes == ["system.service_down"]
