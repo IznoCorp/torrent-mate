@@ -2753,9 +2753,9 @@
     "maintenance": {
       "queued": "Command queued — follow it in “System”.",
       "dryQueued": "Dry run queued — it will modify nothing. Follow it in “System”.",
-      "held": "Command requested — waiting for the network, it will go out when it is back.",
       "dryHeld": "Dry run requested — waiting for the network.",
-      "refused": "The command did not go through."
+      "refused": "The command did not go through.",
+      "unsent": "The network did not answer: nothing says the command started, and nothing will be sent later."
     },
     "trackers": {
       "remove": {

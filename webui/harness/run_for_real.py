@@ -15,6 +15,14 @@ WHAT IS READ, on `library-clean`'s panel, by a finger, at 390 and at 1440:
   b6. A ROLE THAT MAY NOT DELETE, and an instance that forbids it, each keep it closed and
       say which — even after a trial.
   b7. WHAT THE SERVER REFUSES AFTER THE PRESS is said under the button.
+  b8. A REAL RUN IS NEVER HELD: the network down at the confirmation, nothing waits to be
+      sent, nothing leaves when the network is back, and the button's own place says so.
+  b9. NOR BY THE OTHER BUTTON that runs for real (a command with no trial), while a trial
+      still waits for the network.
+  b10. THE CONFIRMATION LEFT OPEN CLOSES WITH THE BUTTON, the panel still open.
+  b11. THE HALF HOUR IS READ AGAIN AT THE CONFIRMATION, and at the press (b12): a device
+       that slept ran no timer, and nothing leaves on an old trial.
+  b13. THE PAGE SHOWN AGAIN closes the button by itself.
 """
 import asyncio
 import pathlib
@@ -25,12 +33,16 @@ from common import ACTED, PANEL_IN, SETTLED, Journal, open_desktop, open_page, b
 from playwright.async_api import async_playwright
 
 COMMAND = "library-clean"
+# A command that writes and offers no trial: its « Lancer » runs it for real.
+NO_TRIAL_COMMAND = "library-verify"
 STATE = "maintenance-topic"
 # A role that may run a command and may not delete, dialled on a test account.
 ACCOUNT = "household-member-sees-all"
 ROLE = "household-sees-all"
 RIGHTS = ["library.read", "system.view", "pipeline.control"]
 PAST_THE_TRIAL = "31:00"
+# How long a device slept, in seconds: past the half hour, with no timer run.
+SLEPT_S = 45 * 60
 
 BLOCK = "#sheet [data-part='maintenance/real']"
 REAL = "#sheet [data-run-for-real]"
@@ -76,6 +88,26 @@ REFUSE_REAL_RUNS = """() => {
   };
 }"""
 
+# THE LAYER'S OWN `fetch`, kept before any fault is put over it.
+KEEP_FETCH = "() => { window.__plugged = window.fetch; }"
+PLUG = "() => { window.fetch = window.__plugged; }"
+# A NETWORK THAT DOES NOT ANSWER: the asks to run, dry or not as told, reject as offline.
+UNPLUG = """(dry) => {
+  window.fetch = async (input, init) => {
+    const address = new URL(input.url ?? input, location.href);
+    if (!address.pathname.endsWith('/run') || !String(init?.body).includes(`"dryRun":${dry}`))
+      return window.__plugged(input, init);
+    throw new TypeError('Failed to fetch');
+  };
+}"""
+FORGET = "async () => { await window.__outbox.forget(); }"
+WAITING = "async () => (await window.__outbox.waiting()).length"
+DEPART = "async () => { await window.__outbox.depart(); }"
+TOAST = "() => window.__toast.read().message?.message ?? ''"
+CONFIRMING = "() => window.__dialog.isOpen()"
+PANEL_UP = "() => window.__store.read().state.panelOpen === true"
+SHOWN_AGAIN = "() => document.dispatchEvent(new Event('visibilitychange'))"
+
 
 async def tap(page, selector):
     """Taps what a selector finds, by its own centre; says whether it could."""
@@ -88,7 +120,7 @@ async def tap(page, selector):
     return True
 
 
-async def open_panel(page, dial=None, argument=None):
+async def open_panel(page, dial=None, argument=None, command=COMMAND):
     """Opens the command's panel on a fresh layer, an account's dial turned first."""
     await page.evaluate("() => window.__mocks.reset()")
     await page.evaluate("(id) => window.__go(id)", STATE)
@@ -97,7 +129,7 @@ async def open_panel(page, dial=None, argument=None):
         await page.evaluate(dial, argument)
         await page.evaluate("() => window.__queries.resetQueries()")
         await page.wait_for_timeout(SETTLED)
-    await page.evaluate("(id) => window.__panel.produce('action', id)", COMMAND)
+    await page.evaluate("(id) => window.__panel.produce('action', id)", command)
     await page.wait_for_timeout(PANEL_IN)
 
 
@@ -107,6 +139,7 @@ async def holds(page, journal, width):
     async def words(key):
         return await page.evaluate(WORDS, f"panels.maintenance.real.{key}")
 
+    await page.evaluate(KEEP_FETCH)
     await open_panel(page)
     before = await page.evaluate(READ)
     journal.check(f"{width} · b1: with no trial the button is closed, and says so",
@@ -163,6 +196,113 @@ async def holds(page, journal, width):
     expected = await page.evaluate(WORDS, "refusals.maintenance.dry_run_first")
     journal.check(f"{width} · b7: the server's refusal is said under the button",
                   refused["refused"] == expected, str(refused["refused"]))
+    await page.evaluate(PLUG)
+
+    await network_down(page, journal, width)
+    await asleep(page, journal, width)
+
+
+async def network_down(page, journal, width):
+    """The holds of a network that does not answer."""
+    unsent = await page.evaluate(WORDS, "verbs.maintenance.unsent")
+
+    await open_panel(page)
+    await tap(page, DRY)
+    await page.evaluate(FORGET)
+    asked = await page.evaluate(RUNS)
+    await page.evaluate(UNPLUG, "false")
+    await tap(page, REAL)
+    confirmed = await tap(page, CONFIRM)
+    waiting = await page.evaluate(WAITING)
+    read = await page.evaluate(READ)
+    await page.evaluate(PLUG)
+    await page.evaluate(DEPART)
+    await page.wait_for_timeout(ACTED)
+    left = await page.evaluate(RUNS) - asked
+    journal.check(f"{width} · b8: the network down, nothing is held and nothing leaves later",
+                  confirmed and waiting == 0 and left == 0, f"{waiting} held, {left} sent later")
+    journal.check(f"{width} · b8: and it is said under the button",
+                  unsent != "verbs.maintenance.unsent" and read["refused"] == unsent, str(read["refused"]))
+
+    await open_panel(page, command=NO_TRIAL_COMMAND)
+    await page.evaluate(FORGET)
+    asked = await page.evaluate(RUNS)
+    await page.evaluate(UNPLUG, "false")
+    pressed = await tap(page, DRY)
+    waiting = await page.evaluate(WAITING)
+    said = await page.evaluate(TOAST)
+    await page.evaluate(PLUG)
+    await page.evaluate(DEPART)
+    await page.wait_for_timeout(ACTED)
+    left = await page.evaluate(RUNS) - asked
+    journal.check(f"{width} · b9: nor by a command with no trial, which says so",
+                  pressed and waiting == 0 and left == 0 and said == unsent,
+                  f"{waiting} held, {left} sent later, said {said!r}")
+
+    await open_panel(page)
+    await page.evaluate(FORGET)
+    await page.evaluate(UNPLUG, "true")
+    await tap(page, DRY)
+    waiting = await page.evaluate(WAITING)
+    await page.evaluate(PLUG)
+    await page.evaluate(FORGET)
+    journal.check(f"{width} · b9: a trial still waits for the network", waiting == 1, f"{waiting} held")
+
+
+async def sleep_device(page):
+    """Moves the wall clock past the half hour without running one timer."""
+    now = await page.evaluate("() => Date.now()")
+    await page.clock.set_system_time(now / 1000 + SLEPT_S)
+
+
+async def asleep(page, journal, width):
+    """The holds of a half hour that ends where no timer says it."""
+
+    async def tried():
+        await open_panel(page)
+        await tap(page, DRY)
+        return await page.evaluate(RUNS)
+
+    def closed(read):
+        return read["closed"] and read["state"] == "expired"
+
+    await tried()
+    await tap(page, REAL)
+    await page.clock.fast_forward(PAST_THE_TRIAL)
+    await page.wait_for_timeout(ACTED)
+    confirming = await page.evaluate(CONFIRMING)
+    journal.check(f"{width} · b10: the confirmation left open closes with the button, the panel still up",
+                  not confirming and await page.evaluate(PANEL_UP) and closed(await page.evaluate(READ)),
+                  f"confirmation up {confirming}")
+    await page.evaluate("() => window.__dialog.close()")
+
+    asked = await tried()
+    await tap(page, REAL)
+    await sleep_device(page)
+    confirmed = await tap(page, CONFIRM)
+    read = await page.evaluate(READ)
+    sent = await page.evaluate(RUNS) - asked
+    journal.check(f"{width} · b11: confirmed after the half hour, nothing leaves and it says why",
+                  confirmed and sent == 0 and closed(read), f"{sent} sent, {read['state']}")
+
+    asked = await tried()
+    await sleep_device(page)
+    pressed = await tap(page, REAL)
+    confirming = await page.evaluate(CONFIRMING)
+    read = await page.evaluate(READ)
+    sent = await page.evaluate(RUNS) - asked
+    journal.check(f"{width} · b12: pressed after the half hour, no confirmation and nothing leaves",
+                  pressed and not confirming and sent == 0 and closed(read),
+                  f"confirmation up {confirming}, {read['state']}")
+    await page.evaluate("() => window.__dialog.close()")
+
+    await tried()
+    await sleep_device(page)
+    await page.evaluate(SHOWN_AGAIN)
+    await page.wait_for_timeout(ACTED)
+    read = await page.evaluate(READ)
+    journal.check(f"{width} · b13: the page shown again closes the button by itself",
+                  closed(read), read["state"])
 
 
 async def main():

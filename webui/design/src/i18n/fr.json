@@ -2753,9 +2753,9 @@
     "maintenance": {
       "queued": "Commande en file — suivez-la dans « Système ».",
       "dryQueued": "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».",
-      "held": "Commande demandée — en attente du réseau, elle partira au retour.",
       "dryHeld": "Essai à blanc demandé — en attente du réseau.",
-      "refused": "La commande n'a pas abouti."
+      "refused": "La commande n'a pas abouti.",
+      "unsent": "Le réseau n'a pas répondu : rien ne dit que la commande ait démarré, et rien ne sera envoyé plus tard."
     },
     "trackers": {
       "remove": {

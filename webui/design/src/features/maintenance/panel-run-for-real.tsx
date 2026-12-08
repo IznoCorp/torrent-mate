@@ -5,19 +5,23 @@
 // itself. A descriptor is the cache as it was at the opening; a component observes.
 //
 // WHAT IT SAYS WHEN IT IS CLOSED is said where the button is, one reason at a time
-// (`trial.ts`), and what the server refuses after a press is said under it too.
-import { useEffect, useState, type ReactElement } from "react";
+// (`trial.ts`), and what the server refuses after a press is said under it too — as is
+// a network that did not answer.
+//
+// THE HALF HOUR IS READ ON THE CLOCK, never from the last drawing: at the press, at the
+// confirmation, and when the page is shown again, since a slept device runs its timers late.
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import i18next from "i18next";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { momentOf, timeOfDay } from "../../lib/clock";
-import { refusalWords } from "../../lib/refusal";
 import { dialog } from "../../lib/shell-doors";
-import { useUiState } from "../../lib/store-access";
+import { store, useUiState } from "../../lib/store-access";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, comingSoon, ruleNote, runLog, sheetActions } from "../../ui/variants";
-import { sendRun } from "./action-verbs";
+import { runFailureWords, sendRun } from "./action-verbs";
 import { realRunOf, trialQuery, type RealRun } from "./trial";
 
 declare module "../../ui/panel/contract" {
@@ -112,9 +116,10 @@ export function RealRunView({ state, refusal, asking, unavailable = null, onRun 
  * @param title The command's title.
  * @param from When the trial ended, as the panel says it.
  * @param run What the confirmation does.
+ * @returns The confirmation opened, by which the block knows its own.
  */
-function confirmRun(title: string, from: string, run: () => void): void {
-  dialog?.open({
+function confirmRun(title: string, from: string, run: () => void): DialogDescriptor {
+  const confirmation: DialogDescriptor = {
     heading: i18next.t("panels.maintenance.real.confirmHeading", { title }),
     body: [
       { type: "paragraph", runs: [{ text: i18next.t("panels.maintenance.real.confirmText", { from }) }] },
@@ -128,7 +133,9 @@ function confirmRun(title: string, from: string, run: () => void): void {
       { text: i18next.t("panels.maintenance.runForReal"), tone: "danger", run },
       { text: i18next.t("panels.maintenance.real.cancel"), tone: "ghost", dismiss: true },
     ],
-  });
+  };
+  dialog?.open(confirmation);
+  return confirmation;
 }
 
 /**
@@ -136,14 +143,14 @@ function confirmRun(title: string, from: string, run: () => void): void {
  *
  * @param client The cache the maintenance surfaces read.
  * @param action The command.
- * @param settled Told the refusal's words, or null when the ask was accepted or held.
+ * @param settled Told the failure's words, or null when the ask was accepted.
  */
 async function askForReal(client: QueryClient, action: string, settled: (refusal: string | null) => void): Promise<void> {
   try {
     await sendRun(client, action, false);
     settled(null);
   } catch (failure) {
-    settled(refusalWords(failure, "verbs.maintenance.refused"));
+    settled(runFailureWords(failure));
     // A REFUSAL MAY MEAN THE TRIAL THIS DREW IS NO LONGER ONE (`dry_run_first`).
     await client.refetchQueries({ queryKey: trialQuery(action).queryKey });
   }
@@ -161,7 +168,8 @@ function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): Rea
   const panelOpen = useUiState().panelOpen === true;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [, wake] = useState(0);
+  const [woken, setWoken] = useState(0);
+  const confirmation = useRef<DialogDescriptor | null>(null);
   // READ ONLY FOR AN ACCOUNT THAT COULD ACT ON IT, and again at each opening.
   const trial = useQuery({ ...trialQuery(block.action), enabled: panelOpen && rights.holds("library.delete") });
   const state = realRunOf({
@@ -173,12 +181,26 @@ function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): Rea
   });
   const closesAt = state.kind === "open" ? state.closesAt : null;
 
-  // IT CLOSES BY ITSELF when the thirty minutes end with the panel open.
+  // IT CLOSES BY ITSELF when the thirty minutes end with the panel open. Each wake
+  // reads the clock again and arms the timer for what is left.
+  const wake = () => setWoken((count) => count + 1);
   useEffect(() => {
     if (closesAt === null) return undefined;
-    const timer = setTimeout(() => wake((count) => count + 1), closesAt - Date.now() + PAST_THE_CLOSE_MS);
-    return () => clearTimeout(timer);
-  }, [closesAt]);
+    const timer = setTimeout(wake, closesAt - Date.now() + PAST_THE_CLOSE_MS);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [closesAt, woken]);
+
+  // THE CONFIRMATION CLOSES WITH THE BUTTON, and only the one this block opened.
+  useEffect(() => {
+    if (state.kind === "open" || confirmation.current === null) return;
+    if (store.read().state.dialogDescriptor !== confirmation.current) return;
+    // Out of React's commit, where the door's synchronous flush is refused.
+    queueMicrotask(() => dialog?.close());
+  }, [state.kind]);
 
   // A REFUSAL BELONGS TO THE PRESS, not to the next opening.
   useEffect(() => {
@@ -187,7 +209,16 @@ function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): Rea
 
   const run = () => {
     if (state.kind !== "open") return;
-    confirmRun(block.title, timeOfDay(state.trial.endedAt / 1000), () => {
+    const { closesAt: until, trial: confirmed } = state;
+    // PAST IT NOTHING LEAVES, and the block drawn again says why.
+    const over = () => {
+      if (Date.now() < until) return false;
+      wake();
+      return true;
+    };
+    if (over()) return;
+    confirmation.current = confirmRun(block.title, timeOfDay(confirmed.endedAt / 1000), () => {
+      if (over()) return;
       setRefusal(null);
       setAsking(true);
       void askForReal(client, block.action, (words) => {
