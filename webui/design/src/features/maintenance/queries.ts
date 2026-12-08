@@ -49,6 +49,42 @@ export const deletionJournalQuery = {
   },
 };
 
+/**
+ * Whether the pages held were read from a journal of two lengths: a row
+ * journalled between two reads shifts every offset after it.
+ *
+ * @param pages The pages held, in order.
+ * @returns True when they disagree on the total.
+ */
+export function journalShifted(pages: DeletionJournal[]): boolean {
+  return pages.length > 0 && pages[pages.length - 1].total !== pages[0].total;
+}
+
+/**
+ * Reads the held pages again when they are shifted, so no row stays held twice
+ * and the new one is held. A refused read is not asked again by itself.
+ *
+ * @param journal The journal's query.
+ */
+export function rereadIfShifted(journal: {
+  data?: { pages: DeletionJournal[] };
+  isFetching: boolean;
+  isError: boolean;
+  refetch: () => unknown;
+}): void {
+  if (journal.isFetching || journal.isError) return;
+  if (journalShifted(journal.data?.pages ?? [])) void journal.refetch();
+}
+
+/**
+ * Asks the next page, unless a read is in flight: asking would cancel it.
+ *
+ * @param journal The journal's query.
+ */
+export function askNextPage(journal: { isFetching: boolean; fetchNextPage: () => unknown }): void {
+  if (!journal.isFetching) void journal.fetchNextPage();
+}
+
 /** What has been done to the library's files, newest first. */
 export function useDeletionJournal() {
   return useInfiniteQuery(deletionJournalQuery);

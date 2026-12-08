@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { FactRows } from "../../ui/fact-rows";
 import { factList, loadError, loadErrorAction, loadFooter, section, skeleton } from "../../ui/variants";
 import { journalRow } from "./compose";
-import type { useDeletionJournal } from "./queries";
+import { askNextPage, journalShifted, rereadIfShifted, type useDeletionJournal } from "./queries";
 
 /**
  * The journal's note, its rows held so far, and what stands under them.
@@ -21,14 +21,19 @@ export function JournalList({ journal }: { journal: ReturnType<typeof useDeletio
   // THE NEWEST PAGE'S TOTAL: the journal grows while it is being read.
   const total = pages.at(-1)?.total ?? 0;
 
+  useEffect(() => rereadIfShifted(journal));
+
   useEffect(() => {
     const foot = footRef.current;
     // The port this foot is in, never the first one of the document.
     const port = foot?.closest(".port") ?? null;
-    if (!foot || !port || !journal.hasNextPage || journal.isFetchingNextPage || journal.isError) return undefined;
+    // Nor over shifted pages: they are read again first.
+    if (!foot || !port || !journal.hasNextPage || journal.isFetching || journal.isError || journalShifted(pages)) {
+      return undefined;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void journal.fetchNextPage();
+        if (entries.some((entry) => entry.isIntersecting)) askNextPage(journal);
       },
       { root: port, rootMargin: "220px" },
     );
@@ -42,7 +47,7 @@ export function JournalList({ journal }: { journal: ReturnType<typeof useDeletio
       <div className={loadError()} data-part="load-error">
         <b>{t("screens.maintenance.loadErrorLead")}</b>
         {t("screens.maintenance.loadErrorRest", { count: rows.length })}
-        <button className={loadErrorAction()} onClick={() => void journal.fetchNextPage()}>
+        <button className={loadErrorAction()} onClick={() => askNextPage(journal)}>
           {t("screens.maintenance.retry")}
         </button>
       </div>

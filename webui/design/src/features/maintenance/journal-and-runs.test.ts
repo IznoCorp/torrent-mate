@@ -2,14 +2,15 @@
 //
 // The journal holds overwrites and moves as well as deletions and is answered fifty
 // rows at a time; an ask is answered « queued », dry or real.
-import { QueryClient } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 import i18next from "../../lib/unit-words";
 import { maintenanceRoutes } from "../../mocks/handlers/maintenance";
 import { resolve } from "../../mocks/router";
+import SEED from "../../mocks/seeds/deletion-journal.json";
 import { installMaintenanceVerbs } from "./action-verbs";
-import { deletionJournalQuery } from "./queries";
+import { askNextPage, deletionJournalQuery, rereadIfShifted } from "./queries";
 
 const shell = vi.hoisted(() => ({
   said: [] as string[],
@@ -80,6 +81,40 @@ describe("the journal", () => {
     expect(rows).toHaveLength(pages[0].total);
     expect(rows.length).toBeGreaterThan(50);
     expect((answer("GET", "/api/v1/maintenance/destructive-log") as { rows: unknown[] }).rows).toHaveLength(50);
+  });
+
+  it("holds every row once when one is journalled between two pages", async () => {
+    const observer = new InfiniteQueryObserver(new QueryClient(), deletionJournalQuery);
+    const leave = observer.subscribe(() => {});
+    const held = () => (observer.getCurrentResult().data?.pages ?? []).flatMap((page) => page.rows);
+    const total = SEED.total;
+    const journalled = { ...SEED.rows[0], at: SEED.rows[0].at + 60, path: "/medias/movies/Journalled meanwhile" };
+    try {
+      await vi.waitFor(() => expect(held()).toHaveLength(50));
+      SEED.rows.unshift(journalled);
+      SEED.total += 1;
+      await observer.fetchNextPage();
+      rereadIfShifted(observer.getCurrentResult());
+      await vi.waitFor(() => expect(held().map((row) => row.path)).toContain(journalled.path));
+      expect(held()).toHaveLength(total + 1);
+      expect(new Set(held().map((row) => `${row.at} ${row.path}`)).size).toBe(total + 1);
+    } finally {
+      leave();
+      SEED.rows.splice(SEED.rows.indexOf(journalled), 1);
+      SEED.total = total;
+    }
+  });
+
+  it("asks no next page over a read in flight, which asking would cancel", async () => {
+    const observer = new InfiniteQueryObserver(new QueryClient(), deletionJournalQuery);
+    const leave = observer.subscribe(() => {});
+    await vi.waitFor(() => expect(observer.getCurrentResult().data?.pages).toHaveLength(1));
+    const reread = observer.refetch();
+    askNextPage(observer.getCurrentResult());
+    await reread;
+    await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
+    expect(observer.getCurrentResult().data?.pages).toHaveLength(1);
+    leave();
   });
 });
 
