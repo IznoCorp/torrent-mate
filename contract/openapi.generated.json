@@ -6338,7 +6338,8 @@
               "health-check",
               "seed-sweep",
               "seed-purge",
-              "library-catalogue-refresh"
+              "library-catalogue-refresh",
+              "cross-seed-sweep"
             ],
             "title": "Id",
             "type": "string"

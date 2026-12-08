@@ -93,6 +93,17 @@ class _CrossSeedSubStore:
         ).fetchone()
         return row is not None
 
+    def last_searches(self) -> dict[str, float]:
+        """Return when each source torrent was last searched, on any tracker.
+
+        Returns:
+            The epoch of the latest search by lower-case info-hash; a torrent never searched is absent.
+        """
+        rows = self._conn.execute(
+            "SELECT lower(source_hash), MAX(searched_at) FROM cross_seed_history GROUP BY lower(source_hash)"
+        ).fetchall()
+        return {row[0]: row[1] for row in rows}
+
     def claim_search(self, max_per_day: int, delay_s: int, now: float) -> SearchClaim:
         """Claim one torrent's search against the daily quota and the delay.
 

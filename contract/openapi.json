@@ -13668,7 +13668,8 @@
               "health-check",
               "seed-sweep",
               "seed-purge",
-              "library-catalogue-refresh"
+              "library-catalogue-refresh",
+              "cross-seed-sweep"
             ],
             "description": "the job; the interface names it"
           },
