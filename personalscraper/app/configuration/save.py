@@ -31,7 +31,7 @@ import pydantic
 from dotenv import dotenv_values
 from filelock import FileLock
 
-from personalscraper.api.tracker._factory import build_tracker_client
+from personalscraper.api.tracker import build_tracker_client
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.configuration.catalogue import HOME_FILES, _unwrap
