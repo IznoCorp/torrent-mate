@@ -62,7 +62,7 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "only because that page carried it for them",
   },
   {
-    types: ["BlockLifted"],
+    types: ["TunnelResumed"],
     keys: [DEPENDENCIES_KEY],
     because:
       "a block lifted because a dependency answers again (maquette-blocked "

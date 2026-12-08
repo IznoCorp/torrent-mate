@@ -71,6 +71,20 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDeletionJournal",
             "readDisks",
         ),
+        # The tunnels.
+        "TunnelQueued": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelAdmitted": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelProgressed": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelBlocked": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelResumed": (
+            "readAcquisitionQueue",
+            "readStaging",
+            "readJourney",
+            "readDependencies",
+            "readTrackers",
+        ),
+        "TunnelClosed": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelDone": ("readAcquisitionQueue", "readStaging", "readJourney"),
         # The engine's queue, its jobs and the system.
         "RunQueued": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
         "RunAdmitted": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
@@ -145,7 +159,6 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 #: stops holding fails ``tests/http_v1/test_event_rights.py``.
 UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "BlockLifted": "the engine emits no event of this name (demand BK2)",
         "CrossSeedSearched": "the engine emits no event of this name: a search's outcome has none yet",
     }
 )
