@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
-from personalscraper.app.decisions import search as search_module
+from personalscraper.app.composition import LazyProviders
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
 from personalscraper.app.tunnels import facts as facts_module
@@ -886,7 +886,7 @@ class TestEnqueue:
         self, v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Row 99: both TV providers failing is « nobody answered », never a seeded empty deck."""
-        monkeypatch.setattr(search_module, "build_provider_clients", lambda config, settings: (_Down(), _Down()))
+        monkeypatch.setattr(LazyProviders, "get", lambda self, provider: _Down())
         _, media_id = _folder(test_config, _dir(test_config, "tvshow"), "Dark (2017)")
 
         response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/enqueue")

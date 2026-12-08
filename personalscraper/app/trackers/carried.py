@@ -1,7 +1,8 @@
-"""The carried write of a seed obligation, for the reprise of v0's data.
+"""The carried writes of the trackers' memory, for the reprise of v0's data.
 
 An obligation is a debt towards a tracker: it is written with its floors and its dates, once per
-(hash, tracker), never over one. A tracker the roster lists none of is refused. One-off: deleted
+(hash, tracker), never over one. A tracker the roster lists none of is refused. A cross-seed search
+is a date alone: it makes no pair, and a tracker no longer known keeps its own. One-off: deleted
 with the reprise.
 """
 
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import SeedObligation
 
-__all__ = ["carry_obligation"]
+__all__ = ["carry_obligation", "carry_search"]
 
 
 def carry_obligation(
@@ -60,6 +61,34 @@ def carry_obligation(
             return CarriedAnswer.ALREADY_THERE if same else CarriedAnswer.DIFFERS
         store.seed.add(obligation)
     return CarriedAnswer.CARRIED
+
+
+def carry_search(
+    open_store: Callable[[], AcquireStore],
+    source_hash: str,
+    tracker: str,
+    searched_at: float,
+) -> CarriedAnswer:
+    """Write a cross-seed search as v0 held it: its date, and nothing more.
+
+    Args:
+        open_store: Opens the acquire store for the call.
+        source_hash: The origin's info-hash.
+        tracker: The tracker searched, known to the code or not.
+        searched_at: Unix epoch seconds of the search.
+
+    Returns:
+        ``carried``; ``already there``; ``differs`` when v1 searched the pair at another instant.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``infoHash``, ``tracker`` or ``date``.
+    """
+    require_text(source_hash, "infoHash")
+    require_text(tracker, "tracker")
+    if not math.isfinite(searched_at) or searched_at <= 0:
+        raise invalid("date", "Not a date.")
+    with closing(open_store()) as store:
+        return store.cross_seed.carry_search(source_hash, tracker, searched_at)
 
 
 def _comparable(obligation: SeedObligation) -> SeedObligation:
