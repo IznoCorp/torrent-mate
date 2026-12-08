@@ -3,12 +3,16 @@
 Every public method of an ``AppServices`` field's class whose first parameter after
 ``self`` is named ``actor`` (whatever its annotation) carries :func:`~personalscraper.app.accounts.authorise.requires`,
 and the operation it names is a key of ``OPERATION_RIGHTS``. The services are found by
-introspecting ``AppServices``' fields, so a new service is covered without being named here.
+introspecting ``AppServices``' fields, a bundle (a dataclass of ``app.services``) unfolded into its own
+fields and a factory (``Callable[..., X]``) read as the ``X`` it builds, so a new service is covered
+without being named here.
 """
 
 from __future__ import annotations
 
 import ast
+import collections.abc
+import dataclasses
 import importlib
 import inspect
 import types
@@ -23,6 +27,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import _ACTOR_PARAMETER, requires
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.services import AppServices
+from personalscraper.app.system.service import SystemService
 
 
 def _type_checking_names(module: types.ModuleType) -> dict[str, Any]:
@@ -51,28 +56,35 @@ def _type_checking_names(module: types.ModuleType) -> dict[str, Any]:
 
 
 def _service_classes(hints: dict[str, Any] | None = None) -> list[type]:
-    """The classes of ``AppServices``' fields, ``X | None`` and ``Optional[X]`` unwrapped.
+    """The classes of ``AppServices``' fields, ``X | None`` and ``Optional[X]`` unwrapped, bundles unfolded.
 
     Args:
         hints: The field hints to read; ``AppServices``' own, resolved, when omitted.
 
     Returns:
-        Each class once, in field order.
+        Each class once, in field order; a bundle's services in the place of the bundle.
 
     Raises:
         AssertionError: when a field resolves to no class (a generic, a union of several
             classes, ...): it would otherwise escape the guard in silence.
     """
+    names = _type_checking_names(services_module)
     if hints is None:
-        hints = typing.get_type_hints(AppServices, localns=_type_checking_names(services_module))
+        hints = typing.get_type_hints(AppServices, localns=names)
     classes: list[type] = []
     for field, hint in hints.items():
         is_union = typing.get_origin(hint) in (typing.Union, types.UnionType)
         members = [arg for arg in typing.get_args(hint) if arg is not type(None)] if is_union else [hint]
+        if len(members) == 1 and typing.get_origin(members[0]) is collections.abc.Callable:
+            members = [typing.get_args(members[0])[-1]]
         if len(members) != 1 or not isinstance(members[0], type):
             raise AssertionError(f"AppServices.{field} ({hint!r}) resolves to no class: the guard cannot read it")
-        if members[0] not in classes:
-            classes.append(members[0])
+        member = members[0]
+        if dataclasses.is_dataclass(member) and member.__module__ == services_module.__name__:
+            found = _service_classes(typing.get_type_hints(member, localns=names))
+        else:
+            found = [member]
+        classes.extend(cls for cls in found if cls not in classes)
     return classes
 
 
@@ -122,6 +134,7 @@ def test_every_actor_taking_service_method_carries_requires() -> None:
     ]
 
     assert guarded, "the guard found no actor-taking method: its introspection is broken"
+    assert SystemService in classes, "the bundles are not unfolded"
     assert [flagged for cls in classes for flagged in _unauthorised(cls)] == []
 
 

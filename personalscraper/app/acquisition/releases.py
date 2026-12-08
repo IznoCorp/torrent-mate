@@ -7,7 +7,8 @@ season pack, neither for a film.
 
 The read is own-scoped as every acquisition read is (DESIGN § 2.4): the follow is read when the
 actor holds ``acquisition.see.others`` or asked for it, and otherwise answers an empty set on a
-200, never a refusal. The door's own right (``acquisition.pilot.own`` or ``.any``) is the route's.
+200, never a refusal. The door's own right (``acquisition.pilot.own`` or ``.any``) is the route's,
+and :class:`ReleaseOffers`' own.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, get_args
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedKind
 from personalscraper.acquire.domain import release_handle as identity_handle
+from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.errors import AppBadRequest, RefusalCode
@@ -258,8 +260,8 @@ class ReleaseOffers:
     """:class:`ReleaseReads` over an acquire store opened for each call, as the services of the bundle are.
 
     The process holds no ``acquire.db`` connection across requests: each call opens the store, reads,
-    and closes it. The door's right (``acquisition.pilot.own`` or ``.any``) is the perimeter's, as for
-    :class:`ReleaseReads`.
+    and closes it. It is the use case of ``readReleases``: the actor is authorised here
+    (``acquisition.pilot.own`` or ``.any``) as at the perimeter, and :class:`ReleaseReads` below it is not.
     """
 
     def __init__(self, *, open_store: Callable[[], AcquireStore], owner: Callable[[], AccountId]) -> None:
@@ -272,6 +274,7 @@ class ReleaseOffers:
         self._open_store = open_store
         self._owner = owner
 
+    @requires("readReleases")
     def offers(
         self, actor: Actor, key: AcquisitionKey | None, season: int | None, episode: int | None
     ) -> tuple[ReleaseOffer, ...]:
@@ -287,6 +290,7 @@ class ReleaseOffers:
             What :meth:`ReleaseReads.offers` answers.
 
         Raises:
+            AppForbidden: ``right.missing``.
             AppBadRequest: ``request.invalid`` naming ``episode``, when an episode is asked with no season.
             FollowAmbiguous: Two follow rows hold the key's id.
         """
