@@ -13,6 +13,7 @@ from typing import Any
 import json5
 import pytest
 
+from personalscraper.acquire.events import TrackerReenabled
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app.accounts.actor import Actor
@@ -72,8 +73,9 @@ class Rig:
         )
 
     def _build_client(self, name: str, tracker_config: Any, *, event_bus: EventBus, env: Mapping[str, str]) -> object:
-        self.built.append((name, tracker_config.providers[name].enabled, env.get("C411_API_KEY")))
-        return _Probe(env.get("C411_API_KEY", ""))
+        key = env.get(f"{name.upper()}_API_KEY")
+        self.built.append((name, tracker_config.providers[name].enabled, key))
+        return _Probe(key or "")
 
     def digest(self, name: str) -> str:
         """Digest a file as a reader of it would.
@@ -415,6 +417,68 @@ def test_a_tracker_off_by_failure_is_lifted_with_nothing_to_write(rig: Rig, writ
     assert rig.built == [("c411", True, "good-key")]
     assert rig.snapshot() == before
     assert rig.events == []
+
+
+def _two_off_by_failure(rig: Rig) -> list[str]:
+    """Leave c411 and digitalcore on in the file and off in ``tracker_health``, and listen for a lift.
+
+    Args:
+        rig: The rig.
+
+    Returns:
+        The trackers served again, filled as ``TrackerReenabled`` is published.
+    """
+    served_again: list[str] = []
+    rig.bus.subscribe(TrackerReenabled, lambda event: served_again.append(event.tracker))
+    tracker = rig.values("tracker")
+    for name in ("c411", "digitalcore"):
+        tracker["tracker"]["providers"][name]["enabled"] = True
+        rig.store.tracker_health.disable(name, "identifierRefused", "refused", int(time.time()))
+    (rig.config_dir / "tracker.json5").write_text(json.dumps(tracker), encoding="utf-8")
+    return served_again
+
+
+_BOTH_ON = {"tracker.providers.c411.enabled": True, "tracker.providers.digitalcore.enabled": True}
+
+
+def test_a_refused_save_lifts_no_tracker(rig: Rig, writer: Actor) -> None:
+    """One tracker still failing refuses the whole save: the one that answered stays off too."""
+    served_again = _two_off_by_failure(rig)
+    rig.env_path.write_text("C411_API_KEY=good-key\nDIGITALCORE_API_KEY=wrong-key\n", encoding="utf-8")
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", _BOTH_ON, rig.digest("tracker"))
+
+    assert refused.value.params == {"tracker": "digitalcore", "reason": "key_refused"}
+    assert (rig.health.disabled("c411"), rig.health.disabled("digitalcore")) == (True, True)
+    assert served_again == []
+
+
+def test_two_trackers_that_answer_are_both_lifted(rig: Rig, writer: Actor) -> None:
+    """None refused: each switch-off is lifted."""
+    served_again = _two_off_by_failure(rig)
+    rig.env_path.write_text("C411_API_KEY=good-key\nDIGITALCORE_API_KEY=good-key\n", encoding="utf-8")
+
+    rig.save.update(writer, "tracker", _BOTH_ON, rig.digest("tracker"))
+
+    assert (rig.health.disabled("c411"), rig.health.disabled("digitalcore")) == (False, False)
+    assert served_again == ["c411", "digitalcore"]
+
+
+def test_a_save_whose_write_fails_lifts_no_tracker(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The switch-off is lifted once the switch is written, not before."""
+    rig.store.tracker_health.disable("c411", "identifierRefused", "refused", int(time.time()))
+    rig.env_path.write_text("C411_API_KEY=good-key\n", encoding="utf-8")
+
+    def no_room(*args: Any, **kwargs: Any) -> None:
+        raise OSError("no room")
+
+    monkeypatch.setattr(save_module, "atomic_write_text", no_room)
+
+    with pytest.raises(OSError, match="no room"):
+        rig.save.update(writer, "tracker", {"tracker.providers.c411.enabled": True}, rig.digest("tracker"))
+
+    assert rig.health.disabled("c411") is True
 
 
 def test_a_save_that_names_no_switch_probes_nothing(rig: Rig, writer: Actor) -> None:

@@ -384,11 +384,15 @@ class ConfigurationSave:
             if changed:
                 self._refuse_password(candidate_values)
             candidate = self._validate(target, candidate_values)
-            self._refuse_failing_trackers(candidate, named)
+            answering = self._refuse_failing_trackers(candidate, named)
+            if changed:
+                self._write(target, candidate_values)
+                self._commit(actor)
+            # Only now: none was refused, and the switch is written.
+            for tracker in answering:
+                self._health.lift(tracker)
             if not changed:
                 return SaveOutcome(conflict=False, restart_required=self._restart_owed())
-            self._write(target, candidate_values)
-            self._commit(actor)
         log.info("configuration_saved", file=target.stem, keys=sorted(edits), account=actor.account_id)
         self._bus.emit(ConfigurationChanged(file=target.stem))
         return SaveOutcome(conflict=False, restart_required=self._restart_owed())
@@ -517,14 +521,17 @@ class ConfigurationSave:
             raise _invalid([("", "conflict")]) from None
         return config
 
-    def _refuse_failing_trackers(self, candidate: Config, named: set[str]) -> None:
+    def _refuse_failing_trackers(self, candidate: Config, named: set[str]) -> list[str]:
         """Probe each tracker this save switches on, and refuse the save for one that fails.
 
-        A probe that passes lifts a switch-off the engine holds for that tracker.
+        Nothing is lifted here: a later tracker may refuse the save, or the write may fail.
 
         Args:
             candidate: The configuration that would load.
             named: The trackers whose ``enabled`` the save writes.
+
+        Returns:
+            The trackers probed, each of which answered.
 
         Raises:
             AppValidationError: ``tracker.still_failing`` with the tracker and why.
@@ -541,14 +548,14 @@ class ConfigurationSave:
             if name in named and entry.enabled and (name not in already or self._health.disabled(name))
         )
         if not switched_on:
-            return
+            return []
         env = {key: value for key, value in dotenv_values(self._env_path).items() if value}
         activation = TrackerActivation(
             self._health,
             lambda name: self._build_client(name, candidate.tracker, event_bus=self._bus, env=env),
         )
         for tracker in switched_on:
-            refused = activation.refusal_code(tracker)
+            refused = activation.probe_code(tracker)
             if refused is not None:
                 code, reason = refused
                 raise AppValidationError(
@@ -556,6 +563,7 @@ class ConfigurationSave:
                     code=code,
                     params={"tracker": tracker, "reason": reason.value},
                 )
+        return switched_on
 
     def _write(self, target: _Target, values: Mapping[str, Any]) -> None:
         """Write the file, then declare it when the master did not.

@@ -158,11 +158,25 @@ class TrackerActivation:
         Returns:
             ``tracker.still_failing`` and why, or ``None`` only when a fresh probe ran and passed.
         """
+        refused = self.probe_code(name)
+        if refused is None:
+            self._health.lift(name)
+        return refused
+
+    def probe_code(self, name: str) -> tuple[RefusalCode, ProbeRefusal] | None:
+        """Ask what :meth:`refusal_code` asks and lift nothing: for a caller with more to settle first.
+
+        The probe is recorded as any call is, so an ``unreachable`` switch-off the tracker's answer
+        ends is ended by the health itself.
+
+        Args:
+            name: The tracker's configured name.
+
+        Returns:
+            ``tracker.still_failing`` and why, or ``None`` only when a fresh probe ran and passed.
+        """
         _, _, reason = self._probe(name)
-        if reason is not None:
-            return RefusalCode.TRACKER_STILL_FAILING, reason
-        self._health.lift(name)
-        return None
+        return None if reason is None else (RefusalCode.TRACKER_STILL_FAILING, reason)
 
     def probe_idle(self, names: Iterable[str]) -> ProbeReport:
         """Probe each idle tracker once, then judge the ones whose record is fresh: the sweep's pass.
