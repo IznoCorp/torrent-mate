@@ -66,7 +66,8 @@ const KNOWN_VALUE: Record<string, string> = {
   // record rather than the empty answer of an identity nobody carries.
   provider: "tmdb",
   providerId: "125988",
-  infoHash: "0".repeat(40),
+  infoHash: "e5c6f4e9bc5d619c15aa476ec0e278f2267bf0bb",
+  tracker: "v3x.club",
   // A journey the layer holds, by the key its card serves (K4b-G1).
   journeyId: journeyIdOf("Lucky"),
   actionId: "library-status",

@@ -294,7 +294,8 @@
     "clean_only_help": "Nettoyer uniquement : actors, empty, junk, release, orphans",
     "cleaning": "Nettoyage de la médiathèque ({{mode}})...",
     "config_help": "Chemin de config.json5 ou du dossier de configuration",
-    "deleted": "{{label}} {{items}} éléments ({{size}} Mo libérés)",
+    "deleted_one": "{{label}} {{count}} élément ({{size}} Mo libérés)",
+    "deleted_other": "{{label}} {{count}} éléments ({{size}} Mo libérés)",
     "deleted_label": "Supprimés :",
     "deletions_failed": "{{label}} {{items}} suppressions ont échoué (NTFS)",
     "dry_run_label": "DRY-RUN :",
@@ -333,7 +334,8 @@
     "verify_budget_help": "Budget de temps réel en secondes ; une vérification partielle peut être reprise sans risque.",
     "verify_disk_help": "Restreindre la vérification à ce libellé de disque",
     "verify_help": "Re-stat chaque fichier indexé et marque les écarts pour réparation.\n\nLance un scan en mode vérification qui recontrôle les métadonnées stat de\nchaque fichier par rapport à l'instantané stocké.  Les fichiers qui ne\ncorrespondent plus sont transmis à la file de réparation — ils ne sont PAS\nsupprimés logiquement. Utilisez cette commande pour repérer une dérive avant\nde décider d'accepter ou d'annuler les changements.\n\nAvec ``--budget``, la passe de vérification s'arrête proprement quand la\nlimite de temps réel est atteinte ; l'appel suivant reprend où il s'était\narrêté (chaque fichier valide son ``last_verified_at`` individuellement, la\nprogression partielle est donc conservée d'une exécution à l'autre).\n\nAvec ``--no-enqueue``, le scan rapporte les écarts mais n'insère aucune ligne\ndans la file de réparation (mode d'audit en lecture seule).\n\nExemples :\n    personalscraper library-verify\n    personalscraper library-verify --disk Disk2\n    personalscraper library-verify --budget 300\n    personalscraper library-verify --no-enqueue",
-    "would_delete": "{{label}} Supprimerait {{items}} éléments ({{size}} Mo)"
+    "would_delete_one": "{{label}} Supprimerait {{count}} élément ({{size}} Mo)",
+    "would_delete_other": "{{label}} Supprimerait {{count}} éléments ({{size}} Mo)"
   },
   "merge_duplicate_items": {
     "database_not_found": "Base de données introuvable : {{path}}",

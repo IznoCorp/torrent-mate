@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from personalscraper.i18n import _catalogue
-from tests.unit.i18n.test_catalogue import CODE_SETS
+from tests.unit.i18n.test_catalogue import CODE_SETS, _plural_groups
 
 _ROOT = Path(__file__).resolve().parents[3] / "personalscraper"
 _NAMESPACE = "cli_library"
@@ -44,12 +44,15 @@ def _code_set_keys() -> set[str]:
 
 
 def _catalogue_keys() -> set[str]:
-    """The namespace's keys in either language, as ``cli_library.<path>``."""
+    """The namespace's keys in either language, as ``cli_library.<path>``; a plural pair is its base key."""
     keys: set[str] = set()
     for language in ("fr", "en"):
         path = _ROOT / "i18n" / language / f"{_NAMESPACE}.json"
         flat = _catalogue.flatten(json.loads(path.read_text(encoding="utf-8")))
-        keys |= {f"{_NAMESPACE}.{key}" for key in flat}
+        # A call names the base key. Half a pair stays as written, so that it is still an orphan.
+        pairs = {base for base in _plural_groups(set(flat)) if {f"{base}_one", f"{base}_other"} <= flat.keys()}
+        halves = {f"{base}_{half}" for base in pairs for half in ("one", "other")}
+        keys |= {f"{_NAMESPACE}.{key}" for key in (flat.keys() - halves) | pairs}
     return keys
 
 

@@ -20,6 +20,9 @@ export type CrossSeedState = CrossSeedPair["state"];
 /** A refusal's code, the engine's twelve and the upload's two (L23 § 2.2). */
 export type CrossSeedReason = NonNullable<CrossSeedPair["reason"]>;
 
+/** Why TorrentMate itself sent nothing, a closed code (K7-G4). */
+export type UploadIssue = Schemas["UploadIssue"];
+
 /** The kind of trouble a refusal is: § 19 point 1 asks that a mismatch is not read as a failure. */
 export type ReasonFamily = "files" | "self" | "attempt" | "engine";
 
@@ -86,6 +89,48 @@ export function familyWord(reason: CrossSeedReason): string {
   return i18next.t(`screens.crossSeed.families.${REASON_FAMILY[reason]}`);
 }
 
+/**
+ * What TorrentMate itself would not send, in a sentence (K7 DESIGN § 2.3).
+ *
+ * @param issue The code.
+ * @returns The sentence.
+ */
+export function issueSentence(issue: UploadIssue): string {
+  return i18next.t(`screens.crossSeed.issues.${issue}`);
+}
+
+/**
+ * Whether a pair's publication left and was never answered: it may be online.
+ *
+ * @param pair The pair.
+ * @returns True until a person has said whether it is there.
+ */
+export function isUnanswered(pair: CrossSeedPair): boolean {
+  return pair.publication?.status === "unanswered";
+}
+
+/**
+ * Why a pair is in error, in words: its kind of trouble and its sentence.
+ *
+ * AN UNANSWERED PUBLICATION IS NOT A REFUSAL (K7-G5): the tracker may well have
+ * taken it. AND WHAT TORRENTMATE DID NOT SEND is said by its own issue.
+ *
+ * @param pair The pair, in error with a reason.
+ * @returns The two halves.
+ */
+export function refusalSaid(pair: CrossSeedPair & { reason: CrossSeedReason }): { family: string; sentence: string } {
+  if (isUnanswered(pair)) {
+    return {
+      family: i18next.t("screens.crossSeed.panel.unansweredFamily"),
+      sentence: i18next.t("screens.crossSeed.panel.unanswered", { tracker: pair.tracker }),
+    };
+  }
+  const sentence = pair.uploadIssue === null
+    ? reasonSentence(pair.reason)
+    : i18next.t("screens.crossSeed.panel.nothingPublished", { issue: issueSentence(pair.uploadIssue) });
+  return { family: familyWord(pair.reason), sentence };
+}
+
 /** The sentence a stop is dated by, for each of its causes. */
 const STOPPED_BY: Readonly<Record<NonNullable<CrossSeedPair["stopCause"]>, string>> = {
   switch: "stoppedBySwitch",
@@ -102,6 +147,12 @@ const STOPPED_BY: Readonly<Record<NonNullable<CrossSeedPair["stopCause"]>, strin
 export function dateSentence(pair: CrossSeedPair): string | null {
   const say = (key: string, at: number) => i18next.t(`screens.crossSeed.panel.${key}`, { date: dayOf(at) });
   if (pair.state === "stopped" && pair.stoppedAt !== null) return say(STOPPED_BY[pair.stopCause ?? "removed"], pair.stoppedAt);
+  // A PUBLICATION IS DATED BY ITS SENDING, and says no more than is known (O-3 = A).
+  const sent = pair.publication;
+  if (sent !== null) {
+    const key = { pending: "publishedPending", listed: "published", unanswered: "publishedUnanswered" }[sent.status];
+    return say(key, sent.sentAt);
+  }
   if (pair.at === null) return null;
   const uploaded = pair.via === "upload";
   if (pair.state === "active") return say(uploaded ? "published" : "injected", pair.at);
@@ -280,6 +331,8 @@ export type UploadGate = {
   trackerEnabled: boolean;
   /** Whether the pair's tracker carries its « accepte les uploads » switch on (round 11 OPEN 2 = B). */
   acceptsUploads: boolean;
+  /** Whether the engine's own switch is on (K7-G8); unread, it is not said off. */
+  engineEnabled?: boolean;
 };
 
 /**
@@ -289,11 +342,24 @@ export type UploadGate = {
  * @param pair The pair.
  * @param gate What the gesture reads of its origin.
  * @returns True on a pair with no match, in error or not yet searched, neither
- *     excluded nor already searching or uploading, its origin seeding.
+ *     excluded nor already searching or uploading, its origin seeding, with no
+ *     publication that is unanswered or still stands.
  */
 function isUploadEligible(pair: CrossSeedPair, gate: UploadGate): boolean {
   return UPLOADABLE.has(pair.state) && !pair.excluded && !pair.searching && !pair.uploading
-    && !gate.titleExcluded && gate.originSeeding;
+    && !gate.titleExcluded && gate.originSeeding && !isAlreadySent(pair);
+}
+
+/**
+ * Whether a pair's publication keeps a second one from being asked (K7 DESIGN
+ * § 2.11): unanswered, or taken with nothing left to finish. A taken one left in
+ * error is finished by the same gesture, which sends nothing again.
+ *
+ * @param pair The pair.
+ * @returns True when the engine would refuse another publication.
+ */
+function isAlreadySent(pair: CrossSeedPair): boolean {
+  return pair.publication !== null && (isUnanswered(pair) || pair.state !== "error");
 }
 
 /**
@@ -304,7 +370,8 @@ function isUploadEligible(pair: CrossSeedPair, gate: UploadGate): boolean {
  * @returns True where nothing already cross-seeds and the engine would act.
  */
 export function isUploadable(pair: CrossSeedPair, gate: UploadGate): boolean {
-  return isUploadEligible(pair, gate) && gate.trackerOn && gate.trackerEnabled && gate.acceptsUploads;
+  return isUploadEligible(pair, gate) && gate.trackerOn && gate.trackerEnabled && gate.acceptsUploads
+    && gate.engineEnabled !== false;
 }
 
 /**
