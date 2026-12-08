@@ -162,7 +162,8 @@
       "scraper.prefer_local_title": "Prefer the local title when scraping",
       "web.enabled": "Web server enabled",
       "cron": "Schedule",
-      "schedules.enabled": "Passes scheduled by the application"
+      "schedules.enabled": "Passes scheduled by the application",
+      "acquire.db_path": "Acquisitions database location"
     },
     "subjects": {
       "c411": "C411",
@@ -2246,7 +2247,8 @@
       "4": "Thursday",
       "5": "Friday",
       "6": "Saturday"
-    }
+    },
+    "clockTime": "{{hour}}:{{minute}}"
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",

@@ -170,7 +170,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
             : null,
         ],
       },
-      { type: "note", text: translate("panels.setting.nothingWritten") },
+      byHand ? null : { type: "note", text: translate("panels.setting.nothingWritten") },
     ],
   };
 }

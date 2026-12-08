@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import i18next from "../../i18n";
 import { settingLabels, settingNote } from "./labels";
+import { scheduleInWords } from "../../lib/setting-words";
 import type { Setting } from "./types";
 
 /**
@@ -53,5 +54,16 @@ describe("a setting's words, in the interface's language", () => {
   it("names a scheduled job's cadence after the job", () => {
     expect(settingLabels.label({ file: "schedules", key: "schedules.jobs.grab.cron", type: "schedule", raw: "0 3 * * *" }))
       .toBe("Récupération des releases — Horaire"); // french-ok: the rendered words
+  });
+});
+
+describe("a schedule, in English", () => {
+  it("writes its times as English writes them", async () => {
+    await i18next.changeLanguage("en");
+    try {
+      expect(scheduleInWords("20 3,15 * * *")).toBe("at 03:20 and 15:20");
+    } finally {
+      await i18next.changeLanguage("fr");
+    }
   });
 });

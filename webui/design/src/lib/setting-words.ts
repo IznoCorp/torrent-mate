@@ -78,7 +78,7 @@ export function scheduleInWords(expression: string): string {
   if (!/^\d+(,\d+)*$/.test(hours)) return expression;
   const said = hours
     .split(",")
-    .map((hour) => `${twoDigits(hour)} h ${twoDigits(minute)}`);
+    .map((hour) => say("clockTime", { hour: twoDigits(hour), minute: twoDigits(minute) }));
   if (/^\d$/.test(weekday)) {
     if (said.length !== 1) return expression;
     return say("onDayAt", { day: say(`days.${weekday}`), time: said[0] });

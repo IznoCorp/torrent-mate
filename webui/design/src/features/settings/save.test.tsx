@@ -26,6 +26,7 @@ vi.mock("../../lib/shell-doors", () => ({
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
   useRights: () => ({ forbidden: [], holds: () => true }),
+  heldRights: () => ({ forbidden: [], holds: () => true }),
 }));
 vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
 
@@ -88,4 +89,18 @@ describe("the page's notices", () => {
       expect(text).not.toContain("This tracker still fails");
     },
   );
+});
+
+describe("a setting no save writes", () => {
+  it("offers no field and says nothing of the save bar", async () => {
+    await import("./panel-setting");
+    const { producerFor } = await import("../../ui/panel/contract");
+    const topics = [{ id: "service", fileNames: ["config"], files: [], settings: [
+      { file: "config", key: "config_version", type: "number", raw: 1 }] }];
+    const panel = producerFor("setting")!("config:config_version", { held: () => topics } as never)!;
+    const blocks = (panel.blocs as ({ type: string; text?: unknown } | null)[]).filter((block) => block !== null);
+    expect(blocks.map((block) => block.type)).not.toContain("field");
+    expect(blocks.map((block) => block.text)).not.toContain(i18next.t("panels.setting.nothingWritten"));
+    expect(blocks.map((block) => block.text)).toContain(i18next.t("panels.setting.notSavedHere", { file: "config.json5" }));
+  });
 });
