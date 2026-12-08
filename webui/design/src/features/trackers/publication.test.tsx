@@ -43,6 +43,7 @@ const shown = vi.hoisted(() => ({
   redraws: 0,
   downloads: [] as unknown[],
   trackers: [] as unknown[],
+  withheld: [] as string[],
 }));
 
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
@@ -84,8 +85,8 @@ vi.mock("./queries", async (importOriginal) => ({
 }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
-  useRights: () => ({ holds: () => true }),
-  heldRights: () => ({ holds: () => true }),
+  useRights: () => ({ holds: (right: string) => !shown.withheld.includes(right) }),
+  heldRights: () => ({ holds: (right: string) => !shown.withheld.includes(right) }),
 }));
 
 /**
@@ -219,6 +220,7 @@ beforeEach(() => {
   shown.refusal = undefined;
   shown.during = undefined;
   shown.redraws = 0;
+  shown.withheld = [];
   shown.readFailure = undefined;
   shown.sheet = sheet();
   shown.trackers = [tracker(true)];
@@ -594,6 +596,17 @@ describe("what a row says of a draft (K7-G15)", () => {
     expect(html).toContain('data-part="torrents/cross-seed-draft-gone"');
     expect(html).not.toContain('data-part="torrents/cross-seed-draft-discard"');
   });
+
+  it.each(["draft", "draft_missing"] as const)(
+    "draws the line of a %s and none of its acts without the right to upload", (status) => {
+      shown.withheld = ["trackers.upload"];
+      const html = read(block(origin([drafted(status)])));
+
+      expect(html).toContain(status === "draft" ? panel.draftDetail : panel.draftQuestion);
+      for (const part of ["see", "published", "discard", "gone"]) {
+        expect(html).not.toContain(`data-part="torrents/cross-seed-draft-${part}"`);
+      }
+    });
 
   it("keeps the draft's line and acts on an excluded title", () => {
     const html = block(origin([{ ...drafted("draft"), excluded: true }]));
