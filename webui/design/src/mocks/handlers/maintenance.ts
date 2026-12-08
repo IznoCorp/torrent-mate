@@ -2,6 +2,7 @@
 import DELETION_JOURNAL from "../seeds/deletion-journal.json";
 import MAINTENANCE_ACTIONS from "../seeds/maintenance-actions.json";
 import { GET, POST, field, route } from "./shared";
+import { recordTrial } from "./maintenance-trial";
 import { mockState } from "../state";
 import { scenario } from "../scenario";
 import { refused, type MockRoute } from "../router";
@@ -45,11 +46,13 @@ export function maintenanceRoutes(): MockRoute[] {
           (action) => action.id === request.parameters.actionId,
         );
         if (known === undefined) return refused(404, UNKNOWN_ACTION, "maintenance.action_unknown");
+        const destructive = known.risk === "destructive";
         // A DRY run changes nothing, including the state: that is the whole of
         // what a blank run means, and answering « running » to one would be the
         // interface lying about what it just did.
         if (field(request.body, "dryRun") === true) {
-          return { state: held.pipelineState, uid: null };
+          // WHAT A DELETING COMMAND'S TRIAL NAMED is kept: it opens the real run.
+          return { state: held.pipelineState, uid: destructive ? recordTrial(known.id) : null };
         }
         // THE LOCK IS THE COMMAND'S when it starts at once; queued behind a run, it is not yet.
         if (held.pipelineState === IDLE) {

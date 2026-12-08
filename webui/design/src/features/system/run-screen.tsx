@@ -24,7 +24,6 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
   headedGroup,
   runError,
-  runLog,
   runReason,
   runStep,
   runStepCounts,
@@ -41,6 +40,7 @@ import {
   screenBar,
   scrollport,
   sectionHeading,
+  runLog,
   type ChipTone,
 } from "../../ui/variants";
 import { guidance } from "../../ui/variants/layout";

@@ -2411,8 +2411,22 @@
       "runDry": "Lancer à blanc",
       "run": "Lancer",
       "runForReal": "Lancer pour de vrai",
-      "runForRealHint": "Lisez d'abord ce que l'essai à blanc nomme.",
-      "runForRealMention": "après l'essai"
+      "runForRealMention": "après l'essai",
+      "real": {
+        "instance": "Cette instance interdit de supprimer de la médiathèque, pour tous les comptes : la commande ne s'y lance qu'à blanc.",
+        "right": "Votre rôle ne tient pas le droit de supprimer de la médiathèque : vous ne la lancez qu'à blanc.",
+        "reading": "Recherche du dernier essai…",
+        "unreadable": "L'historique ne se lit pas : impossible de savoir si un essai a réussi.",
+        "noTrial": "Aucun essai réussi de cette commande : lancez-la d'abord à blanc.",
+        "expired": "Le dernier essai réussi ({{moment}}) date de plus de 30 minutes : relancez la commande à blanc.",
+        "open": "Essai réussi à {{from}}, le bouton se referme à {{until}}. Voici ce que l'essai a nommé.",
+        "namedNothing": "L'essai n'a rien écrit.",
+        "confirmHeading": "Lancer « {{title}} » pour de vrai ?",
+        "confirmText": "L'essai de {{from}} a nommé ce que la commande touche.",
+        "confirmWarning": "Ce qui est supprimé ou réécrit ne revient pas.",
+        "confirmWarningRest": " La commande agit sur la médiathèque telle qu'elle est maintenant.",
+        "cancel": "Annuler"
+      }
     },
     "risks": {
       "ro": "ne change rien",
