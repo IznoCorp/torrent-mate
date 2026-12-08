@@ -383,6 +383,18 @@ class TestSave:
         assert (response.status_code, response.json()) == (200, {"conflict": False, "restartRequired": False})
         assert _values(config_dir, "thresholds")["thresholds"]["min_free_space_disk_gb"] == 42
 
+    def test_a_save_keeps_the_comments_of_the_file(
+        self, client_for: Callable[..., TestClient], config_dir: Path
+    ) -> None:
+        """Only the changed value is written: the explanations stay byte for byte."""
+        path = config_dir / "tracker.json5"
+        before = path.read_bytes()
+
+        response = _save(client_for(_WRITE), "tracker", {"tracker.max_per_tracker": 31}, _digest(config_dir, "tracker"))
+
+        assert response.status_code == 200
+        assert path.read_bytes() == before.replace(b"max_per_tracker: 30", b"max_per_tracker: 31")
+
     def test_a_save_after_a_start_owes_a_restart_and_is_announced(
         self, client_for: Callable[..., TestClient], config_dir: Path, env_path: Path
     ) -> None:
