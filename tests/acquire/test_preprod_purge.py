@@ -33,6 +33,7 @@ from personalscraper.conf import sandbox_guard
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
+    ProductionScope,
     TorrentClientEntry,
     TorrentConfig,
     TorrentScope,
@@ -768,6 +769,24 @@ def test_a_stopped_pair_keeps_nothing(
     client = FakeClient([_item(roots, "aaaa")])
     staging()
     assert _verdicts(run(store, client, config)) == {"aaaa": PurgeVerdict.PURGED}
+
+
+def test_production_scope_is_refused_with_no_client_call(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Production's shape is the whole client: the purge never runs over it."""
+    production = ProductionScope(sandbox_categories=("tm-preprod",))
+    entry = TorrentClientEntry(production_scope=production)
+    config = _config(roots).model_copy(
+        update={"torrent": TorrentConfig(active="qbittorrent", clients={"qbittorrent": entry})}
+    )
+    client = FakeClient([_item(roots, "aaaa", tags=["tm-prod"])])
+    _oblige(store, "aaaa", met=True)
+    staging()
+
+    with pytest.raises(SandboxGuardError, match="production"):
+        run(store, client, config)
+    assert client.deleted == []
 
 
 # -- kept: a publication that has not ended (K7 P8) ------------------------------------------------

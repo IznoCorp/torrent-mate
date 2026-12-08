@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.api.torrent._layout import TorrentLayout
+from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope, TorrentScope
 
 log = get_logger("api.torrent.scope")
 
@@ -218,7 +219,28 @@ class TorrentLimits:
     down_bytes_per_s: int | None = None
 
 
-def scoped(items: Iterable[TorrentItem], scope: TorrentScope | None) -> list[TorrentItem]:
+def is_own(item: TorrentItem, scope: ClientScope | None) -> bool:
+    """Say whether a torrent is this instance's, by where the client files it.
+
+    The one rule of ownership in a shared client: every reader of it goes through this.
+
+    Args:
+        item: A torrent of the client.
+        scope: The instance's scope; ``None`` = the whole client (today).
+
+    Returns:
+        ``True`` without a scope; under production's, unless the torrent's category is a
+        sandbox's; under a sandbox's, when it is that category.
+    """
+    if scope is None:
+        return True
+    category = getattr(item, "category", None)
+    if isinstance(scope, ProductionScope):
+        return not in_sandbox(category, scope.sandbox_categories)
+    return category == scope.category
+
+
+def scoped(items: Iterable[TorrentItem], scope: ClientScope | None) -> list[TorrentItem]:
     """Keep the torrents an instance owns in a shared client.
 
     Args:
@@ -226,12 +248,9 @@ def scoped(items: Iterable[TorrentItem], scope: TorrentScope | None) -> list[Tor
         scope: The instance's scope; ``None`` = the whole client (today).
 
     Returns:
-        ``list(items)`` unchanged when *scope* is ``None``; else the items whose
-        ``category`` equals ``scope.category``.
+        The items :func:`is_own` keeps, in the client's order.
     """
-    if scope is None:
-        return list(items)
-    return [item for item in items if item.category == scope.category]
+    return [item for item in items if is_own(item, scope)]
 
 
 def in_sandbox(category: str | None, sandbox_categories: tuple[str, ...]) -> bool:
@@ -250,15 +269,16 @@ def in_sandbox(category: str | None, sandbox_categories: tuple[str, ...]) -> boo
     return any(category == s or category.startswith(s + "/") for s in sandbox_categories)
 
 
-def triage_skip_reason(item: TorrentItem, scope: TorrentScope | None) -> str | None:
+def triage_skip_reason(item: TorrentItem, scope: ClientScope | None) -> str | None:
     """Say why an instance's triage must leave a torrent alone, if it must.
 
     The one rule every triage reader (ingest, watcher, sort guard, deferred
     listing, cross-seed source selection) applies. Unscoped (v0 prod), the
-    legacy rule: a ``seed-pure`` torrent is skipped. Scoped, a torrent is this
-    instance's to triage when it sits in the scope's category and carries every
-    instance tag, unless it is also ``seed-only`` (a cross-seed); ``seed-pure``
-    is not read, as every torrent a scoped instance adds may carry it for v0.
+    legacy rule: a ``seed-pure`` torrent is skipped. Scoped, ``seed-pure`` is not
+    read, as every torrent a sandbox adds may carry it for v0, and ``seed-only``
+    (a cross-seed) is read beside the instance tags. A sandbox triages a torrent
+    of its category that carries every instance tag; production triages every
+    torrent outside the sandboxes, tagged or not.
 
     Args:
         item: A torrent of the client.
@@ -266,19 +286,38 @@ def triage_skip_reason(item: TorrentItem, scope: TorrentScope | None) -> str | N
 
     Returns:
         ``None`` when the torrent is to be triaged; else the reason code:
-        ``"seed_pure"`` (unscoped), ``"not_own"`` (scoped, another instance's or
-        untagged) or ``"seed_only"`` (scoped, an own cross-seed).
+        ``"seed_pure"`` (unscoped), ``"not_own"`` (scoped, not this instance's) or
+        ``"seed_only"`` (scoped, an own cross-seed).
     """
     # Read defensively: a degenerate provider response may omit the tags (then
     # the torrent carries none) or carry ``None``.
     tags = getattr(item, "tags", None) or []
     if scope is None:
         return "seed_pure" if SEED_PURE in tags else None
-    if getattr(item, "category", None) != scope.category or not all(tag in tags for tag in scope.instance_tags):
+    if not is_own(item, scope):
         return "not_own"
-    if SEED_ONLY in tags:
+    tagged = all(tag in tags for tag in scope.instance_tags)
+    if not tagged and not isinstance(scope, ProductionScope):
+        return "not_own"
+    if tagged and SEED_ONLY in tags:
         return "seed_only"
     return None
+
+
+def tags_to_take(item: TorrentItem, scope: ClientScope | None) -> list[str]:
+    """Return the tags production puts on a torrent it takes that was added by hand.
+
+    Args:
+        item: A torrent production is taking.
+        scope: The instance's scope.
+
+    Returns:
+        Production's instance tags the torrent does not carry; empty under any other scope, whose
+        torrents carry theirs from the add.
+    """
+    if not isinstance(scope, ProductionScope):
+        return []
+    return [tag for tag in scope.instance_tags if tag not in item.tags]
 
 
 class HashLookup(Protocol):
@@ -290,7 +329,7 @@ class HashLookup(Protocol):
 
 
 def lookup_scoped(
-    client: HashLookup, hashes: set[str], scope: TorrentScope | None
+    client: HashLookup, hashes: set[str], scope: ClientScope | None
 ) -> tuple[list[TorrentItem], set[str]]:
     """Look up torrents by hash, keeping to the ones an instance owns.
 
@@ -306,7 +345,7 @@ def lookup_scoped(
 
     Returns:
         ``(own, foreign)``: the torrents to act on, and the lowercase hashes found
-        in the client outside the scope's category. With *scope* ``None`` it is
+        in the client that are not this instance's. With *scope* ``None`` it is
         ``(client.get_by_hashes(hashes), set())`` and nothing is logged.
     """
     items = client.get_by_hashes(hashes)
@@ -315,19 +354,21 @@ def lookup_scoped(
     own = scoped(items, scope)
     own_ids = {id(item) for item in own}
     foreign = {item.hash.lower() for item in items if id(item) not in own_ids}
+    category = None if isinstance(scope, ProductionScope) else scope.category
     for info_hash in sorted(foreign):
-        log.warning("torrent.scope.foreign_hash_skipped", info_hash=info_hash, category=scope.category)
+        log.warning("torrent.scope.foreign_hash_skipped", info_hash=info_hash, category=category)
     return own, foreign
 
 
-def scoped_hashes(client: TorrentLister, scope: TorrentScope | None) -> set[str]:
+def scoped_hashes(client: TorrentLister, scope: ClientScope | None) -> set[str]:
     """Return the info hashes an instance owns in a shared client.
 
-    Under a scope a client that lists by category (:class:`CategoryLister`,
+    Under a sandbox's scope a client that lists by category (:class:`CategoryLister`,
     qBittorrent) is asked for that category alone, so the request does not carry
     every hash of the shared client. A client without categories (Transmission)
     cannot filter server-side: it keeps the earlier path, listing its hashes and
-    looking those torrents up, then keeping the scope's category.
+    looking those torrents up, then keeping the scope's category. Production's
+    scope takes that path too: it is every torrent but the sandboxes'.
 
     Args:
         client: A client answering ``get_all_hashes`` and ``get_by_hashes``, and
@@ -336,13 +377,13 @@ def scoped_hashes(client: TorrentLister, scope: TorrentScope | None) -> set[str]
 
     Returns:
         ``client.get_all_hashes()`` when *scope* is ``None`` (no per-torrent
-        lookup); else the hashes of the torrents in the scope's category.
+        lookup); else the hashes of the torrents the instance owns.
     """
     from personalscraper.api.torrent._contracts import CategoryLister  # noqa: PLC0415 — _contracts imports this module
 
     if scope is None:
         return client.get_all_hashes()
-    if isinstance(client, CategoryLister):
+    if not isinstance(scope, ProductionScope) and isinstance(client, CategoryLister):
         # The category is re-checked here: a client filter may match more than the exact category.
         return {item.hash for item in scoped(client.get_by_category(scope.category), scope)}
     hashes = client.get_all_hashes()
@@ -369,7 +410,7 @@ def is_under_download_root(path: str, scope: TorrentScope) -> bool:
     )
 
 
-def category_refusal(client: object, scope: TorrentScope | None, *, check_save_path: bool = True) -> str | None:
+def category_refusal(client: object, scope: ClientScope | None, *, check_save_path: bool = True) -> str | None:
     """Say why a scoped add must not be sent: its category is not what the scope assumes.
 
     The scope's category is never sent with a save path — the client's own category
@@ -380,7 +421,8 @@ def category_refusal(client: object, scope: TorrentScope | None, *, check_save_p
     prove it refuses. Nothing is created.
 
     A client without categories (Transmission) is not asked and keeps its earlier
-    path. Without a scope the client is not asked either.
+    path. Without a scope the client is not asked either, nor under production's,
+    which files under no category.
 
     Args:
         client: The torrent client about to receive the add.
@@ -399,7 +441,7 @@ def category_refusal(client: object, scope: TorrentScope | None, *, check_save_p
     """
     from personalscraper.api.torrent._contracts import CategoryReader  # noqa: PLC0415 — _contracts imports this module
 
-    if scope is None or not isinstance(client, CategoryReader):
+    if scope is None or isinstance(scope, ProductionScope) or not isinstance(client, CategoryReader):
         return None
     categories = client.get_categories()
     if scope.category not in categories:

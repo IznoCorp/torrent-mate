@@ -87,8 +87,9 @@ def assert_isolated(config: Config, env: Environment | None = None) -> None:
         EnvironmentIsolationError: The marker names another environment or cannot be
             read; the data directory is unmarked outside prod; a store path sits outside
             the data directory outside prod; or, outside prod, the stream key is prod's,
-            an enabled torrent client has no scope, or a disk or ``paths.staging_dir`` is a
-            mounted folder without the environment's own root marker.
+            a torrent client has production's shape, an enabled one has no scope, or a disk
+            or ``paths.staging_dir`` is a mounted folder without the environment's own root
+            marker.
         EnvironmentSettingError: ``env`` is ``None`` and the variable is invalid.
     """
     env = env if env is not None else current_environment()
@@ -120,6 +121,11 @@ def assert_isolated(config: Config, env: Environment | None = None) -> None:
             f"{env.value!r} must set web.stream_key to a key of its own, not prod's {PROD_STREAM_KEY!r}"
         )
     for name, entry in config.torrent.clients.items():
+        # Production's shape is the whole client: a sandbox taking it would take prod's torrents.
+        if entry.production_scope is not None:
+            raise EnvironmentIsolationError(
+                f"{env.value!r} gives torrent client {name!r} a production_scope; that shape is prod's alone"
+            )
         # A sandbox shares prod's client only inside its own category (operator ruling Q4 A).
         if entry.enabled and entry.scope is None:
             raise EnvironmentIsolationError(
@@ -134,3 +140,29 @@ def assert_isolated(config: Config, env: Environment | None = None) -> None:
             raise EnvironmentIsolationError(
                 f"this process runs in {env.value!r} but its disk or staging directory {root} is not its own: {exc}"
             ) from exc
+
+
+def assert_prod_scoped(config: Config, env: Environment | None = None) -> None:
+    """Refuse a v1 process of prod whose torrent client has no ``production_scope``.
+
+    Without a scope it would take the whole client, the sandboxes' torrents included; with a sandbox's
+    ``scope`` it would take that sandbox's torrents and none of its own.
+
+    Args:
+        config: The loaded configuration.
+        env: The process's environment; ``None`` reads ``PERSONALSCRAPER_ENV``.
+
+    Raises:
+        EnvironmentIsolationError: The environment is prod and its active torrent client is
+            enabled without ``production_scope``.
+        EnvironmentSettingError: ``env`` is ``None`` and the variable is invalid.
+    """
+    env = env if env is not None else current_environment()
+    if env is not Environment.PROD:
+        return
+    entry = config.torrent.clients.get(config.torrent.active)
+    if entry is not None and entry.enabled and entry.production_scope is None:
+        raise EnvironmentIsolationError(
+            f"prod's torrent client {config.torrent.active!r} has no production_scope; "
+            f"without one the sandboxes' torrents would be taken for prod's"
+        )

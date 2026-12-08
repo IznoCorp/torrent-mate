@@ -125,7 +125,7 @@ class LibrarySheetMedium:
             for provider, provider_id in (("tvdb", ref.tvdb_id), ("tmdb", ref.tmdb_id), ("imdb", ref.imdb_id)):
                 if provider_id is None:
                     continue
-                rows = [row for row in reader.holders(provider, str(provider_id)) if row.kind == kind]
+                rows = reader.holders(provider, str(provider_id), kind=kind)
                 if rows:
                     return rows
         return []

@@ -17,8 +17,19 @@
   //     },
   //   },
   //
-  // sandbox_categories (per client, optional, default []): on the UNSCOPED instance (prod) only, the
-  // categories of the sandboxes sharing the client; prod refuses to grab a hash held there and does not
+  // production_scope (per client, optional, default null): PRODUCTION's share of a client it shares with
+  // sandboxes: the whole client less their categories (and the subcategories of those). A torrent of a
+  // sandbox is never read, judged, tagged nor removed by prod; every other one is prod's, uncategorised
+  // and added by hand included. instance_tags (default ["tm-prod"]) mark what prod adds and takes;
+  // "seed-only" is read with them, "seed-pure" is not read. Refused in staging and dev, and beside
+  // scope or sandbox_categories. v1's processes refuse to start in prod on a client without it.
+  //   qbittorrent: { enabled: true, host: "localhost", port: 8080, production_scope: {
+  //     sandbox_categories: ["tm-preprod", "tm-dev"],
+  //     instance_tags: ["tm-prod"],
+  //   }},
+  //
+  // sandbox_categories (per client, optional, default []): on an UNSCOPED instance (v0 prod) only, the
+  // categories of the sandboxes sharing the client; it refuses to grab a hash held there and does not
   // count their downloads in its watcher's quiescence gate. Refused on a scoped instance.
   //   qbittorrent: { enabled: true, host: "localhost", port: 8080, sandbox_categories: ["tm-preprod", "tm-dev"] },
   torrent: {

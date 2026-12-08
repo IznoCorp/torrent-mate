@@ -91,6 +91,7 @@ from personalscraper.app.supervisor.model import (
     RunRequest,
     RunTrigger,
 )
+from personalscraper.conf.isolation import EnvironmentIsolationError, assert_prod_scoped
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.config import get_settings
@@ -1149,7 +1150,8 @@ def _main() -> int:
     """Run the request named by ``PERSONALSCRAPER_RUN_UID``, its SIGTERM held.
 
     Returns:
-        The exit code (see :func:`run_request`); :data:`FAILED_EXIT` with no uid or no configuration.
+        The exit code (see :func:`run_request`); :data:`FAILED_EXIT` with no uid, no configuration or a
+        prod without its ``production_scope``.
     """
     raw_uid = os.environ.get(RUN_UID_ENV)
     if not raw_uid:
@@ -1162,6 +1164,12 @@ def _main() -> int:
         settings = get_settings()
     except Exception:
         log.exception("worker.config_load_failed", uid=uid)
+        return FAILED_EXIT
+    try:
+        # The files are read again at each start: they may have lost the scope since the supervisor's.
+        assert_prod_scoped(config)
+    except EnvironmentIsolationError as exc:
+        log.error("worker.unscoped_client", uid=uid, error=str(exc))
         return FAILED_EXIT
     store = build_app_store(config)
     try:
