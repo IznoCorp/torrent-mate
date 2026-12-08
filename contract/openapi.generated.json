@@ -5394,6 +5394,7 @@
           "tracker.broken_obligation_not_found",
           "download.not_found",
           "download.client_unavailable",
+          "cross_seed.not_running",
           "maintenance.action_unknown",
           "maintenance.duplicate",
           "maintenance.dry_run_first",

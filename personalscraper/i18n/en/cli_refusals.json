@@ -139,6 +139,9 @@
     "not_found": "The download client holds no entry with that hash.",
     "client_unavailable": "The download client does not answer."
   },
+  "cross_seed": {
+    "not_running": "This cross-seed no longer runs: nothing was cut."
+  },
   "maintenance": {
     "action_unknown": "No maintenance action carries that identifier.",
     "duplicate": "The same action already waits or runs.",

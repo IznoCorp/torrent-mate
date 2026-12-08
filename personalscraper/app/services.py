@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
     from personalscraper.app.system.service import SystemService
+    from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.service import DownloadService, TrackerService
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
@@ -127,10 +128,12 @@ class TrackerServices:
         roster: The configured trackers, and a broken obligation marked seen.
         downloads: The download client's entries, the seed obligations, a medium's cross-seed, and
             « Retirer de qBittorrent ».
+        cross_seed: The cross-seed's gestures: cut, exclude, undo.
     """
 
     roster: TrackerService
     downloads: DownloadService
+    cross_seed: CrossSeedService
 
 
 @dataclass(frozen=True)
