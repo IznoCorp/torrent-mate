@@ -19,6 +19,7 @@ from personalscraper.app.trackers.downloads import (
     DownloadsRead,
     DownloadState,
 )
+from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead, TorrentCrossSeed
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
@@ -109,7 +110,15 @@ def _read(config: Config, stores: Stores, tunnels: TunnelRepository, client: Fak
     Returns:
         The read.
     """
-    read = DownloadsRead(config, stores.open, tunnels, Session(client), clock=lambda: float(NOW))
+    read = DownloadsRead(
+        config,
+        stores.open,
+        tunnels,
+        Session(client),
+        pairs=PairsRead(tunnels, lambda: ()),
+        switches=lambda: config,
+        clock=lambda: float(NOW),
+    )
     return read.read()
 
 
@@ -148,7 +157,27 @@ def test_one_row_per_entry_with_the_clients_own_facts(
     assert (first.state, first.ratio, first.progress, first.eta_seconds) == (DownloadState.STALLED, 0.42, 0.5, 90)
     assert (first.uploaded_bytes, first.downloaded_bytes, first.upload_rate, first.download_rate) == (10, 20, 40, 30)
     assert (first.swarm_seeds, first.swarm_leechers) == (0, 3)
-    assert first.cross_seed is None
+
+
+def test_every_origin_carries_its_pairs_and_a_cross_seeds_entry_none(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """``cross_seed`` is on the origin's row; the entry its pair names is a cross-seed, without a block."""
+    stores.seeding.cross_seed_pairs.write_outcome(
+        HASH_A, "v3x", state="active", at=NOW, candidate="Copy", via="search", entry_hash=HASH_B
+    )
+    client = FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_B)])
+
+    origin, copy = _read(config, stores, tunnels, client).downloads
+
+    assert (origin.provenance, copy.provenance) == ("downloaded", "crossSeed")
+    assert origin.cross_seed == TorrentCrossSeed(
+        pairs=(
+            CrossSeedPairView(tracker="v3x", state="active", candidate="Copy", via="search", at=NOW, entry_hash=HASH_B),
+        ),
+        title_excluded=False,
+    )
+    assert copy.cross_seed is None
 
 
 def test_a_client_error_reason_reads_errored(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:

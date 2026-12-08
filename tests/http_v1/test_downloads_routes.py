@@ -24,9 +24,11 @@ from personalscraper.acquire.events import TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import CrossSeedJob, RunKind, RunRequest, RunTrigger
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
     Download,
@@ -99,6 +101,35 @@ class DeletingClient(FakeClient):
         """
         self.deletes.append((hash, delete_files))
         self.items = [item for item in self.items if item.hash != hash]
+
+
+def _pair(tracker: str, **facts: object) -> dict[str, object]:
+    """A served pair, every field null or false but those given.
+
+    Args:
+        tracker: The pair's tracker.
+        **facts: The fields that say something, by their wire names.
+
+    Returns:
+        The body.
+    """
+    return {
+        "tracker": tracker,
+        "state": "notSearched",
+        "reason": None,
+        "candidate": None,
+        "via": None,
+        "trackerReason": None,
+        "waitReason": None,
+        "at": None,
+        "stoppedAt": None,
+        "stopCause": None,
+        "entryHash": None,
+        "excluded": False,
+        "searching": False,
+        "uploading": False,
+        **facts,
+    }
 
 
 @pytest.fixture
@@ -300,8 +331,50 @@ class TestReadDownloads:
                 "uploadRate": 30,
                 "poster": None,
                 "folder": None,
-                "crossSeed": None,
+                "crossSeed": {
+                    "pairs": [_pair("v3x", state="trackerWithout")],
+                    "titleExcluded": False,
+                },
             }
+        ]
+
+    def test_a_stored_pair_and_a_queued_hand_search_are_served(
+        self,
+        v1_client: Callable[..., TestClient],
+        make_v1_services: Callable[[], AppServices],
+        store: ConcreteAcquireStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The pair's stored facts reach the body, and the queue of ``app.db`` says a search waits."""
+        store.cross_seed_pairs.write_outcome(
+            HASH_A, "v3x", state="error", at=NOW, reason="inject_failed", candidate="Copy", via="search"
+        )
+        app_store = make_v1_services().app_store
+        app_store.runs.insert(
+            RunRequest.ask(
+                RunKind.CROSS_SEED,
+                RunTrigger.WEB,
+                CrossSeedJob(HASH_A, "v3x", by_hand=True),
+                AccountId("account-someone"),
+                float(NOW),
+            )
+        )
+        _lend(monkeypatch, DeletingClient([entry(HASH_A, tags=["c411"])]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [download] = response.json()["downloads"]
+        assert download["crossSeed"]["pairs"] == [
+            _pair(
+                "v3x",
+                state="error",
+                reason="inject_failed",
+                candidate="Copy",
+                via="search",
+                at=NOW,
+                searching=True,
+            )
         ]
 
     def test_an_entry_on_no_configured_tracker_is_served_with_a_null_tracker(

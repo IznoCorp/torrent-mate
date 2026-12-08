@@ -16,11 +16,12 @@ from personalscraper.app.trackers.model import (
     Tracker,
     Trend,
 )
+from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.app.trackers.roster import TrackerRoster
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
-from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.core.tags import SEED_PURE
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.trackers.read_fixtures import (
     HASH_A,
@@ -28,6 +29,7 @@ from tests.unit.app.trackers.read_fixtures import (
     HASH_C,
     NOW,
     FakeClient,
+    NoTunnels,
     Session,
     Stores,
     UnreachableClient,
@@ -53,6 +55,22 @@ def stores(tmp_path: Path) -> Iterator[Stores]:
         built.close()
 
 
+def _roster(config: Config, stores: Stores, client: FakeClient) -> TrackerRoster:
+    """Build the roster, its switches the configuration's and no search asked.
+
+    Args:
+        config: The configuration.
+        stores: The stores.
+        client: The download client.
+
+    Returns:
+        The roster.
+    """
+    return TrackerRoster(
+        config, stores.open, Session(client), pairs=PairsRead(NoTunnels(), lambda: ()), switches=lambda: config
+    )
+
+
 def _read(config: Config, stores: Stores, client: FakeClient | None = None) -> dict[str, Tracker]:
     """Read the roster, by tracker name.
 
@@ -64,7 +82,7 @@ def _read(config: Config, stores: Stores, client: FakeClient | None = None) -> d
     Returns:
         Name to tracker.
     """
-    roster = TrackerRoster(config, stores.open, Session(client or FakeClient([])))
+    roster = _roster(config, stores, client or FakeClient([]))
     return {tracker.name: tracker for tracker in roster.read()}
 
 
@@ -224,37 +242,55 @@ def test_with_the_client_down_a_broken_obligation_is_the_sweeps_own_absence(
     assert [row.info_hash for row in broken] == [HASH_A]
 
 
-def test_the_cross_seed_summary_counts_the_tagged_entries_of_the_tracker(test_config: Config, stores: Stores) -> None:
-    """O-15 A: ``active`` is the client's cross-seed entries by tracker; the per-pair state is K6's."""
+def test_the_cross_seed_summary_counts_the_pairs_of_the_clients_origins(test_config: Config, stores: Stores) -> None:
+    """``active`` and ``failed`` are the pairs of the origins the client holds: a mismatch is no failure."""
     config = config_with(test_config, cross_seed=CrossSeedConfig(enabled=True))
-    client = FakeClient(
-        [
-            entry(HASH_A, tags=[SEED_PURE], tracker_url="https://api.v3x.club/announce/x"),
-            entry(HASH_B, tracker_url="https://api.v3x.club/announce/x"),
-            entry(HASH_C, tags=[SEED_PURE], tracker_url="https://c411.org/announce/x"),
-        ]
-    )
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW - 30, candidate="C", entry_hash="e" * 40)
+    pairs.write_outcome(HASH_B, "v3x", state="error", at=NOW - 20, reason="inject_failed")
+    pairs.write_outcome(HASH_C, "v3x", state="error", at=NOW - 10, reason="file_list_mismatch")
+    pairs.write_outcome(HASH_A, "c411", state="noMatch", at=NOW)
+    # An origin the client no longer holds: no row of the downloads read, so nothing counted here.
+    pairs.write_outcome("f" * 40, "v3x", state="error", at=NOW, reason="fetch_failed")
+    client = FakeClient([entry(HASH_A), entry(HASH_B), entry(HASH_C)])
 
     trackers = _read(config, stores, client)
 
     assert trackers["v3x"].cross_seed == CrossSeedSummary(
-        enabled=True, accepts_uploads=False, engine_enabled=True, active=1, failed=0, last_injected_at=None
+        enabled=True, accepts_uploads=False, engine_enabled=True, active=1, failed=1, last_injected_at=NOW - 30
     )
-    assert trackers["c411"].cross_seed.active == 1
-    assert trackers["c411"].cross_seed.enabled is False
+    assert (trackers["c411"].cross_seed.active, trackers["c411"].cross_seed.failed) == (0, 0)
 
 
-def test_under_a_scope_only_this_instances_cross_seeds_count(test_config: Config, stores: Stores) -> None:
-    """A scoped instance counts its own ``seed-only`` entries, never ``seed-pure`` alone nor another category's."""
-    tags = [*SCOPE.instance_tags, SEED_ONLY, SEED_PURE]
-    url = "https://api.v3x.club/announce/x"
-    client = FakeClient(
-        [
-            entry(HASH_A, category=SCOPE.category, tags=tags, tracker_url=url),
-            entry(HASH_B, category=SCOPE.category, tags=[SEED_PURE], tracker_url=url),
-            entry(HASH_C, category="prod", tags=tags, tracker_url=url),
-        ]
-    )
+def test_the_last_injection_counts_a_stopped_pair(test_config: Config, stores: Stores) -> None:
+    """A stop keeps the injection's date; a failure or a mismatch is no injection."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW - 50, candidate="C", entry_hash="e" * 40)
+    pairs.stop(HASH_A, "v3x", "removed", NOW - 5)
+    pairs.write_outcome(HASH_B, "v3x", state="noMatch", at=NOW)
+
+    trackers = _read(config_with(test_config), stores, FakeClient([]))
+
+    assert trackers["v3x"].cross_seed.last_injected_at == NOW - 50
+    assert trackers["c411"].cross_seed.last_injected_at is None
+
+
+def test_the_counts_are_the_rows_of_the_downloads_read(test_config: Config, stores: Stores) -> None:
+    """A tracker switched off keeps counting its running pair, as its row still shows it."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "c411", state="active", at=NOW, entry_hash=HASH_B)
+    client = FakeClient([entry(HASH_A), entry(HASH_B, tags=[SEED_PURE])])
+
+    assert _read(config_with(test_config), stores, client)["c411"].cross_seed.active == 1
+
+
+def test_under_a_scope_only_this_instances_origins_count(test_config: Config, stores: Stores) -> None:
+    """A pair whose origin sits in another instance's category is not counted."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, entry_hash="e" * 40)
+    pairs.write_outcome(HASH_B, "v3x", state="active", at=NOW, entry_hash="f" * 40)
+    own = entry(HASH_A, category=SCOPE.category, tags=[*SCOPE.instance_tags])
+    client = FakeClient([own, entry(HASH_B, category="prod")])
 
     trackers = _read(config_with(test_config, SCOPED_TORRENT_CONFIG), stores, client)
 

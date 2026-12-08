@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.api.tracker._errors import TrackerAuthError
+from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.configuration.events import ConfigurationChanged
@@ -26,6 +27,7 @@ from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.store import StoreName, store_path
 from personalscraper.conf.models.config import Config
+from tests.unit.app.trackers.read_fixtures import FakeClient, Session, config_with
 
 _EXAMPLE_DIR = Path(__file__).resolve().parents[2] / "config.example"
 
@@ -613,3 +615,44 @@ class TestRestart:
         assert [(answer.status_code, answer.json()) for answer in answers] == [(200, {"ok": True})] * 2
         (command,) = spawned
         assert "pm2 restart stub-supervisor; pm2 restart stub-web" in command[-1]
+
+
+class TestSwitchesReadAgain:
+    """``PATCH /config/files/{name}`` on a cross-seed switch: read again, never owed a restart (K6 DESIGN § 2.7)."""
+
+    @pytest.fixture
+    def test_config(self, test_config: Config) -> Config:
+        """The synthetic configuration with the trackers the roster lists.
+
+        Args:
+            test_config: The synthetic configuration.
+
+        Returns:
+            The configuration.
+        """
+        return config_with(test_config)
+
+    def test_a_saved_cross_seed_switch_shows_at_once_and_owes_no_restart(
+        self,
+        client_for: Callable[..., TestClient],
+        config_dir: Path,
+        env_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The roster reads the switches again from the files: the next read says them, no restart asked."""
+        session = Session(FakeClient([]))
+        monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: session())
+        client = client_for(_WRITE | {Right.TRACKERS_VIEW})
+        record_boot(_services(client).app_store.boots, BootProcess.WEB, config_dir=config_dir, env_path=env_path)
+
+        def c411() -> dict[str, Any]:
+            return next(one for one in client.get("/trackers").json() if one["name"] == "c411")["crossSeed"]
+
+        assert (c411()["enabled"], c411()["engineEnabled"]) == (False, False)
+        switch = {"tracker.providers.c411.cross_seed": True}
+        saved = _save(client, "tracker", switch, _digest(config_dir, "tracker"))
+        engine = _save(client, "watch_seed", {"cross_seed.enabled": True}, _digest(config_dir, "watch_seed"))
+
+        assert saved.json() == {"conflict": False, "restartRequired": False}
+        assert engine.json() == {"conflict": False, "restartRequired": False}
+        assert (c411()["enabled"], c411()["engineEnabled"]) == (True, True)
