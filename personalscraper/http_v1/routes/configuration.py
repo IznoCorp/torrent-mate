@@ -133,7 +133,7 @@ def update_configuration_file(
         body: The edits, and the digest read.
         signed_in: The signed-in actor.
         app_services: The application services.
-        stop_running_cross_seeds: Also stop the running cross-seeds; not served yet.
+        stop_running_cross_seeds: Also stop the running cross-seeds of each tracker this write turns off.
 
     Returns:
         Whether the file had moved (then nothing is written) and whether a restart is owed.
@@ -141,8 +141,9 @@ def update_configuration_file(
     Raises:
         AppForbidden: ``right.missing`` or ``instance.forbidden_write``.
         AppNotFound: ``configuration.file_unknown``.
-        AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url``,
-            ``configuration.cross_seed_stop`` or ``tracker.still_failing``.
+        AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url`` or
+            ``tracker.still_failing``.
+        AppUnavailable: 503 ``download.client_unavailable``: nothing was written.
     """
     outcome = app_services.configuration.save.update(
         signed_in, name, body.edits, body.digest, stop_running_cross_seeds=stop_running_cross_seeds
