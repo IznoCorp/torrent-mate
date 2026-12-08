@@ -648,7 +648,8 @@ def _rename_subtitles(
 
     Looks for files with the same stem as the video file but with
     subtitle extensions (.srt, .sub, .vtt, etc.). Handles language
-    suffixes like .en.srt or .fra.srt.
+    suffixes like .en.srt or .fra.srt. A subtitle whose destination is another
+    existing file stays where it is, and the collision is logged.
 
     Args:
         video_path: Original video file path (to find sibling subtitles).
@@ -679,6 +680,11 @@ def _rename_subtitles(
         dest = dest_dir / new_sub_name
 
         if sub_file == dest:
+            continue
+
+        # Never replace a subtitle already at the destination (``rename`` would, without a word).
+        if _destination_taken(sub_file, dest):
+            log.warning("subtitle_rename_collision", source=str(sub_file), dest=str(dest))
             continue
 
         if dry_run:

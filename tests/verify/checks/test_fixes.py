@@ -115,6 +115,27 @@ def test_ntfs_safe_names_fix_renames_illegal(tmp_path):
     assert len(actions) == 1
 
 
+def test_ntfs_safe_names_fix_never_overwrites(tmp_path, caplog):
+    """A file already under the safe name is never replaced: both stay and the collision is logged."""
+    from personalscraper.text_utils import sanitize_filename
+    from personalscraper.verify.checks.ntfs import NtfsSafeNames
+
+    d = tmp_path / "Movie (2020)"
+    d.mkdir()
+    bad = d / "file:bad.srt"
+    bad.write_text("incoming")
+    existing = d / sanitize_filename(bad.name)
+    existing.write_text("already there")
+
+    with caplog.at_level("WARNING"):
+        actions = NtfsSafeNames().fix(_ctx(d))
+
+    assert existing.read_text() == "already there"
+    assert bad.read_text() == "incoming"
+    assert actions == []
+    assert "ntfs_fix_rename_collision" in caplog.text
+
+
 # ---------------------------------------------------------------------------
 # OSError / edge branches (migrated from the deleted helper tests in
 # tests/verify/test_library_checks_fix.py::TestFixHelpers when the empty-dir and
