@@ -12,9 +12,9 @@ no upload was ever captured, so an answer that is not understood is never taken 
 
 The same publisher keeps drafts (``DraftKeeper``, ``/api/user/drafts``). C411 documents those calls and
 neither their body's names nor their answers, so the body is the *upload's* documented names in JSON, the
-two files base64-encoded. The read-back of a real draft (2026-12-09) shows it keeps the title, the
-description, the category and the options, and NOT the two files: their names are still unknown. A field
-that cannot be named is left out, never defaulted (T-11).
+two files under the names C411's own upload page sends (the documented ``torrent`` and ``nfo`` are
+accepted and kept by no one, as a real draft's read-back showed on 2026-12-09). A field that cannot be
+named is left out, never defaulted (T-11).
 """
 
 from __future__ import annotations
@@ -65,6 +65,8 @@ _DRAFT_ID: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CHANGEABLE: Final = frozenset({"title", "description", "uploaderNote"})
 #: What stops a publication that a draft leaves to the site: the person fills those in there.
 _FILLED_ON_THE_SITE: Final = frozenset({"category_unknown", "language_unknown", "quality_unknown"})
+#: The one option type C411's catalogue may lack (it dropped « Qualité »): then nothing is sent for it.
+_DROPPABLE: Final = "qualite"
 #: The transport's name: its breaker and its events are not the searches'.
 _PROVIDER: Final = "c411-upload"
 
@@ -500,8 +502,9 @@ class C411Publisher:
     def save_draft(self, publication: Publication) -> Draft:
         """Save the publication as a draft, once.
 
-        The body is the upload's documented names, in JSON, the two files base64-encoded. A field C411 has
-        no value for (the category, the language, the quality) is absent from it, as is an empty
+        The body is the upload's documented names for the fields and, for the two files, the names C411's
+        own upload page sends (``torrentFileName``, ``torrentFileData``, ``nfoFileName``, ``nfoFileData``).
+        A field C411 has no value for (the category, the language, the quality) is absent from it, as is an empty
         description or NFO; the person fills them in on the site.
 
         Args:
@@ -522,7 +525,7 @@ class C411Publisher:
         issues = tuple(code for code in self._issues(publication) if code not in _FILLED_ON_THE_SITE)
         if issues or self._transport is None:
             raise NotSent(f"{_PROVIDER}: {', '.join(issues)}")
-        body: dict[str, Any] = {"title": publication.title}
+        body: dict[str, Any] = {"name": publication.title, "title": publication.title}
         if publication.description:
             body["description"] = publication.description
         if publication.category in _SUBCATEGORIES:
@@ -531,9 +534,12 @@ class C411Publisher:
             options = self._options(publication, partial=True)
             if options:
                 body["options"] = options
-        body["torrent"] = base64.b64encode(publication.torrent).decode("ascii")
+        # The names C411's own upload page sends for the files: the documented ``torrent``/``nfo`` are kept by no one.
+        body["torrentFileName"] = f"{publication.title}.torrent"
+        body["torrentFileData"] = base64.b64encode(publication.torrent).decode("ascii")
         if publication.nfo:
-            body["nfo"] = base64.b64encode(publication.nfo).decode("ascii")
+            body["nfoFileName"] = f"{publication.title}.nfo"
+            body["nfoFileData"] = base64.b64encode(publication.nfo).decode("ascii")
         answer = self._call("POST", _DRAFTS_PATH, body)
         if 200 <= answer.status < 300:
             return Draft(id=_draft_id(answer.body), title=publication.title)
@@ -684,11 +690,12 @@ class C411Publisher:
             types = transport.get_json_with_header_key(path, header="Authorization", prefix="Bearer ")["data"]
             options: dict[str, int | list[int]] = {}
             for kind_slug, value_slug in _wanted_options(publication, partial=partial):
+                offered = bool(_named(types, "name", kind_slug))
+                # C411 dropped the « Qualité » type: what the catalogue no longer offers is not sent.
+                if kind_slug == _DROPPABLE and not offered:
+                    continue
                 # A draft names only what the catalogue holds; the rest is left to the person on the site.
-                if partial and not (
-                    _named(types, "name", kind_slug)
-                    and _named(_only(types, "name", kind_slug)["values"], "value", value_slug)
-                ):
+                if partial and not (offered and _named(_only(types, "name", kind_slug)["values"], "value", value_slug)):
                     continue
                 kind = _only(types, "name", kind_slug)
                 identifier = int(_only(kind["values"], "value", value_slug)["id"])

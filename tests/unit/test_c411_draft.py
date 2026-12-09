@@ -42,6 +42,7 @@ from tests.unit.test_c411_publisher import (
     TORRENT,
     UPLOAD_KEY,
     _kind,
+    _parts,
     _publication,
     _serve_options,
     _value,
@@ -204,7 +205,7 @@ def test_a_refused_key_leaves_the_tracker_s_standing_alone_on_a_read(http: respo
 
 
 def test_the_body_is_the_documented_upload_names_for_a_film(http: responses.RequestsMock) -> None:
-    """Every upload field, JSON, the two files base64-encoded; the options read just before."""
+    """The upload's fields and the names C411's own upload page sends for the files, base64 in JSON."""
     _serve_options(http, 6)
     http.post(DRAFTS_URL, json={"success": True, "data": {"id": 31, "title": FILM}})
 
@@ -222,8 +223,11 @@ def test_the_body_is_the_documented_upload_names_for_a_film(http: responses.Requ
         "categoryId": 1,
         "subcategoryId": 6,
         "options": {"1": [4], "2": 413},
-        "torrent": _b64(TORRENT),
-        "nfo": _b64(NFO),
+        "name": FILM,
+        "torrentFileName": f"{FILM}.torrent",
+        "torrentFileData": _b64(TORRENT),
+        "nfoFileName": f"{FILM}.nfo",
+        "nfoFileData": _b64(NFO),
     }
 
 
@@ -293,7 +297,7 @@ def test_an_empty_description_and_an_empty_nfo_are_left_out(http: responses.Requ
 
     _publisher().save_draft(bare)
 
-    assert {"description", "nfo"}.isdisjoint(_body(http.calls[1].request))
+    assert {"description", "nfoFileName", "nfoFileData"}.isdisjoint(_body(http.calls[1].request))
 
 
 def test_a_draft_needs_the_torrent(http: responses.RequestsMock) -> None:
@@ -433,14 +437,29 @@ def test_a_value_the_catalogue_lacks_is_left_out_and_the_rest_stays(http: respon
     assert _body(http.calls[1].request)["options"] == {"1": [2], "6": 96}
 
 
-def test_a_publication_still_needs_every_option_it_names(http: responses.RequestsMock) -> None:
-    """The upload's rule is unchanged: a name the catalogue lacks means unread, nothing sent."""
-    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+def test_a_publication_still_needs_the_options_the_catalogue_holds(http: responses.RequestsMock) -> None:
+    """A type C411 offers and a value it lacks: unread, nothing sent."""
+    without_language = {"data": [kind for kind in REAL_FILM_OPTIONS["data"] if kind["slug"] != "langue"]}
+    _serve_options(http, 6, json=without_language)
 
     with pytest.raises(RulesUnread):
         _publisher().send(_publication(language="MULTI", source="WEB"))
 
     assert _writes(http) == []
+
+
+def test_an_upload_follows_the_catalogue_that_has_no_quality_type(http: responses.RequestsMock) -> None:
+    """C411 dropped « Qualit\u00e9 »: the upload is neither unread nor sent with a type that is gone."""
+    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+    http.post(f"{BASE}/api/torrents", json={"success": True, "data": {"id": 7}})
+    publication = _publication(language="MULTI", source="WEB")
+
+    assert _publisher().check(publication) == ()
+    _publisher().send(publication)
+
+    sent = [call for call in http.calls if call.request.method == "POST"]
+    assert json.loads(_parts(sent[0].request)[0]["options"]) == {"1": [4]}
 
 
 # -- The saving: the answers -----------------------------------------------------

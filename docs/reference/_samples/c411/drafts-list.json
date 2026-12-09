@@ -19,10 +19,10 @@
           "id": "<int:1>",
           "name": "<str:8>"
         },
-        "hasTorrentFile": false,
-        "hasNfoFile": false,
+        "hasTorrentFile": true,
+        "hasNfoFile": true,
         "createdAt": "2026-12-09T16:29:08.000Z",
-        "updatedAt": "2026-12-09T16:29:08.000Z"
+        "updatedAt": "2026-12-09T16:35:21.000Z"
       }
     ],
     "count": 1,

@@ -27,11 +27,25 @@
       "templateId": null,
       "uploaderNote": null,
       "DROPPED_KEY15": null,
-      "torrentFile": null,
-      "nfoFile": null,
+      "torrentFile": {
+        "name": "<str:51>",
+        "data": {
+          "base64": 19240,
+          "torrent": {
+            "info_hash": "8ad4b51f41d2554d81ce144b05b56dbbe1604329",
+            "private": true,
+            "source": "C411",
+            "announce": true
+          }
+        }
+      },
+      "nfoFile": {
+        "name": "<str:47>",
+        "data": "<str:5820>"
+      },
       "DROPPED_KEY18": false,
       "createdAt": "2026-12-09T16:29:08.000Z",
-      "updatedAt": "2026-12-09T16:29:08.000Z",
+      "updatedAt": "2026-12-09T16:35:21.000Z",
       "tpdbData": null,
       "category": {
         "id": "<int:1>",

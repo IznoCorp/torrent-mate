@@ -433,7 +433,7 @@ The guide's music example also sends types `15` and `16`, which no source names.
 
 **What the endpoint answered on 2026-12-09** (captures `drafts-options.json`, series sub-category 7; a
 film's, 6, lacks Saison and Épisode) differs from the guide above: there is **no « Qualité » type**
-(nor « Système ») in either, and the language slugs are longer. The slug is the key an engine
+(nor « Système ») in either, and the upload follows the catalogue it reads, so an upload sends nothing for a type C411 dropped, and the language slugs are longer. The slug is the key an engine
 matches on, so the guide's table is not to be trusted:
 
 | Type id | Name   | Multiple | Required | Values (id slug)                                                                                                                                                                   |
@@ -540,17 +540,21 @@ gives `id` as an integer, a string once TorrentMate reads it).
 `categoryId`, `subcategoryId`, `options` (types and values by id, as sent), `uploaderNote`,
 `templateId`, `isAutosave`, `createdAt`, `updatedAt`, the nested `category` and `subcategory`, and
 the metadata slots `tmdbData`, `tpdbData`, `rawgData`, `bookData`, `musicData`, `ebookMetadata`,
-`identifiers`, `mediainfo` (all `null` after an API creation), then `torrentFile` and `nfoFile`.
+`identifiers`, `mediainfo` (all `null` after an API creation), then `torrentFile` and `nfoFile`
+(`null`, or `{name, data}` once attached).
 
 **Change** — `PATCH /api/user/drafts/{id}`; a body that changes nothing answers
 `200 {"success": true, "message": "Aucune modification"}`. TorrentMate changes `title`,
 `description` and `uploaderNote` only.
 
-**The files are not kept** (2026-12-09): `torrent` and `nfo` sent base64-encoded, as the guide says
-and as TorrentMaker sends them, as a data URI, or under `torrentFile`/`nfoFile`, `torrent_file`/`nfo_file`,
-`torrentBase64`/`nfoBase64`, `torrentData`/`nfoData`, `file`/`nfo`, all answer `200`, yet the list says
-`hasTorrentFile: false`, `hasNfoFile: false` and the read gives `torrentFile: null`, `nfoFile: null`;
-a `PATCH` of them answers « Aucune modification ». The name that stores a file is not known.
+**The files** travel under the names C411's own upload page sends (read from its public front-end
+code on 2026-12-09): `torrentFileName`, `torrentFileData`, `nfoFileName`, `nfoFileData` (the data is
+plain base64, no data URI), and `mediainfo` (the report's text). The upload page also sends `name`
+(the draft's label, the release name), and `title`. The guide's `torrent` and `nfo`, a data URI, and
+eight other spellings answer `200` yet are kept by no one (`hasTorrentFile: false`). With the page's
+names a `POST` or a `PATCH` answers `200` (« Brouillon mis à jour »), the list says
+`hasTorrentFile: true`, `hasNfoFile: true`, and the read gives `torrentFile` and `nfoFile` as
+`{"name", "data"}`, the data the bytes sent. The page's own autosave is `/api/user/drafts/autosave`.
 
 **Page address.** No per-draft page is documented; TorrentMate points at the upload page.
 
