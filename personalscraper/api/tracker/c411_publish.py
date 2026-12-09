@@ -10,11 +10,15 @@ no upload was ever captured, so an answer that is not understood is never taken 
   ``GET /api/categories/{id}/options`` answers. What it does not answer is never computed: the rules
   are then unread and nothing is sent. A name's tag that has no documented value is an issue.
 
-Nothing builds this publisher yet but its tests.
+The same publisher keeps drafts (``DraftKeeper``, ``/api/user/drafts``). C411 documents those calls and
+neither their body's names nor their answers, so the body is the *upload's* documented names in JSON, the
+two files base64-encoded, and what a draft keeps is for the read-back of a real one to say. A field that
+cannot be named is left out, never defaulted (T-11).
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import unicodedata
@@ -23,6 +27,7 @@ from typing import Any, Final
 
 from personalscraper.api._activation import resolve_optional_secret
 from personalscraper.api.tracker._publish import (
+    Draft,
     NotSent,
     Publication,
     PublicationRules,
@@ -35,7 +40,7 @@ from personalscraper.api.tracker._publish import (
 from personalscraper.api.tracker._quality import after_title
 from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
 from personalscraper.api.transport._auth import ApiKeyAuth
-from personalscraper.api.transport._http import HttpTransport
+from personalscraper.api.transport._http import FormAnswer, HttpTransport
 from personalscraper.api.transport._policy import RateLimitPolicy, RetryPolicy, TransportPolicy
 from personalscraper.conf import ids
 from personalscraper.core.event_bus import EventBus
@@ -47,6 +52,18 @@ log = get_logger("api.tracker.c411_publish")
 
 _UPLOAD_PATH: Final = "/api/torrents"
 _OPTIONS_PATH: Final = "/api/categories/{subcategory}/options"
+_DRAFTS_PATH: Final = "/api/user/drafts"
+_DRAFT_PATH: Final = "/api/user/drafts/{id}"
+#: C411's own page of the upload form, where a draft is saved and opened (the address of a draft's own page is R13).
+_DRAFTS_PAGE: Final = f"{C411_DESCRIPTOR.base_url}/upload"
+#: How many drafts an account holds at most (``docs/reference/c411-api.md`` « Drafts »).
+_MAX_DRAFTS: Final = 15
+#: What a draft's identifier may be: one path segment, nothing that reaches another path.
+_DRAFT_ID: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
+#: The text fields of the upload that a draft's change may name.
+_CHANGEABLE: Final = frozenset({"title", "description", "uploaderNote"})
+#: What stops a publication that a draft leaves to the site: the person fills those in there.
+_FILLED_ON_THE_SITE: Final = frozenset({"category_unknown", "language_unknown", "quality_unknown"})
 #: The transport's name: its breaker and its events are not the searches'.
 _PROVIDER: Final = "c411-upload"
 
@@ -172,9 +189,20 @@ def _quality(publication: Publication) -> str | None:
     return None
 
 
-def _wanted_options(publication: Publication) -> list[tuple[str, str]]:
-    """Return the ``(option type, value)`` slugs a publication sends."""
+def _wanted_options(publication: Publication, *, partial: bool = False) -> list[tuple[str, str]]:
+    """Return the ``(option type, value)`` slugs a publication sends.
+
+    Args:
+        publication: The publication.
+        partial: ``True`` for a draft: an option that has no value is left out; else it stays, empty,
+            and the options' lookup refuses it.
+
+    Returns:
+        The slugs.
+    """
     wanted = [("langue", _language(publication) or ""), ("qualite", _quality(publication) or "")]
+    if partial:
+        wanted = [(kind, slug) for kind, slug in wanted if slug]
     if publication.season is not None:
         season = f"saison-{publication.season}" if publication.season else "hors-saison"
         episode = "saison-complete" if publication.episode is None else f"episode-{publication.episode}"
@@ -218,6 +246,50 @@ def _site_id(body: str) -> str | None:
     return str(identifier) if isinstance(identifier, (int, str)) and identifier != "" else None
 
 
+def _draft_id(body: str) -> str | None:
+    """Return the id a draft's creation answers: ``data.id``, else ``id``, else ``None``."""
+    answer = _decoded(body)
+    if not isinstance(answer, dict):
+        return None
+    data = answer.get("data")
+    for holder in (data if isinstance(data, dict) else {}, answer):
+        identifier = holder.get("id")
+        if isinstance(identifier, (int, str)) and not isinstance(identifier, bool) and identifier != "":
+            return str(identifier)
+    return None
+
+
+def _listed(body: str) -> tuple[Draft, ...]:
+    """Read the list of drafts: ``data``, each entry with an ``id`` and a ``title``.
+
+    Args:
+        body: The answer's body.
+
+    Returns:
+        The drafts, empty only when the answer says the list is empty.
+
+    Raises:
+        ValueError: The answer is not that: an unread list is never an empty one. The message holds
+            nothing of the answer, which may carry a passkey.
+    """
+    answer = _decoded(body)
+    data = answer.get("data") if isinstance(answer, dict) else None
+    drafts: list[Draft] = []
+    for entry in data if isinstance(data, list) else [None]:
+        identifier = entry.get("id") if isinstance(entry, dict) else None
+        title = entry.get("title") if isinstance(entry, dict) else None
+        if not (
+            isinstance(identifier, (int, str))
+            and not isinstance(identifier, bool)
+            and identifier != ""
+            and isinstance(title, str)
+            and title
+        ):
+            raise ValueError(f"{_PROVIDER}: the list of drafts is not understood")
+        drafts.append(Draft(str(identifier), title))
+    return tuple(drafts)
+
+
 def _words(body: str) -> str:
     """Return what a refusal says: its message, else its whole body."""
     answer = _decoded(body)
@@ -228,10 +300,27 @@ def _words(body: str) -> str:
     return body
 
 
-class C411Publisher:
-    """Publish a torrent on C411, in the account's name (a ``TorrentPublisher``).
+def _checked_id(draft_id: str) -> str:
+    """Return a draft id that is one path segment.
 
-    It holds no search client and retries nothing.
+    Args:
+        draft_id: The id.
+
+    Returns:
+        The same id.
+
+    Raises:
+        ValueError: It could reach another path.
+    """
+    if not _DRAFT_ID.fullmatch(draft_id):
+        raise ValueError("a draft id is one path segment of letters, digits, hyphens and underscores")
+    return draft_id
+
+
+class C411Publisher:
+    """Publish a torrent on C411, or keep it there as a draft, in the account's name.
+
+    A ``TorrentPublisher`` and a ``DraftKeeper``. It holds no search client and retries nothing.
     """
 
     def __init__(self, *, upload_key: str | None, passkey: str | None, event_bus: EventBus) -> None:
@@ -371,6 +460,173 @@ class C411Publisher:
             raise Refused(clean_words(_words(answer.body), secrets))
         raise Unanswered(f"{_PROVIDER}: status {answer.status}")
 
+    @property
+    def max_drafts(self) -> int:
+        """Return how many drafts C411 keeps for an account."""
+        return _MAX_DRAFTS
+
+    def drafts(self) -> tuple[Draft, ...]:
+        """Read the account's drafts, one GET.
+
+        Returns:
+            Each draft's id and title; empty only when C411 says there is none.
+
+        Raises:
+            NotSent: There is no upload key.
+            ValueError: The answer is not a 2xx list: it proves nothing, so it is not read as an empty one.
+            Unanswered: No answer came back.
+        """
+        answer = self._call("GET", _DRAFTS_PATH)
+        if not 200 <= answer.status < 300:
+            raise ValueError(f"{_PROVIDER}: the list of drafts answered {answer.status}")
+        return _listed(answer.body)
+
+    def save_draft(self, publication: Publication) -> Draft:
+        """Save the publication as a draft, once.
+
+        The body is the upload's documented names, in JSON, the two files base64-encoded. A field C411 has
+        no value for (the category, the language, the quality) is absent from it, as is an empty
+        description or NFO; the person fills them in on the site.
+
+        Args:
+            publication: Everything kept, the torrent included.
+
+        Returns:
+            The draft; its ``id`` is ``None`` when the answer did not give one.
+
+        Raises:
+            ValueError: The torrent is not built.
+            Refused: C411 answered 4xx, the sixteenth draft included.
+            RulesUnread: The options could not be read; nothing was sent.
+            NotSent: Nothing left.
+            Unanswered: No usable answer came back, a 3xx or a 5xx included.
+        """
+        if publication.torrent is None:
+            raise ValueError("the torrent is not built")
+        issues = tuple(code for code in self._issues(publication) if code not in _FILLED_ON_THE_SITE)
+        if issues or self._transport is None:
+            raise NotSent(f"{_PROVIDER}: {', '.join(issues)}")
+        body: dict[str, Any] = {"title": publication.title}
+        if publication.description:
+            body["description"] = publication.description
+        if publication.category in _SUBCATEGORIES:
+            body["categoryId"] = _VIDEO_CATEGORY
+            body["subcategoryId"] = _SUBCATEGORIES[publication.category]
+            options = self._options(publication, partial=True)
+            if options:
+                body["options"] = options
+        body["torrent"] = base64.b64encode(publication.torrent).decode("ascii")
+        if publication.nfo:
+            body["nfo"] = base64.b64encode(publication.nfo).decode("ascii")
+        answer = self._call("POST", _DRAFTS_PATH, body)
+        if 200 <= answer.status < 300:
+            return Draft(id=_draft_id(answer.body), title=publication.title)
+        raise self._failed(answer)
+
+    def delete_draft(self, draft_id: str) -> bool:
+        """Delete one draft, by the id it was given.
+
+        Args:
+            draft_id: The id of a draft TorrentMate saved.
+
+        Returns:
+            ``False`` when there is no such draft (404).
+
+        Raises:
+            ValueError: The id is not one path segment.
+            Refused: C411 would not.
+            NotSent: Nothing left.
+            Unanswered: No usable answer came back.
+        """
+        answer = self._call("DELETE", _DRAFT_PATH.format(id=_checked_id(draft_id)))
+        return self._settled(answer)
+
+    def change_draft(self, draft_id: str, fields: Mapping[str, str]) -> bool:
+        """Change text fields of a draft, one PATCH.
+
+        Args:
+            draft_id: The id of a draft TorrentMate saved.
+            fields: The upload's names of the fields to change and their new text; only ``title``,
+                ``description`` and ``uploaderNote`` are known.
+
+        Returns:
+            ``False`` when there is no such draft (404).
+
+        Raises:
+            ValueError: The id is not one path segment, or a field is not one of those.
+            Refused: C411 would not.
+            NotSent: Nothing left.
+            Unanswered: No usable answer came back.
+        """
+        unknown = sorted(set(fields) - _CHANGEABLE)
+        if unknown or not fields:
+            raise ValueError(f"no such field to change: {', '.join(unknown) or 'none given'}")
+        answer = self._call("PATCH", _DRAFT_PATH.format(id=_checked_id(draft_id)), dict(fields))
+        return self._settled(answer)
+
+    def draft_url(self, draft_id: str | None) -> str:
+        """Return the page where a draft is read on C411.
+
+        Args:
+            draft_id: The draft's id, ``None`` when the saving gave none.
+
+        Returns:
+            The upload page, which lists the drafts; C411 documents no page of a single draft (R13).
+        """
+        return _DRAFTS_PAGE
+
+    def _settled(self, answer: FormAnswer) -> bool:
+        """Read the answer to a deletion or a change: done, gone, or an error.
+
+        Args:
+            answer: What C411 answered.
+
+        Returns:
+            ``True`` for a 2xx, ``False`` for a 404.
+
+        Raises:
+            Refused: Another 4xx.
+            Unanswered: A 3xx or a 5xx.
+        """
+        if 200 <= answer.status < 300:
+            return True
+        if answer.status == 404:
+            return False
+        raise self._failed(answer)
+
+    def _failed(self, answer: FormAnswer) -> Refused | Unanswered:
+        """Return what a failed write's answer is: a refusal with C411's words, or no usable answer.
+
+        Args:
+            answer: A write's answer that was not a 2xx.
+
+        Returns:
+            The exception to raise.
+        """
+        if 400 <= answer.status < 500:
+            secrets = (self._upload_key or "", self._passkey or "")
+            return Refused(clean_words(_words(answer.body), secrets))
+        return Unanswered(f"{_PROVIDER}: status {answer.status}")
+
+    def _call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> FormAnswer:
+        """Make one call that is never repeated; a draft's answer may hold a passkey, so it is never logged.
+
+        Args:
+            method: The HTTP method.
+            path: The path under C411's address.
+            body: The JSON object sent, ``None`` for none.
+
+        Returns:
+            The status and the body.
+
+        Raises:
+            NotSent: There is no upload key, or the connection was never made.
+            Unanswered: No answer came back.
+        """
+        if self._transport is None:
+            raise NotSent(f"{_PROVIDER}: upload_key_missing")
+        return self._transport.json_once(method, path, body, header="Authorization", prefix="Bearer ")
+
     def fetch(self, published: Published) -> bytes:
         """Fail: C411 is not known to rewrite a torrent, and its answer gives no hash to compare.
 
@@ -392,11 +648,12 @@ class C411Publisher:
         }
         return tuple(code for code, present in found.items() if present)
 
-    def _options(self, publication: Publication) -> dict[str, int | list[int]]:
+    def _options(self, publication: Publication, *, partial: bool = False) -> dict[str, int | list[int]]:
         """Resolve the publication's option slugs to the ids C411 answers now.
 
         Args:
             publication: A publication with nothing else against it.
+            partial: ``True`` for a draft: an option with no value is left out.
 
         Returns:
             The ``options`` field: option type id to value id, a list for a multiple type.
@@ -410,7 +667,7 @@ class C411Publisher:
         try:
             types = transport.get_json_with_header_key(path, header="Authorization", prefix="Bearer ")["data"]
             options: dict[str, int | list[int]] = {}
-            for kind_slug, value_slug in _wanted_options(publication):
+            for kind_slug, value_slug in _wanted_options(publication, partial=partial):
                 kind = _only(types, "name", kind_slug)
                 identifier = int(_only(kind["values"], "value", value_slug)["id"])
                 options[str(int(kind["id"]))] = [identifier] if kind["allowsMultiple"] else identifier
