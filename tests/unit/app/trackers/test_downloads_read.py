@@ -647,12 +647,16 @@ def test_a_published_torrent_cut_then_found_again_is_still_published(
     assert copy.provenance == "published"
 
 
+@pytest.mark.parametrize("other", ["refused", "draft"])
 def test_one_taken_publication_marks_a_hash_two_origins_built(
-    config: Config, stores: Stores, tunnels: TunnelRepository
+    config: Config, stores: Stores, tunnels: TunnelRepository, other: str
 ) -> None:
-    """Two origins holding the same files build one torrent: taken once, it is published."""
+    """Two origins holding the same files build one torrent: taken once, it is published.
+
+    The other origin sorts after the taken one, so its row is the later of the two read.
+    """
     stores.publication("listed")
-    stores.publication("refused", source=HASH_D)
+    stores.publication(other, source=HASH_D)  # type: ignore[arg-type]
     client = FakeClient([entry(HASH_B, tags=[SEED_PURE])])
 
     (row,) = _read(config, stores, tunnels, client).downloads

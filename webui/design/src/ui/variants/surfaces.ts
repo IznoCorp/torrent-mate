@@ -266,6 +266,12 @@ export const keyValueRow = cva(
 );
 
 /**
+ * A value joined by dots, held in one box so that it wraps as a text does inside the row's flex
+ * value. Its box is no `span`: the row styles every `span` below it.
+ */
+export const keyValueName = cva("min-w-0");
+
+/**
  * A block of facts inside a panel keeps its distance from what follows.
  *
  * `spacedAbove` — the same distance from what precedes, for a box that follows a chip: an inline

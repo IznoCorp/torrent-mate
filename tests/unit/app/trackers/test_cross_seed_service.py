@@ -769,6 +769,36 @@ def test_a_pair_that_is_not_searchable_queues_nothing(
     assert _queued(app_store) == []
 
 
+def _draft(store: ConcreteAcquireStore, *, missing: bool) -> None:
+    """Keep the origin as a draft on ``v3x``, still listed there or not."""
+    rows = store.publications
+    assert rows.prepare(_ORIGIN, "v3x", title=_FILM, sheet_digest="digest", asked_by="account", at=_NOW, act="draft")
+    assert rows.built(_ORIGIN, "v3x", _ENTRY)
+    assert rows.claim_sending(_ORIGIN, "v3x", _NOW)
+    assert rows.drafted(_ORIGIN, "v3x", draft_id="d1")
+    if missing:
+        assert rows.draft_missing(_ORIGIN, "v3x", _NOW)
+
+
+@pytest.mark.parametrize("missing", [False, True], ids=["draft", "draft-missing"])
+def test_a_drafted_pair_is_not_searchable(
+    missing: bool, store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
+) -> None:
+    """K7 DESIGN § 2.13: named, it is refused; a swipe asks the others and not it."""
+    _draft(store, missing=missing)
+    service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)
+
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, "v3x")
+    assert refused.value.code is RefusalCode.CROSS_SEED_NOT_SEARCHABLE
+    assert _queued(app_store) == []
+
+    asked = service.search(_CONTROL, _ORIGIN, None)
+
+    assert asked.trackers == ("c411", "draupnirr", "digitalcore")
+    assert _queued(app_store) == [_hand(None)]
+
+
 def test_a_swipe_with_no_due_pair_is_not_searchable(
     store: ConcreteAcquireStore, app_store: AppStore, tmp_path: Path
 ) -> None:

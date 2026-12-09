@@ -149,6 +149,11 @@ class CrossSeedPairView:
     searching: bool = False
     uploading: bool = False
 
+    @property
+    def drafted(self) -> bool:
+        """Whether its tracker keeps its torrent as a draft, or may still: neither searched nor uploaded then."""
+        return self.publication is not None and self.publication.status in ("draft", "draft_missing")
+
 
 @dataclass(frozen=True)
 class TorrentCrossSeed:
@@ -263,21 +268,16 @@ class PairsRead:
             for name in listed:
                 excluded = store.cross_seed_pairs.is_excluded(info_hash, name, keys)
                 view = _view(name, rows.get(name), takes=name in reached, wait=wait, excluded=excluded, holders=holders)
+                view = replace(view, publication=self._publication(publications.get((info_hash, name))))
                 # A request naming no tracker asks those a pass could search.
                 searching = name in by_hand or (
                     None in by_hand
                     and name in switched
                     and not excluded
+                    and not view.drafted
                     and view.state not in ("active", "trackerWithout")
                 )
-                pairs.append(
-                    replace(
-                        view,
-                        searching=searching,
-                        uploading=(info_hash, name) in uploads,
-                        publication=self._publication(publications.get((info_hash, name))),
-                    )
-                )
+                pairs.append(replace(view, searching=searching, uploading=(info_hash, name) in uploads))
             found[info_hash] = TorrentCrossSeed(
                 pairs=tuple(pairs),
                 # No pair is excluded under an empty tracker name, so this asks the title alone.

@@ -26,8 +26,9 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { Chip } from "../chip";
 import { PosterArtwork } from "../poster";
 import { Icon } from "../../ui/icon";
+import { Breakable } from "../breakable";
 import { useUiState } from "../../lib/store-access";
-import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, sheetPoster, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
+import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, sheetPoster, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
   isCurrentPlace,
   refuseBlock,
@@ -150,6 +151,9 @@ function NoteBlock({
   );
 }
 
+// Where a release name may wrap: after each of its dots, never inside one of its words.
+const AFTER_A_DOT = /(?<=\.)/;
+
 function FactsBlock({
   block,
 }: {
@@ -171,7 +175,7 @@ function FactsBlock({
             {line.pipValue ? (
               <span className={statusDot({ tone: line.pipValue as StatusTone })} data-part="status-dot" />
             ) : null}
-            {line.v}
+            {line.dotted ? <bdi className={keyValueName()}><Breakable text={line.v} at={AFTER_A_DOT} /></bdi> : line.v}
           </span>
         </div>
       ))}

@@ -367,3 +367,25 @@ class Stores:
                 cross_seed_of=cross_seed_of,
             )
         )
+
+
+class KeeperFake:
+    """A publisher that keeps drafts: only what a page needs, beside the capability's other members."""
+
+    max_drafts = 1
+
+    def drafts(self) -> tuple[()]:
+        """Hold none."""
+        return ()
+
+    def save_draft(self, publication: object) -> None:
+        """Never asked by a read."""
+        raise AssertionError("a read saves nothing")
+
+    def delete_draft(self, draft_id: str) -> bool:
+        """Never asked by a read."""
+        raise AssertionError("a read deletes nothing")
+
+    def draft_url(self, draft_id: str | None) -> str:
+        """Name the draft's page."""
+        return f"https://tracker.invalid/drafts/{draft_id}"

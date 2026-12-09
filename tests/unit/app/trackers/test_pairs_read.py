@@ -27,6 +27,7 @@ from tests.unit.app.trackers.read_fixtures import (
     HASH_B,
     HASH_C,
     NOW,
+    KeeperFake,
     NoTunnels,
     Stores,
     config_with,
@@ -257,6 +258,19 @@ def test_a_search_asked_by_hand_names_its_pairs(
     assert [pair.tracker for pair in read.pairs if pair.searching] == searching
 
 
+@pytest.mark.parametrize("state", ["draft", "draft_missing"])
+def test_a_search_naming_no_tracker_asks_no_drafted_pair(test_config: Config, stores: Stores, state: str) -> None:
+    """A draft holds the pair's one attempt: it reads no search (K7 DESIGN § 2.13)."""
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="noMatch", at=NOW)
+    stores.publication(state)  # type: ignore[arg-type]
+
+    read = _by_tracker(
+        _read(_config(test_config), stores, _origin(), asked=(CrossSeedJob(HASH_A, None, by_hand=True),))[HASH_A]
+    )
+
+    assert (read["v3x"].searching, read["draupnirr"].searching) == (False, True)
+
+
 def test_the_failures_are_the_engines_and_the_two_of_an_upload() -> None:
     """A mismatch is not one; the engine's own set cannot drift from the read's."""
     assert CROSS_SEED_FAILURES == _FAILURES | {"creation_failed", "publish_failed"}
@@ -362,35 +376,13 @@ def test_a_request_says_its_own_act(
     assert (read["draupnirr"].searching, read["draupnirr"].uploading) == (False, False)
 
 
-class _Keeper:
-    """A publisher that keeps drafts: only what a page needs, beside the capability's other members."""
-
-    max_drafts = 1
-
-    def drafts(self) -> tuple[()]:
-        """Hold none."""
-        return ()
-
-    def save_draft(self, publication: object) -> None:
-        """Never asked by a read."""
-        raise AssertionError("a read saves nothing")
-
-    def delete_draft(self, draft_id: str) -> bool:
-        """Never asked by a read."""
-        raise AssertionError("a read deletes nothing")
-
-    def draft_url(self, draft_id: str | None) -> str:
-        """Name the draft's page."""
-        return f"https://tracker.invalid/drafts/{draft_id}"
-
-
 def test_a_drafts_page_is_its_publishers_that_keeps_drafts() -> None:
     """A tracker whose publisher keeps none, or with no publisher, has no page; the table is built once."""
     built: list[int] = []
 
     def publishers() -> dict[str, object]:
         built.append(1)
-        return {"c411": _Keeper(), "v3x": object()}
+        return {"c411": KeeperFake(), "v3x": object()}
 
     page = draft_pages(publishers)  # type: ignore[arg-type]
     assert built == []

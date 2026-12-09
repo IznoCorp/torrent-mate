@@ -64,7 +64,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
   const code = episodeCode(entry);
   const medium = entry.ids === null ? say("unknown") : code === "" ? entry.title : `${entry.title} · ${code}`;
   const lines: FactLine[] = [
-    { c: say("name"), v: entry.name },
+    { c: say("name"), v: entry.name, dotted: true },
     { c: say("medium"), v: medium },
     ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: entry.tracker }]),
     { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].word}`) },

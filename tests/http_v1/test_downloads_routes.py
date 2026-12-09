@@ -28,6 +28,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor import cross_seed_execution
 from personalscraper.app.supervisor.model import CrossSeedJob, RunKind, RunRequest, RunTrigger
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
@@ -52,6 +53,7 @@ from tests.unit.app.trackers.read_fixtures import (
     HASH_C,
     NOW,
     FakeClient,
+    KeeperFake,
     Session,
     UnreachableClient,
     config_with,
@@ -405,6 +407,36 @@ class TestReadDownloads:
         [pair] = origin["crossSeed"]["pairs"]
         assert pair["publication"] == {"status": "pending", "sentAt": NOW - 10, "draftAt": None, "draftUrl": None}
         assert (origin["provenance"], copy["provenance"]) == ("downloaded", "published")
+
+    def test_a_drafts_page_is_served_as_its_publisher_names_it(
+        self,
+        v1_client: Callable[..., TestClient],
+        store: ConcreteAcquireStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The composed read asks the publisher table of the worker for a draft's page."""
+        rows = store.publications
+        assert rows.prepare(
+            HASH_A, "v3x", title="Release", sheet_digest="digest", asked_by="account", at=NOW - 20, act="draft"
+        )
+        assert rows.built(HASH_A, "v3x", HASH_B)
+        assert rows.claim_sending(HASH_A, "v3x", NOW - 10)
+        assert rows.drafted(HASH_A, "v3x", draft_id="d1")
+        # Replaced before the services are built: they take the table at their composition.
+        monkeypatch.setattr(cross_seed_execution, "publishers_of", lambda bus: {"v3x": KeeperFake()})
+        _lend(monkeypatch, DeletingClient([entry(HASH_A, tags=["c411"])]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [download] = response.json()["downloads"]
+        [pair] = download["crossSeed"]["pairs"]
+        assert pair["publication"] == {
+            "status": "draft",
+            "sentAt": None,
+            "draftAt": NOW - 10,
+            "draftUrl": "https://tracker.invalid/drafts/d1",
+        }
 
     def test_a_hand_search_being_run_still_reads_searching(
         self,
