@@ -99,7 +99,7 @@ function pair(fields: Partial<Schemas["CrossSeedPair"]> = {}): Schemas["CrossSee
   return {
     tracker: TRACKER, state: "noMatch", reason: null, candidate: null, via: null, trackerReason: null,
     uploadIssue: null, publication: null, waitReason: null, at: null, stoppedAt: null, stopCause: null,
-    entryHash: null, excluded: false, searching: false, uploading: false, ...fields,
+    entryHash: null, adopted: false, entryShared: false, excluded: false, searching: false, uploading: false, ...fields,
   };
 }
 

@@ -290,8 +290,8 @@ class CrossSeedService:
             )
 
         # 8. Every due tracker, each to its own outcome. ``held`` are the entries this origin already
-        # has in the client: none of them is a candidate again.
-        held = {info_hash.lower()}
+        # has in the client, and the origins it is itself the cross-seed of: none is a candidate again.
+        held = {info_hash.lower()} | self._copied_from(info_hash)
         held.update(p.entry_hash for p in self._store.cross_seed_pairs.of_source(info_hash) if p.entry_hash)
         origin_tracker = self._entry_tracker.of(item)
         for tracker in due:
@@ -452,6 +452,27 @@ class CrossSeedService:
             return due, None
         all_recent = bool(targets) and not by_hand and recent.issuperset(targets)
         return [], "all_excluded_recent" if all_recent else "nothing_due"
+
+    def _copied_from(self, info_hash: str) -> set[str]:
+        """Return the hashes this torrent is itself a cross-seed of, however far.
+
+        Torrents the operator grabbed with the same files on several trackers could adopt each other in a
+        ring: every one would then read as a copy and none as an origin.
+
+        Args:
+            info_hash: The origin of this pass.
+
+        Returns:
+            Their lower-case hashes.
+        """
+        found: set[str] = set()
+        wanted = [info_hash]
+        while wanted:
+            for pair in self._store.cross_seed_pairs.by_entry(wanted.pop()):
+                if pair.source_hash not in found:
+                    found.add(pair.source_hash)
+                    wanted.append(pair.source_hash)
+        return found
 
     def publication_service(
         self,
@@ -713,6 +734,11 @@ class CrossSeedService:
         """
         written: CrossSeedWrite | None = None
         if outcome.state != "stopped":
+            adopted = outcome.state == "active" and not outcome.added
+            if adopted and outcome.entry_hash is not None:
+                # Taken from another origin's pair, which injected it: not the operator's own torrent.
+                holders = self._store.cross_seed_pairs.by_entry(outcome.entry_hash)
+                adopted = not any(one.state == "active" and not one.adopted for one in holders)
             written = self._store.cross_seed_pairs.write_outcome(
                 source_hash,
                 tracker,
@@ -724,7 +750,7 @@ class CrossSeedService:
                 entry_hash=outcome.entry_hash,
                 keep_claim=not outcome.added,
                 failures=_FAILURES,
-                adopted=outcome.state == "active" and not outcome.added,
+                adopted=adopted,
             )
             if not written:
                 logger.info("acquire.cross_seed.pair_claimed", info_hash=source_hash, tracker=tracker)

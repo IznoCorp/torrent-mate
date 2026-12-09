@@ -159,6 +159,17 @@ async function writeSwitch(tracker: string, on: boolean, stopRunning: boolean): 
 }
 
 /**
+ * Whether cutting one origin's pair leaves its entry in the client: the operator's
+ * own torrent, or one another running pair holds.
+ *
+ * @param pair A running pair.
+ * @returns True when the torrent stays, with its obligation.
+ */
+function staysWhenCut(pair: Schemas["CrossSeedPair"]): boolean {
+  return pair.adopted || pair.entryShared;
+}
+
+/**
  * Opens the confirmation for turning one tracker's cross-seed off.
  *
  * @param tracker The tracker's configured name.
@@ -167,7 +178,8 @@ export function openSwitchConfirm(tracker: string): void {
   void held().then(([downloads, obligations]) => {
     const running = downloads.downloads.flatMap((entry) => entry.crossSeed?.pairs ?? [])
       .filter((pair) => pair.tracker === tracker && pair.state === "active");
-    const ending = runningOn(running.flatMap((pair) => pair.entryHash === null ? [] : [pair.entryHash]), obligations.items);
+    const ending = runningOn(
+      running.flatMap((pair) => pair.adopted || pair.entryHash === null ? [] : [pair.entryHash]), obligations.items);
     // UNCHECKED BY DEFAULT (round 9 Q5): the switch cuts NEW cross-seeds only.
     let stopRunning = false;
     const body: DialogBlock[] = [
@@ -225,7 +237,8 @@ export function openCutConfirm(infoHash: string, tracker: string): void {
     const origin = originOf(downloads, infoHash);
     const pair = origin?.crossSeed?.pairs.find((one) => one.tracker === tracker);
     if (origin === undefined || pair === undefined) return;
-    const ending = runningOn(pair.entryHash === null ? [] : [pair.entryHash], obligations.items);
+    const kept = staysWhenCut(pair);
+    const ending = runningOn(kept || pair.entryHash === null ? [] : [pair.entryHash], obligations.items);
     dialog?.open({
       heading: say("cutHeading", { tracker }),
       body: [
@@ -233,8 +246,8 @@ export function openCutConfirm(infoHash: string, tracker: string): void {
           type: "paragraph",
           runs: [{
             text: origin.tracker === null
-              ? say("cutBodyAlone", { title: origin.title, tracker })
-              : say("cutBody", { title: origin.title, tracker, origin: origin.tracker }),
+              ? say(kept ? "cutBodyKeptAlone" : "cutBodyAlone", { title: origin.title, tracker })
+              : say(kept ? "cutBodyKept" : "cutBody", { title: origin.title, tracker, origin: origin.tracker }),
           }],
         },
         { type: "paragraph", runs: [{ text: say("cutMemory", { tracker }) }] },
@@ -268,15 +281,19 @@ export function openTitleConfirm(infoHash: string): void {
     const origin = originOf(downloads, infoHash);
     if (origin === undefined) return;
     const running = (origin.crossSeed?.pairs ?? []).filter((pair) => pair.state === "active");
-    const ending = runningOn(running.flatMap((pair) => pair.entryHash === null ? [] : [pair.entryHash]), obligations.items);
+    const leaving = running.filter((pair) => !staysWhenCut(pair));
+    const kept = running.filter(staysWhenCut);
+    const ending = runningOn(leaving.flatMap((pair) => pair.entryHash === null ? [] : [pair.entryHash]), obligations.items);
+    const named = (key: string, pairs: typeof running) => pairs.length === 0 ? [] : [{
+      type: "paragraph" as const,
+      runs: [{ text: say(key, { trackers: pairs.map((pair) => pair.tracker).join(", ") }) }],
+    }];
     dialog?.open({
       heading: say("titleHeading", { title: origin.title }),
       body: [
         { type: "paragraph", runs: [{ text: say("titleBody") }] },
-        ...(running.length === 0 ? [] : [{
-          type: "paragraph" as const,
-          runs: [{ text: say("titleRunning", { trackers: running.map((pair) => pair.tracker).join(", ") }) }],
-        }]),
+        ...named("titleRunning", leaving),
+        ...named("titleKept", kept),
         ...running.filter(isPublished).map((published) => ({
           type: "paragraph" as const, runs: [{ text: say("cutPublished", { tracker: published.tracker }) }],
         })),
