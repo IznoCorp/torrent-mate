@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 119 |
-| operations v1 serves | 115 |
-| required and not served | 4 |
+| operations v1 serves | 119 |
+| required and not served | 0 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -39,12 +39,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 ## 1. Operations the interface requires and v1 does not serve
 
-| operation | operationId | what it is for |
-| --- | --- | --- |
-| `DELETE /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload/draft` | `discardCrossSeedDraft` | Delete one draft from the tracker |
-| `GET /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `readCrossSeedUpload` | What publishing one origin's files on one tracker would send |
-| `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker, or keep it there as a draft |
-| `PUT /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome` | `settleCrossSeedUpload` | Say whether an unanswered publication, or a draft, is on the tracker |
+None.
 
 ## 2. Operations both declare, whose response carries different property names
 

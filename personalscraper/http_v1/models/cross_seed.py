@@ -1,4 +1,4 @@
-"""The cross-seed's bodies: the medium's block and the four gestures' requests and answers.
+"""The cross-seed's bodies: the medium's block, the gestures' and the upload's requests and answers.
 
 The pairs are the downloads' own :class:`~personalscraper.http_v1.models.downloads.CrossSeedPairModel`, as
 the contract's ``MediaCrossSeedOrigin`` names the same ``CrossSeedPair``.
@@ -7,11 +7,15 @@ the contract's ``MediaCrossSeedOrigin`` names the same ``CrossSeedPair``.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal
+
+from pydantic import StrictBool
 
 from personalscraper.app.trackers.cross_seed import Cut, Exclusion, SearchAsked
 from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedOrigin
+from personalscraper.app.trackers.publication import DraftDiscarded, UploadQueued, UploadSettled, UploadSheet
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.http_v1.models.downloads import CrossSeedPairModel
+from personalscraper.http_v1.models.downloads import CrossSeedPairModel, UploadIssueName
 
 
 class MediaCrossSeedOriginModel(ContractModel):
@@ -138,3 +142,154 @@ class CrossSeedExclusionModel(ContractModel):
             The body.
         """
         return cls(info_hash=exclusion.info_hash, tracker=exclusion.tracker, excluded=exclusion.excluded)
+
+
+class PublicationFileModel(ContractModel):
+    """The contract's ``PublicationFile``: one file a publication would share.
+
+    Attributes:
+        name: Its path inside the torrent.
+        size: Bytes.
+    """
+
+    name: str
+    size: int
+
+
+class PublicationSheetModel(ContractModel):
+    """The contract's ``PublicationSheet``: what a publication would send but the ``.torrent``.
+
+    Attributes:
+        tracker: Where it would be published.
+        digest: A hash of the whole sheet, sent back with the ask.
+        title: The release's own name.
+        category: The tracker's category in its words, ``None`` when unknown.
+        language: The languages declared, ``None`` when unknown.
+        quality: The source and definition declared, ``None`` when unknown.
+        nfo: The information file's text.
+        description: The description, in the tracker's language.
+        files: The files it would share.
+        total_size: Their bytes together.
+        issues: What keeps TorrentMate from sending it.
+        drafts: Whether this tracker keeps drafts and TorrentMate can write them.
+        draft_issues: What stops a draft.
+    """
+
+    tracker: str
+    digest: str
+    title: str
+    category: str | None
+    language: str | None
+    quality: str | None
+    nfo: str | None
+    description: str | None
+    files: list[PublicationFileModel]
+    total_size: int
+    issues: list[UploadIssueName]
+    drafts: bool
+    draft_issues: list[UploadIssueName]
+
+    @classmethod
+    def from_sheet(cls, sheet: UploadSheet) -> PublicationSheetModel:
+        """Map the service's answer.
+
+        Args:
+            sheet: The sheet as it was read.
+
+        Returns:
+            The body.
+        """
+        return cls.model_validate(sheet, from_attributes=True)
+
+
+class UploadCrossSeedBody(ContractModel):
+    """``uploadCrossSeed``'s body.
+
+    Attributes:
+        sheet: The digest of the sheet the person read.
+        act: What is asked; it has no default, so a request that does not say publishes nothing.
+    """
+
+    sheet: str
+    act: Literal["publication", "draft"]
+
+
+class CrossSeedUploadQueuedModel(ContractModel):
+    """``uploadCrossSeed``'s acceptance.
+
+    Attributes:
+        queued: Always true: the ask is in the engine's queue.
+        tracker: Where the torrent will be published.
+    """
+
+    queued: bool
+    tracker: str
+
+    @classmethod
+    def from_queued(cls, queued: UploadQueued) -> CrossSeedUploadQueuedModel:
+        """Map the service's answer.
+
+        Args:
+            queued: The ask as it was queued.
+
+        Returns:
+            The body.
+        """
+        return cls(queued=True, tracker=queued.tracker)
+
+
+class SettleCrossSeedUploadBody(ContractModel):
+    """``settleCrossSeedUpload``'s body.
+
+    Attributes:
+        published: Whether it is on the tracker's site. Strict: « not there » removes an entry, so a
+            string or a number is refused ``request.invalid``, never read as a boolean.
+    """
+
+    published: StrictBool
+
+
+class CrossSeedUploadSettledModel(ContractModel):
+    """``settleCrossSeedUpload``'s answer.
+
+    Attributes:
+        tracker: The pair's tracker.
+        published: What was recorded.
+    """
+
+    tracker: str
+    published: bool
+
+    @classmethod
+    def from_settled(cls, settled: UploadSettled) -> CrossSeedUploadSettledModel:
+        """Map the service's answer.
+
+        Args:
+            settled: The word as it was written.
+
+        Returns:
+            The body.
+        """
+        return cls(tracker=settled.tracker, published=settled.published)
+
+
+class CrossSeedDraftDiscardedModel(ContractModel):
+    """``discardCrossSeedDraft``'s answer.
+
+    Attributes:
+        tracker: The pair's tracker.
+    """
+
+    tracker: str
+
+    @classmethod
+    def from_discarded(cls, discarded: DraftDiscarded) -> CrossSeedDraftDiscardedModel:
+        """Map the service's answer.
+
+        Args:
+            discarded: The deletion.
+
+        Returns:
+            The body.
+        """
+        return cls(tracker=discarded.tracker)

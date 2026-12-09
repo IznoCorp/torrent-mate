@@ -6,9 +6,10 @@
 // fails here rather than reaching a server that answers 404. Then the layer
 // itself is installed over a recording network, and a call is made the way the
 // interface makes it: on the design host a served operation reaches the
-// network once and is recorded with the status the network gave; an unserved
-// one, and every operation of any other build, is answered by the mocks and
-// reaches nothing.
+// network once and is recorded with the status the network gave; a path no
+// contract declares, and every operation of any other build, is answered by the
+// mocks and reaches nothing. v1 serves every operation of the contract, so no
+// declared one is left to stand for an unserved one.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import V1 from "../../../../contract/openapi.generated.json";
 import CONTRACT from "../../../../contract/openapi.json";
@@ -51,7 +52,7 @@ describe("the operations v1 serves", () => {
   it("pass through on the design host only", () => {
     for (const id of SERVED) expect(passesThrough(id, false)).toBe(false);
     expect(passesThrough("signIn", true)).toBe(true);
-    expect(passesThrough("uploadCrossSeed", true)).toBe(false);
+    expect(passesThrough("noContractDeclaresThis", true)).toBe(false);
   });
 
   it("on the design host, the library and media operations pass through, with the account ones", () => {
@@ -122,10 +123,9 @@ describe("the layer, installed", () => {
     }
   });
 
-  it("on the design host, answers an unserved operation from the mocks", async () => {
+  it("on the design host, answers a path no contract declares itself, and reaches nothing", async () => {
     vi.stubGlobal("__DESIGN_HOST__", true);
-    expect((await ask("/api/v1/torrents/66e23ab395c438b7db4f7c855bd451d8bb1f0046/cross-seed/draupnirr.xyz/upload")).status)
-      .toBe(200);
+    expect((await ask("/api/v1/no-contract-declares-this")).status).toBe(404);
     expect(network).not.toHaveBeenCalled();
   });
 
