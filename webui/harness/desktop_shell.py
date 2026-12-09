@@ -19,6 +19,8 @@ WHAT IS READ, out of the harness's phone frame, with a pointer and no touch:
      the port; inside the frame at 1280 the same.
   8. the two rules meet: the pinned menu's head line and the top bar's line are the same line, open
      and folded, at 1280 and 1024.
+  9. the refused deck says why: the Discover deck over a refused suggestions read shows its error
+     surface with its retry, in the body, and no deck.
 
 The lot's reader, N-bis (2026-10-01), red on `edd817f08`:
 
@@ -225,6 +227,24 @@ async def head_lines_meet(browser, journal):
         await context.close()
 
 
+REFUSED_DECK = """() => {
+  const body = document.querySelector('[data-region="discover/body"]');
+  const error = body?.querySelector('[data-part="surface-error"]');
+  return {error: !!error, retry: !!error?.querySelector('[data-part="surface-error/retry"]'), deck: !!body?.querySelector('.deck')};
+}"""
+
+
+async def refused_deck_says_why(browser, journal):
+    """Hold 9: the deck over a refused read draws its error surface and retry, and no pile."""
+    context, page = await cold_at(browser, "acq", 1280, 800)
+    await page.evaluate("(id) => window.__go(id)", "discover-deck-refused")
+    await page.wait_for_timeout(SETTLED)
+    seen = await page.evaluate(REFUSED_DECK)
+    journal.check("9: 1280 × 800, the Discover deck over a refused read: the error surface with its retry, no pile",
+                  seen == {"error": True, "retry": True, "deck": False}, f"{seen}")
+    await context.close()
+
+
 async def main():
     journal = Journal("R480 — the desktop shell: the menu pinned beside a reading column")
     errors = []
@@ -278,6 +298,7 @@ async def main():
         await menu_from_a_topic(browser, journal)
         await every_entry_seen(browser, journal)
         await head_lines_meet(browser, journal)
+        await refused_deck_says_why(browser, journal)
 
         context, page = await open_page(browser)
         seen = await read_at(page, "acq-follows-list", phone)
