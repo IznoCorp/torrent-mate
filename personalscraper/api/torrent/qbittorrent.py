@@ -510,7 +510,8 @@ class QBitClient(
         """Inject a .torrent at *save_path*, add paused, optionally recheck.
 
         Uses :meth:`qbittorrentapi.Client.torrents_add` with *save_path*,
-        ``is_skip_checking=False``, and ``is_paused`` per *paused*. The info-hash
+        ``is_skip_checking=False``, ``use_download_path=False`` (the data stays on
+        *save_path* whatever the check finds), and ``is_paused`` per *paused*. The info-hash
         is computed from *torrent_bytes* via :func:`_bencode_info_hash` before the
         add — needed for idempotent return on duplicate (Conflict409) and for the
         recheck. A duplicate add (``Conflict409Error``) is idempotent success
@@ -544,8 +545,11 @@ class QBitClient(
             "save_path": save_path,
             "is_skip_checking": False,
             "is_paused": paused,
+            # The data is already on save_path and may be another torrent's: with the client's
+            # incomplete folder on, a check ending under 100 % would move it there.
+            "use_download_path": False,
         }
-        # Sent only when set, so an unscoped inject is the same request as before.
+        # Sent only when set: an unscoped inject names no category and no tag.
         if category is not None:
             kwargs["category"] = category
         if tags:
