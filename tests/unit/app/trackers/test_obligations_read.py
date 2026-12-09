@@ -132,3 +132,13 @@ def test_a_cross_seed_obligation_names_its_origin(stores: Stores) -> None:
     assert rows[HASH_A].cross_seed_of is None
     assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(info_hash=HASH_A, title="The Show", media=MediaRef(tvdb_id=5))
     assert rows[HASH_C].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title=HASH_D, media=None)
+
+
+def test_a_cross_seed_origin_without_acquisition_is_named_by_its_own_obligation(stores: Stores) -> None:
+    """An origin nothing grabbed reads as its own obligation's name, not as its hash (K6 P18 D2)."""
+    stores.obligation(HASH_B, "v3x", cross_seed_of=HASH_D)
+    stores.obligation(HASH_D, dispatched_path="/library/Origin Show/Origin Show S01E02.mkv")
+
+    rows = _read(stores)
+
+    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title="Origin Show S01E02", media=None)

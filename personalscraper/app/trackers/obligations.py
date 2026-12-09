@@ -17,7 +17,7 @@ from personalscraper.app.trackers.media import composed_title, follow_title, wan
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import ObligationRecord, ReleasedBy, SatisfiedBy, WantedItem
+    from personalscraper.acquire.domain import ObligationRecord, ReleasedBy, SatisfiedBy, SeedObligation, WantedItem
     from personalscraper.core.identity import MediaRef
 
 __all__ = ["CrossSeedOrigin", "Obligation", "ObligationsRead"]
@@ -103,6 +103,7 @@ class ObligationsRead:
             hashes = {record.obligation.info_hash for record in records}
             hashes |= {record.obligation.cross_seed_of for record in records if record.obligation.cross_seed_of}
             wanted = wanted_by_hash(store, hashes)
+            by_hash = {record.obligation.info_hash.lower(): record.obligation for record in records}
             counts: dict[str, int | None] = {}
             rows = []
             for record in records:
@@ -110,12 +111,16 @@ class ObligationsRead:
                 if tracker not in counts:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
-                rows.append(_obligation(store, record, wanted, counts[tracker]))
+                rows.append(_obligation(store, record, wanted, by_hash, counts[tracker]))
         return tuple(rows)
 
 
 def _obligation(
-    store: AcquireStore, record: ObligationRecord, wanted: dict[str, WantedItem], hit_and_run_count: int | None
+    store: AcquireStore,
+    record: ObligationRecord,
+    wanted: dict[str, WantedItem],
+    obligations: dict[str, SeedObligation],
+    hit_and_run_count: int | None,
 ) -> Obligation:
     """Build one obligation's row.
 
@@ -123,6 +128,7 @@ def _obligation(
         store: The open store.
         record: The stored row with its facts.
         wanted: The acquisitions by grabbed hash.
+        obligations: The stored obligations by lower-case hash, for an origin's own name.
         hit_and_run_count: The tracker account's count.
 
     Returns:
@@ -134,6 +140,10 @@ def _obligation(
         origin_hash = stored.cross_seed_of.lower()
         acquisition = wanted.get(origin_hash)
         title = follow_title(store, acquisition.followed_id) if acquisition is not None else None
+        if title is None and origin_hash in obligations:
+            # The origin is held by an obligation of its own: name it as that obligation is named.
+            origin_stored = obligations[origin_hash]
+            title = composed_title(store, acquisition, origin_stored.dispatched_path)
         origin = CrossSeedOrigin(
             info_hash=origin_hash,
             title=title or origin_hash,
