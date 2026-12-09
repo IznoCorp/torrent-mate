@@ -3365,6 +3365,14 @@
         "recheck_failed": {
           "title": "Cross-seed en échec",
           "body": "{{title}} sur {{tracker}} : la vérification des fichiers a échoué."
+        },
+        "creation_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : rien n'a été publié."
+        },
+        "publish_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : le tracker n'a pas confirmé l'envoi du torrent."
         }
       }
     },

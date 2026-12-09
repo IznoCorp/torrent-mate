@@ -72,7 +72,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["DiscardResult", "PublicationClient", "PublicationResult", "PublicationService"]
+__all__ = ["FOLLOW_WINDOW_S", "DiscardResult", "PublicationClient", "PublicationResult", "PublicationService"]
 
 log = get_logger("acquire.publication")
 
@@ -104,7 +104,7 @@ DiscardResult = Literal["deleted", "no_draft", "missing", "busy", "tracker_unava
 _ANNOUNCE_WAIT_S: Final = 60
 _ANNOUNCE_POLL_S: Final = 2
 #: How long a publication the tracker has yet to list is asked about.
-_FOLLOW_S: Final = 30 * 86_400
+FOLLOW_WINDOW_S: Final = 30 * 86_400
 #: The states of a publication the tracker keeps as a draft, or may.
 _DRAFT_STATES: Final = ("draft", "draft_missing")
 #: The rejections of a candidate that was never read: it may be the very torrent about to be made.
@@ -311,7 +311,7 @@ class PublicationService:
                 return
             if publication.state not in ("sent", "unanswered", "draft_missing"):
                 return
-            if publication.sent_at is None or self._wall_clock() - publication.sent_at > _FOLLOW_S:
+            if publication.sent_at is None or self._wall_clock() - publication.sent_at > FOLLOW_WINDOW_S:
                 return
             config = self._read_config()
             provider = config.tracker.providers.get(tracker)
@@ -319,15 +319,18 @@ class PublicationService:
             if not config.cross_seed.enabled or provider is None or not provider.enabled:
                 return
             if tracker not in self._registry.queryable_for(str(media_type)):
+                # Dated all the same: undated, it would be chosen before the tracker's others at every pass.
+                publications.followed(source, tracker, self._wall_clock())
                 return
             if not take_search_turn(
                 self._store.cross_seed, config.cross_seed, wall_clock=self._wall_clock, sleep=self._sleep
             ):
                 return
+            # Dated as it is asked: a tracker that does not answer is not asked again before the next day.
+            publications.followed(source, tracker, self._wall_clock())
             search = self._registry.search_candidates(publication.title, media_type, only=[tracker])
             if tracker not in search.queried_names or tracker in search.errored_names:
                 return
-            publications.followed(source, tracker, self._wall_clock())
             wanted = {publication.info_hash, publication.site_hash} - {None}
             matched = next(
                 (
@@ -1468,12 +1471,27 @@ class PublicationService:
                 pairs.begin_attempt(source, tracker, kept, self._wall_clock())
 
     def _rejected(self, publication: CrossSeedPublication, reason: CrossSeedReason) -> None:
-        """Say a publication's failure, so that an open page leaves « en file »."""
+        """Say a publication's failure, so that an open page leaves « en file ».
+
+        One the tracker took is not named: it is online, and a named failure is pushed as nothing published.
+        """
+        taken = publication.state in ("sent", "listed")
         self._event_bus.emit(
             CrossSeedRejected(
                 info_hash=publication.info_hash or "unknown",
                 tracker=publication.tracker,
                 reason=reason,
                 source_hash=publication.source_hash,
+                publication=None if taken else publication.prepared_at,
+                origin_tracker=self._origin_tracker(publication.source_hash),
             )
         )
+
+    def _origin_tracker(self, source: str) -> str | None:
+        """Return the tracker the origin runs on, ``None`` when nothing says it or the client is silent."""
+        try:
+            item = next(iter(self._client.get_by_hashes({source})), None)
+            return None if item is None else EntryTracker(self._read_config()).of(item)
+        except Exception as exc:  # noqa: BLE001 — it only aims a link: the failure is said all the same
+            log.warning("acquire.publication.origin_tracker_unread", info_hash=source, error=type(exc).__name__)
+            return None

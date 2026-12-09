@@ -155,7 +155,7 @@ def _catalogue(config: Config, settings: Settings) -> JobResult:
 
 
 def _cross_seed_sweep(config: Config, settings: Settings) -> JobResult:
-    """Ask the back-catalogue's next torrents of the cross-seed lane.
+    """Ask the publications' follow-ups and the back-catalogue's next torrents of the cross-seed lane.
 
     Args:
         config: Loaded configuration.
