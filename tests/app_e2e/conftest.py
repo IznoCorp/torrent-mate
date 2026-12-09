@@ -32,6 +32,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI
 
+from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.app.accounts.credentials import OwnerPlexIdentity
 from personalscraper.app.composition import build_app_services
 from personalscraper.conf.models.config import Config
@@ -39,7 +40,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
-from tests.unit.app.library.world import FixtureIndex
+from tests.unit.app.library.world import FakeClient, FixtureIndex
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page
@@ -89,6 +90,37 @@ class AppServer:
     origin: str
     owner_session: str
     library: SeededLibrary
+
+
+class OfflineProviders:
+    """The metadata providers of the lane: they answer from a table, never from the network.
+
+    The lane holds no provider key, here or in continuous integration, and a medium's sheet is read
+    from its provider.
+    """
+
+    def __init__(self) -> None:
+        """Hold TMDB's answer for the seeded movie; TVDB knows nothing."""
+        heat = MediaDetails(
+            provider="tmdb",
+            provider_id="949",
+            title=SeededLibrary().movie,
+            year=1995,
+            overview="Provider synopsis.",
+            external_ids={"imdb": "tt0113277"},
+        )
+        self._clients = {"tmdb": FakeClient(movies={"949": heat}), "tvdb": FakeClient()}
+
+    def get(self, provider: str) -> FakeClient:
+        """Return the client of ``provider``.
+
+        Args:
+            provider: ``"tmdb"`` or ``"tvdb"``.
+
+        Returns:
+            The table-backed client.
+        """
+        return self._clients[provider]
 
 
 def _free_port() -> int:
@@ -227,6 +259,7 @@ def app_server(test_config: Config, published_client: Path) -> Iterator[AppServe
         Settings(_env_file=None),
         event_bus=EventBus(),
         interface=published_client,  # type: ignore[call-arg]
+        providers=OfflineProviders(),  # type: ignore[arg-type]
     )
     with running(app) as origin:
         yield AppServer(origin=origin, owner_session=token, library=library)
