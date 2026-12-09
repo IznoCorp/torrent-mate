@@ -431,14 +431,18 @@ for a multiple type): `{"1": [2, 4], "2": 25, "7": 121, "6": 96}`.
 
 The guide's music example also sends types `15` and `16`, which no source names.
 
-Common values (the full list is the endpoint's):
+**What the endpoint answered on 2026-12-09** (captures `drafts-options.json`, series sub-category 7; a
+film's, 6, lacks Saison and Épisode) differs from the guide above: there is **no « Qualité » type**
+(nor « Système ») in either, and the language slugs are longer. The slug is the key an engine
+matches on, so the guide's table is not to be trusted:
 
-| Type      | Values                                                                                                                                                         |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Langue  | 1 Anglais, 2 Français (VFF), 3 Muet, 4 Multi (FR inclus), 5 Multi (QC inclus), 6 Québécois (VFQ), 7 VFSTFR, 8 VOSTFR, 422 Multi VF2 (FR+QC)                      |
-| 2 Qualité | 10 BluRay 4K, 11 BluRay Full, 12 BluRay Remux, 16 HDRip 1080, 24 WEB-DL, 25 WEB-DL 1080, 26 WEB-DL 4K, 413 Bluray.HDLight 1080                                  |
-| 7 Saison  | 118 Série intégrale, 119 Hors saison, 120 Non communiqué, 121–150 = seasons 01–30 (id = 120 + number). Seasons 31–100: slugs `saison-31`…, ids read from the endpoint. |
-| 6 Épisode | 96 Saison complète, 97–116 = episodes 01–20 (id = 96 + number), 117 Non communiqué. Episodes 21–2000: slugs `episode-21`…, ids read from the endpoint.          |
+| Type id | Name   | Multiple | Required | Values (id slug)                                                                                                                                                                   |
+| ------- | ------ | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1       | Langue | yes      | yes      | 1 `anglais`, 2 `francais-vff-truefrench`, 3 `muet`, 4 `multi-francais-inclus`, 422 `multi-vf2`, 5 `multi-quebecois-inclus`, 6 `quebecois-vfq-french`, 7 `vfstfr`, 8 `vostfr`      |
+| 4       | Type   | no       | no       | `2d`, `3d`                                                                                                                                                                         |
+| 5       | Genre  | yes      | no       | 58 genres                                                                                                                                                                          |
+| 6       | Épisode| no       | no       | 96 `saison-complete`, 97–116 = episodes 01–20 (id = 96 + number), 117 `non-communique-ep`; `episode-21`… further                                                                  |
+| 7       | Saison | no       | no       | 118 `serie-integrale`, 119 `hors-saison`, 120 `non-communique-saison`, 121–150 = `saison-01`…`saison-30` (id = 120 + number); `saison-31`… further                                |
 
 ---
 
@@ -519,16 +523,44 @@ captured): a 2xx is accepted, `data.id` kept when present; a 4xx is a refusal, `
 | `PATCH /api/user/drafts/{id}`   | Change |
 | `DELETE /api/user/drafts/{id}`  | Delete |
 
-Scope « Brouillons d'upload ». **15 drafts at most** per user. A draft stores every upload field;
-the `.torrent` and NFO files travel base64-encoded in the JSON body. The body's key names and the
-responses are not documented. (guide)
+Scope « Brouillons d'upload ». **15 drafts at most** per user. A draft stores the upload's fields.
+The bodies are JSON only (a multipart body is a `400 Invalid JSON body`).
 
-No answer was captured, so C411 keeps no draft in TorrentMate yet. `scripts/probe-c411-drafts.py`
-reads them: the operator runs it with the upload key. `--read` asks the list, one draft and one
-sub-category's options; `--round-trip` creates two copies of a draft under other titles, reads each
-back and deletes it by the id its creation gave. It records field names, types, lengths and
-allow-listed values in `_samples/c411/`, and never calls the upload. A refusal's words are kept as
-the site wrote them, URLs and known secrets removed: read them before committing the file.
+**Create** — `POST /api/user/drafts` with `Authorization: Bearer <upload key>`. The upload's names
+work: `title`, `description`, `categoryId`, `subcategoryId`, `options` (as above). Answer
+`200 {"success": true, "message": "Brouillon créé", "data": {"id": <int>}}`. A field the body
+leaves out is stored as `null`; no title is needed beyond `title` (the draft's own `name` is set by
+the site to « Brouillon sans titre »).
+
+**List** — `GET /api/user/drafts`: `{"success", "data": [{"id", "name", "title", "category",
+"subcategory", "hasTorrentFile", "hasNfoFile", "createdAt", "updatedAt"}], "count", …}` (the list
+gives `id` as an integer, a string once TorrentMate reads it).
+
+**Read** — `GET /api/user/drafts/{id}`: `data` holds `id`, `name`, `title`, `description`,
+`categoryId`, `subcategoryId`, `options` (types and values by id, as sent), `uploaderNote`,
+`templateId`, `isAutosave`, `createdAt`, `updatedAt`, the nested `category` and `subcategory`, and
+the metadata slots `tmdbData`, `tpdbData`, `rawgData`, `bookData`, `musicData`, `ebookMetadata`,
+`identifiers`, `mediainfo` (all `null` after an API creation), then `torrentFile` and `nfoFile`.
+
+**Change** — `PATCH /api/user/drafts/{id}`; a body that changes nothing answers
+`200 {"success": true, "message": "Aucune modification"}`. TorrentMate changes `title`,
+`description` and `uploaderNote` only.
+
+**The files are not kept** (2026-12-09): `torrent` and `nfo` sent base64-encoded, as the guide says
+and as TorrentMaker sends them, as a data URI, or under `torrentFile`/`nfoFile`, `torrent_file`/`nfo_file`,
+`torrentBase64`/`nfoBase64`, `torrentData`/`nfoData`, `file`/`nfo`, all answer `200`, yet the list says
+`hasTorrentFile: false`, `hasNfoFile: false` and the read gives `torrentFile: null`, `nfoFile: null`;
+a `PATCH` of them answers « Aucune modification ». The name that stores a file is not known.
+
+**Page address.** No per-draft page is documented; TorrentMate points at the upload page.
+
+`scripts/probe-c411-drafts.py` reads drafts: the operator runs it with the upload key. `--read` asks
+the list, one draft and one sub-category's options; `--round-trip` creates two copies of a draft
+under other titles, reads each back and deletes it by the id its creation gave. It records field
+names, types, lengths and allow-listed values in `_samples/c411/` (`drafts-list.json`,
+`drafts-read.json`, `drafts-options.json` are the 2026-12-09 captures), and never calls the upload.
+A refusal's words are kept as the site wrote them, URLs and known secrets removed: read them
+before committing the file.
 
 ---
 

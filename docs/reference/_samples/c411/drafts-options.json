@@ -1,0 +1,860 @@
+{
+  "request": "GET /api/categories/{subcategory}/options",
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "data": [
+      {
+        "id": 6,
+        "name": "Episode",
+        "slug": "episode",
+        "allowsMultiple": false,
+        "isRequired": false,
+        "sortOrder": 1,
+        "values": [
+          {
+            "id": 96,
+            "value": "Saison complète",
+            "slug": "saison-complete",
+            "sortOrder": 0
+          },
+          {
+            "id": 97,
+            "value": "Épisode 01",
+            "slug": "episode-01",
+            "sortOrder": 1
+          },
+          {
+            "id": 98,
+            "value": "Épisode 02",
+            "slug": "episode-02",
+            "sortOrder": 2
+          },
+          {
+            "id": 99,
+            "value": "Épisode 03",
+            "slug": "episode-03",
+            "sortOrder": 3
+          },
+          {
+            "id": 100,
+            "value": "Épisode 04",
+            "slug": "episode-04",
+            "sortOrder": 4
+          },
+          {
+            "id": 101,
+            "value": "Épisode 05",
+            "slug": "episode-05",
+            "sortOrder": 5
+          },
+          {
+            "id": 102,
+            "value": "Épisode 06",
+            "slug": "episode-06",
+            "sortOrder": 6
+          },
+          {
+            "id": 103,
+            "value": "Épisode 07",
+            "slug": "episode-07",
+            "sortOrder": 7
+          },
+          {
+            "id": 104,
+            "value": "Épisode 08",
+            "slug": "episode-08",
+            "sortOrder": 8
+          },
+          {
+            "id": 105,
+            "value": "Épisode 09",
+            "slug": "episode-09",
+            "sortOrder": 9
+          },
+          {
+            "id": 106,
+            "value": "Épisode 10",
+            "slug": "episode-10",
+            "sortOrder": 10
+          },
+          {
+            "id": 107,
+            "value": "Épisode 11",
+            "slug": "episode-11",
+            "sortOrder": 11
+          },
+          {
+            "id": 108,
+            "value": "Épisode 12",
+            "slug": "episode-12",
+            "sortOrder": 12
+          },
+          {
+            "id": 109,
+            "value": "Épisode 13",
+            "slug": "episode-13",
+            "sortOrder": 13
+          },
+          {
+            "id": 110,
+            "value": "Épisode 14",
+            "slug": "episode-14",
+            "sortOrder": 14
+          },
+          {
+            "id": 111,
+            "value": "Épisode 15",
+            "slug": "episode-15",
+            "sortOrder": 15
+          },
+          {
+            "id": 112,
+            "value": "Épisode 16",
+            "slug": "episode-16",
+            "sortOrder": 16
+          },
+          {
+            "id": 113,
+            "value": "Épisode 17",
+            "slug": "episode-17",
+            "sortOrder": 17
+          },
+          {
+            "id": 114,
+            "value": "Épisode 18",
+            "slug": "episode-18",
+            "sortOrder": 18
+          },
+          {
+            "id": 115,
+            "value": "Épisode 19",
+            "slug": "episode-19",
+            "sortOrder": 19
+          },
+          {
+            "id": 116,
+            "value": "Épisode 20",
+            "slug": "episode-20",
+            "sortOrder": 20
+          },
+          {
+            "id": 620,
+            "value": "Épisode 21",
+            "slug": "episode-21",
+            "sortOrder": 21
+          },
+          {
+            "id": 621,
+            "value": "Épisode 22",
+            "slug": "episode-22",
+            "sortOrder": 22
+          },
+          {
+            "id": 622,
+            "value": "Épisode 23",
+            "slug": "episode-23",
+            "sortOrder": 23
+          },
+          {
+            "id": 623,
+            "value": "Épisode 24",
+            "slug": "episode-24",
+            "sortOrder": 24
+          },
+          {
+            "id": 624,
+            "value": "Épisode 25",
+            "slug": "episode-25",
+            "sortOrder": 25
+          },
+          {
+            "id": 625,
+            "value": "Épisode 26",
+            "slug": "episode-26",
+            "sortOrder": 26
+          },
+          {
+            "id": 626,
+            "value": "Épisode 27",
+            "slug": "episode-27",
+            "sortOrder": 27
+          },
+          {
+            "id": 627,
+            "value": "Épisode 28",
+            "slug": "episode-28",
+            "sortOrder": 28
+          },
+          {
+            "id": 628,
+            "value": "Épisode 29",
+            "slug": "episode-29",
+            "sortOrder": 29
+          },
+          {
+            "id": 629,
+            "value": "Épisode 30",
+            "slug": "episode-30",
+            "sortOrder": 30
+          },
+          {
+            "id": 630,
+            "value": "Épisode 31",
+            "slug": "episode-31",
+            "sortOrder": 31
+          },
+          {
+            "id": 631,
+            "value": "Épisode 32",
+            "slug": "episode-32",
+            "sortOrder": 32
+          },
+          {
+            "id": 632,
+            "value": "Épisode 33",
+            "slug": "episode-33",
+            "sortOrder": 33
+          },
+          {
+            "id": 633,
+            "value": "Épisode 34",
+            "slug": "episode-34",
+            "sortOrder": 34
+          },
+          {
+            "id": 634,
+            "value": "Épisode 35",
+            "slug": "episode-35",
+            "sortOrder": 35
+          },
+          {
+            "id": 635,
+            "value": "Épisode 36",
+            "slug": "episode-36",
+            "sortOrder": 36
+          },
+          {
+            "id": 636,
+            "value": "Épisode 37",
+            "slug": "episode-37",
+            "sortOrder": 37
+          },
+          {
+            "id": 637,
+            "value": "Épisode 38",
+            "slug": "episode-38",
+            "sortOrder": 38
+          },
+          {
+            "id": 638,
+            "value": "Épisode 39",
+            "slug": "episode-39",
+            "sortOrder": 39
+          },
+          "<1962 more>"
+        ]
+      },
+      {
+        "id": 7,
+        "name": "Saison",
+        "slug": "saison",
+        "allowsMultiple": false,
+        "isRequired": false,
+        "sortOrder": 2,
+        "values": [
+          {
+            "id": 118,
+            "value": "Série intégrale",
+            "slug": "serie-integrale",
+            "sortOrder": 0
+          },
+          {
+            "id": 119,
+            "value": "Hors saison",
+            "slug": "hors-saison",
+            "sortOrder": 1
+          },
+          {
+            "id": 120,
+            "value": "Non communiqué",
+            "slug": "non-communique-saison",
+            "sortOrder": 2
+          },
+          {
+            "id": 121,
+            "value": "Saison 01",
+            "slug": "saison-01",
+            "sortOrder": 3
+          },
+          {
+            "id": 122,
+            "value": "Saison 02",
+            "slug": "saison-02",
+            "sortOrder": 4
+          },
+          {
+            "id": 123,
+            "value": "Saison 03",
+            "slug": "saison-03",
+            "sortOrder": 5
+          },
+          {
+            "id": 124,
+            "value": "Saison 04",
+            "slug": "saison-04",
+            "sortOrder": 6
+          },
+          {
+            "id": 125,
+            "value": "Saison 05",
+            "slug": "saison-05",
+            "sortOrder": 7
+          },
+          {
+            "id": 126,
+            "value": "Saison 06",
+            "slug": "saison-06",
+            "sortOrder": 8
+          },
+          {
+            "id": 127,
+            "value": "Saison 07",
+            "slug": "saison-07",
+            "sortOrder": 9
+          },
+          {
+            "id": 128,
+            "value": "Saison 08",
+            "slug": "saison-08",
+            "sortOrder": 10
+          },
+          {
+            "id": 129,
+            "value": "Saison 09",
+            "slug": "saison-09",
+            "sortOrder": 11
+          },
+          {
+            "id": 130,
+            "value": "Saison 10",
+            "slug": "saison-10",
+            "sortOrder": 12
+          },
+          {
+            "id": 131,
+            "value": "Saison 11",
+            "slug": "saison-11",
+            "sortOrder": 13
+          },
+          {
+            "id": 132,
+            "value": "Saison 12",
+            "slug": "saison-12",
+            "sortOrder": 14
+          },
+          {
+            "id": 133,
+            "value": "Saison 13",
+            "slug": "saison-13",
+            "sortOrder": 15
+          },
+          {
+            "id": 134,
+            "value": "Saison 14",
+            "slug": "saison-14",
+            "sortOrder": 16
+          },
+          {
+            "id": 135,
+            "value": "Saison 15",
+            "slug": "saison-15",
+            "sortOrder": 17
+          },
+          {
+            "id": 136,
+            "value": "Saison 16",
+            "slug": "saison-16",
+            "sortOrder": 18
+          },
+          {
+            "id": 137,
+            "value": "Saison 17",
+            "slug": "saison-17",
+            "sortOrder": 19
+          },
+          {
+            "id": 138,
+            "value": "Saison 18",
+            "slug": "saison-18",
+            "sortOrder": 20
+          },
+          {
+            "id": 139,
+            "value": "Saison 19",
+            "slug": "saison-19",
+            "sortOrder": 21
+          },
+          {
+            "id": 140,
+            "value": "Saison 20",
+            "slug": "saison-20",
+            "sortOrder": 22
+          },
+          {
+            "id": 141,
+            "value": "Saison 21",
+            "slug": "saison-21",
+            "sortOrder": 23
+          },
+          {
+            "id": 142,
+            "value": "Saison 22",
+            "slug": "saison-22",
+            "sortOrder": 24
+          },
+          {
+            "id": 143,
+            "value": "Saison 23",
+            "slug": "saison-23",
+            "sortOrder": 25
+          },
+          {
+            "id": 144,
+            "value": "Saison 24",
+            "slug": "saison-24",
+            "sortOrder": 26
+          },
+          {
+            "id": 145,
+            "value": "Saison 25",
+            "slug": "saison-25",
+            "sortOrder": 27
+          },
+          {
+            "id": 146,
+            "value": "Saison 26",
+            "slug": "saison-26",
+            "sortOrder": 28
+          },
+          {
+            "id": 147,
+            "value": "Saison 27",
+            "slug": "saison-27",
+            "sortOrder": 29
+          },
+          {
+            "id": 148,
+            "value": "Saison 28",
+            "slug": "saison-28",
+            "sortOrder": 30
+          },
+          {
+            "id": 149,
+            "value": "Saison 29",
+            "slug": "saison-29",
+            "sortOrder": 31
+          },
+          {
+            "id": 150,
+            "value": "Saison 30",
+            "slug": "saison-30",
+            "sortOrder": 32
+          },
+          {
+            "id": 493,
+            "value": "Saison 31",
+            "slug": "saison-31",
+            "sortOrder": 33
+          },
+          {
+            "id": 494,
+            "value": "Saison 32",
+            "slug": "saison-32",
+            "sortOrder": 34
+          },
+          {
+            "id": 495,
+            "value": "Saison 33",
+            "slug": "saison-33",
+            "sortOrder": 35
+          },
+          {
+            "id": 496,
+            "value": "Saison 34",
+            "slug": "saison-34",
+            "sortOrder": 36
+          },
+          {
+            "id": 497,
+            "value": "Saison 35",
+            "slug": "saison-35",
+            "sortOrder": 37
+          },
+          {
+            "id": 498,
+            "value": "Saison 36",
+            "slug": "saison-36",
+            "sortOrder": 38
+          },
+          {
+            "id": 499,
+            "value": "Saison 37",
+            "slug": "saison-37",
+            "sortOrder": 39
+          },
+          "<63 more>"
+        ]
+      },
+      {
+        "id": 1,
+        "name": "Langue",
+        "slug": "langue",
+        "allowsMultiple": true,
+        "isRequired": true,
+        "sortOrder": 3,
+        "values": [
+          {
+            "id": 1,
+            "value": "Anglais",
+            "slug": "anglais",
+            "sortOrder": 1
+          },
+          {
+            "id": 2,
+            "value": "Français (VFF/TrueFrench)",
+            "slug": "francais-vff-truefrench",
+            "sortOrder": 2
+          },
+          {
+            "id": 3,
+            "value": "Muet",
+            "slug": "muet",
+            "sortOrder": 3
+          },
+          {
+            "id": 4,
+            "value": "Multi (Français inclus)",
+            "slug": "multi-francais-inclus",
+            "sortOrder": 4
+          },
+          {
+            "id": 422,
+            "value": "Multi VF2 (FR + QC inclus)",
+            "slug": "multi-vf2",
+            "sortOrder": 5
+          },
+          {
+            "id": 5,
+            "value": "Multi (Québecois inclus)",
+            "slug": "multi-quebecois-inclus",
+            "sortOrder": 6
+          },
+          {
+            "id": 6,
+            "value": "Québecois (VFQ/French)",
+            "slug": "quebecois-vfq-french",
+            "sortOrder": 7
+          },
+          {
+            "id": 7,
+            "value": "VFSTFR",
+            "slug": "vfstfr",
+            "sortOrder": 8
+          },
+          {
+            "id": 8,
+            "value": "VOSTFR",
+            "slug": "vostfr",
+            "sortOrder": 9
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Genre",
+        "slug": "genre",
+        "allowsMultiple": true,
+        "isRequired": false,
+        "sortOrder": 4,
+        "values": [
+          {
+            "id": 39,
+            "value": "Action",
+            "slug": "action",
+            "sortOrder": 1
+          },
+          {
+            "id": 40,
+            "value": "Animalier",
+            "slug": "animalier",
+            "sortOrder": 2
+          },
+          {
+            "id": 41,
+            "value": "Animation",
+            "slug": "animation",
+            "sortOrder": 3
+          },
+          {
+            "id": 42,
+            "value": "Arts",
+            "slug": "arts",
+            "sortOrder": 4
+          },
+          {
+            "id": 43,
+            "value": "Arts martiaux",
+            "slug": "arts-martiaux",
+            "sortOrder": 5
+          },
+          {
+            "id": 44,
+            "value": "Aventure",
+            "slug": "aventure",
+            "sortOrder": 6
+          },
+          {
+            "id": 45,
+            "value": "Ballet",
+            "slug": "ballet",
+            "sortOrder": 7
+          },
+          {
+            "id": 46,
+            "value": "Biopic",
+            "slug": "biopic",
+            "sortOrder": 8
+          },
+          {
+            "id": 47,
+            "value": "Chorégraphie",
+            "slug": "choregraphie",
+            "sortOrder": 9
+          },
+          {
+            "id": 48,
+            "value": "Classique",
+            "slug": "classique",
+            "sortOrder": 10
+          },
+          {
+            "id": 49,
+            "value": "Comédie",
+            "slug": "comedie",
+            "sortOrder": 11
+          },
+          {
+            "id": 50,
+            "value": "Comédie dramatique",
+            "slug": "comedie-dramatique",
+            "sortOrder": 12
+          },
+          {
+            "id": 51,
+            "value": "Court-métrage",
+            "slug": "court-metrage",
+            "sortOrder": 13
+          },
+          {
+            "id": 423,
+            "value": "Crime",
+            "slug": "crime",
+            "sortOrder": 14
+          },
+          {
+            "id": 52,
+            "value": "Culinaire",
+            "slug": "culinaire",
+            "sortOrder": 15
+          },
+          {
+            "id": 53,
+            "value": "Danse contemporaine",
+            "slug": "danse-contemporaine",
+            "sortOrder": 16
+          },
+          {
+            "id": 54,
+            "value": "Découverte",
+            "slug": "decouverte",
+            "sortOrder": 17
+          },
+          {
+            "id": 55,
+            "value": "Divers",
+            "slug": "divers",
+            "sortOrder": 18
+          },
+          {
+            "id": 56,
+            "value": "Documentaire",
+            "slug": "documentaire",
+            "sortOrder": 19
+          },
+          {
+            "id": 57,
+            "value": "Drame",
+            "slug": "drame",
+            "sortOrder": 20
+          },
+          {
+            "id": 58,
+            "value": "Enquête",
+            "slug": "enquete",
+            "sortOrder": 21
+          },
+          {
+            "id": 59,
+            "value": "Épouvante & Horreur",
+            "slug": "epouvante-horreur",
+            "sortOrder": 22
+          },
+          {
+            "id": 60,
+            "value": "Espionnage",
+            "slug": "espionnage",
+            "sortOrder": 23
+          },
+          {
+            "id": 61,
+            "value": "Famille",
+            "slug": "famille",
+            "sortOrder": 24
+          },
+          {
+            "id": 62,
+            "value": "Fantastique",
+            "slug": "fantastique",
+            "sortOrder": 25
+          },
+          {
+            "id": 63,
+            "value": "Fiction",
+            "slug": "fiction",
+            "sortOrder": 26
+          },
+          {
+            "id": 64,
+            "value": "Film noir",
+            "slug": "film-noir",
+            "sortOrder": 27
+          },
+          {
+            "id": 65,
+            "value": "Gore",
+            "slug": "gore",
+            "sortOrder": 28
+          },
+          {
+            "id": 66,
+            "value": "Guerre",
+            "slug": "guerre",
+            "sortOrder": 29
+          },
+          {
+            "id": 67,
+            "value": "Historique",
+            "slug": "historique",
+            "sortOrder": 30
+          },
+          {
+            "id": 68,
+            "value": "Humour",
+            "slug": "humour",
+            "sortOrder": 31
+          },
+          {
+            "id": 69,
+            "value": "Interactif",
+            "slug": "interactif",
+            "sortOrder": 32
+          },
+          {
+            "id": 70,
+            "value": "Judiciaire",
+            "slug": "judiciaire",
+            "sortOrder": 33
+          },
+          {
+            "id": 71,
+            "value": "Littérature",
+            "slug": "litterature",
+            "sortOrder": 34
+          },
+          {
+            "id": 72,
+            "value": "Manga",
+            "slug": "manga",
+            "sortOrder": 35
+          },
+          {
+            "id": 73,
+            "value": "Musical",
+            "slug": "musical",
+            "sortOrder": 36
+          },
+          {
+            "id": 74,
+            "value": "Nanar",
+            "slug": "nanar",
+            "sortOrder": 37
+          },
+          {
+            "id": 75,
+            "value": "Nature",
+            "slug": "nature",
+            "sortOrder": 38
+          },
+          {
+            "id": 76,
+            "value": "Opéra",
+            "slug": "opera",
+            "sortOrder": 39
+          },
+          {
+            "id": 77,
+            "value": "Opéra rock",
+            "slug": "opera-rock",
+            "sortOrder": 40
+          },
+          "<18 more>"
+        ]
+      },
+      {
+        "id": 4,
+        "name": "Type",
+        "slug": "type",
+        "allowsMultiple": false,
+        "isRequired": false,
+        "sortOrder": 5,
+        "values": [
+          {
+            "id": 35,
+            "value": "2D",
+            "slug": "2d",
+            "sortOrder": 1
+          },
+          {
+            "id": 424,
+            "value": "3D FSBS",
+            "slug": "3d-fsbs",
+            "sortOrder": 3
+          },
+          {
+            "id": 38,
+            "value": "3D",
+            "slug": "3d",
+            "sortOrder": 4
+          },
+          {
+            "id": 425,
+            "value": "3D HSBS",
+            "slug": "3d-hsbs",
+            "sortOrder": 4
+          }
+        ]
+      }
+    ]
+  }
+}

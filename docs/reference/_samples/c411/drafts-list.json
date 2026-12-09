@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/user/drafts",
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "success": true,
+    "data": [
+      {
+        "id": "<int:6>",
+        "name": "<str:20>",
+        "title": "<str:43>",
+        "category": {
+          "id": "<int:1>",
+          "name": "<str:14>",
+          "DROPPED_KEY2": "<str:7>",
+          "DROPPED_KEY3": "<str:16>"
+        },
+        "subcategory": {
+          "id": "<int:1>",
+          "name": "<str:8>"
+        },
+        "hasTorrentFile": false,
+        "hasNfoFile": false,
+        "createdAt": "2026-12-09T16:29:08.000Z",
+        "updatedAt": "2026-12-09T16:29:08.000Z"
+      }
+    ],
+    "count": 1,
+    "DROPPED_KEY3": "<int:2>"
+  }
+}
