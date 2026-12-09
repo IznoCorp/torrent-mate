@@ -12,6 +12,7 @@ cited per section; the operator's probe confirms the credential path once the pr
 - [Send endpoint](#send-endpoint)
 - [Message shape](#message-shape)
 - [Error handling](#error-handling)
+- [What `delivered` proves](#what-delivered-proves)
 - [Tokens and their lifetime](#tokens-and-their-lifetime)
 - [The web client](#the-web-client)
 - [iOS](#ios)
@@ -88,7 +89,11 @@ composes what is shown, from the catalogue of the recipient's language, `fr.json
   `notificationclick` opens or focuses it; `fcm_options.link` is NOT used (it wants an absolute HTTPS
   URL and applies only to notification messages);
 - `TTL` (seconds FCM keeps it for an offline device) and `Urgency` (`normal` / `high`) are Web Push
-  headers.
+  headers. The relay (`app/notifications/push_events.py`) sends every `system.*` code (`run_failed`,
+  `disk_full`, `service_down` and its variants, `supervisor_down`) at `Urgency: high`, because Android
+  may hold a `normal` message for an idle phone until a maintenance window; every other code is `normal`;
+- the relay sets `tag` to the push code: a repeated alert of one code replaces the one on screen, and the
+  worker's `showNotification` passes `renotify: true` (valid only with a tag) so it still rings.
 
 ## Error handling
 
@@ -101,7 +106,7 @@ failure carries a detail of `@type` `type.googleapis.com/google.firebase.fcm.v1.
 
 | errorCode / status | HTTP | `PushOutcome` | What the caller does |
 | --- | --- | --- | --- |
-| — | 200 | `delivered` | — |
+| — | 200 | `delivered` | — (FCM ACCEPTED it, nothing more: see below) |
 | `UNREGISTERED` | 404 | `token_dead` | revoke the subscription |
 | `SENDER_ID_MISMATCH` | 403 | `misconfigured` | stop the fan-out, revoke NOTHING — one project serves every environment (F-2), so another sender means our service account is the wrong project, not a dead token |
 | `INVALID_ARGUMENT` | 400 | `rejected` | keep it, count it — the payload or the token's format |
@@ -120,6 +125,23 @@ a message — FCM drops it by then, so a longer wait is never useful). The sende
 (NE-DOIT-PAS-8); the one retry left is google-auth's, on a transient token-grant failure (5xx, 408,
 429, `server_error`: 3 attempts with exponential back-off), each attempt bounded by the sender's
 `_TIMEOUT` instead of google-auth's 120 s default.
+
+## What `delivered` proves
+
+`PushOutcome.DELIVERED` (logged as `delivered` in `push.dispatched`, stored as the subscription's
+`last_outcome`) means **FCM answered HTTP 200**: it accepted the message for the device. HTTP v1 has no
+per-message receipt, so a 200 does not prove that the phone received it, nor that its worker showed
+it: a phone in Doze, offline or with Chrome battery-restricted holds the message until a window opens
+(or until the TTL, 24 h by default, drops it). The stored word is not renamed (no migration for a
+word); read it as « accepted ».
+
+**The receipt check**, needing nothing on the phone: when the worker runs `showNotification`, the
+browser fetches the notification's `icon` (`/pwa-192.png`) and `badge` (`/maskable-192.png`), both
+served `Cache-Control: no-store`, so every display reaches the reverse proxy's access log. A push was
+SHOWN when that log holds an Android request of `/pwa-192.png` with `Sec-Fetch-Dest: image` (the
+install pre-cache fetches carry `dest=empty`, another signature) within about 2 s of the
+`push.dispatched` line. No such request after the line: the worker did not run for it (deferral or
+loss after acceptance); the first request that does show up measures the deferral.
 
 ## Tokens and their lifetime
 
