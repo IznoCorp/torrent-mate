@@ -12,8 +12,9 @@ no upload was ever captured, so an answer that is not understood is never taken 
 
 The same publisher keeps drafts (``DraftKeeper``, ``/api/user/drafts``). C411 documents those calls and
 neither their body's names nor their answers, so the body is the *upload's* documented names in JSON, the
-two files base64-encoded, and what a draft keeps is for the read-back of a real one to say. A field that
-cannot be named is left out, never defaulted (T-11).
+two files base64-encoded. The read-back of a real draft (2026-12-09) shows it keeps the title, the
+description, the category and the options, and NOT the two files: their names are still unknown. A field
+that cannot be named is left out, never defaulted (T-11).
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ _UPLOAD_PATH: Final = "/api/torrents"
 _OPTIONS_PATH: Final = "/api/categories/{subcategory}/options"
 _DRAFTS_PATH: Final = "/api/user/drafts"
 _DRAFT_PATH: Final = "/api/user/drafts/{id}"
-#: C411's own page of the upload form, where a draft is saved and opened (the address of a draft's own page is R13).
+#: C411's own page of the upload form, where a draft is saved and opened (no page of a single draft is documented).
 _DRAFTS_PAGE: Final = f"{C411_DESCRIPTOR.base_url}/upload"
 #: How many drafts an account holds at most (``docs/reference/c411-api.md`` « Drafts »).
 _MAX_DRAFTS: Final = 15
@@ -586,7 +587,7 @@ class C411Publisher:
             draft_id: The draft's id, ``None`` when the saving gave none.
 
         Returns:
-            The upload page, which lists the drafts; C411 documents no page of a single draft (R13).
+            The upload page, which lists the drafts; C411 documents no page of a single draft.
         """
         return _DRAFTS_PAGE
 
