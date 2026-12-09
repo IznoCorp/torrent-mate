@@ -54,6 +54,8 @@ _EXPECTED_APP_NAMES = frozenset(
         "torrentmate-web-staging",
         "torrentmate-autodeploy",
         "personalscraper-preprod-watch",
+        "torrentmate-app",
+        "torrentmate-supervisor",
     }
 )
 
@@ -100,6 +102,14 @@ _PREPROD_CONFIG = f"{_HOME}/.torrentmate/config-staging"
 _PREPROD_ENV_FILE = f"{_HOME}/.torrentmate/.env-staging"
 
 _REPO_ROOT = Path(__file__).parent.parent.parent
+
+#: v1's production, beside v0 and never over it (K9 DESIGN § 2.1): its clone, venv, overlay, secrets.
+_APP_CLONE = f"{_HOME}/deploy/torrentmate-app"
+_APP_BIN = f"{_HOME}/deploy/torrentmate-app-venv/bin/personalscraper"
+_APP_CONFIG = f"{_HOME}/.torrentmate/config-prod"
+_APP_ENV_FILE = f"{_HOME}/.torrentmate/.env-prod"
+_APP_WEB = "torrentmate-app"
+_APP_SUPERVISOR = "torrentmate-supervisor"
 
 _PROD_PYTHON_APP_NAMES = frozenset(
     {
@@ -642,9 +652,7 @@ def test_autodeploy_app_runs_poller_via_bash() -> None:
     assert app.get("interpreter") == "/bin/bash", (
         f"autodeploy interpreter must be '/bin/bash', got {app.get('interpreter')!r}"
     )
-    assert app.get("cwd") == _PROD_CLONE, (
-        f"autodeploy cwd must be the prod clone ({_PROD_CLONE}), got {app.get('cwd')!r}"
-    )
+    assert app.get("cwd") == _APP_CLONE, f"autodeploy cwd must be v1's clone ({_APP_CLONE}), got {app.get('cwd')!r}"
     assert app.get("autorestart") is True, f"autodeploy must have autorestart=true, got {app.get('autorestart')!r}"
     assert app.get("restart_delay") == 60000, (
         f"autodeploy restart_delay must be 60000, got {app.get('restart_delay')!r}"
@@ -658,11 +666,11 @@ def test_autodeploy_app_runs_poller_via_bash() -> None:
 
 
 def test_web_apps_run_from_their_deploy_clones() -> None:
-    """Prod/staging web apps run from their own clone venv + cwd.
+    """v0's and the preprod's web apps run from their own clone venv + cwd.
 
     Prod (``torrentmate-web``) serves 8710 from ``~/deploy/torrentmate`` on the canonical
-    config dir (DESIGN §6); staging (``torrentmate-web-staging``) serves 8711
-    (``web --port 8711``) from ``~/staging/torrentmate`` — the preprod's web, on the
+    config dir (DESIGN §6); staging (``torrentmate-web-staging``) serves v1 on 8711
+    from ``~/staging/torrentmate`` — the preprod's web, on the
     preprod's own config (:func:`test_preprod_apps_run_in_the_staging_environment`). Each
     uses its OWN venv's ``personalscraper`` binary (per-clone isolation) and a 30 s
     ``kill_timeout`` for graceful uvicorn shutdown.
@@ -683,8 +691,9 @@ def test_web_apps_run_from_their_deploy_clones() -> None:
         f"staging script must be the staging-clone venv binary, got {staging.get('script')!r}"
     )
     assert staging.get("cwd") == _STAGING_CLONE, f"staging cwd must be the staging clone, got {staging.get('cwd')!r}"
-    assert staging.get("args") == "web --port 8711", (
-        f"staging args must override the port ('web --port 8711'), got {staging.get('args')!r}"
+    served = f"{_STAGING_CLONE}/personalscraper/build_stamp/interface"
+    assert staging.get("args") == f"web serve-v1 --port 8711 --interface {served}", (
+        f"staging must serve v1 and its published interface on 8711, got {staging.get('args')!r}"
     )
     assert staging.get("autorestart") is True, "staging web app must autorestart"
     assert staging.get("kill_timeout") == 30000, (
@@ -697,6 +706,47 @@ def test_web_apps_run_from_their_deploy_clones() -> None:
         f"torrentmate-web: PERSONALSCRAPER_CONFIG must point at the canonical config dir, "
         f"got {prod.get('PERSONALSCRAPER_CONFIG')!r}"
     )
+
+
+@pytest.mark.parametrize("app_name", [_APP_WEB, _APP_SUPERVISOR])
+def test_v1_production_apps_run_beside_v0(app_name: str) -> None:
+    """v1's production apps share nothing with v0's: their clone, venv, overlay and secrets file.
+
+    Args:
+        app_name: The app under test.
+    """
+    app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), app_name)
+    assert app.get("script") == _APP_BIN
+    assert app.get("cwd") == _APP_CLONE
+    assert app.get("PERSONALSCRAPER_ENV") == "prod"
+    assert app.get("PERSONALSCRAPER_CONFIG") == _APP_CONFIG
+    assert app.get("PERSONALSCRAPER_ENV_FILE") == _APP_ENV_FILE
+    assert app.get("PERSONALSCRAPER_LANG") == "fr"
+    assert app.get("autorestart") is True
+    assert app.get("kill_timeout") == 30000
+
+
+def test_v1_production_web_serves_the_published_interface_on_8710() -> None:
+    """The web serves v1 and the published application on v0's port; a restart asked there takes both."""
+    app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _APP_WEB)
+    served = f"{_APP_CLONE}/personalscraper/build_stamp/interface"
+    assert app.get("args") == f"web serve-v1 --port 8710 --interface {served}"
+    assert app.get("PERSONALSCRAPER_PM2_NAME") == _APP_WEB
+    assert app.get("PERSONALSCRAPER_PM2_SUPERVISOR") == _APP_SUPERVISOR
+
+
+def test_v1_production_supervisor_is_a_supervise_daemon() -> None:
+    """The one authority of v1's production, restarted like the preprod's."""
+    app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _APP_SUPERVISOR)
+    assert app.get("args") == "supervise"
+    assert app.get("restart_delay") == 5000
+    assert app.get("max_restarts") == 10
+
+
+def test_home_is_the_home_folder() -> None:
+    """The ``${HOME}`` the parser fills is node's ``os.homedir()``, bound once."""
+    clean = _strip_js_comments(_ECOSYSTEM_PATH.read_text())
+    assert re.findall(r"\bHOME\s*=[^=].*", clean) == ['HOME = require("os").homedir();']
 
 
 # ---------------------------------------------------------------------------
@@ -829,30 +879,38 @@ def test_preprod_watcher_runs_scoped_from_the_staging_clone() -> None:
     assert app.get("kill_timeout") == 30000
 
 
-def test_preprod_supervisor_restart_leaves_its_workers_running() -> None:
-    """A restart of the preprod's supervisor signals the supervisor alone, never the run it started.
+@pytest.mark.parametrize("app_name", [_PREPROD_WATCH, _APP_SUPERVISOR])
+def test_preprod_supervisor_restart_leaves_its_workers_running(app_name: str) -> None:
+    """A restart of a supervisor signals the supervisor alone, never the run it started.
 
     The supervisor starts each run in a detached worker that must outlive it, so that the next
     supervisor adopts the running request. PM2 kills an app's whole process tree by default
     (``treekill``): its stop signal also reached the worker, a child of the supervisor, and a
     ``pm2 restart`` of the preprod's supervisor ended the run it was carrying. Only
     ``treekill: false`` keeps a deploy or a restart from killing the run in flight.
+
+    Args:
+        app_name: The supervisor's app.
     """
-    app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _PREPROD_WATCH)
+    app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), app_name)
     assert app.get("treekill") is False
 
 
-def test_preprod_supervisor_is_left_stopped_by_a_refused_library_migration() -> None:
-    """PM2 leaves the preprod's supervisor stopped on the exit code of a library store that restarting cannot fix.
+@pytest.mark.parametrize("app_name", [_PREPROD_WATCH, _APP_SUPERVISOR])
+def test_preprod_supervisor_is_left_stopped_by_a_refused_library_migration(app_name: str) -> None:
+    """PM2 leaves a supervisor stopped on the exit code of a library store that restarting cannot fix.
 
     A failed script, a newer or a corrupt store makes the supervisor exit with that code at boot;
     restarting it would take a snapshot of the store and restore it over the live file at every try.
     A lock held past the wait exits 1 and stays restarted.
+
+    Args:
+        app_name: The supervisor's app.
     """
     from personalscraper.commands.supervise import LIBRARY_REFUSED_EXIT
 
     block = re.search(
-        r'name:\s*"' + re.escape(_PREPROD_WATCH) + r'".*?\n    \}',
+        r'name:\s*"' + re.escape(app_name) + r'".*?\n    \}',
         _strip_js_comments(_ECOSYSTEM_PATH.read_text()),
         re.DOTALL,
     )
@@ -950,9 +1008,9 @@ def test_only_preprod_apps_name_the_staging_environment() -> None:
 
 
 def _deploy_only_list(script: str) -> set[str]:
-    """Read the app names a deploy script passes to ``pm2 startOrRestart ... --only``.
+    """Read the app names a deploy script passes to its ``pm2 startOrRestart ... --only`` lines.
 
-    The list is either written on the pm2 line or held in a shell variable the line expands.
+    Each list is either written on its pm2 line or held in a shell variable the line expands.
 
     Args:
         script: The script's path, relative to the repository root.
@@ -961,24 +1019,27 @@ def _deploy_only_list(script: str) -> set[str]:
         The app names the script starts or restarts.
 
     Raises:
-        AssertionError: The script has not exactly one such pm2 line, or its variable is unset.
+        AssertionError: The script has no such pm2 line, or a line's variable is unset.
     """
     text = (_REPO_ROOT / script).read_text()
     lines = re.findall(r"pm2 startOrRestart ecosystem\.config\.js --only (\S+)", text)
-    assert len(lines) == 1, f"{script}: expected one 'pm2 startOrRestart ... --only' line, got {lines}"
-    only = lines[0].strip('"')
-    variable = re.fullmatch(r"\$\{?(\w+)\}?", only)
-    if variable is not None:
-        assignment = re.search(rf'^{variable.group(1)}="([^"]*)"', text, re.MULTILINE)
-        assert assignment is not None, f"{script}: {only} is never assigned"
-        only = assignment.group(1)
-    return {name for name in re.split(r"[,\s]+", only) if name}
+    assert lines, f"{script}: no 'pm2 startOrRestart ... --only' line"
+    names: set[str] = set()
+    for line in lines:
+        only = line.strip('"')
+        variable = re.fullmatch(r"\$\{?(\w+)\}?", only)
+        if variable is not None:
+            assignment = re.search(rf'^{variable.group(1)}="([^"]*)"', text, re.MULTILINE)
+            assert assignment is not None, f"{script}: {only} is never assigned"
+            only = assignment.group(1)
+        names |= {name for name in re.split(r"[,\s]+", only) if name}
+    return names
 
 
 def test_prod_deploy_never_starts_a_preprod_app() -> None:
-    """``deploy.sh`` (prod) restarts prod's web alone — never an app of the preprod."""
+    """``deploy.sh`` (prod) restarts v1's web and supervisor — never v0's, never an app of the preprod."""
     names = _deploy_only_list("scripts/deploy.sh")
-    assert names == {"torrentmate-web"}
+    assert names == {_APP_WEB, _APP_SUPERVISOR}
     assert not names & _PREPROD_APP_NAMES
 
 

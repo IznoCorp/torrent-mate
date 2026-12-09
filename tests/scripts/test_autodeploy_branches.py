@@ -254,6 +254,22 @@ def test_prod_refuses_a_rewritten_history(origin: Origin) -> None:
     assert origin.deploys() == before
 
 
+def test_the_poller_without_a_production_clone_says_so_and_deploys_the_preprod(origin: Origin) -> None:
+    """Production's clone is v1's (`~/deploy/torrentmate-app`): until it exists, the preprod goes on."""
+    tip = origin.commit("main", "promoted")
+    origin.push("staging", tip)
+    home = origin.root / "home"
+    (home / "deploy" / "torrentmate").mkdir(parents=True)
+    env = {**origin.env, "HOME": str(home), "TM_STAGING_CLONE": str(origin.staging)}
+    env.pop("TM_PROD_CLONE", None)
+    done = subprocess.run(
+        ["bash", str(_SCRIPTS / "autodeploy-poll.sh"), "--once"], env=env, capture_output=True, text=True, timeout=120
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"no such clone: {home}/deploy/torrentmate-app — skipped" in done.stdout, done.stdout
+    assert f"deploy-staging.sh staging {tip}" in origin.deploys(), done.stdout
+
+
 # ── the deploy scripts' branch guards ────────────────────────────────────────
 
 

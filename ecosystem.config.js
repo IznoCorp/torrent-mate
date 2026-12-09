@@ -1,7 +1,8 @@
 // PM2 ecosystem file for personalscraper daemons + scheduled jobs.
 //
-// Operator cutover (first run):
-//   pm2 start ecosystem.config.js && pm2 save
+// Apps are started by name, never the file whole: v0's and v1's production apps are both here
+// until v0 is deleted, and both serve port 8710.
+//   pm2 start ecosystem.config.js --only <app>[,<app>] && pm2 save
 //
 // The 'interpreter: "none"' setting means PM2 spawns the command directly,
 // not through a Node/Bun interpreter.  personalscraper is a Python CLI
@@ -9,9 +10,12 @@
 //
 // ENVIRONMENT SEPARATION (ENV-SEP):
 //   dev     = ~/dev/PersonalScraper  — this checkout, feature branches, NO PM2 daemons.
-//   prod    = ~/deploy/torrentmate   — tracks `prod` (autodeploy). Runs the web UI AND
-//             every daemon/cron below, via the prod clone's own venv binary. Decoupled
-//             from the dev checkout so the crons NEVER execute an in-flight feature branch.
+//   prod v0 = ~/deploy/torrentmate   — v0's web, watcher and crons, via that clone's own venv
+//             binary. Decoupled from the dev checkout so the crons NEVER execute an in-flight
+//             feature branch. Stopped on the switchover day, left as it is for the way back.
+//   prod v1 = ~/deploy/torrentmate-app — tracks `prod` (autodeploy): `torrentmate-app` and
+//             `torrentmate-supervisor`, on their own venv, overlay (~/.torrentmate/config-prod)
+//             and secrets (~/.torrentmate/.env-prod), beside v0 and never over it.
 //   staging = ~/staging/torrentmate  — tracks `staging` (autodeploy). The PREPROD: its web
 //             and its supervisor, in the `staging` environment
 //             (PERSONALSCRAPER_ENV=staging) on its own overlay, secrets file, data_dir and
@@ -35,6 +39,10 @@
 //   staging clone : ~/staging/torrentmate
 //   staging binary: ~/staging/torrentmate-venv/bin/personalscraper
 //   preprod config: ~/.torrentmate/config-staging (secrets: ~/.torrentmate/.env-staging)
+// and v1's production:
+//   clone : ~/deploy/torrentmate-app
+//   binary: ~/deploy/torrentmate-app-venv/bin/personalscraper
+//   config: ~/.torrentmate/config-prod (secrets: ~/.torrentmate/.env-prod)
 
 const HOME = require("os").homedir();
 
@@ -96,7 +104,8 @@ module.exports = {
       },
     },
 
-    // TorrentMate web UI — PREPROD (tm-staging.iznogoudatall.xyz, port 8711).
+    // TorrentMate web UI — PREPROD (tm-staging.iznogoudatall.xyz, port 8711): v1's process,
+    // serving the application scripts/build-app.sh published, behind its session.
     // Runs from the staging clone (~/staging/torrentmate) with its OWN venv, in the
     // `staging` environment on the preprod's overlay and secrets file (never the
     // canonical .env beside prod's overlay, k2-prep DESIGN § 2.2). The read-only role
@@ -104,7 +113,7 @@ module.exports = {
     {
       name: "torrentmate-web-staging",
       script: `${HOME}/staging/torrentmate-venv/bin/personalscraper`,
-      args: "web --port 8711",
+      args: `web serve-v1 --port 8711 --interface ${HOME}/staging/torrentmate/personalscraper/build_stamp/interface`,
       interpreter: "none",
       cwd: `${HOME}/staging/torrentmate`,
       autorestart: true,
@@ -124,10 +133,10 @@ module.exports = {
 
     // ---- Continuous deployment (autodeploy poller) ----
     // Watches origin and redeploys a clone when its tracked branch advances:
-    //   prod    advances → scripts/deploy.sh          (prod clone ~/deploy/torrentmate)
+    //   prod    advances → scripts/deploy.sh          (v1's clone ~/deploy/torrentmate-app)
     //   staging advances → scripts/deploy-staging.sh  (staging clone ~/staging/torrentmate)
     // Both move only through scripts/promote.sh, by fast-forward (docs/features/git-flow).
-    // Runs from the PROD clone (prod) so the poller itself is not driven by the dev
+    // Runs from v1's production clone (prod) so the poller itself is not driven by the dev
     // checkout's branch. This is a shell script (not the Python CLI), so interpreter
     // is /bin/bash. 60 s loop (AUTODEPLOY_INTERVAL); restart_delay backs a crashed
     // poller off by 60 s so a persistent failure does not hot-loop PM2.
@@ -135,7 +144,7 @@ module.exports = {
       name: "torrentmate-autodeploy",
       script: "./scripts/autodeploy-poll.sh",
       interpreter: "/bin/bash",
-      cwd: `${HOME}/deploy/torrentmate`,
+      cwd: `${HOME}/deploy/torrentmate-app`,
       autorestart: true,
       restart_delay: 60000,
     },
@@ -405,6 +414,52 @@ module.exports = {
         PERSONALSCRAPER_ENV: "staging",
         PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-staging`,
         PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-staging`,
+        PERSONALSCRAPER_LANG: "fr",
+      },
+    },
+
+    // ---- v1's production (K9 DESIGN § 2.1, § 2.7) ----
+    // Started on the switchover day, v0's apps stopped: the web first, the supervisor once the
+    // reprise is checked. scripts/deploy.sh restarts the web, and the supervisor only when PM2
+    // already keeps it running from v1's clone: it never starts it. One authority: the supervisor
+    // starts everything (tunnels, acquisitions, jobs), so v1 has no `schedule` app and no watcher.
+    {
+      name: "torrentmate-app",
+      script: `${HOME}/deploy/torrentmate-app-venv/bin/personalscraper`,
+      args: `web serve-v1 --port 8710 --interface ${HOME}/deploy/torrentmate-app/personalscraper/build_stamp/interface`,
+      interpreter: "none",
+      cwd: `${HOME}/deploy/torrentmate-app`,
+      autorestart: true,
+      kill_timeout: 30000,
+      env: {
+        PYTHONUNBUFFERED: "1",
+        PERSONALSCRAPER_ENV: "prod",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-prod`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-prod`,
+        // The two apps a restart asked in the interface takes (POST /api/v1/config/restart-web).
+        PERSONALSCRAPER_PM2_NAME: "torrentmate-app",
+        PERSONALSCRAPER_PM2_SUPERVISOR: "torrentmate-supervisor",
+        PERSONALSCRAPER_LANG: "fr",
+      },
+    },
+    {
+      name: "torrentmate-supervisor",
+      script: `${HOME}/deploy/torrentmate-app-venv/bin/personalscraper`,
+      args: "supervise",
+      interpreter: "none",
+      cwd: `${HOME}/deploy/torrentmate-app`,
+      autorestart: true,
+      restart_delay: 5000,
+      max_restarts: 10,
+      kill_timeout: 30000,
+      // 78 and treekill: as on the preprod's supervisor, above.
+      stop_exit_codes: [78],
+      treekill: false,
+      env: {
+        PYTHONUNBUFFERED: "1",
+        PERSONALSCRAPER_ENV: "prod",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-prod`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-prod`,
         PERSONALSCRAPER_LANG: "fr",
       },
     },

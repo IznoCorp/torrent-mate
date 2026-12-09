@@ -227,7 +227,8 @@ def test_a_job_without_its_stores_gives_1(test_config: Config, job: Any) -> None
 
 def test_health_check_healthy_gives_0(test_config: Config, tmp_path: Path) -> None:
     """Nothing found: code 0, no anomaly counted."""
-    jlist = MagicMock(stdout=json.dumps([{"name": "personalscraper-watch", "pid": 1, "pm2_env": {"status": "online"}}]))
+    supervisor = {"name": "torrentmate-supervisor", "pid": 1, "pm2_env": {"status": "online"}}
+    jlist = MagicMock(stdout=json.dumps([supervisor]))
     row, reports = _Row(), []
     with patch("subprocess.run", return_value=jlist), patch.object(health_check, "LOGS_DIR", tmp_path):
         result = health_check.run(
