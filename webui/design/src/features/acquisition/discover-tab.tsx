@@ -52,7 +52,8 @@ export function DiscoverTab(): ReactElement {
   // in the legacy, and it is written into the body here.
   useEffect(() => {
     const deckBody = document.querySelector(".deckbody");
-    if (state.sugMode === "deck" && state.phase === "ready" && deckBody) {
+    // A REFUSED READ HOLDING NOTHING writes no pile either: the body keeps the error surface React drew.
+    if (state.sugMode === "deck" && state.phase === "ready" && !refused && deckBody) {
       // ONLY IF THE PILE IS NOT ALREADY THERE. Rewriting it on every commit
       // destroys the gesture in flight: « Passer » writes the order to the
       // store, which re-renders this component, whose effect would then replace
@@ -147,8 +148,9 @@ export function DiscoverTab(): ReactElement {
   );
 
   // The deck at rest is the whole body: no notes, no containers, just the pile
-  // the fragment fills.
-  if (state.sugMode === "deck" && state.phase === "ready") {
+  // the fragment fills. A REFUSED READ HOLDING NOTHING is not a pile: it takes
+  // the general body, whose error surface says why and offers the retry.
+  if (state.sugMode === "deck" && state.phase === "ready" && !refused) {
     return (
       <>
         {selector}

@@ -8,6 +8,7 @@ import { applyState, type NamedState } from "../drive";
 import { redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { owed } from "../owed";
+import { suggestionsQuery } from "../../features/acquisition/queries";
 
 // How long after the list is drawn the paused fold is opened, as a finger would.
 const OPEN_AFTER = 300;
@@ -243,6 +244,19 @@ export function acquisitionStates(): NamedState[] {
       "discover-deck",
       "Découvrir · slide cards",
       () => {
+        applyState({ page: "discover", phase: "ready" });
+        store.write({ sugMode: "deck" });
+        redraw();
+      },
+    ],
+    [
+      "discover-deck-refused",
+      "Découvrir · slide cards — lecture refusée : la raison dite, la reprise offerte",
+      () => {
+        // A REFUSED READ HOLDING NOTHING: the deck is asked for and the server refuses it.
+        window.__mocks?.setOperationOutcome("readSuggestions", { status: 503 });
+        // The held page goes, so the deck's read is asked again and refused, rather than kept.
+        window.__queries?.removeQueries({ queryKey: suggestionsQuery.queryKey });
         applyState({ page: "discover", phase: "ready" });
         store.write({ sugMode: "deck" });
         redraw();
