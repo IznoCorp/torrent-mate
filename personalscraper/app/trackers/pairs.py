@@ -5,30 +5,52 @@
 It reads ``acquire.db``, the tunnels and the queue; it calls no tracker and no client.
 
 ``active``, ``stopped``, ``error`` and ``noMatch`` are the stored row's. A pair with no row is
-``trackerWithout`` when its tracker takes no medium of that kind, else ``notSearched``.
+``trackerWithout`` when its tracker takes no medium of that kind, else ``notSearched``. What a
+publication of the pair became is read from the publication's own row, which outlives the pair's
+(K7 DESIGN § 2.10).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cache
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
 from personalscraper.acquire.title_ids import AcquireTitleIds
+from personalscraper.api.tracker import DraftKeeper
+from personalscraper.app.supervisor.model import CrossSeedAct
 from personalscraper.app.trackers.entries import is_cross_seed
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS, EntryTracker
 from personalscraper.app.trackers.title_ids import TunnelTitleIds
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import CrossSeedPair, CrossSeedReason, CrossSeedStopCause, CrossSeedVia
+    from personalscraper.acquire.domain import (
+        CrossSeedPair,
+        CrossSeedPublication,
+        CrossSeedPublicationState,
+        CrossSeedReason,
+        CrossSeedStopCause,
+        CrossSeedUploadIssue,
+        CrossSeedVia,
+    )
     from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.api.tracker._publish import TorrentPublisher
     from personalscraper.app.supervisor.model import CrossSeedJob
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.config import Config
 
-__all__ = ["CROSS_SEED_FAILURES", "CrossSeedPairView", "PairsRead", "TorrentCrossSeed", "held_by_another"]
+__all__ = [
+    "CROSS_SEED_FAILURES",
+    "CrossSeedPairView",
+    "PairsRead",
+    "PublicationView",
+    "TorrentCrossSeed",
+    "draft_pages",
+    "held_by_another",
+]
 
 #: The six words a pair reads (the contract's ``CrossSeedPair.state``).
 type PairWord = Literal["active", "stopped", "trackerWithout", "error", "noMatch", "notSearched"]
@@ -50,6 +72,39 @@ CROSS_SEED_FAILURES: Final[frozenset[str]] = frozenset(
 )
 
 
+#: What the contract calls a publication, from its stored state; a state not named here reads none:
+#: nothing was sent, or it is known not to be online.
+type PublicationStatus = Literal["pending", "listed", "unanswered", "draft", "draft_missing"]
+_STATUSES: Final[Mapping[CrossSeedPublicationState, PublicationStatus]] = {
+    "sent": "pending",
+    "listed": "listed",
+    "unanswered": "unanswered",
+    "draft": "draft",
+    "draft_missing": "draft_missing",
+}
+
+#: The acts that send a pair's torrent to its tracker.
+_UPLOADS: Final = frozenset({CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT})
+
+
+@dataclass(frozen=True)
+class PublicationView:
+    """A publication that may be online, or its draft (the contract's ``CrossSeedPublication``).
+
+    Attributes:
+        status: Where it stands.
+        sent_at: When the request left; ``None`` while a draft, and on ``draft_missing`` when the
+            draft was first not found.
+        draft_at: When the draft was sent; ``None`` for a publication never drafted.
+        draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.
+    """
+
+    status: PublicationStatus
+    sent_at: float | None = None
+    draft_at: float | None = None
+    draft_url: str | None = None
+
+
 @dataclass(frozen=True)
 class CrossSeedPairView:
     """One origin torrent on one other tracker, as it is read (the contract's ``CrossSeedPair``).
@@ -60,9 +115,9 @@ class CrossSeedPairView:
         reason: On ``error``, the last attempt's code.
         candidate: On ``active`` and ``error``, the candidate's release name.
         via: On ``active`` and ``error``, how the pair got its candidate.
-        tracker_reason: The tracker's own words on a refused publication; ``None`` until uploads.
-        upload_issue: Why TorrentMate sent nothing; ``None`` until uploads.
-        publication: The publication that may be online; ``None`` until uploads.
+        tracker_reason: On ``publish_failed``, the tracker's own words on the refusal.
+        upload_issue: On ``error``, why TorrentMate sent nothing.
+        publication: The publication that may be online, or its draft.
         wait_reason: On ``notSearched``, what it waits on.
         at: When an ``active``, ``error`` or ``noMatch`` state was taken, Unix epoch seconds.
         stopped_at: On ``stopped``, when it stopped.
@@ -72,7 +127,7 @@ class CrossSeedPairView:
         entry_shared: On ``active``, another running pair holds the entry, which then outlives this one.
         excluded: Whether the pair, or its title, is excluded from the engine's passes.
         searching: Whether a search asked by hand is queued or running for it.
-        uploading: Whether an upload is; ``False`` until uploads.
+        uploading: Whether a publication or a draft is.
     """
 
     tracker: str
@@ -81,8 +136,8 @@ class CrossSeedPairView:
     candidate: str | None = None
     via: CrossSeedVia | None = None
     tracker_reason: str | None = None
-    upload_issue: None = None
-    publication: None = None
+    upload_issue: CrossSeedUploadIssue | None = None
+    publication: PublicationView | None = None
     wait_reason: Literal["downloading", "quota"] | None = None
     at: float | None = None
     stopped_at: float | None = None
@@ -119,15 +174,24 @@ class _TunnelsByHash(Protocol):
 class PairsRead:
     """Reads the pairs of the client's origin torrents."""
 
-    def __init__(self, tunnels: _TunnelsByHash, asked: Callable[[], Iterable[CrossSeedJob]]) -> None:
+    def __init__(
+        self,
+        tunnels: _TunnelsByHash,
+        asked: Callable[[], Iterable[CrossSeedJob]],
+        *,
+        draft_url: Callable[[str, str | None], str | None] = lambda _tracker, _draft_id: None,
+    ) -> None:
         """Wire the read.
 
         Args:
             tunnels: The tunnels, whose ids name a title too.
             asked: The cross-seed requests still queued or running.
+            draft_url: The page of a draft on its tracker, given the tracker and the draft's id;
+                ``None`` for a tracker that keeps no draft.
         """
         self._tunnels = tunnels
         self._asked = asked
+        self._draft_url = draft_url
 
     def origins(self, store: AcquireStore) -> dict[str, str]:
         """Say whose copy each cross-seed entry a pair names is.
@@ -162,9 +226,13 @@ class PairsRead:
             named.update(_entries_of(pair))
             holders.setdefault(pair.entry_hash, []).append(pair)
         asked: dict[str, set[str | None]] = {}
+        uploads: set[tuple[str, str | None]] = set()
         for job in self._asked():
-            if job.by_hand:
+            if job.act in _UPLOADS:
+                uploads.add((job.info_hash.lower(), job.tracker))
+            elif job.act is CrossSeedAct.SEARCH and job.by_hand:
                 asked.setdefault(job.info_hash.lower(), set()).add(job.tracker)
+        publications = {(row.source_hash, row.tracker): row for row in store.publications.all()}
         scope = config.torrent.active_scope()
         entry_tracker = EntryTracker(config)
         titles = TunnelTitleIds(AcquireTitleIds(store), self._tunnels)
@@ -202,13 +270,65 @@ class PairsRead:
                     and not excluded
                     and view.state not in ("active", "trackerWithout")
                 )
-                pairs.append(replace(view, searching=searching))
+                pairs.append(
+                    replace(
+                        view,
+                        searching=searching,
+                        uploading=(info_hash, name) in uploads,
+                        publication=self._publication(publications.get((info_hash, name))),
+                    )
+                )
             found[info_hash] = TorrentCrossSeed(
                 pairs=tuple(pairs),
                 # No pair is excluded under an empty tracker name, so this asks the title alone.
                 title_excluded=store.cross_seed_pairs.is_excluded(info_hash, "", keys),
             )
         return found
+
+    def _publication(self, row: CrossSeedPublication | None) -> PublicationView | None:
+        """Say what a pair's publication reads.
+
+        Args:
+            row: The stored publication, if any.
+
+        Returns:
+            Its view; ``None`` when nothing of it may be on the tracker.
+        """
+        if row is None or (status := _STATUSES.get(row.state)) is None:
+            return None
+        return PublicationView(
+            status=status,
+            sent_at=row.sent_at,
+            draft_at=row.draft_at,
+            draft_url=None if row.draft_at is None else self._draft_url(row.tracker, row.draft_id),
+        )
+
+
+def draft_pages(publishers: Callable[[], Mapping[str, TorrentPublisher]]) -> Callable[[str, str | None], str | None]:
+    """Name a draft's page by the publisher that keeps its tracker's drafts.
+
+    Args:
+        publishers: Builds the publisher of each tracker; asked once, at the first page named.
+
+    Returns:
+        The page of a draft, given its tracker and id; ``None`` for a tracker that keeps no draft.
+    """
+    built = cache(publishers)
+
+    def page(tracker: str, draft_id: str | None) -> str | None:
+        """Name one draft's page.
+
+        Args:
+            tracker: The tracker keeping it.
+            draft_id: Its id there, ``None`` when the tracker never gave one.
+
+        Returns:
+            The page, or ``None``.
+        """
+        publisher = built().get(tracker)
+        return publisher.draft_url(draft_id) if isinstance(publisher, DraftKeeper) else None
+
+    return page
 
 
 def _entries_of(pair: CrossSeedPair) -> list[str]:
@@ -292,6 +412,8 @@ def _view(
         reason=row.reason if row.state == "error" else None,
         candidate=row.candidate if found else None,
         via=row.via if found else None,
+        tracker_reason=row.tracker_reason if row.state == "error" and row.reason == "publish_failed" else None,
+        upload_issue=row.upload_issue if row.state == "error" else None,
         at=row.at,
         entry_hash=row.entry_hash if row.state == "active" else None,
         adopted=row.state == "active" and row.adopted,

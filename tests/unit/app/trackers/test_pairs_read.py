@@ -9,8 +9,15 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.cross_seed import _FAILURES
-from personalscraper.app.supervisor.model import CrossSeedJob
-from personalscraper.app.trackers.pairs import CROSS_SEED_FAILURES, CrossSeedPairView, PairsRead, TorrentCrossSeed
+from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob
+from personalscraper.app.trackers.pairs import (
+    CROSS_SEED_FAILURES,
+    CrossSeedPairView,
+    PairsRead,
+    PublicationView,
+    TorrentCrossSeed,
+    draft_pages,
+)
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
@@ -253,3 +260,141 @@ def test_a_search_asked_by_hand_names_its_pairs(
 def test_the_failures_are_the_engines_and_the_two_of_an_upload() -> None:
     """A mismatch is not one; the engine's own set cannot drift from the read's."""
     assert CROSS_SEED_FAILURES == _FAILURES | {"creation_failed", "publish_failed"}
+
+
+def _v3x(config: Config, stores: Stores, *, asked: tuple[CrossSeedJob, ...] = ()) -> CrossSeedPairView:
+    """Read the origin's pair towards v3x.
+
+    Args:
+        config: The synthetic configuration.
+        stores: The stores.
+        asked: The open cross-seed requests.
+
+    Returns:
+        The pair.
+    """
+    return _by_tracker(_read(_config(config), stores, _origin(), asked=asked)[HASH_A])["v3x"]
+
+
+def test_a_refused_publication_says_the_trackers_words(test_config: Config, stores: Stores) -> None:
+    """``trackerReason`` is the row's, on ``publish_failed``."""
+    stores.seeding.cross_seed_pairs.write_outcome(
+        HASH_A, "v3x", state="error", at=NOW, reason="publish_failed", via="upload", tracker_reason="Duplicate"
+    )
+
+    pair = _v3x(test_config, stores)
+
+    assert (pair.tracker_reason, pair.upload_issue) == ("Duplicate", None)
+
+
+def test_a_publication_nothing_was_sent_of_says_why(test_config: Config, stores: Stores) -> None:
+    """``uploadIssue`` is the row's closed code."""
+    stores.seeding.cross_seed_pairs.write_outcome(
+        HASH_A, "v3x", state="error", at=NOW, reason="creation_failed", via="upload", upload_issue="banned_team"
+    )
+
+    pair = _v3x(test_config, stores)
+
+    assert (pair.tracker_reason, pair.upload_issue) == (None, "banned_team")
+
+
+@pytest.mark.parametrize(
+    ("state", "publication"),
+    [
+        ("prepared", None),
+        ("refused", None),
+        ("sent", PublicationView("pending", sent_at=NOW - 100)),
+        ("listed", PublicationView("listed", sent_at=NOW - 100)),
+        ("unanswered", PublicationView("unanswered", sent_at=NOW - 100)),
+        ("draft", PublicationView("draft", draft_at=NOW - 100, draft_url="page:v3x:d1")),
+        (
+            "draft_missing",
+            PublicationView("draft_missing", sent_at=NOW - 40, draft_at=NOW - 100, draft_url="page:v3x:d1"),
+        ),
+    ],
+)
+def test_a_pair_says_the_publication_that_may_be_online_or_its_draft(
+    test_config: Config, stores: Stores, state: str, publication: PublicationView | None
+) -> None:
+    """Read from the publication's own row; a draft's page is the tracker's."""
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="noMatch", at=NOW)
+    stores.publication(state)  # type: ignore[arg-type]
+    read = PairsRead(NoTunnels(), lambda: (), draft_url=lambda tracker, draft: f"page:{tracker}:{draft}")
+
+    pairs = read.read(_config(test_config), stores.seeding, [_origin()])  # type: ignore[list-item]
+
+    assert _by_tracker(pairs[HASH_A])["v3x"].publication == publication
+
+
+def test_a_publication_outlives_a_cut_and_a_later_search(test_config: Config, stores: Stores) -> None:
+    """The publication is not the pair's row, which every outcome replaces."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW - 80, via="upload", entry_hash=HASH_B)
+    stores.publication("listed")
+    pairs.stop(HASH_A, "v3x", "removed", NOW - 50)
+
+    cut = _v3x(test_config, stores)
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, via="search", entry_hash=HASH_B)
+    found = _v3x(test_config, stores)
+
+    assert cut.publication == found.publication == PublicationView("listed", sent_at=NOW - 100)
+    assert found.via == "search"
+
+
+@pytest.mark.parametrize(
+    ("act", "searching", "uploading"),
+    [
+        (CrossSeedAct.SEARCH, True, False),
+        (CrossSeedAct.UPLOAD, False, True),
+        (CrossSeedAct.DRAFT, False, True),
+        (CrossSeedAct.FOLLOW, False, False),
+    ],
+)
+def test_a_request_says_its_own_act(
+    test_config: Config, stores: Stores, act: CrossSeedAct, searching: bool, uploading: bool
+) -> None:
+    """``uploading`` is an open publication or draft of the pair, never a search; and the reverse."""
+    job = CrossSeedJob(HASH_A.upper(), "v3x", by_hand=True, act=act, sheet_digest="digest", asked_by="account")
+
+    read = _by_tracker(_read(_config(test_config), stores, _origin(), asked=(job,))[HASH_A])
+
+    assert (read["v3x"].searching, read["v3x"].uploading) == (searching, uploading)
+    assert (read["draupnirr"].searching, read["draupnirr"].uploading) == (False, False)
+
+
+class _Keeper:
+    """A publisher that keeps drafts: only what a page needs, beside the capability's other members."""
+
+    max_drafts = 1
+
+    def drafts(self) -> tuple[()]:
+        """Hold none."""
+        return ()
+
+    def save_draft(self, publication: object) -> None:
+        """Never asked by a read."""
+        raise AssertionError("a read saves nothing")
+
+    def delete_draft(self, draft_id: str) -> bool:
+        """Never asked by a read."""
+        raise AssertionError("a read deletes nothing")
+
+    def draft_url(self, draft_id: str | None) -> str:
+        """Name the draft's page."""
+        return f"https://tracker.invalid/drafts/{draft_id}"
+
+
+def test_a_drafts_page_is_its_publishers_that_keeps_drafts() -> None:
+    """A tracker whose publisher keeps none, or with no publisher, has no page; the table is built once."""
+    built: list[int] = []
+
+    def publishers() -> dict[str, object]:
+        built.append(1)
+        return {"c411": _Keeper(), "v3x": object()}
+
+    page = draft_pages(publishers)  # type: ignore[arg-type]
+    assert built == []
+
+    assert page("c411", "d1") == "https://tracker.invalid/drafts/d1"
+    assert (page("v3x", "d1"), page("draupnirr", "d1")) == (None, None)
+    assert built == [1]

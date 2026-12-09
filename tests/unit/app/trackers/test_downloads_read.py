@@ -593,3 +593,68 @@ def test_a_copy_whose_origin_left_the_client_keeps_its_own_name(
     (copy,) = _read(config, stores, tunnels, FakeClient([entry(HASH_B, tags=[SEED_PURE])])).downloads
 
     assert (copy.title, copy.ids) == ("release-bbbb", None)
+
+
+@pytest.mark.parametrize(
+    ("state", "provenance"),
+    [
+        ("sent", "published"),
+        ("listed", "published"),
+        ("draft", "draft"),
+        ("draft_missing", "draft"),
+        # Not known taken: the entry is the cross-seed it is.
+        ("unanswered", "crossSeed"),
+        ("refused", "crossSeed"),
+    ],
+)
+def test_an_entry_says_what_became_of_its_publication(
+    config: Config, stores: Stores, tunnels: TunnelRepository, state: str, provenance: str
+) -> None:
+    """A draft never reads « published »; only what the tracker took does."""
+    stores.seeding.cross_seed_pairs.begin_attempt(HASH_A, "v3x", HASH_B, NOW)
+    stores.publication(state)  # type: ignore[arg-type]
+    client = FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_B.upper())])
+
+    origin, copy = _read(config, stores, tunnels, client).downloads
+
+    assert (origin.provenance, copy.provenance) == ("downloaded", provenance)
+
+
+def test_the_trackers_own_torrent_reads_published(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
+    """A site that rewrites the torrent: its hash is the publication's too."""
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, entry_hash=HASH_C)
+    stores.publication("sent", site_hash=HASH_C)
+    client = FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_C)])
+
+    _, copy = _read(config, stores, tunnels, client).downloads
+
+    assert copy.provenance == "published"
+
+
+def test_a_published_torrent_cut_then_found_again_is_still_published(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Read from the publication, not from the pair, whose row the search replaced."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW - 80, via="upload", entry_hash=HASH_B)
+    stores.publication("listed")
+    pairs.stop(HASH_A, "v3x", "removed", NOW - 50)
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, via="search", entry_hash=HASH_B)
+    client = FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_B)])
+
+    _, copy = _read(config, stores, tunnels, client).downloads
+
+    assert copy.provenance == "published"
+
+
+def test_one_taken_publication_marks_a_hash_two_origins_built(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Two origins holding the same files build one torrent: taken once, it is published."""
+    stores.publication("listed")
+    stores.publication("refused", source=HASH_D)
+    client = FakeClient([entry(HASH_B, tags=[SEED_PURE])])
+
+    (row,) = _read(config, stores, tunnels, client).downloads
+
+    assert row.provenance == "published"

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire.cross_seed import CrossSeedService
     from personalscraper.acquire.publication import PublicationService
+    from personalscraper.api.tracker._publish import TorrentPublisher
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.model import CrossSeedJob, RunRequest
     from personalscraper.conf.models.config import Config
@@ -86,6 +87,21 @@ def open_cross_seed(
             yield engine
 
 
+def publishers_of(event_bus: EventBus) -> dict[str, TorrentPublisher]:
+    """Build the publisher of each tracker TorrentMate can publish on.
+
+    One table for the sheet the person reads and the one the worker builds again, so that their digests
+    are equal.
+
+    Args:
+        event_bus: Event bus of the publishers' HTTP transports.
+
+    Returns:
+        The publishers, by tracker name.
+    """
+    return {"c411": C411Publisher.from_env(os.environ, event_bus=event_bus)}
+
+
 def publications_of(config: Config, store: AppStore, engine: CrossSeedService) -> PublicationService:
     """Compose the publication service over *engine*, with the trackers TorrentMate can publish on.
 
@@ -103,7 +119,7 @@ def publications_of(config: Config, store: AppStore, engine: CrossSeedService) -
     index_db = config.indexer.db_path
     index = None if index_db is None else LibraryIndex(index_db)
     return engine.publication_service(
-        publishers=lambda bus: {"c411": C411Publisher.from_env(os.environ, event_bus=bus)},
+        publishers=publishers_of,
         medium=lambda acquire: LibrarySheetMedium(acquire, store.tunnels, index),
         streams=MediaInfoWrapper(min_size_mb=0),
         read_config=load_config,

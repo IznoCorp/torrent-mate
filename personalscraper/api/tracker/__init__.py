@@ -31,9 +31,11 @@ from personalscraper.api.tracker._registry import failure_kind
 if TYPE_CHECKING:
     from personalscraper.api._activation import resolve_active as resolve_active
     from personalscraper.api.tracker._factory import build_tracker_client as build_tracker_client
+    from personalscraper.api.tracker._publish import DraftKeeper as DraftKeeper
 
 #: Public name -> the module that defines it, imported on first access.
 _LAZY: dict[str, str] = {
+    "DraftKeeper": "personalscraper.api.tracker._publish",
     "build_tracker_client": "personalscraper.api.tracker._factory",
     "resolve_active": "personalscraper.api._activation",
 }
@@ -41,6 +43,7 @@ _LAZY: dict[str, str] = {
 __all__ = [
     "AccountStatsReadable",
     "CategoryListable",
+    "DraftKeeper",
     "RankingConfig",
     "TorrentFetchError",
     "TrackerAuthError",

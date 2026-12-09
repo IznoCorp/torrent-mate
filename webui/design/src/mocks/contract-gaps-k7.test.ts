@@ -11,7 +11,7 @@ import fr from "../i18n/fr.json";
 import en from "../i18n/en.json";
 import { crossSeedDials, crossSeedState, trackerCrossSeed } from "./cross-seed-state";
 import { SEARCH_MILLISECONDS } from "./handlers/cross-seed";
-import { publicationDials } from "./publication-state";
+import { publicationDials, publishedHash } from "./publication-state";
 import { routes } from "./handlers";
 import { resolve, settled } from "./router";
 import { resetMockState } from "./state";
@@ -74,6 +74,7 @@ const settle = (published: boolean) => call("PUT", `${UPLOAD}/outcome`, { publis
 const pair = () => crossSeedState().torrents[UPLOADABLE].pairs.find((one) => one.tracker === TRACKER)!;
 const refusal = (answer: Answer) => [answer.status, answer.payload.code];
 const entriesOnTracker = () => trackersState().downloads.filter((one) => one.tracker === TRACKER && one.provenance === "published");
+const builtEntry = () => trackersState().downloads.find((one) => one.infoHash === publishedHash(UPLOADABLE, TRACKER));
 
 beforeEach(() => {
   resetMockState();
@@ -214,7 +215,8 @@ describe("how a publication ends in the layer", () => {
     expect(pair()).toMatchObject({
       state: "error", reason: "publish_failed", trackerReason: null, publication: { status: "unanswered" },
     });
-    expect(entriesOnTracker()).toHaveLength(1);
+    // NOT KNOWN TAKEN: its entry is the cross-seed it is, never « publié par vous » (K7 DESIGN § 2.10).
+    expect(builtEntry()?.provenance).toBe("crossSeed");
   });
 
   it("refused by TorrentMate says why, and nothing is published", () => {
@@ -224,6 +226,33 @@ describe("how a publication ends in the layer", () => {
 
     expect(pair()).toMatchObject({ state: "error", reason: "creation_failed", publication: null });
     expect(pair().uploadIssue).not.toBeNull();
+  });
+
+  it("refused, then found by a search: found, no longer an upload's", () => {
+    crossSeedDials.poseUploadOutcome(UPLOADABLE, TRACKER, "publish_failed");
+    upload();
+    vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+    expect(pair()).toMatchObject({ state: "error", via: "upload" });
+
+    expect(search().status).toBe(200);
+    vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+
+    expect(pair()).toMatchObject({
+      state: "active", via: "search", reason: null, trackerReason: null, uploadIssue: null, publication: null,
+    });
+  });
+
+  it("refused, then searched in vain: no match, nothing of the refusal left", () => {
+    crossSeedDials.poseUploadOutcome(UPLOADABLE, TRACKER, "publish_failed");
+    upload();
+    vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+    // A pair that never matched anything: what the seed's « sans correspondance » pairs search as.
+    crossSeedDials.poseCrossSeedPair(UPLOADABLE, TRACKER, { state: "noMatch" });
+
+    expect(search().status).toBe(200);
+    vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+
+    expect(pair()).toMatchObject({ state: "noMatch", via: null, trackerReason: null, uploadIssue: null });
   });
 
   it("found by a search: finished as listed, with nothing asked of the person (K7 DESIGN § 2.9)", () => {
@@ -263,6 +292,7 @@ describe("how a publication ends in the layer", () => {
 
     expect(pair()).toMatchObject({ state: "error", reason: "publish_failed", publication: null, entryHash: null });
     expect(entriesOnTracker()).toHaveLength(0);
+    expect(builtEntry()).toBeUndefined();
     expect(upload().status).toBe(200);
   });
 });

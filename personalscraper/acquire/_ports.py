@@ -681,6 +681,10 @@ class PublicationSubStore(Protocol):
         """Return the publication of one pair, ``None`` when it was never asked."""
         ...
 
+    def all(self) -> list[CrossSeedPublication]:
+        """Return every publication."""
+        ...
+
     def by_hash(self, info_hash: str) -> list[CrossSeedPublication]:
         """Return the publications bearing this hash, built here or the tracker's own."""
         ...

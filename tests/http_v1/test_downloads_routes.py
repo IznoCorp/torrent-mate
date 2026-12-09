@@ -381,6 +381,31 @@ class TestReadDownloads:
             )
         ]
 
+    def test_a_publication_is_served_with_its_pair_and_marks_its_entry(
+        self,
+        v1_client: Callable[..., TestClient],
+        store: ConcreteAcquireStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A publication left waiting: the pair says so, and its torrent reads « published »."""
+        rows = store.publications
+        assert rows.prepare(
+            HASH_A, "v3x", title="Release", sheet_digest="digest", asked_by="account", at=NOW - 20, act="publication"
+        )
+        assert rows.built(HASH_A, "v3x", HASH_B)
+        assert rows.claim_sending(HASH_A, "v3x", NOW - 10)
+        assert rows.answered_sent(HASH_A, "v3x", NOW - 5, site_hash=None)
+        store.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, via="upload", entry_hash=HASH_B)
+        _lend(monkeypatch, DeletingClient([entry(HASH_A, tags=["c411"]), entry(HASH_B)]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        origin, copy = response.json()["downloads"]
+        [pair] = origin["crossSeed"]["pairs"]
+        assert pair["publication"] == {"status": "pending", "sentAt": NOW - 10, "draftAt": None, "draftUrl": None}
+        assert (origin["provenance"], copy["provenance"]) == ("downloaded", "published")
+
     def test_a_hand_search_being_run_still_reads_searching(
         self,
         v1_client: Callable[..., TestClient],

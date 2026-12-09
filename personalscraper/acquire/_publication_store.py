@@ -133,6 +133,14 @@ class _PublicationSubStore:
         rows = self._select("WHERE source_hash = ? AND tracker = ?", (source_hash.lower(), tracker))
         return rows[0] if rows else None
 
+    def all(self) -> list[CrossSeedPublication]:
+        """Return every publication, whatever became of it.
+
+        Returns:
+            The publications, by origin then tracker.
+        """
+        return self._select("", ())
+
     def by_hash(self, info_hash: str) -> list[CrossSeedPublication]:
         """Return the publications of a torrent, by the hash built here or the tracker's own.
 

@@ -1,9 +1,10 @@
 """The cross-seed switches read again from the files, so one saved shows without a restart (K6 DESIGN § 2.7).
 
-Two settings are switches: the engine's ``cross_seed.enabled`` and each tracker's
-``tracker.providers.<name>.cross_seed``. :class:`LiveSwitches` gives a process its configuration with those
-two as the files say them now, and :func:`without_switches` says what is left of a file without them: what a
-process still holds from its start, which the restart owed is read on.
+Three settings are switches: the engine's ``cross_seed.enabled``, each tracker's
+``tracker.providers.<name>.cross_seed`` and its ``accepts_uploads`` (K7 DESIGN § 2.10).
+:class:`LiveSwitches` gives a process its configuration with them as the files say them now, and
+:func:`without_switches` says what is left of a file without them: what a process still holds from its
+start, which the restart owed is read on.
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ log = get_logger("app.configuration.switches")
 #: The top-level keys holding a switch.
 _ENGINE_KEY: Final = "cross_seed"
 _TRACKER_KEY: Final = "tracker"
+
+#: The switches of each tracker's own block.
+_PROVIDER_SWITCHES: Final = ("cross_seed", "accepts_uploads")
 
 #: The files a save writes those keys in: one of them may gain its first switch.
 _SWITCH_FILES: Final = frozenset({HOME_FILES[_ENGINE_KEY], HOME_FILES[_TRACKER_KEY]})
@@ -55,7 +59,7 @@ def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | N
     tracker = held.get(_TRACKER_KEY)
     if isinstance(tracker, dict) and isinstance(tracker.get("providers"), dict):
         providers = {
-            name: {key: value for key, value in provider.items() if key != _ENGINE_KEY}
+            name: {key: value for key, value in provider.items() if key not in _PROVIDER_SWITCHES}
             if isinstance(provider, dict)
             else provider
             for name, provider in tracker["providers"].items()
@@ -65,7 +69,7 @@ def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | N
 
 
 class LiveSwitches:
-    """The configuration a process booted with, its cross-seed switches as the files say them now."""
+    """The configuration a process booted with, its switches as the files say them now."""
 
     def __init__(self, config_dir: Path, loaded: Config) -> None:
         """Start from what the process loaded: the files are parsed only once they differ from now.
@@ -132,7 +136,9 @@ class LiveSwitches:
         written = TrackerConfig.model_validate(merged.get(_TRACKER_KEY, {})).providers
         boot = self._loaded
         providers = {
-            name: provider.model_copy(update={"cross_seed": name in written and written[name].cross_seed})
+            name: provider.model_copy(
+                update={key: name in written and getattr(written[name], key) for key in _PROVIDER_SWITCHES}
+            )
             for name, provider in boot.tracker.providers.items()
         }
         return boot.model_copy(

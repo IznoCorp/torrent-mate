@@ -122,7 +122,7 @@ def test_a_refused_file_keeps_the_last_switches(config_dir: Path, loaded: Config
         ("watch_seed", "watch: {\n    enabled: false", "watch: {\n    enabled: true", True),
         ("tracker", "max_total_results: 50", "max_total_results: 51", True),
         ("tracker", "enabled: false", "enabled: true", True),
-        ("tracker", "accepts_uploads: false", "accepts_uploads: true", True),
+        ("tracker", "accepts_uploads: false", "accepts_uploads: true", False),
     ],
 )
 def test_only_the_switches_read_again_owe_no_restart(
@@ -136,3 +136,25 @@ def test_only_the_switches_read_again_owe_no_restart(
     _edit(config_dir / f"{name}.json5", old, new)
 
     assert restart.owed() is owed
+
+
+def test_the_uploads_switch_written_shows_at_the_next_read(config_dir: Path, loaded: Config) -> None:
+    """``accepts_uploads`` is the files', like the cross-seed switch (K7 DESIGN § 2.10)."""
+    live = LiveSwitches(config_dir, loaded)
+    assert live.read().tracker.providers["c411"].accepts_uploads is False
+
+    _edit(config_dir / "tracker.json5", "accepts_uploads: false", "accepts_uploads: true")
+
+    assert live.read().tracker.providers["c411"].accepts_uploads is True
+
+
+def test_a_tracker_taken_out_of_the_files_accepts_no_upload(config_dir: Path, loaded: Config) -> None:
+    """A process still holds it: nothing is published there."""
+    provider = loaded.tracker.providers["c411"].model_copy(update={"accepts_uploads": True})
+    providers = {**loaded.tracker.providers, "c411": provider}
+    switched = loaded.model_copy(update={"tracker": loaded.tracker.model_copy(update={"providers": providers})})
+    live = LiveSwitches(config_dir, switched)
+
+    (config_dir / "tracker.json5").write_text("{ tracker: { providers: {}, priority: [] } }", encoding="utf-8")
+
+    assert live.read().tracker.providers["c411"].accepts_uploads is False

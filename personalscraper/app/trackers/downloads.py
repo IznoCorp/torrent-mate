@@ -5,7 +5,8 @@ tunnel, else its name; its tracker from its tag, else its announce host. A finis
 ingest leaves says why, by the ingest's own predicate (``classify_deferrals``) and the floor the
 tunnel applies (``ratio_threshold``). An origin carries its cross-seed tracker by tracker
 (:class:`~personalscraper.app.trackers.pairs.PairsRead`); a cross-seed's own entry carries none, and
-takes its medium from its pair's origin, whose files it shares. The quota is served from the
+takes its medium from its pair's origin, whose files it shares. An entry built here to be published
+says so from its publication, not its pair (K7 DESIGN § 2.10). The quota is served from the
 configuration and ``cross_seed_quota``.
 """
 
@@ -39,6 +40,9 @@ log = get_logger("app.trackers.downloads")
 
 #: The kinds a download carries (the contract's ``Download.kind``).
 type DownloadKind = Literal["movie", "episode", "season"]
+
+#: Where an entry comes from (the contract's ``Download.provenance``).
+type Provenance = Literal["downloaded", "crossSeed", "published", "draft"]
 
 
 class DownloadState(StrEnum):
@@ -116,7 +120,8 @@ class Download:
         error_reason: Why the client refuses it.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
-        provenance: ``"crossSeed"`` or ``"downloaded"`` (``published`` comes with K7).
+        provenance: ``"published"``, built here and taken by its tracker; ``"draft"``, the same while
+            the tracker only keeps it as a draft; else ``"downloaded"`` or ``"crossSeed"``.
         ratio: The entry's own ratio, the client's.
         deadline: When its obligation is met by seed time, ``None`` when none is owed or it is met.
         deferral: Why the finished torrent is not taken in, ``None`` when nothing defers it.
@@ -145,7 +150,7 @@ class Download:
     error_reason: str | None
     ids: MediaRef | None
     tracker: str | None
-    provenance: Literal["downloaded", "crossSeed"]
+    provenance: Provenance
     ratio: float
     deadline: int | None
     deferral: DownloadDeferral | None
@@ -276,8 +281,9 @@ class DownloadsRead:
             for obligation in store.seed.list_unreleased():
                 owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
             cross_seed = self._pairs.read(self._switches(), store, client.entries)
+            marks = _publication_marks(store)
             rows = tuple(
-                self._download(store, item, source, wanted.get(source.hash.lower()), owed, deferrals, cross_seed)
+                self._download(store, item, source, wanted.get(source.hash.lower()), owed, deferrals, cross_seed, marks)
                 for item in client.entries
                 # A copy whose origin left the client is read as what it holds itself.
                 for source in (held.get(origins.get(item.hash.lower(), ""), item),)
@@ -310,6 +316,7 @@ class DownloadsRead:
         owed: dict[str, list[SeedObligation]],
         deferrals: dict[str, DownloadDeferral],
         cross_seed: dict[str, TorrentCrossSeed],
+        marks: dict[str, Provenance],
     ) -> Download:
         """Build one entry's row.
 
@@ -321,6 +328,7 @@ class DownloadsRead:
             owed: The unreleased obligations by hash.
             deferrals: The deferrals by hash.
             cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
+            marks: The entries a publication names, by hash.
 
         Returns:
             The row.
@@ -343,7 +351,7 @@ class DownloadsRead:
             error_reason=item.error_reason or None,
             ids=medium.ids,
             tracker=self._entry_tracker.of(item),
-            provenance="downloaded" if info_hash in cross_seed else "crossSeed",
+            provenance=marks.get(info_hash, "downloaded" if info_hash in cross_seed else "crossSeed"),
             ratio=item.ratio,
             deadline=self._deadline(item, owed.get(info_hash, [])),
             deferral=deferrals.get(info_hash),
@@ -465,6 +473,33 @@ class DownloadsRead:
                 minimum_ratio=threshold if ratio and own else None,
             )
         return found
+
+
+def _publication_marks(store: AcquireStore) -> dict[str, Provenance]:
+    """Mark the torrents the publications name, by the hash built here or the tracker's own.
+
+    One the tracker is not known to have taken, unanswered or refused, marks nothing.
+
+    Args:
+        store: The open store.
+
+    Returns:
+        Lower-case hash → ``"published"`` or ``"draft"``; two origins holding the same files build
+        one torrent, which is published as soon as one of them is.
+    """
+    marks: dict[str, Provenance] = {}
+    for row in store.publications.all():
+        mark: Provenance
+        if row.state in ("sent", "listed"):
+            mark = "published"
+        elif row.state in ("draft", "draft_missing"):
+            mark = "draft"
+        else:
+            continue
+        for held in (row.info_hash, row.site_hash):
+            if held is not None and marks.get(held) != "published":
+                marks[held] = mark
+    return marks
 
 
 def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
