@@ -112,6 +112,11 @@
     --tm-rail-w: 288px;
     --tm-column-w: 760px;
     --tm-desk: 0;
+    /*
+     * The head's height, read by the pinned menu's head and by the top bar alike, so their bottom
+     * rules meet on one line. The menu's head holds a 44 px control with 10 px above and below.
+     */
+    --tm-head-h: 65px;
   }
   :root[data-rail="collapsed"] {
     --tm-rail-w: 72px;

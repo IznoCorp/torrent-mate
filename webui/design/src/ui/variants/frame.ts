@@ -302,7 +302,7 @@ export const drawerHead = cva(
     // the served identity are all seen unscrolled (the desktop reader, 2026-10-01: « Comptes » sat
     // under the appearance at 1280 × 800). A pointer needs no 44 px row, so the pinned menu takes a
     // denser rhythm — here, on the group titles and on the entries; the phone's drawer is untouched.
-    + "desk:pt-5 desk:pb-5",
+    + "desk:pt-5 desk:pb-5 desk:h-[var(--tm-head-h)]",
   // FOLDED, the head holds the one control that unfolds it, centred in the bar.
   { variants: { collapsed: { true: "desk:justify-center desk:px-0", false: "" } },
     defaultVariants: { collapsed: false } },

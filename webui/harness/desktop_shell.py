@@ -17,6 +17,8 @@ WHAT IS READ, out of the harness's phone frame, with a pointer and no touch:
      this device across a reload, and unfolding gives the open width back;
   5. the phone is untouched: at 390 the drawer is a closed layer behind the burger and the page fills
      the port; inside the frame at 1280 the same.
+  8. the two rules meet: the pinned menu's head line and the top bar's line are the same line, open
+     and folded, at 1280 and 1024.
 
 The lot's reader, N-bis (2026-10-01), red on `edd817f08`:
 
@@ -202,6 +204,27 @@ async def every_entry_seen(browser, journal):
         await context.close()
 
 
+HEAD_LINES = """() => {
+  const bottom = (selector) => document.querySelector(selector)?.getBoundingClientRect().bottom ?? null;
+  return {topbar: bottom('[data-part="shell/header"]'), menuHead: bottom('.dh')};
+}"""
+
+
+async def head_lines_meet(browser, journal):
+    """Hold 8: the pinned menu's head line and the top bar's line are one line, open and folded."""
+    for width, height in ((1280, 800), (1024, 768)):
+        context, page = await cold_at(browser, "acq", width, height)
+        for fold in ("open", "folded"):
+            if fold == "folded":
+                await page.evaluate(TOGGLE)
+                await page.wait_for_timeout(SETTLED)
+            seen = await page.evaluate(HEAD_LINES)
+            journal.check(f"8: {width} × {height}, {fold}: the menu's head line meets the top bar's line",
+                          seen["topbar"] is not None and seen["menuHead"] is not None
+                          and abs(seen["topbar"] - seen["menuHead"]) <= 1, f"{seen}")
+        await context.close()
+
+
 async def main():
     journal = Journal("R480 — the desktop shell: the menu pinned beside a reading column")
     errors = []
@@ -254,6 +277,7 @@ async def main():
         }"""
         await menu_from_a_topic(browser, journal)
         await every_entry_seen(browser, journal)
+        await head_lines_meet(browser, journal)
 
         context, page = await open_page(browser)
         seen = await read_at(page, "acq-follows-list", phone)
