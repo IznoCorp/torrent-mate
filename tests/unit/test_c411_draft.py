@@ -41,8 +41,10 @@ from tests.unit.test_c411_publisher import (
     PASSKEY,
     TORRENT,
     UPLOAD_KEY,
+    _kind,
     _publication,
     _serve_options,
+    _value,
     _watched,
 )
 
@@ -330,6 +332,113 @@ def test_options_unread_send_nothing(http: responses.RequestsMock) -> None:
 
     with pytest.raises(RulesUnread):
         _publisher().save_draft(_publication())
+
+    assert _writes(http) == []
+
+
+# -- The saving: what C411's own catalogue says -----------------------------------
+
+_LANGUES = [
+    _value(1, "Anglais", "anglais"),
+    _value(2, "Fran\u00e7ais (VFF/TrueFrench)", "francais-vff-truefrench"),
+    _value(3, "Muet", "muet"),
+    _value(4, "Multi (Fran\u00e7ais inclus)", "multi-francais-inclus"),
+    _value(422, "Multi VF2 (FR + QC inclus)", "multi-vf2"),
+    _value(5, "Multi (Qu\u00e9becois inclus)", "multi-quebecois-inclus"),
+    _value(6, "Qu\u00e9becois (VFQ/French)", "quebecois-vfq-french"),
+    _value(7, "VFSTFR", "vfstfr"),
+    _value(8, "VOSTFR", "vostfr"),
+]
+_GENRES = [_value(39, "Action", "action"), _value(95, "Western", "western")]
+_TYPES = [_value(35, "2D", "2d"), _value(38, "3D", "3d")]
+#: What ``GET /api/categories/{id}/options`` answered on 2026-12-09 for a film (6): no « Qualit\u00e9 » type.
+REAL_FILM_OPTIONS: dict[str, Any] = {
+    "data": [
+        _kind(1, "Langue", "langue", True, _LANGUES) | {"isRequired": True},
+        _kind(5, "Genre", "genre", True, _GENRES) | {"isRequired": False},
+        _kind(4, "Type", "type", False, _TYPES) | {"isRequired": False},
+    ]
+}
+#: The same for a series (7): the season and the episode as well.
+REAL_SERIES_OPTIONS: dict[str, Any] = {
+    "data": [
+        _kind(
+            6,
+            "Episode",
+            "episode",
+            False,
+            [_value(96, "Saison compl\u00e8te", "saison-complete"), _value(97, "\u00c9pisode 01", "episode-01")],
+        ),
+        _kind(
+            7,
+            "Saison",
+            "saison",
+            False,
+            [
+                _value(123, "Saison 03", "saison-03"),
+                _value(124, "Saison 04", "saison-04"),
+                _value(125, "Saison 05", "saison-05"),
+            ],
+        ),
+        *REAL_FILM_OPTIONS["data"],
+    ]
+}
+LUPIN = "Lupin.2021.S04.FRENCH.1080p.WEB.H265-SUPPLY"
+
+
+def test_a_season_is_drafted_with_the_ids_c411_s_catalogue_gives(http: responses.RequestsMock) -> None:
+    """The real language slugs; no « Qualit\u00e9 » type there, so no quality option, and nothing defaulted."""
+    _serve_options(http, 7, json=REAL_SERIES_OPTIONS)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(
+        _publication(LUPIN, category=CID.TV_SHOWS, language="FRENCH", source="WEB", resolution="1080p", season=4)
+    )
+
+    assert _body(http.calls[1].request)["options"] == {"1": [2], "7": 124, "6": 96}
+
+
+@pytest.mark.parametrize(
+    ("language", "title", "ids"),
+    [
+        ("MULTI", "Great.Film.2024.MULTi.1080p.WEB.H265-GRP", [4]),
+        ("MULTI", "Great.Film.2024.MULTi.VFQ.1080p.WEB.H265-GRP", [5]),
+        ("MULTI", "Great.Film.2024.MULTi.VF2.1080p.WEB.H265-GRP", [422]),
+        ("VFF", "Great.Film.2024.VFF.1080p.WEB.H265-GRP", [2]),
+        ("VFQ", "Great.Film.2024.VFQ.1080p.WEB.H265-GRP", [6]),
+        ("VOSTFR", "Great.Film.2024.VOSTFR.1080p.WEB.H265-GRP", [8]),
+    ],
+)
+def test_every_language_is_the_catalogue_s_slug(
+    http: responses.RequestsMock, language: str, title: str, ids: list[int]
+) -> None:
+    """The slugs of the real catalogue, as the read gave them."""
+    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(_publication(title, language=language, source="WEB"))
+
+    assert _body(http.calls[1].request)["options"] == {"1": ids}
+
+
+def test_a_value_the_catalogue_lacks_is_left_out_and_the_rest_stays(http: responses.RequestsMock) -> None:
+    """Season 6 is not there: that option is absent, never another value."""
+    _serve_options(http, 7, json=REAL_SERIES_OPTIONS)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(
+        _publication(LUPIN, category=CID.TV_SHOWS, language="FRENCH", source="WEB", resolution="1080p", season=6)
+    )
+
+    assert _body(http.calls[1].request)["options"] == {"1": [2], "6": 96}
+
+
+def test_a_publication_still_needs_every_option_it_names(http: responses.RequestsMock) -> None:
+    """The upload's rule is unchanged: a name the catalogue lacks means unread, nothing sent."""
+    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+
+    with pytest.raises(RulesUnread):
+        _publisher().send(_publication(language="MULTI", source="WEB"))
 
     assert _writes(http) == []
 

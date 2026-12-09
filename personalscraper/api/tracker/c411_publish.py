@@ -108,15 +108,16 @@ _SUBCATEGORY_NAMES: Final = {
     8: "Spectacle",
     57: "Série Documentaire",  # french-ok: the tracker's own category name
 }
-#: The language value of each language tag but ``MULTI``. ``VO`` has none: with no French audio C411
+#: The language value of each language tag but ``MULTI``, spelt as ``GET /api/categories/{id}/options`` answered
+#: on 2026-12-09 (the guide's slugs differ). ``VO`` has none: with no French audio C411
 #: takes a release only with French subtitles, which its name says by ``VOSTFR``.
 _LANGUAGES: Final = {
-    "VFF": "francais-vff",
-    "VFI": "francais-vff",
-    "VOF": "francais-vff",
-    "TRUEFRENCH": "francais-vff",
-    "FRENCH": "francais-vff",
-    "VFQ": "quebecois-vfq",
+    "VFF": "francais-vff-truefrench",
+    "VFI": "francais-vff-truefrench",
+    "VOF": "francais-vff-truefrench",
+    "TRUEFRENCH": "francais-vff-truefrench",
+    "FRENCH": "francais-vff-truefrench",
+    "VFQ": "quebecois-vfq-french",
     "VOSTFR": "vostfr",
     "SUBFRENCH": "vostfr",
 }
@@ -154,10 +155,10 @@ def _language(publication: Publication) -> str | None:
         return _LANGUAGES.get(publication.language)
     markers = _markers(publication.title)
     if "VF2" in markers or ("VFQ" in markers and markers & _FRANCE_TAGS):
-        return "multi-vf2-fr-qc"
+        return "multi-vf2"
     if "VFQ" in markers:
-        return "multi-qc-inclus"
-    return "multi-fr-inclus"
+        return "multi-quebecois-inclus"
+    return "multi-francais-inclus"
 
 
 def _quality(publication: Publication) -> str | None:
@@ -210,6 +211,20 @@ def _wanted_options(publication: Publication, *, partial: bool = False) -> list[
     return wanted
 
 
+def _named(entries: list[Mapping[str, Any]], label: str, slug: str) -> list[Mapping[str, Any]]:
+    """Return the entries whose slug or *label* is *slug*.
+
+    Args:
+        entries: Option types, or the values of one.
+        label: The key holding the entry's readable name.
+        slug: The slug wanted.
+
+    Returns:
+        The entries, none when the catalogue has no such name.
+    """
+    return [entry for entry in entries if slug in (_slug(str(entry.get("slug"))), _slug(str(entry.get(label))))]
+
+
 def _only(entries: list[Mapping[str, Any]], label: str, slug: str) -> Mapping[str, Any]:
     """Return the one entry whose slug or *label* is *slug*.
 
@@ -224,7 +239,7 @@ def _only(entries: list[Mapping[str, Any]], label: str, slug: str) -> Mapping[st
     Raises:
         ValueError: None is, or several are.
     """
-    found = [entry for entry in entries if slug in (_slug(str(entry.get("slug"))), _slug(str(entry.get(label))))]
+    found = _named(entries, label, slug)
     if len(found) != 1:
         raise ValueError(f"{len(found)} options named {slug!r}")
     return found[0]
@@ -668,6 +683,12 @@ class C411Publisher:
             types = transport.get_json_with_header_key(path, header="Authorization", prefix="Bearer ")["data"]
             options: dict[str, int | list[int]] = {}
             for kind_slug, value_slug in _wanted_options(publication, partial=partial):
+                # A draft names only what the catalogue holds; the rest is left to the person on the site.
+                if partial and not (
+                    _named(types, "name", kind_slug)
+                    and _named(_only(types, "name", kind_slug)["values"], "value", value_slug)
+                ):
+                    continue
                 kind = _only(types, "name", kind_slug)
                 identifier = int(_only(kind["values"], "value", value_slug)["id"])
                 options[str(int(kind["id"]))] = [identifier] if kind["allowsMultiple"] else identifier
