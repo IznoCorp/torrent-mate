@@ -1684,6 +1684,85 @@ def test_a_follow_claims_nothing_on_a_pair_that_is_not_to_be_finished(world: Wor
     assert world.built_hash() in world.entries() and world.client.deleted == []
 
 
+def _unanswered_then_excluded(world: World, what: str) -> None:
+    """Publish with no answer, then exclude the pair or its title."""
+    world.publisher.answer = Unanswered("timeout")
+    world.publish()
+    if what == "title":
+        world.store.cross_seed_pairs.exclude_title([f"hash:{_SOURCE}"])
+    else:
+        world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+
+def _said_there(world: World, way: str) -> None:
+    """Learn it is on the tracker: by the daily search, or by the person's answer."""
+    if way == "follow":
+        _listed(world, world.built_hash())
+        world.service().follow(_SOURCE, _TARGET)
+    else:
+        world.service().settle_unanswered(_SOURCE, _TARGET, published=True)
+
+
+def _owed(world: World) -> list[str]:
+    """Return the entries a seed obligation is open for."""
+    return [one.info_hash for one in world.store.seed.list_unreleased()]
+
+
+@pytest.mark.parametrize("way", ["follow", "settle"])
+@pytest.mark.parametrize("what", ["pair", "title"])
+def test_an_excluded_publication_found_on_the_tracker_is_owed(world: World, what: str, way: str) -> None:
+    """The entry keeps sharing under its obligation; nothing is claimed nor withdrawn."""
+    _unanswered_then_excluded(world, what)
+
+    _said_there(world, way)
+
+    assert _owed(world) == [world.built_hash()]
+    assert world.pair().attempt_hash is None and world.pair().state != "active"
+    assert world.built_hash() in world.entries() and world.client.deleted == []
+
+
+@pytest.mark.parametrize("way", ["follow", "settle"])
+def test_killed_once_an_excluded_publication_is_known_there(
+    world: World, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """No claim names it, so no later pass would find it: the obligation is written before the answer."""
+    _unanswered_then_excluded(world, "pair")
+    write = world.store.publications.answered_sent
+
+    def writing_then_dying(*args: Any, **kwargs: Any) -> Any:
+        write(*args, **kwargs)
+        raise Killed
+
+    monkeypatch.setattr(world.store.publications, "answered_sent", writing_then_dying)
+
+    with pytest.raises(Killed):
+        _said_there(world, way)
+
+    assert _owed(world) == [world.built_hash()]
+
+
+@pytest.mark.parametrize("way", ["follow", "settle"])
+def test_an_excluded_publication_whose_obligation_fails_waits_to_be_said_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """The row stays unanswered rather than lose the obligation for good."""
+    _unanswered_then_excluded(world, "pair")
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("disk full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.store.seed, "add", refuse)
+        _said_there(world, way)
+
+    assert (world.row().state, _owed(world)) == ("unanswered", [])
+    assert world.built_hash() in world.entries()
+
+    _said_there(world, way)
+
+    assert _owed(world) == [world.built_hash()]
+
+
 # ---------------------------------------------------------------------------
 # The claim on the tracker's torrent goes only once that entry is seen gone
 # ---------------------------------------------------------------------------

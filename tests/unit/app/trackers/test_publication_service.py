@@ -8,6 +8,9 @@ it left. No request leaves for any tracker.
 
 from __future__ import annotations
 
+import builtins
+import io
+import os
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from pathlib import Path
@@ -15,8 +18,8 @@ from typing import Any
 
 import pytest
 
-from personalscraper.acquire import publication as publication_module
 from personalscraper.acquire._cross_seed_injection import AttemptLocks
+from personalscraper.acquire._piece_hash import hash_pieces
 from personalscraper.acquire.events import CrossSeedDraftChanged
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.title_ids import AcquireTitleIds
@@ -281,24 +284,49 @@ def test_the_sheet_is_answered_whatever_the_switches_say(gestures: Gestures) -> 
     assert gestures.service.sheet(_UPLOADER, _SOURCE, _TARGET).title == _RELEASE
 
 
+def _opens_of(name: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record every open of a file of that name, by whatever way Python reads it.
+
+    Args:
+        name: The file's name; a descriptor-relative open passes it alone.
+        monkeypatch: Restores the three ways after the test.
+
+    Returns:
+        The paths opened, filled as they are.
+    """
+    opened: list[str] = []
+
+    def watching(real: Callable[..., Any]) -> Callable[..., Any]:
+        def watched(path: Any, *args: Any, **kwargs: Any) -> Any:
+            if isinstance(path, str | bytes | os.PathLike) and os.path.basename(os.fsdecode(path)) == name:
+                opened.append(os.fsdecode(path))
+            return real(path, *args, **kwargs)
+
+        return watched
+
+    for owner, attribute in ((os, "open"), (io, "open"), (builtins, "open")):
+        monkeypatch.setattr(owner, attribute, watching(getattr(owner, attribute)))
+    return opened
+
+
 def test_ten_readings_send_nothing_read_no_list_and_no_file_whole(
     gestures: Gestures, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The sheet reads the headers only: nothing hashed, nothing sent, no draft listed or saved."""
+    """The headers' reader apart, the video is never opened: nothing hashed, nothing sent, no draft listed."""
     keeper = _Keeper(gestures.world)
     gestures.world.publisher = keeper
-
-    def hashed(*args: object, **kwargs: object) -> None:
-        raise AssertionError("a file was read whole")
-
-    monkeypatch.setattr(publication_module, "hash_pieces", hashed)
+    opened = _opens_of(f"{_RELEASE}.mkv", monkeypatch)
 
     for _ in range(10):
         gestures.service.sheet(_UPLOADER, _SOURCE, _TARGET)
 
+    assert opened == []
     assert (keeper.sent, keeper.saved, keeper.deleted, keeper.listed) == ([], [], [], 0)
     assert gestures.world.client.injected == []
     assert gestures.asked() == []
+    # The guard sees a reading of the whole files, so its silence above says something.
+    hash_pieces(gestures.world.save_path, gestures.world.files, 16 * 1024)
+    assert opened != []
 
 
 def test_the_sheet_of_a_torrent_the_client_does_not_hold_is_not_found(gestures: Gestures) -> None:
@@ -768,3 +796,35 @@ def test_a_deletion_of_an_unknown_origin_is_not_found(gestures: Gestures) -> Non
         404,
         RefusalCode.DOWNLOAD_NOT_FOUND,
     )
+
+
+@pytest.mark.parametrize("excluded", [None, "pair", "title"])
+def test_found_there_is_owed_whatever_was_excluded_meanwhile(gestures: Gestures, excluded: str | None) -> None:
+    """The tracker has it: it is owed its seeding; an exclusion only keeps the pair from running."""
+    world = gestures.world
+    _unanswered(world)
+    if excluded == "pair":
+        world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+    elif excluded == "title":
+        world.store.cross_seed_pairs.exclude_title([f"hash:{_SOURCE}"])
+    before = world.pair()
+
+    gestures.service.settle(_UPLOADER, _SOURCE, _TARGET, published=True)
+    world.service().settle_publications()
+
+    built = world.built_hash()
+    assert [one.info_hash for one in world.store.seed.list_unreleased()] == [built]
+    assert world.entries() == {built} and world.client.item(built).state == "uploading"
+    assert world.client.deleted == []
+    assert world.row().state == "sent"
+    pair = world.pair()
+    if excluded is None:
+        assert (pair.state, pair.entry_hash) == ("active", built)
+    else:
+        assert (pair.state, pair.reason, pair.entry_hash, pair.attempt_hash) == (
+            before.state,
+            before.reason,
+            before.entry_hash,
+            None,
+        )
+

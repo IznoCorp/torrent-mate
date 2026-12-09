@@ -337,9 +337,8 @@ class PublicationService:
             if matched is None:
                 return
             if publication.state in ("unanswered", "draft_missing"):
-                # Claimed first: a pass that dies from here is finished by the next one.
-                if not injection.excluded(source, tracker):
-                    self._claim(injection, publication)
+                if not self._secure(injection, publication):
+                    return
                 publications.answered_sent(source, tracker, self._wall_clock(), site_hash=matched)
                 self._complete(injection, self._publication(source, tracker))
             publications.listed(source, tracker)
@@ -425,8 +424,10 @@ class PublicationService:
                 the act is offered again.
 
         Returns:
-            ``published``, ``unfinished``, ``deleted``, or ``nothing`` when the publication waits for no
-            word, the pair is being worked on or runs on that entry, or it was excluded meanwhile.
+            ``published``, ``unfinished`` (also when an excluded pair's obligation could not be written,
+            the publication then still waiting for the word), ``deleted``, or ``nothing`` when the
+            publication waits for no word, the pair is being worked on or runs on that entry, or it is
+            excluded: its entry is then owed and left sharing.
         """
         source = source_hash.lower()
         injection = self._cross_seed.injection()
@@ -438,9 +439,8 @@ class PublicationService:
                 return "nothing"
             if not published:
                 return self._not_there(injection, publication)
-            # Claimed first: a pass that dies from here is finished by the next one.
-            if not injection.excluded(source, tracker):
-                self._claim(injection, publication)
+            if not self._secure(injection, publication):
+                return "unfinished"
             self._store.publications.answered_sent(source, tracker, self._wall_clock())
             return self._complete(injection, self._publication(source, tracker))
 
@@ -1096,10 +1096,7 @@ class PublicationService:
             self._rejected(publication, "inject_failed")
             return "unfinished"
 
-        origin = next(iter(self._client.get_by_hashes({source})), None)
-        shared = origin or entry
-        dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
-        owed = injection.owe(entry.hash, tracker, source, dispatched_path)
+        owed = self._owe(injection, publication, entry)
         # Published: it must be seeded, whatever the write of its obligation said.
         injection.resume_and_tag(entry.hash, entry.save_path)
         if not owed:
@@ -1137,6 +1134,48 @@ class PublicationService:
             )
         )
         return "published"
+
+    def _owe(self, injection: CrossSeedInjection, publication: CrossSeedPublication, entry: TorrentItem) -> bool:
+        """Write the seed obligation of a published entry, on the files it shares with its origin.
+
+        Returns:
+            ``False`` when it could not be written.
+        """
+        source = publication.source_hash
+        shared = next(iter(self._client.get_by_hashes({source})), None) or entry
+        dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
+        return injection.owe(entry.hash, publication.tracker, source, dispatched_path)
+
+    def _secure(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> bool:
+        """Make it safe to record that the tracker has a publication: a death afterwards loses nothing.
+
+        A pair to be finished is claimed, so that the next pass finishes it. An excluded one that nothing
+        claims is never found by a pass: its entry is owed here, and left sharing, the pair as it is. An
+        excluded draft is finished whole all the same, and a claimed entry is K6's to take back.
+
+        Args:
+            injection: The client side of the pass.
+            publication: A publication about to be written ``sent``.
+
+        Returns:
+            ``False`` when that obligation could not be written: nothing is then to be recorded.
+        """
+        if not injection.excluded(publication.source_hash, publication.tracker):
+            self._claim(injection, publication)
+            return True
+        ours = publication.info_hash
+        if publication.draft_at is not None or self._claimed(publication) is not None or ours is None:
+            return True
+        if not injection.locks.take(ours):
+            return False
+        entry = next(iter(self._own(ours)), None)
+        if entry is None:
+            return True
+        if not self._owe(injection, publication, entry):
+            return False
+        if entry.progress >= 1.0:
+            injection.resume_and_tag(entry.hash, entry.save_path)
+        return True
 
     def _leave_excluded(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> PublicationResult:
         """Honour an exclusion made while the publication was finished: K6 takes the claimed entry back.
