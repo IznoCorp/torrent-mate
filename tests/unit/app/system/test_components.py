@@ -275,8 +275,8 @@ def _looks(
 def test_each_environment_watches_its_own_services() -> None:
     """O-7 A: each site its website, its engine, and the automatic deployment they share."""
     assert service_apps(Environment.PROD) == {
-        "web": "torrentmate-web",
-        "supervisor": "personalscraper-watch",
+        "web": "torrentmate-app",
+        "supervisor": "torrentmate-supervisor",
         "autodeploy": "torrentmate-autodeploy",
     }
     assert service_apps(Environment.STAGING) == {

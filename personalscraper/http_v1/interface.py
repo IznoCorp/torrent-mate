@@ -17,6 +17,10 @@ application's own address table). Signed in, the answer is still the application
 not-found page with a link home — an installed application has no address bar to leave by. Signed
 out it is the sign-in page, returning home. Nothing under ``/api`` is answered here.
 
+THE DOCUMENT PUBLISHES WHAT IS SERVED: the branch and commit the deploy stamped, for the
+application's version block (:mod:`~personalscraper.http_v1.served_identity`). Only a live
+session is given the document, and so the identity.
+
 THE SIGN-IN ADDRESS is never not found: signed out it is the sign-in page, since a page of the
 former application reloads there when it loses its session; signed in it goes to the root.
 """
@@ -34,6 +38,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 from fastapi import FastAPI, Request, Response
 
 from personalscraper.app.accounts.sessions import SessionService
+from personalscraper.http_v1.served_identity import identity_element, publish_identity
 from personalscraper.http_v1.session_cookie import session_token
 
 #: The files a visitor with no session is given, by address: the folder's file behind each, the
@@ -162,13 +167,14 @@ def return_target(asked: str) -> str:
 class Interface:
     """One published application build, answered to requests."""
 
-    def __init__(self, folder: Path, sessions: SessionService, environment: str) -> None:
+    def __init__(self, folder: Path, sessions: SessionService, environment: str, commit: str = "dev") -> None:
         """Read what the build says of itself.
 
         Args:
             folder: The published build.
             sessions: v1's session service, which says whether a cookie is a live session.
             environment: The process's environment, whose application it serves.
+            commit: The stamp the process booted with, published in the document.
 
         Raises:
             FileNotFoundError: The folder is no published build, or holds nothing for the
@@ -183,6 +189,7 @@ class Interface:
         if environment not in gate.get("environments", []):
             raise FileNotFoundError(f"{folder} is no published interface: nothing written for {environment}")
         self._environment = environment
+        self._identity = identity_element(commit, environment)
         self._own = f"gate/{environment}"
         self._document = f"{self._own}/index.html"
         self._languages: tuple[str, ...] = tuple(gate["languages"])
@@ -261,9 +268,10 @@ class Interface:
         content_type = None if file is None else _CONTENT_TYPES.get(file.suffix)
         if file is None or content_type is None:
             return Response(status_code=404, headers={"Cache-Control": _NEVER})
-        return Response(
-            content=file.read_bytes(), status_code=status, media_type=content_type, headers={"Cache-Control": cache}
-        )
+        content = file.read_bytes()
+        if name == self._document:
+            content = publish_identity(content, self._identity)
+        return Response(content=content, status_code=status, media_type=content_type, headers={"Cache-Control": cache})
 
     def _sign_in_page(
         self, request: Request, path: str, query: str, *, status: int, refused_code: str | None
@@ -345,7 +353,7 @@ class Interface:
         )
 
 
-def add_interface(app: FastAPI, folder: Path, sessions: SessionService, environment: str) -> None:
+def add_interface(app: FastAPI, folder: Path, sessions: SessionService, environment: str, commit: str = "dev") -> None:
     """Serve a published build on every path v1's mount does not own.
 
     Registered after the mount, which therefore keeps ``/api/v1``.
@@ -355,11 +363,12 @@ def add_interface(app: FastAPI, folder: Path, sessions: SessionService, environm
         folder: The published build.
         sessions: v1's session service.
         environment: The process's environment.
+        commit: The stamp the process booted with.
 
     Raises:
         FileNotFoundError: The folder is no published build, or holds nothing for the environment.
     """
-    interface = Interface(folder, sessions, environment)
+    interface = Interface(folder, sessions, environment, commit)
 
     def serve_interface(request: Request) -> Response:
         """Answer one request of the interface.

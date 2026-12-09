@@ -40,6 +40,15 @@ for line in missing:
 sys.exit(1 if missing else 0)
 """
 
+# Stands in for scripts/supervisor_watch.py: logs its call among pm2's, and fails where told.
+_STUB_WATCH = """import os, sys
+with open(os.environ["PM2_LOG"], "a") as log:
+    log.write("watch " + " ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "pid":
+    print(4242)
+sys.exit(1 if sys.argv[1] in os.environ.get("WATCH_FAILS", "").split(",") else 0)
+"""
+
 
 def _jlist(web_env: dict[str, str] | None) -> str:
     """Render what `pm2 jlist` prints.
@@ -62,6 +71,7 @@ def _run(
     missing: tuple[str, ...] = (),
     web_env: dict[str, str] | None = None,
     fail_start: bool = False,
+    watch_fails: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Run the real script against a fake pm2 and a stub precondition check.
 
@@ -70,6 +80,7 @@ def _run(
         missing: The preconditions the stub reports missing.
         web_env: The staging web's stored env in `pm2 jlist`; ``None`` when unregistered.
         fail_start: Make `pm2 startOrRestart` fail.
+        watch_fails: The supervisor watch's commands that fail (comma-separated).
 
     Returns:
         The completed run and the pm2 command lines it issued, in order.
@@ -78,6 +89,7 @@ def _run(
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(SCRIPT, repo / "scripts" / SCRIPT.name)
     (repo / "scripts" / "preprod_preconditions.py").write_text(_STUB_CHECK, encoding="utf-8")
+    (repo / "scripts" / "supervisor_watch.py").write_text(_STUB_WATCH, encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     pm2 = bin_dir / "pm2"
@@ -92,6 +104,7 @@ def _run(
         "PM2_LOG": str(log),
         "PM2_JLIST": str(jlist),
         "PREPROD_MISSING": "|".join(missing),
+        "WATCH_FAILS": watch_fails,
     }
     if fail_start:
         env["PM2_FAIL_START"] = "1"
@@ -109,7 +122,7 @@ def _run(
 
 
 def _started(calls: list[str]) -> set[str]:
-    """Read the app names the run passed to `pm2 startOrRestart ... --only`.
+    """Read the app names the run passed to its `pm2 startOrRestart ... --only` calls.
 
     Args:
         calls: The pm2 command lines of a run.
@@ -117,10 +130,9 @@ def _started(calls: list[str]) -> set[str]:
     Returns:
         The app names started or restarted.
     """
-    starts = [c for c in calls if c.startswith("startOrRestart ")]
-    assert len(starts) == 1, calls
-    words = starts[0].split()
-    return set(words[words.index("--only") + 1].split(","))
+    starts = [c.split() for c in calls if c.startswith("startOrRestart ")]
+    assert starts, calls
+    return {name for words in starts for name in words[words.index("--only") + 1].split(",")}
 
 
 def test_every_preprod_app_starts_when_the_preprod_is_set_up(tmp_path: Path) -> None:
@@ -185,6 +197,38 @@ def test_a_web_without_the_role_is_never_deleted(tmp_path: Path, web_env: dict[s
     done, calls = _run(tmp_path, web_env=web_env)
     assert done.returncode == 0, done.stderr
     assert not [c for c in calls if c.startswith("delete")]
+
+
+def test_the_supervisor_is_restarted_between_two_works_and_checked(tmp_path: Path) -> None:
+    """The web restarts at once; the supervisor after the work in progress, then waited for."""
+    done, calls = _run(tmp_path)
+    assert done.returncode == 0, done.stderr
+    web = calls.index(f"startOrRestart ecosystem.config.js --only {WEB} --update-env")
+    restart = calls.index("startOrRestart ecosystem.config.js --only personalscraper-preprod-watch --update-env")
+    assert web < calls.index("watch idle --timeout 1800") < restart
+    assert calls.index("watch back personalscraper-preprod-watch --old-pid 4242 --timeout 120") > restart
+
+
+def test_a_work_still_running_does_not_hold_the_deploy_for_ever(tmp_path: Path) -> None:
+    """Past the wait the restart is made, and said: the work goes on and is adopted."""
+    done, calls = _run(tmp_path, watch_fails="idle")
+    assert done.returncode == 0, done.stderr
+    assert _started(calls) == _PREPROD_APP_NAMES
+    assert "still running" in done.stderr
+
+
+def test_a_supervisor_that_does_not_come_back_fails_the_step(tmp_path: Path) -> None:
+    """The deploy is told: the step exits non-zero and names the app."""
+    done, _ = _run(tmp_path, watch_fails="back")
+    assert done.returncode != 0
+    assert "personalscraper-preprod-watch did not come back" in done.stderr
+
+
+def test_a_web_alone_asks_nothing_of_the_supervisor(tmp_path: Path) -> None:
+    """The jobs are not started: nothing is waited for."""
+    done, calls = _run(tmp_path, missing=("the preprod secrets file /h/.env does not exist",))
+    assert done.returncode == 0, done.stderr
+    assert not [c for c in calls if c.startswith("watch ")]
 
 
 def test_the_staging_deploy_runs_this_step_with_its_venv() -> None:
