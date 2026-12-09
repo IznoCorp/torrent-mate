@@ -13,6 +13,7 @@ import { registerListingPaging, useLibraryCategories, useLibraryListing } from "
 import { rowsIn } from "./category-filter";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { EmptyLibrary } from "./library-empty";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { endMark, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton } from "../../ui/variants";
 import { libraryRowMarkup, libraryTileMarkup } from "./library-rows";
 
@@ -216,7 +217,8 @@ export function LibraryList(): ReactElement {
   let foot: ReactElement | null = null;
   {
     if (complete) {
-      foot = (
+      // THE SENTENCE IS THE SAMPLE'S: a server's list ends where the library does.
+      foot = !readsTheMocksSample() ? null : (
         <p className={endMark()}>
           {t("screens.library.endMark", { count: loaded })}
         </p>

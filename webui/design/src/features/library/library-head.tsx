@@ -20,6 +20,7 @@ import { Tabs } from "../../ui/tabs";
 import { PillSelect } from "../../ui/pill-select";
 import { categoryCount } from "./category-filter";
 import { SORT_KEYS, sortWays } from "./sorting";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 
 // The three lenses, in the order the tab bar draws them.
 //
@@ -35,7 +36,20 @@ import { SORT_KEYS, sortWays } from "./sorting";
 // a total no reader can reconcile with the list under it — and correcting the
 // literal to twelve would only make the maquette agree with its own fixture
 // while saying nothing true about a library of 1 861 titles.
-export const INCOMPLETE_COUNT = 47;
+//
+// THE MOCKS' SAMPLE ONLY: a server answers the whole of its incomplete shows, so
+// there the count is the number of rows it answered.
+const SAMPLE_INCOMPLETE_COUNT = 47;
+
+/**
+ * What « Incomplets » counts.
+ *
+ * @param answered How many shows the lens' read answered.
+ * @returns The maquette's figure on the mocks' sample, the answer's otherwise.
+ */
+export function incompleteCount(answered: number): number {
+  return readsTheMocksSample() ? SAMPLE_INCOMPLETE_COUNT : answered;
+}
 
 /**
  * The filter pill: the category in force, and what it counts on the lens.
@@ -87,7 +101,7 @@ export function LibraryHead(): ReactElement {
   const lenses = [
     { id: "cat", label: t("screens.library.lensMedia") },
     { id: "rec", label: t("screens.library.lensRecent") },
-    { id: "inc", label: t("screens.library.lensIncomplete"), count: INCOMPLETE_COUNT },
+    { id: "inc", label: t("screens.library.lensIncomplete"), count: incompleteCount(INCOMPLETE.length) },
   ];
   const category = CATS.find((entry) => entry.id === state.libCat);
   return (

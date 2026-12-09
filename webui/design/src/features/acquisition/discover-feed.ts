@@ -18,10 +18,11 @@
 // click delegation and its swipe handlers all still call them by name, and the
 // day it goes this file loses an importer rather than a subject.
 import i18next from "i18next";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
-import { isReserveExhausted, suggestions } from "./queries";
+import { isReserveExhausted, isReserveRead, suggestions } from "./queries";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
@@ -151,6 +152,12 @@ export function passerSug(position: number): void {
  *     The deck's markup.
  */
 export function nothingLeftHTML(inList = false): string {
+  // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded. And one
+  // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
+  if (reserve().length === 0) {
+    if (!isReserveRead()) return "";
+    return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
+  }
   const exhausted = isReserveExhausted();
   const restKey = exhausted ? "allSeenRestExhausted" : inList ? "allSeenRestList" : "allSeenRest";
   const offer = exhausted
@@ -355,7 +362,10 @@ export function sugFoot(): void {
   if (!foot) return;
   const state = uiState();
   if ((state.sugCount as number) >= reserve().length) {
-    const end = `<p class="${endMark()}">${say("endOfReserve", { loaded: reserve().length })}</p>`;
+    // THE SENTENCE IS THE SAMPLE'S: a server's reserve says nothing at its end.
+    const end = readsTheMocksSample()
+      ? `<p class="${endMark()}">${say("endOfReserve", { loaded: reserve().length })}</p>`
+      : "";
     if (end !== lastFooter || foot.innerHTML === "") {
       lastFooter = end;
       foot.innerHTML = end;

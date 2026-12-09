@@ -157,6 +157,12 @@ export const sheetScrim = cva(
   "scrim absolute inset-0 bg-scrim duration-450 ease-emphasized z-[46]",
   SCRIM_OPEN,
 );
+// UNDER THE MENU the same ground is ranked above the tab bar, which it dims beside
+// the drawer as it dims the page.
+export const drawerScrim = cva(
+  "scrim absolute inset-0 bg-scrim duration-450 ease-emphasized z-[53]",
+  SCRIM_OPEN,
+);
 // UNDER A CONFIRMATION the same ground is ranked above the menu and the sheet, so
 // it covers them as it covers a page (C1's reader, 2026-09-30).
 export const dialogScrim = cva(

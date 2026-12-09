@@ -3,6 +3,11 @@ import type { ReactElement } from "react";
 import { useLibraryCategories } from "./queries";
 import { useUiState } from "../../lib/store-access";
 import { emptyNote } from "../../ui/variants";
+import { readsTheMocksSample } from "../../lib/mock-sample";
+
+// The note stands in the list's own container: across all of it, never in the
+// first column of the gallery.
+const NOTE = `${emptyNote()} col-span-full`;
 
 // What the list says when it has nothing to show, and the two reasons are not
 // the same sentence: a search that matched nothing is not a category this
@@ -15,7 +20,7 @@ export function EmptyLibrary(): ReactElement {
   const filter = category && category.includes ? category.label.toLowerCase() : null;
   if ((state.q as string).trim() !== "") {
     return (
-      <div className={emptyNote()} data-part="empty-state">
+      <div className={NOTE} data-part="empty-state">
         <b>
           {t("screens.library.emptySearchLead", { query: state.q as string })}
           {filter
@@ -39,15 +44,19 @@ export function EmptyLibrary(): ReactElement {
     );
   }
   return (
-    <div className={emptyNote()} data-part="empty-state">
+    <div className={NOTE} data-part="empty-state">
       <b>
         {t("screens.library.emptyCategoryLead", {
           category: filter ?? t("screens.library.emptyCategoryFallback"),
         })}
       </b>
-      {t("screens.library.emptyCategoryMiddle")}
-      <b>{category?.count ?? 0}</b>
-      {t("screens.library.emptyCategoryEnd")}
+      {readsTheMocksSample() ? (
+        <>
+          {t("screens.library.emptyCategoryMiddle")}
+          <b>{category?.count ?? 0}</b>
+          {t("screens.library.emptyCategoryEnd")}
+        </>
+      ) : null}
     </div>
   );
 }

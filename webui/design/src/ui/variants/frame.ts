@@ -31,6 +31,7 @@ import { CURRENT_PLACE } from "./controls";
      50  the tab bar             `tabBar` (ui/variants/frame.ts)
      51  the bottom slot's bar   `selectionBar` (ui/variants/frame.ts)
      52  the bottom sheet        `bottomSheet` (ui/variants/layout.ts)
+     53  the scrim under the menu `drawerScrim` (ui/variants/layout.ts)
      54  the drawer `drawer` (ui/variants/frame.ts) · the install proposal `.installbar` (index.html)
      55  the scrim under a confirmation `dialogScrim` (ui/variants/layout.ts)
      56  the confirmation        `dialog` (ui/variants/frame.ts)
@@ -402,8 +403,9 @@ export const drawerEntryCountCollapsed = cva("desk:absolute desk:top-[2px] desk:
 
 export const drawerEntryDrawing = cva("w-[20px] h-[20px] flex-none");
 
+/* Its left edge is the group titles': the navigation's padding plus the title's own. */
 export const drawerIdentity = cva(
-  "ver border-t border-border pt-6 px-7 "
+  "ver border-t border-border pt-6 pr-7 pl-[calc(var(--spacing-4)+var(--spacing-6))] "
     + "pb-[calc(env(safe-area-inset-bottom)+var(--spacing-6))]",
 );
 

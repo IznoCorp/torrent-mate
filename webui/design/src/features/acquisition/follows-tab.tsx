@@ -217,7 +217,8 @@ export function FollowsTab(): ReactElement {
         : t("screens.acquisition.emptyNoFollows"),
       term !== ""
         ? `${t("screens.acquisition.emptyFilterBodyBefore")}<b>${follows.length}</b>${t("screens.acquisition.emptyFilterBodyAfter")}`
-        : `${t("screens.acquisition.emptyNoFollowsBodyBefore")}<b>${t("screens.acquisition.emptyNoFollowsBodyPlus")}</b>${t("screens.acquisition.emptyNoFollowsBodyAfter")}`,
+        // `strong`, never `b`: the note draws every `b` as a block, and the « + » is a word of the sentence.
+        : `${t("screens.acquisition.emptyNoFollowsBodyBefore")}<strong>${t("screens.acquisition.emptyNoFollowsBodyPlus")}</strong>${t("screens.acquisition.emptyNoFollowsBodyAfter")}`,
         )}
       />
     );
