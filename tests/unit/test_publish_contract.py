@@ -178,9 +178,9 @@ def test_a_publisher_is_recognised_by_what_it_does() -> None:
     assert Published() == Published(site_id=None, info_hash=None)
 
 
-def test_no_real_publisher_keeps_drafts() -> None:
-    """Until a tracker's drafts are written, nothing can be drafted."""
+def test_c411_keeps_drafts() -> None:
+    """C411's drafts are written since P19: its publisher is both a publisher and a draft keeper."""
     publisher = C411Publisher(upload_key=None, passkey=None, event_bus=EventBus())
 
     assert isinstance(publisher, TorrentPublisher)
-    assert not isinstance(publisher, DraftKeeper)
+    assert isinstance(publisher, DraftKeeper)
