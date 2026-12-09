@@ -2918,13 +2918,13 @@
       "held": "Hors connexion : le changement partira au retour du réseau.",
       "refusedUpload": {
         "cross_seed": {
-          "duplicate": "Une publication est déjà en file pour ce tracker.",
+          "duplicate": "Une demande est déjà en file pour ce tracker.",
           "engine_off": "Le moteur de cross-seed est coupé : rien n'a été mis en file."
         }
       },
       "refusedSettle": {
         "cross_seed": {
-          "not_uploadable": "Aucune publication n'attend plus de réponse ici : regardez la ligne du torrent."
+          "not_uploadable": "Plus rien n'attend votre réponse ici : regardez la ligne du torrent."
         }
       },
       "uploadSearchFirst": "TorrentMate cherche d'abord sur {{tracker}} : si le même torrent y est déjà, il le reprend et ne publie rien.",

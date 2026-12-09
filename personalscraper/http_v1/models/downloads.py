@@ -76,6 +76,9 @@ _UPLOAD_ISSUES: Final = (
     "draft_there",
 )
 
+#: One ``UploadIssue``, as the publication's sheet lists them.
+UploadIssueName = Annotated[str, WithJsonSchema({"type": "string", "enum": list(_UPLOAD_ISSUES)})]
+
 
 def _nullable_enum(*members: str) -> WithJsonSchema:
     """Write a nullable enum as the contract writes it, ``null`` a member.

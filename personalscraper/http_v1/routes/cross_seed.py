@@ -1,8 +1,10 @@
-"""The ``trackers`` tag's cross-seed gestures: cut a pair, search one by hand, exclude it or its title, undo.
+"""The ``trackers`` tag's cross-seed gestures: cut, search, exclude and undo, and the upload's four operations.
 
 § 19, § 18, NE-DOIT-PAS-3, NE-DOIT-PAS-5, NE-DOIT-PAS-6: a cut removes the cross-seed's own entry and never a
-file, a search is queued and said queued, and every refusal is its code. Each route makes ONE call to
-:class:`~personalscraper.app.trackers.cross_seed.CrossSeedService`, which calls no tracker.
+file, a search or a publication is queued and said queued, and every refusal is its code. Each route makes ONE
+call, to :class:`~personalscraper.app.trackers.cross_seed.CrossSeedService`, which calls no tracker, or to
+:class:`~personalscraper.app.trackers.publication.UploadService`, which sends nothing: of a tracker it reads
+the options and a draft's list, and deletes a draft the person asked it to.
 """
 
 from __future__ import annotations
@@ -17,9 +19,15 @@ from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.cross_seed import (
     CrossSeedCutModel,
+    CrossSeedDraftDiscardedModel,
     CrossSeedExclusionModel,
     CrossSeedSearchQueuedModel,
     CrossSeedTrackerBody,
+    CrossSeedUploadQueuedModel,
+    CrossSeedUploadSettledModel,
+    PublicationSheetModel,
+    SettleCrossSeedUploadBody,
+    UploadCrossSeedBody,
 )
 
 router = APIRouter()
@@ -27,7 +35,11 @@ router = APIRouter()
 #: The gestures' refusals: 404 for no such origin in the client.
 _RESPONSES: Final = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 
+#: The sheet's refusals: a read answers no 409.
+_READ_RESPONSES: Final = {status: answer for status, answer in _RESPONSES.items() if status != 409}
+
 OriginParam = Annotated[str, Path(alias="infoHash", description="the ORIGIN entry's hash")]
+TrackerParam = Annotated[str, Path(description="the tracker the torrent is published on — one of the pair's")]
 
 
 @router.post(
@@ -161,4 +173,146 @@ def undo_cross_seed_exclusion(
     """
     return CrossSeedExclusionModel.from_exclusion(
         app_services.trackers.cross_seed.undo(signed_in, info_hash, body.tracker)
+    )
+
+
+@router.get(
+    "/torrents/{infoHash}/cross-seed/{tracker}/upload",
+    operation_id="readCrossSeedUpload",
+    response_model=PublicationSheetModel,
+    status_code=200,
+    responses=_READ_RESPONSES,
+)
+def read_cross_seed_upload(
+    info_hash: OriginParam,
+    tracker: TrackerParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> PublicationSheetModel:
+    """What publishing one origin on one tracker would send, whatever the switches say.
+
+    Args:
+        info_hash: The origin's hash.
+        tracker: Where it would be published.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The sheet, its digest and its issues.
+
+    Raises:
+        AppBadRequest: ``request.invalid``, a tracker nothing names.
+        AppNotFound: ``download.not_found``, the client holds no such origin.
+        AppUnavailable: ``download.client_unavailable`` or ``library.unavailable``.
+    """
+    return PublicationSheetModel.from_sheet(app_services.trackers.uploads.sheet(signed_in, info_hash, tracker))
+
+
+@router.post(
+    "/torrents/{infoHash}/cross-seed/{tracker}/upload",
+    operation_id="uploadCrossSeed",
+    response_model=CrossSeedUploadQueuedModel,
+    status_code=202,
+    responses=_RESPONSES,
+)
+def upload_cross_seed(
+    info_hash: OriginParam,
+    tracker: TrackerParam,
+    body: Annotated[UploadCrossSeedBody, Body()],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> CrossSeedUploadQueuedModel:
+    """« Créer et publier un torrent », or its draft: queue one ask of the sheet the person read.
+
+    Args:
+        info_hash: The origin's hash.
+        tracker: Where it is published.
+        body: The sheet's digest and the act asked.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The queued ask.
+
+    Raises:
+        AppBadRequest: ``request.invalid``, a tracker nothing names.
+        AppNotFound: ``download.not_found``, the client holds no such origin.
+        AppConflict: ``cross_seed.duplicate``, ``.engine_off``, ``.not_uploadable``,
+            ``.already_published``, ``.unanswered``, ``.draft_exists`` or ``.sheet_changed``.
+        AppUnavailable: ``download.client_unavailable`` or ``library.unavailable``.
+    """
+    return CrossSeedUploadQueuedModel.from_queued(
+        app_services.trackers.uploads.upload(signed_in, info_hash, tracker, sheet=body.sheet, act=body.act)
+    )
+
+
+@router.put(
+    "/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome",
+    operation_id="settleCrossSeedUpload",
+    response_model=CrossSeedUploadSettledModel,
+    status_code=200,
+    responses=_RESPONSES,
+)
+def settle_cross_seed_upload(
+    info_hash: OriginParam,
+    tracker: TrackerParam,
+    body: Annotated[SettleCrossSeedUploadBody, Body()],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> CrossSeedUploadSettledModel:
+    """The person's word about an unanswered publication, or a draft; nothing is sent.
+
+    Args:
+        info_hash: The origin's hash.
+        tracker: The pair's tracker.
+        body: Whether it is on the tracker's site.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        What was recorded.
+
+    Raises:
+        AppBadRequest: ``request.invalid``, a tracker nothing names.
+        AppNotFound: ``download.not_found``, the client holds no such origin.
+        AppConflict: ``cross_seed.not_uploadable``, nothing of the pair waits for that word.
+        AppUnavailable: ``download.client_unavailable``.
+    """
+    return CrossSeedUploadSettledModel.from_settled(
+        app_services.trackers.uploads.settle(signed_in, info_hash, tracker, published=body.published)
+    )
+
+
+@router.delete(
+    "/torrents/{infoHash}/cross-seed/{tracker}/upload/draft",
+    operation_id="discardCrossSeedDraft",
+    response_model=CrossSeedDraftDiscardedModel,
+    status_code=200,
+    responses=_RESPONSES,
+)
+def discard_cross_seed_draft(
+    info_hash: OriginParam,
+    tracker: TrackerParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> CrossSeedDraftDiscardedModel:
+    """« Supprimer le brouillon »: delete it from its tracker now, and take its entry back without its files.
+
+    Args:
+        info_hash: The origin's hash.
+        tracker: The draft's tracker.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The deletion.
+
+    Raises:
+        AppBadRequest: ``request.invalid``, a tracker nothing names.
+        AppNotFound: ``download.not_found``, the client holds no such origin.
+        AppConflict: ``cross_seed.no_draft``, ``.draft_missing`` or ``.duplicate``.
+        AppUnavailable: ``cross_seed.tracker_unavailable`` or ``download.client_unavailable``.
+    """
+    return CrossSeedDraftDiscardedModel.from_discarded(
+        app_services.trackers.uploads.discard(signed_in, info_hash, tracker)
     )
