@@ -50,7 +50,8 @@ exit 0
 
 #: `pm2`: holds the supervisor under the pid the state file holds (4242 before any start). Its start
 #: gives it a new one and, unless the test says it does not come back, hands that process the lease,
-#: and notes how many works were running then. The web's start may end the work in progress later.
+#: and notes how many works were running then. The web's start may, later, end the work in progress,
+#: or stop the supervisor and take its lease away.
 _PM2 = """#!@PYTHON@
 import json, os, sqlite3, subprocess, sys, time
 from pathlib import Path
@@ -73,6 +74,8 @@ if sys.argv[1] == "jlist":
         sys.exit(0)
     pid = int(state.read_text()) if state.exists() else 4242
     status = os.environ.get("TM_SUPERVISOR_STATUS") or ("online" if pid else "stopped")
+    if state.with_suffix(".stopped").exists():
+        status = "stopped"
     pm2_env = {"status": status, "pm_cwd": os.environ["TM_SUPERVISOR_CWD"], "env": {}}
     print(json.dumps([{"name": supervisor, "pid": pid if status == "online" else 0, "pm2_env": pm2_env}]))
 elif sys.argv[1] == "startOrRestart":
@@ -82,11 +85,18 @@ elif sys.argv[1] == "startOrRestart":
         end += "c.execute(\\"UPDATE run_request SET state = 'settled'\\"); c.commit()"
         quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "start_new_session": True}
         subprocess.Popen([sys.executable, "-c", end, app_db, os.environ["TM_WORK_ENDS"]], **quiet)
+    if os.environ["TM_WEB_APP"] in only and os.environ.get("TM_STOPPED_AFTER"):
+        stop = "import sqlite3, sys, time; time.sleep(float(sys.argv[3])); open(sys.argv[2], 'w').close(); "
+        stop += "c = sqlite3.connect(sys.argv[1]); c.execute('DELETE FROM run_lease'); c.commit()"
+        quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "start_new_session": True}
+        flag = str(state.with_suffix(".stopped"))
+        subprocess.Popen([sys.executable, "-c", stop, app_db, flag, os.environ["TM_STOPPED_AFTER"]], **quiet)
     if supervisor not in only:
         sys.exit(0)
     with sqlite3.connect(app_db) as conn:
         (running,) = conn.execute("SELECT COUNT(*) FROM run_request WHERE state = 'running'").fetchone()
     note(f"works running at the supervisor's restart: {running}")
+    state.with_suffix(".stopped").unlink(missing_ok=True)  # a start brings a stopped app back
     if os.environ.get("TM_SUPERVISOR_GONE"):
         state.write_text("0")
     else:
@@ -378,6 +388,17 @@ def test_the_prod_deploy_starts_no_supervisor_pm2_is_not_running_from_this_clone
     assert prod.started() == ["torrentmate-app"]
     assert "D12" in done.stdout, done.stdout + done.stderr
     assert "holds its lease" not in done.stdout
+
+
+def test_a_supervisor_stopped_during_the_wait_is_not_started_again(prod: Deploy) -> None:
+    """A stop made while the deploy waits (a way back) ends the wait: nothing starts it again."""
+    prod.work_in_progress()
+    done = prod.run("deploy.sh", serves=prod.sha, TM_STOPPED_AFTER="3", TM_SUPERVISOR_IDLE_WAIT="20")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert prod.started() == ["torrentmate-app"]
+    assert "D12" in done.stdout, done.stdout + done.stderr
+    assert "holds its lease" not in done.stdout
+    assert "still running" not in done.stderr
 
 
 def test_a_pm2_that_cannot_be_read_fails_the_deploy(prod: Deploy) -> None:

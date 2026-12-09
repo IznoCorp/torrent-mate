@@ -110,6 +110,10 @@ supervisor() {
   PERSONALSCRAPER_ENV=prod PERSONALSCRAPER_CONFIG="$CONFIG" "$VENV/bin/python" scripts/supervisor_watch.py "$@"
 }
 supervised="$SUPERVISOR_APP holds its lease"
+# The wait comes first, and PM2 is read after it, just before the restart: a supervisor stopped
+# while the deploy waits (a way back, a refused library) ends the wait and must stay stopped.
+busy=false
+supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" || busy=true
 if ! standing="$(supervisor standing "$SUPERVISOR_APP" "$REPO")"; then
   printf '\n❌ Deployed (prod): %s — but PM2 cannot be read: %s was not restarted.\n' \
     "$local_sha" "$SUPERVISOR_APP" >&2
@@ -121,8 +125,9 @@ elif [ "$standing" != "running" ]; then
   printf 'ℹ %s is not restarted (PM2: %s): a deploy starts nothing of it. The day'\''s step D12 starts it,\n   from this clone: pm2 start ecosystem.config.js --only %s && pm2 save\n' \
     "$SUPERVISOR_APP" "$standing" "$SUPERVISOR_APP"
 else
-  supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
-    || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
+  if $busy; then
+    printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
+  fi
   old_pid="$(supervisor pid "$SUPERVISOR_APP" || true)"
   if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$SUPERVISOR_APP" --update-env 2>&1)"; then
     printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$SUPERVISOR_APP" "$out" >&2
