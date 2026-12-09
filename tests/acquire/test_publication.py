@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from personalscraper.acquire import publication as publication_module
-from personalscraper.acquire._cross_seed_injection import CrossSeedInjection
+from personalscraper.acquire._cross_seed_injection import AttemptLocks, CrossSeedInjection
 from personalscraper.acquire._piece_hash import hash_pieces
 from personalscraper.acquire.cross_seed import CrossSeedService
 from personalscraper.acquire.delete_authority import DeleteAuthority
@@ -1838,6 +1838,39 @@ def test_an_excluded_publication_whose_obligation_fails_waits_to_be_said_again(
     _said_there(world, way)
 
     assert _owed(world) == [world.built_hash()]
+
+
+def test_an_excluded_publication_whose_settlement_was_interrupted_is_owed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The claim an unfinished settlement left is not one an exclusion takes back."""
+
+    def die(*_args: Any) -> None:
+        raise Killed
+
+    world.publisher.answer = Unanswered("timeout")
+    with monkeypatch.context() as patched:
+        patched.setattr(PublicationService, "_unanswered", die)
+        with pytest.raises(Killed):
+            world.publish()
+    world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+    _said_there(world, "settle")
+
+    assert _owed(world) == [world.built_hash()]
+    assert world.pair().attempt_hash is None
+    assert world.built_hash() in world.entries() and world.client.deleted == []
+
+
+def test_an_excluded_publication_whose_entry_is_held_waits_to_be_said_again(world: World) -> None:
+    """Another pass holds the entry: nothing is recorded nor owed over its head."""
+    _unanswered_then_stopped(world, "pair")
+
+    with AttemptLocks(world.store.db_path) as locks:
+        assert locks.take(world.built_hash())
+        result = world.service().settle_unanswered(_SOURCE, _TARGET, published=True)
+
+    assert (result, world.row().state, _owed(world)) == ("unfinished", "unanswered", [])
 
 
 # ---------------------------------------------------------------------------

@@ -430,10 +430,10 @@ class PublicationService:
                 the act is offered again.
 
         Returns:
-            ``published``, ``unfinished`` (also when a stopped pair's obligation could not be written,
-            the publication then still waiting for the word), ``deleted``, or ``nothing`` when the
-            publication waits for no word, the pair is being worked on or runs on that entry, or it is
-            excluded or switched off: its entry is then owed and left sharing.
+            ``published``, ``unfinished`` (also when a stopped pair's entry is held or its obligation
+            could not be written, the publication then still waiting for the word), ``deleted``, or
+            ``nothing`` when the publication waits for no word, the pair is being worked on or runs on
+            that entry, or it is excluded or switched off: its entry is then owed and left sharing.
         """
         source = source_hash.lower()
         injection = self._cross_seed.injection()
@@ -1161,23 +1161,27 @@ class PublicationService:
         A pair to be finished is claimed, so that the next pass finishes it. One that may not run, excluded
         or switched off, is not claimed: what is online keeps its entry (§ 2.13). No pass then finds it, so
         the entry is owed here, and left sharing, the pair as it is. Such a draft is finished whole all the
-        same, and an entry already claimed is K6's to take back.
+        same. A claim still held there is the settlement of a sending with no answer that was cut short:
+        it is ended first, an exclusion taking nothing from that publication (§ 2.13).
 
         Args:
             injection: The client side of the pass.
             publication: A publication about to be written ``sent``.
 
         Returns:
-            ``False`` when that obligation could not be written: nothing is then to be recorded.
+            ``False`` when the entry is held or that obligation could not be written: nothing is then to be
+            recorded.
         """
         if injection.stop_cause(publication.source_hash, publication.tracker, self._read_config()) is None:
             self._claim(injection, publication)
             return True
         ours = publication.info_hash
-        if publication.draft_at is not None or self._claimed(publication) is not None or ours is None:
+        if publication.draft_at is not None or ours is None:
             return True
         if not injection.locks.take(ours):
             return False
+        if self._claimed(publication) is not None:
+            self._unanswered(injection, publication)  # which releases it
         entry = next(iter(self._own(ours)), None)
         if entry is None:
             return True

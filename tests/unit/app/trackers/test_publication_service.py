@@ -701,6 +701,26 @@ def test_settling_a_pair_being_worked_on_is_refused(gestures: Gestures) -> None:
     assert gestures.world.row().state == "unanswered"
 
 
+def test_a_word_that_cannot_be_recorded_is_a_server_failure(
+    gestures: Gestures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The publication still waits for the word: ``not_uploadable``, which says nothing does, is not answered."""
+    world = gestures.world
+    _unanswered(world)
+    world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+    def refuse(*_args: Any) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(type(world.store.seed), "add", refuse)
+
+    assert gestures.refusal(lambda: gestures.service.settle(_UPLOADER, _SOURCE, _TARGET, published=True)) == (
+        500,
+        RefusalCode.INTERNAL,
+    )
+    assert world.row().state == "unanswered"
+
+
 # ---------------------------------------------------------------------------
 # discardCrossSeedDraft
 # ---------------------------------------------------------------------------
