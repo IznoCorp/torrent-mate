@@ -462,6 +462,52 @@ def test_an_upload_follows_the_catalogue_that_has_no_quality_type(http: response
     assert json.loads(_parts(sent[0].request)[0]["options"]) == {"1": [4]}
 
 
+@pytest.mark.parametrize(
+    ("title", "source", "resolution"),
+    [
+        ("F.2024.MULTi.1080p.WEBRip.x264-G", "WEBRip", "1080p"),
+        ("F.2024.MULTi.1080p.BluRay.x264-G", "BluRay", "1080p"),
+        ("F.2024.MULTi.720p.WEB.H264-G", "WEB", "720p"),
+    ],
+)
+def test_a_quality_no_value_holds_blocks_while_the_catalogue_offers_the_type(
+    http: responses.RequestsMock, title: str, source: str, resolution: str
+) -> None:
+    """The catalogue has a « Qualit\u00e9 » type and no value for this source: nothing is sent."""
+    _serve_options(http, 6)
+    _serve_options(http, 6)
+    publication = _publication(title, source=source, resolution=resolution)
+    publisher = _publisher()
+
+    assert publisher.check(publication) == ("quality_unknown",)
+    with pytest.raises(NotSent):
+        publisher.send(publication)
+    assert _writes(http) == []
+
+
+@pytest.mark.parametrize(
+    ("title", "source", "resolution"),
+    [
+        ("F.2024.MULTi.1080p.WEBRip.x264-G", "WEBRip", "1080p"),
+        ("F.2024.MULTi.720p.WEB.H264-G", "WEB", "720p"),
+    ],
+)
+def test_no_quality_type_in_the_catalogue_means_no_quality_to_know(
+    http: responses.RequestsMock, title: str, source: str, resolution: str
+) -> None:
+    """C411 dropped the type: a source it had no value for no longer blocks, the other options go."""
+    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+    _serve_options(http, 6, json=REAL_FILM_OPTIONS)
+    http.post(f"{BASE}/api/torrents", json={"success": True, "data": {"id": 7}})
+    publication = _publication(title, source=source, resolution=resolution)
+
+    assert _publisher().check(publication) == ()
+    _publisher().send(publication)
+
+    sent = [call for call in http.calls if call.request.method == "POST"]
+    assert json.loads(_parts(sent[0].request)[0]["options"]) == {"1": [4]}
+
+
 # -- The saving: the answers -----------------------------------------------------
 
 

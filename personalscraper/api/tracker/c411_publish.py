@@ -64,7 +64,7 @@ _DRAFT_ID: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
 #: The text fields of the upload that a draft's change may name.
 _CHANGEABLE: Final = frozenset({"title", "description", "uploaderNote"})
 #: What stops a publication that a draft leaves to the site: the person fills those in there.
-_FILLED_ON_THE_SITE: Final = frozenset({"category_unknown", "language_unknown", "quality_unknown"})
+_FILLED_ON_THE_SITE: Final = frozenset({"category_unknown", "language_unknown"})
 #: The one option type C411's catalogue may lack (it dropped « Qualité »): then nothing is sent for it.
 _DROPPABLE: Final = "qualite"
 #: The transport's name: its breaker and its events are not the searches'.
@@ -335,6 +335,10 @@ def _checked_id(draft_id: str) -> str:
     return draft_id
 
 
+class QualityUnknown(NotSent):
+    """The catalogue offers a quality type and the publication's source has no value in it."""
+
+
 class C411Publisher:
     """Publish a torrent on C411, or keep it there as a draft, in the account's name.
 
@@ -434,6 +438,8 @@ class C411Publisher:
         if read_rules and not issues:
             try:
                 self._options(publication)
+            except QualityUnknown:
+                issues = ("quality_unknown",)
             except RulesUnread:
                 issues = ("rules_unread",)
         return issues
@@ -663,7 +669,6 @@ class C411Publisher:
         found = {
             "category_unknown": publication.category not in _SUBCATEGORIES,
             "language_unknown": _language(publication) is None,
-            "quality_unknown": _quality(publication) is None,
             "banned_team": team is not None and team.group(1).lower() in _BANNED_TEAMS,
             # The passkey too: without it no torrent can be announced.
             "upload_key_missing": not (self._upload_key and self._passkey),
@@ -682,6 +687,7 @@ class C411Publisher:
 
         Raises:
             RulesUnread: The options could not be read, or do not hold what is to be said.
+            QualityUnknown: The catalogue offers a quality type, and the source has no value in it.
         """
         transport = self._transport
         assert transport is not None  # noqa: S101 — upload_key_missing stops a publisher without one
@@ -689,10 +695,15 @@ class C411Publisher:
         try:
             types = transport.get_json_with_header_key(path, header="Authorization", prefix="Bearer ")["data"]
             options: dict[str, int | list[int]] = {}
+            quality_unknown = False
             for kind_slug, value_slug in _wanted_options(publication, partial=partial):
                 offered = bool(_named(types, "name", kind_slug))
-                # C411 dropped the « Qualité » type: what the catalogue no longer offers is not sent.
+                # C411 dropped the « Qualité » type: what the catalogue no longer offers is not sent, and
+                # what it still offers needs a value, else the quality is unknown.
                 if kind_slug == _DROPPABLE and not offered:
+                    continue
+                if kind_slug == _DROPPABLE and not value_slug and not partial:
+                    quality_unknown = True
                     continue
                 # A draft names only what the catalogue holds; the rest is left to the person on the site.
                 if partial and not (offered and _named(_only(types, "name", kind_slug)["values"], "value", value_slug)):
@@ -703,6 +714,8 @@ class C411Publisher:
         except Exception as exc:  # noqa: BLE001 — whatever went wrong, the rules are not read
             log.warning("api.tracker.c411_publish.rules_unread", path=path, error=type(exc).__name__)
         else:
+            if quality_unknown:
+                raise QualityUnknown(f"{_PROVIDER}: quality_unknown")
             return options
         # Raised outside the handler, so that no ``__context__`` keeps the request and its key.
         raise RulesUnread(f"{_PROVIDER}: options unread")
