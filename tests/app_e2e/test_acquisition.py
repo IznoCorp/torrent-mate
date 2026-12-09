@@ -46,8 +46,9 @@ def test_the_releases_count_dates_no_search(app_server: AppServer, signed_in_pag
 
     assert "min ago" not in count.inner_text()
     # No candidate: the note heading the end of the screen says so, and asks nothing about « them ».
-    note = page.locator('[data-part="empty-state"]')
-    assert "No release matching the profile." in note.inner_text()
+    # The page under the screen has its own empty note: this one is the note offering the profile.
+    note = page.locator('[data-part="empty-state"]').filter(has=page.locator("[data-profile]"))
+    note.get_by_text("No release matching the profile.").wait_for()
     assert "None of them fits?" not in note.inner_text()
 
 
@@ -64,3 +65,14 @@ def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, s
     # An empty reserve: nothing was seen, and nothing waits to be loaded.
     assert note.inner_text().strip() == "No suggestion for the moment."
     assert page.locator("[data-sugmore]").count() == 0
+
+
+def test_suggestions_still_being_read_are_not_called_empty(app_server: AppServer, signed_in_page: Page) -> None:
+    """A read that has not answered says nothing of the reserve: not that it holds no suggestion."""
+    page = signed_in_page
+    # Held for ever: the request is never continued.
+    page.route("**/api/v1/acquisition/suggestions*", lambda route: None)
+    page.goto(app_server.origin + "/discover")
+    page.get_by_text("Reading suggestions…").wait_for()
+
+    assert page.locator('#sugitems [data-part="empty-state"]').count() == 0

@@ -64,8 +64,8 @@ def test_an_empty_library_says_so_across_the_listing(
     box = note.bounding_box()
     assert listing is not None and box is not None
     assert box["width"] == pytest.approx(listing["width"], abs=1)
-    # Nothing is shown: there is nothing to select.
-    assert page.locator('[data-selmode="1"]').count() == 0
+    # Nothing is shown: there is nothing to select, once the listing has answered.
+    page.locator('[data-selmode="1"]').wait_for(state="detached")
 
 
 def test_the_incomplete_lens_counts_what_the_server_answers(

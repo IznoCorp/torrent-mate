@@ -22,7 +22,7 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
-import { isReserveExhausted, suggestions } from "./queries";
+import { isReserveExhausted, isReserveRead, suggestions } from "./queries";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
@@ -152,8 +152,10 @@ export function passerSug(position: number): void {
  *     The deck's markup.
  */
 export function nothingLeftHTML(inList = false): string {
-  // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded.
+  // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded. And one
+  // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
+    if (!isReserveRead()) return "";
     return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
   }
   const exhausted = isReserveExhausted();

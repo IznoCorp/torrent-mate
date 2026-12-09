@@ -65,6 +65,11 @@ let suggestionsCache: QueryClient | null = null;
 // named state refills the reserve from its beginning.
 let reserveExhausted = false;
 
+/** Whether the reserve has been answered: before that, an empty list says nothing of it. */
+export function isReserveRead(): boolean {
+  return suggestionsCache?.getQueryData(suggestionsQuery.queryKey) !== undefined;
+}
+
 /** Whether the last load of suggestions answered nothing. */
 export function isReserveExhausted(): boolean {
   return reserveExhausted;
