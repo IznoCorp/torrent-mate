@@ -34,7 +34,7 @@ __all__ = ["CROSS_SEED_FAILURES", "CrossSeedPairView", "PairsRead", "TorrentCros
 type PairWord = Literal["active", "stopped", "trackerWithout", "error", "noMatch", "notSearched"]
 
 #: The reasons that are a failure, the attempt or the engine not finishing: every other one is a mismatch.
-#: The engine's seven, and the two of an upload.
+#: Seven of a search, and the two of an upload.
 CROSS_SEED_FAILURES: Final[frozenset[str]] = frozenset(
     {
         "fetch_failed",

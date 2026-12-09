@@ -13313,6 +13313,8 @@
           "crossseed.failed.obligation_write_failed",
           "crossseed.failed.verify_timeout",
           "crossseed.failed.recheck_failed",
+          "crossseed.failed.creation_failed",
+          "crossseed.failed.publish_failed",
           "acquisition.arrived",
           "acquisition.to_handle",
           "system.run_failed",

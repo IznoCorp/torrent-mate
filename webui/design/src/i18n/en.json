@@ -3365,6 +3365,14 @@
         "recheck_failed": {
           "title": "Cross-seed failed",
           "body": "{{title}} on {{tracker}}: the file verification failed."
+        },
+        "creation_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: nothing was published."
+        },
+        "publish_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the tracker did not confirm the torrent that was sent."
         }
       }
     },

@@ -1,6 +1,6 @@
 """The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
 
-:class:`PushRelay` maps ten events to their notification type, push code, parameters and link
+:class:`PushRelay` maps eleven events to their notification type, push code, parameters and link
 (``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
@@ -9,6 +9,8 @@
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
 - ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``, its code naming the failure;
+- ``CrossSeedRejected`` of a publication or a draft with an upload's failure → ``crossseed.failed``, once for
+  each publication across the processes that share a :class:`~.push_memory.PushMemory`;
 - ``StepErrored`` → ``system.run_failed``;
 - ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
@@ -34,6 +36,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from weakref import WeakKeyDictionary, ref
 
 from personalscraper.acquire.events import (
+    CrossSeedRejected,
     CrossSeedSearched,
     RatioAlertRaised,
     SeedObligationBreached,
@@ -75,6 +78,9 @@ _RUN_FAILED: Final = "system.run_failed"
 _DISK_FULL: Final = "system.disk_full"
 _SERVICE_DOWN: Final = "system.service_down"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
+
+#: The reasons of a rejection that are a publication's own failure; a search's candidate never bears one.
+_UPLOAD_FAILURES: Final = ("creation_failed", "publish_failed")
 
 #: The component whose outage has its own type.
 _SUPERVISOR: Final = "supervisor"
@@ -237,6 +243,8 @@ class PushRelay:
         self._tokens: tuple[SubscriptionToken, ...] = ()
         #: The breakers pushed as down and not closed since.
         self._down: set[str] = set()
+        #: The publications pushed as failed.
+        self._failed_publications: set[str] = set()
 
     def subscribe(self, bus: EventBus) -> None:
         """Listen for the mapped events on a bus, and for the closing of a breaker.
@@ -260,6 +268,7 @@ class PushRelay:
             bus.subscribe(RatioAlertRaised, self.on_ratio_alert_raised),
             bus.subscribe(TrackerDisabled, self.on_tracker_disabled),
             bus.subscribe(CrossSeedSearched, self.on_cross_seed_searched),
+            bus.subscribe(CrossSeedRejected, self.on_cross_seed_rejected),
             bus.subscribe(StepErrored, self.on_step_errored),
             bus.subscribe(DiskFullWarning, self.on_disk_full),
             bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
@@ -341,12 +350,64 @@ class PushRelay:
         """
         if event.entered_failure is None:
             return
-        lower = event.info_hash.lower()
+        self._relay_cross_seed(event.entered_failure, event.info_hash, event.tracker, event.origin_tracker)
+
+    def on_cross_seed_rejected(self, event: CrossSeedRejected) -> None:
+        """Push ``crossseed.failed`` for a publication or a draft that failed, once for each.
+
+        A later pass may announce the same failure again: the removal of its entry that the client first
+        refused, say. Another publication of the same pair is another failure.
+
+        Args:
+            event: The rejection; a search's candidate, or a publication stopped for another reason, is not
+                pushed here.
+        """
+        if event.publication is None or event.reason not in _UPLOAD_FAILURES:
+            return
+        memory = self._memory
+        key = f"publication:{event.source_hash.lower()}:{event.tracker}:{event.publication}"
+        if key in self._failed_publications or (memory is not None and memory.recall(key) is not None):
+            return
+        self._failed_publications.add(key)
+
+        def settled(taken: bool) -> None:
+            """Remember the push, or let the next announcement ask again.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if not taken:
+                self._failed_publications.discard(key)
+            elif memory is not None:
+                memory.remember(key, True, UNTIL_REARMED_S)
+
+        self._relay_cross_seed(event.reason, event.source_hash, event.tracker, event.origin_tracker, settled=settled)
+
+    def _relay_cross_seed(
+        self,
+        reason: str,
+        source_hash: str,
+        tracker: str,
+        origin_tracker: str | None,
+        *,
+        settled: Callable[[bool], None] | None = None,
+    ) -> None:
+        """Push ``crossseed.failed``: the origin's title and the tracker, the tap on the origin entry's panel.
+
+        Args:
+            reason: The failure's code.
+            source_hash: The origin's info-hash.
+            tracker: The tracker it failed on.
+            origin_tracker: The tracker the origin runs on, ``None`` when nothing says it.
+            settled: Told whether a device took the push.
+        """
+        lower = source_hash.lower()
         self._relay(
             _CROSSSEED_FAILED,
-            f"{_CROSSSEED_FAILED}.{event.entered_failure}",
-            lambda: {"title": self._title_of(lower, None), "tracker": event.tracker},
-            f"/trackers?panel=torrent:{lower}:{event.origin_tracker or ''}",
+            f"{_CROSSSEED_FAILED}.{reason}",
+            lambda: {"title": self._title_of(lower, None), "tracker": tracker},
+            f"/trackers?panel=torrent:{lower}:{origin_tracker or ''}",
+            settled=settled,
         )
 
     def on_step_errored(self, event: StepErrored) -> None:
