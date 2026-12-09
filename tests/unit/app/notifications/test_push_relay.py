@@ -217,6 +217,17 @@ def test_each_event_is_pushed_with_its_code_params_and_link(
     assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [(_VIEWER, code, params, link)]
 
 
+def test_every_relayed_push_is_tagged_by_its_code(bus: EventBus, push: _Push) -> None:
+    """A repeated alert replaces the one on screen: the tag is the code (D3)."""
+    bus.emit(SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="ratio"))
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert [(m.code, m.tag) for _, m in push.sent] == [
+        ("obligation.met.ratio", "obligation.met.ratio"),
+        ("tracker.ratio_low", "tracker.ratio_low"),
+    ]
+
+
 def test_an_account_without_the_right_receives_nothing(bus: EventBus, push: _Push) -> None:
     """Two accounts, one without ``trackers.view``: one push."""
     bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))

@@ -20,6 +20,7 @@ import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -28,8 +29,17 @@ import structlog
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from personalscraper.acquire.events import RatioAlertRaised
 from personalscraper.api.notify import fcm
 from personalscraper.api.notify.fcm import FcmSender, PushMessage, PushOutcome
+from personalscraper.app.notifications.push_events import PushRelay
+from personalscraper.app.store.component_repository import ComponentKind
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
+from personalscraper.core.event_bus import EventBus
+from personalscraper.i18n import Language
+from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.pipeline_events import StepErrored
+from personalscraper.push.dispatch import DispatchReport
 
 SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "reference" / "_samples" / "fcm"
 DEVICE_TOKEN = "PLANTED-device-token-fcm-0123456789"
@@ -295,6 +305,98 @@ def test_the_request_is_a_data_only_webpush_message(service_account_file: Path) 
         "tag": "ratio-c411",
     }
     assert "validate_only" not in sent["json"]
+
+
+class _SenderChannel:
+    """A push channel that sends each message through a real :class:`FcmSender` over a fake Google."""
+
+    def __init__(self, sender: FcmSender) -> None:
+        """Hold the sender.
+
+        Args:
+            sender: The sender whose requests the test reads.
+        """
+        self._sender = sender
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Send *message* to a placeholder token.
+
+        Args:
+            account_id: The account (unused: one device).
+            message: The message.
+
+        Returns:
+            One device took it.
+        """
+        self._sender.send(DEVICE_TOKEN, message)
+        return DispatchReport(delivered=1)
+
+
+def _relay_body(service_account_file: Path, event: object) -> dict[str, Any]:
+    """Emit *event* through a real relay and a real sender, and read the request body FCM got.
+
+    Args:
+        service_account_file: The throwaway service account.
+        event: The event the relay maps to a push.
+
+    Returns:
+        The ``message`` object of the one request.
+    """
+    fake = _FakeGoogle(_fixture("send-200"))
+    account = SimpleNamespace(id="account-operator", language=Language.EN)
+    relay = PushRelay(
+        SimpleNamespace(holding=lambda right: [account]),  # type: ignore[arg-type]
+        SimpleNamespace(enabled=lambda account_id, notification_type: True),  # type: ignore[arg-type]
+        _SenderChannel(_sender(service_account_file, fake)),  # type: ignore[arg-type]
+        defer=lambda send: send(),
+    )
+    bus = EventBus()
+    relay.subscribe(bus)
+    bus.emit(event)  # type: ignore[arg-type]
+    (sent,) = fake.sends
+    return sent["json"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("event", "code"),
+    [
+        (
+            ServiceStateChanged(
+                component="supervisor", kind=ComponentKind.SERVICE, state=ServiceState.OFFLINE, since=1.0
+            ),
+            "system.supervisor_down",
+        ),
+        (
+            ServiceStateChanged(component="tmdb", kind=ComponentKind.DEPENDENCY, state=ServiceState.OFFLINE, since=1.0),
+            "system.service_down",
+        ),
+        (
+            DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
+            "system.disk_full",
+        ),
+        (
+            StepErrored(step="scrape", error_class="OSError", error_message="boom", code="step_error"),
+            "system.run_failed",
+        ),
+    ],
+)
+def test_a_system_alert_is_sent_at_high_urgency_and_tagged_by_its_code(
+    service_account_file: Path, event: object, code: str
+) -> None:
+    """The alerts that must wake a sleeping phone ask for ``Urgency: high``; the tag is the code (D1, D3)."""
+    message = _relay_body(service_account_file, event)
+
+    assert message["webpush"]["headers"]["Urgency"] == "high"
+    assert message["webpush"]["data"]["code"] == code
+    assert message["webpush"]["data"]["tag"] == code
+
+
+def test_a_tracker_push_stays_at_normal_urgency(service_account_file: Path) -> None:
+    """A ratio alert can wait for a maintenance window: ``Urgency: normal``, still tagged by its code."""
+    message = _relay_body(service_account_file, RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert message["webpush"]["headers"]["Urgency"] == "normal"
+    assert message["webpush"]["data"]["tag"] == "tracker.ratio_low"
 
 
 def test_the_recipients_language_rides_in_the_data() -> None:

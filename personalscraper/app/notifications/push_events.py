@@ -82,6 +82,12 @@ _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 #: The reasons of a rejection that are a publication's own failure; a search's candidate never bears one.
 _UPLOAD_FAILURES: Final = ("creation_failed", "publish_failed")
 
+#: The prefix of the codes that must wake a sleeping phone. Every ``system.*`` code is an alert of that
+#: nature (``run_failed``, ``disk_full``, ``service_down`` and its variants, ``supervisor_down``): at
+#: ``Urgency: normal`` Android may hold it until a maintenance window, so it goes at ``high``. The
+#: tracker, obligation and cross-seed pushes can wait and stay at ``normal``.
+_HIGH_URGENCY_PREFIX: Final = "system."
+
 #: The component whose outage has its own type.
 _SUPERVISOR: Final = "supervisor"
 
@@ -621,7 +627,15 @@ class PushRelay:
                             name: t(_UNNAMED[name], language=language) if value is None else value
                             for name, value in params.items()
                         }
-                        message = PushMessage(code=code, params=worded, link=link, language=language.value)
+                        message = PushMessage(
+                            code=code,
+                            params=worded,
+                            link=link,
+                            # A repeated alert of one code replaces the one on screen (the worker re-rings it).
+                            tag=code,
+                            urgency="high" if code.startswith(_HIGH_URGENCY_PREFIX) else "normal",
+                            language=language.value,
+                        )
                         delivered += self._channel.notify_account(account_id, message).delivered
                     except Exception as exc:  # one account's push must not cost the next its own
                         log.warning(

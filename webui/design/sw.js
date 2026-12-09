@@ -321,7 +321,12 @@ const composePush = (payload) => {
     badge: "/maskable-192.png",
     data: { link: safeLink(data.link) },
   };
-  if (typeof data.tag === "string" && data.tag) options.tag = data.tag;
+  // `renotify` is only valid with a tag (the browser throws otherwise): a repeated
+  // alert of one code replaces the one on screen and still rings.
+  if (typeof data.tag === "string" && data.tag) {
+    options.tag = data.tag;
+    options.renotify = true;
+  }
   return { title: fillParams(words.title, params), options };
 };
 
