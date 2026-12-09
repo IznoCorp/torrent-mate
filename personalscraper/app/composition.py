@@ -1039,7 +1039,7 @@ def _build_tracker_services(
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(
         DownloadsRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
-        ObligationsRead(open_store),
+        ObligationsRead(open_store, torrent=config.torrent, session=session),
         MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
         config=config,
         session=session,

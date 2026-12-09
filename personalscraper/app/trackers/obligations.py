@@ -13,12 +13,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.trackers.media import composed_title, follow_title, wanted_by_hash
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import ObligationRecord, ReleasedBy, SatisfiedBy, SeedObligation, WantedItem
+    from personalscraper.app.trackers.entries import ClientSession
+    from personalscraper.conf.models.api_config import TorrentConfig
     from personalscraper.core.identity import MediaRef
+
+log = get_logger("app.trackers.obligations")
 
 __all__ = ["CrossSeedOrigin", "Obligation", "ObligationsRead"]
 
@@ -84,13 +90,23 @@ class Obligation:
 class ObligationsRead:
     """Every obligation, with why it was met and ended and whose copy it is."""
 
-    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
-        """Hold how ``acquire.db`` is opened.
+    def __init__(
+        self,
+        open_store: Callable[[], AcquireStore],
+        *,
+        torrent: TorrentConfig | None = None,
+        session: ClientSession | None = None,
+    ) -> None:
+        """Hold how ``acquire.db`` is opened, and how the download client is borrowed to name an origin.
 
         Args:
             open_store: Opens ``acquire.db`` for one read; the store is closed after it.
+            torrent: The ``torrent`` section; with *session*, the client is read for an origin's name.
+            session: Borrows the download client; ``None`` when no client is read.
         """
         self._open_store = open_store
+        self._torrent = torrent
+        self._session = session
 
     def read(self) -> tuple[Obligation, ...]:
         """Read every obligation, released ones included.
@@ -104,6 +120,8 @@ class ObligationsRead:
             hashes |= {record.obligation.cross_seed_of for record in records if record.obligation.cross_seed_of}
             wanted = wanted_by_hash(store, hashes)
             by_hash = {record.obligation.info_hash.lower(): record.obligation for record in records}
+            origins = {record.obligation.cross_seed_of.lower() for record in records if record.obligation.cross_seed_of}
+            names = self._client_names(origins)
             counts: dict[str, int | None] = {}
             rows = []
             for record in records:
@@ -111,8 +129,33 @@ class ObligationsRead:
                 if tracker not in counts:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
-                rows.append(_obligation(store, record, wanted, by_hash, counts[tracker]))
+                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker]))
         return tuple(rows)
+
+    def _client_names(self, hashes: set[str]) -> dict[str, str]:
+        """Read the client's torrent name of each hash it holds, fail-soft.
+
+        The client is asked by hash, whatever its scope: an origin may be a torrent of no tracker of ours.
+        A client that does not answer, or none configured, names nothing and the hash stands.
+
+        Args:
+            hashes: The hashes to name; origins only.
+
+        Returns:
+            Lower-case hash to the client's torrent name, empty when no client answers.
+        """
+        if self._session is None or self._torrent is None or not hashes:
+            return {}
+        try:
+            with self._session() as client:
+                if client is None:
+                    return {}
+                items = client.get_by_hashes(hashes)
+        except TORRENT_LISTING_ERRORS as exc:
+            # The type only: a connection error's text carries the client's URL.
+            log.warning("app.trackers.obligations.client_unavailable", error=type(exc).__name__)
+            return {}
+        return {item.hash.lower(): item.name for item in items}
 
 
 def _obligation(
@@ -120,6 +163,7 @@ def _obligation(
     record: ObligationRecord,
     wanted: dict[str, WantedItem],
     obligations: dict[str, SeedObligation],
+    client_names: dict[str, str],
     hit_and_run_count: int | None,
 ) -> Obligation:
     """Build one obligation's row.
@@ -129,6 +173,7 @@ def _obligation(
         record: The stored row with its facts.
         wanted: The acquisitions by grabbed hash.
         obligations: The stored obligations by lower-case hash, for an origin's own name.
+        client_names: The client's torrent name by lower-case hash, for an origin nothing else names.
         hit_and_run_count: The tracker account's count.
 
     Returns:
@@ -144,6 +189,9 @@ def _obligation(
             # The origin is held by an obligation of its own: name it as that obligation is named.
             origin_stored = obligations[origin_hash]
             title = composed_title(store, acquisition, origin_stored.dispatched_path)
+        if title is None:
+            # Held by no grab, follow or obligation of ours: the client's torrent name is all there is.
+            title = client_names.get(origin_hash)
         origin = CrossSeedOrigin(
             info_hash=origin_hash,
             title=title or origin_hash,
