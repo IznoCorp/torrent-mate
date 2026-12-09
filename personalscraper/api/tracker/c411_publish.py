@@ -79,6 +79,18 @@ _SUBCATEGORIES: Final = {
     ids.TV_SHOWS_DOCUMENTARY: 57,
     ids.TV_PROGRAMS: 5,
 }
+#: The names C411 gives those ids (``docs/reference/c411-api.md`` « Native ids »), shown on the sheet.
+_VIDEO_CATEGORY_NAME: Final = "Films & Vidéos"  # french-ok: the tracker's own category name
+_SUBCATEGORY_NAMES: Final = {
+    1: "Animation",
+    2: "Animation Série",  # french-ok: the tracker's own category name
+    4: "Documentaire",  # french-ok: the tracker's own category name
+    5: "Emission TV",  # french-ok: the tracker's own category name
+    6: "Film",
+    7: "Série TV",  # french-ok: the tracker's own category name
+    8: "Spectacle",
+    57: "Série Documentaire",  # french-ok: the tracker's own category name
+}
 #: The language value of each language tag but ``MULTI``. ``VO`` has none: with no French audio C411
 #: takes a release only with French subtitles, which its name says by ``VOSTFR``.
 _LANGUAGES: Final = {
@@ -285,6 +297,18 @@ class C411Publisher:
         if not self._passkey:
             raise ValueError("C411_PASSKEY is not set")
         return f"{C411_DESCRIPTOR.base_url}/announce/{self._passkey}"
+
+    def category_words(self, category: str) -> str | None:
+        """Return the sub-category a library category is sent as, as C411 names it.
+
+        Args:
+            category: The library's category id.
+
+        Returns:
+            « parent / sub-category », ``None`` when C411 takes no such category.
+        """
+        subcategory = _SUBCATEGORIES.get(category)
+        return None if subcategory is None else f"{_VIDEO_CATEGORY_NAME} / {_SUBCATEGORY_NAMES[subcategory]}"
 
     def check(self, publication: Publication, *, read_rules: bool = True) -> tuple[str, ...]:
         """Return the issues C411 adds for a sheet.
