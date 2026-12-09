@@ -431,8 +431,8 @@ for a multiple type): `{"1": [2, 4], "2": 25, "7": 121, "6": 96}`.
 
 The guide's music example also sends types `15` and `16`, which no source names.
 
-**What the endpoint answered on 2026-12-09** (captures `drafts-options.json`, series sub-category 7; a
-film's, 6, lacks Saison and Épisode) differs from the guide above: there is **no « Qualité » type**
+**What the endpoint answered on 2026-12-09** (captures `drafts-options.json`, series sub-category 7, and
+`drafts-options-film.json`, film sub-category 6, which lacks Saison and Épisode) differs from the guide above: there is **no « Qualité » type**
 (nor « Système ») in either, and the upload follows the catalogue it reads, so an upload sends nothing for a type C411 dropped, and the language slugs are longer. The slug is the key an engine
 matches on, so the guide's table is not to be trusted:
 
@@ -552,7 +552,8 @@ code on 2026-12-09): `torrentFileName`, `torrentFileData`, `nfoFileName`, `nfoFi
 plain base64, no data URI), and `mediainfo` (the report's text). The upload page also sends `name`
 (the draft's label, the release name), and `title`. The guide's `torrent` and `nfo`, a data URI, and
 eight other spellings answer `200` yet are kept by no one (`hasTorrentFile: false`). With the page's
-names a `POST` or a `PATCH` answers `200` (« Brouillon mis à jour »), the list says
+names both a `POST` (a creation through `save_draft`, 2026-12-09, `drafts-read-created.json`) and a
+`PATCH` (« Brouillon mis à jour ») answer `200`, and the list says
 `hasTorrentFile: true`, `hasNfoFile: true`, and the read gives `torrentFile` and `nfoFile` as
 `{"name", "data"}`, the data the bytes sent. The page's own autosave is `/api/user/drafts/autosave`.
 

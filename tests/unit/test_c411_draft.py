@@ -342,7 +342,7 @@ def test_options_unread_send_nothing(http: responses.RequestsMock) -> None:
 
 # -- The saving: what C411's own catalogue says -----------------------------------
 
-_LANGUES = [
+_LANGUAGE_VALUES = [
     _value(1, "Anglais", "anglais"),
     _value(2, "Fran\u00e7ais (VFF/TrueFrench)", "francais-vff-truefrench"),
     _value(3, "Muet", "muet"),
@@ -358,7 +358,7 @@ _TYPES = [_value(35, "2D", "2d"), _value(38, "3D", "3d")]
 #: What ``GET /api/categories/{id}/options`` answered on 2026-12-09 for a film (6): no « Qualit\u00e9 » type.
 REAL_FILM_OPTIONS: dict[str, Any] = {
     "data": [
-        _kind(1, "Langue", "langue", True, _LANGUES) | {"isRequired": True},
+        _kind(1, "Langue", "langue", True, _LANGUAGE_VALUES) | {"isRequired": True},
         _kind(5, "Genre", "genre", True, _GENRES) | {"isRequired": False},
         _kind(4, "Type", "type", False, _TYPES) | {"isRequired": False},
     ]
