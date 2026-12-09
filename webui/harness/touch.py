@@ -158,7 +158,18 @@ async def main():
         # 3. A vertical drag further down the surface must still SCROLL. The
         #    cure for one gesture must not swallow the browser's own.
         await pg.evaluate("()=>window.__go('lib-grid')")
-        await pg.wait_for_timeout(250)
+        # THE LISTING ARRIVES LATE, ON PURPOSE. `__go` clears the query cache and
+        # the grid is drawn again from the answer: until it lands, `#port` holds
+        # a skeleton with nothing to scroll, and a drag made over it moves
+        # nothing. Answered at once that window is a few milliseconds and a fixed
+        # wait covers it; when the page stalls for longer it does not, and this
+        # fell once on develop with `scrollTop=0` (run 48209272655). The layer is
+        # given an answer time (as in 1.) and the cache asked again, so the
+        # window is always open, and the drag starts once the page says the grid
+        # has arrived rather than after a number.
+        await pg.evaluate(
+            "()=>{window.__mocks.setDefaultLatency(600);window.__queries.clear();}")
+        await ready(pg)
         r = await rect("#port")
         await drag(cdp, r["x"] + r["width"] / 2, r["y"] + r["height"] - 120, 10, 0, -22)
         await pg.wait_for_timeout(350)
