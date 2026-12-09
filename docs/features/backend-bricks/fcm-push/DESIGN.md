@@ -154,7 +154,7 @@ not the browser — composes what is shown; the wire carries no French and no En
 
 ```python
 class PushOutcome(StrEnum):
-    DELIVERED = "delivered"        # 200
+    DELIVERED = "delivered"        # 200 — FCM ACCEPTED it; not a receipt (docs/reference/fcm-api.md « What `delivered` proves »)
     TOKEN_DEAD = "token_dead"      # UNREGISTERED 404 — revoke the subscription
     REJECTED = "rejected"          # INVALID_ARGUMENT 400 — our payload or the token's format; kept, counted
     RETRY_LATER = "retry_later"    # 500, 503 — with retry_after (finite, at most a day)
@@ -325,7 +325,8 @@ them all (F-2 = A: one Firebase project serves the three).
    are right; `MISCONFIGURED` names what is not.
 2. **Delivery** (after phase 3 AND the opt-in surface drawn and bound): on his Android phone and on his iPhone (iOS ≥
    16.4, the PWA added to the home screen), turn notifications on; `! python scripts/fcm-probe.py --account <id>`
-   sends one test code to both; he reads one notification on each, taps it, lands in the application. With
+   sends one test code to both; he reads one notification on each, taps it, lands in the application (the proxy's log shows the receipt: an Android
+   `dest=image` request of `/pwa-192.png` within ~2 s of the send — `delivered` alone only says FCM accepted the message). With
    `--record`, the probe writes the received envelope's shape (the worker logs it once, redacted) to
    `docs/reference/_samples/fcm/push-envelope.json`.
 

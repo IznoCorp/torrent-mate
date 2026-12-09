@@ -47,7 +47,7 @@ import time
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import requests
 
@@ -107,6 +107,46 @@ class PushResult:
     outcome: PushOutcome
     retry_after_seconds: float | None = None
     fcm_error: str | None = None
+
+
+#: The codes that must wake a sleeping phone, by prefix. Every ``system.*`` code is an alert of that nature
+#: (``run_failed``, ``disk_full``, ``service_down`` and its variants, ``supervisor_down``).
+_HIGH_URGENCY_PREFIXES: Final = ("system.",)
+
+#: The codes that must wake a sleeping phone, by exact name: a sign-in from a device nothing names is a
+#: security alert.
+_HIGH_URGENCY_CODES: Final = frozenset({"account.sign_in.unknown_device"})
+
+
+def urgency_of(code: str) -> Literal["normal", "high"]:
+    """The Web Push ``Urgency`` a push code is sent at: ONE rule, for every site that builds a message.
+
+    At ``normal`` Android may hold a message for an idle phone until a maintenance window, so an alert
+    that must wake it goes at ``high``; the tracker, obligation and cross-seed pushes can wait.
+
+    Args:
+        code: A member of the closed push code set.
+
+    Returns:
+        ``"high"`` for every ``system.*`` code and for ``account.sign_in.unknown_device``, else ``"normal"``.
+    """
+    if code in _HIGH_URGENCY_CODES or code.startswith(_HIGH_URGENCY_PREFIXES):
+        return "high"
+    return "normal"
+
+
+def tag_of(code: str, object_key: str | None = None) -> str:
+    """The device-side tag of a push: a newer push of the same code ABOUT THE SAME OBJECT replaces it.
+
+    Args:
+        code: A member of the closed push code set.
+        object_key: What the push is about (a torrent and its tracker, a tracker, a service, a disk, a
+            step); ``None`` for a code with one object only (``system.supervisor_down``).
+
+    Returns:
+        The code alone, or the code and the object key (``"system.disk_full:Disk 2"``).
+    """
+    return code if not object_key else f"{code}:{object_key}"
 
 
 @dataclass(frozen=True)
@@ -391,4 +431,13 @@ class FcmSender:
         return f"FcmSender(project_id={self._project_id!r})"
 
 
-__all__ = ["FCM_SCOPE", "FcmSender", "PushMessage", "PushOutcome", "PushResult", "classify"]
+__all__ = [
+    "FCM_SCOPE",
+    "FcmSender",
+    "PushMessage",
+    "PushOutcome",
+    "PushResult",
+    "classify",
+    "tag_of",
+    "urgency_of",
+]

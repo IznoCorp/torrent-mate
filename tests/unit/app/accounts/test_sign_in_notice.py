@@ -180,6 +180,18 @@ class TestPush:
         assert message.language == "en"
         assert message.link == "/account"
 
+    def test_an_unknown_device_sign_in_wakes_the_phone_and_a_named_one_does_not(
+        self, notifier: SignInNotifier, push: _Push
+    ) -> None:
+        """A sign-in from a device nothing names is a security alert: ``Urgency: high``; a named one is ``normal``."""
+        notifier.on_plex_session_opened(PlexSessionOpened(account_id=_OTHER, device=None))
+        notifier.on_plex_session_opened(PlexSessionOpened(account_id=_OTHER, device="Safari · iOS"))
+
+        assert [(message.code, message.urgency) for _, message in push.sent] == [
+            ("account.sign_in.unknown_device", "high"),
+            ("account.sign_in.device", "normal"),
+        ]
+
     def test_a_french_account_is_pushed_in_french(self, notifier: SignInNotifier, push: _Push) -> None:
         """The language follows the recipient account, not the server's."""
         notifier.on_plex_session_opened(PlexSessionOpened(account_id=_ACCOUNT, device=None))

@@ -44,7 +44,7 @@ from personalscraper.acquire.events import (
     SeedObligationSatisfied,
     TrackerDisabled,
 )
-from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
@@ -332,7 +332,7 @@ class PushRelay:
             event: The crossing.
         """
         params: dict[str, str | float] = {"tracker": event.tracker, "ratio": event.ratio, "threshold": event.threshold}
-        self._relay(_RATIO_LOW, _RATIO_LOW, lambda: params, _TRACKERS_LINK)
+        self._relay(_RATIO_LOW, _RATIO_LOW, lambda: params, _TRACKERS_LINK, object_key=event.tracker)
 
     def on_tracker_disabled(self, event: TrackerDisabled) -> None:
         """Push ``tracker.disabled``.
@@ -340,7 +340,7 @@ class PushRelay:
         Args:
             event: The switch-off.
         """
-        self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK)
+        self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK, object_key=event.tracker)
 
     def on_cross_seed_searched(self, event: CrossSeedSearched) -> None:
         """Push ``crossseed.failed``, worded by the failure the pair enters, the tap on the origin entry's panel.
@@ -407,6 +407,7 @@ class PushRelay:
             f"{_CROSSSEED_FAILED}.{reason}",
             lambda: {"title": self._title_of(lower, None), "tracker": tracker},
             f"/trackers?panel=torrent:{lower}:{origin_tracker or ''}",
+            object_key=f"{lower}:{tracker}",
             settled=settled,
         )
 
@@ -416,7 +417,7 @@ class PushRelay:
         Args:
             event: The failed step.
         """
-        self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK)
+        self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK, object_key=event.step)
 
     def on_disk_full(self, event: DiskFullWarning) -> None:
         """Push ``system.disk_full``.
@@ -440,6 +441,7 @@ class PushRelay:
             _DISK_FULL,
             lambda: {"disk": volume_name(event.disk_path)},
             _SYSTEM_LINK,
+            object_key=volume_name(event.disk_path),
             settled=settled,
         )
 
@@ -481,7 +483,7 @@ class PushRelay:
                 return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
             return {"service": breaker}
 
-        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, settled=settled)
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=breaker, settled=settled)
 
     def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
         """Let the breaker's next outage be pushed.
@@ -527,7 +529,14 @@ class PushRelay:
         if component == _SUPERVISOR:
             self._relay(_SUPERVISOR_DOWN, _SUPERVISOR_DOWN, dict, _SYSTEM_LINK, settled=settled)
         else:
-            self._relay(_SERVICE_DOWN, _SERVICE_DOWN, lambda: {"service": component}, _SYSTEM_LINK, settled=settled)
+            self._relay(
+                _SERVICE_DOWN,
+                _SERVICE_DOWN,
+                lambda: {"service": component},
+                _SYSTEM_LINK,
+                object_key=component,
+                settled=settled,
+            )
 
     def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
         """Push what the health check found, under ``system.service_down``'s right and switch.
@@ -552,7 +561,15 @@ class PushRelay:
             if taken and memory is not None:
                 memory.remember(HEALTH_FINDING, found, UNTIL_REARMED_S)
 
-        self._relay(_SERVICE_DOWN, code, lambda: params, _SYSTEM_LINK, settled=settled)
+        service = params.get("service")
+        self._relay(
+            _SERVICE_DOWN,
+            code,
+            lambda: params,
+            _SYSTEM_LINK,
+            object_key=None if service is None else str(service),
+            settled=settled,
+        )
 
     def _relay_obligation(
         self, notification_type: str, code: str, info_hash: str, tracker: str, dispatched_path: str | None
@@ -576,7 +593,13 @@ class PushRelay:
             """
             return {"title": self._title_of(lower, dispatched_path), "tracker": tracker}
 
-        self._relay(notification_type, code, params, f"/trackers?panel=torrent:{lower}:{tracker}")
+        self._relay(
+            notification_type,
+            code,
+            params,
+            f"/trackers?panel=torrent:{lower}:{tracker}",
+            object_key=f"{lower}:{tracker}",
+        )
 
     def _relay(
         self,
@@ -585,6 +608,7 @@ class PushRelay:
         params_of: Callable[[], Mapping[str, str | float | None]],
         link: str,
         *,
+        object_key: str | None = None,
         settled: Callable[[bool], None] | None = None,
     ) -> None:
         """Find who receives the type, then push each of them; never raises.
@@ -597,6 +621,9 @@ class PushRelay:
             params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
                 title or a disk nothing named: each recipient gets the neutral label in its language.
             link: The page the tap opens.
+            object_key: What the push is about, which the device's tag carries beside the code, so a repeat
+                about the same object replaces the push on screen and another object's does not; ``None``
+                for a code with one object only.
             settled: Told, once the sends are done, whether a device took the push: with no
                 device, a dead token or no Firebase, nobody was told. Not called when nobody receives the type.
         """
@@ -621,7 +648,15 @@ class PushRelay:
                             name: t(_UNNAMED[name], language=language) if value is None else value
                             for name, value in params.items()
                         }
-                        message = PushMessage(code=code, params=worded, link=link, language=language.value)
+                        message = PushMessage(
+                            code=code,
+                            params=worded,
+                            link=link,
+                            # A repeat about the same object replaces the one on screen (the worker re-rings it).
+                            tag=tag_of(code, object_key),
+                            urgency=urgency_of(code),
+                            language=language.value,
+                        )
                         delivered += self._channel.notify_account(account_id, message).delivered
                     except Exception as exc:  # one account's push must not cost the next its own
                         log.warning(

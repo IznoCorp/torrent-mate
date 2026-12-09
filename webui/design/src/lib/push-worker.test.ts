@@ -73,6 +73,19 @@ describe("the worker's push listener", () => {
     }) }]);
   });
 
+  it("renotifies a tagged push, so a repeated alert replaces the previous one and still rings", async () => {
+    const worker = bootWorker();
+    await worker.push({ data: { code: "system.supervisor_down", params: "{}", link: "/system", tag: "system.supervisor_down" } });
+    expect(worker.shown[0]!.options).toEqual(expect.objectContaining({ tag: "system.supervisor_down", renotify: true }));
+  });
+
+  it("sets no `renotify` on an untagged push — the browser throws on `renotify` without a tag", async () => {
+    const worker = bootWorker();
+    await worker.push({ data: { code: "system.supervisor_down", params: "{}", link: "/system" } });
+    expect(worker.shown[0]!.options).not.toHaveProperty("renotify");
+    expect(worker.shown[0]!.options).not.toHaveProperty("tag");
+  });
+
   it("words a push in the RECIPIENT's language, the message's `language` (FG-2 A)", async () => {
     const worker = bootWorker();
     const words = (french as unknown as { push: { tracker: { ratio_low: { title: string } } } }).push.tracker.ratio_low;

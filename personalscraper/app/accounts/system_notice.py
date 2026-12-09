@@ -22,7 +22,7 @@ from __future__ import annotations
 import threading
 from typing import Final
 
-from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
@@ -106,7 +106,11 @@ def push_boot_refused(store: AppStore, push: PushChannel) -> bool:
                 if not store.preferences.enabled(account_id, SUPERVISOR_DOWN_NOTIFICATION_TYPE):
                     continue
                 message = PushMessage(
-                    code=SUPERVISOR_DOWN_NOTIFICATION_TYPE, link=_SYSTEM_LINK, language=account.language.value
+                    code=SUPERVISOR_DOWN_NOTIFICATION_TYPE,
+                    link=_SYSTEM_LINK,
+                    tag=tag_of(SUPERVISOR_DOWN_NOTIFICATION_TYPE),
+                    urgency=urgency_of(SUPERVISOR_DOWN_NOTIFICATION_TYPE),
+                    language=account.language.value,
                 )
                 taken.append(push.notify_account(account_id, message).delivered)
             except Exception as exc:  # one account's push must not cost the next its own
