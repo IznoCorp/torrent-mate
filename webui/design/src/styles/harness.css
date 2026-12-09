@@ -296,10 +296,11 @@ html.measuring .note {
    never in the same place at the same time — and the rule reads that too, at
    every state, rather than leaving it to this comment. */
   :root:has(#desktop-switch:checked) .desktop-switch {
-    top: 16px;
+    /* Centred on the top bar's height, the same line as the bar's own items. */
+    top: calc(var(--tm-head-h) / 2);
     bottom: auto;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate(-50%, -50%);
     max-width: calc(100% - 32px);
   }
 }
