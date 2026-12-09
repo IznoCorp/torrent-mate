@@ -10,7 +10,18 @@ import pytest
 from personalscraper.acquire.domain import TrackerObservation
 from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation, ObligationsRead
 from personalscraper.core.identity import MediaRef
-from tests.unit.app.trackers.read_fixtures import HASH_A, HASH_B, HASH_C, HASH_D, NOW, Stores
+from tests.fixtures.torrent_scope import UNSCOPED_TORRENT_CONFIG
+from tests.unit.app.trackers.read_fixtures import (
+    HASH_A,
+    HASH_B,
+    HASH_C,
+    HASH_D,
+    NOW,
+    FakeClient,
+    Session,
+    Stores,
+    entry,
+)
 
 
 @pytest.fixture
@@ -142,3 +153,18 @@ def test_a_cross_seed_origin_without_acquisition_is_named_by_its_own_obligation(
     rows = _read(stores)
 
     assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title="Origin Show S01E02", media=None)
+
+
+def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores) -> None:
+    """An origin no grab, follow or obligation names reads as the client's torrent name, not its hash (K6 P18 D2)."""
+    stores.obligation(HASH_B, "v3x", cross_seed_of=HASH_D)
+    client = FakeClient([entry(HASH_D, name="Origin.Show.S01E02.1080p-GRP")])
+
+    rows = {
+        row.info_hash: row
+        for row in ObligationsRead(stores.open, torrent=UNSCOPED_TORRENT_CONFIG, session=Session(client)).read()
+    }
+
+    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(
+        info_hash=HASH_D, title="Origin.Show.S01E02.1080p-GRP", media=None
+    )
