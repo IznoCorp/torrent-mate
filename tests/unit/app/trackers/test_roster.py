@@ -310,3 +310,39 @@ def test_under_a_scope_only_this_instances_origins_count(test_config: Config, st
     trackers = _read(config_with(test_config, SCOPED_TORRENT_CONFIG), stores, client)
 
     assert trackers["v3x"].cross_seed.active == 1
+
+
+def test_both_upload_failures_are_counted_until_the_state_changes(test_config: Config, stores: Stores) -> None:
+    """``creation_failed`` and ``publish_failed`` are failures; a draft is none."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="error", at=NOW, reason="creation_failed", via="upload")
+    pairs.write_outcome(HASH_B, "v3x", state="error", at=NOW, reason="publish_failed", via="upload")
+    pairs.write_outcome(HASH_C, "v3x", state="noMatch", at=NOW)
+    stores.publication("draft", source=HASH_C)
+    client = FakeClient([entry(HASH_A), entry(HASH_B), entry(HASH_C)])
+
+    before = _read(config_with(test_config), stores, client)["v3x"].cross_seed
+    pairs.write_outcome(HASH_A, "v3x", state="noMatch", at=NOW)
+    pairs.write_outcome(HASH_B, "v3x", state="active", at=NOW, entry_hash="e" * 40)
+    after = _read(config_with(test_config), stores, client)["v3x"].cross_seed
+
+    assert (before.failed, after.failed) == (2, 0)
+
+
+def test_the_uploads_switch_is_read_as_the_files_say_it_now(test_config: Config, stores: Stores) -> None:
+    """``acceptsUploads`` follows the switches, not the configuration the process booted with."""
+    boot = config_with(test_config)
+    held = boot.tracker.providers["c411"].model_copy(update={"accepts_uploads": True})
+    tracker = boot.tracker.model_copy(update={"providers": {**boot.tracker.providers, "c411": held}})
+    switched = boot.model_copy(update={"tracker": tracker})
+    roster = TrackerRoster(
+        boot,
+        stores.open,
+        Session(FakeClient([])),
+        pairs=PairsRead(NoTunnels(), lambda: ()),
+        switches=lambda: switched,
+    )
+
+    trackers = {tracker.name: tracker for tracker in roster.read()}
+
+    assert trackers["c411"].cross_seed.accepts_uploads is True

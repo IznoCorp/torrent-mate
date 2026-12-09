@@ -58,15 +58,17 @@ export function isCurrentPlace(target: Action["target"], page: unknown): boolean
   return target?.destination !== undefined && target.go !== undefined && String(target.go) === String(page);
 }
 
-// A LIGNE of « faits » is `{ c, v, pip, pipValeur, terne }`: caption, value,
+// A LIGNE of « faits » is `{ c, v, pip, pipValeur, terne, dotted }`: caption, value,
 // a status dot on either side — one qualifies the step and the other the
-// figure — and whether the value is still to come.
+// figure —, whether the value is still to come, and whether it is a name whose
+// words are joined by dots, which then wraps after them.
 export type FactLine = {
   c: string;
   v: string;
   pip?: string;
   pipValue?: string;
   terne?: boolean;
+  dotted?: boolean;
 };
 
 // A CHOICE of a one-among-several list: its words, a hint, whether it is the one

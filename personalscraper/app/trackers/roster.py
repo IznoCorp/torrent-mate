@@ -60,7 +60,7 @@ class TrackerRoster:
             open_store: Opens ``acquire.db`` for one read; the store is closed after it.
             session: Borrows the download client for one listing.
             pairs: Reads the origins' cross-seed.
-            switches: The configuration with its cross-seed switches as they are now.
+            switches: The configuration with its cross-seed and upload switches as they are now.
         """
         self._config = config
         self._open_store = open_store
@@ -187,7 +187,7 @@ class TrackerRoster:
             disabled=disabled,
             cross_seed=CrossSeedSummary(
                 enabled=switches.tracker.providers[name].cross_seed,
-                accepts_uploads=provider.accepts_uploads,
+                accepts_uploads=switches.tracker.providers[name].accepts_uploads,
                 engine_enabled=switches.cross_seed.enabled,
                 active=sum(1 for pair in pairs if pair.state == "active"),
                 failed=sum(1 for pair in pairs if pair.state == "error" and pair.reason in CROSS_SEED_FAILURES),

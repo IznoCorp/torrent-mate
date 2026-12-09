@@ -283,9 +283,9 @@ class CrossSeedService:
         Raises:
             DownloadNotFound: ``download.not_found``, the client holds no such origin.
             AppBadRequest: ``request.invalid``, a tracker neither configured nor holding a pair of this origin.
-            AppConflict: ``cross_seed.engine_off``; ``cross_seed.not_searchable``, the pair is excluded or
-                active, the origin incomplete or the tracker off; ``cross_seed.duplicate``, a hand search
-                of it already waits or runs. Nothing is then queued.
+            AppConflict: ``cross_seed.engine_off``; ``cross_seed.not_searchable``, the pair is excluded,
+                active or held by a draft, the origin incomplete or the tracker off;
+                ``cross_seed.duplicate``, a hand search of it already waits or runs. Nothing is then queued.
             AppUnavailable: ``download.client_unavailable``.
         """
         config = self._switches()
@@ -382,15 +382,15 @@ class CrossSeedService:
             read: Its pairs, as they read.
 
         Returns:
-            An empty list while the origin is incomplete; else the pairs neither active nor excluded whose
-            tracker is switched on, takes the medium and is not held off by a failure.
+            An empty list while the origin is incomplete; else the pairs neither active, excluded nor held
+            by a draft whose tracker is switched on, takes the medium and is not held off by a failure.
         """
         if item.progress < 1.0:
             return []
         on = switched_trackers(config, self._entry_tracker.of(item)) & trackers_for_release(config.tracker, item.name)
         found = []
         for pair in read.pairs:
-            if pair.tracker not in on or pair.state == "active" or pair.excluded:
+            if pair.tracker not in on or pair.state == "active" or pair.excluded or pair.drafted:
                 continue
             health = store.tracker_health.get(pair.tracker)
             if health is None or health.disabled_reason is None:

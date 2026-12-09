@@ -10,7 +10,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
+from personalscraper.acquire.domain import (
+    CrossSeedPublicationState,
+    FollowedSeries,
+    SeedObligation,
+    WantedItem,
+)
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent import TorrentUnreachableError
 from personalscraper.api.torrent._base import TorrentItem
@@ -216,6 +221,54 @@ class Stores:
         """Release the seeding store."""
         self.seeding.close()
 
+    def publication(
+        self,
+        state: CrossSeedPublicationState,
+        *,
+        source: str = HASH_A,
+        tracker: str = "v3x",
+        info_hash: str = HASH_B,
+        site_hash: str | None = None,
+    ) -> None:
+        """Bring a publication to a state by the store's own moves, sent at ``NOW - 100``.
+
+        A draft state is saved at ``NOW - 100`` as ``d1``, and not found at ``NOW - 40``.
+
+        Args:
+            state: Where it ends.
+            source: The origin's hash.
+            tracker: The tracker.
+            info_hash: The built torrent's hash.
+            site_hash: The tracker's own hash, once it took it.
+        """
+        drafted = state in ("draft", "draft_missing")
+        rows = self.seeding.publications
+        assert rows.prepare(
+            source,
+            tracker,
+            title="Release",
+            sheet_digest="digest",
+            asked_by="account",
+            at=NOW - 110,
+            act="draft" if drafted else "publication",
+        )
+        if state == "prepared":
+            return
+        assert rows.built(source, tracker, info_hash)
+        assert rows.claim_sending(source, tracker, NOW - 100)
+        if state == "refused":
+            assert rows.answered_refused(source, tracker, NOW - 90)
+        elif state == "unanswered":
+            assert rows.unanswered(source, tracker)
+        elif state in ("sent", "listed"):
+            assert rows.answered_sent(source, tracker, NOW - 90, site_hash=site_hash)
+            if state == "listed":
+                assert rows.listed(source, tracker)
+        elif drafted:
+            assert rows.drafted(source, tracker, draft_id="d1")
+            if state == "draft_missing":
+                assert rows.draft_missing(source, tracker, NOW - 40)
+
     def follow(self, title: str, *, ref: MediaRef | None = None, kind: str = "show", poster: str | None = None) -> int:
         """Add a followed medium.
 
@@ -314,3 +367,25 @@ class Stores:
                 cross_seed_of=cross_seed_of,
             )
         )
+
+
+class KeeperFake:
+    """A publisher that keeps drafts: only what a page needs, beside the capability's other members."""
+
+    max_drafts = 1
+
+    def drafts(self) -> tuple[()]:
+        """Hold none."""
+        return ()
+
+    def save_draft(self, publication: object) -> None:
+        """Never asked by a read."""
+        raise AssertionError("a read saves nothing")
+
+    def delete_draft(self, draft_id: str) -> bool:
+        """Never asked by a read."""
+        raise AssertionError("a read deletes nothing")
+
+    def draft_url(self, draft_id: str | None) -> str:
+        """Name the draft's page."""
+        return f"https://tracker.invalid/drafts/{draft_id}"

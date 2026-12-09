@@ -971,9 +971,10 @@ def _build_tracker_services(
 ) -> TrackerServices:
     """Build the trackers' services (K5, K6), inert: ``acquire.db`` and the client are opened at each call.
 
-    No tracker is called by them: every figure is what ``acquire.db`` holds. The three reads of the
-    cross-seed share one :class:`~personalscraper.app.trackers.pairs.PairsRead`, and read its switches
-    again from the files, so one saved shows without a restart.
+    No tracker is called by them: every figure is what ``acquire.db`` holds, a draft's page being its
+    publisher's to name. The three reads of the cross-seed share one
+    :class:`~personalscraper.app.trackers.pairs.PairsRead`, and read its switches again from the files,
+    so one saved shows without a restart.
 
     Args:
         config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
@@ -988,11 +989,12 @@ def _build_tracker_services(
     from personalscraper.acquire.title_ids import AcquireTitleIds  # noqa: PLC0415 — idem
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
     from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
+    from personalscraper.app.supervisor.cross_seed_execution import publishers_of  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.pairs import PairsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
@@ -1032,7 +1034,7 @@ def _build_tracker_services(
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
     tunnels = _AppTunnels(app_store)
-    pairs = PairsRead(tunnels, asked_cross_seeds)
+    pairs = PairsRead(tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)))
     switches = LiveSwitches(resolve_config_path(), config).read
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(

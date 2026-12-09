@@ -108,15 +108,18 @@ export function publishedHash(infoHash: string, tracker: string): string {
 
 /**
  * Adds the published torrent's own entry to the client, on its tracker, reading
- * « publié par vous » (round 11 OPEN 5 = B) or « Brouillon » (K7-G18). Added
- * once; a draft published keeps its entry, which takes the new mark.
+ * « publié par vous » (round 11 OPEN 5 = B), « Brouillon » (K7-G18), or the
+ * cross-seed it is while no answer says the tracker took it (K7 DESIGN § 2.10).
+ * Added once; a draft published keeps its entry, which takes the new mark.
  *
  * @param infoHash The origin's hash.
  * @param tracker The tracker it is published on.
  * @param provenance The mark it wears.
  * @returns The entry's hash, or null when the client no longer holds the origin.
  */
-function addPublishedEntry(infoHash: string, tracker: string, provenance: "published" | "draft"): string | null {
+function addPublishedEntry(
+  infoHash: string, tracker: string, provenance: "published" | "draft" | "crossSeed",
+): string | null {
   const held = trackersState();
   const origin = held.downloads.find((entry) => entry.infoHash === infoHash);
   if (origin === undefined) return null;
@@ -146,9 +149,9 @@ function addPublishedEntry(infoHash: string, tracker: string, provenance: "publi
 export function publishPair(
   infoHash: string, pair: Schemas["CrossSeedPair"], status: Exclude<Status, "draft" | "draft_missing">,
 ): string | null {
-  const entryHash = addPublishedEntry(infoHash, pair.tracker, "published");
-  const at = nowSeconds();
   const unanswered = status === "unanswered";
+  const entryHash = addPublishedEntry(infoHash, pair.tracker, unanswered ? "crossSeed" : "published");
+  const at = nowSeconds();
   Object.assign(pair, {
     state: unanswered ? "error" : "active", reason: unanswered ? "publish_failed" : null, trackerReason: null,
     uploadIssue: null,
