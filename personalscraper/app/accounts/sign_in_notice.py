@@ -25,7 +25,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
-from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.api.notify.fcm import PushMessage, urgency_of
 from personalscraper.app.accounts.events import PlexSessionOpened
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.notice_repository import NoticeParam
@@ -130,7 +130,9 @@ class SignInNotifier:
         def send() -> None:
             """Build the message and push it; whatever breaks is logged, the notice is already written."""
             try:
-                message = PushMessage(code=code, params=params, link=_PROFILE_LINK, language=language)
+                message = PushMessage(
+                    code=code, params=params, link=_PROFILE_LINK, urgency=urgency_of(code), language=language
+                )
                 self._push.notify_account(account_id, message)
             except Exception as exc:  # a broken channel must not lose the notice already written
                 log.warning(

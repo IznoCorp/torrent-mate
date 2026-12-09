@@ -358,45 +358,75 @@ def _relay_body(service_account_file: Path, event: object) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("event", "code"),
+    ("event", "code", "tag"),
     [
         (
             ServiceStateChanged(
                 component="supervisor", kind=ComponentKind.SERVICE, state=ServiceState.OFFLINE, since=1.0
             ),
             "system.supervisor_down",
+            "system.supervisor_down",
         ),
         (
             ServiceStateChanged(component="tmdb", kind=ComponentKind.DEPENDENCY, state=ServiceState.OFFLINE, since=1.0),
             "system.service_down",
+            "system.service_down:tmdb",
         ),
         (
             DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
             "system.disk_full",
+            "system.disk_full:Disk 2",
         ),
         (
             StepErrored(step="scrape", error_class="OSError", error_message="boom", code="step_error"),
             "system.run_failed",
+            "system.run_failed:scrape",
         ),
     ],
 )
-def test_a_system_alert_is_sent_at_high_urgency_and_tagged_by_its_code(
-    service_account_file: Path, event: object, code: str
+def test_a_system_alert_is_sent_at_high_urgency_and_tagged_by_its_object(
+    service_account_file: Path, event: object, code: str, tag: str
 ) -> None:
-    """The alerts that must wake a sleeping phone ask for ``Urgency: high``; the tag is the code (D1, D3)."""
+    """The alerts that must wake a sleeping phone ask for ``Urgency: high``; the tag is the code and its object."""
     message = _relay_body(service_account_file, event)
 
     assert message["webpush"]["headers"]["Urgency"] == "high"
     assert message["webpush"]["data"]["code"] == code
-    assert message["webpush"]["data"]["tag"] == code
+    assert message["webpush"]["data"]["tag"] == tag
 
 
 def test_a_tracker_push_stays_at_normal_urgency(service_account_file: Path) -> None:
-    """A ratio alert can wait for a maintenance window: ``Urgency: normal``, still tagged by its code."""
+    """A ratio alert can wait for a maintenance window: ``Urgency: normal``, tagged by its tracker."""
     message = _relay_body(service_account_file, RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
 
     assert message["webpush"]["headers"]["Urgency"] == "normal"
-    assert message["webpush"]["data"]["tag"] == "tracker.ratio_low"
+    assert message["webpush"]["data"]["tag"] == "tracker.ratio_low:v3x"
+
+
+@pytest.mark.parametrize(
+    ("code", "urgency"),
+    [
+        ("system.supervisor_down", "high"),
+        ("system.service_down.log_errors", "high"),
+        ("system.service_down.log_unreadable", "high"),
+        ("account.sign_in.unknown_device", "high"),
+        ("account.sign_in.device", "normal"),
+        ("tracker.ratio_low", "normal"),
+        ("obligation.breached", "normal"),
+        ("crossseed.failed.publish_failed", "normal"),
+    ],
+)
+def test_one_rule_names_the_urgency_of_a_code(code: str, urgency: str) -> None:
+    """Every site that builds a message reads this rule: system alerts and the unknown-device sign-in wake the phone."""
+    assert fcm.urgency_of(code) == urgency
+
+
+def test_a_tag_is_the_code_and_its_object() -> None:
+    """The same object twice gives the same tag, two objects of one code give two, no object is the code."""
+    assert fcm.tag_of("system.disk_full", "Disk 2") == fcm.tag_of("system.disk_full", "Disk 2")
+    assert fcm.tag_of("system.disk_full", "Disk 2") != fcm.tag_of("system.disk_full", "Disk 3")
+    assert fcm.tag_of("system.supervisor_down") == "system.supervisor_down"
+    assert fcm.tag_of("system.supervisor_down", None) == fcm.tag_of("system.supervisor_down", "")
 
 
 def test_the_recipients_language_rides_in_the_data() -> None:

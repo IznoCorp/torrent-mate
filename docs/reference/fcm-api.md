@@ -89,11 +89,14 @@ composes what is shown, from the catalogue of the recipient's language, `fr.json
   `notificationclick` opens or focuses it; `fcm_options.link` is NOT used (it wants an absolute HTTPS
   URL and applies only to notification messages);
 - `TTL` (seconds FCM keeps it for an offline device) and `Urgency` (`normal` / `high`) are Web Push
-  headers. The relay (`app/notifications/push_events.py`) sends every `system.*` code (`run_failed`,
-  `disk_full`, `service_down` and its variants, `supervisor_down`) at `Urgency: high`, because Android
-  may hold a `normal` message for an idle phone until a maintenance window; every other code is `normal`;
-- the relay sets `tag` to the push code: a repeated alert of one code replaces the one on screen, and the
-  worker's `showNotification` passes `renotify: true` (valid only with a tag) so it still rings.
+  headers. `urgency_of(code)` (`api/notify/fcm.py`) is the one rule every site that builds a message reads: every
+  `system.*` code (`run_failed`, `disk_full`, `service_down` and its variants, `supervisor_down`, so the
+  refused-boot push too) and `account.sign_in.unknown_device` (a security alert) go at `Urgency: high`, because
+  Android may hold a `normal` message for an idle phone until a maintenance window; every other code is `normal`;
+- `tag` is `tag_of(code, object)`: the code and what the push is about (a torrent and its tracker, a tracker, a
+  service, a disk, a step; `system.supervisor_down` has no object and carries the code alone). A repeat about the
+  same object replaces the notification on screen, another object's stays, and the worker's `showNotification`
+  passes `renotify: true` (valid only with a tag) so the repeat still rings.
 
 ## Error handling
 

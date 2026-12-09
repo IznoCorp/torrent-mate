@@ -217,15 +217,35 @@ def test_each_event_is_pushed_with_its_code_params_and_link(
     assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [(_VIEWER, code, params, link)]
 
 
-def test_every_relayed_push_is_tagged_by_its_code(bus: EventBus, push: _Push) -> None:
-    """A repeated alert replaces the one on screen: the tag is the code (D3)."""
+def test_a_push_is_tagged_by_its_code_and_its_object(bus: EventBus, push: _Push) -> None:
+    """A repeat about one object replaces the push on screen: the tag names the code and the object (D3)."""
     bus.emit(SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="ratio"))
     bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    bus.emit(TrackerDisabled(tracker="v3x", reason="unreachable", since=5))
 
     assert [(m.code, m.tag) for _, m in push.sent] == [
-        ("obligation.met.ratio", "obligation.met.ratio"),
-        ("tracker.ratio_low", "tracker.ratio_low"),
+        ("obligation.met.ratio", f"obligation.met.ratio:{_HASH.lower()}:c411"),
+        ("tracker.ratio_low", "tracker.ratio_low:v3x"),
+        ("tracker.disabled", "tracker.disabled:v3x"),
     ]
+
+
+def test_two_objects_of_one_code_give_two_tags_and_one_object_twice_gives_the_same(bus: EventBus, push: _Push) -> None:
+    """Two trackers under threshold stay both on screen; the same tracker twice replaces its own push."""
+    for tracker in ("v3x", "c411", "v3x"):
+        bus.emit(RatioAlertRaised(tracker=tracker, ratio=1.1, threshold=1.2))
+
+    tags = [m.tag for _, m in push.sent]
+    assert tags[0] != tags[1]
+    assert tags[0] == tags[2]
+
+
+def test_two_obligations_met_on_one_tracker_keep_their_own_tags(bus: EventBus, push: _Push) -> None:
+    """The torrent is part of the object: a batch of obligations met in one pass shows each of them."""
+    for info_hash in ("A" * 40, "B" * 40):
+        bus.emit(SeedObligationSatisfied(info_hash=info_hash, source_tracker="c411", satisfied_by="ratio"))
+
+    assert len({m.tag for _, m in push.sent}) == 2
 
 
 def test_an_account_without_the_right_receives_nothing(bus: EventBus, push: _Push) -> None:
@@ -648,3 +668,34 @@ def test_a_publications_failure_no_device_took_is_pushed_at_its_next_announcemen
     event_bus.emit(replace(event))
 
     assert len(deaf.sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (_breaker_opened("tmdb"), _breaker_opened("tvdb")),
+        (
+            DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
+            DiskFullWarning(disk_path=Path("/Volumes/Disk 3"), free_bytes=0, threshold_bytes=0),
+        ),
+        (
+            StepErrored(step="scrape", error_class="OSError", error_message="boom", code="step_error"),
+            StepErrored(step="dispatch", error_class="OSError", error_message="boom", code="step_error"),
+        ),
+    ],
+)
+def test_two_system_objects_of_one_code_give_two_tags(
+    bus: EventBus, push: _Push, operator: str, first: Event, second: Event
+) -> None:
+    """Two services down, two full disks, two failed steps: each stays on screen."""
+    bus.emit(first)
+    bus.emit(second)
+
+    assert len({m.tag for _, m in push.sent}) == 2
+
+
+def test_the_supervisor_down_is_tagged_by_its_code_alone(bus: EventBus, push: _Push, operator: str) -> None:
+    """One supervisor, one object: the tag is the code."""
+    bus.emit(_changed("supervisor", ServiceState.OFFLINE))
+
+    assert [m.tag for _, m in push.sent] == ["system.supervisor_down"]
