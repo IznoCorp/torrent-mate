@@ -466,6 +466,33 @@ def test_another_process_does_not_push_the_same_publication_again(
     assert len(push.sent) == 1
 
 
+@pytest.mark.parametrize("path", ["the-entry-is-gone", "the-engine-is-off"])
+def test_a_publication_the_tracker_took_is_never_pushed_as_not_published(
+    world: World, app_store: AppStore, path: str
+) -> None:
+    """It is online: a new gesture that cannot finish it says so on the page, and pushes nothing."""
+    keeper = world.publisher
+    assert isinstance(keeper, Keeper)
+    push = _listen_to(world, app_store)
+    if path == "the-entry-is-gone":
+        assert _ask(world) == "published"
+        world.client.drop(world.built_hash())
+        assert world.store.cross_seed_pairs.stop(_PUBLISHED_SOURCE, _TARGET, "gone", world.wall.now)
+    else:
+        keeper.site_torrent = ApiError("c411", 500, "busy")
+        assert _ask(world) == "unfinished"
+        world.config = world.config.model_copy(
+            update={"cross_seed": world.config.cross_seed.model_copy(update={"enabled": False})}
+        )
+    before = len(world.rejected())
+
+    _ask(world)
+
+    assert world.row().state == "sent"
+    assert [event.reason for event in world.rejected()[before:]] == ["creation_failed"]
+    assert push.sent == []
+
+
 def test_a_draft_saved_missing_or_deleted_pushes_nothing(world: World, app_store: AppStore) -> None:
     """None of the three is a failure."""
     keeper = world.publisher

@@ -627,7 +627,8 @@ class CrossSeedRejected(Event):
         source_hash: The info-hash of the source torrent that triggered the
             cross-seed attempt.
         publication: On a publication's or a draft's failure, when it was prepared: it names the
-            publication, which a later pass may announce again. ``None`` on a search's candidate.
+            publication, which a later pass may announce again. ``None`` on a search's candidate, and
+            on a publication the tracker took, which is online.
         origin_tracker: With *publication*, the tracker the source torrent runs on, ``None`` when
             nothing says it.
     """

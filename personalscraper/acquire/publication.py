@@ -1371,14 +1371,18 @@ class PublicationService:
                 pairs.begin_attempt(source, tracker, kept, self._wall_clock())
 
     def _rejected(self, publication: CrossSeedPublication, reason: CrossSeedReason) -> None:
-        """Say a publication's failure, so that an open page leaves « en file »."""
+        """Say a publication's failure, so that an open page leaves « en file ».
+
+        One the tracker took is not named: it is online, and a named failure is pushed as nothing published.
+        """
+        taken = publication.state in ("sent", "listed")
         self._event_bus.emit(
             CrossSeedRejected(
                 info_hash=publication.info_hash or "unknown",
                 tracker=publication.tracker,
                 reason=reason,
                 source_hash=publication.source_hash,
-                publication=publication.prepared_at,
+                publication=None if taken else publication.prepared_at,
                 origin_tracker=self._origin_tracker(publication.source_hash),
             )
         )

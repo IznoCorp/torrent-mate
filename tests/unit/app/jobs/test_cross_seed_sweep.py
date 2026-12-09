@@ -613,6 +613,24 @@ class TestTheFollowUps:
         finally:
             world.close()
 
+    @pytest.mark.parametrize("state", ["sent", "refused"])
+    def test_an_entry_a_dead_worker_left_claimed_is_settled(self, tmp_path: Path, state: str) -> None:
+        """Taken and never finished, or refused and never removed: nothing else would pass over it."""
+        world = _World(tmp_path, cross_seed_enabled=False)
+        try:
+            store, source, entry = world.acquire.publications, _hash(1), "e" * 40
+            assert store.prepare(source, _TRACKER_C411, title="Movie", sheet_digest="d", asked_by="a", at=1.0)
+            assert store.built(source, _TRACKER_C411, entry)
+            assert world.acquire.cross_seed_pairs.begin_attempt(source, _TRACKER_C411, entry, 1.0)
+            assert store.claim_sending(source, _TRACKER_C411, 1.0)
+            answer = store.answered_sent if state == "sent" else store.answered_refused
+            assert answer(source, _TRACKER_C411, 2.0)
+
+            assert world.run() == JobResult(0, {"asked": 1})
+            assert world.follows() == [("", _TRACKER_C411)]
+        finally:
+            world.close()
+
     def test_with_the_engine_off_a_published_one_is_not_asked_about(self, tmp_path: Path) -> None:
         """Taken by the tracker and finished, it only waited for a search."""
         world = _World(tmp_path, cross_seed_enabled=False)
