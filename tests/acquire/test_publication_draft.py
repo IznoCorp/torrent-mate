@@ -964,3 +964,38 @@ def test_publish_has_no_default_act(world: World) -> None:
         world.service().publish(_SOURCE, _TARGET, world.digest(), "account-1")  # type: ignore[call-arg]
 
     assert world.row() is None
+
+
+# ---------------------------------------------------------------------------
+# An identifier the saving never recorded
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("way", ["dead_process", "unread_list"])
+def test_a_draft_whose_id_the_saving_never_recorded_is_not_deleted(world: World, way: str) -> None:
+    """A title alone does not say whose it is: one he made later under it must stay.
+
+    The list, read after the saving, still says whether a draft of that title is there; it never
+    gives the publication an identifier to delete.
+    """
+    keeper = _keeper(world)
+    if way == "dead_process":
+        keeper.save_error, keeper.keeps = Killed(), False
+        with pytest.raises(Killed):
+            _draft(world)
+    else:
+        keeper.save_error, keeper.keeps = Unanswered("timeout"), False
+        keeper.on_save = lambda: setattr(keeper, "list_error", Unanswered("timeout"))
+        assert _draft(world) == "draft_missing"
+        keeper.list_error = None
+    keeper.kept = {"his": _RELEASE}
+
+    world.service().settle_publications()
+    world.service().follow_drafts(_TARGET)
+
+    assert (world.row().state, world.row().draft_id) == ("draft", None)
+    held = world.row()
+    assert world.service().discard(_SOURCE, _TARGET) == "no_draft"
+    assert keeper.deleted == [] and keeper.kept == {"his": _RELEASE}
+    assert world.row() == held
+    _assert_shared_draft(world, "draft")

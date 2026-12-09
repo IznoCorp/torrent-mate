@@ -93,7 +93,8 @@ PublicationResult = Literal[
     "draft_missing",
     "deleted",
 ]
-#: What a deletion of a draft ended in. ``deleted``: it is gone. ``no_draft``: the pair has none.
+#: What a deletion of a draft ended in. ``deleted``: it is gone. ``no_draft``: the pair has none that
+#: may be deleted, there being no draft or no identifier its saving recorded.
 #: ``missing``: the tracker does not have it, and the person is asked. ``busy``: the pair is being worked
 #: on. ``tracker_unavailable`` and ``client_unavailable``: refused or silent, nothing changed.
 DiscardResult = Literal["deleted", "no_draft", "missing", "busy", "tracker_unavailable", "client_unavailable"]
@@ -147,7 +148,8 @@ def _listed(publication: CrossSeedPublication, drafts: Sequence[Draft]) -> Draft
     """Return a publication's draft in its tracker's list: by its id, by its title when none is known.
 
     A draft corrected on the site keeps its id and not its text, so the title is never read once the
-    id is known.
+    id is known. A draft found by its title says only that one of that title is there: the person may
+    have made it, so its id is not taken for the publication's. Only the saving records one.
     """
     if publication.draft_id is not None:
         return next((one for one in drafts if one.id == publication.draft_id), None)
@@ -381,7 +383,7 @@ class PublicationService:
                 if found is None:
                     self._missing(publication)
                     continue
-                self._store.publications.draft_found(source, tracker, draft_id=found.id)
+                self._store.publications.draft_found(source, tracker, draft_id=None)
                 if publication.state == "draft_missing":
                     self._draft_changed(publication, "draft")
 
@@ -448,7 +450,8 @@ class PublicationService:
         """Delete a draft TorrentMate sent, on the person's gesture, and take its entry back (§ 2.13).
 
         The client is asked first, then the list, then one deletion by the draft's id. It is allowed with
-        the engine or a switch off: it only undoes.
+        the engine or a switch off: it only undoes. A draft whose id the saving never recorded is not
+        deleted: by its title alone it could be one the person made, to be dealt with on the site.
 
         Args:
             source_hash: The origin's info-hash.
@@ -463,7 +466,7 @@ class PublicationService:
             if not injection.locks.take(_lock_name(source, tracker)):
                 return "busy"
             publication = self._store.publications.get(source, tracker)
-            if publication is None or publication.state not in _DRAFT_STATES:
+            if publication is None or publication.state not in _DRAFT_STATES or publication.draft_id is None:
                 return "no_draft"
             try:
                 self._client.get_by_hashes({self._claimed(publication) or publication.info_hash or source})
@@ -1010,8 +1013,7 @@ class PublicationService:
                 injection.resume_and_tag(entry.hash, entry.save_path)
         keeper = self._publishers.get(tracker)
         drafts = self._drafts_of(keeper, tracker) if isinstance(keeper, DraftKeeper) else None
-        found = _listed(publication, drafts or ())
-        self._kept(source, tracker, draft_id=None if found is None else found.id, seen=found is not None)
+        self._kept(source, tracker, draft_id=None, seen=_listed(publication, drafts or ()) is not None)
 
     def _missing(self, publication: CrossSeedPublication) -> None:
         """Write that a draft is not in its tracker's list; one already missing keeps its date."""

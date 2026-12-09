@@ -827,4 +827,3 @@ def test_found_there_is_owed_whatever_was_excluded_meanwhile(gestures: Gestures,
             before.entry_hash,
             None,
         )
-
