@@ -25,7 +25,13 @@ from personalscraper.acquire.publication_sheet import build_sheet, draft_issues
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, TorrentInjector, triage_skip_reason
 from personalscraper.api.tracker import CategoryNamer, DraftKeeper
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppBadRequest, AppConflict, AppUnavailable, RefusalCode
+from personalscraper.app.errors import (
+    AppBadRequest,
+    AppConflict,
+    AppInternalError,
+    AppUnavailable,
+    RefusalCode,
+)
 from personalscraper.app.supervisor.cross_seed_execution import publishers_of
 from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, RunTrigger
 from personalscraper.app.trackers.entries import own_entries
@@ -320,6 +326,7 @@ class UploadService:
             AppBadRequest: ``request.invalid``, a tracker nothing names.
             AppConflict: ``cross_seed.not_uploadable``, no publication of the pair waits for that word, or
                 the pair is being worked on.
+            AppInternalError: ``internal``, the word could not be recorded: the publication still waits for it.
             AppUnavailable: ``download.client_unavailable``.
         """
         config = self._switches()
@@ -334,9 +341,11 @@ class UploadService:
                 raise waits_none
             engine = self._engine(config, client, store)
             take = engine.settle_unanswered if state == "unanswered" else engine.settle
-            take(source, tracker, published=published)
+            result = take(source, tracker, published=published)
             after = store.publications.get(source, tracker)
             if after is not None and after.state == state:
+                if result == "unfinished":
+                    raise AppInternalError("The word could not be recorded.", code=RefusalCode.INTERNAL)
                 raise waits_none
         log.info(
             "app.trackers.publication.settled",
