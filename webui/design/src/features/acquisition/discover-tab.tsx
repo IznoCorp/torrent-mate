@@ -147,8 +147,9 @@ export function DiscoverTab(): ReactElement {
   );
 
   // The deck at rest is the whole body: no notes, no containers, just the pile
-  // the fragment fills.
-  if (state.sugMode === "deck" && state.phase === "ready") {
+  // the fragment fills. A REFUSED READ HOLDING NOTHING is not a pile: it takes
+  // the general body, whose error surface says why and offers the retry.
+  if (state.sugMode === "deck" && state.phase === "ready" && !refused) {
     return (
       <>
         {selector}

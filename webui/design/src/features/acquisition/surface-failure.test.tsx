@@ -41,9 +41,9 @@ vi.hoisted(() => {
 });
 // THE PHASE IS THE TEST'S: "error" is what the harness names; "ready" is what a real refused read leaves, since
 // nothing but the harness ever sets the error phase.
-const screen = vi.hoisted(() => ({ phase: "error" }));
+const screen = vi.hoisted(() => ({ phase: "error", sugMode: undefined as string | undefined }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ phase: screen.phase, scen: "" }),
+  useUiState: () => ({ phase: screen.phase, scen: "", sugMode: screen.sugMode }),
   useStoreContent: () => 0,
 }));
 
@@ -109,6 +109,22 @@ describe("the Acquisition tabs over a refused REFETCH (the cache still holds dat
     } finally {
       reads.holdsData = false;
       screen.phase = "error";
+    }
+  });
+});
+
+// THE DECK AT REST IS A BODY OF ITS OWN: over a refused read it must say why too, not stand empty (the deck's
+// early return draws no error surface, and the failure was invisible there).
+describe("the Discover deck over a real refused read", () => {
+  it("says why the read was refused, instead of an empty deck body", async () => {
+    const { DiscoverTab } = await import("./discover-tab");
+    screen.phase = "ready";
+    screen.sugMode = "deck";
+    try {
+      expect(textOf(createElement(DiscoverTab))).toContain(REFUSAL);
+    } finally {
+      screen.phase = "error";
+      screen.sugMode = undefined;
     }
   });
 });
