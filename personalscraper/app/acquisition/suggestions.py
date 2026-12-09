@@ -168,8 +168,8 @@ class RejectionStore(RejectionFilter, Protocol):
 class _IndexReader(Protocol):
     """What is read of the library index to name a seed."""
 
-    def holders(self, provider: str, provider_id: str) -> list[IndexItem]:
-        """Read every row bearing one provider id, live or not."""
+    def holders(self, provider: str, provider_id: str, kind: FollowKind | None = None) -> list[IndexItem]:
+        """Read every row of one kind bearing one provider id, live or not."""
         ...
 
     def live_folders(self, item_ids: Sequence[ItemId]) -> Mapping[ItemId, set[str]]:
@@ -487,7 +487,7 @@ class Suggestions:
         try:
             with self._open_index() as index:
                 for reason, seed_key, kind in owned:
-                    held = [item for item in index.holders(*_split_seed(seed_key)) if item.kind == kind and item.title]
+                    held = [item for item in index.holders(*_split_seed(seed_key), kind=kind) if item.title]
                     live = index.live_folders([item.item_id for item in held])
                     title = next((item.title for item in held if item.item_id in live), None)
                     if title is not None:

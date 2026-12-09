@@ -7,7 +7,7 @@ downward on ``api/`` ports + ``acquire.db``, never importing triage packages.
 from __future__ import annotations
 
 import time as _time_module
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.acquire._cross_seed_injection import CrossSeedInjection, PairOutcome, Placement
@@ -41,6 +41,8 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._dedup import SearchOutcome
+    from personalscraper.acquire.publication import PublicationClient, PublicationService
+    from personalscraper.acquire.publication_sheet import FileStreams, SheetMediumReader
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api._contracts import MediaType
     from personalscraper.api.torrent._contracts import (
@@ -50,6 +52,7 @@ if TYPE_CHECKING:
         TorrentTagger,
     )
     from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.api.tracker._publish import TorrentPublisher
     from personalscraper.api.tracker._registry import TrackerRegistry
     from personalscraper.conf.models.config import Config
 
@@ -470,6 +473,46 @@ class CrossSeedService:
                     found.add(pair.source_hash)
                     wanted.append(pair.source_hash)
         return found
+
+    def publication_service(
+        self,
+        *,
+        publishers: Callable[[EventBus], Mapping[str, TorrentPublisher]],
+        medium: Callable[[ConcreteAcquireStore], SheetMediumReader],
+        streams: FileStreams,
+        read_config: Callable[[], Config],
+    ) -> PublicationService:
+        """Compose the publication service over the engine's own dependencies.
+
+        It reads the title exclusions by the same keys as the engine, those of :meth:`use_title_ids`.
+
+        Args:
+            publishers: Builds a publisher per tracker over the engine's event bus.
+            medium: Builds what names an origin's medium over the engine's store.
+            streams: Reads a file's headers.
+            read_config: Reads the configuration as it is now.
+
+        Returns:
+            The service.
+        """
+        from personalscraper.acquire.publication import PublicationService  # noqa: PLC0415 — it imports this module's
+
+        return PublicationService(
+            cross_seed=self,
+            registry=self._registry,
+            # The engine is built only over a client that can inject, which is one that can publish.
+            client=cast("PublicationClient", self._lister),
+            publishers=publishers(self._event_bus),
+            medium=medium(self._store),
+            streams=streams,
+            store=self._store,
+            read_config=read_config,
+            event_bus=self._event_bus,
+            title_ids=self._title_ids,
+            clock=self._clock,
+            sleep=self._sleep,
+            wall_clock=self._wall_clock,
+        )
 
     def injection(self) -> CrossSeedInjection:
         """Build the client side of one pass on the engine's current dependencies."""

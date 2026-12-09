@@ -558,18 +558,21 @@ def _to_item(raw: sqlite3.Row) -> IndexItem:
     )
 
 
-def read_holders(conn: sqlite3.Connection, provider: str, provider_id: str) -> list[IndexItem]:
-    """Read every row, live or not, carrying one provider id, of the one kind the id names.
+def read_holders(
+    conn: sqlite3.Connection, provider: str, provider_id: str, kind: Literal["movie", "show"] | None = None
+) -> list[IndexItem]:
+    """Read every row, live or not, carrying one provider id, of one kind.
 
     TMDB's movie and TV id spaces are distinct, so one number can be held by a film and by
     a show; they are no duplicate of each other (the ``(kind, provider, id)`` grouping of
     ``indexer/duplicates.py``). A TVDB id names a show; a TMDB or an IMDb id names the movie
-    holders when any exist, else the show holders.
+    holders when any exist, else the show holders — a caller that knows the kind asks for it.
 
     Args:
         conn: An open connection to ``library.db``, with ``sqlite3.Row`` as its row factory.
         provider: ``"tvdb"``, ``"tmdb"`` or ``"imdb"``.
         provider_id: The id at that provider, as text.
+        kind: The kind wanted; ``None`` takes the one the id names.
 
     Returns:
         The holding rows of that kind, by ``id``.
@@ -582,9 +585,10 @@ def read_holders(conn: sqlite3.Connection, provider: str, provider_id: str) -> l
     ).fetchall()
     holders = [_to_item(row) for row in rows]
     shows = [row for row in holders if row.kind == "show"]
-    if provider == "tvdb":
-        return shows
-    return [row for row in holders if row.kind == "movie"] or shows
+    movies = [] if provider == "tvdb" else [row for row in holders if row.kind == "movie"]
+    if kind is not None:
+        return movies if kind == "movie" else shows
+    return movies or shows
 
 
 def live_folders(conn: sqlite3.Connection, item_ids: Sequence[ItemId]) -> dict[ItemId, set[str]]:
@@ -929,17 +933,18 @@ class LibraryReader:
         ).fetchall()
         return [_to_item(row) for row in rows]
 
-    def holders(self, provider: str, provider_id: str) -> list[IndexItem]:
+    def holders(self, provider: str, provider_id: str, kind: Literal["movie", "show"] | None = None) -> list[IndexItem]:
         """Every row, live or not, carrying one provider id (:func:`read_holders`).
 
         Args:
             provider: ``"tvdb"``, ``"tmdb"`` or ``"imdb"``.
             provider_id: The id at that provider, as text.
+            kind: The kind wanted; ``None`` takes the one the id names.
 
         Returns:
-            The holding rows of the kind the id names, by ``id``.
+            The holding rows of that kind, by ``id``.
         """
-        return read_holders(self._conn, provider, provider_id)
+        return read_holders(self._conn, provider, provider_id, kind)
 
     def live_folders(self, item_ids: Sequence[ItemId]) -> dict[ItemId, set[str]]:
         """The media folders of each item's live files (:func:`live_folders`).

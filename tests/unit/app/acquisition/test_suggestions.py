@@ -81,7 +81,7 @@ class _Library:
 class _NoTitles:
     """A fake index reader that holds no row, so a reason names no title."""
 
-    def holders(self, provider: str, provider_id: str) -> list[object]:
+    def holders(self, provider: str, provider_id: str, kind: str | None = None) -> list[object]:
         """No row bears any id."""
         return []
 
