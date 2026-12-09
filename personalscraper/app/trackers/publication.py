@@ -25,13 +25,7 @@ from personalscraper.acquire.publication_sheet import build_sheet, draft_issues
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, TorrentInjector, triage_skip_reason
 from personalscraper.api.tracker import CategoryNamer, DraftKeeper
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import (
-    AppBadRequest,
-    AppConflict,
-    AppInternalError,
-    AppUnavailable,
-    RefusalCode,
-)
+from personalscraper.app.errors import AppBadRequest, AppConflict, AppInternalError, AppUnavailable, RefusalCode
 from personalscraper.app.supervisor.cross_seed_execution import publishers_of
 from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, RunTrigger
 from personalscraper.app.trackers.entries import own_entries
