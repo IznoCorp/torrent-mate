@@ -31,7 +31,7 @@ class TestCheckDaemons:
 
     def _jlist(self, watch: dict) -> MagicMock:
         proc = MagicMock()
-        proc.stdout = json.dumps([{"name": "personalscraper-watch", **watch}])
+        proc.stdout = json.dumps([{"name": "torrentmate-supervisor", **watch}])
         return proc
 
     def test_healthy_daemon_no_anomaly(self) -> None:
@@ -56,7 +56,7 @@ class TestCheckDaemons:
     @pytest.mark.parametrize(
         ("env", "own"),
         [
-            ("prod", "personalscraper-watch"),
+            ("prod", "torrentmate-supervisor"),
             ("staging", "personalscraper-preprod-watch"),
             ("dev", "torrentmate-supervisor-dev"),
         ],
@@ -64,7 +64,7 @@ class TestCheckDaemons:
     def test_each_environment_watches_its_own_daemon(self, env: str, own: str, monkeypatch: pytest.MonkeyPatch) -> None:
         """Only the environment's own daemon is read: another's death is not said, its own is."""
         monkeypatch.setenv("PERSONALSCRAPER_ENV", env)
-        names = ("personalscraper-watch", "personalscraper-preprod-watch", "torrentmate-supervisor-dev")
+        names = ("torrentmate-supervisor", "personalscraper-preprod-watch", "torrentmate-supervisor-dev")
 
         def jlist(dead: set[str]) -> MagicMock:
             return MagicMock(

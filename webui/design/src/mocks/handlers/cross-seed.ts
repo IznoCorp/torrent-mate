@@ -133,14 +133,18 @@ function removeEntry(entryHash: string | null): { removed: string[]; released: s
 
 /**
  * Cuts one running pair: its entry out, its obligation released, the pair
- * stopped by removal and excluded — one call, every projection.
+ * stopped by removal and excluded — one call, every projection. An adopted or
+ * shared entry stays, with its obligation.
  *
  * @param pair The pair, running.
  * @returns What left and what was released.
  */
 function cutPair(pair: Schemas["CrossSeedPair"]): { removed: string[]; released: string[] } {
-  const answer = removeEntry(pair.entryHash);
-  Object.assign(pair, { state: "stopped", stoppedAt: nowSeconds(), stopCause: "removed", entryHash: null, excluded: true });
+  const answer = removeEntry(pair.adopted || pair.entryShared ? null : pair.entryHash);
+  Object.assign(pair, {
+    state: "stopped", stoppedAt: nowSeconds(), stopCause: "removed", entryHash: null, adopted: false, entryShared: false,
+    excluded: true,
+  });
   return answer;
 }
 

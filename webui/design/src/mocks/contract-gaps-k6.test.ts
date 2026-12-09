@@ -167,6 +167,18 @@ describe("the layer answers the new codes", () => {
     for (const one of owed) expect(one.releasedBy).toBe("removedHere");
   });
 
+  it.each(["adopted", "entryShared"] as const)("cuts an %s pair, its torrent and its obligation left", (kept) => {
+    const pair = crossSeedState().torrents[RUNNING].pairs.find((one) => one.tracker === "draupnirr.xyz")!;
+    const entry = pair.entryHash;
+    pair[kept] = true;
+
+    expect(cut(RUNNING, "draupnirr.xyz").payload).toMatchObject({ removed: [], released: [] });
+
+    expect(trackersState().downloads.some((one) => one.infoHash === entry)).toBe(true);
+    expect(trackersState().obligations.some((one) => one.infoHash === entry && one.releasedAt === null)).toBe(true);
+    expect(pair).toMatchObject({ state: "stopped", adopted: false, entryShared: false });
+  });
+
   it("holds one pair stopped outside the application, excluded as a cut is (O-1 A)", () => {
     const gone = Object.values(crossSeedState().torrents).flatMap((torrent) => torrent.pairs)
       .filter((pair) => (pair.stopCause as string) === "gone");

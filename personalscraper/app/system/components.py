@@ -87,8 +87,8 @@ _IN_A_ROW_INTERVALS: Final = 3
 #: deployment production and preprod share. Dev is deployed by no poller.
 _SERVICE_APPS: Final[dict[Environment, dict[str, str]]] = {
     Environment.PROD: {
-        WEB: "torrentmate-web",
-        SUPERVISOR: "personalscraper-watch",
+        WEB: "torrentmate-app",
+        SUPERVISOR: "torrentmate-supervisor",
         AUTODEPLOY: "torrentmate-autodeploy",
     },
     Environment.STAGING: {

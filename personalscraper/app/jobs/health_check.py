@@ -39,7 +39,7 @@ DEFAULT_MAX_RUN_MINUTES: Final = 60
 # (follow-detect, grab, index-enrich, backfill-ids) legitimately sit ``pid=None`` between
 # fires. One PM2 runs them all: a check reads its own environment's daemon only.
 _REQUIRED_DAEMONS: Final[dict[Environment, tuple[str, ...]]] = {
-    Environment.PROD: ("personalscraper-watch",),
+    Environment.PROD: ("torrentmate-supervisor",),
     Environment.STAGING: ("personalscraper-preprod-watch",),
     Environment.DEV: ("torrentmate-supervisor-dev",),
 }

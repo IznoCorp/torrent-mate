@@ -16,12 +16,15 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.app import composition
 from personalscraper.app.accounts.credentials import OwnerPlexIdentity
+from personalscraper.app.build_info import BuildInfo
 from personalscraper.app.composition import build_app_services
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.interface import _WORDED, PUBLIC_FILES
+from personalscraper.http_v1.served_identity import identity_element
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 from tests._served_interface import BUNDLE, DOCUMENT, gate_pages, stand_in_build
@@ -553,3 +556,92 @@ def test_the_return_place_is_read_as_the_design_host_reads_it(asked: str) -> Non
     design_host = gate_pages().composer(_WEBUI / "design")
 
     assert return_target(asked) == design_host.v1_door.return_target(asked)
+
+
+_SHA = "0123456789abcdef0123456789abcdef01234567"
+_HEADED = b"<!doctype html><html><head><title>TorrentMate</title></head><body></body></html>"
+
+
+def _identity_of(body: str) -> dict[str, object] | None:
+    """The identity a document publishes for the drawer.
+
+    Args:
+        body: The document.
+
+    Returns:
+        The payload, or None when the document publishes none.
+    """
+    found = re.search(r'<script type="application/json" id="served-identity">(.*?)</script>', body)
+    return None if found is None else json.loads(found.group(1))
+
+
+def _document_served_by(
+    test_config: Config, served: Path, monkeypatch: pytest.MonkeyPatch, *, environment: str, commit: str
+) -> list[str]:
+    """The document as a signed-in visitor of a deployed process reads it.
+
+    Args:
+        test_config: The synthetic configuration.
+        served: The served folder.
+        monkeypatch: Pytest monkeypatch fixture.
+        environment: The process's environment.
+        commit: What the deploy stamped.
+
+    Returns:
+        The document, asked at a deep address and by its file's name.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+    monkeypatch.setattr(composition, "BUILD_INFO", BuildInfo(version="1.0.0", commit=commit))
+    (served / "gate" / environment / "index.html").write_bytes(_HEADED)
+    app = build_standalone_v1_app(test_config, _settings(), event_bus=EventBus(), interface=served)
+    with TestClient(app) as client:
+        client.cookies.set(SESSION_COOKIE, _session(test_config))
+        return [client.get(address).text for address in ("/media", "/index.html")]
+
+
+@pytest.mark.parametrize(
+    ("environment", "commit", "branch"),
+    [
+        ("prod", _SHA, "prod"),
+        ("staging", f"staging @ {_SHA}", "staging"),
+    ],
+)
+def test_the_document_publishes_the_commit_it_serves(
+    test_config: Config,
+    served: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str,
+    commit: str,
+    branch: str,
+) -> None:
+    """The drawer's version block reads the branch and the commit the deploy stamped."""
+    for body in _document_served_by(test_config, served, monkeypatch, environment=environment, commit=commit):
+        assert _identity_of(body) == {"branch": branch, "detached": False, "commit": _SHA[:9], "dirty": False}
+        assert body.index('id="served-identity"') < body.index("</head>")
+
+
+@pytest.mark.parametrize("commit", ["dev", "", "not a commit"])
+def test_a_process_no_deploy_stamped_publishes_no_identity(
+    test_config: Config, served: Path, monkeypatch: pytest.MonkeyPatch, commit: str
+) -> None:
+    """Nothing rather than a plausible value: the drawer then says the identity is unavailable."""
+    for body in _document_served_by(test_config, served, monkeypatch, environment="prod", commit=commit):
+        assert body.encode() == _HEADED
+
+
+def test_a_stamp_cannot_close_the_element_that_carries_it(
+    test_config: Config, served: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A branch name may hold ``<`` and ``/``: it stays inside the JSON element."""
+    branch = "</script><img src=x>"
+    body = _document_served_by(test_config, served, monkeypatch, environment="staging", commit=f"{branch} @ {_SHA}")[0]
+    assert "<img" not in body
+    identity = _identity_of(body)
+    assert identity is not None and identity["branch"] == branch
+
+
+def test_the_element_is_the_one_the_application_reads() -> None:
+    """The server writes the element ``lib/served-identity.ts`` looks for."""
+    reader = (_WEBUI / "design" / "src" / "lib" / "served-identity.ts").read_text(encoding="utf-8")
+    assert 'const IDENTITY_ELEMENT = "served-identity";' in reader
+    assert 'id="served-identity"' in identity_element(f"staging @ {_SHA}", "staging").decode()

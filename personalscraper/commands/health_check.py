@@ -8,7 +8,7 @@ something is wrong. The checks and the push are
 
 Checks (all fail-soft — a check that itself errors is reported, never crashes):
 
-1. **Daemon liveness** — the ``personalscraper-watch`` PM2 app must be ``online``
+1. **Daemon liveness** — the environment's supervisor, its PM2 app, must be ``online``
    with a real OS pid (a pyenv-shim / crash-loop leaves it ``online`` with
    ``pid=None`` — the exact failure fixed in #216).
 2. **Recent log errors** — ``logs/personalscraper.json`` scanned for ``level ==

@@ -118,7 +118,8 @@ class LiveSwitches:
         """Put the files' switches on the boot configuration.
 
         Returns:
-            The configuration. A tracker the process did not boot with is not added.
+            The configuration. A tracker the process did not boot with is not added; one the files no longer
+            hold reads switched off.
 
         Raises:
             Exception: A file is missing or refused, or a section holds what its model refuses.
@@ -131,7 +132,7 @@ class LiveSwitches:
         written = TrackerConfig.model_validate(merged.get(_TRACKER_KEY, {})).providers
         boot = self._loaded
         providers = {
-            name: provider.model_copy(update={"cross_seed": written[name].cross_seed}) if name in written else provider
+            name: provider.model_copy(update={"cross_seed": name in written and written[name].cross_seed})
             for name, provider in boot.tracker.providers.items()
         }
         return boot.model_copy(

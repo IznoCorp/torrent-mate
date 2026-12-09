@@ -514,8 +514,8 @@ class QBitClient(
         is computed from *torrent_bytes* via :func:`_bencode_info_hash` before the
         add — needed for idempotent return on duplicate (Conflict409) and for the
         recheck. A duplicate add (``Conflict409Error``) is idempotent success
-        (same contract as :meth:`add`): still issue the recheck when *recheck* is
-        True, return the computed *info_hash*. A ``"Fails."`` result from
+        (same contract as :meth:`add`): return the computed *info_hash*, and issue
+        the recheck only on a torrent held as this add asked. A ``"Fails."`` result from
         ``torrents_add`` maps to ``ApiError`` (same as :meth:`add`).
 
         Recheck (via :meth:`~qbittorrentapi.Client.torrents_recheck`) is issued
@@ -555,7 +555,7 @@ class QBitClient(
         except qbittorrentapi.Conflict409Error:
             # Duplicate — idempotent success (same contract as add() D7).
             log.debug("qbit_inject_duplicate", info_hash=info_hash)
-            if recheck:
+            if recheck and self._held_as_asked(info_hash, category, tags):
                 self._recheck_safe(info_hash)
             return info_hash
         except _QBIT_ADD_ERRORS as exc:
@@ -574,6 +574,29 @@ class QBitClient(
         if recheck:
             self._recheck_safe(info_hash)
         return info_hash
+
+    def _held_as_asked(self, info_hash: str, category: str | None, tags: Sequence[str]) -> bool:
+        """Whether the torrent held under a hash is filed and tagged as an add asked.
+
+        The instances sharing a client file and tag their own: a torrent held otherwise is another's. An
+        add that asks neither shares the client with nobody.
+
+        Args:
+            info_hash: The duplicate's hash.
+            category: The category the add asked for, if any.
+            tags: The tags it asked for.
+
+        Returns:
+            ``False`` also when the torrent cannot be read: nothing then says it is ours.
+        """
+        if category is None and not tags:
+            return True
+        try:
+            held = self.get_by_hashes({info_hash})
+        except Exception as exc:  # noqa: BLE001 — unread: left alone
+            log.warning("qbit_recheck_skipped", info_hash=info_hash, error=type(exc).__name__)
+            return False
+        return any((category is None or one.category == category) and set(tags) <= set(one.tags) for one in held)
 
     def _recheck_safe(self, info_hash: str) -> None:
         """Issue a recheck, logging but not raising on transient failure.

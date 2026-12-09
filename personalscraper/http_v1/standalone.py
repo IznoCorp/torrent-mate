@@ -95,7 +95,7 @@ def build_standalone_v1_app(
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount(V1_PREFIX, v1_app)
     if interface is not None:
-        add_interface(app, interface, services.sessions, current_environment().value)
+        add_interface(app, interface, services.sessions, current_environment().value, services.build_info.commit)
     app.add_middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES)
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
     # Outside the mount: a path v1 does not own (the parent's 404) carries them too.

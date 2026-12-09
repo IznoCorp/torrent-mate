@@ -102,7 +102,7 @@ def _pm2(*, online: bool) -> Callable[..., MagicMock]:
         The stand-in for ``subprocess.run``.
     """
     # One PM2 runs every environment's daemon.
-    names = ("personalscraper-watch", "personalscraper-preprod-watch", "torrentmate-supervisor-dev")
+    names = ("torrentmate-supervisor", "personalscraper-preprod-watch", "torrentmate-supervisor-dev")
     entries = [{"name": name, "pid": 12 if online else None, "pm2_env": {"status": "online"}} for name in names]
     return lambda *args, **kwargs: MagicMock(stdout=json.dumps(entries))
 
@@ -180,7 +180,7 @@ def test_services_that_do_not_answer_are_named_in_one_push(test_config: Config, 
 
     assert _run(test_config, logs, online=False, lock_held=True) == 1
 
-    assert _said(push) == [("system.service_down", {"service": "personalscraper-watch, pipeline"}, "/system")]
+    assert _said(push) == [("system.service_down", {"service": "torrentmate-supervisor, pipeline"}, "/system")]
 
 
 def test_pm2_unread_is_pm2_not_answering(test_config: Config, push: _Push, tmp_path: Path) -> None:
@@ -314,7 +314,7 @@ def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_he
 ) -> None:
     """The same finding every hour is one push; another service or kind is a new one; a healthy pass re-arms."""
     logs = tmp_path / "logs"
-    watch = ("system.service_down", {"service": "personalscraper-watch"}, "/system")
+    watch = ("system.service_down", {"service": "torrentmate-supervisor"}, "/system")
 
     def pushed(**kwargs: object) -> list[tuple[str, dict[str, object], str]]:
         push.sent.clear()
@@ -324,7 +324,7 @@ def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_he
     assert pushed(online=False) == [watch]
     assert pushed(online=False) == []
     assert pushed(online=False, lock_held=True) == [
-        ("system.service_down", {"service": "personalscraper-watch, pipeline"}, "/system")
+        ("system.service_down", {"service": "torrentmate-supervisor, pipeline"}, "/system")
     ]
     assert pushed(logs=_log_errors(logs, 3)) == [("system.service_down.log_errors", {"count": 3}, "/system")]
     assert pushed(logs=_log_errors(logs, 7)) == []
@@ -366,4 +366,4 @@ def test_another_component_the_watch_pushed_leaves_the_daemon_to_the_check(
 
     assert _run(test_config, tmp_path / "absent", online=False) == 1
 
-    assert _said(push) == [("system.service_down", {"service": "personalscraper-watch"}, "/system")]
+    assert _said(push) == [("system.service_down", {"service": "torrentmate-supervisor"}, "/system")]

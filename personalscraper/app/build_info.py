@@ -1,8 +1,8 @@
 """The build the running process serves: its package version and the commit it booted with.
 
-v1's own reader of the deploy's ``BUILD_COMMIT`` stamp, in a folder of v1's own; both deploy
-scripts write it there and, until v0 is deleted, in v0's static directory too, where v0's
-reader (``web/routes/version.py``) still looks.
+v1's own reader of the deploy's ``BUILD_COMMIT`` stamp, in a folder of v1's own, which
+``scripts/build-app.sh`` writes. v0's reader (``web/routes/version.py``) looks in v0's static
+directory, which no deploy script stamps any more.
 """
 
 from __future__ import annotations
