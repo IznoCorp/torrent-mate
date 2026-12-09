@@ -45,6 +45,10 @@ def test_the_releases_count_dates_no_search(app_server: AppServer, signed_in_pag
     count.get_by_text("kept by the quality profile").wait_for()
 
     assert "min ago" not in count.inner_text()
+    # No candidate: the note heading the end of the screen says so, and asks nothing about « them ».
+    note = page.locator('[data-part="empty-state"]')
+    assert "No release matching the profile." in note.inner_text()
+    assert "None of them fits?" not in note.inner_text()
 
 
 def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, signed_in_page: Page) -> None:
@@ -53,6 +57,10 @@ def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, s
     with page.expect_response(lambda response: "/api/v1/acquisition/suggestions" in response.url) as suggestions:
         page.goto(app_server.origin + "/discover")
     assert suggestions.value.status == 200
-    page.locator('[data-part="empty-state"]').wait_for()
+    note = page.locator('[data-part="empty-state"]')
+    note.wait_for()
 
     assert "mockup" not in page.locator("body").inner_text()
+    # An empty reserve: nothing was seen, and nothing waits to be loaded.
+    assert note.inner_text().strip() == "No suggestion for the moment."
+    assert page.locator("[data-sugmore]").count() == 0

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from typing import TYPE_CHECKING
 
 import pytest
 
+from personalscraper.acquire.catalogue import CatalogueStore
 from tests.app_e2e.conftest import AppServer, assert_the_app_document
+from tests.unit.app.library.world import catalogued
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -38,6 +41,7 @@ def test_the_end_of_the_listing_speaks_of_no_sample(app_server: AppServer, signe
     page.locator('[data-part="surface/body"]').get_by_text(app_server.library.movie, exact=True).wait_for()
 
     assert "mockup" not in page.locator("body").inner_text()
+    assert page.locator('[data-selmode="1"]').is_visible()
 
 
 def test_an_empty_library_says_so_across_the_listing(
@@ -60,18 +64,32 @@ def test_an_empty_library_says_so_across_the_listing(
     box = note.bounding_box()
     assert listing is not None and box is not None
     assert box["width"] == pytest.approx(listing["width"], abs=1)
+    # Nothing is shown: there is nothing to select.
+    assert page.locator('[data-selmode="1"]').count() == 0
 
 
-def test_the_incomplete_lens_counts_what_the_server_answers(app_server: AppServer, signed_in_page: Page) -> None:
-    """The lens' figure is the number of shows v1 answers, never the mockup's."""
+def test_the_incomplete_lens_counts_what_the_server_answers(
+    app_server: AppServer, signed_in_page: Page, test_config: Config
+) -> None:
+    """The lens' badge and its count line say how many shows v1 answers, never the mockup's figure."""
+    assert test_config.acquire.db_path is not None
+    # The seeded show holds two episodes of the three that aired: v1 answers it as incomplete.
+    store = CatalogueStore(test_config.acquire.db_path)
+    catalogued(store, "tvdb", "404040", {1: [date(2020, 1, 1)] * 3})
+    store.close()
     page = signed_in_page
     with page.expect_response(lambda response: response.url.endswith("/api/v1/library/incomplete")) as incomplete:
         page.goto(app_server.origin + "/media")
-    shows = len(incomplete.value.json())
-    page.locator('[data-part="surface/body"]').get_by_text(app_server.library.movie, exact=True).wait_for()
-
+    assert len(incomplete.value.json()) == 1
     badge = page.locator('[data-lens="inc"] [data-part="segment/count"]')
-    assert badge.all_inner_texts() == ([str(shows)] if shows else [])
+    badge.wait_for()
+    assert badge.inner_text() == "1"
+
+    page.locator('[data-lens="inc"]').click()
+
+    count = page.locator('[data-part="count-line/count"]')
+    count.wait_for()
+    assert count.inner_text() == "1"
 
 
 def test_a_sheet_never_refreshed_states_no_date(app_server: AppServer, signed_in_page: Page) -> None:

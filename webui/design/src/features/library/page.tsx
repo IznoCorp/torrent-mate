@@ -26,10 +26,10 @@ import { useUiState } from "../../lib/store-access";
 import { useLibraryIncomplete } from "./queries";
 import { useRights } from "../../lib/account";
 import { IncompleteLens } from "./incomplete-lens";
-import { CountLine } from "./library-count";
+import { CountLine, SelectAction } from "./library-count";
 import { incompleteCount, LibraryHead } from "./library-head";
 import { LibraryList } from "./library-list";
-import { body, countLine, countLineAction, sectionCount, statusDot } from "../../ui/variants";
+import { body, countLine, sectionCount, statusDot } from "../../ui/variants";
 
 export function LibraryPage(): ReactElement | null {
   const state = useUiState();
@@ -83,12 +83,8 @@ export function LibraryPage(): ReactElement | null {
       <LibraryHead />
       <div className={countLine()} data-part="count-line" data-region="library/count-line">
         <CountLine />
-        {/* SELECTING IS FOR DELETING: absent without `library.delete` (§ 17). */}
-        {rights.holds("library.delete") ? (
-          <button className={countLineAction()} data-selmode="1">
-            {t("screens.library.select")}
-          </button>
-        ) : null}
+        {/* SELECTING IS FOR DELETING: absent without `library.delete` (§ 17), and over no title. */}
+        {rights.holds("library.delete") ? <SelectAction /> : null}
       </div>
       <div className={body()} data-part="surface/body" data-region="library/body">
         <div className="note" data-part="note">

@@ -60,7 +60,8 @@ export function ReleasesScreen() {
   } = useEngineDrawing();
   const { t } = useTranslation();
   // FROM THE CACHE (invariant 4).
-  const { data: RELEASES = [] } = useReleases(baseTitle(title));
+  const { data: answered } = useReleases(baseTitle(title));
+  const RELEASES = answered ?? [];
   // WHILE A WHOLE SEASON IS RECOVERED, its episodes are not taken alone (17:36:
   // « aucun téléchargement d'épisode de la saison … en parallèle »): each release
   // of one of them keeps its row, and says why it cannot be taken — VISIBLE, never
@@ -175,7 +176,8 @@ export function ReleasesScreen() {
             </article>
           ))}
           <div className={emptyNote()} data-part="empty-state">
-            <b>{t("screens.releases.emptyTitle")}</b>
+            {/* « None of them » needs some: an answer with no candidate says there is none. */}
+            <b>{t(answered?.length === 0 ? "screens.acquisition.noConformRelease" : "screens.releases.emptyTitle")}</b>
             {t("screens.releases.emptyBody")}
             <button
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}

@@ -2973,6 +2973,7 @@
     "notInterested": "Pas intéressé",
     "skip": "Passer",
     "onTmdb": " sur TMDB",
+    "emptyReserve": "Aucune suggestion pour le moment.",
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",
     "allSeenRestList": "Les {{count}} suggestions chargées ont été vues — d'autres attendent d'être chargées.",

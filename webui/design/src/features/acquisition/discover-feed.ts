@@ -152,6 +152,10 @@ export function passerSug(position: number): void {
  *     The deck's markup.
  */
 export function nothingLeftHTML(inList = false): string {
+  // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded.
+  if (reserve().length === 0) {
+    return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
+  }
   const exhausted = isReserveExhausted();
   const restKey = exhausted ? "allSeenRestExhausted" : inList ? "allSeenRestList" : "allSeenRest";
   const offer = exhausted
