@@ -46,6 +46,7 @@ from tests.acquire.test_publication import (
     Publisher,
     Streams,
     World,
+    _switch_off,
 )
 from tests.acquire.test_publication_draft import Keeper
 from tests.unit.app.trackers.read_fixtures import NoTunnels
@@ -798,15 +799,17 @@ def test_a_deletion_of_an_unknown_origin_is_not_found(gestures: Gestures) -> Non
     )
 
 
-@pytest.mark.parametrize("excluded", [None, "pair", "title"])
+@pytest.mark.parametrize("excluded", [None, "pair", "title", "switch"])
 def test_found_there_is_owed_whatever_was_excluded_meanwhile(gestures: Gestures, excluded: str | None) -> None:
-    """The tracker has it: it is owed its seeding; an exclusion only keeps the pair from running."""
+    """The tracker has it: it is owed its seeding; an exclusion or a switch off only keeps the pair from running."""
     world = gestures.world
     _unanswered(world)
     if excluded == "pair":
         world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
     elif excluded == "title":
         world.store.cross_seed_pairs.exclude_title([f"hash:{_SOURCE}"])
+    elif excluded == "switch":
+        _switch_off(world)
     before = world.pair()
 
     gestures.service.settle(_UPLOADER, _SOURCE, _TARGET, published=True)

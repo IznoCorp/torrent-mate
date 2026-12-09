@@ -1751,11 +1751,21 @@ def test_a_follow_claims_nothing_on_a_pair_that_is_not_to_be_finished(world: Wor
     assert world.built_hash() in world.entries() and world.client.deleted == []
 
 
-def _unanswered_then_excluded(world: World, what: str) -> None:
-    """Publish with no answer, then exclude the pair or its title."""
+def _switch_off(world: World) -> None:
+    """Turn the target's cross-seed switch off."""
+    providers = dict(world.config.tracker.providers)
+    providers[_TARGET] = providers[_TARGET].model_copy(update={"cross_seed": False})
+    tracker = world.config.tracker.model_copy(update={"providers": providers})
+    world.config = world.config.model_copy(update={"tracker": tracker})
+
+
+def _unanswered_then_stopped(world: World, what: str) -> None:
+    """Publish with no answer, then exclude the pair or its title, or turn the tracker's switch off."""
     world.publisher.answer = Unanswered("timeout")
     world.publish()
-    if what == "title":
+    if what == "switch":
+        _switch_off(world)
+    elif what == "title":
         world.store.cross_seed_pairs.exclude_title([f"hash:{_SOURCE}"])
     else:
         world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
@@ -1776,10 +1786,10 @@ def _owed(world: World) -> list[str]:
 
 
 @pytest.mark.parametrize("way", ["follow", "settle"])
-@pytest.mark.parametrize("what", ["pair", "title"])
-def test_an_excluded_publication_found_on_the_tracker_is_owed(world: World, what: str, way: str) -> None:
+@pytest.mark.parametrize("what", ["pair", "title", "switch"])
+def test_a_stopped_publication_found_on_the_tracker_is_owed(world: World, what: str, way: str) -> None:
     """The entry keeps sharing under its obligation; nothing is claimed nor withdrawn."""
-    _unanswered_then_excluded(world, what)
+    _unanswered_then_stopped(world, what)
 
     _said_there(world, way)
 
@@ -1793,7 +1803,7 @@ def test_killed_once_an_excluded_publication_is_known_there(
     world: World, monkeypatch: pytest.MonkeyPatch, way: str
 ) -> None:
     """No claim names it, so no later pass would find it: the obligation is written before the answer."""
-    _unanswered_then_excluded(world, "pair")
+    _unanswered_then_stopped(world, "pair")
     write = world.store.publications.answered_sent
 
     def writing_then_dying(*args: Any, **kwargs: Any) -> Any:
@@ -1813,7 +1823,7 @@ def test_an_excluded_publication_whose_obligation_fails_waits_to_be_said_again(
     world: World, monkeypatch: pytest.MonkeyPatch, way: str
 ) -> None:
     """The row stays unanswered rather than lose the obligation for good."""
-    _unanswered_then_excluded(world, "pair")
+    _unanswered_then_stopped(world, "pair")
 
     def refuse(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("disk full")
