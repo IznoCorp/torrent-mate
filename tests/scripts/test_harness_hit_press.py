@@ -16,6 +16,7 @@ from __future__ import annotations
 import sys
 
 import pytest
+from _harness_tmpdir import tmpdir_kept
 from _repo_paths import HARNESS
 
 sys.path.insert(0, str(HARNESS))
@@ -23,9 +24,10 @@ sys.path.insert(0, str(HARNESS))
 # The harness modules import Playwright at load; CI's `test` job does not install it.
 pytest.importorskip("playwright")
 
-import busy
-import queued_ask_mark
-from common import browser_channel, chrome_launch_args
+with tmpdir_kept():
+    import busy
+    import queued_ask_mark
+    from common import browser_channel, chrome_launch_args
 
 # Two controls whose whole centre is an icon — a sheet action and a named
 # control — and a row an icon covers.

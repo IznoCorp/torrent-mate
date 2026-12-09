@@ -16,6 +16,7 @@ import types
 from pathlib import Path
 
 import pytest
+from _harness_tmpdir import tmpdir_kept
 from _repo_paths import HARNESS
 
 sys.path.insert(0, str(HARNESS))
@@ -30,7 +31,8 @@ except ImportError:
     sys.modules.setdefault("playwright", types.ModuleType("playwright"))
     sys.modules["playwright.async_api"] = _stand_in
 
-import rights_gate
+with tmpdir_kept():
+    import rights_gate
 
 INDEX = "webui/design/index.html"
 # Where a base cut before the prototype left `frontend/maquette/` holds it.

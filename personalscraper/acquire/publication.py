@@ -343,10 +343,8 @@ class PublicationService:
             if matched is None:
                 return
             if publication.state in ("unanswered", "draft_missing"):
-                # Claimed first: a pass that dies from here is finished by the next one. A pair that may not
-                # run is not claimed: what is online keeps its entry (§ 2.13).
-                if injection.stop_cause(source, tracker, self._read_config()) is None:
-                    self._claim(injection, publication)
+                if not self._secure(injection, publication):
+                    return
                 publications.answered_sent(source, tracker, self._wall_clock(), site_hash=matched)
                 self._complete(injection, self._publication(source, tracker))
             publications.listed(source, tracker)
@@ -422,6 +420,36 @@ class PublicationService:
             self._dropped(source, tracker)
             return "deleted"
 
+    def settle_unanswered(self, source_hash: str, tracker: str, *, published: bool) -> PublicationResult:
+        """Take the person's word about a publication that had no answer (§ 2.11, O-2). Nothing is sent.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            published: It is on the tracker's site; else its entry is taken back, without its files, and
+                the act is offered again.
+
+        Returns:
+            ``published``, ``unfinished`` (also when a stopped pair's obligation could not be written,
+            the publication then still waiting for the word), ``deleted``, or ``nothing`` when the
+            publication waits for no word, the pair is being worked on or runs on that entry, or it is
+            excluded or switched off: its entry is then owed and left sharing.
+        """
+        source = source_hash.lower()
+        injection = self._cross_seed.injection()
+        with injection.locks:
+            if not injection.locks.take(_lock_name(source, tracker)):
+                return "nothing"
+            publication = self._store.publications.get(source, tracker)
+            if publication is None or publication.state != "unanswered":
+                return "nothing"
+            if not published:
+                return self._not_there(injection, publication)
+            if not self._secure(injection, publication):
+                return "unfinished"
+            self._store.publications.answered_sent(source, tracker, self._wall_clock())
+            return self._complete(injection, self._publication(source, tracker))
+
     def discard(self, source_hash: str, tracker: str) -> DiscardResult:
         """Delete a draft TorrentMate sent, on the person's gesture, and take its entry back (§ 2.13).
 
@@ -467,6 +495,29 @@ class PublicationService:
                     return "deleted"
             self._missing(publication)
             return "missing"
+
+    def _not_there(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> PublicationResult:
+        """Write an unanswered publication the person did not find, and take its entry back.
+
+        The pair keeps its failure; the act is offered again. A removal the client refuses keeps the
+        claim, and the next pass does it.
+
+        Returns:
+            ``deleted``, or ``nothing`` when the entry is another's by now: the pair runs on it, a search
+            having found it, or another pass holds it.
+        """
+        source, tracker, ours = publication.source_hash, publication.tracker, publication.info_hash
+        pair = self._store.cross_seed_pairs.get(source, tracker)
+        if pair is not None and pair.state == "active" and pair.entry_hash == ours:
+            return "nothing"
+        if ours is not None and not injection.locks.take(ours):
+            return "nothing"
+        self._claim(injection, publication)
+        self._store.publications.answered_refused(source, tracker, self._wall_clock())
+        if ours is not None and self._remove(ours) and self._claimed(publication) == ours:
+            self._fail(publication, "publish_failed")
+        self._rejected(publication, "publish_failed")
+        return "deleted"
 
     # ------------------------------------------------------------------
     # Step 1: what an earlier publication of the pair leaves to do
@@ -1053,10 +1104,7 @@ class PublicationService:
             self._rejected(publication, "inject_failed")
             return "unfinished"
 
-        origin = next(iter(self._client.get_by_hashes({source})), None)
-        shared = origin or entry
-        dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
-        owed = injection.owe(entry.hash, tracker, source, dispatched_path)
+        owed = self._owe(injection, publication, entry)
         # Published: it must be seeded, whatever the write of its obligation said.
         injection.resume_and_tag(entry.hash, entry.save_path)
         if not owed:
@@ -1095,6 +1143,49 @@ class PublicationService:
             )
         )
         return "published"
+
+    def _owe(self, injection: CrossSeedInjection, publication: CrossSeedPublication, entry: TorrentItem) -> bool:
+        """Write the seed obligation of a published entry, on the files it shares with its origin.
+
+        Returns:
+            ``False`` when it could not be written.
+        """
+        source = publication.source_hash
+        shared = next(iter(self._client.get_by_hashes({source})), None) or entry
+        dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
+        return injection.owe(entry.hash, publication.tracker, source, dispatched_path)
+
+    def _secure(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> bool:
+        """Make it safe to record that the tracker has a publication: a death afterwards loses nothing.
+
+        A pair to be finished is claimed, so that the next pass finishes it. One that may not run, excluded
+        or switched off, is not claimed: what is online keeps its entry (§ 2.13). No pass then finds it, so
+        the entry is owed here, and left sharing, the pair as it is. Such a draft is finished whole all the
+        same, and an entry already claimed is K6's to take back.
+
+        Args:
+            injection: The client side of the pass.
+            publication: A publication about to be written ``sent``.
+
+        Returns:
+            ``False`` when that obligation could not be written: nothing is then to be recorded.
+        """
+        if injection.stop_cause(publication.source_hash, publication.tracker, self._read_config()) is None:
+            self._claim(injection, publication)
+            return True
+        ours = publication.info_hash
+        if publication.draft_at is not None or self._claimed(publication) is not None or ours is None:
+            return True
+        if not injection.locks.take(ours):
+            return False
+        entry = next(iter(self._own(ours)), None)
+        if entry is None:
+            return True
+        if not self._owe(injection, publication, entry):
+            return False
+        if entry.progress >= 1.0:
+            injection.resume_and_tag(entry.hash, entry.save_path)
+        return True
 
     def _leave_stopped(
         self, injection: CrossSeedInjection, publication: CrossSeedPublication, cause: CrossSeedStopCause

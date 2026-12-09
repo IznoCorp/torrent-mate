@@ -31,6 +31,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
+    CrossSeedAct,
     CrossSeedJob,
     JobKind,
     Lane,
@@ -353,6 +354,28 @@ class RunService:
         job = replace(job, info_hash=job.info_hash.lower())
         asked = RunRequest.ask(RunKind.CROSS_SEED, trigger, job, actor.account_id, self._clock())
         return self._ask(asked)
+
+    @requires("uploadCrossSeed")
+    def ask_publication(self, actor: Actor, job: CrossSeedJob, *, trigger: RunTrigger) -> RunAsked:
+        """Queue a publication or a draft in the cross-seed lane: publishing is its own right.
+
+        Args:
+            actor: Who asks; needs ``trackers.upload``, not the right to pilot the trackers.
+            job: The origin, the tracker, the act, the sheet's digest and who asks.
+            trigger: What the ask comes from.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
+                before anything is written.
+            ValueError: The job asks anything but a publication or a draft.
+        """
+        if job.act not in (CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT):
+            raise ValueError(f"a {job.act.value} is not asked as a publication")
+        job = replace(job, info_hash=job.info_hash.lower())
+        return self._ask(RunRequest.ask(RunKind.CROSS_SEED, trigger, job, actor.account_id, self._clock()))
 
     def _refuse_strict(self, asked: RunRequest, guard: Callable[[float], None]) -> None:
         """Refuse a strict ask: an identical request waits or runs, or its guard refuses it.

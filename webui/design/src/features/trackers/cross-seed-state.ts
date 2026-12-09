@@ -172,7 +172,8 @@ export function dateSentence(pair: CrossSeedPair): string | null {
   }
   if (pair.at === null) return null;
   const uploaded = pair.via === "upload";
-  if (pair.state === "active") return say(uploaded ? "published" : "injected", pair.at);
+  // AN ADOPTED ENTRY WAS ALREADY IN THE CLIENT: nothing was injected, so it is never said so.
+  if (pair.state === "active") return say(pair.adopted ? "adopted" : uploaded ? "published" : "injected", pair.at);
   return say(uploaded ? "publishTried" : "tried", pair.at);
 }
 

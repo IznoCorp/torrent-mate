@@ -995,10 +995,14 @@ def _build_tracker_services(
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+    from personalscraper.indexer.mediainfo import MediaInfoWrapper  # noqa: PLC0415 — idem
 
     active = config.torrent.active and not config.torrent.active_client_disabled()
 
@@ -1053,7 +1057,21 @@ def _build_tracker_services(
         switches=switches,
         runs=runs,
     )
-    return TrackerServices(roster=TrackerService(roster, bus=event_bus), downloads=downloads, cross_seed=cross_seed)
+    uploads = UploadService(
+        session=session,
+        open_store=open_store,
+        event_bus=event_bus,
+        title_ids=lambda store: TunnelTitleIds(AcquireTitleIds(store), tunnels),
+        pairs=pairs,
+        switches=switches,
+        runs=runs,
+        asked=asked_cross_seeds,
+        medium=lambda store: LibrarySheetMedium(store, tunnels, LibraryIndex(index_db)),
+        streams=lambda: MediaInfoWrapper(min_size_mb=0),
+    )
+    return TrackerServices(
+        roster=TrackerService(roster, bus=event_bus), downloads=downloads, cross_seed=cross_seed, uploads=uploads
+    )
 
 
 def _build_acquisition_services(

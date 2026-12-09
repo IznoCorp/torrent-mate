@@ -319,8 +319,11 @@ export const factRowBody = cva(
   "fw grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-baseline gap-x-5 gap-y-1 py-4 px-5 w-full " +
     "text-left [border:0] bg-transparent",
   {
-    // A row that opens answers the pointer with a ground (DECIDED 6 = B).
-    variants: { withTarget: { true: "min-h-[44px] cursor-pointer hover:bg-muted", false: "" } },
+    // A row that opens answers the pointer with a ground (DECIDED 6 = B). Its 44px floor can be
+    // taller than its words: they sit in its middle, and an empty sub-line takes no line.
+    variants: {
+      withTarget: { true: "min-h-[44px] content-center [&>.fs:empty]:hidden cursor-pointer hover:bg-muted", false: "" },
+    },
     defaultVariants: { withTarget: false },
   },
 );

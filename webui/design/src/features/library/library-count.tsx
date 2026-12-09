@@ -4,10 +4,36 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useLibraryCategories, useLibraryListing } from "./queries";
 import { useUiState } from "../../lib/store-access";
+import { countLineAction } from "../../ui/variants";
 
 // The count line's own sentence: how many of how many, or how many results for
 // what was typed. The category qualifies both, and « Tout » qualifies neither
 // — it is the whole library, not a filter on it.
+/**
+ * « Sélectionner », beside the count — absent once the listing has answered with no title.
+ *
+ * ANSWERED, never merely « no rows yet »: a read still in flight would take the button away and
+ * hand it back on every question asked.
+ *
+ * @returns The button, or nothing over an empty answer.
+ */
+export function SelectAction(): ReactElement | null {
+  const state = useUiState();
+  const { t } = useTranslation();
+  const listing = useLibraryListing(
+    String(state.q ?? ""),
+    String(state.libCat ?? ""),
+    String(state.sortKey ?? ""),
+    Boolean(state.sortReversed),
+  );
+  if (listing.data?.pages.every((page) => page.items.length === 0)) return null;
+  return (
+    <button className={countLineAction()} data-selmode="1">
+      {t("screens.library.select")}
+    </button>
+  );
+}
+
 export function CountLine(): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
