@@ -2918,13 +2918,13 @@
       "held": "Offline: the change will go out when the network is back.",
       "refusedUpload": {
         "cross_seed": {
-          "duplicate": "A publication is already queued for this tracker.",
+          "duplicate": "A request is already queued for this tracker.",
           "engine_off": "The cross-seed engine is off: nothing was queued."
         }
       },
       "refusedSettle": {
         "cross_seed": {
-          "not_uploadable": "No publication is waiting for an answer here any more: look at the torrent's line."
+          "not_uploadable": "Nothing is waiting for your answer here any more: look at the torrent's line."
         }
       },
       "uploadSearchFirst": "TorrentMate searches {{tracker}} first: if the same torrent is already there, it takes it and publishes nothing.",
