@@ -338,10 +338,20 @@ export const drawerGroup = cva(
   "grp snap-start [.grp+&]:border-t [.grp+&]:border-border [.grp+&]:mt-3 [.grp+&]:pt-5",
 );
 
-/** The appearance group, which sits outside the navigation: it takes the
- *  navigation's own padding, so its heading starts where every group's does —
- *  and its bottom one, so the control does not rest on the footer's border (B-711). */
-export const drawerAppearance = cva("px-4 pb-6");
+/*
+ * The appearance group, which sits outside the navigation: it takes the navigation's own inset, so
+ * its heading starts where every group's does and its line spans what theirs span — as a MARGIN, so
+ * the border is inset with it — and a bottom padding of its own, so the control does not rest on the
+ * footer's border (B-711).
+ *
+ * IT DRAWS ITS OWN SEPARATOR. It follows `<nav>`, not a `.grp`, so the sibling rule never reaches it:
+ * it had no line at any width, and the one seen above it at 1280 × 800 was the next navigation group's,
+ * peeking above the scroll's cut. The line sits on the navigation's cut, and only the line
+ * is added: every pixel taken here comes off the navigation, whose last entry already ends on the cut
+ * at 1024 × 768, and which a phone on its side leaves barely an entry tall (`drawer_gaps.py` point 4
+ * went red under the groups' own `pt-5`). The heading's own top padding keeps it off the line.
+ */
+export const drawerAppearance = cva("mx-4 pb-6 border-t border-border");
 
 /** The appearance selector, under its heading and aligned with it. As wide as its
  *  choices: stretched to the menu, its track ran on past the last one. */
