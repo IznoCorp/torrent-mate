@@ -236,7 +236,7 @@ def test_the_real_report_of_a_file_holds_no_folder_either(tmp_path: Path) -> Non
 
 
 def test_the_release_own_nfo_is_taken_as_it_is(tmp_path: Path) -> None:
-    """A release that ships an NFO keeps it, bytes and all; no MediaInfo text is made."""
+    """A release that ships an NFO keeps it, bytes and all; the MediaInfo text does not replace it."""
     nfo = "Ripped by GRP – enjoy\r\n".encode("cp1252")
     origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x"), (f"{_FILM}/{_FILM}.nfo", nfo)])
 
@@ -244,6 +244,30 @@ def test_the_release_own_nfo_is_taken_as_it_is(tmp_path: Path) -> None:
 
     assert sheet.publication.nfo == nfo
     assert sheet.publication.files == ((f"{_FILM}.mkv", 1), (f"{_FILM}.nfo", len(nfo)))
+
+
+def test_the_main_video_s_report_goes_beside_the_release_own_nfo(tmp_path: Path) -> None:
+    """C411 wants a MediaInfo report beside an NFO that is not one: the main video's, with no folder."""
+    nfo = b"Ripped by GRP\r\n"
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x"), (f"{_FILM}/{_FILM}.nfo", nfo)])
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), FakePublisher())
+
+    report = sheet.publication.mediainfo.splitlines()
+    assert sheet.publication.nfo == nfo
+    assert f"Complete name                            : {_FILM}.mkv" in report
+    assert "Format                                   : Matroska" in report
+    assert all(str(tmp_path) not in line and "torrents/complete" not in line for line in report)
+
+
+def test_no_report_when_the_main_video_cannot_be_read(tmp_path: Path) -> None:
+    """A file libmediainfo cannot read gives no report, never a made-up one."""
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x"), (f"{_FILM}/{_FILM}.nfo", b"NFO")])
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(error=True), FakePublisher())
+
+    assert sheet.publication.mediainfo == ""
+    assert sheet.publication.nfo == b"NFO"
 
 
 def test_a_folder_of_the_machine_in_the_release_own_nfo_is_reduced_too(tmp_path: Path) -> None:
@@ -636,6 +660,15 @@ def test_an_nfo_larger_than_the_tracker_takes(tmp_path: Path) -> None:
     assert sheet.issues == ("file_too_large",)
 
 
+def test_a_report_larger_than_the_tracker_takes(tmp_path: Path) -> None:
+    """A small NFO of the release's own does not hide an oversize report."""
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x"), (f"{_FILM}/{_FILM}.nfo", b"NFO")])
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), FakePublisher(max_nfo_bytes=10))
+
+    assert sheet.issues == ("file_too_large",)
+
+
 def test_the_description_says_the_film_in_the_tracker_s_language(tmp_path: Path) -> None:
     """Title, year, synopsis and the technical table, from the language's template."""
     french = _sheet(tmp_path).publication.description
@@ -682,6 +715,7 @@ _OTHER_PARTS: dict[str, object] = {
     "season": 9,
     "episode": 9,
     "audio": (AudioTrack(lang="en", title=None, codec="A_AC3", channels=2),),
+    "mediainfo": "other",
 }
 
 

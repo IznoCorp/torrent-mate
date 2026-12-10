@@ -11,6 +11,8 @@ no upload was ever captured, so an answer that is not understood is never taken 
   are then unread and nothing is sent. A name's tag that has no documented value is an issue.
 * The name follows C411's naming rules (``c411_naming``): the publisher proposes it, with the precise
   French tag and the audio codec read from the files, and a name that still breaks them is an issue.
+* The main video's MediaInfo report goes beside the NFO, under the upload page's ``mediainfo``: C411 asks a
+  technical report of a video, and a release's own NFO is rarely one.
 
 The same publisher keeps drafts (``DraftKeeper``, ``/api/user/drafts``). C411 documents those calls and
 neither their body's names nor their answers, so the body is the *upload's* documented names in JSON, the
@@ -64,8 +66,16 @@ _DRAFTS_PAGE: Final = f"{C411_DESCRIPTOR.base_url}/upload"
 _MAX_DRAFTS: Final = 15
 #: What a draft's identifier may be: one path segment, nothing that reaches another path.
 _DRAFT_ID: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
-#: The text fields of the upload that a draft's change may name.
-_CHANGEABLE: Final = frozenset({"title", "description", "uploaderNote"})
+#: The text fields of a draft that its change may name: the upload's, and the report's text the upload page keeps.
+_CHANGEABLE: Final = frozenset({"title", "description", "uploaderNote", "mediainfo"})
+#: The upload page's names of the MediaInfo report: a text file, and who made it (``uploader``, not the site's
+#: own generator); read from its public front-end code on 2026-12-10.
+_REPORT_FILE: Final = "mediainfo.txt"
+_REPORT_ORIGIN: Final = "uploader"
+#: « C411 Série (auto) », the site's series presentation template (``GET /api/presentation-templates``,
+#: 2026-12-10). With none named the page takes the person's favourite, else the first, « C411 Film (auto) »;
+#: an id the site no longer lists is ignored by the page, so a stale one costs nothing.
+_SERIES_TEMPLATE: Final = 2469
 #: What stops a publication that a draft leaves to the site: the person fills those in there.
 _FILLED_ON_THE_SITE: Final = frozenset({"category_unknown", "language_unknown"})
 #: The one option type C411's catalogue may lack (it dropped « Qualité »): then nothing is sent for it.
@@ -492,6 +502,9 @@ class C411Publisher:
             "torrent": (f"{publication.title}.torrent", publication.torrent, "application/x-bittorrent"),
             "nfo": (f"{publication.title}.nfo", publication.nfo, "text/plain"),
         }
+        if publication.mediainfo:
+            fields["mediainfoOrigin"] = _REPORT_ORIGIN
+            files["mediainfo"] = (_REPORT_FILE, publication.mediainfo.encode("utf-8", "replace"), "text/plain")
         answer = self._transport.post_form_once(_UPLOAD_PATH, fields, files, header="Authorization", prefix="Bearer ")
         if 200 <= answer.status < 300:
             return Published(site_id=_site_id(answer.body))
@@ -524,10 +537,11 @@ class C411Publisher:
     def save_draft(self, publication: Publication) -> Draft:
         """Save the publication as a draft, once.
 
-        The body is the upload's documented names for the fields and, for the two files, the names C411's
-        own upload page sends (``torrentFileName``, ``torrentFileData``, ``nfoFileName``, ``nfoFileData``).
+        The body is the upload's documented names for the fields and, for the two files and the MediaInfo report,
+        the names C411's own upload page sends (``torrentFileName``, ``torrentFileData``, ``nfoFileName``,
+        ``nfoFileData``, ``mediainfo``); a series names the site's series template (``templateId``).
         A field C411 has no value for (the category, the language, the quality) is absent from it, as is an empty
-        description or NFO; the person fills them in on the site.
+        description, NFO or report; the person fills them in on the site.
 
         Args:
             publication: Everything kept, the torrent included.
@@ -556,12 +570,17 @@ class C411Publisher:
             options = self._options(publication, partial=True)
             if options:
                 body["options"] = options
+        template = self.template_id(publication)
+        if template is not None:
+            body["templateId"] = template
         # The names C411's own upload page sends for the files: the documented ``torrent``/``nfo`` are kept by no one.
         body["torrentFileName"] = f"{publication.title}.torrent"
         body["torrentFileData"] = base64.b64encode(publication.torrent).decode("ascii")
         if publication.nfo:
             body["nfoFileName"] = f"{publication.title}.nfo"
             body["nfoFileData"] = base64.b64encode(publication.nfo).decode("ascii")
+        if publication.mediainfo:
+            body["mediainfo"] = publication.mediainfo
         answer = self._call("POST", _DRAFTS_PATH, body)
         if 200 <= answer.status < 300:
             return Draft(id=_draft_id(answer.body), title=publication.title)
@@ -586,16 +605,27 @@ class C411Publisher:
         return self._settled(answer)
 
     def change_draft(
-        self, draft_id: str, fields: Mapping[str, str], *, torrent: tuple[str, bytes] | None = None
+        self,
+        draft_id: str,
+        fields: Mapping[str, str],
+        *,
+        torrent: tuple[str, bytes] | None = None,
+        nfo: tuple[str, bytes] | None = None,
+        template_id: int | None = None,
     ) -> bool:
-        """Change text fields of a draft, or its ``.torrent``, one PATCH.
+        """Change text fields of a draft, its ``.torrent``, its NFO or its template, one PATCH.
+
+        A renamed release sends its NFO again under the new name: the draft keeps the name it was given.
 
         Args:
             draft_id: The id of a draft TorrentMate saved.
-            fields: The upload's names of the fields to change and their new text; only ``title``,
-                ``description`` and ``uploaderNote`` are known.
+            fields: The names of the fields to change and their new text; only ``title``, ``description``,
+                ``uploaderNote`` and ``mediainfo`` (the report's text) are known.
             torrent: The new ``.torrent``'s file name and bytes, sent under the names C411's upload page
                 sends (``torrentFileName``, ``torrentFileData``); ``None`` leaves the draft's own.
+            nfo: The NFO's file name and bytes, under the page's ``nfoFileName`` and ``nfoFileData``;
+                ``None`` leaves the draft's own.
+            template_id: The presentation template the page shows, ``None`` leaves the draft's own.
 
         Returns:
             ``False`` when there is no such draft (404).
@@ -607,14 +637,30 @@ class C411Publisher:
             Unanswered: No usable answer came back.
         """
         unknown = sorted(set(fields) - _CHANGEABLE)
-        if unknown or not (fields or torrent):
+        if unknown or not (fields or torrent or nfo or template_id is not None):
             raise ValueError(f"no such field to change: {', '.join(unknown) or 'none given'}")
         body: dict[str, Any] = dict(fields)
         if torrent is not None:
             body["torrentFileName"] = torrent[0]
             body["torrentFileData"] = base64.b64encode(torrent[1]).decode("ascii")
+        if nfo is not None:
+            body["nfoFileName"] = nfo[0]
+            body["nfoFileData"] = base64.b64encode(nfo[1]).decode("ascii")
+        if template_id is not None:
+            body["templateId"] = template_id
         answer = self._call("PATCH", _DRAFT_PATH.format(id=_checked_id(draft_id)), body)
         return self._settled(answer)
+
+    def template_id(self, publication: Publication) -> int | None:
+        """Return the presentation template a draft of the publication names.
+
+        Args:
+            publication: The publication; its library category says whether it is a series.
+
+        Returns:
+            The site's series template for a series; ``None`` otherwise, the site's own choice left.
+        """
+        return _SERIES_TEMPLATE if publication.category in ids.TV_CATEGORY_IDS else None
 
     def draft_url(self, draft_id: str | None) -> str:
         """Return the page where a draft is read on C411.
