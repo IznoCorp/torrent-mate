@@ -1,5 +1,5 @@
 // What is wanted, and what is being fetched.
-import GRAB_CADENCE from "../seeds/grab-cadence.json";
+import SEARCH_CADENCE from "../seeds/search-cadence.json";
 import { releasesFor, releasesOfEvery } from "./releases-of";
 import { knownMedium } from "./media";
 import { sameItem } from "./same-item";
@@ -468,7 +468,7 @@ export function acquisitionRoutes(): MockRoute[] {
       return { ok: true };
     }),
     route("readAcquisitionStatus", GET, "/acquisition/status", (request) => ({
-      cadence: GRAB_CADENCE,
+      cadence: SEARCH_CADENCE,
       nextSearch: null,
       runState: searchRunState(request.query.get("runUid")),
     })),
