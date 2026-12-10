@@ -12828,6 +12828,13 @@
             ],
             "description": "the information file's text, with no local path"
           },
+          "mediainfo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MediaInfo's text report of the main video, sent beside the information file, with no local path; null when the video could not be read"
+          },
           "description": {
             "type": [
               "string",
@@ -12872,6 +12879,7 @@
           "language",
           "quality",
           "nfo",
+          "mediainfo",
           "description",
           "files",
           "totalSize",

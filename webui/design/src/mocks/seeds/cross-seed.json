@@ -1,5 +1,5 @@
 {
-  "about": "INVENTED (L17 DESIGN § 2.3): nothing records a cross-seed per (torrent, tracker) pair today, so every row below is composed from the cases the design names, on the mock's own library entries and the roster's trackers. None is lived data. `publishRefusal` is a tracker\u0027s own answer to a refused publication, invented too (L23 DESIGN § 2.2, round 11 OPEN 3 = A): no upload was ever refused. `publicationSheet` is the sheet a publication would send, invented too (K7): `{name}` and `{title}` take the origin's. `draftTrackers` names the trackers that keep drafts and `draftUrl` the page a draft is read on (`{tracker}` takes its name), invented too: no engine writes a draft yet.",
+  "about": "INVENTED (L17 DESIGN § 2.3): nothing records a cross-seed per (torrent, tracker) pair today, so every row below is composed from the cases the design names, on the mock's own library entries and the roster's trackers. None is lived data. `publishRefusal` is a tracker\u0027s own answer to a refused publication, invented too (L23 DESIGN § 2.2, round 11 OPEN 3 = A): no upload was ever refused. `publicationSheet` is the sheet a publication would send, invented too (K7): its `nfo` is the release's own, its `mediainfo` the main video's report; `{name}` and `{title}` take the origin's. `draftTrackers` names the trackers that keep drafts and `draftUrl` the page a draft is read on (`{tracker}` takes its name), invented too: no engine writes a draft yet.",
   "quota": { "used": 3, "perDay": 20, "delaySeconds": 300 },
   "publishRefusal": "Upload refused: a torrent with the same content already exists on this tracker (rule 4.2, no duplicates).",
   "draftTrackers": ["v3x.club"],
@@ -9,6 +9,17 @@
     "language": "MULTi (VFF)",
     "quality": "WEB-DL 1080p",
     "nfo": [
+      "{title}",
+      "",
+      "  Release ....: {name}",
+      "  Source .....: WEB-DL",
+      "  Video ......: AVC 1920x1080",
+      "  Audio ......: French, English E-AC-3 5.1",
+      "  Subtitles ..: French",
+      "",
+      "  The release's own information file, as its team wrote it."
+    ],
+    "mediainfo": [
       "General",
       "Complete name                            : {name}.mkv",
       "Format                                   : Matroska",
@@ -18,12 +29,22 @@
       "Format                                   : AVC",
       "Width                                    : 1 920 pixels",
       "Height                                   : 1 080 pixels",
+      "Frame rate                               : 23.976 FPS",
+      "Bit depth                                : 8 bits",
       "",
       "Audio #1",
+      "Format                                   : E-AC-3",
+      "Channel(s)                               : 6 channels",
       "Language                                 : French",
       "",
       "Audio #2",
-      "Language                                 : English"
+      "Format                                   : E-AC-3",
+      "Channel(s)                               : 6 channels",
+      "Language                                 : English",
+      "",
+      "Text",
+      "Format                                   : UTF-8",
+      "Language                                 : French"
     ],
     "description": [
       "{title}",

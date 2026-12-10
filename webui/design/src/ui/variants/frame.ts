@@ -454,12 +454,14 @@ export const dialog = cva(
       size: {
         // A CONFIRMATION READS AS ONE on a desktop (DECIDED 1): the sign-in card's bounded width, centred.
         regular: "left-[16px] right-[16px] top-1/2 border rounded-4 p-7 desk:mx-auto desk:max-w-[480px]",
-        // A CONFIRMATION THAT SHOWS A CONTENT takes the whole phone, edge to edge, and nearly the
-        // whole height on a desktop, at the same bounded width (DECIDED 1): its body scrolls
-        // between the heading and the buttons.
+        // A CONFIRMATION THAT SHOWS A CONTENT takes the whole phone, edge to edge, and opens large
+        // on a desktop: nearly the whole height and most of the width, so a text aligned in columns
+        // (an NFO, a MediaInfo report) reads without its lines wrapping. The operator's rule on
+        // content windows overrides DECIDED 1's bounded width here. Its body scrolls between the
+        // heading and the buttons.
         full: "inset-0 flex flex-col p-7 pt-[max(var(--spacing-7),env(safe-area-inset-top))] "
           + "pb-[max(var(--spacing-7),env(safe-area-inset-bottom))] "
-          + "desk:inset-y-[5%] desk:mx-auto desk:max-w-[480px] desk:border desk:rounded-4",
+          + "desk:inset-y-[5%] desk:inset-x-[5%] desk:mx-auto desk:max-w-[1100px] desk:border desk:rounded-4",
       },
     },
     compoundVariants: [

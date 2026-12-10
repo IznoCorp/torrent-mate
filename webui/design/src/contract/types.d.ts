@@ -3329,6 +3329,8 @@ export interface components {
             quality: string | null;
             /** @description the information file's text, with no local path */
             nfo: string | null;
+            /** @description MediaInfo's text report of the main video, sent beside the information file, with no local path; null when the video could not be read */
+            mediainfo: string | null;
             /** @description the description, in the tracker's language */
             description: string | null;
             files: components["schemas"]["PublicationFile"][];

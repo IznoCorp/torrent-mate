@@ -82,6 +82,8 @@ function sheetBlocks(sheet: Schemas["PublicationSheet"]): DialogBlock[] {
       entries: sheet.files.map((file) => ({ label: sizeOf(file.size), value: file.name })),
     },
     text("nfo", sheet.nfo, true),
+    // The report is sent beside the NFO (C411's `mediainfo`), so it is read before it leaves too (O-1).
+    text("mediainfo", sheet.mediainfo, true),
     text("description", sheet.description),
   ];
 }

@@ -2943,6 +2943,7 @@
         "quality": "Quality",
         "files": "Files published — {{total}} in all",
         "nfo": "Technical sheet (NFO file)",
+        "mediainfo": "MediaInfo report of the main video",
         "description": "Description",
         "unknown": "Not determined"
       },

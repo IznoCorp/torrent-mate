@@ -923,6 +923,7 @@ class TestReadCrossSeedUpload:
             "language": "MULTI",
             "quality": "WEB-DL 1080p",
             "nfo": "release notes\n",
+            "mediainfo": "General\n",
             "files": [{"name": name, "size": size} for name, size in world.files],
             "totalSize": sum(size for _name, size in world.files),
             "issues": [],
