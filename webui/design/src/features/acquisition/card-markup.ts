@@ -358,8 +358,11 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // AN AUTOMATIC RECOVERY SAYS SO in its subtitle, « S03 · auto » (Q19,
     // DECIDED 8 = A): a word, never a second chip beside the rung's. A manual
     // one reads nothing more; an unknown trigger draws nothing, never a guess.
+    // With no line before it (a film), the word stands alone, never after a dangling separator.
     subtitle: medium.trigger === AUTOMATIC
-      ? i18next.t("surfaces.card.automatic", { line })
+      ? line === undefined
+        ? i18next.t("surfaces.card.automaticAlone")
+        : i18next.t("surfaces.card.automatic", { line })
       : line,
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.

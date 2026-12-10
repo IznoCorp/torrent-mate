@@ -2251,6 +2251,7 @@
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
       "automatic": "{{line}} · auto",
+      "automaticAlone": "auto",
       "freshTag": "New",
       "stages": [
         "grabbed",
