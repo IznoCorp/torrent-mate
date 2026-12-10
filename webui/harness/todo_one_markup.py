@@ -17,6 +17,12 @@ qBittorrent down, a vanished medium, a superseded episode and film:
 4. a closure card is drawn there, to be read (red until one exists);
 5. no `features/*/variants.ts` exports a variant named for blocks or closures.
 
+RE-AIMED (ruling A of 2026-12-10): a tracker's outage is ONE card in « À
+traiter », drawn where the tunnel it holds stood. It is the catalogue's card
+that is no medium (`data-nonmedia="tracker"`, named by its tracker in
+`data-outage`), held by R536 and R46: check 1 does not read it. Checks 2 and 3
+do — its door is its foot alone.
+
 Red before the lot's phase 5: no closure card exists to read (DESIGN § 4).
 """
 import asyncio
@@ -37,6 +43,8 @@ STATES = [
     ("acq-superseded-film", "Conclave"),
 ]
 CARD_BUTTONS = {"card/poster", "card/folder", "card/body", "card/foot"}
+# The card a tracker's outage draws: no acquisition, the catalogue's non-medium card.
+NON_MEDIUM_TRACKER = "tracker"
 # A name that would say a variant was drawn for blocks or closures alone.
 NAMED_FOR_BLOCKS = re.compile(r"export\s+const\s+(\w*(?:block|closure|closed|supersed)\w*)", re.I)
 
@@ -55,7 +63,8 @@ CARDS = """() => {
     .map(card => {
       const served = rows.filter(one => keyOf(one) === card.dataset.acquisition);
       return {
-        key: card.dataset.acquisition,
+        key: card.dataset.acquisition ?? card.dataset.outage,
+        nonmedia: card.dataset.nonmedia ?? null,
         markup: card.className.split(/\\s+/).filter(name => name && name !== 'fresh').sort().join(' '),
         parts: ['card/body', 'card/title', 'card/strip', 'card/reason'].every(part => card.querySelector(`[data-part="${part}"]`)),
         buttons: [...card.querySelectorAll('button')].map(button => button.dataset.part),
@@ -92,7 +101,8 @@ async def main():
             await go(page, journal, state)
             await page.wait_for_timeout(ACTED)
             cards = await page.evaluate(CARDS)
-            odd = [card["key"] for card in cards if card["markup"] != reference or not card["parts"]]
+            odd = [card["key"] for card in cards if card["nonmedia"] != NON_MEDIUM_TRACKER
+                   and (card["markup"] != reference or not card["parts"])]
             journal.check(f"{state}: every card is the one acquisition card — its class, body, title, strip, reason",
                           cards and not odd, f"{len(cards)} cards · not the one markup: {odd}")
             extra = [(card["key"], sorted(set(card["buttons"]) - CARD_BUTTONS)) for card in cards

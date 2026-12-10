@@ -410,9 +410,10 @@ const OUTAGE_TONE = RUNG_TONE.waiting;
  * ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10: « Une seule
  * carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa
  * cause, où la régler, et la reprise automatique »). Its title names the
- * tracker, its subtitle the searches it holds, its reason line the cause and the
- * lift; the tracker's icon and the body lead where it is settled, and the foot
- * says so — drawn when the account may open the Trackers page (§ 17).
+ * tracker, its subtitle the acquisitions it holds — searches and tunnels — its
+ * reason line the cause and the lift; its foot ALONE leads where it is settled,
+ * as every door of « À traiter » (R507) — drawn when the account may open the
+ * Trackers page (§ 17).
  *
  * @param outage The outage, as the queue serves it.
  * @param rights What the account may do.
@@ -432,7 +433,7 @@ export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string 
     // nowhere — the tracker's icon over its name, as a decision's card draws its kind.
     attributes: { "data-outage": outage.tracker, "data-nonmedia": NON_MEDIUM_TRACKER },
     side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: outage.tracker }) },
-    body: door ?? {},
+    body: {},
     subtitle: i18next.t(outage.waiting === 0 ? "screens.acquisition.outage.none" : "screens.acquisition.outage.waiting",
       values),
     reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
