@@ -326,6 +326,22 @@ def test_the_request_s_parts_are_the_documented_fields(
     }
 
 
+REPORT = "General\nComplete name : Great.Film.mkv\n\nVideo\nFormat : HEVC\n\nAudio\nFormat : E-AC-3\n"
+
+
+def test_the_mediainfo_report_travels_as_the_upload_page_s_file(http: responses.RequestsMock) -> None:
+    """C411's page sends the report as a ``mediainfo`` file of plain text, its origin the uploader."""
+    _serve_options(http, 6)
+    http.post(UPLOAD_URL, json={"data": {"id": 1234}})
+
+    _publisher().send(replace(_publication(), mediainfo=REPORT))
+
+    fields, files = _parts(http.calls[1].request)
+    assert fields["mediainfoOrigin"] == "uploader"
+    assert files["mediainfo"] == ("mediainfo.txt", REPORT.encode())
+    assert files["nfo"] == (f"{FILM}.nfo", NFO)
+
+
 def test_a_season_above_30_and_an_episode_above_20_take_the_id_the_options_give(
     http: responses.RequestsMock,
 ) -> None:

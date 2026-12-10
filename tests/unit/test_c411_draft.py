@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -39,6 +40,7 @@ from tests.unit.test_c411_publisher import (
     NFO,
     OPTIONS,
     PASSKEY,
+    REPORT,
     TORRENT,
     UPLOAD_KEY,
     _kind,
@@ -288,6 +290,40 @@ def test_a_category_c411_has_no_value_for_is_left_out_and_no_option_is_asked(htt
     assert body["title"] == FILM
 
 
+def test_the_mediainfo_report_is_kept_as_its_text(http: responses.RequestsMock) -> None:
+    """The draft keeps the report under the page's ``mediainfo``, as text; the NFO named after the title sent."""
+    _serve_options(http, 6)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(replace(_publication(), mediainfo=REPORT))
+
+    body = _body(http.calls[1].request)
+    assert body["mediainfo"] == REPORT
+    assert (body["nfoFileName"], body["nfoFileData"]) == (f"{FILM}.nfo", _b64(NFO))
+
+
+def test_a_series_is_drafted_with_c411_s_series_template(http: responses.RequestsMock) -> None:
+    """The page picks the first template of « Films & Vidéos », the film's, unless the draft names one."""
+    _serve_options(http, 7, json=REAL_SERIES_OPTIONS)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(
+        _publication(LUPIN, category=CID.TV_SHOWS, language="FRENCH", source="WEB", resolution="1080p", season=4)
+    )
+
+    assert _body(http.calls[1].request)["templateId"] == 2469
+
+
+def test_a_film_leaves_the_template_to_the_site(http: responses.RequestsMock) -> None:
+    """The site's own choice (the person's favourite, else its film template) is not overridden."""
+    _serve_options(http, 6)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(_publication())
+
+    assert "templateId" not in _body(http.calls[1].request)
+
+
 def test_an_empty_description_and_an_empty_nfo_are_left_out(http: responses.RequestsMock) -> None:
     """« An empty field is left out »: what the sheet does not have is not sent as empty."""
     _serve_options(http, 6)
@@ -297,7 +333,7 @@ def test_an_empty_description_and_an_empty_nfo_are_left_out(http: responses.Requ
 
     _publisher().save_draft(bare)
 
-    assert {"description", "nfoFileName", "nfoFileData"}.isdisjoint(_body(http.calls[1].request))
+    assert {"description", "nfoFileName", "nfoFileData", "mediainfo"}.isdisjoint(_body(http.calls[1].request))
 
 
 def test_a_draft_needs_the_torrent(http: responses.RequestsMock) -> None:
@@ -706,6 +742,23 @@ def test_a_change_may_replace_the_torrent_under_the_upload_page_s_names(http: re
         "title": name,
         "torrentFileName": f"{name}.torrent",
         "torrentFileData": base64.b64encode(TORRENT).decode("ascii"),
+    }
+    assert len(http.calls) == 1
+
+
+def test_a_change_may_rename_the_nfo_and_carry_the_report(http: responses.RequestsMock) -> None:
+    """The renamed release's NFO under its new name, the MediaInfo report and the series template, one PATCH."""
+    http.patch(ONE_URL, json={"success": True})
+    name = "Lupin.2021.S04.VFF.1080p.WEB.EAC3.5.1.H265-SUPPLY"
+
+    changed = _publisher().change_draft("abc123", {"mediainfo": REPORT}, nfo=(f"{name}.nfo", NFO), template_id=2469)
+
+    assert changed is True
+    assert _body(http.calls[0].request) == {
+        "mediainfo": REPORT,
+        "nfoFileName": f"{name}.nfo",
+        "nfoFileData": _b64(NFO),
+        "templateId": 2469,
     }
     assert len(http.calls) == 1
 

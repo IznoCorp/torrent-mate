@@ -56,7 +56,7 @@ class PublicationRules:
         piece_sizes: The piece length by total size, as ``(size below which, piece length)`` in
             bytes, in ascending order; the last bound is ``None``.
         max_torrent_bytes: Largest ``.torrent`` accepted.
-        max_nfo_bytes: Largest NFO accepted.
+        max_nfo_bytes: Largest NFO accepted, and largest MediaInfo report.
         seeds_first: The torrent must already be shared when it is submitted.
         description_language: The language the tracker's description is written in.
     """
@@ -106,6 +106,8 @@ class Publication:
         torrent: The ``.torrent``. Its announce URL carries the passkey: left out of the ``repr``.
         audio: The main video's audio tracks, in the container's order, for a tracker whose naming rules
             ask what they hold.
+        mediainfo: MediaInfo's text report of the main video, its folders removed; empty when it cannot be
+            read. It goes beside the NFO, which is often the release's own and no technical report.
     """
 
     title: str
@@ -120,6 +122,7 @@ class Publication:
     episode: int | None = None
     torrent: bytes | None = field(default=None, repr=False)
     audio: tuple[AudioTrack, ...] = ()
+    mediainfo: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)

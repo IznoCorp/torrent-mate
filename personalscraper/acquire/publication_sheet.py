@@ -239,6 +239,7 @@ class PublicationSheet:
             "season": sent.season,
             "episode": sent.episode,
             "audio": [[track.lang, track.title, track.codec, track.channels] for track in sent.audio],
+            "mediainfo": hashlib.sha256(sent.mediainfo.encode("utf-8", "surrogatepass")).hexdigest(),
             "media": None if ref is None else [ref.tvdb_id, ref.tmdb_id, ref.imdb_id],
         }
         encoded = json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass")
@@ -497,21 +498,38 @@ def _without_folders(content: bytes, folders: Sequence[Path]) -> bytes:
     return content
 
 
-def _nfo(
-    origin: TorrentItem,
-    title: str,
-    entries: Sequence[tuple[str, str]],
-    main: Path | None,
-    streams: FileStreams,
-) -> bytes:
+def _report(origin: TorrentItem, main: Path | None, streams: FileStreams) -> str:
+    """Return MediaInfo's text report of the main video, as the trackers ask it.
+
+    Args:
+        origin: The origin torrent.
+        main: The main video, when it can be read.
+        streams: The file reader.
+
+    Returns:
+        The report, its full path reduced to the file's name and no folder of the machine left in it;
+        empty when the video cannot be read.
+    """
+    if main is None:
+        return ""
+    try:
+        report = streams.text_report(main)
+    except Exception as exc:  # noqa: BLE001 — libmediainfo raises broadly
+        log.warning("acquire.publication_sheet.report_failed", info_hash=origin.hash, error=type(exc).__name__)
+        return ""
+    report = _COMPLETE_NAME.sub(lambda line: line.group(1) + main.name, report)
+    content = _without_folders(report.encode("utf-8", "replace"), [main.parent, Path(origin.save_path)])
+    return content.decode("utf-8", "replace")
+
+
+def _nfo(origin: TorrentItem, title: str, entries: Sequence[tuple[str, str]], report: str) -> bytes:
     """Return the release's own NFO, else MediaInfo's text of its main video.
 
     Args:
         origin: The origin torrent.
         title: The release's name.
         entries: ``(client entry, entry under the release)`` of every file.
-        main: The main video, when it can be read.
-        streams: The file reader.
+        report: MediaInfo's report of the main video, from :func:`_report`.
 
     Returns:
         The NFO, with no folder of the machine; empty when neither exists.
@@ -526,15 +544,7 @@ def _nfo(
             with path.open("rb") as handle:
                 content = handle.read(_NFO_READ_BOUND)
             return _without_folders(content, [path.parent, Path(origin.save_path)])
-    if main is None:
-        return b""
-    try:
-        report = streams.text_report(main)
-    except Exception as exc:  # noqa: BLE001 — libmediainfo raises broadly
-        log.warning("acquire.publication_sheet.report_failed", info_hash=origin.hash, error=type(exc).__name__)
-        return b""
-    report = _COMPLETE_NAME.sub(lambda line: line.group(1) + main.name, report)
-    return _without_folders(report.encode("utf-8", "replace"), [main.parent, Path(origin.save_path)])
+    return report.encode("utf-8", "replace")
 
 
 def _read_tracks(origin: TorrentItem, entry: str, streams: FileStreams) -> Sequence[StreamTrack] | None:
@@ -647,6 +657,8 @@ def build_sheet(
     readings = [_read_tracks(origin, entry, streams) for entry in ordered]
     tracks = (readings[0] if readings else None) or ()
     main = _local_file(origin, ordered[0]) if ordered else None
+    # A tracker asks a MediaInfo report beside the NFO, which a release's own one rarely is.
+    report = _report(origin, main, streams)
 
     quality = parse_title_quality(title)
     line_count = _LINE_COUNT.search(title)
@@ -675,7 +687,7 @@ def build_sheet(
         language=language or "",
         source=quality["source"] or "",
         resolution=quality["resolution"],
-        nfo=_nfo(origin, title, entries, main, streams),
+        nfo=_nfo(origin, title, entries, report),
         description=_description(
             rules.description_language if rules is not None else _DEFAULT_DESCRIPTION_LANGUAGE,
             found,
@@ -692,6 +704,7 @@ def build_sheet(
             for track in tracks
             if track.kind == "audio"
         ),
+        mediainfo=report,
     )
     # The name the tracker's naming rules ask for; its language tag is read again from it.
     if isinstance(publisher, ReleaseNamer):
@@ -702,7 +715,9 @@ def build_sheet(
     if publisher is None:
         issues.add("tracker_unsupported")
     else:
-        if len(publication.nfo) > publisher.rules.max_nfo_bytes:
+        # The report's limit is the NFO's on C411's upload page (3 MiB each).
+        too_large = max(len(publication.nfo), len(publication.mediainfo.encode("utf-8", "replace")))
+        if too_large > publisher.rules.max_nfo_bytes:
             issues.add("file_too_large")
         # A sheet already blocked is never sent: its tracker has nothing to be asked.
         added = publisher.check(publication, read_rules=not issues)

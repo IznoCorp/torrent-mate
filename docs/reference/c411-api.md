@@ -36,7 +36,8 @@ difference is named where it appears. What no source says is written « not docu
 | Categories, options  | `GET /api/categories`, `…/{subcategoryId}/options` | options: `C411Publisher`, which nothing builds yet            |
 | Upload               | `POST /api/torrents`                            | `C411Publisher`, which nothing builds yet                     |
 | Upload drafts        | `/api/user/drafts`, `/api/user/drafts/{id}`     | documented, not wired                                         |
-| Presentation templates, spending a free download | not documented (a key scope exists for each) | not wired            |
+| Presentation templates | `GET /api/presentation-templates` (« Presentation templates » below) | the series template's id, named by a draft |
+| Spending a free download | not documented (a key scope exists)          | not wired                                                     |
 
 ---
 
@@ -487,12 +488,22 @@ input button select textarea math dialog template object embed video audio`, the
 **After the upload** (guide): same validation as the web form; the torrent is converted to private
 and waits for moderation (« Team Pending »), except for a certified uploader (approved at once).
 Upload rate limits depend on the account's tier (figures not documented). Presentation templates
-have a key scope of their own; their endpoint is not documented.
+have a key scope of their own (« Presentation templates » below).
+
+**The MediaInfo report** (C411's upload page, public front-end code read on 2026-12-10). For a video
+category the page asks a technical report: a MediaInfo report, or an NFO that holds its General, Video
+and Audio sections; with neither it warns « Rapport technique manquant ». The page sends the report as
+a multipart **file** `mediainfo` (plain text, `mediainfo.txt` when pasted,
+`c411-generated-mediainfo.txt` when the page made it from local files) with `mediainfoOrigin`
+(`uploader`, or `generated` for the page's own). It takes 3 MiB of report at most, the NFO's limit
+too. TorrentMate sends the main video's report (`MediaInfoWrapper.text_report`, its folders removed)
+as `mediainfo.txt`, origin `uploader`, beside the NFO, which is the release's own when it ships one.
 
 **What the publisher reads of an answer** (success and refusal shapes from TorrentMaker's client, not
 captured): a 2xx is accepted, `data.id` kept when present; a 4xx is a refusal, `message` its words; a
-3xx or a 5xx is unanswered. It sends `torrent`, `nfo`, `title`, `description`, `categoryId`,
-`subcategoryId` and `options` only.
+3xx or a 5xx is unanswered. It sends `torrent`, `nfo` (named after the title sent), `title`,
+`description`, `categoryId`, `subcategoryId` and `options`, and `mediainfo` with `mediainfoOrigin` when
+the main video's report could be read.
 
 **Moderation and content rules** (TorrentMaker):
 
@@ -547,7 +558,12 @@ the metadata slots `tmdbData`, `tpdbData`, `rawgData`, `bookData`, `musicData`, 
 
 **Change** — `PATCH /api/user/drafts/{id}`; a body that changes nothing answers
 `200 {"success": true, "message": "Aucune modification"}`. TorrentMate changes `title`,
-`description` and `uploaderNote` only.
+`description`, `uploaderNote` and `mediainfo`, the `.torrent`, the NFO and `templateId`. A draft keeps
+the NFO's name it was given: a renamed release sends its NFO again under the new name.
+
+**Drafts TorrentMate saves** carry the NFO named after the title sent (`nfoFileName`), the main video's
+MediaInfo report as text (`mediainfo`, which the page restores as its report), and for a series
+`templateId` 2469 (« Presentation templates » below).
 
 **The files** travel under the names C411's own upload page sends (read from its public front-end
 code on 2026-12-09): `torrentFileName`, `torrentFileData`, `nfoFileName`, `nfoFileData` (the data is
@@ -560,6 +576,20 @@ names both a `POST` (a creation through `save_draft`, 2026-12-09, `drafts-read-c
 `{"name", "data"}`, the data the bytes sent. The page's own autosave is `/api/user/drafts/autosave`.
 
 **Page address.** No per-draft page is documented; TorrentMate points at the upload page.
+
+### Presentation templates — `GET /api/presentation-templates`
+
+Answered to the upload key on 2026-12-10 (`?category=films-videos` filters by the parent category's
+slug): `data` is a list of `{id, name, description, content, categorySlug, isActive, isDefault,
+isFavorite, isPersonal, previewUrl, sortOrder, usageCount, createdAt}`. For « Films & Vidéos »:
+2468 « C411 Film (auto) », 2469 « C411 Série (auto) », 82, 138 and 190 (members' templates); none is
+`isDefault`. The upload page lists the parent category's templates only (no sub-category filter) and
+takes the person's favourite, else the default, else the first: « C411 Film (auto) », whatever the
+sub-category. A draft's `templateId` is restored when the list holds it, and ignored otherwise. The
+template is the page's presentation generator's: an upload names it (`presentationTemplateId`) only
+with `descriptionGenerated=true`, a description the page generated. TorrentMate writes its own
+description, so its upload names none, and its series drafts name 2469 so that the page shows the
+series template.
 
 `scripts/probe-c411-drafts.py` reads drafts: the operator runs it with the upload key. `--read` asks
 the list, one draft and one sub-category's options; `--round-trip` creates two copies of a draft
