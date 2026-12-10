@@ -18,8 +18,10 @@ type TrackerOutage = components["schemas"]["TrackerOutage"];
 // The rung a search stands on, the cause its tracker's outage holds it by.
 const SEARCHED = "searched";
 const TRACKER_CAUSE = "tracker_unreachable";
+// The first rung a search's row lived: it was asked for.
+const REQUESTED: Rung["rung"] = "requested";
 // The engine lifts it on its own: the rung WAITS (DECIDED 3).
-const WAITING = "waiting";
+const WAITING: Rung["state"] = "waiting";
 // One minute, in epoch seconds.
 const MINUTE = 60;
 
@@ -44,7 +46,9 @@ export function poseTrackerOutage(tracker: string, subjects: string[], minutesAg
   for (const subject of subjects) {
     forgetLadder(subject);
     const at = rungIndex(SEARCHED);
-    const rung = ladderOf(subject, { current: at, state: WAITING, reason: TRACKER_CAUSE as Rung["reason"] })[at];
+    // ASKED FOR, THEN SEARCHED: the wish is lived, the search waits on the tracker.
+    const position = { current: at, state: WAITING, reason: TRACKER_CAUSE as Rung["reason"] };
+    const rung = ladderOf(subject, position, { from: REQUESTED })[at];
     rung.resumes = "auto";
     rung.tracker = tracker;
   }
