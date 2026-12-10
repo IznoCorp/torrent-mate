@@ -37,8 +37,12 @@ WHAT THIS RULE HOLDS:
    after the jump back to the top, « SYSTÈME » read as the end of « Découvrir », the two groups
    merged. So point 2's single line is counted from the last entry, or heading, seen whole.
 
-A HEADING IS SEEN WHOLE when the box of its text (a range over it, not the element and its padding)
-lies within the navigation's visible area, its padding box.
+A HEADING IS SEEN WHOLE when the INK of its text lies within the navigation's visible area, its padding
+box: from the top of its tallest glyph to the bottom of its lowest, measured on the heading's own font
+through a canvas and placed on the heading's baseline. Not the box of the text (a range over it): that
+is the line box, leading included, and a cut through the leading under the capitals left a heading
+read whole — « CONFIGURATION » at 1280 × 680–682, « MAQUETTE » at 1280 × 816–818 — out of this point,
+with no line above it. A heading whose capitals the cut slices is not seen whole.
 
 A LINE IS PAINTED when an element of the drawer draws a top or bottom border at least 1 px wide in a
 colour that is not transparent (read through a canvas, never parsed), and the point in the middle of
@@ -59,7 +63,9 @@ DESKTOPS = ((1024, 768), (1280, 800), (1280, 660))
 # The heights swept at 1280 px wide, and how long a resize is let settle (the drawer's observers
 # report asynchronously, on the frame after the layout moves).
 SWEEP_WIDTH = 1280
-SWEEP_HEIGHTS = range(620, 901, 10)
+# Every 10 px, and every 2 px where the cut runs through a heading: « Configuration » about 672–684 px,
+# the maquette's group about 808–820 px.
+SWEEP_HEIGHTS = sorted({*range(620, 901, 10), *range(668, 691, 2), *range(804, 827, 2)})
 SETTLE_MS = 200
 # The windows where the scroll's end takes a group's first entry wholly above the navigation's top, and
 # how long each snap position is held on the way down (several frames: a scroll the reader drives).
@@ -113,15 +119,28 @@ READ_PAINTED = """() => {
   // The navigation's headings whose text is seen whole, in its visible area (its padding box).
   const visibleTop = cut.top + nav.clientTop;
   const visibleBottom = visibleTop + nav.clientHeight;
-  const text = (element) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    return range.getBoundingClientRect();
+  // The ink of a heading's text: its glyphs' extent on the font's metrics, placed on the baseline — the
+  // content box's bottom, less the half-leading and the font's descent.
+  const ink = (element) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const bottom = box.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth);
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const words = element.textContent.trim();
+    const metrics = context.measureText(style.textTransform === 'uppercase' ? words.toUpperCase() : words);
+    const content = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    const line = style.lineHeight === 'normal' ? content : parseFloat(style.lineHeight);
+    const baseline = bottom - (line - content) / 2 - metrics.fontBoundingBoxDescent;
+    return {
+      top: baseline - metrics.actualBoundingBoxAscent,
+      bottom: baseline + metrics.actualBoundingBoxDescent,
+      height: metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent,
+    };
   };
   const seen = [...nav.querySelectorAll(':scope > .grp')].flatMap((group, index) => {
     const title = group.querySelector(':scope > .sect');
     if (!title || !title.getClientRects().length) return [];
-    const box = text(title);
+    const box = ink(title);
     return box.height > 0 && box.top >= visibleTop - 0.5 && box.bottom <= visibleBottom + 0.5
       ? [{ group, index, title: title.textContent.trim(), bottom: box.bottom }]
       : [];
@@ -230,7 +249,7 @@ async def main():
                 doubled[height] = painted.get("lines")
             if not painted["found"] or painted["bare"]:
                 bare[height] = painted.get("bare")
-        sweep = f"{SWEEP_WIDTH} px wide, heights {SWEEP_HEIGHTS[0]}–{SWEEP_HEIGHTS[-1]}"
+        sweep = f"{SWEEP_WIDTH} px wide, heights {SWEEP_HEIGHTS[0]}–{SWEEP_HEIGHTS[-1]} (every 2 px through the cut headings)"
         journal.check(f"2: {sweep}: one line at every height", not doubled, str(dict(list(doubled.items())[:6])))
         journal.check(
             f"4: {sweep}: every heading seen whole has its line at every height",
