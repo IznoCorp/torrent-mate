@@ -188,7 +188,7 @@ Read from the live system:
 | TMDB suggestions                                                                    | the engine, actually executed   |
 | 319 wide visuals, 172 posters (64 of them at gallery definition), 55 cast portraits | TMDB / TVDB, re-encoded as WebP |
 | 288 YouTube trailer ids                                                             | TMDB `/videos`                  |
-| The grab cadence                                                                    | the live scheduler              |
+| The search cadence                                                                  | the live scheduler              |
 
 Not real: the release candidates on the "choose another release" screen — no tracker is
 queried — and the timings and counts of the `loaded` scenario, which exist so density can be

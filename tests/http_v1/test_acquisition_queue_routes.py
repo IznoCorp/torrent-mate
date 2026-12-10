@@ -16,6 +16,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import personalscraper.indexer.migrations as _migrations_pkg
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right, SignedIn
@@ -25,6 +27,7 @@ from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, 
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
+from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
 
 _READER: Final = frozenset({Right.ACQUISITION_SEE_OTHERS})
@@ -32,6 +35,7 @@ _PILOT: Final = frozenset({Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OT
 _CONTROL: Final = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
 _HASH: Final = "d" * 40
 _HELD: Final = "tmdb:603"
+_POSTER: Final = "https://artworks.thetvdb.com/banners/the-rookie.jpg"
 
 
 @pytest.fixture
@@ -164,6 +168,35 @@ class TestReadAcquisitionQueue:
         assert by_journey["tunnel-direct"]["acquisitionId"] is None
         assert by_journey["tunnel-direct"]["requester"]["via"] == "qbittorrent"
         assert by_journey["tunnel-grab"]["acquisitionId"] == "42"
+
+    def test_an_acquisition_s_card_carries_its_follow_s_poster(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A season grabbed for a follow draws the follow's poster, never the monogram (row 396)."""
+        client = v1_client(rights=_READER)
+        store = build_acquire_store(test_config.acquire)
+        try:
+            followed = store.follow.add(
+                FollowedSeries(media_ref=MediaRef(tvdb_id=350665), title="The Rookie", added_at=10)
+            )
+            store.follow.merge_metadata(followed, poster_url=_POSTER, overview=None, year=None)
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=350665),
+                    kind="season",
+                    status="grabbed",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=3,
+                )
+            )
+        finally:
+            store.close()
+        _stored(client, wanted_id=wanted)
+
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+
+        assert (card["poster"], card.get("withoutPoster")) == (_POSTER, None)
 
     def test_a_closure_seen_by_the_reader_is_no_longer_served_to_them(
         self, v1_client: Callable[..., TestClient]

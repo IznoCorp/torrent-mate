@@ -47,7 +47,7 @@ def read_acquisition_status(
         str | None, Query(alias="runUid", description="an acquisition run to follow, by the uid its ask answered")
     ] = None,
 ) -> AcquisitionStatusModel:
-    """The grab's cadence, when the next search runs, and where an asked run stands.
+    """The search's cadence, when the next search runs, and where an asked run stands.
 
     Args:
         signed_in: The signed-in actor.

@@ -9,7 +9,7 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { acquisitionKey } from "../../lib/arrival-slots";
+import { acquisitionKey, seasonCode } from "../../lib/arrival-slots";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
@@ -328,6 +328,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const nothingFound = plexFoundNothing(medium.plexMatch);
   const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound) : null;
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
+  // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
+  // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
+  const line = medium.secondaryLine ?? seasonCode(medium);
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value
@@ -355,9 +358,12 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // AN AUTOMATIC RECOVERY SAYS SO in its subtitle, « S03 · auto » (Q19,
     // DECIDED 8 = A): a word, never a second chip beside the rung's. A manual
     // one reads nothing more; an unknown trigger draws nothing, never a guess.
+    // With no line before it (a film), the word stands alone, never after a dangling separator.
     subtitle: medium.trigger === AUTOMATIC
-      ? i18next.t("surfaces.card.automatic", { line: medium.secondaryLine })
-      : medium.secondaryLine,
+      ? line === undefined
+        ? i18next.t("surfaces.card.automaticAlone")
+        : i18next.t("surfaces.card.automatic", { line })
+      : line,
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
     reason: medium.closure

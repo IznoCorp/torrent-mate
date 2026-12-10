@@ -349,14 +349,14 @@ def test_a_one_off_request_is_searched_by_its_requester(world: FollowWorld) -> N
 @pytest.mark.parametrize(
     ("environment", "cadence", "next_search"),
     [
-        (Environment.PROD, "20 3,15 * * *", "2026-11-27T15:10:00"),
-        (Environment.STAGING, "50 3,15 * * *", "2026-11-27T15:40:00"),
+        (Environment.PROD, "10 3,15 * * *", "2026-11-27T15:10:00"),
+        (Environment.STAGING, "40 3,15 * * *", "2026-11-27T15:40:00"),
     ],
 )
-def test_the_status_reads_the_environments_grab_cadence_and_next_search(
+def test_the_status_reads_the_environments_search_cadence_and_next_search(
     world: FollowWorld, environment: Environment, cadence: str, next_search: str
 ) -> None:
-    """The cron the grab runs on, and the next minute the search cron matches, with its offset."""
+    """The cron the search runs on, and the next minute it matches, with its offset (row 396)."""
     world.clock = datetime(2026, 11, 27, 12, 0).timestamp()
 
     schedule = _triggers(world, environment).status(actor(ALICE))
@@ -368,23 +368,23 @@ def test_the_status_reads_the_environments_grab_cadence_and_next_search(
 
 
 def test_a_dev_instance_schedules_nothing_so_it_announces_no_next_search(world: FollowWorld) -> None:
-    """Dev has no scheduler app: the cadence is prod's, and no search is announced."""
+    """Dev has no scheduler app: the cadence is prod's search, and no search is announced."""
     schedule = _triggers(world, Environment.DEV).status(actor(ALICE))
 
-    assert (schedule.cadence, schedule.next_search) == ("20 3,15 * * *", None)
+    assert (schedule.cadence, schedule.next_search) == ("10 3,15 * * *", None)
 
 
 @pytest.mark.parametrize(
     ("environment", "jobs", "cadence", "next_search"),
     [
-        (Environment.STAGING, {}, "50 3,15 * * *", "2026-11-27T15:40:00"),
+        (Environment.STAGING, {}, "40 3,15 * * *", "2026-11-27T15:40:00"),
         (
             Environment.DEV,
             {"search": {"enabled": True, "cron": "5 13 * * *"}, "grab": {"cron": "15 13 * * *"}},
-            "15 13 * * *",
+            "5 13 * * *",
             "2026-11-27T13:05:00",
         ),
-        (Environment.PROD, {"search": {"enabled": False}}, "20 3,15 * * *", None),
+        (Environment.PROD, {"search": {"enabled": False}}, "10 3,15 * * *", None),
     ],
     ids=["catalogue", "saved", "search-off"],
 )
@@ -395,7 +395,7 @@ def test_with_the_scheduler_on_the_status_reads_the_catalogue(
     cadence: str,
     next_search: str | None,
 ) -> None:
-    """``schedules.enabled``: the grab's cron and the next search are the scheduler's own, per job."""
+    """``schedules.enabled``: the search's cron and its next run are the scheduler's own, per job."""
     world.clock = datetime(2026, 11, 27, 12, 0).timestamp()
     schedules = SchedulesConfig.model_validate({"enabled": True, "jobs": jobs})
 

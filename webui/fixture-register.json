@@ -50,7 +50,7 @@
     },
     "CADENCE_CRON": {
       "class": "served",
-      "why": "the grab cadence, read off the live scheduler",
+      "why": "the search cadence, read off the live scheduler",
       "seed": null,
       "converted": "L13r phase r·2 — the engine's literal died; the follows tab reads `readAcquisitionStatus`"
     },
