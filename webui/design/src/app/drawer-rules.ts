@@ -9,9 +9,11 @@
 // THE LINE FOLLOWS THE HEADING, NOT THE FIRST ENTRY. Following the first entry left a heading shown
 // on the cut, its entries under it, with no line above it: at 1280 × 560, after a jump back to the top,
 // « SYSTÈME » read as the end of « Découvrir », two groups merged. The heading is what names the group,
-// so the line goes with it: drawn once the heading's TEXT is seen whole above the cut (the text's own
-// box, not the element's, whose padding would draw the line over an empty band), not drawn while any
-// of it is below. A heading the rail does not draw (folded) leaves the decision to the first entry.
+// so the line goes with it: drawn once the INK of the heading's text is seen whole above the cut, not
+// drawn while the cut slices it. Not the element's box, whose padding would draw the line over an empty
+// band; not the text's line box either (a range over it), whose leading under the capitals left
+// « CONFIGURATION » read whole on the cut, with no line, at 1280 × 680–682. A heading the rail does not
+// draw (folded) leaves the decision to the first entry.
 //
 // THE LINE IS MADE TRANSPARENT, NEVER REMOVED. Its width stays, so the layout does not move when the
 // mark changes — a moved layout would move the heading the observer reads, and the mark would chase
@@ -28,8 +30,8 @@
 // most once a frame: a frame requested from a scroll event runs before that frame paints.
 //
 // A RESIZE IS READ FROM THE NAVIGATION'S OWN SIZE. Its height is the cut. The intersection observer
-// alone missed it: a window grown from 810 to 820 px took the maquette's heading text wholly above the
-// cut while the heading's element (its bottom padding) and the first entry stayed cut — no ratio
+// alone missed it: a window grown from 810 to 820 px took the maquette's heading wholly above the cut
+// while the heading's element (its bottom padding) and the first entry stayed cut — no ratio
 // crossed 0 or 1, no record came, and the heading stayed without its line. A resize observer on the
 // navigation reads every change of the cut, before the frame paints; the intersection observer stays
 // for what moves the headings and entries inside an unchanged cut.
@@ -41,7 +43,7 @@ export const UNRULED = "data-unruled";
  * Says whether a group draws its line.
  *
  * Args:
- *     headBottom: The bottom of what heads the group — its heading's text, or its first entry
+ *     headBottom: The bottom of what heads the group — its heading's ink, or its first entry
  *         when the heading is not drawn — in viewport pixels.
  *     cutBottom: The bottom of the navigation's visible area, in viewport pixels.
  *
@@ -65,6 +67,36 @@ interface Head {
   first: Element;
 }
 
+/** The canvas the headings' glyphs are measured on, made at the first measure. */
+let measure: CanvasRenderingContext2D | null = null;
+
+/**
+ * Reads the bottom of a heading's ink: its lowest glyph, on the heading's own font.
+ *
+ * The glyphs' extent comes from the canvas, on the same font; it is placed on the heading's last
+ * baseline — the content box's bottom, less the half-leading and the font's descent.
+ *
+ * Args:
+ *     heading: The heading, drawn.
+ *
+ * Returns:
+ *     The bottom of its ink, in viewport pixels.
+ */
+function inkBottom(heading: Element): number {
+  const style = getComputedStyle(heading);
+  const bottom = heading.getBoundingClientRect().bottom
+    - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth);
+  measure ??= document.createElement("canvas").getContext("2d");
+  if (!measure) return bottom;
+  measure.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const words = heading.textContent?.trim() ?? "";
+  const metrics = measure.measureText(style.textTransform === "uppercase" ? words.toUpperCase() : words);
+  const content = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+  const line = style.lineHeight === "normal" ? content : parseFloat(style.lineHeight);
+  const baseline = bottom - (line - content) / 2 - metrics.fontBoundingBoxDescent;
+  return baseline + metrics.actualBoundingBoxDescent;
+}
+
 /**
  * Reads the bottom of what heads a group.
  *
@@ -72,15 +104,11 @@ interface Head {
  *     head: The group's heading and first entry.
  *
  * Returns:
- *     The bottom of the heading's text, in viewport pixels, when the heading is drawn; else the
+ *     The bottom of the heading's ink, in viewport pixels, when the heading is drawn; else the
  *     bottom of the first entry.
  */
 function headBottom(head: Head): number {
-  if (head.heading?.getClientRects().length) {
-    const range = document.createRange();
-    range.selectNodeContents(head.heading);
-    return range.getBoundingClientRect().bottom;
-  }
+  if (head.heading?.getClientRects().length) return inkBottom(head.heading);
   return head.first.getBoundingClientRect().bottom;
 }
 
@@ -124,7 +152,14 @@ export function installGroupRules(nav: HTMLElement): () => void {
   nav.addEventListener("scroll", onScroll, { passive: true });
   const resizer = new ResizeObserver(markAll);
   resizer.observe(nav);
+  // The glyphs are measured on the heading's font: read again once the web fonts are in, in case the
+  // first reading measured a fallback's.
+  let live = true;
+  void document.fonts?.ready.then(() => {
+    if (live) markAll();
+  });
   return () => {
+    live = false;
     observer.disconnect();
     resizer.disconnect();
     nav.removeEventListener("scroll", onScroll);

@@ -10,11 +10,18 @@ import { ruled } from "./drawer-rules";
 // The pinned menu at 1280 × 560: the navigation's cut at 324 px; « Système »'s heading text ending
 // above it, at 311 px, its first entry ending below it.
 const CUT = 324;
+// The pinned menu at 1280 × 680: the cut at 444 px, in the leading under « CONFIGURATION »'s capitals,
+// whose ink ends at 444.41 px and whose line box ends at 447 px.
+const LEADING_CUT = 444;
 
 describe("a navigation group's line", () => {
   it("is drawn once the heading's text ends above the cut, its entries below it", () => {
     expect(ruled(311, CUT)).toBe(true);
     expect(ruled(CUT, CUT)).toBe(true);
+  });
+
+  it("is drawn when the cut runs through the leading under the heading's ink", () => {
+    expect(ruled(444.41, LEADING_CUT)).toBe(true);
   });
 
   it("is not drawn while any of the heading's text is below the cut", () => {
