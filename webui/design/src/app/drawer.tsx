@@ -99,8 +99,9 @@ export function NavigationDrawer(): ReactElement {
   const navigation = useRef<HTMLElement>(null);
   const groups = grouped(rights);
   const extras = drawerExtraGroups();
-  // WHAT THE GROUP RULES HOLD ON TO: each group's first entry. They are installed again only when
-  // that set changes; a scroll listener and an observer follow the scroll and every resize.
+  // WHAT THE GROUP RULES HOLD ON TO: each group, its heading and its first entry. They are installed
+  // again only when the set of groups, named by their first entries, changes; a scroll listener and an
+  // observer follow the scroll and every resize.
   const firstEntries = [
     ...groups.map((group) => group.rows[0]?.id),
     ...extras.map((group) => group.entries[0]?.id),
@@ -118,8 +119,9 @@ export function NavigationDrawer(): ReactElement {
   // this cleanup, measured, so that entry stays open on its own.
   useLayoutEffect(() => installDrawerDismissGesture(), []);
 
-  // A GROUP DRAWS ITS LINE ONCE ITS FIRST ENTRY IS ABOVE THE CUT (`drawer-rules.ts`), so the
-  // appearance's line on the cut is never doubled by a group whose heading the cut hides.
+  // A GROUP DRAWS ITS LINE ONCE ITS HEADING IS SEEN WHOLE ABOVE THE CUT (`drawer-rules.ts`), so the
+  // appearance's line on the cut is never doubled by a group whose heading the cut hides, and a heading
+  // seen on the cut always has its line.
   useLayoutEffect(
     () => (navigation.current ? installGroupRules(navigation.current) : undefined),
     [firstEntries],

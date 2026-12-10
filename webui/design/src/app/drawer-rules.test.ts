@@ -1,25 +1,26 @@
-// A navigation group draws its line only once its first entry is above the cut.
+// A navigation group draws its line only once its heading is seen whole above the cut.
 //
 // WHAT THIS HOLDS, AND WHAT IT CANNOT. The decision, on the geometry the menu measures. Whether one
-// line is PAINTED between the last entry seen and the appearance — the defect itself — needs a
-// layout: `webui/harness/drawer_dividers.py` reads it in a browser.
+// line is PAINTED between the last entry seen and the appearance, and whether every heading seen has
+// its line — the defects themselves — needs a layout: `webui/harness/drawer_dividers.py` reads them in
+// a browser.
 import { describe, expect, it } from "vitest";
 import { ruled } from "./drawer-rules";
 
-// The pinned menu at 1280 × 660: the navigation's cut at 424 px, « Configuration »'s first entry
-// (« Réglages ») ending at 497 px, under its heading at 428.
-const CUT = 424;
+// The pinned menu at 1280 × 560: the navigation's cut at 324 px; « Système »'s heading text ending
+// above it, at 311 px, its first entry ending below it.
+const CUT = 324;
 
 describe("a navigation group's line", () => {
-  it("is not drawn while the group's first entry ends below the cut", () => {
-    expect(ruled(497, CUT)).toBe(false);
-    // Cut through the entry: the entry is not seen whole, its line would separate nothing whole.
-    expect(ruled(CUT + 10, CUT)).toBe(false);
+  it("is drawn once the heading's text ends above the cut, its entries below it", () => {
+    expect(ruled(311, CUT)).toBe(true);
+    expect(ruled(CUT, CUT)).toBe(true);
   });
 
-  it("is drawn once the first entry ends above the cut, or on it", () => {
-    expect(ruled(300, CUT)).toBe(true);
-    expect(ruled(CUT, CUT)).toBe(true);
+  it("is not drawn while any of the heading's text is below the cut", () => {
+    // Cut through the heading: the heading is not seen whole, its line would separate nothing whole.
+    expect(ruled(CUT + 6, CUT)).toBe(false);
+    expect(ruled(CUT + 60, CUT)).toBe(false);
   });
 
   it("forgives half a pixel, the rounding of a fractional layout", () => {
