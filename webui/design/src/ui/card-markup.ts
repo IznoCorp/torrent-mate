@@ -45,10 +45,15 @@ import {
   type StatusTone,
 } from "./variants";
 
-/** What stands at a card's left: a poster that leads somewhere, or a folder. */
+/**
+ * What stands at a card's left: a poster that leads somewhere, a folder, or a
+ * picture that leads nowhere — `CardPoster`'s own `span`, for a card that is no
+ * medium and opens no sheet (a decision's, a tracker's outage).
+ */
 export type CardSide =
   | { poster: string; attributes: MarkupAttributes }
-  | { folderIcon: string; folderLabel: string; attributes: MarkupAttributes };
+  | { folderIcon: string; folderLabel: string; attributes: MarkupAttributes }
+  | { picture: string };
 
 /**
  * One mark a card says beside its state: a toned chip, a coloured dot whose word
@@ -128,10 +133,11 @@ function markMarkup(mark: CardMark): string {
 /**
  * The card's left: its poster, or its folder.
  *
- * @param side The poster's picture and control, or the folder's icon, word and control.
+ * @param side The poster's picture and control, the folder's icon, word and control, or a picture alone.
  * @returns The side's markup.
  */
 function sideMarkup(side: CardSide): string {
+  if ("picture" in side) return `<span class="poster ${posterFrame()}" data-part="card/poster">${side.picture}</span>`;
   if ("poster" in side) {
     return `<button class="poster ${posterFrame()}" data-part="card/poster"${attributesMarkup(side.attributes)}>${side.poster}</button>`;
   }

@@ -401,6 +401,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   });
 }
 
+// What a tracker's card is marked by, among the cards that are no medium (R46).
+const NON_MEDIUM_TRACKER = "tracker";
 // The tone of an outage's chip: the engine lifts it on its own, so it WAITS (DECIDED 3).
 const OUTAGE_TONE = RUNG_TONE.waiting;
 
@@ -426,13 +428,10 @@ export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string 
     : i18next.t("screens.acquisition.outage.causeSince", { tracker: outage.tracker, time: momentOf(outage.since) });
   return cardMarkup({
     title: i18next.t("screens.acquisition.outage.title", values),
-    attributes: { "data-outage": outage.tracker },
-    side: {
-      folderIcon: icons.transfer,
-      // THE WORD THE TORRENT PANEL NAMES A TRACKER BY: one word for one thing.
-      folderLabel: i18next.t("screens.torrents.panel.tracker"),
-      attributes: { "aria-label": i18next.t("screens.acquisition.outage.title", values), ...door },
-    },
+    // NO MEDIUM, NO SHEET (R46): a tracker's card says it is not a medium, and its picture leads
+    // nowhere — the tracker's icon over its name, as a decision's card draws its kind.
+    attributes: { "data-outage": outage.tracker, "data-nonmedia": NON_MEDIUM_TRACKER },
+    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: outage.tracker }) },
     body: door ?? {},
     subtitle: i18next.t(outage.waiting === 0 ? "screens.acquisition.outage.none" : "screens.acquisition.outage.waiting",
       values),
