@@ -2943,6 +2943,7 @@
         "quality": "Qualité",
         "files": "Fichiers publiés — {{total}} au total",
         "nfo": "Fiche technique (fichier NFO)",
+        "mediainfo": "Rapport MediaInfo de la vidéo principale",
         "description": "Texte de présentation",
         "unknown": "Non déterminé"
       },

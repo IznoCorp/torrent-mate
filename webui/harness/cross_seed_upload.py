@@ -31,7 +31,7 @@ R453 (R-L23-d) — the confirmation names what is published, before any call:
    are sent are named; nothing is called until confirmed, nothing on « Annuler »;
 4b. at 320 px the release name breaks inside the confirmation, never past its edge;
 4c. it draws the whole sheet (K7 O-1 = A) — title, category, language, quality,
-    files, information file, description — over the whole phone;
+    files, information file, MediaInfo report, description — over the whole phone;
 4d. `torrents-cross-seed-upload-blocked`: what TorrentMate will not send is said,
     and no button publishes.
 
@@ -321,9 +321,9 @@ async def main():
                       and called == 0, f"{dialog!r} · called {called}")
         sheet = await page.evaluate(SHEET, [UPLOADABLE, "v3x.club"])
         parts = [sheet[key] for key in ("title", "category", "language", "quality")] + [
-            file["name"] for file in sheet["files"]] + [sheet["nfo"], sheet["description"]]
+            file["name"] for file in sheet["files"]] + [sheet["nfo"], sheet["mediainfo"], sheet["description"]]
         journal.check("R453 the confirmation draws the whole sheet: title, category, language, quality, files, "
-                      "information file and description",
+                      "information file, MediaInfo report and description",
                       dialog is not None and all(part and part in dialog for part in parts),
                       repr([part[:60] for part in parts if part not in (dialog or "")]))
         box = await page.evaluate(BOX)

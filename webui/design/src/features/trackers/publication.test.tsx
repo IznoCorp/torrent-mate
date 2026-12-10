@@ -163,7 +163,8 @@ function tracker(engineEnabled: boolean): Tracker {
 function sheet(fields: Partial<Schemas["PublicationSheet"]> = {}): Schemas["PublicationSheet"] {
   return {
     tracker: TRACKER, digest: "digest-drawn", title: "Release.2026.MULTi.1080p.WEB.H264-TEAM", category: "Category-Words",
-    language: "Language-Words", quality: "Quality-Words", nfo: "Complete name : Release.mkv", description: "A synopsis.",
+    language: "Language-Words", quality: "Quality-Words", nfo: "Release notes by TEAM", description: "A synopsis.",
+    mediainfo: "Complete name : Release.mkv",
     files: [{ name: "Release.2026.MULTi.1080p.WEB.H264-TEAM.mkv", size: 4_300_000_000 }], totalSize: 4_300_000_000,
     issues: [], drafts: false, draftIssues: [], ...fields,
   };
@@ -237,8 +238,29 @@ describe("the confirmation draws the sheet (K7-G2, G3)", () => {
     expect(descriptor.size).toBe("full");
     for (const part of [
       sent.title, sent.category!, sent.language!, sent.quality!, sent.nfo!, sent.description!, sent.files[0].name,
+      sent.mediainfo!,
     ]) expect(drawn).toContain(part);
     expect(shown.sent).toEqual([]);
+  });
+
+  it("draws the MediaInfo report beside the NFO, word for word in the fixed-width face", async () => {
+    const descriptor = await openUpload();
+    const excerpts = descriptor.body.flatMap((one) => one.type === "excerpt" ? [[one.label, one.text, one.columns]] : []);
+    const words = fr.verbs.crossSeed.sheet;
+
+    expect(excerpts).toEqual([
+      [words.nfo, "Release notes by TEAM", true],
+      [words.mediainfo, "Complete name : Release.mkv", true],
+      [words.description, "A synopsis.", false],
+    ]);
+  });
+
+  it("says a report the video could not give unknown, never an empty block", async () => {
+    shown.sheet = sheet({ mediainfo: null });
+    const descriptor = await openUpload();
+    const said = descriptor.body.flatMap((one) => one.type === "excerpt" ? [[one.label, one.text]] : []);
+
+    expect(said).toContainEqual([fr.verbs.crossSeed.sheet.mediainfo, fr.verbs.crossSeed.sheet.unknown]);
   });
 
   it("sends the digest of the sheet drawn, and leaves now or not at all", async () => {

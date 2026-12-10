@@ -79,6 +79,7 @@ export function sheetOf(origin: { infoHash: string; name: string }, tracker: str
     language: written.language,
     quality: written.quality,
     nfo: filled(written.nfo),
+    mediainfo: filled(written.mediainfo),
     description: filled(written.description),
     files,
     totalSize: files.reduce((sum, file) => sum + file.size, 0),
