@@ -1,5 +1,7 @@
 """A dead worker's ``pipeline_run`` row and ``pipeline.lock`` are closed when its request settles.
 
+A ``running`` row no request holds, whose process is gone, is closed by the supervisor's sweep.
+
 A worker killed outright finalizes nothing: its row stays ``running`` and the lock keeps its pid. One
 tick at a time over a ``tmp_path`` ``app.db`` and library store: the launcher is a fake (no process
 starts or is signalled), liveness is the set of process ids the test declares alive, the clock is the
@@ -29,7 +31,7 @@ from personalscraper.app.supervisor.model import (
     Settlement,
 )
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.supervisor.supervisor import ORPHAN_SWEEP_INTERVAL_S, Supervisor
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import ensure_library_schema
@@ -130,6 +132,23 @@ class _Machine:
             conn.close()
         assert found is not None
         return found[0], found[1]
+
+    def started_at(self, uid: str) -> float:
+        """Read *uid*'s start.
+
+        Args:
+            uid: The run.
+
+        Returns:
+            Its ``started_at``.
+        """
+        conn = sqlite3.connect(self.library)
+        try:
+            found = conn.execute("SELECT started_at FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
+        finally:
+            conn.close()
+        assert found is not None
+        return float(found[0])
 
     def settlement(self, uid: RunUid) -> tuple[RequestState, Settlement | None]:
         """Read the request's state and settlement.
@@ -246,6 +265,7 @@ class TestWhatIsLeftAlone:
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
         machine.open_row("another-run", _OTHER_PID)
+        machine.alive.add(_OTHER_PID)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
 
@@ -316,3 +336,87 @@ class TestCloseAbandoned:
 
         assert PipelineRunWriter(db_path).close_abandoned("uid", "killed") is False
         assert not db_path.exists()
+
+
+class TestAnOrphanRow:
+    """A ``running`` row no request holds, whose process is gone (P25 D-1): the supervisor settles it."""
+
+    def test_a_dead_process_row_with_no_request_is_closed_killed_at_its_last_sign(self, machine: _Machine) -> None:
+        """No request names it, its pid is dead: the next tick closes it ``killed``, ended at its last step."""
+        machine.open_row("orphan", _OTHER_PID)
+        started_at = machine.started_at("orphan")
+        writer = PipelineRunWriter(machine.library)
+        writer.update_step("orphan", "ingest", started_at, started_at + 100.0, "success")
+        writer.update_step("orphan", "sort", started_at + 100.0, started_at + 160.0, "success")
+
+        machine.supervisor.tick_admission()
+
+        assert machine.row("orphan") == ("killed", started_at + 160.0)
+
+    def test_a_dead_process_row_with_no_step_ends_where_it_started(self, machine: _Machine) -> None:
+        """No step recorded: its end is its start, never the instant it was found (days later)."""
+        machine.open_row("orphan", _OTHER_PID)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.row("orphan") == ("killed", machine.started_at("orphan"))
+
+    def test_a_live_process_row_stays_running(self, machine: _Machine) -> None:
+        """A process that still runs (a CLI run, a v0 runner) owns its row."""
+        machine.open_row("cli-run", _OTHER_PID)
+        machine.alive.add(_OTHER_PID)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.row("cli-run") == ("running", None)
+
+    def test_a_row_with_no_pid_stays_running(self, machine: _Machine) -> None:
+        """No pid, nothing tells it is gone: the row is left as it is."""
+        machine.open_row("no-pid", _OTHER_PID)
+        conn = sqlite3.connect(machine.library)
+        try:
+            conn.execute("UPDATE pipeline_run SET pid = NULL WHERE run_uid = 'no-pid'")
+            conn.commit()
+        finally:
+            conn.close()
+
+        machine.supervisor.tick_admission()
+
+        assert machine.row("no-pid") == ("running", None)
+
+    def test_a_running_requests_row_is_left_to_its_settlement(self, machine: _Machine) -> None:
+        """A row a running request holds is the settlement's (its worker silent but alive keeps it)."""
+        uid, pid = machine.start_worker()
+        machine.open_row(uid, pid)
+        machine.supervisor.tick_admission()
+
+        assert machine.row(uid) == ("running", None)
+
+    def test_a_row_orphaned_later_is_closed_at_the_next_sweep(self, machine: _Machine) -> None:
+        """The sweep comes back every interval, not on every admission tick."""
+        machine.supervisor.tick_admission()
+        machine.open_row("orphan", _OTHER_PID)
+
+        machine.now += 2.0
+        machine.supervisor.tick_admission()
+        assert machine.row("orphan") == ("running", None)
+
+        machine.now += ORPHAN_SWEEP_INTERVAL_S
+        machine.supervisor.tick_admission()
+        assert machine.row("orphan")[0] == "killed"
+
+    def test_an_unreadable_store_is_logged_and_the_tick_goes_on(
+        self, machine: _Machine, logged_events: LoggedEvents
+    ) -> None:
+        """A store that cannot be read costs the sweep alone: the request still settles."""
+        uid, pid = machine.start_worker()
+        machine.library.write_bytes(b"not a database " * 100)
+        machine.launcher.exit(uid, -15)
+        machine.alive.discard(pid)
+        machine.now += ORPHAN_SWEEP_INTERVAL_S
+
+        with logged_events() as events:
+            machine.supervisor.tick_admission()
+
+        assert "supervisor.orphan_sweep_unread" in [event["event"] for event in events]
+        assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.KILLED)
