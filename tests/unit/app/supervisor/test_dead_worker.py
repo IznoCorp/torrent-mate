@@ -385,11 +385,19 @@ class TestAnOrphanRow:
         assert machine.row("no-pid") == ("running", None)
 
     def test_a_running_requests_row_is_left_to_its_settlement(self, machine: _Machine) -> None:
-        """A row a running request holds is the settlement's (its worker silent but alive keeps it)."""
+        """A row a running request holds is the settlement's, even when the pid it names is dead.
+
+        The row still names a placeholder (the reserving process's pid, gone before ``update_pid``)
+        while the request's worker lives: the sweep, due again, must not close the request's run.
+        """
         uid, pid = machine.start_worker()
-        machine.open_row(uid, pid)
+        machine.open_row(uid, _OTHER_PID)
+        machine.now += ORPHAN_SWEEP_INTERVAL_S
+        assert machine.now - 1000.0 < STALE_AFTER_S  # its heartbeat is not stale: the request stays running
+
         machine.supervisor.tick_admission()
 
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
         assert machine.row(uid) == ("running", None)
 
     def test_a_row_orphaned_later_is_closed_at_the_next_sweep(self, machine: _Machine) -> None:
