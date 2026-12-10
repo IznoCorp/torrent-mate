@@ -820,10 +820,11 @@ class _Bucket(StrEnum):
     IN_FLIGHT = "in_flight"
 
 
-#: K3's episode state (``derive_episode_state``) → the bucket of a row no tunnel carries.
+#: K3's episode state (``derive_episode_state``) → the bucket of a row no tunnel carries. ``pending`` (no
+#: release found yet) is in flight: the next search lifts it, never his hand (ruling Q7, row 393).
 _BUCKET_OF_STATE: Final = {
     "to_grab": _Bucket.TAKEABLE,
-    "pending": _Bucket.BLOCKED,
+    "pending": _Bucket.IN_FLIGHT,
     "unverified": _Bucket.IN_FLIGHT,
     "acquiring": _Bucket.IN_FLIGHT,
     "absorbed": _Bucket.IN_FLIGHT,
@@ -834,9 +835,10 @@ def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
     """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
 
     A row ``searching`` is in flight. Any other open row takes K3's own derivation
-    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable, ``pending`` (searched,
-    concluded, nothing takeable) is blocked, and ``unverified`` (never searched, or an outage:
-    panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight.
+    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable; ``pending`` (searched,
+    concluded, nothing takeable: the next search may find it), ``unverified`` (never searched, or an
+    outage: panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight. No row is blocked: « À
+    traiter » holds only what the operator's hand alone unblocks (ruling Q7).
 
     Args:
         acquisition: The acquisition.
