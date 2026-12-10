@@ -100,7 +100,7 @@ export function NavigationDrawer(): ReactElement {
   const groups = grouped(rights);
   const extras = drawerExtraGroups();
   // WHAT THE GROUP RULES HOLD ON TO: each group's first entry. They are installed again only when
-  // that set changes; the observer follows the scroll and every resize by itself.
+  // that set changes; a scroll listener and an observer follow the scroll and every resize.
   const firstEntries = [
     ...groups.map((group) => group.rows[0]?.id),
     ...extras.map((group) => group.entries[0]?.id),
