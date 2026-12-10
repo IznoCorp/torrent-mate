@@ -71,7 +71,9 @@ def read_client(torrent: TorrentConfig, session: ClientSession) -> ClientEntries
 def own_entries(items: Iterable[TorrentItem], torrent: TorrentConfig) -> tuple[TorrentItem, ...]:
     """Keep the entries this instance owns in a shared client.
 
-    ``scoped`` says which by the scope; an unscoped instance also leaves out the sandboxes it lists.
+    ``scoped`` says which by the scope; an unscoped instance also leaves out the sandboxes it lists. A
+    sandbox also requires every instance tag, as its triage does: a torrent filed under its category by
+    hand, untagged, is not one it added, and none of the web's reads or gestures may reach it.
 
     Args:
         items: Torrents as the client lists them.
@@ -80,8 +82,14 @@ def own_entries(items: Iterable[TorrentItem], torrent: TorrentConfig) -> tuple[T
     Returns:
         This instance's entries, in the client's order.
     """
+    scope = torrent.active_scope()
     sandboxes = torrent.active_sandbox_categories()
-    return tuple(item for item in scoped(items, torrent.active_scope()) if not in_sandbox(item.category, sandboxes))
+    required = () if scope is None or isinstance(scope, ProductionScope) else scope.instance_tags
+    return tuple(
+        item
+        for item in scoped(items, scope)
+        if not in_sandbox(item.category, sandboxes) and all(tag in (item.tags or []) for tag in required)
+    )
 
 
 def is_cross_seed(item: TorrentItem, scope: ClientScope | None) -> bool:
