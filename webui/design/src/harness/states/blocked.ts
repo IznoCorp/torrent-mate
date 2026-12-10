@@ -187,7 +187,7 @@ export function blockedStates(): NamedState[] {
       "À traiter — aucun disque de la médiathèque n'a la place, POSÉ sur President Curtis (le back-end lira l'espace des disques — BK1)",
       [[SECOND_SERIES, "library_full", { size: 4_200_000_000 }]]),
     posed("acq-block-tracker-unreachable",
-      "À traiter — c411 ne répond pas, POSÉ sur Silo · S03 : UNE carte « c411 injoignable — 1 acquisition en attente », Silo · S03 reste dans « En cours » (le back-end lira la joignabilité du tracker — BK6)",
+      "À traiter — c411 ne répond pas, POSÉ sur Silo · S03 : UNE carte « C411 injoignable — 1 acquisition en attente », Silo · S03 reste dans « En cours » (le back-end lira la joignabilité du tracker — BK6)",
       [[SEASON_IN_FLIGHT, "tracker_unreachable", { tracker: "c411" }]]),
     posed("acq-block-provider-unreachable",
       "À traiter — TMDB ne répond pas, l'identification attend, POSÉ sur Conclave",
