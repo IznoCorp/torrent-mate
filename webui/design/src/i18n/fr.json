@@ -2183,6 +2183,7 @@
         "category_unknown": "La catégorie à choisir sur le tracker n'a pas pu être déterminée.",
         "language_unknown": "La langue n'a pas pu être déterminée avec certitude.",
         "quality_unknown": "La qualité (source et définition) n'a pas pu être déterminée avec certitude.",
+        "audio_codec_unknown": "Le nom de cette version ne donne pas le codec audio, que le tracker exige, et ses pistes ne le disent pas.",
         "archive_files": "Le contenu est dans une archive (zip, rar…), que les trackers refusent.",
         "forbidden_source": "Cette version a une source interdite (filmée en salle ou copie de travail).",
         "banned_team": "L'équipe qui a fait cette version est refusée par le tracker.",

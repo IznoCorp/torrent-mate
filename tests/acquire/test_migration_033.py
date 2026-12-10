@@ -138,6 +138,7 @@ def test_the_lists_are_those_of_the_design() -> None:
         "category_unknown",
         "language_unknown",
         "quality_unknown",
+        "audio_codec_unknown",
         "archive_files",
         "forbidden_source",
         "banned_team",

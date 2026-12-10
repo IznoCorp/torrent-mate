@@ -3288,10 +3288,10 @@ export interface components {
             uploading: boolean;
         };
         /**
-         * @description WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4). And what stops a queued DRAFT before it is sent (K7-G18): `drafts_full`, the tracker already holds the maximum number of the account's drafts; `draft_there`, a draft of the same name is already on it
+         * @description WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `audio_codec_unknown` (the release's name gives no audio codec, which the tracker asks in it, and its tracks do not say it), `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4). And what stops a queued DRAFT before it is sent (K7-G18): `drafts_full`, the tracker already holds the maximum number of the account's drafts; `draft_there`, a draft of the same name is already on it
          * @enum {string}
          */
-        UploadIssue: "medium_unidentified" | "kind_unsupported" | "category_unknown" | "language_unknown" | "quality_unknown" | "archive_files" | "forbidden_source" | "banned_team" | "several_seasons" | "file_too_large" | "upload_key_missing" | "tracker_unsupported" | "sheet_changed" | "rules_unread" | "already_there" | "conditions_changed" | "interrupted" | "drafts_full" | "draft_there";
+        UploadIssue: "medium_unidentified" | "kind_unsupported" | "category_unknown" | "language_unknown" | "quality_unknown" | "audio_codec_unknown" | "archive_files" | "forbidden_source" | "banned_team" | "several_seasons" | "file_too_large" | "upload_key_missing" | "tracker_unsupported" | "sheet_changed" | "rules_unread" | "already_there" | "conditions_changed" | "interrupted" | "drafts_full" | "draft_there";
         /** @description a publication that may be online, or a draft of one kept on the tracker */
         CrossSeedPublication: {
             /**
@@ -3338,7 +3338,7 @@ export interface components {
             issues: components["schemas"]["UploadIssue"][];
             /** @description whether this tracker keeps drafts and TorrentMate can write them (K7-G14) */
             drafts: boolean;
-            /** @description what stops a DRAFT (O-4 = A): `issues` without `category_unknown`, `language_unknown` and `quality_unknown`, which are filled in on the site and left out of what is sent, never defaulted */
+            /** @description what stops a DRAFT (O-4 = A): `issues` without `category_unknown`, `language_unknown`, `quality_unknown` and `audio_codec_unknown`, which are filled in on the site (the title is edited there) and left out of what is sent, never defaulted */
             draftIssues: components["schemas"]["UploadIssue"][];
         };
         /** @description an ORIGIN entry's cross-seed (demand B): one pair per OTHER tracker eligible for it. The backend must ATTEMPT every eligible, switched-on tracker — the engine today stops at the first verified injection (DESIGN fact 16) — and must KEEP a state for the pairs no event fires for. invented: no fixture exists for the cross-seed (L17 DESIGN § 2.3) */

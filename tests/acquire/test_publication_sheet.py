@@ -839,12 +839,11 @@ def test_a_blocked_sheet_asks_c411_nothing(
     assert asked == (["GET"] if issues == ("rules_unread",) else [])
 
 
-def test_what_stops_a_draft_is_every_issue_but_the_three_filled_in_on_the_site() -> None:
-    """O-4: the category, the language and the quality are left to him."""
-    assert draft_issues(UPLOAD_ISSUES) == tuple(
-        issue for issue in UPLOAD_ISSUES if issue not in ("category_unknown", "language_unknown", "quality_unknown")
-    )
-    assert draft_issues(("category_unknown", "language_unknown", "quality_unknown")) == ()
+def test_what_stops_a_draft_is_every_issue_but_the_four_filled_in_on_the_site() -> None:
+    """O-4: the category, the language, the quality and the name's audio codec are left to him."""
+    on_the_site = ("category_unknown", "language_unknown", "quality_unknown", "audio_codec_unknown")
+    assert draft_issues(UPLOAD_ISSUES) == tuple(issue for issue in UPLOAD_ISSUES if issue not in on_the_site)
+    assert draft_issues(on_the_site) == ()
     assert draft_issues(("archive_files", "language_unknown")) == ("archive_files",)
 
 
@@ -916,7 +915,23 @@ def test_a_name_the_tracks_cannot_mend_is_stopped_before_anything_is_sent(tmp_pa
         asked = len(http.calls)
 
     assert sheet.publication.title == _LUPIN
-    assert ("language_unknown", "quality_unknown") == tuple(
-        issue for issue in sheet.issues if issue in ("language_unknown", "quality_unknown")
+    assert ("language_unknown", "audio_codec_unknown") == tuple(
+        issue for issue in sheet.issues if issue in ("language_unknown", "quality_unknown", "audio_codec_unknown")
     )
     assert asked == 0
+
+
+def test_a_missing_audio_codec_is_said_and_keeps_the_draft_s_quality(tmp_path: Path) -> None:
+    """The name's missing codec is its own issue: a draft may go, its source and resolution kept."""
+    name = "Film.2024.VFF.1080p.BluRay.x264-GRP"
+    tracks = (_VIDEO, FakeTrack("audio", lang="fr-FR", codec="A_MS/ACM", channels=2))
+
+    with responses.RequestsMock(assert_all_requests_are_fired=False):
+        sheet = _sheet(tmp_path, [f"{name}.mkv"], streams=FakeStreams(tracks), publisher=_c411())
+
+    assert sheet.publication.title == name
+    assert "audio_codec_unknown" in sheet.issues
+    assert "quality_unknown" not in sheet.issues
+    assert "audio_codec_unknown" not in draft_issues(sheet.issues)
+    kept = as_draft(sheet)
+    assert (kept.title, kept.source, kept.resolution) == (name, "BluRay", "1080p")

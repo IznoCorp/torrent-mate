@@ -6,12 +6,15 @@ validator, as ``docs/reference/c411-api.md`` « Naming » records them. Two of t
 the two a release made elsewhere most often breaks:
 
 * the French audio is said by a precise tag: ``FRENCH`` and ``VF`` alone are refused, and ``MULTI``
-  needs one after it (``VFF``, ``VFQ``, ``VFI``, ``VF2``…);
+  needs ``VFF``, ``VFQ``, ``VFI`` or ``VF2`` after it;
 * the audio codec is named (``EAC3``, ``AC3``, ``AAC``, ``DTS``, ``TrueHD``…), its channels after it.
 
 The name TorrentMate proposes is the release's own with only those tokens written in, read from the
 audio tracks of its files. What the tracks do not say is never guessed: that part of the name is left as
 it is, and :func:`name_faults` says what C411 would refuse in it.
+
+The tags are read after the medium's title, as the sheet reads them: a title word (``The French
+Dispatch``) is neither a language tag nor a codec.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ __all__ = ["c411_name", "name_faults"]
 
 #: The precise French tags C411 takes (its validator's list).
 _PRECISE: Final = frozenset({"TRUEFRENCH", "VFF", "VFI", "VFQ", "VF2", "VFB", "VOF"})
+#: The precise French tags C411 takes after ``MULTI`` (``multi_requires_vf_type``).
+_AFTER_MULTI: Final = frozenset({"VFF", "VFQ", "VFI", "VF2"})
 #: The French tags C411 refuses for being imprecise, and the tag that replaces ``SUBFRENCH``.
 _IMPRECISE: Final = frozenset({"FRENCH", "VF"})
 _SUBFRENCH: Final = "SUBFRENCH"
@@ -90,21 +95,34 @@ def _split(title: str) -> tuple[list[str], str]:
     return main.split("."), tail
 
 
+def _tags(title: str) -> list[str]:
+    """Return a name's tags, upper-cased: its tokens after the medium's title, the team left out."""
+    tokens = _split(title)[0]
+    return [token.upper() for token in tokens[_tags_start(tokens) :]]
+
+
+def _imprecise(tags: Sequence[str]) -> bool:
+    """Say whether a name's French tag is one C411 refuses: ``FRENCH``, ``VF``, ``SUBFRENCH``, a bare ``MULTI``."""
+    if set(tags) & (_IMPRECISE | {_SUBFRENCH}):
+        return True
+    return _MULTI in tags and not set(tags[tags.index(_MULTI) + 1 :]) & _AFTER_MULTI
+
+
 def name_faults(title: str) -> tuple[str, ...]:
     """Return what C411 refuses in a video release's name, as the sheet's issue codes.
 
-    Every token of the name is read, the title's words included, as C411's validator reads them.
+    The tags after the medium's title are read; a title word is not one.
 
     Args:
         title: The name.
 
     Returns:
-        ``language_unknown`` when the French tag is not a precise one, ``quality_unknown`` when no audio
-        codec is named; empty when neither is found.
+        ``language_unknown`` when the French tag is not a precise one (``MULTI`` needs ``VFF``, ``VFQ``,
+        ``VFI`` or ``VF2`` after it), ``audio_codec_unknown`` when no audio codec is named; empty when
+        neither is found.
     """
-    tokens = {token.upper() for token in _split(title)[0]}
-    imprecise = bool(tokens & (_IMPRECISE | {_SUBFRENCH})) or (_MULTI in tokens and not tokens & _PRECISE)
-    faults = {"language_unknown": imprecise, "quality_unknown": not tokens & _AUDIO_CODECS}
+    tags = _tags(title)
+    faults = {"language_unknown": _imprecise(tags), "audio_codec_unknown": not set(tags) & _AUDIO_CODECS}
     return tuple(code for code, present in faults.items() if present)
 
 
@@ -164,19 +182,27 @@ def _tags_start(tokens: Sequence[str]) -> int:
 
 
 def _write_language(tokens: list[str], start: int, audio: Sequence[AudioTrack]) -> None:
-    """Write a precise French tag in place of an imprecise one, or after a bare ``MULTI``, when the tracks say it."""
+    """Write a precise French tag where C411 refuses the name's, when the tracks say it.
+
+    The tag takes the place of an imprecise one (``FRENCH``, ``VF``), or of one ``MULTI`` does not take
+    after it (``MULTI.TRUEFRENCH``); after a bare ``MULTI`` it is written next to it. Behind ``MULTI``, only
+    a tag C411 takes there is written.
+    """
     tags = [token.upper() for token in tokens[start:]]
     if _SUBFRENCH in tags:
         tokens[start + tags.index(_SUBFRENCH)] = _VOSTFR
-    imprecise = next((index for index, tag in enumerate(tags) if tag in _IMPRECISE), None)
+        tags = [token.upper() for token in tokens[start:]]
+    if not _imprecise(tags):
+        return
     multi = tags.index(_MULTI) if _MULTI in tags else None
-    if imprecise is None and (multi is None or set(tags) & _PRECISE):
-        return
     french = _french_tag(audio, multi is not None)
-    if french is None:
+    if french is None or (multi is not None and french not in _AFTER_MULTI):
         return
-    if imprecise is not None:
-        tokens[start + imprecise] = french
+    # Behind MULTI, a precise tag it does not take is replaced as an imprecise one is.
+    refused = _IMPRECISE | (_PRECISE if multi is not None else frozenset())
+    replaced = next((index for index, tag in enumerate(tags) if tag in refused), None)
+    if replaced is not None:
+        tokens[start + replaced] = french
     elif multi is not None:
         tokens.insert(start + multi + 1, french)
 
@@ -184,7 +210,7 @@ def _write_language(tokens: list[str], start: int, audio: Sequence[AudioTrack]) 
 def _write_audio(tokens: list[str], start: int, audio: Sequence[AudioTrack]) -> None:
     """Write the audio codec before the video codec when the name has none, or part it from its channels."""
     upper = [token.upper() for token in tokens]
-    if set(upper) & _AUDIO_CODECS:
+    if set(upper[start:]) & _AUDIO_CODECS:
         return
     for index in range(start, len(tokens)):
         glued = _GLUED_CODEC.match(tokens[index])

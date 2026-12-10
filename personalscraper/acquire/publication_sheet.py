@@ -59,9 +59,10 @@ UPLOAD_ISSUES: Final[tuple[CrossSeedUploadIssue, ...]] = get_args(CrossSeedUploa
 _VIDEO_EXTENSIONS: Final = frozenset(
     {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".iso", ".vob", ".mov", ".wmv", ".mpg", ".mpeg"}
 )
-#: What a draft may lack: it is what one fills in on the site (O-4).
+#: What a draft may lack: it is what one fills in on the site (O-4). The name's missing audio codec is
+#: one: the title is edited there, and the draft keeps the source and resolution the sheet read.
 _FILLED_ON_THE_SITE: Final[frozenset[CrossSeedUploadIssue]] = frozenset(
-    {"category_unknown", "language_unknown", "quality_unknown"}
+    {"category_unknown", "language_unknown", "quality_unknown", "audio_codec_unknown"}
 )
 _SUBTITLE_EXTENSIONS: Final = frozenset({".srt", ".ass", ".ssa", ".sub", ".vtt"})
 _ARCHIVE: Final = re.compile(r"\.(?:rar|r\d{2,3}|zip|z\d{2}|7z|tar|tgz|gz|bz2|xz)$|\.(?:7z|zip)\.\d{3}$", re.IGNORECASE)

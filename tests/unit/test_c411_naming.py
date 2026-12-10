@@ -32,7 +32,7 @@ def test_the_refused_name_is_named_as_c411_asks() -> None:
 
 def test_the_refused_name_has_both_faults() -> None:
     """What C411 answered, said before anything is sent."""
-    assert name_faults(LUPIN) == ("language_unknown", "quality_unknown")
+    assert name_faults(LUPIN) == ("language_unknown", "audio_codec_unknown")
     assert name_faults("Lupin.2021.S04.VFF.1080p.WEB.EAC3.5.1.H265-SUPPLY") == ()
 
 
@@ -44,13 +44,19 @@ def test_the_refused_name_has_both_faults() -> None:
         ("Film.2024.SUBFRENCH.1080p.WEB.AAC.x264-GRP", ("language_unknown",)),
         ("Film.2024.MULTi.VFQ.1080p.WEB.AAC.x264-GRP", ()),
         ("Film.2024.TRUEFRENCH.1080p.WEB.DTS.x264-GRP", ()),
-        ("Film.2024.VOSTFR.1080p.WEB.x264-GRP", ("quality_unknown",)),
-        ("Film.2024.VFF.1080p.WEB.DDP5.1.x264-GRP", ("quality_unknown",)),
-        ("Film.2024.VFF.1080p.WEB.ATMOS.x264-GRP", ("quality_unknown",)),
+        ("Film.2024.VOSTFR.1080p.WEB.x264-GRP", ("audio_codec_unknown",)),
+        ("Film.2024.VFF.1080p.WEB.DDP5.1.x264-GRP", ("audio_codec_unknown",)),
+        ("Film.2024.VFF.1080p.WEB.ATMOS.x264-GRP", ("audio_codec_unknown",)),
+        ("Film.2024.MULTi.TRUEFRENCH.1080p.WEB.AAC.x264-GRP", ("language_unknown",)),
+        ("Film.2024.MULTi.VFB.1080p.WEB.AAC.x264-GRP", ("language_unknown",)),
+        ("Film.2024.MULTi.VOF.1080p.WEB.AAC.x264-GRP", ("language_unknown",)),
+        ("Film.2024.MULTi.VFI.1080p.WEB.AAC.x264-GRP", ()),
+        ("Film.2024.MULTi.VF2.1080p.WEB.AAC.x264-GRP", ()),
+        ("Film.2024.VFB.1080p.WEB.AAC.x264-GRP", ()),
     ],
 )
 def test_each_fault_is_read_as_c411_reads_the_tokens(name: str, faults: tuple[str, ...]) -> None:
-    """``VF`` and ``MULTI`` alone are imprecise; ``DDP5`` and ``ATMOS`` name no codec C411 reads."""
+    """``VF`` is imprecise, ``MULTI`` needs ``VFF``, ``VFQ``, ``VFI`` or ``VF2``; ``DDP5``, ``ATMOS`` are no codec."""
     assert name_faults(name) == faults
 
 
@@ -91,6 +97,47 @@ def test_a_french_tag_the_tracks_do_not_say_is_left_and_stays_a_fault(tracks: tu
     named = c411_name("Film.2024.FRENCH.1080p.WEB.AC3.5.1.x264-GRP", tracks)
 
     assert named == "Film.2024.FRENCH.1080p.WEB.AC3.5.1.x264-GRP"
+    assert name_faults(named) == ("language_unknown",)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "The.French.Dispatch.2021.MULTi.VFF.1080p.WEB.AC3.5.1.x264-GRP",
+        "Vf.Story.2021.VFQ.1080p.WEB.AC3.5.1.x264-GRP",
+        "Flac.2021.VFF.1080p.WEB.x264-GRP",
+    ],
+)
+def test_the_medium_s_title_words_are_not_read_as_tags(name: str) -> None:
+    """``French`` or ``Vf`` in the title is no imprecise tag, ``Flac`` no audio codec."""
+    expected = ("audio_codec_unknown",) if name.startswith("Flac") else ()
+
+    assert name_faults(name) == expected
+
+
+def test_a_codec_word_of_the_title_does_not_stop_the_codec_being_written() -> None:
+    """``Flac`` is the medium's title, not its audio codec."""
+    named = c411_name("Flac.2021.VFF.1080p.WEB.x264-GRP", (_track("fr-FR", codec="A_EAC3"),))
+
+    assert named == "Flac.2021.VFF.1080p.WEB.EAC3.5.1.x264-GRP"
+    assert name_faults(named) == ()
+
+
+def test_a_multi_with_a_tag_c411_does_not_take_after_it_gets_the_tracks_tag() -> None:
+    """``MULTI.TRUEFRENCH`` is refused: the tag the tracks say takes its place."""
+    tracks = (_track("en"), _track("fr-FR"))
+
+    named = c411_name("Film.2024.MULTi.TRUEFRENCH.1080p.BluRay.AC3.5.1.x264-GRP", tracks)
+
+    assert named == "Film.2024.MULTi.VFF.1080p.BluRay.AC3.5.1.x264-GRP"
+    assert name_faults(named) == ()
+
+
+def test_a_multi_whose_tracks_say_a_tag_c411_does_not_take_after_it_is_left() -> None:
+    """Belgian French has no tag after ``MULTI``: the name stays, and C411 would refuse it."""
+    named = c411_name("Film.2024.MULTi.1080p.BluRay.AC3.5.1.x264-GRP", (_track("en"), _track("fr-BE")))
+
+    assert named == "Film.2024.MULTi.1080p.BluRay.AC3.5.1.x264-GRP"
     assert name_faults(named) == ("language_unknown",)
 
 
@@ -180,4 +227,4 @@ def test_a_codec_the_tracks_do_not_say_is_left_and_stays_a_fault(tracks: tuple[A
     named = c411_name("Film.2024.VFF.1080p.WEB.x264-GRP", tracks)
 
     assert named == "Film.2024.VFF.1080p.WEB.x264-GRP"
-    assert name_faults(named) == ("quality_unknown",)
+    assert name_faults(named) == ("audio_codec_unknown",)

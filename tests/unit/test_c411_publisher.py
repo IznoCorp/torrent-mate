@@ -453,7 +453,7 @@ def test_a_name_c411_refuses_is_said_without_asking_it(http: responses.RequestsM
     """``FRENCH`` and no audio codec: both said by the check, before any request."""
     publication = _publication(REFUSED, category=CID.TV_SHOWS, language="FRENCH", source="WEB", season=4)
 
-    assert _publisher().check(publication) == ("language_unknown", "quality_unknown")
+    assert _publisher().check(publication) == ("language_unknown", "audio_codec_unknown")
     assert len(http.calls) == 0
 
 

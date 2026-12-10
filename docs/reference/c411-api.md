@@ -702,9 +702,13 @@ written in, read from the main video's audio tracks: the French tag from each Fr
 tag region (`fr-FR` `VFF`, `fr-CA` `VFQ`, `fr-BE` `VFB`), else from its title (`VFF`, `VFQ`, `VFI`,
 `France`, `Québec`…), `VF2` for a `MULTI` with both France and Québec; the codec and its channels from the
 first audio track (`EAC3.5.1`), before the video codec; `SUBFRENCH` becomes `VOSTFR`; `DDP5.1` is
-written `DDP.5.1`. What the tracks do not say is never guessed: the name keeps it, and the check says
-`language_unknown` (an imprecise French tag) or `quality_unknown` (no audio codec) before any draft or
-sending. The other rules are not checked by TorrentMate.
+written `DDP.5.1`; behind `MULTI` only `VFF`, `VFQ`, `VFI` or `VF2` is written (`MULTI.TRUEFRENCH` becomes
+`MULTI.VFF`). What the tracks do not say is never guessed: the name keeps it, and the check says
+`language_unknown` (an imprecise French tag, or `MULTI` without one of those four after it) or
+`audio_codec_unknown` (no audio codec) before any draft or sending. Neither stops a draft: its title is
+edited on the site, and the draft keeps the source and resolution the sheet read. Unlike the site's
+validator, TorrentMate reads the tags after the medium's title, as the rest of the sheet does: a title
+word (`The.French.Dispatch`) is not taken for a tag. The other rules are not checked by TorrentMate.
 
 - Words are separated by **dots**; no accents. The origin team tag is kept on a repost; adding
   one's own is forbidden; `-NOTAG` when the origin is unknown. Team tags lose their special

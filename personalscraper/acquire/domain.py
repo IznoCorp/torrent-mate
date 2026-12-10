@@ -99,6 +99,7 @@ CrossSeedUploadIssue = Literal[
     "category_unknown",
     "language_unknown",
     "quality_unknown",
+    "audio_codec_unknown",
     "archive_files",
     "forbidden_source",
     "banned_team",
