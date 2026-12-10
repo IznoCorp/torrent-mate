@@ -1161,6 +1161,7 @@ def _build_acquisition_services(
         owner=owner,
         system=credentials.system_actor,
         bus=event_bus,
+        clients=lambda: scoped_provider_clients(providers),
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(
