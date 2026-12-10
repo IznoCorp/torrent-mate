@@ -140,10 +140,21 @@ export type AcquisitionNamed = Pick<QueueCard, "title" | "season" | "episode">;
  * @returns « Silo|S03 », « Silo|S03E07 », or the title.
  */
 export function acquisitionKey(card: AcquisitionNamed): string {
-  if (card.season == null) return card.title;
+  const code = seasonCode(card);
+  return code === undefined ? card.title : card.title + KEY_SEPARATOR + code;
+}
+
+/**
+ * The season or the episode an acquisition is of, as a card's line and its key spell it.
+ *
+ * @param card The acquisition's served season and episode.
+ * @returns « S03 », « S03E07 », or undefined for a card that names no season.
+ */
+export function seasonCode(card: Pick<QueueCard, "season" | "episode">): string | undefined {
+  if (card.season == null) return undefined;
   const pad = (value: number) => String(value).padStart(DIGITS, "0");
   const episode = card.episode == null ? "" : EPISODE_MARK + pad(card.episode);
-  return card.title + KEY_SEPARATOR + SEASON_MARK + pad(card.season) + episode;
+  return SEASON_MARK + pad(card.season) + episode;
 }
 
 /**

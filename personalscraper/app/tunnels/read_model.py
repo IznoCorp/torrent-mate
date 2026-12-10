@@ -171,6 +171,7 @@ class Acquisition:
         release_name: That release's name, when known.
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
+        poster: Its follow's poster, ``None`` when none is known.
     """
 
     wanted_id: int
@@ -190,6 +191,7 @@ class Acquisition:
     release_name: str | None = None
     trigger: str | None = None
     absorbed_by: int | None = None
+    poster: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -399,6 +401,7 @@ class Card:
         wanted_id: The acquisition it stands for (its wanted row); ``None`` for a direct add or a
             folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
         series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
+        poster: Its acquisition's poster, ``None`` when none is known.
     """
 
     journey_id: TunnelId | None
@@ -420,6 +423,7 @@ class Card:
     media_id: str | None = None
     wanted_id: int | None = None
     series: bool = False
+    poster: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1254,6 +1258,7 @@ class CardReads:
             media_id=media_id if owns else None,
             wanted_id=tunnel.wanted_id,
             series=folder is not None and folder.series,
+            poster=acquisition.poster if acquisition is not None else None,
         )
 
     def _folder_card(self, folder: StagedFolder) -> Card:
@@ -1301,6 +1306,7 @@ class CardReads:
             media_id=self._media_id(folder.path),
             wanted_id=folder.wanted_id,
             series=folder.series,
+            poster=acquisition.poster if acquisition is not None else None,
         )
 
     @staticmethod
@@ -1451,6 +1457,7 @@ class CardReads:
             absorbed_by=absorbed_by,
             release=acquisition.release_name,
             wanted_id=acquisition.wanted_id,
+            poster=acquisition.poster,
         )
 
     @staticmethod

@@ -2831,7 +2831,7 @@
       "get": {
         "operationId": "readAcquisitionStatus",
         "x-rights": null,
-        "summary": "The grab cadence, and when the next search runs",
+        "summary": "The search cadence, and when the next search runs",
         "tags": [
           "acquisition"
         ],

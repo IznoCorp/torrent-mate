@@ -108,7 +108,7 @@ class AcquisitionStatusModel(ContractModel):
     """The contract's ``readAcquisitionStatus`` answer.
 
     Attributes:
-        cadence: The cron the grab pass runs on.
+        cadence: The cron the search pass runs on.
         next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that
             schedules none.
         run_state: Where the acquisition run asked about stands; ``None`` when none is.

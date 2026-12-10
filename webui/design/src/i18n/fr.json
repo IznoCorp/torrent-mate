@@ -2260,6 +2260,7 @@
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
       "automatic": "{{line}} · auto",
+      "automaticAlone": "auto",
       "freshTag": "Nouveau",
       "stages": [
         "pris",

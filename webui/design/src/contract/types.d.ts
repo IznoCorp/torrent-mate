@@ -665,7 +665,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The grab cadence, and when the next search runs */
+        /** The search cadence, and when the next search runs */
         get: operations["readAcquisitionStatus"];
         put?: never;
         post?: never;
