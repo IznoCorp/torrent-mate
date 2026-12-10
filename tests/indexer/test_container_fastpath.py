@@ -12,7 +12,9 @@ Covers:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -164,3 +166,43 @@ def test_merge_hdr_atmos_keeps_unmatched_rows_as_is() -> None:
     assert len(merged) == 1
     assert merged[0].kind == "video"
     assert merged[0].codec == "V_MPEGH/ISO/HEVC"
+
+
+def test_extract_via_enzyme_keeps_each_track_s_title(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The track's name is its title: « French (France) AD » tells a French dub of France (C411's VFF)."""
+    import personalscraper.indexer._container_fastpath as fastpath
+
+    def track(name: str | None, **fields: object) -> SimpleNamespace:
+        return SimpleNamespace(codec_id="A_EAC3", language="fre", name=name, default=False, forced=False, **fields)
+
+    mkv = SimpleNamespace(
+        info=None,
+        video_tracks=[track(None, width=1920, height=1080)],
+        audio_tracks=[track("French (France)", channels=6), track("French (France) AD", channels=6)],
+        subtitle_tracks=[track("")],
+    )
+    monkeypatch.setattr(fastpath, "MKV", lambda _handle: mkv)
+    path = tmp_path / "episode.mkv"
+    path.write_bytes(b"x")
+
+    rows = extract_via_enzyme(path)
+
+    assert rows is not None
+    assert [(row.kind, row.title) for row in rows] == [
+        ("video", None),
+        ("audio", "French (France)"),
+        ("audio", "French (France) AD"),
+        ("subtitle", None),
+    ]
+
+
+def test_merge_hdr_atmos_keeps_the_title() -> None:
+    """The fast path's title stays; pymediainfo's fills a missing one."""
+    fast = replace(_row(kind="audio", idx=0, codec="A_EAC3"), title="French (France)")
+    rich = replace(_row(kind="audio", idx=0, codec="E-AC-3", is_atmos=True), title="Other")
+    untitled = _row(kind="audio", idx=1, codec="A_EAC3")
+    rich_titled = replace(_row(kind="audio", idx=1, codec="E-AC-3"), title="French (France) AD")
+
+    merged = merge_hdr_atmos([fast, untitled], [rich, rich_titled])
+
+    assert [row.title for row in merged] == ["French (France)", "French (France) AD"]

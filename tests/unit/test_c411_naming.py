@@ -60,6 +60,7 @@ def test_each_fault_is_read_as_c411_reads_the_tokens(name: str, faults: tuple[st
         ((_track("fr-CA"),), "VFQ"),
         ((_track("fr-BE"),), "VFB"),
         ((_track("fre", "VFQ"),), "VFQ"),
+        ((_track("fre", "French (France)"), _track("fre", "French (France) AD")), "VFF"),
         ((_track("fra", "Français (Québec)"),), "VFQ"),  # french-ok: a track title as a container holds it
         ((_track("fr", "VFI"),), "VFI"),
         ((_track("fr", "TrueFrench"),), "VFF"),
