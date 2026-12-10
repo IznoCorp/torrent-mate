@@ -12,7 +12,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
-import { todoCards } from "../../lib/arrival-slots";
+import { outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
@@ -442,7 +442,7 @@ export function acquisitionBadge(): number {
   // account cannot open is a number it cannot explain.
   const rights = heldRights();
   if (!rights.holds("acquisition.todo.view")) return 0;
-  return queue ? todoCards(queue).filter((card) => isOwn(card, rights)).length : 0;
+  return queue ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length : 0;
 }
 
 /**

@@ -8,6 +8,7 @@
 // newest first inside each group. The filter keeps one cause; the sort may also
 // order every card by its time alone.
 import type { QueueCard } from "../../lib/engine-queue";
+import type { TrackerOutage } from "../../lib/arrival-slots";
 import { titleMatches } from "./title-search";
 
 /** The filter's choices, in the order its panel offers them. */
@@ -105,15 +106,70 @@ function newestFirst(left: number | null, right: number | null): number {
  * @returns The cards drawn, in their order.
  */
 export function orderTodo(cards: QueueCard[], filter: TodoFilter, sort: TodoSort, search = ""): QueueCard[] {
-  const kept = cards.filter((card) => (filter === "all" || causeOf(card) === filter) && titleMatches(card.title, search));
-  const time = (card: QueueCard) => stoppedAt(card);
+  return orderTodoItems(cards, [], filter, sort, search).flatMap((item) => (item.card ? [item.card] : []));
+}
+
+/** One item « À traiter » draws: a medium's card, or a tracker's outage (ruling A of 2026-12-10). */
+export type TodoItem = { card: QueueCard; outage?: undefined } | { card?: undefined; outage: TrackerOutage };
+
+// AN OUTAGE IS AN EXTERNAL CAUSE THE ENGINE LIFTS ON ITS OWN: the filter « injoignable » keeps it.
+const OUTAGE_CAUSE: TodoCause = "unreachable";
+
+/**
+ * An item's cause, as the filter names it.
+ *
+ * @param item The item.
+ * @returns Its cause.
+ */
+function causeOfItem(item: TodoItem): TodoCause {
+  return item.card ? causeOf(item.card) : OUTAGE_CAUSE;
+}
+
+/**
+ * When an item stopped: a card's, else since when its tracker does not answer.
+ *
+ * @param item The item.
+ * @returns The time, or null when the answer carries none.
+ */
+function stoppedAtItem(item: TodoItem): number | null {
+  return item.card ? stoppedAt(item.card) : item.outage.since;
+}
+
+/**
+ * Whether an item holds what was typed: a card by its title, an outage by its tracker's name.
+ *
+ * @param item The item.
+ * @param search What was typed.
+ * @returns True when it holds it.
+ */
+function itemMatches(item: TodoItem, search: string): boolean {
+  return titleMatches(item.card ? item.card.title : item.outage.tracker, search);
+}
+
+/**
+ * The items « À traiter » draws — its cards and its outages, ONE card per
+ * tracker that does not answer — filtered and ordered as one list.
+ *
+ * @param cards Every card of the list (`todoCards`).
+ * @param outages Every outage the queue serves (`outageCards`).
+ * @param filter The filter in force.
+ * @param sort The sort in force.
+ * @param search What was typed in the filter zone.
+ * @returns The items drawn, in their order.
+ */
+export function orderTodoItems(
+  cards: QueueCard[], outages: TrackerOutage[], filter: TodoFilter, sort: TodoSort, search = "",
+): TodoItem[] {
+  const items: TodoItem[] = [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage }))];
+  const kept = items.filter((item) => (filter === "all" || causeOfItem(item) === filter) && itemMatches(item, search));
+  const time = stoppedAtItem;
   if (sort === "newest") return kept.sort((left, right) => newestFirst(time(left), time(right)));
   if (sort === "oldest") return kept.sort((left, right) => {
     const [one, other] = [time(left), time(right)];
     if (one === null || other === null) return newestFirst(one, other);
     return one - other;
   });
-  return kept.sort((left, right) => GROUP[causeOf(left)] - GROUP[causeOf(right)]
+  return kept.sort((left, right) => GROUP[causeOfItem(left)] - GROUP[causeOfItem(right)]
     || newestFirst(time(left), time(right)));
 }
 
@@ -122,12 +178,14 @@ export function orderTodo(cards: QueueCard[], filter: TodoFilter, sort: TodoSort
  *
  * @param cards Every card of the list.
  * @param search What was typed in the filter zone: the pill says what the list shows, so each cause counts with it applied.
+ * @param outages Every outage the queue serves: one card each, under « injoignable ».
  * @returns The count per filter, « all » included.
  */
-export function todoCounts(cards: QueueCard[], search = ""): Record<TodoFilter, number> {
+export function todoCounts(cards: QueueCard[], search = "", outages: TrackerOutage[] = []): Record<TodoFilter, number> {
   const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
-  const found = cards.filter((card) => titleMatches(card.title, search));
+  const items: TodoItem[] = [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage }))];
+  const found = items.filter((item) => itemMatches(item, search));
   counts.all = found.length;
-  for (const card of found) counts[causeOf(card)] += 1;
+  for (const item of found) counts[causeOfItem(item)] += 1;
   return counts;
 }

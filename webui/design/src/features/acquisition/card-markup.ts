@@ -9,17 +9,18 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { acquisitionKey, seasonCode } from "../../lib/arrival-slots";
+import { acquisitionKey, seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
-import { dayOf } from "../../lib/clock";
+import { dayOf, momentOf } from "../../lib/clock";
 import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
 import { posterArtwork } from "../../lib/engine-drawing";
+import { trackerName } from "../../lib/tracker-name";
 import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung } from "../../lib/current-rung";
@@ -109,6 +110,8 @@ const RUNG_TONE: Record<StripState, string> = {
 /** The tone of a Plex check waiting on an answer, on a card and in its panel alike. */
 export const AWAITING_ANSWER_TONE = RUNG_TONE.waiting;
 
+// The rung a search stands on: a tracker's outage holds it there, said in its own words.
+const SEARCHED_RUNG = "searched";
 // The reason a rung waits for the operator's answer rather than for his hand — the contract's token (K4b-G8).
 const TO_CONFIRM = "plex_match";
 // The engine's token for a ratio deferral.
@@ -215,9 +218,11 @@ function causeSentence(rung: Rung): string {
   };
   // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
   // invented « 0 ».
+  // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
+  const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
   const cause = unset
     ? i18next.t("surfaces.ladder.ratioWithoutThreshold", values)
-    : i18next.t(`surfaces.ladder.reasons.${reason}`, values);
+    : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
   const resume = unset ? "surfaces.ladder.liftWithoutThreshold" : `surfaces.ladder.lifts.${reason}`;
   return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;
@@ -400,5 +405,47 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),
      footRow: footRow(),
      originRow: originRow(),
+  });
+}
+
+// What a tracker's card is marked by, among the cards that are no medium (R46).
+const NON_MEDIUM_TRACKER = "tracker";
+// The tone of an outage's chip: the engine lifts it on its own, so it WAITS (DECIDED 3).
+const OUTAGE_TONE = RUNG_TONE.waiting;
+
+/**
+ * ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10: « Une seule
+ * carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa
+ * cause, où la régler, et la reprise automatique »). Its title names the
+ * tracker, its subtitle the searches it holds, its reason line the cause and the
+ * lift; the tracker's icon and the body lead where it is settled, and the foot
+ * says so — drawn when the account may open the Trackers page (§ 17).
+ *
+ * @param outage The outage, as the queue serves it.
+ * @param rights What the account may do.
+ * @returns The card's markup.
+ */
+export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string {
+  // THE TRACKER IS SAID AS THE INTERFACE NAMES IT (« C411 »), its key kept for where it leads.
+  const name = trackerName(outage.tracker);
+  const values = { tracker: name, count: outage.waiting };
+  const door = rights.holds(TRACKER_DOOR.right)
+    ? { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` }
+    : undefined;
+  const cause = outage.since == null
+    ? i18next.t("screens.acquisition.outage.cause", values)
+    : i18next.t("screens.acquisition.outage.causeSince", { tracker: name, time: momentOf(outage.since) });
+  return cardMarkup({
+    title: i18next.t("screens.acquisition.outage.title", values),
+    // NO MEDIUM, NO SHEET (R46): a tracker's card says it is not a medium, and its picture leads
+    // nowhere — the tracker's icon over its name, as a decision's card draws its kind.
+    attributes: { "data-outage": outage.tracker, "data-nonmedia": NON_MEDIUM_TRACKER },
+    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: name }) },
+    body: door ?? {},
+    subtitle: i18next.t(outage.waiting === 0 ? "screens.acquisition.outage.none" : "screens.acquisition.outage.waiting",
+      values),
+    reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
+    chip: { tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") },
+    foot: door === undefined ? undefined : [{ label: i18next.t(TRACKER_DOOR.label), attributes: door }],
   });
 }

@@ -11167,12 +11167,20 @@
             "items": {
               "$ref": "#/components/schemas/QueueCard"
             }
+          },
+          "outages": {
+            "type": "array",
+            "description": "ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each search its outage left inconclusive stays in `inFlight`, its « searched » rung waiting with the reason `tracker_unreachable`; the card leaves once the engine sees the tracker answer.",
+            "items": {
+              "$ref": "#/components/schemas/TrackerOutage"
+            }
           }
         },
         "required": [
           "arrivals",
           "blocked",
           "inFlight",
+          "outages",
           "takeable"
         ],
         "description": "What the acquisition side is holding, by bucket — and every arrival, as a card."
@@ -12178,6 +12186,33 @@
           "message",
           "reason",
           "since"
+        ]
+      },
+      "TrackerOutage": {
+        "type": "object",
+        "description": "a tracker that does not answer, said once: its outage's card in « À traiter », whatever the searches it holds (ruling A, 2026-12-10)",
+        "properties": {
+          "tracker": {
+            "type": "string",
+            "description": "the tracker's name — what its door « Voir le tracker » opens"
+          },
+          "since": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "since when it does not answer, epoch seconds; null when unknown"
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "the searches it left inconclusive that the reader may see — each resumes on its own once it answers"
+          }
+        },
+        "required": [
+          "since",
+          "tracker",
+          "waiting"
         ]
       },
       "DecisionAuthor": {

@@ -7,6 +7,8 @@ journeys after it):
 
 - :class:`AcquireFacts` — K3's acquisitions (``AcquisitionFacts``): a wanted row of ``acquire.db``,
   its follow's title and key, its requesters named from ``app.db``;
+- :class:`AcquireTrackers` — the configured trackers ``tracker_health`` holds unanswered
+  (``TrackerFacts``): one outage card each in « À traiter » (ruling A, 2026-12-10);
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
   ``TorrentHolder``), borrowed from the process's one session at each call;
 - :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
@@ -29,7 +31,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.arrivals import GrabbedFor
 from personalscraper.app.tunnels.model import TunnelKind
-from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia
+from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia, TrackerDown
 from personalscraper.core import ApiError
 from personalscraper.logger import get_logger
 
@@ -38,7 +40,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.conf.models.api_config import TorrentConfig
 
-__all__ = ["AcquireFacts", "ProvenanceGrabDates", "SharedTorrentClient"]
+__all__ = ["AcquireFacts", "AcquireTrackers", "ProvenanceGrabDates", "SharedTorrentClient"]
 
 log = get_logger("app.tunnels.facts")
 
@@ -160,6 +162,33 @@ class AcquireFacts:
         owner = self._owner()
         via = RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST
         return (CardRequester(owner, self._name_of(owner), via),)
+
+
+class AcquireTrackers:
+    """The trackers that do not answer (a ``TrackerFacts``), read from ``acquire.db``'s ``tracker_health``."""
+
+    def __init__(self, *, open_store: Callable[[], AcquireStore], names: Callable[[], Sequence[str]]) -> None:
+        """Bind the facts to the store and to the trackers the config enables.
+
+        Args:
+            open_store: Opens ``acquire.db`` for one call; the store is closed after it.
+            names: The trackers the config enables now: a record of one no longer enabled is not an outage.
+        """
+        self._open_store = open_store
+        self._names = names
+
+    def unreachable_trackers(self) -> Sequence[TrackerDown]:
+        """Read the enabled trackers whose last call went unanswered.
+
+        A refused identifier is an answer: that tracker is up (``TrackerHealth.answering``).
+
+        Returns:
+            Them, in the config's order, each since its first unanswered call and with its last answer.
+        """
+        with closing(self._open_store()) as store:
+            rows = [store.tracker_health.get(name) for name in self._names()]
+        down = [row for row in rows if row is not None and not row.reachable]
+        return [TrackerDown(row.tracker, row.unreachable_since, row.last_ok_at) for row in down]
 
 
 class ProvenanceGrabDates:

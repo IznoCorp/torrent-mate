@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Final
 
@@ -26,6 +27,7 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
@@ -150,6 +152,24 @@ class TestReadAcquisitionQueue:
         assert (body["takeable"], body["blocked"], body["inFlight"]) == ([], [], [])
         [card] = body["arrivals"]
         assert (card["journeyId"], card["title"]) == ("tunnel-1", "The.Matrix.1999.1080p")
+
+    def test_a_tracker_that_does_not_answer_is_one_outage(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Ruling A (2026-12-10): an enabled tracker whose last call went unanswered is ONE outage.
+
+        It is dated from its first unanswered call; a tracker the config does not enable is none.
+        """
+        test_config.tracker.providers["c411"] = TrackerProviderConfig(enabled=True)
+        test_config.tracker.providers["off"] = TrackerProviderConfig(enabled=False)
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            store.tracker_health.record_failure("c411", 500, "timeout", answered=False)
+            store.tracker_health.record_failure("off", 500, "timeout", answered=False)
+        client = v1_client(rights=_READER)
+
+        outages = client.get("/acquisition/to-handle").json()["outages"]
+
+        assert outages == [{"tracker": "c411", "since": 500, "waiting": 0}]
 
     def test_a_direct_add_names_no_acquisition_and_an_engine_grab_names_its_own(
         self, v1_client: Callable[..., TestClient]

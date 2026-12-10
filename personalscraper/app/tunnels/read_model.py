@@ -20,6 +20,10 @@ folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel st
 folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
 card. A folder a medium was reclassified into (:func:`reclassified_places`) has no card.
 
+**The outages** (ruling A, 2026-12-10): a tracker the health record holds unanswered is ONE card,
+``outages``, counting the searches it left inconclusive; each of those stays in ``inFlight``, its
+« cherché » waiting on ``tracker_unreachable``, lifted on its own once the tracker answers.
+
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
 
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -269,6 +274,48 @@ class StagedFolderFacts(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class TrackerDown:
+    """A tracker the engine's health record holds unanswered (``tracker_health``).
+
+    Attributes:
+        tracker: The tracker's name.
+        since: When its run of unanswered calls began; ``None`` when unknown.
+        last_ok_at: When it last answered a call; ``None`` when it never did.
+    """
+
+    tracker: str
+    since: int | None
+    last_ok_at: int | None = None
+
+
+class TrackerFacts(Protocol):
+    """Where the card reads which trackers do not answer (over ``tracker_health``)."""
+
+    def unreachable_trackers(self) -> Sequence[TrackerDown]:
+        """Read the configured trackers whose last call went unanswered.
+
+        Returns:
+            Them; none while every tracker answers.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class TrackerOutage:
+    """One tracker's outage: ONE card in « À traiter », whatever the searches it holds (ruling A, 2026-12-10).
+
+    Attributes:
+        tracker: The tracker that does not answer.
+        since: When it stopped answering; ``None`` when unknown.
+        waiting: The searches it left inconclusive that the reader may see; each resumes on its own.
+    """
+
+    tracker: str
+    since: int | None
+    waiting: int
+
+
+@dataclass(frozen=True, slots=True)
 class Stage:
     """One rung of a ladder, or one step a rung carries (the contract's ``JourneyStage``).
 
@@ -386,12 +433,14 @@ class Queue:
         blocked: Searched, with a verdict that waits on an intervention (a broken key).
         in_flight: Searching, searched with no release found yet, downloading, or carried by a season.
         arrivals: Every tunnel's card, on its ladder.
+        outages: One card per tracker that does not answer, while it does not (ruling A, 2026-12-10).
     """
 
     takeable: tuple[Card, ...]
     blocked: tuple[Card, ...]
     in_flight: tuple[Card, ...]
     arrivals: tuple[Card, ...]
+    outages: tuple[TrackerOutage, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -837,6 +886,55 @@ _BUCKET_OF_STATE: Final = {
 #: intervention does, so a ``pending`` row carrying one waits in flight (row 393).
 _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", "no_matching_season"})
 
+#: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
+#: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
+_OUTAGE_OUTCOMES: Final = frozenset({"trackers_unavailable", "circuit_open", "trackers_degraded"})
+
+#: The block detail naming the tracker an outage is of (``BlockDetails``).
+_TRACKER: Final = "tracker"
+#: How the trackers of an outage are named together on a row more than one holds.
+_TRACKERS_JOINED: Final = ", "
+
+
+def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[TrackerDown, ...]:
+    """The trackers that do not answer and that left an acquisition's last search inconclusive.
+
+    A verdict names no tracker. A tracker that answered after the search began did not leave it
+    inconclusive (review 1215, 2): the verdict is an older outage's, another tracker's. The search's date
+    is when it began, so the outage's start cannot be the bound: the search that met the tracker silent
+    began before the first unanswered call it recorded.
+
+    Args:
+        acquisition: The acquisition.
+        down: The trackers that do not answer.
+
+    Returns:
+        Those that hold it; none when its last verdict is no outage.
+    """
+    if acquisition.last_search_outcome not in _OUTAGE_OUTCOMES:
+        return ()
+    searched_at = acquisition.last_search_at
+    return tuple(
+        one for one in down if one.last_ok_at is None or (searched_at is not None and searched_at >= one.last_ok_at)
+    )
+
+
+def _waits_on_an_outage(ladder: Sequence[Stage]) -> bool:
+    """Whether a ladder's « cherché » waits on a tracker that does not answer.
+
+    Args:
+        ladder: A card's ladder.
+
+    Returns:
+        True when it does.
+    """
+    return any(
+        stage.rung is LadderRung.SEARCHED
+        and stage.state is StageState.WAITING
+        and stage.reason is BlockReason.TRACKER_UNREACHABLE
+        for stage in ladder
+    )
+
 
 def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
     """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
@@ -883,6 +981,7 @@ class CardReads:
         *,
         owner: CardRequester,
         staging_root: str | PathLike[str],
+        trackers: TrackerFacts | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -894,8 +993,11 @@ class CardReads:
             owner: The Plex owner, as a direct add's requester (``via`` ``qbittorrent``); a card
                 nobody asked for is read as the owner's.
             staging_root: The staging root a ``mediaId`` is relative to.
+            trackers: The trackers that do not answer; ``None`` when no health record is wired, and no
+                outage is then read.
         """
         self._tunnels = tunnels
+        self._trackers = trackers
         self._acquisitions = acquisitions
         self._downloads = downloads
         self._folders = folders
@@ -928,19 +1030,31 @@ class CardReads:
                 arrivals.append(card)
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
         buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
+        down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
+        held: Counter[str] = Counter()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
             bucket = _bucket_of(acquisition)
             if acquisition.wanted_id in carried or bucket is None:
                 continue
-            card = self._acquisition_card(acquisition, tunnels)
+            card = self._acquisition_card(acquisition, tunnels, down)
             if self._readable(actor, card):
                 buckets[bucket].append(card)
+                # Counted only where its own card says it waits: a search running now, or an episode a
+                # season absorbed, keeps its last verdict on a card that does not wait (review 1215, 1).
+                if _waits_on_an_outage(card.ladder):
+                    held.update(one.tracker for one in _held_by(acquisition, down))
+        seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
         return Queue(
             takeable=tuple(buckets[_Bucket.TAKEABLE]),
             blocked=tuple(buckets[_Bucket.BLOCKED]),
             in_flight=tuple(buckets[_Bucket.IN_FLIGHT]),
             arrivals=tuple(arrivals),
+            outages=tuple(
+                TrackerOutage(one.tracker, one.since, held[one.tracker])
+                for one in down
+                if held[one.tracker] or seen_all
+            ),
         )
 
     @requires("readJourney")
@@ -1286,7 +1400,9 @@ class CardReads:
         }
         return tuple(sorted(kept, key=lambda unit: (unit.season or 0, unit.episode or 0)))
 
-    def _acquisition_card(self, acquisition: Acquisition, tunnels: Sequence[Tunnel]) -> Card:
+    def _acquisition_card(
+        self, acquisition: Acquisition, tunnels: Sequence[Tunnel], down: Sequence[TrackerDown] = ()
+    ) -> Card:
         """Build the card of an acquisition no open tunnel carries.
 
         An episode a season carries climbs the season's journey and points to it (SR1).
@@ -1294,12 +1410,13 @@ class CardReads:
         Args:
             acquisition: The acquisition.
             tunnels: Every tunnel, oldest first.
+            down: The trackers that do not answer: a search they left inconclusive says so on its card.
 
         Returns:
             Its card.
         """
         absorbed_by: TunnelId | None = None
-        ladder = self._acquisition_ladder(acquisition)
+        ladder = self._acquisition_ladder(acquisition, down)
         if acquisition.status == _ABSORBED and acquisition.absorbed_by is not None:
             season = self._acquisitions.acquisition(acquisition.absorbed_by)
             season_tunnel = self._journey_of(acquisition.absorbed_by, tunnels)
@@ -1341,18 +1458,32 @@ class CardReads:
         chosen = current or own
         return chosen[-1] if chosen else None
 
-    def _acquisition_ladder(self, acquisition: Acquisition) -> tuple[Stage, ...]:
+    def _acquisition_ladder(self, acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> tuple[Stage, ...]:
         """Lay the ladder of an acquisition before a tunnel: the wanted row and the client.
+
+        A search its trackers left inconclusive waits on « cherché » while a tracker that held it does not
+        answer, the outage named as its reason, lifted on its own (ruling A): the card stays in « En cours ».
 
         Args:
             acquisition: The acquisition.
+            down: The trackers that do not answer.
 
         Returns:
             The ladder, « arrivé » and after not reached.
         """
         grabbed = acquisition.status == _GRABBED
+        holding = _held_by(acquisition, down)
         if acquisition.status == _SEARCHING:
             searched = Stage(LadderRung.SEARCHED, StageState.NOW)
+        elif holding:
+            searched = Stage(
+                LadderRung.SEARCHED,
+                StageState.WAITING,
+                at=acquisition.last_search_at,
+                reason=BlockReason.TRACKER_UNREACHABLE,
+                resumes=BlockReason.TRACKER_UNREACHABLE.resumes,
+                details={_TRACKER: _TRACKERS_JOINED.join(one.tracker for one in holding)},
+            )
         elif acquisition.last_search_at is not None or grabbed:
             searched = Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at)
         else:

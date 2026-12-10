@@ -1532,7 +1532,16 @@
       "nowSortTitle": "Sort “In progress”",
       "nowSortMeta": "The queue's order first, as the engine serves it; “Progress” puts what is closest to arriving on top.",
       "nowSearchLabel": "Filter the acquisitions in progress",
-      "todoSearchLabel": "Filter the cards to handle"
+      "todoSearchLabel": "Filter the cards to handle",
+      "outage": {
+        "title": "{{tracker}} unreachable",
+        "waiting_one": "{{count}} search waiting",
+        "waiting_other": "{{count}} searches waiting",
+        "none": "No search waiting",
+        "cause": "{{tracker}} is not answering: the searches that go through it wait.",
+        "causeSince": "{{tracker}} has not answered since {{time}}: the searches that go through it wait.",
+        "lift": "They resume on their own once it answers, and this card leaves."
+      }
     },
     "accountPage": {
       "install": {
@@ -2339,6 +2348,9 @@
         "provider_unreachable": "It resumes on its own once {{provider}} answers.",
         "plex_unreachable": "The check resumes on its own once Plex answers.",
         "client_unreachable": "Tracking resumes on its own once qBittorrent answers."
+      },
+      "searchReasons": {
+        "tracker_unreachable": "{{tracker}} is not answering: the search waits."
       },
       "blockedLine": "blocked — {{cause}}",
       "resumedLine": "resumed",

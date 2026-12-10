@@ -21,6 +21,7 @@ import { newFollow } from "./new-follow";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
+import { servedOutages } from "./posed-outage";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -511,6 +512,8 @@ export function acquisitionRoutes(): MockRoute[] {
         blocked: withRequesters(onTheLadder(state.blocked)).map((card) => onTheWire(card)),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
+        // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
+        outages: servedOutages(),
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the

@@ -13,9 +13,9 @@ import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.tunnels.facts import AcquireFacts, ProvenanceGrabDates, SharedTorrentClient
+from personalscraper.app.tunnels.facts import AcquireFacts, AcquireTrackers, ProvenanceGrabDates, SharedTorrentClient
 from personalscraper.app.tunnels.model import TunnelKind
-from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia
+from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, TrackerDown
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
@@ -290,3 +290,32 @@ def test_a_grab_record_that_cannot_be_closed_fails_no_removal() -> None:
         raise OSError("acquire.db does not open")
 
     ProvenanceGrabDates(unopenable).close_path("/staging/a")
+
+
+def test_the_unreachable_trackers_are_the_configured_ones_whose_last_call_went_unanswered(test_config: Config) -> None:
+    """A tracker that does not answer is down since its first unanswered call; one that answers is not.
+
+    One no longer configured is not either (ruling A: one outage card per tracker, gone once it answers).
+    """
+    with _store(test_config) as store:
+        store.tracker_health.record_failure("c411", 500, "timeout", answered=False)
+        store.tracker_health.record_failure("v3x", 510, "auth", answered=True)
+        store.tracker_health.record_failure("gone", 520, "timeout", answered=False)
+        store.tracker_health.record_ok("digitalcore", 530)
+
+    trackers = AcquireTrackers(
+        open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411", "v3x", "digitalcore")
+    )
+
+    assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500)]
+
+
+def test_an_unreachable_tracker_carries_its_last_answer(test_config: Config) -> None:
+    """A tracker down carries when it last answered: a verdict older than that is not its outage (review 1215, 2)."""
+    with _store(test_config) as store:
+        store.tracker_health.record_ok("c411", 400)
+        store.tracker_health.record_failure("c411", 500, "timeout", answered=False)
+
+    trackers = AcquireTrackers(open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411",))
+
+    assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500, last_ok_at=400)]

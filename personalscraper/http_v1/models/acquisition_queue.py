@@ -1,4 +1,4 @@
-"""The queue's and the journeys' bodies: the four buckets, a relaunch's answer, the Plex match's ask and answer.
+"""The queue's and the journeys' bodies: the buckets and outages, a relaunch's answer, the Plex match's ask and answer.
 
 Written from the contract's ``readAcquisitionQueue``, ``requeueJourney``, ``rescrapeJourney``,
 ``resolvePlexMatch`` and ``dismissClosure``.
@@ -9,9 +9,35 @@ from __future__ import annotations
 from typing import Literal
 
 from personalscraper.app.supervisor.service import RunAsked
-from personalscraper.app.tunnels.read_model import Queue
+from personalscraper.app.tunnels.read_model import Queue, TrackerOutage
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.cards import PlexMatchModel, QueueCardModel, spelt
+
+
+class TrackerOutageModel(ContractModel):
+    """The contract's ``TrackerOutage``: one tracker that does not answer, ONE card (ruling A, 2026-12-10).
+
+    Attributes:
+        tracker: The tracker's name.
+        since: When it stopped answering, epoch seconds; ``None`` when unknown.
+        waiting: The searches it left inconclusive that the reader may see.
+    """
+
+    tracker: str
+    since: float | None
+    waiting: int
+
+    @classmethod
+    def from_outage(cls, outage: TrackerOutage) -> TrackerOutageModel:
+        """Map one outage.
+
+        Args:
+            outage: The read model's outage.
+
+        Returns:
+            The body.
+        """
+        return cls(tracker=outage.tracker, since=outage.since, waiting=outage.waiting)
 
 
 class AcquisitionQueueModel(ContractModel):
@@ -22,12 +48,14 @@ class AcquisitionQueueModel(ContractModel):
         blocked: Searched, with no release to take.
         in_flight: Searching, downloading, or carried by a season.
         arrivals: Every tunnel's card, on its ladder.
+        outages: One card per tracker that does not answer.
     """
 
     takeable: list[QueueCardModel]
     blocked: list[QueueCardModel]
     in_flight: list[QueueCardModel]
     arrivals: list[QueueCardModel]
+    outages: list[TrackerOutageModel]
 
     @classmethod
     def from_queue(cls, queue: Queue) -> AcquisitionQueueModel:
@@ -44,6 +72,7 @@ class AcquisitionQueueModel(ContractModel):
             blocked=spelt(queue.blocked),
             in_flight=spelt(queue.in_flight),
             arrivals=spelt(queue.arrivals),
+            outages=[TrackerOutageModel.from_outage(outage) for outage in queue.outages],
         )
 
 
