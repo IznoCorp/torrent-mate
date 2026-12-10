@@ -61,7 +61,7 @@ def test_each_fault_is_read_as_c411_reads_the_tokens(name: str, faults: tuple[st
         ((_track("fr-BE"),), "VFB"),
         ((_track("fre", "VFQ"),), "VFQ"),
         ((_track("fre", "French (France)"), _track("fre", "French (France) AD")), "VFF"),
-        ((_track("fra", "Français (Québec)"),), "VFQ"),  # french-ok: a track title as a container holds it
+        ((_track("fra", "Canadian French"),), "VFQ"),
         ((_track("fr", "VFI"),), "VFI"),
         ((_track("fr", "TrueFrench"),), "VFF"),
     ],
@@ -104,7 +104,7 @@ def test_a_bare_multi_gets_its_french_tag_after_it() -> None:
 
 
 def test_a_multi_with_both_dubs_is_vf2() -> None:
-    """France and Québec together."""
+    """France and Quebec together."""
     tracks = (_track("en"), _track("fr-FR"), _track("fr-CA"))
 
     assert c411_name("Film.2024.MULTi.1080p.BluRay.AC3.5.1.x264-GRP", tracks) == (

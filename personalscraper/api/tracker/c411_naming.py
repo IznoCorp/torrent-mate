@@ -75,6 +75,7 @@ _TITLE_WORDS: Final = {
     "quebec": "VFQ",
     "quebecois": "VFQ",
     "canada": "VFQ",
+    "canadian": "VFQ",
     "vfi": "VFI",
     "international": "VFI",
     "vfb": "VFB",
