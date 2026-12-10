@@ -962,7 +962,7 @@ def test_dev_lists_no_automatic_deployment(config: Config, store: AppStore, cloc
 
 
 def test_with_no_supervisor_what_it_watched_is_unknown(config: Config, store: AppStore, clock: _Clock) -> None:
-    """Not known is not reachable (DESIGN § 2.5): the engine's own state is the web's watch, which stands."""
+    """Not known is not reachable (DESIGN § 2.5): what the web watches — the engine and itself — stands (P25 D-4)."""
     _seen(store, ComponentKind.SERVICE, "web", ComponentState.REACHABLE, since=10.0, checked_at=20.0)
     _seen(store, ComponentKind.SERVICE, "supervisor", ComponentState.OFFLINE, since=30.0, checked_at=40.0)
     _seen(store, ComponentKind.SERVICE, "autodeploy", ComponentState.OFFLINE, since=12.0, checked_at=22.0)
@@ -970,7 +970,7 @@ def test_with_no_supervisor_what_it_watched_is_unknown(config: Config, store: Ap
     system = _reads(config, store, clock)
 
     assert _shown(system.services()) == [
-        ("web", "unknown", None, 20.0),
+        ("web", "reachable", 10.0, 20.0),
         ("supervisor", "offline", 30.0, 40.0),
         ("autodeploy", "unknown", None, 22.0),
     ]

@@ -61,6 +61,17 @@ log = get_logger("pipeline_history")
 _MAX_PERSISTED_REASONS = 20
 
 
+#: Close a ``running`` row now.
+_CLOSE_NOW_SQL = "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+
+#: Close a ``running`` row at its last sign of life: the latest end of its steps, else its start
+#: (``json_each`` refuses a malformed text, hence the ``CASE``).
+_CLOSE_AT_LAST_SIGN_SQL = (
+    "UPDATE pipeline_run SET ended_at = MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at'))"
+    " FROM json_each(CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at)),"
+    " outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+)
+
 #: Library DB paths this process failed to ensure: reported once, then every write skips silently.
 _UNENSURABLE: set[Path] = set()
 
@@ -468,7 +479,7 @@ class PipelineRunWriter:
             except Exception:
                 pass
 
-    def close_abandoned(self, run_uid: str, outcome: str) -> bool:
+    def close_abandoned(self, run_uid: str, outcome: str, *, at_last_sign: bool = False) -> bool:
         """Close the row of a run whose process died before finalizing it.
 
         Only a row still ``running`` is written: what the process recorded itself stands. A store
@@ -477,18 +488,23 @@ class PipelineRunWriter:
         Args:
             run_uid: Unique run identifier.
             outcome: Final outcome (``'success'``, ``'error'``, or ``'killed'``).
+            at_last_sign: End it at its last sign of life — the latest end of its steps, else its
+                start — instead of now: a row found long after its process died would otherwise
+                read a run of days.
 
         Returns:
             ``True`` when this call closed the row.
         """
         if not self._db_path.exists():
             return False
+        params: tuple[object, ...]
+        if at_last_sign:
+            statement, params = _CLOSE_AT_LAST_SIGN_SQL, (outcome, run_uid)
+        else:
+            statement, params = _CLOSE_NOW_SQL, (time.time(), outcome, run_uid)
         try:
             conn = self._connect()
-            closed = conn.execute(
-                "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'",
-                (time.time(), outcome, run_uid),
-            ).rowcount
+            closed = conn.execute(statement, params).rowcount
             conn.commit()
             return closed > 0
         except _DbMissing:
@@ -502,8 +518,25 @@ class PipelineRunWriter:
             except Exception:
                 pass
 
+    def running_runs(self) -> list[tuple[str, int | None]]:
+        """Read every row still ``running`` with its process id — a read that raises, as :meth:`outcome`.
+
+        Returns:
+            ``(run_uid, pid)`` per row; none when the store does not exist.
+
+        Raises:
+            IndexUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
+        """
+        if not self._db_path.exists():
+            return []
+        try:
+            with LibraryIndex(self._db_path).reader() as reader:
+                return reader.running_runs()
+        except sqlite3.Error as exc:
+            raise IndexUnavailable(str(exc)) from exc
+
     def outcome(self, run_uid: str) -> str | None:
-        """Read the outcome of one run's row — the one read of this writer, and the one that raises.
+        """Read the outcome of one run's row — a read of this writer that raises, as :meth:`running_runs`.
 
         A supervisor settling a silent worker must tell « no row » from « unreadable now »: a
         locked or broken store is retried, never taken for a missing row, so this read is not

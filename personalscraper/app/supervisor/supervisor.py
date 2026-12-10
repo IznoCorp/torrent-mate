@@ -31,7 +31,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
   request settled, its ``pipeline_run`` row still ``running`` is closed ``killed``, and the
-  ``pipeline.lock`` naming its dead pid is removed.
+  ``pipeline.lock`` naming its dead pid is removed. A ``running`` row no running request holds,
+  whose process is gone, is closed ``killed`` too, at its last sign of life: once a minute, the
+  first sweep with the lease (P25 D-1).
 - **The schedules**, after each admission (:meth:`Supervisor.tick_schedules`): the scheduler asks of
   the queue each job whose boundary passed (K8, ``app.schedulers.scheduler``); nothing while
   ``schedules.enabled`` is false.
@@ -130,6 +132,10 @@ log = get_logger("app.supervisor.supervisor")
 
 #: Seconds between two admission ticks.
 ADMISSION_INTERVAL_S: Final = 2.0
+
+#: Seconds between two sweeps of the history for the ``running`` rows a gone process left, no request
+#: holding them (P25 D-1): the first comes with the lease, then one a minute.
+ORPHAN_SWEEP_INTERVAL_S: Final = 60.0
 
 #: Seconds between two renewals of the lease while a watcher tick runs: a third of its TTL, so two
 #: renewals may fail before it lapses.
@@ -447,6 +453,7 @@ class Supervisor:
         self._seen: set[str] = set()
         self._start_failures: dict[str, int] = {}
         self._unreadable_reads: dict[str, int] = {}
+        self._next_orphan_sweep = 0.0
         self.watcher_state = WatcherState()
         if watcher is not None:
             watcher.restore(self.watcher_state)
@@ -575,6 +582,7 @@ class Supervisor:
         if not self._hold_lease(now):
             return
         self._settle_ended(now)
+        self._close_orphan_runs(now)
         # A request given up outside this process (an act on its tunnel) is recorded here.
         record_left_passages(self._config, self._store)
         self._announce()
@@ -783,6 +791,7 @@ class Supervisor:
             return False
         self._holding = True
         self._held_logged = False
+        self._next_orphan_sweep = 0.0
         log.info("supervisor.lease_taken", pid=self._pid, host=self._host, expires_at=claimed.expires_at)
         # The engine is back, whether or not the web's watch saw it down: its next outage is pushed again.
         push_memory_of(self._config).forget(component_entry(SUPERVISOR))
@@ -999,6 +1008,38 @@ class Supervisor:
         if holder == pid and not self._pid_alive(pid):
             release_lock(lock_file)
             log.info("supervisor.dead_lock_removed", uid=request.uid, worker_pid=pid)
+
+    def _close_orphan_runs(self, now: float) -> None:
+        """Close the ``running`` rows whose process is gone and that no running request holds (P25 D-1).
+
+        A row with no request (a v0 run, a CLI run, or one whose request settled before its row
+        could be closed) has no settlement to close it: the history would list it running for
+        ever. It is closed ``killed``, ended at its last sign of life. A request's row is left to
+        its settlement, a row naming no pid or a live one to its process. Once per
+        :data:`ORPHAN_SWEEP_INTERVAL_S`, the first with the lease; a store unreadable now costs this
+        sweep alone.
+
+        Args:
+            now: The tick's epoch.
+        """
+        if now < self._next_orphan_sweep:
+            return
+        self._next_orphan_sweep = now + ORPHAN_SWEEP_INTERVAL_S
+        db_path = self._config.indexer.db_path
+        if db_path is None:
+            return
+        writer = PipelineRunWriter(Path(db_path))
+        try:
+            open_rows = writer.running_runs()
+        except IndexUnavailable:
+            log.warning("supervisor.orphan_sweep_unread", exc_info=True)
+            return
+        held = {request.uid for request in self._store.runs.running()}
+        for run_uid, pid in open_rows:
+            if run_uid in held or pid is None or self._pid_alive(pid):
+                continue
+            if writer.close_abandoned(run_uid, "killed", at_last_sign=True):
+                log.info("supervisor.orphan_run_closed", uid=run_uid, pid=pid)
 
     def _settle(
         self,

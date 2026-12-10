@@ -1129,6 +1129,17 @@ class LibraryReader:
         ).fetchone()
         return int(failed), int(ran), None if row is None else _run_row(row)
 
+    def running_runs(self) -> list[tuple[str, int | None]]:
+        """Every run still ``running``, with the process that wrote it.
+
+        Returns:
+            ``(run_uid, pid)`` per row, oldest first; ``pid`` is ``None`` when the row names none.
+        """
+        rows = self._conn.execute(
+            "SELECT run_uid, pid FROM pipeline_run WHERE outcome = 'running' ORDER BY started_at, id"
+        ).fetchall()
+        return [(str(row["run_uid"]), None if row["pid"] is None else int(row["pid"])) for row in rows]
+
     def running_run_of_pid(self, pid: int) -> RunRow | None:
         """The newest run still ``running`` under a process id.
 

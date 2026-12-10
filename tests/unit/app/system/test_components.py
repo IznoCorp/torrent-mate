@@ -529,8 +529,10 @@ def test_the_lease_expired_the_web_emits_once_and_pushes_once_its_return_does_no
         clock.now += 15
         lease.look()
 
+    # The web's look at itself is its own transition, never pushed.
     assert [(e.component, e.kind, e.state) for e in seen] == [
         ("supervisor", ComponentKind.SERVICE, ServiceState.REACHABLE),
+        ("web", ComponentKind.SERVICE, ServiceState.REACHABLE),
         ("supervisor", ComponentKind.SERVICE, ServiceState.OFFLINE),
     ]
     assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
@@ -540,7 +542,7 @@ def test_the_lease_expired_the_web_emits_once_and_pushes_once_its_return_does_no
     store.lease.claim(2, "host", clock.now, 60.0, lambda pid: False)
     lease.look()
 
-    assert [e.state for e in seen][2:] == [ServiceState.REACHABLE]
+    assert [e.state for e in seen][3:] == [ServiceState.REACHABLE]
     assert len(push.sent) == 1
 
 
@@ -554,7 +556,23 @@ def test_a_lease_released_by_a_clean_stop_is_down(
     clock.now += 15
     lease.look()
 
-    assert [e.state for e in seen] == [ServiceState.OFFLINE]
+    assert [e.state for e in seen if e.component == "supervisor"] == [ServiceState.OFFLINE]
+
+
+def test_the_web_watches_itself_so_its_state_outlives_the_supervisors(
+    store: AppStore, clock: _Clock, watch: ComponentWatch
+) -> None:
+    """Each look of the web's watch records the web answering: it is the one looking (P25 D-4)."""
+    lease = LeaseWatch(store, watch, clock=clock)
+    first = clock.now
+
+    lease.look()
+    clock.now += 15
+    lease.look()
+
+    row = store.components.get(ComponentKind.SERVICE, "web")
+    assert row is not None
+    assert (row.state, row.since, row.checked_at) == (ComponentState.REACHABLE, first, clock.now)
 
 
 def test_the_lease_watch_looks_on_its_own_until_stopped(store: AppStore, watch: ComponentWatch) -> None:
