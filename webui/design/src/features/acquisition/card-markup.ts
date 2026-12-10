@@ -20,6 +20,7 @@ import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
 import { posterArtwork } from "../../lib/engine-drawing";
+import { trackerName } from "../../lib/tracker-name";
 import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung } from "../../lib/current-rung";
@@ -419,19 +420,21 @@ const OUTAGE_TONE = RUNG_TONE.waiting;
  * @returns The card's markup.
  */
 export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string {
-  const values = { tracker: outage.tracker, count: outage.waiting };
+  // THE TRACKER IS SAID AS THE INTERFACE NAMES IT (« C411 »), its key kept for where it leads.
+  const name = trackerName(outage.tracker);
+  const values = { tracker: name, count: outage.waiting };
   const door = rights.holds(TRACKER_DOOR.right)
     ? { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${outage.tracker}` }
     : undefined;
   const cause = outage.since == null
     ? i18next.t("screens.acquisition.outage.cause", values)
-    : i18next.t("screens.acquisition.outage.causeSince", { tracker: outage.tracker, time: momentOf(outage.since) });
+    : i18next.t("screens.acquisition.outage.causeSince", { tracker: name, time: momentOf(outage.since) });
   return cardMarkup({
     title: i18next.t("screens.acquisition.outage.title", values),
     // NO MEDIUM, NO SHEET (R46): a tracker's card says it is not a medium, and its picture leads
     // nowhere — the tracker's icon over its name, as a decision's card draws its kind.
     attributes: { "data-outage": outage.tracker, "data-nonmedia": NON_MEDIUM_TRACKER },
-    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: outage.tracker }) },
+    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: name }) },
     body: door ?? {},
     subtitle: i18next.t(outage.waiting === 0 ? "screens.acquisition.outage.none" : "screens.acquisition.outage.waiting",
       values),
