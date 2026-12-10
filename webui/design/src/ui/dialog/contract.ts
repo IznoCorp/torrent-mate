@@ -40,8 +40,8 @@ export type DialogDescriptor = {
   actions: DialogAction[];
   /**
    * `full` for a confirmation that shows a content to read: the whole screen on
-   * a phone, nearly the whole height on a desktop, its body scrolling between
-   * the heading and the buttons.
+   * a phone, large on a desktop (nearly the whole height, most of the width),
+   * its body scrolling between the heading and the buttons.
    */
   size?: "full";
   /** What stays beside the buttons, never scrolled away: why there is no act, say. */

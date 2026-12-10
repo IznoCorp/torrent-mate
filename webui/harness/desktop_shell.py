@@ -10,7 +10,9 @@ WHAT IS READ, out of the harness's phone frame, with a pointer and no touch:
   1. at 1280 over EVERY named state, and at 1024 and 1440 over a subset: the drawer is pinned at the
      window's left, at the open width, the burger gone, the header and the page beside it — never under
      it; a page without a gallery or the deck is no wider than the column, an open screen's content no
-     wider than the column, an open confirmation no wider than its card;
+     wider than the column, an open confirmation no wider than its card — save one that shows a content
+     to read (its body scrolls: the upload sheet), which opens large by the operator's rule on content
+     windows;
   2. the pinned menu is chrome: reachable beside a screen, background under a sheet;
   3. every page the menu lists is ONE click away, the menu open and the menu folded;
   4. the fold: the toggle draws the icon bar, its words still the entries' names, the choice kept on
@@ -80,7 +82,9 @@ READ = """([column, dialog]) => {
   } else if (!view.querySelector('.gallery, .deck') && box(view).width > column + 1) {
     out.push(`the page ${Math.round(box(view).width)} > ${column}`);
   }
-  if (dlg && box(dlg).width > dialog + 1) out.push(`the confirmation ${Math.round(box(dlg).width)} > ${dialog}`);
+  // A confirmation showing a content to read (its scrolling body) opens large: the card bounds the others.
+  const reading = dlg && dlg.querySelector('[data-part="dialog/body"]');
+  if (dlg && !reading && box(dlg).width > dialog + 1) out.push(`the confirmation ${Math.round(box(dlg).width)} > ${dialog}`);
   const inert = drawer.hasAttribute('inert');
   if ((dlg || sheet) && !inert) out.push('the menu reachable under a scrim');
   if (!(dlg || sheet) && inert) out.push('the menu inert with no scrim over it');

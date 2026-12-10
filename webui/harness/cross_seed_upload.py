@@ -32,6 +32,8 @@ R453 (R-L23-d) — the confirmation names what is published, before any call:
 4b. at 320 px the release name breaks inside the confirmation, never past its edge;
 4c. it draws the whole sheet (K7 O-1 = A) — title, category, language, quality,
     files, information file, MediaInfo report, description — over the whole phone;
+4c'. on a desktop (1440 px) it opens large, not a confirmation's narrow box, and
+    the NFO and the MediaInfo report read with none of their lines wrapped;
 4d. `torrents-cross-seed-upload-blocked`: what TorrentMate will not send is said,
     and no button publishes.
 
@@ -60,7 +62,7 @@ import json
 import pathlib
 import re
 
-from common import ACTED, SETTLED, Journal, browser_channel, chrome_launch_args, open_page
+from common import ACTED, SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page
 from playwright.async_api import async_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -97,6 +99,23 @@ BOX = f"""() => {{
     frameWidth: dialog.offsetParent.clientWidth, frameHeight: dialog.offsetParent.clientHeight,
   }};
 }}"""
+# The open confirmation's width on a desktop, and every line of its fixed-width texts that wraps.
+WIDE = f"""() => {{
+  const dialog = document.querySelector('{DIALOG}');
+  if (!dialog) return null;
+  const wrapped = [...dialog.querySelectorAll('[data-part="dialog/excerpt"] p.font-mono')].flatMap((text) => {{
+    const style = getComputedStyle(text);
+    const inner = text.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const lines = text.textContent.split('\\n');
+    return Math.round(inner / parseFloat(style.lineHeight)) > lines.length ? [lines[0].slice(0, 40)] : [];
+  }});
+  const excerpts = dialog.querySelectorAll('[data-part="dialog/excerpt"] p.font-mono').length;
+  return {{ width: dialog.offsetWidth, viewport: innerWidth, excerpts, wrapped }};
+}}"""
+# A desktop window, out of the phone frame.
+DESKTOP_WIDTH = 1440
+# A content window takes most of a desktop's width: a confirmation's box is 480 px.
+LARGE = 0.6
 CONFIRM_WORD = json.loads((ROOT / "i18n/fr.json").read_text(encoding="utf-8"))["verbs"]["crossSeed"]["uploadConfirm"]
 # Long enough for the engine's queued upload to end (the layer's SEARCH_MILLISECONDS, 4 s).
 UPLOAD_ENDS = 6000
@@ -422,6 +441,17 @@ async def main():
         journal.check("R453 at 320 px the release name breaks inside the confirmation, never past its edge",
                       answer is None and spilled == [], repr(answer or spilled))
         await narrow.close()
+
+        # ── R453: on a desktop, the sheet opens large and its columns read unwrapped ──
+        wide, desk = await open_desktop(browser, width=DESKTOP_WIDTH)
+        answer = await enter(desk, "torrents-cross-seed-upload-confirm")
+        await desk.wait_for_timeout(ACTED)
+        drawn = await desk.evaluate(WIDE)
+        journal.check("R453 on a desktop the sheet opens large, and the NFO and the MediaInfo report read with no "
+                      "line wrapped",
+                      answer is None and drawn is not None and drawn["width"] >= LARGE * drawn["viewport"]
+                      and drawn["excerpts"] == 2 and drawn["wrapped"] == [], repr(answer or drawn))
+        await wide.close()
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()
