@@ -368,12 +368,12 @@ def test_the_status_answers_the_cadence_and_the_next_search(v1_client: ClientFac
 def test_the_status_reads_the_configured_cadence_once_the_scheduler_is_on(
     v1_client: ClientFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``schedules.enabled`` in the configuration directory: the status answers the grab cron saved there."""
+    """``schedules.enabled`` in the configuration directory: the status answers the search cron saved there."""
     config_dir = tmp_path / "scheduled-config"
     config_dir.mkdir()
     (config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
     (config_dir / "schedules.json5").write_text(
-        '{schedules: {enabled: true, jobs: {grab: {cron: "7 7 * * *"}}}}', encoding="utf-8"
+        '{schedules: {enabled: true, jobs: {search: {cron: "7 7 * * *"}}}}', encoding="utf-8"
     )
     monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
 
@@ -403,7 +403,7 @@ def test_the_status_sends_the_schedule_it_is_given(v1_client: ClientFactory, mon
     response = client.get("/acquisition/status")
 
     assert response.json() == {
-        "cadence": "20 3,15 * * *",
+        "cadence": "10 3,15 * * *",
         "nextSearch": datetime(2026, 11, 27, 15, 10).astimezone().isoformat(),
         "runState": None,
     }

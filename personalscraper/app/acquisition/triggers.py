@@ -93,7 +93,7 @@ class AcquisitionSchedule:
     """The acquisition's schedule as the interface reads it.
 
     Attributes:
-        cadence: The cron the grab pass runs on.
+        cadence: The cron the search pass runs on, the one the interface words as the search's.
         next_search: When the search pass next runs, ISO 8601 with its offset; ``None`` on an
             instance that schedules none.
         run_state: Where the acquisition run asked about stands; ``None`` when none was asked about,
@@ -210,40 +210,41 @@ class AcquisitionRuns:
 
     @requires("readAcquisitionStatus")
     def status(self, actor: Actor, run_uid: str | None = None) -> AcquisitionSchedule:
-        """Read the grab's cadence, the next search of this environment, and where an asked run stands.
+        """Read the search's cadence, the next search of this environment, and where an asked run stands.
 
         Args:
             actor: Who reads; any signed-in account.
             run_uid: The run an ask answered with, to follow it; ``None`` asks about none.
 
         Returns:
-            The schedule. An environment that schedules no pass answers prod's cadence and no next
-            search; with the scheduler on, the grab's cadence and no next search while search is off.
+            The schedule. An environment that schedules no pass answers prod's search cadence and no
+            next search; with the scheduler on, the search's cadence and no next search while it is off.
         """
         run_state = None if run_uid is None else self._run_state(RunUid(run_uid))
-        grab, search = self._pass_crons()
+        cron, search = self._search_crons()
         if search is None:
-            return AcquisitionSchedule(cadence=grab, next_search=None, run_state=run_state)
+            return AcquisitionSchedule(cadence=cron, next_search=None, run_state=run_state)
         # Both schedulers read a cron in the machine's local time; the offset is read at the fire time,
         # so a fire past a daylight-saving change carries the new one.
         fire = next_fire(search, datetime.fromtimestamp(self._clock()))
-        return AcquisitionSchedule(cadence=grab, next_search=fire.astimezone().isoformat(), run_state=run_state)
+        return AcquisitionSchedule(cadence=cron, next_search=fire.astimezone().isoformat(), run_state=run_state)
 
-    def _pass_crons(self) -> tuple[str, str | None]:
-        """The grab's cadence and the search's, from whichever scheduler runs the passes here.
+    def _search_crons(self) -> tuple[str, str | None]:
+        """The search's cadence, and whether it is scheduled, from whichever scheduler runs the passes here.
 
         Returns:
-            ``(grab cron, search cron)``; the search's is ``None`` when nothing schedules it.
+            ``(cadence, scheduled cron)``: the search's cron, and the same cron when something schedules
+            it here, else ``None``.
         """
         environment = self._environment()
         schedules = self._schedules()
         if schedules.enabled:
             search = cadence(JobId.SEARCH, environment, schedules)
-            return cadence(JobId.GRAB, environment, schedules).cron, search.cron if search.enabled else None
+            return search.cron, search.cron if search.enabled else None
         crons = PASS_CRONS.get(environment)
         if crons is None:
-            return PASS_CRONS[Environment.PROD].grab, None
-        return crons.grab, crons.search
+            return PASS_CRONS[Environment.PROD].search, None
+        return crons.search, crons.search
 
     def _run_state(self, uid: RunUid) -> RequestState | None:
         """Where an acquisition run stands.
