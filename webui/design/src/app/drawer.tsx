@@ -25,6 +25,7 @@ import {
   currentAppearance,
 } from "./appearance";
 import { installDrawerDismissGesture } from "./drawer-gesture";
+import { installGroupRules } from "./drawer-rules";
 import { drawerExtraGroups } from "./drawer-extras";
 import { chooseRail, currentRail } from "./rail";
 import { registerLayer, unwindLayer } from "./layers";
@@ -95,6 +96,15 @@ export function NavigationDrawer(): ReactElement {
   // `localStorage`, and the toggle's `store.touch()` is what redraws it, as the appearance's does.
   const collapsed = currentRail() === "collapsed";
   const closing = useRef(false);
+  const navigation = useRef<HTMLElement>(null);
+  const groups = grouped(rights);
+  const extras = drawerExtraGroups();
+  // WHAT THE GROUP RULES HOLD ON TO: each group's first entry. They are installed again only when
+  // that set changes; the observer follows the scroll and every resize by itself.
+  const firstEntries = [
+    ...groups.map((group) => group.rows[0]?.id),
+    ...extras.map((group) => group.entries[0]?.id),
+  ].join(" ");
 
   // THE GESTURE ATTACHES ONCE THE NODE EXISTS. It used to be installed from the
   // boot, which was before React drew anything: `#drawer` was static markup
@@ -107,6 +117,13 @@ export function NavigationDrawer(): ReactElement {
   // It does NOT explain B-278: the double acknowledgement that led here survived
   // this cleanup, measured, so that entry stays open on its own.
   useLayoutEffect(() => installDrawerDismissGesture(), []);
+
+  // A GROUP DRAWS ITS LINE ONCE ITS FIRST ENTRY IS ABOVE THE CUT (`drawer-rules.ts`), so the
+  // appearance's line on the cut is never doubled by a group whose heading the cut hides.
+  useLayoutEffect(
+    () => (navigation.current ? installGroupRules(navigation.current) : undefined),
+    [firstEntries],
+  );
 
   // REGISTERED ON THE LADDER, for as long as this layer is mounted.
   useEffect(
@@ -166,8 +183,8 @@ export function NavigationDrawer(): ReactElement {
           <Icon paths={collapsed ? icons.right : icons.left} className={drawerEntryDrawing()} />
         </button>
       </div>
-      <nav className={drawerNavigation()}>
-        {grouped(rights).map((group) => (
+      <nav ref={navigation} className={drawerNavigation()}>
+        {groups.map((group) => (
           <div key={group.key} className={drawerGroup()}>
             <p className={drawerGroupTitle({ collapsed })}>
               {t(`navigation.groups.${group.key}`)}
@@ -216,7 +233,7 @@ export function NavigationDrawer(): ReactElement {
             and a bare button's surface and border are cleared so it sits on the menu like
             the anchors above it. The entry's tap moves the store's version,
             which this component already subscribes to. */}
-        {drawerExtraGroups().map((group) => (
+        {extras.map((group) => (
           <div
             key={group.part}
             className={drawerGroup()}

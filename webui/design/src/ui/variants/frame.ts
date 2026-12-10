@@ -333,9 +333,14 @@ export const drawerNavigation = cva(
 
 /* THE SEPARATOR IS A SIBLING RULE, and it stays one. `.grp + .grp` is what
    draws the line between two groups; expressing it per element would mean the
-   FIRST group carrying a line it must not have. */
+   FIRST group carrying a line it must not have.
+   A group whose first entry lies below the navigation's cut carries `data-unruled`
+   (`app/drawer-rules.ts`): its line turns transparent, keeping its width, so it never
+   doubles the appearance's line on the cut with a band of nothing between them.
+ */
 export const drawerGroup = cva(
-  "grp snap-start [.grp+&]:border-t [.grp+&]:border-border [.grp+&]:mt-3 [.grp+&]:pt-5",
+  "grp snap-start [.grp+&]:border-t [.grp+&]:border-border [.grp+&]:mt-3 [.grp+&]:pt-5 "
+    + "[.grp+&[data-unruled]]:border-transparent",
 );
 
 /*
