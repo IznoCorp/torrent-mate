@@ -921,13 +921,17 @@ def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
         ("circuit_open", None, "in_flight"),
         ("available", 2, "takeable"),
         ("no_candidates", 0, "in_flight"),
+        ("no_matching_episode", 0, "in_flight"),
+        ("tracker_auth", None, "blocked"),
     ],
-    ids=["outage", "open-circuit", "found", "nothing"],
+    ids=["outage", "open-circuit", "found", "nothing", "no-such-episode", "broken-key"],
 )
 def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
     reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, bucket: str
 ) -> None:
-    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, a concluded nothing waits in flight.
+    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, a release not found waits in flight.
+
+    A broken key waits on the operator's settings: it stays blocked (amended ruling, line 255).
 
     Args:
         reads: The reads.
