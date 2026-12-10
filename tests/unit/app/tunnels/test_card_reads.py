@@ -1821,3 +1821,21 @@ def test_a_verdict_older_than_the_trackers_last_answer_is_not_its_outage(
     assert (stale.state, stale.reason) == (StageState.DONE, None)
     assert (held.state, held.details) == (StageState.WAITING, {"tracker": "c411"})
     assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
+
+
+def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Ruling A: a tunnel the tracker's outage stopped is held by the same ONE card, counted with the searches.
+
+    With no search left inconclusive, a reader who sees only its own cards still gets the outage's card.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    tunnel = _tunnel("t-outage", rungs=_passed(Rung.INGEST), rung=Rung.SORT)
+    tunnel.state = TunnelState.RUNNING
+    tunnel.advance(Rung.SORT, 120)
+    tunnel.block(BlockReason.TRACKER_UNREACHABLE, {"tracker": "c411"}, 130)
+    repository.save(tunnel)
+    reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
+
+    assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)

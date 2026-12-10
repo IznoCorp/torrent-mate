@@ -886,6 +886,10 @@ SERVED_CARDS = """() => {
       const rungs = served.flatMap(row => row.ladder || []);
       return {
         key: card.dataset.acquisition,
+        // A TRACKER'S OUTAGE is ONE card, named by its tracker, and the media it
+        // holds wait in « En cours » (ruling A of 2026-12-10).
+        outage: card.dataset.outage ?? null,
+        held: rungs.some(rung => rung.reason === 'tracker_unreachable'),
         served: served.length > 0,
         blocked: rungs.some(rung => rung.state === 'blocked'),
         resumes: rungs.some(rung => rung.resumes != null),

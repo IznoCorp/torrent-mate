@@ -14,6 +14,11 @@ What this holds:
    cause's sentence AND its lift's — read from `fr.json`, never retyped here;
 3. on `acq-card-follow-error`, the tunnel error says which step failed.
 
+RE-AIMED (ruling A of 2026-12-10): a tracker's outage is ONE card in « À
+traiter » with its cause and its lift; the media it holds stay in « En cours »,
+the reason on their card. On `acq-block-tracker-unreachable`, the cause and the
+lift are read on c411's outage card, and Silo · S03 says its own in « En cours ».
+
 Red before the lot: the five new causes have no state; Furious' card has no
 reason line (maquette-blocked DESIGN § 0.1 item 6).
 """
@@ -36,7 +41,6 @@ EXTERNAL = [
     ("acq-card-deferred-space", "This City Is Ours", "insufficient_space"),
     ("acq-card-deferred-missing", "This City Is Ours", "content_missing"),
     ("acq-block-library-full", "President Curtis", "library_full"),
-    ("acq-block-tracker-unreachable", "Silo|S03", "tracker_unreachable"),
     ("acq-block-provider-unreachable", "Conclave", "provider_unreachable"),
     ("acq-block-plex-unreachable", "The Alabama Solution", "plex_unreachable"),
     ("acq-block-client-unreachable", "This City Is Ours", "client_unreachable"),
@@ -45,9 +49,12 @@ EXTERNAL = [
 # Every other state of « À traiter » whose cards are read for a reason line.
 OTHERS = ("acq-todo-loaded", "acq-todo-dense", "acq-card-plex-disagrees", "acq-card-follow-error",
           "acq-todo-every-cause", "acq-block-ratio-no-threshold")
+# A tracker's outage, and the tunnel it stopped (ruling A of 2026-12-10).
+OUTAGE = WORDS["screens"]["acquisition"]["outage"]
+TRACKER_STATE, TRACKER, HELD = "acq-block-tracker-unreachable", "c411", "Silo|S03"
 CARDS = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
   .map(card => ({
-    key: card.dataset.acquisition ?? '',
+    key: card.dataset.acquisition ?? card.dataset.outage ?? '',
     title: card.querySelector('[data-part="card/title"]')?.textContent.trim() ?? '',
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
   }))"""
@@ -89,6 +96,24 @@ async def main():
             journal.check(f"{state}: « {key} » says its cause « {opening(cause)} … » and its lift « {opening(lift)} … »",
                           opening(cause) in card["reason"] and opening(lift) in card["reason"]
                           and closing(lift) in card["reason"], repr(card["reason"]))
+
+        cards = await cards_at(page, journal, TRACKER_STATE)
+        silent = [card["title"] for card in cards if not card["reason"]]
+        journal.check(f"{TRACKER_STATE}: every card says its cause", bool(cards) and not silent, str(silent))
+        outage = next((one for one in cards if one["key"] == TRACKER), {"reason": ""})
+        lift = OUTAGE["lift"]
+        journal.check(f"{TRACKER_STATE}: {TRACKER}'s outage card says its cause « … {closing(OUTAGE['causeSince'])} » "
+                      f"and its lift « {lift} »",
+                      closing(OUTAGE["causeSince"]) in outage["reason"] and lift in outage["reason"],
+                      repr(outage["reason"]))
+        await page.evaluate("()=>document.querySelector('[data-acqtab=\"now\"]')?.click()")
+        await page.wait_for_timeout(SETTLED)
+        held = next((one for one in await page.evaluate(CARDS) if one["key"] == HELD), {"reason": ""})
+        cause = LADDER["reasons"]["tracker_unreachable"]
+        lift = LADDER["lifts"]["tracker_unreachable"]
+        journal.check(f"{TRACKER_STATE}: « {HELD} », in « En cours », says its cause « {closing(cause)} » "
+                      f"and its lift « {opening(lift)} … »",
+                      closing(cause) in held["reason"] and opening(lift) in held["reason"], repr(held["reason"]))
 
         for state in OTHERS:
             cards = await cards_at(page, journal, state)

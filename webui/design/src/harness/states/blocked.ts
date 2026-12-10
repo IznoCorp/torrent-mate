@@ -81,6 +81,16 @@ function tapDoor(key: string): void {
 }
 
 /**
+ * A finger on one tracker's outage card's door (ruling A of 2026-12-10: the
+ * outage is ONE card; the media it holds stay in « En cours »).
+ *
+ * @param tracker The tracker the outage is of.
+ */
+function tapOutageDoor(tracker: string): void {
+  document.querySelector<HTMLElement>(`#view [data-outage="${CSS.escape(tracker)}"] [data-part="card/foot"]`)?.click();
+}
+
+/**
  * A finger on one card's body: its bottom panel rises.
  *
  * @param key The acquisition the card stands for.
@@ -177,7 +187,7 @@ export function blockedStates(): NamedState[] {
       "À traiter — aucun disque de la médiathèque n'a la place, POSÉ sur President Curtis (le back-end lira l'espace des disques — BK1)",
       [[SECOND_SERIES, "library_full", { size: 4_200_000_000 }]]),
     posed("acq-block-tracker-unreachable",
-      "À traiter — c411 ne répond pas, POSÉ sur Silo · S03 (le back-end lira la joignabilité du tracker — BK6)",
+      "À traiter — c411 ne répond pas, POSÉ sur Silo · S03 : UNE carte « C411 injoignable — 1 acquisition en attente », Silo · S03 reste dans « En cours » (le back-end lira la joignabilité du tracker — BK6)",
       [[SEASON_IN_FLIGHT, "tracker_unreachable", { tracker: "c411" }]]),
     posed("acq-block-provider-unreachable",
       "À traiter — TMDB ne répond pas, l'identification attend, POSÉ sur Conclave",
@@ -202,9 +212,9 @@ export function blockedStates(): NamedState[] {
       "Système, « Dépendances » en vue, Plex hors ligne — après le doigt sur « Voir les dépendances »",
       [[SECOND_FILM, "plex_unreachable", { minutesAgo: 12 }]], { after: () => tapDoor(SECOND_FILM) }),
     posed("acq-block-door-tracker",
-      "Trackers, le panneau de c411 « Ne répond pas depuis … » — après le doigt sur « Voir le tracker »",
+      "Trackers, le panneau de c411 « Ne répond pas depuis … » — après le doigt sur « Voir le tracker » de la carte de la panne",
       [[SEASON_IN_FLIGHT, "tracker_unreachable", { tracker: "c411", minutesAgo: 30 }]],
-      { after: () => tapDoor(SEASON_IN_FLIGHT) }),
+      { after: () => tapOutageDoor("c411") }),
     posed("acq-block-door-reserved",
       "À traiter, un compte sans « system.view » : la cause et ce qui la lève, aucune porte",
       [[SUBJECT, "insufficient_space"]], { before: () => as(WITHOUT_SYSTEM) }),

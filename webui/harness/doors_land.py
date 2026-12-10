@@ -30,6 +30,11 @@ What this holds:
    lift and no door (`acq-block-door-reserved`, § 17);
 6. `system-dependency-plex-down`: Système's dependencies hold a Plex row, down.
 
+RE-AIMED (ruling A of 2026-12-10): a tracker's outage is ONE card in « À
+traiter »; the media it holds stay in « En cours ». The tracker's door is read
+on c411's outage card, a card named by its tracker (`data-outage`), never on
+Silo · S03's, which « En cours » draws.
+
 Red before the lot's phase 3: the disk and service causes draw no door;
 Système has no landing door, no Plex row, and no tracker says it is unreachable
 (maquette-blocked DESIGN § 0.1 item 4, item 5).
@@ -59,7 +64,7 @@ DOORS = [
     ("acq-card-deferred-missing", "This City Is Ours", DISKS),
     ("acq-block-library-full", "President Curtis", DISKS),
     ("acq-card-deferred-ratio", "This City Is Ours", TRACKER),
-    ("acq-block-tracker-unreachable", "Silo|S03", TRACKER),
+    ("acq-block-tracker-unreachable", "c411", TRACKER),
     ("acq-block-provider-unreachable", "Conclave", DEPENDENCIES),
     ("acq-block-plex-unreachable", "The Alabama Solution", DEPENDENCIES),
     ("acq-block-client-unreachable", "This City Is Ours", DEPENDENCIES),
@@ -94,8 +99,9 @@ SYSTEM_WALKS = [
 ]
 ENTRIES = "()=>history.length"
 PORT = "()=>document.querySelector('#port')?.scrollTop ?? null"
+# A CARD IS NAMED by its acquisition, or — a tracker's outage — by its tracker.
 FEET = """(key) => [...document.querySelectorAll('#view [data-part="card"]')]
-  .filter(card => card.dataset.acquisition === key)
+  .filter(card => (card.dataset.acquisition ?? card.dataset.outage) === key)
   .flatMap(card => [...card.querySelectorAll('[data-part="card/foot"]')])
   .map(foot => foot.textContent.trim())"""
 CARD = """(key) => {
@@ -116,7 +122,8 @@ SECTION = """(section) => {
 }"""
 TODO_BACK = """(key) => ({path: location.pathname,
   todo: document.querySelector('[data-acqtab="todo"]')?.getAttribute('aria-selected') === 'true',
-  card: [...document.querySelectorAll('#view [data-part="card"]')].some(card => card.dataset.acquisition === key)})"""
+  card: [...document.querySelectorAll('#view [data-part="card"]')]
+    .some(card => (card.dataset.acquisition ?? card.dataset.outage) === key)})"""
 PANEL = """() => ({path: location.pathname,
   title: document.querySelector('#sheet[data-open] [data-part="sheet/title"]')?.textContent.trim() ?? '',
   text: document.querySelector('#sheet[data-open]')?.textContent.replace(/\\s+/g, ' ') ?? ''})"""
@@ -134,7 +141,8 @@ async def tap_door(page, key, label):
     """A finger on « À traiter »'s tab, then on a card's door."""
     await page.locator("[data-acqtab=todo]").first.tap()
     await page.wait_for_timeout(SETTLED)
-    door = page.locator(f'#view [data-part="card"][data-acquisition="{key}"] [data-part="card/foot"]', has_text=label)
+    card = f'#view [data-part="card"]:is([data-acquisition="{key}"], [data-outage="{key}"])'
+    door = page.locator(f'{card} [data-part="card/foot"]', has_text=label)
     if await door.count():
         await door.first.tap()
     await page.wait_for_timeout(PANEL_IN + SETTLED)
@@ -231,7 +239,7 @@ async def main():
         await tracker_page.locator("[data-acqtab=todo]").first.tap()
         await tracker_page.wait_for_timeout(SETTLED)
         entries = await tracker_page.evaluate(ENTRIES)
-        await tap_door(tracker_page, "Silo|S03", TRACKER)
+        await tap_door(tracker_page, "c411", TRACKER)
         landed = await tracker_page.evaluate(PANEL)
         journal.check(f"« {TRACKER} » on an unreachable tracker lands on Trackers, c411's panel up, two entries stacked",
                       landed["path"].endswith("/trackers") and landed["title"] == "c411"
@@ -239,7 +247,7 @@ async def main():
                       f"{landed['path']} · {landed['title']!r}")
         journal.check(f"the tracker's panel says it does not answer — « {UNREACHABLE} … »",
                       UNREACHABLE in landed["text"], landed["text"][:300])
-        await back_to_todo(tracker_page, journal, "Silo|S03", 2, f"« {TRACKER} »")
+        await back_to_todo(tracker_page, journal, "c411", 2, f"« {TRACKER} »")
         await tracker_page.evaluate("()=>window.__go('acq-todo-loaded')")
         await tracker_page.wait_for_timeout(SETTLED)
         await tracker_page.evaluate("()=>window.__panel.produce('tracker', 'c411')")

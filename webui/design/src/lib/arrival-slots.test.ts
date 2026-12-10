@@ -31,3 +31,19 @@ describe("a card set aside in flight", () => {
       .toEqual(["setAside"]);
   });
 });
+
+describe("a tunnel stopped by an unreachable tracker", () => {
+  // Ruling A of 2026-12-10: the outage is ONE card in « À traiter »; the media
+  // it holds stay in « En cours », the reason on their card — a grab whose
+  // torrent the tracker does not serve as much as a search it left inconclusive.
+  it("stays in « En cours » and is no card of « À traiter »", () => {
+    const held = {
+      ...card("Silo", "now"),
+      ladder: [{ rung: "grabbed", at: null, state: "waiting", reason: "tracker_unreachable", resumes: "auto",
+        tracker: "c411" }] as QueueCard["ladder"],
+    } as QueueCard;
+    const queue = { blocked: [], arrivals: [held], inFlight: [] };
+    expect({ now: inFlightCards(queue).includes(held), todo: todoCards(queue).includes(held) })
+      .toEqual({ now: true, todo: false });
+  });
+});

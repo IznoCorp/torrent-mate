@@ -4,6 +4,7 @@ import { mockState } from "../state";
 import { forgetLadder, ladderOf, rungIndex } from "./ladder";
 import { trackersState } from "../trackers-state";
 import { emit } from "../stream";
+import { TRACKER_CAUSE, holdOutage } from "./posed-outage";
 
 type Rung = components["schemas"]["JourneyStage"];
 
@@ -42,7 +43,6 @@ const SERVICE_OF: Record<string, string> = {
   plex_unreachable: "plex",
   client_unreachable: "qbittorrent",
 };
-const TRACKER_CAUSE = "tracker_unreachable";
 
 /** The services posed down, since when, per state of the layer — renewed by a reset. */
 const down = new WeakMap<object, Map<string, number>>();
@@ -126,6 +126,8 @@ export function poseBlock(title: string, cause: string, details: BlockDetails = 
       tracker.reachable = false;
       tracker.unreachableSince = rung.blockedSince;
     }
+    // THE OUTAGE IS ONE CARD (ruling A of 2026-12-10): the tunnel it stopped counts in it.
+    holdOutage(details.tracker, rung.blockedSince);
   }
   if (details.provider !== undefined) rung.provider = details.provider;
   if (details.size !== undefined) rung.size = details.size;

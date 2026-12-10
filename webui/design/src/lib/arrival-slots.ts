@@ -33,20 +33,20 @@ export function isBlock(card: QueueCard): boolean {
   return (card.ladder ?? []).some((rung) => rung.state === "blocked" || rung.resumes != null);
 }
 
-// The rung a search stands on, and the cause a tracker's outage holds it by.
-const SEARCHED = "searched";
+// The cause a tracker's outage holds a card by.
 const TRACKER_OUTAGE = "tracker_unreachable";
 
 /**
- * Whether a card's SEARCH waits on a tracker that does not answer (ruling A of
+ * Whether a card waits on a tracker that does not answer (ruling A of
  * 2026-12-10): the outage is ONE card in « À traiter » (`outageCards`), and the
- * media it holds stay in « En cours », the reason on their card.
+ * media it holds stay in « En cours », the reason on their card — a search it
+ * left inconclusive and a tunnel it stopped alike.
  *
  * @param card A card of any list of the queue's answer.
- * @returns True when its « cherché » rung waits on a tracker's outage.
+ * @returns True when one of its rungs waits on a tracker's outage.
  */
 export function waitsOnAnOutage(card: QueueCard): boolean {
-  return (card.ladder ?? []).some((rung) => rung.rung === SEARCHED && rung.reason === TRACKER_OUTAGE);
+  return (card.ladder ?? []).some((rung) => rung.reason === TRACKER_OUTAGE);
 }
 
 /** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */

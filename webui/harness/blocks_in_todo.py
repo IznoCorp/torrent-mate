@@ -23,6 +23,13 @@ What this holds:
    reports alone, and an `inFlightCards` letting the five new tokens through
    stayed green).
 
+RE-AIMED (ruling A of 2026-12-10): « Une seule carte pour la panne […] ; les
+médias touchés restent dans « En cours » avec la raison sur leur carte. » A
+tracker's outage is ONE card in « À traiter », named by its tracker; a card it
+holds — `tracker_unreachable` on a rung — is drawn in « En cours » and never in
+« À traiter ». On `acq-block-tracker-unreachable`, « À traiter » draws c411's
+outage card and « En cours » draws Silo · S03.
+
 Red before the move: the deferred card is drawn in « En vol », not in « À
 traiter » (maquette-blocked DESIGN § 0.1: « En cours » 6 on every deferral).
 """
@@ -41,6 +48,8 @@ MOVED = [
     ("acq-card-deferred-space", "insufficient_space"),
     ("acq-card-deferred-missing", "content_missing"),
 ]
+# The state whose tracker's outage holds a tunnel, the tracker, the medium it holds.
+OUTAGE_STATE, TRACKER, HELD = "acq-block-tracker-unreachable", "c411", "Silo|S03"
 # Every state that poses a block or a closure on « À traiter ».
 BLOCK_STATES = [state for state, _ in MOVED] + [
     "acq-block-ratio-no-threshold", "acq-block-library-full", "acq-block-tracker-unreachable",
@@ -113,16 +122,25 @@ async def main():
             await page.wait_for_timeout(SETTLED)
             await tab(page, "now")
             now = await page.evaluate(SERVED_CARDS)
-            stopped = [card["key"] for card in now if card["resumes"] or card["blocked"] or card["closure"]]
-            journal.check(f"{state}: « En cours » draws no card the engine stopped or closed",
+            # A CARD A TRACKER'S OUTAGE HOLDS waits in « En cours » (ruling A): the outage is the card.
+            stopped = [card["key"] for card in now
+                       if (card["resumes"] or card["blocked"] or card["closure"]) and not card["held"]]
+            journal.check(f"{state}: « En cours » draws no card the engine stopped or closed, but what an outage holds",
                           # « En cours » MAY BE EMPTY: on the list whole every card in flight is held.
                           not stopped, f"stopped {stopped} of {[card['key'] for card in now]}")
             await tab(page, "todo")
             todo = await page.evaluate(SERVED_CARDS)
-            moving = [card["key"] for card in todo
-                      if not (card["resumes"] or card["blocked"] or card["closure"])]
-            journal.check(f"{state}: every card « À traiter » draws is served stopped or closed",
+            moving = [card["key"] for card in todo if card["outage"] is None
+                      and (card["held"] or not (card["resumes"] or card["blocked"] or card["closure"]))]
+            journal.check(f"{state}: every card « À traiter » draws is served stopped or closed, or an outage",
                           bool(todo) and not moving, f"moving {moving} of {[card['key'] for card in todo]}")
+            if state == OUTAGE_STATE:
+                journal.check(f"{state}: « À traiter » draws {TRACKER}'s outage card, and not « {HELD} »",
+                              [card["outage"] for card in todo if card["outage"]] == [TRACKER]
+                              and HELD not in [card["key"] for card in todo], str(todo))
+                await tab(page, "now")
+                journal.check(f"{state}: « En cours » draws « {HELD} », the tunnel the outage stopped",
+                              HELD in [card["key"] for card in await page.evaluate(SERVED_CARDS)], str(now))
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()
