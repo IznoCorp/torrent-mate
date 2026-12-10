@@ -5,7 +5,8 @@ One look for everyone, never one per reader. Two processes watch each other (O-2
 - **the supervisor** (:class:`SupervisorLooks`): every minute the other PM2 services of its site, every
   five minutes the dependencies, in one thread with a time limit, so a dead Plex never delays an
   admission;
-- **the web** (:class:`LeaseWatch`): every 15 s the supervisor's lease in ``app.db``.
+- **the web** (:class:`LeaseWatch`): every 15 s the supervisor's lease in ``app.db``, and itself — it
+  answers, being the one looking — so its state outlives the supervisor's looks (P25 D-4).
 
 :class:`ComponentWatch` holds the one rule: offline after two failed looks in a row, since the first;
 reachable after one success; a look that cannot tell (a PM2 that does not answer, a dependency this
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DEPENDENCY_IDS",
     "SUPERVISOR",
+    "WEB",
     "ComponentWatch",
     "LeaseWatch",
     "SupervisorLooks",
@@ -415,7 +417,7 @@ class SupervisorLooks:
 
 
 class LeaseWatch:
-    """The web's watch of the supervisor: its lease read every 15 s; no live lease, no supervisor."""
+    """The web's watch of the supervisor and of itself: every 15 s; no live lease, no supervisor."""
 
     def __init__(
         self,
@@ -446,10 +448,15 @@ class LeaseWatch:
         return self._thread.is_alive()
 
     def look(self) -> None:
-        """Read the lease once: live, the supervisor answers; expired or released, it does not."""
+        """Read the lease once: live, the supervisor answers; expired or released, it does not.
+
+        The web answers too: it is the one looking. Its row is no longer the supervisor's looks
+        alone, which stop with it.
+        """
         lease = self._store.lease.read()
         live = lease is not None and lease.live(self._clock())
         self._watch.saw(ComponentKind.SERVICE, SUPERVISOR, live, every_s=LEASE_LOOK_INTERVAL_S)
+        self._watch.saw(ComponentKind.SERVICE, WEB, True, every_s=LEASE_LOOK_INTERVAL_S)
 
     def start(self) -> None:
         """Look every interval from a thread; the first look comes after one interval."""

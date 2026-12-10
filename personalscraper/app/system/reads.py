@@ -3,8 +3,8 @@
 Services, dependencies, errors, disks, index health, locks, journal and schedulers. Every answer is a code
 or a figure: the interface words it. The services and the dependencies are what the component watch
 (:mod:`personalscraper.app.system.components`) last stored: a read looks at nothing itself. With the engine
-down, what it watched is ``unknown`` — never reachable — and only the engine's own state, the web's watch,
-stands.
+down, what it watched is ``unknown`` — never reachable — and only what the web watches stands: the engine's
+own state, and the web's (P25 D-4).
 
 ``library.db`` is read through the indexer's view and refused (``library.unavailable``) when it cannot
 be: zeros would pass for a healthy library. The locks answer without it, their holder then ``unknown``.
@@ -36,7 +36,7 @@ from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunTrigger
-from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, service_apps
+from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, WEB, service_apps
 from personalscraper.app.system.events import ServiceState
 from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.conf.models.schedules import JobId
@@ -64,6 +64,9 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.schedules import SchedulesConfig
 
 log = get_logger("app.system.reads")
+
+#: The services the web's own watch looks at: their rows stand with the engine down.
+_WEB_WATCHED: Final = frozenset({SUPERVISOR, WEB})
 
 #: The days the errors are counted over.
 ERROR_WINDOW_S: Final = 7 * 86400.0
@@ -704,7 +707,7 @@ class SystemReads:
     def _components(self, kind: ComponentKind, ids: tuple[str, ...]) -> tuple[ComponentFact, ...]:
         """Read what the watch last stored of some components.
 
-        With the engine down, only its own row (the web's watch of its lease) says a state.
+        With the engine down, only the rows the web's watch writes (the engine's lease, the web itself) say a state.
 
         Args:
             kind: Services or dependencies.
@@ -719,7 +722,7 @@ class SystemReads:
             row = self._store.components.get(kind, component_id)
             if row is None:
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None))
-            elif row.state is None or not (up or component_id == SUPERVISOR):
+            elif row.state is None or not (up or component_id in _WEB_WATCHED):
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, row.checked_at))
             else:
                 state = ServiceState(row.state.value)

@@ -156,7 +156,7 @@ def test_each_process_watches_the_other_and_one_outage_is_one_push(
         """Serve v1 until its watch judges the supervisor, then a few looks more."""
         async with v1.v1_lifespan(v1_app):
             for _ in range(200):
-                if web_saw:
+                if any(event.component == "supervisor" for event in web_saw):
                     break
                 await asyncio.sleep(0.05)
             await asyncio.sleep(0.3)
@@ -166,5 +166,9 @@ def test_each_process_watches_the_other_and_one_outage_is_one_push(
     asyncio.run(serve_until_the_supervisor_is_down())
     engine.close()
 
-    assert [(e.component, e.state) for e in web_saw] == [("supervisor", ServiceState.OFFLINE)]
+    # The web, serving, sees itself answer again where the supervisor last saw it down (P25 D-4).
+    assert [(e.component, e.state) for e in web_saw] == [
+        ("web", ServiceState.REACHABLE),
+        ("supervisor", ServiceState.OFFLINE),
+    ]
     assert push.sent[2:] == [("system.supervisor_down", {})]

@@ -61,11 +61,15 @@ log = get_logger("pipeline_history")
 _MAX_PERSISTED_REASONS = 20
 
 
-#: A row's last sign of life: the latest end of its steps, else its start (``json_each`` refuses a
-#: malformed text, hence the ``CASE``).
-_LAST_SIGN_SQL = (
-    "MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at')) FROM json_each("
-    "CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at))"
+#: Close a ``running`` row now.
+_CLOSE_NOW_SQL = "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+
+#: Close a ``running`` row at its last sign of life: the latest end of its steps, else its start
+#: (``json_each`` refuses a malformed text, hence the ``CASE``).
+_CLOSE_AT_LAST_SIGN_SQL = (
+    "UPDATE pipeline_run SET ended_at = MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at'))"
+    " FROM json_each(CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at)),"
+    " outcome = ? WHERE run_uid = ? AND outcome = 'running'"
 )
 
 #: Library DB paths this process failed to ensure: reported once, then every write skips silently.
@@ -493,14 +497,14 @@ class PipelineRunWriter:
         """
         if not self._db_path.exists():
             return False
-        ended_at = _LAST_SIGN_SQL if at_last_sign else "?"
-        params: tuple[object, ...] = (outcome, run_uid) if at_last_sign else (time.time(), outcome, run_uid)
+        params: tuple[object, ...]
+        if at_last_sign:
+            statement, params = _CLOSE_AT_LAST_SIGN_SQL, (outcome, run_uid)
+        else:
+            statement, params = _CLOSE_NOW_SQL, (time.time(), outcome, run_uid)
         try:
             conn = self._connect()
-            closed = conn.execute(
-                f"UPDATE pipeline_run SET ended_at = {ended_at}, outcome = ? WHERE run_uid = ? AND outcome = 'running'",
-                params,
-            ).rowcount
+            closed = conn.execute(statement, params).rowcount
             conn.commit()
             return closed > 0
         except _DbMissing:
