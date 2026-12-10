@@ -321,18 +321,36 @@ def test_clean_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -
     uid in ``PERSONALSCRAPER_RUN_UID``; the rows read ``runUid`` null before (P25 D-5).
     """
     cfg, actors_dir, db_path = _setup_movie_with_actors(tmp_path, test_config)
-    junk = actors_dir.parent / "Thumbs.db"
+    movie_dir = actors_dir.parent
+    junk = movie_dir / "Thumbs.db"
     junk.write_bytes(b"thumbs")
+    # P25's own case: empty sub-folders inside a media folder.
+    empty = movie_dir / "empty-1"
+    empty.mkdir()
+    release = movie_dir / "Test.Movie.2020.1080p-GRP"
+    release.mkdir()
     monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "8fc8ad86run")
 
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
         result = run_cli(["library-clean", "--apply"])
 
     assert result.exit_code == 0, result.output
-    rows = _journal_rows(db_path)
-    assert sorted(rows) == sorted(
-        [(str(actors_dir), "disk-clean", "8fc8ad86run"), (str(junk), "disk-clean", "8fc8ad86run")]
+    assert sorted(_journal_rows(db_path)) == sorted(
+        (str(path), "disk-clean", "8fc8ad86run") for path in (actors_dir, junk, empty, release)
     )
+
+
+def test_clean_orphans_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -> None:
+    """An orphan release the runner's clean removes is journaled under the run's uid."""
+    cfg, actors_dir, db_path = _setup_movie_with_actors(tmp_path, test_config)
+    orphan = actors_dir.parent  # its only video is a few bytes: no main video, an orphan release
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "orphanrun")
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-clean", "--apply", "--only", "orphans"])
+
+    assert result.exit_code == 0, result.output
+    assert _journal_rows(db_path) == [(str(orphan), "disk-clean", "orphanrun")]
 
 
 def test_clean_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkeypatch) -> None:

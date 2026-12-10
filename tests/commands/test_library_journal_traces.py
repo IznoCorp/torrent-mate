@@ -170,3 +170,68 @@ def test_library_repair_commands_journal_their_renames_and_moves(tmp_path, test_
             ("library-validate", other / "Other?.txt", other / "Other.txt"),
         )
     )
+
+
+def _show_needing_repair(tmp_path: Path, test_config, monkeypatch) -> tuple[object, Path, int]:
+    """Index one show whose NFOs, sidecars and episode names a real rescrape repairs, providers mocked.
+
+    Args:
+        tmp_path: The test's directory.
+        test_config: The base test configuration.
+        monkeypatch: Pytest's monkeypatch, for the provider mocks.
+
+    Returns:
+        The configuration, the library database and the show's item id.
+    """
+    (tmp_path / ".data").mkdir(exist_ok=True)
+    mock_tmdb_client(monkeypatch)
+    mock_tvdb_client(monkeypatch).get_series_episodes.return_value = SeasonDetails(
+        provider="tvdb",
+        tv_id="121361",
+        season_number=1,
+        episodes=[
+            EpisodeInfo(episode_number=n, title=t, overview="", season_number=1, external_ids={"tvdb": str(900 + n)})
+            for n, t in ((1, "One"), (2, "Two"))
+        ],
+    )
+    db_path = make_synthetic_db(tmp_path)
+    config = make_test_config_with_db(test_config, db_path)
+    show = tmp_path / "drive_a" / "cat_tv_shows" / "Show (2008)"
+    season = show / "Saison 01"
+    season.mkdir(parents=True)
+    (show / "tvshow.nfo").write_text('<tvshow><title>Show</title><uniqueid type="tvdb">121361</uniqueid></tvshow>')
+    (show / "poster.jpg").write_bytes(b"x")
+    (show / "extra.mkv").write_bytes(b"x")  # not named like an episode: makes the rename pass run
+    (season / "Show.S01E01.mkv").write_bytes(b"x")
+    (season / "Show.S01E01.nfo").write_text(_EPISODE_NFO)
+    (season / "S01E02 - Two.mkv").write_bytes(b"x")
+    (season / "S01E02 - Two.nfo").write_bytes(b"")
+    return config, db_path, _add_item(db_path, "show", "Show", "tv_shows", show)
+
+
+def test_library_rescrape_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -> None:
+    """A rescrape the runner launched journals its NFO overwrites, sidecar deletions and moves under the run's uid."""
+    config, db_path, show_id = _show_needing_repair(tmp_path, test_config, monkeypatch)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "rescraperun")
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=config):
+        result = run_cli(["library-rescrape", "--item-id", str(show_id)])
+
+    assert result.exit_code == 0, result.output
+    rows = list_recent(db_path)
+    assert {str(r["op"]) for r in rows} == {"metadata-refresh", "delete", "move"}
+    assert {(r["actor"], r["run_uid"]) for r in rows} == {("maintenance", "rescraperun")}
+
+
+def test_library_rescrape_outside_a_run_journals_no_uid(tmp_path, test_config, monkeypatch) -> None:
+    """A rescrape typed by hand journals its rows under no run uid rather than a phantom one."""
+    config, db_path, show_id = _show_needing_repair(tmp_path, test_config, monkeypatch)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=config):
+        result = run_cli(["library-rescrape", "--item-id", str(show_id)])
+
+    assert result.exit_code == 0, result.output
+    rows = list_recent(db_path)
+    assert {str(r["op"]) for r in rows} == {"metadata-refresh", "delete", "move"}
+    assert {r["run_uid"] for r in rows} == {None}

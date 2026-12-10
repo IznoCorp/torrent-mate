@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -486,6 +487,8 @@ def _rescrape(
                     max_items=max_items,
                     event_bus=app_context.event_bus,
                     registry=app_context.provider_registry,
+                    # The maintenance runner's run (see library-clean); none when typed by hand.
+                    run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
                     doomed=doomed,
                     unread=unread,
                 )
