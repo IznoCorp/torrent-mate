@@ -263,6 +263,7 @@ def validate_library(
     only: frozenset[str] | None = None,
     deletions: list[str] | None = None,
     unread: list[Unread] | None = None,
+    run_uid: str | None = None,
 ) -> LibraryValidationResult:
     """Validate all library items on storage disks.
 
@@ -282,6 +283,8 @@ def validate_library(
         deletions: When given, receives the folders the ``no_empty_dirs`` fix removes — those it
             would remove unless the run fixes and applies, with or without ``fix``.
         unread: When given, receives the disks and folders the walk could not read.
+        run_uid: The ``pipeline_run`` uid of the run that asked the fixes, written on every journal
+            row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
 
     Returns:
         LibraryValidationResult with per-item validation status.
@@ -405,6 +408,7 @@ def validate_library(
                                         path=a.old_path,
                                         actor="maintenance",
                                         detail="library-validate: empty folder removed",
+                                        run_uid=run_uid,
                                     )
                             # The other two fixes rename; a rename left undone yields no action.
                             elif apply and journal_db is not None:
@@ -415,6 +419,7 @@ def validate_library(
                                         path=a.old_path,
                                         actor="maintenance",
                                         detail=f"library-validate: {a.old_path} -> {a.new_path}",
+                                        run_uid=run_uid,
                                     )
                             # A name is "fixed" only when its check produced ≥1 action
                             # (mirrors the legacy ``if empty_fixes:`` / per-action guards).

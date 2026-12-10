@@ -511,6 +511,53 @@ def test_fix_nfo_does_not_mutate_db(tmp_path: Path, test_config) -> None:
     assert [(r["op"], r["path"]) for r in list_recent(db_path)] == [("metadata-refresh", str(show_dir / "tvshow.nfo"))]
 
 
+def _show_with_trailing_nfo_and_old_backup(tmp_path: Path) -> tuple[Path, Path]:
+    """Index one show whose NFO has trailing URLs and which already holds a ``.bak``.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The migrated library database and the show's folder.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    show_dir = tmp_path / "ShowRun"
+    show_dir.mkdir()
+    (show_dir / "tvshow.nfo").write_text(_trailing_url_tvshow_nfo("Show Run"))
+    (show_dir / "tvshow.nfo.bak").write_text("an older backup")
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    item_id = _insert_media_item(conn, title="Show Run")
+    _set_dispatch_path(conn, item_id, str(show_dir))
+    conn.close()
+    return db_path, show_dir
+
+
+def test_fix_nfo_apply_journals_the_runs_uid(tmp_path: Path, test_config, monkeypatch) -> None:
+    """A fix the runner launched journals its replaced backup and its cut NFO under the run's uid."""
+    db_path, show_dir = _show_with_trailing_nfo_and_old_backup(tmp_path)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "fixnforun")
+
+    result = _run_fix_nfo(["--apply"], db_path)
+
+    assert result.exit_code == 0, result.output
+    assert sorted((r["path"], r["actor"], r["run_uid"]) for r in list_recent(db_path)) == [
+        (str(show_dir / "tvshow.nfo"), "maintenance", "fixnforun"),
+        (str(show_dir / "tvshow.nfo.bak"), "maintenance", "fixnforun"),
+    ]
+
+
+def test_fix_nfo_apply_outside_a_run_journals_no_uid(tmp_path: Path, test_config, monkeypatch) -> None:
+    """A fix typed by hand has no run row: its journal rows name none rather than a phantom uid."""
+    db_path, _ = _show_with_trailing_nfo_and_old_backup(tmp_path)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+    result = _run_fix_nfo(["--apply"], db_path)
+
+    assert result.exit_code == 0, result.output
+    assert [r["run_uid"] for r in list_recent(db_path)] == [None, None]
+
+
 # ── 9. Events ──
 
 # N/A: ``library-fix-nfo`` operates on NFO files directly via filesystem I/O

@@ -500,6 +500,8 @@ def library_validate(
                     only=only,
                     deletions=deletions,
                     unread=unread,
+                    # The maintenance runner's run (see library-clean); none when typed by hand.
+                    run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
                 )
             except KeyError as exc:
                 raise typer.BadParameter(str(exc)) from exc
