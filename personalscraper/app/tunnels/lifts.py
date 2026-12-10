@@ -16,6 +16,14 @@ tunnel):
   threshold the block recorded; a torrent the read no longer finds
   left the client, and its tunnel is resumed for its ingest to close it (DESIGN § 2.6).
 
+A block waiting on a judgement before its medium reached the staging (a ``step_error`` at the ingest)
+holds a torrent nothing else looks at: a direct add has no wanted row for the acquisition's sweep to
+close it by, and no ingest runs until a person resumes it. When the watch is handed the closures
+(``vanish``), it reads once per cycle which of those torrents the client still holds, whatever their
+category, and hands each one gone to them: closed ``torrent_removed``, or ``done`` when the library
+owns its medium (DESIGN § 2.6) — never resumed, its judgement never made for it. A read that fails
+closes none.
+
 A lifted cause resumes every tunnel it holds, and none another cause holds: each resume asks a
 ``TunnelJob(resume)`` through :class:`~personalscraper.app.tunnels.service.TunnelService`, which
 moves the block among the tunnel's lifted ones (``tunnel_block``) with its ``resumed_at`` — only
@@ -35,6 +43,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Final, Protocol
 
+from personalscraper.app.tunnels.closures import carries_its_medium
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
 from personalscraper.logger import get_logger
 
@@ -125,6 +134,17 @@ class LiftProbes(Protocol):
         """
         ...
 
+    def held(self, hashes: frozenset[str]) -> frozenset[str]:
+        """Read which of some torrents the client still holds, whatever their category, in one call.
+
+        Args:
+            hashes: The torrents.
+
+        Returns:
+            Those it holds; one it holds no longer is left out.
+        """
+        ...
+
     def ratio_floor(self, tracker: str | None) -> float | None:
         """Read the ratio floor now in force for a torrent of a tracker (a read of the config, no call out).
 
@@ -156,6 +176,14 @@ class BlockedTunnels(Protocol):
         """
         ...
 
+    def blocked_by_hand(self) -> list[Tunnel]:
+        """Read the tunnels blocked on a judgement (``resumes`` hand).
+
+        Returns:
+            The tunnels, the longest blocked first.
+        """
+        ...
+
 
 class LiftWatch:
     """Probes each external cause once per cycle and resumes the tunnels the lifted ones held."""
@@ -166,6 +194,7 @@ class LiftWatch:
         *,
         resume: Callable[[Tunnel], object | None],
         recheck: Callable[[Tunnel], object | None] | None = None,
+        vanish: Callable[[Tunnel], object] | None = None,
     ) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
@@ -175,10 +204,14 @@ class LiftWatch:
                 holds that block: ``TunnelService.lift`` as the system.
             recheck: Asks one waiting tunnel's run: ``TunnelService.recheck`` as the system;
                 ``None`` asks none.
+            vanish: Ends one tunnel blocked by hand whose torrent left the client:
+                ``VanishedTunnels.torrent_removed`` with the library's ownership; ``None`` reads no
+                such torrent.
         """
         self._tunnels = tunnels
         self._resume = resume
         self._recheck = recheck
+        self._vanish = vanish
 
     def tick(self, probes: LiftProbes, now: int) -> list[TunnelId]:
         """Probe each cause once and resume every tunnel a lifted cause held.
@@ -208,8 +241,38 @@ class LiftWatch:
         for tunnel in lifted:
             if self._resumed(tunnel, now):
                 resumed.append(tunnel.id)
+        self._end_vanished(probes)
         self._recheck_waiting()
         return resumed
+
+    def _end_vanished(self, probes: LiftProbes) -> None:
+        """Hand each tunnel blocked by hand before its staging, its torrent gone from the client, to its end.
+
+        One read of the client for all of them; a read that fails ends none, and one end refused is
+        logged while the others go on.
+
+        Args:
+            probes: The probes.
+        """
+        if self._vanish is None:
+            return
+        waiting = [
+            tunnel for tunnel in self._tunnels.blocked_by_hand() if tunnel.info_hash and not carries_its_medium(tunnel)
+        ]
+        if not waiting:
+            return
+        hashes = frozenset(tunnel.info_hash for tunnel in waiting if tunnel.info_hash)
+        held = _probed(None, len(hashes), lambda: probes.held(hashes))
+        if held is None:
+            return
+        for tunnel in waiting:
+            if tunnel.info_hash in held:
+                continue
+            log.info("tunnel.hand_block_torrent_gone", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
+            try:
+                self._vanish(tunnel)
+            except Exception:  # one tunnel moved meanwhile: the others gone are still ended
+                log.warning("tunnel.vanish_failed", tunnel_id=tunnel.id, exc_info=True)
 
     def _recheck_waiting(self) -> None:
         """Ask the run of each tunnel waiting inside its Plex check; a refusal is logged, the others go on."""

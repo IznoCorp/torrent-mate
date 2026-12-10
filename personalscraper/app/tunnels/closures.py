@@ -22,6 +22,12 @@ ingest's own move removes it, a person may after it) closes nothing, and its wan
 the tunnel, which files the medium. A tunnel whose execution runs holds its lock: it is left to that
 execution, whose ingest sees the torrent gone, and the next sweep finds it closed. Each move is
 announced once saved: ``TunnelClosed``, or ``TunnelDone`` for an owned medium.
+
+The sweep walks the wanted rows only: a direct add has none. A tunnel blocked on a judgement
+(``step_error`` at its ingest, ``resumes`` hand) is never resumed on its own, so no ingest would see
+its torrent gone either. The lift watch reads, each cycle, which torrents of those blocks the client
+still holds and hands the gone ones here (:meth:`~personalscraper.app.tunnels.lifts.LiftWatch.tick`),
+the ownership read as the ingest reads it (:func:`library_owns`).
 """
 
 from __future__ import annotations
@@ -39,10 +45,11 @@ from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunne
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["TunnelsByHash", "VanishedTunnels"]
+__all__ = ["TunnelsByHash", "VanishedTunnels", "carries_its_medium", "library_owns"]
 
 log = get_logger("app.tunnels.closures")
 
@@ -62,7 +69,7 @@ class TunnelsByHash(TunnelStore, Protocol):
         ...
 
 
-def _carries_its_medium(tunnel: Tunnel) -> bool:
+def carries_its_medium(tunnel: Tunnel) -> bool:
     """Whether the tunnel no longer needs its torrent: its medium is staged, or filed.
 
     Args:
@@ -72,6 +79,34 @@ def _carries_its_medium(tunnel: Tunnel) -> bool:
         Whether its ingest brought the medium into the staging.
     """
     return tunnel.staging_path is not None or tunnel.filed
+
+
+def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool:
+    """Whether the library owns the medium of the tunnel's acquisition, by its provider ids.
+
+    Read on a torrent gone (DESIGN § 2.6): an owned medium ends its tunnel ``done``, with no closure.
+
+    Args:
+        acquire: The acquire lobe; ``None`` without one.
+        tunnel: The tunnel.
+
+    Returns:
+        The sweep's own answer (:func:`~personalscraper.acquire.reconcile.row_owned`) over the
+        tunnel's wanted row; ``False`` for a direct add, without an acquire lobe, or on a read
+        that failed.
+    """
+    from personalscraper.acquire.reconcile import row_owned  # noqa: PLC0415 — the acquire lobe loads only here
+
+    store = getattr(acquire, "store", None)
+    ownership = getattr(acquire, "ownership", None)
+    if tunnel.wanted_id is None or store is None or ownership is None:
+        return False
+    try:
+        row = store.wanted.get(tunnel.wanted_id)
+        return row is not None and row_owned(store, ownership, row)
+    except Exception:  # fail-soft: a blind spot is no ownership
+        log.warning("tunnel.ownership_unread", tunnel_id=tunnel.id, exc_info=True)
+        return False
 
 
 class VanishedTunnels:
@@ -138,7 +173,7 @@ class VanishedTunnels:
         tunnel = self._tunnels.by_hash(info_hash)
         if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
             return False
-        if _carries_its_medium(tunnel):
+        if carries_its_medium(tunnel):
             return True
         locks_dir = tunnel_locks_dir_for(self._data_dir)
         lock = acquire_tunnel_lock(tunnel_lock_key(tunnel.id), self._data_dir / "pipeline.lock", locks_dir)
@@ -150,7 +185,7 @@ class VanishedTunnels:
             tunnel = self._tunnels.get(tunnel.id)
             if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
                 return False
-            if _carries_its_medium(tunnel):
+            if carries_its_medium(tunnel):
                 return True
             self._end(tunnel, owned=owned)
             return False

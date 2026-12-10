@@ -376,3 +376,12 @@ def test_the_tunnels_blocked_on_their_own_read_the_longest_blocked_first(reposit
     repository.save(_blocked_on("older", BlockReason.INSUFFICIENT_SPACE, 200))
 
     assert [tunnel.id for tunnel in repository.blocked_on_their_own()] == ["older", "newer"]
+
+
+def test_the_tunnels_blocked_by_hand_read_the_longest_blocked_first(repository: TunnelRepository) -> None:
+    """The lift watch's walk of the vanished: ``resumes`` hand alone, by block time."""
+    repository.save(_blocked_on("newer", BlockReason.STEP_ERROR, 300))
+    repository.save(_blocked_on("on-its-own", BlockReason.CLIENT_UNREACHABLE, 100))
+    repository.save(_blocked_on("older", BlockReason.IDENTITY_PENDING, 200))
+
+    assert [tunnel.id for tunnel in repository.blocked_by_hand()] == ["older", "newer"]

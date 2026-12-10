@@ -380,22 +380,11 @@ class EngineKernels:
             tunnel: The tunnel.
 
         Returns:
-            The sweep's own answer (:func:`~personalscraper.acquire.reconcile.row_owned`) over the
-            tunnel's wanted row; ``False`` for a direct add, without an acquire lobe, or on a read
-            that failed.
+            :func:`~personalscraper.app.tunnels.closures.library_owns` over the acquire lobe.
         """
-        from personalscraper.acquire.reconcile import row_owned  # noqa: PLC0415
+        from personalscraper.app.tunnels.closures import library_owns  # noqa: PLC0415
 
-        store = getattr(self.acquire, "store", None)
-        ownership = getattr(self.acquire, "ownership", None)
-        if tunnel.wanted_id is None or store is None or ownership is None:
-            return False
-        try:
-            row = store.wanted.get(tunnel.wanted_id)
-            return row is not None and row_owned(store, ownership, row)
-        except Exception:  # fail-soft: a blind spot is no ownership
-            log.warning("tunnel.ownership_unread", tunnel_id=tunnel.id, exc_info=True)
-            return False
+        return library_owns(self.acquire, tunnel)
 
     def _raise_deferral(self, outcome: IngestOutcome, tracker: str | None) -> None:
         """Raise the block an ingest deferral waits on, or the closure of content gone for good.

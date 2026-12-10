@@ -252,6 +252,21 @@ def test_the_ratios_cannot_be_read_without_a_client(config: Config) -> None:
         _probes(config).ratios(frozenset({"h1"}))
 
 
+def test_the_torrents_still_held_are_one_client_call(config: Config) -> None:
+    """The torrents the client holds, whatever their category, from one ``get_by_hashes``."""
+    client = MagicMock()
+    client.get_by_hashes.return_value = [SimpleNamespace(hash="h1", ratio=1.5)]
+
+    assert _probes(config, client=client).held(frozenset({"h1", "h2"})) == frozenset({"h1"})
+    client.get_by_hashes.assert_called_once_with({"h1", "h2"})
+
+
+def test_the_torrents_held_cannot_be_read_without_a_client(config: Config) -> None:
+    """No client: nothing can be known gone, so the lift watch ends no hand block."""
+    with pytest.raises(RuntimeError):
+        _probes(config).held(frozenset({"h1"}))
+
+
 @pytest.mark.parametrize(("sections", "answers"), [([MagicMock()], True), ([], False)])
 def test_plex_answers_when_a_fresh_client_lists_its_sections(
     config: Config, sections: list[object], answers: bool
