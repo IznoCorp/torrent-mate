@@ -358,6 +358,19 @@ class TunnelRepository:
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
 
     @serialised
+    def blocked_by_hand(self) -> list[Tunnel]:
+        """Read the tunnels blocked on a judgement, which a person resumes: the lift watch's walk of the vanished.
+
+        Returns:
+            The tunnels blocked with ``resumes`` hand, the longest blocked first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state = ? AND resumes = ? ORDER BY blocked_since, rowid",
+            (TunnelState.BLOCKED, Resumes.HAND),
+        ).fetchall()
+        return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+
+    @serialised
     def waiting_on_plex(self) -> list[Tunnel]:
         """Read the tunnels waiting inside their Plex check: queued, their stay on it still open.
 

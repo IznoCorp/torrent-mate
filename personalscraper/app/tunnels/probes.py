@@ -3,7 +3,8 @@
 :class:`EngineLiftProbes` answers :class:`~personalscraper.app.tunnels.lifts.LiftProbes` over the
 supervisor's own torrent client and provider registry, the mount table and the disks:
 
-- the client answers when it lists its hashes; the ratios are one ``get_by_hashes`` call, the floor
+- the client answers when it lists its hashes; the torrents it still holds, whatever their category,
+  are one ``get_by_hashes`` call; the ratios are one ``get_by_hashes`` call, the floor
   each is held against is read from the config (the tracker's own, else ``ingest.min_ratio``);
 - a metadata provider answers when one search of it returns — a provider whose circuit is open in
   this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
@@ -211,3 +212,19 @@ class EngineLiftProbes:
         if self._client is None:
             raise RuntimeError("no torrent client to read the ratios from")
         return {item.hash: float(item.ratio or 0.0) for item in self._client.get_by_hashes(set(hashes))}
+
+    def held(self, hashes: frozenset[str]) -> frozenset[str]:
+        """Read which of some torrents the client still holds, whatever their category, in one call.
+
+        Args:
+            hashes: The torrents.
+
+        Returns:
+            Those it holds.
+
+        Raises:
+            RuntimeError: No torrent client was built, so nothing can be known gone.
+        """
+        if self._client is None:
+            raise RuntimeError("no torrent client to read the torrents from")
+        return frozenset(item.hash for item in self._client.get_by_hashes(set(hashes)))

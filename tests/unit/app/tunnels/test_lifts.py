@@ -19,11 +19,13 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RequestState, TunnelAction
-from personalscraper.app.tunnels.events import TunnelResumed
+from personalscraper.app.tunnels.closures import VanishedTunnels
+from personalscraper.app.tunnels.events import TunnelClosed, TunnelResumed
 from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
+    ClosureReason,
     LiftedBlock,
     Rung,
     Tunnel,
@@ -54,6 +56,7 @@ class _Probes:
         reading: What the space probe reads.
         ratios_: The live ratio of each torrent.
         ratio_floors_: The ratio floor now in force, by tracker (``None``: no tracker's own).
+        held_: The torrents the client holds, whatever their category.
         failing: The probes that raise, by name.
     """
 
@@ -65,6 +68,7 @@ class _Probes:
         self.reading = SpaceReading(staging_free_bytes=0, disk_free_gb={}, category_disks={})
         self.ratios_: dict[str, float] = {}
         self.ratio_floors_: dict[str | None, float] = {}
+        self.held_: set[str] = set()
         self.failing: set[str] = set()
 
     def _call(self, name: str, asked: object) -> None:
@@ -126,6 +130,18 @@ class _Probes:
         """
         self._call("ratios", hashes)
         return {h: r for h, r in self.ratios_.items() if h in hashes}
+
+    def held(self, hashes: frozenset[str]) -> frozenset[str]:
+        """Read which of some torrents the client still holds.
+
+        Args:
+            hashes: The torrents.
+
+        Returns:
+            Those the test set as held.
+        """
+        self._call("held", hashes)
+        return frozenset(hashes & self.held_)
 
     def ratio_floor(self, tracker: str | None) -> float | None:
         """Read the ratio floor now in force for a torrent of a tracker.
@@ -748,3 +764,117 @@ def test_a_refused_recheck_leaves_the_other_waiting_tunnels_asked(store: AppStor
 
     assert watch.tick(_Probes(), _NOW) == []
     assert asked == ["wait-1", "wait-2"]
+
+
+def _vanishing_watch(
+    store: AppStore, data_dir: Path, *, bus: EventBus | None = None, owned: frozenset[str] = frozenset()
+) -> LiftWatch:
+    """The lift watch with the closures of a vanished torrent: the supervisor's wiring.
+
+    Args:
+        store: The store.
+        data_dir: The pipeline data directory (the tunnel locks under it).
+        bus: Where the closures are announced; a fresh bus when ``None``.
+        owned: The tunnels whose medium the library owns, by id.
+
+    Returns:
+        The watch.
+    """
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
+    vanished = VanishedTunnels(
+        tunnels=store.tunnels, data_dir=data_dir, event_bus=bus or EventBus(), clock=lambda: float(_NOW)
+    )
+
+    def vanish(tunnel: Tunnel) -> bool:
+        """Close the tunnel of a torrent gone, done when the test says the library owns it.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Whether a tunnel still carries the release.
+        """
+        assert tunnel.info_hash is not None
+        return vanished.torrent_removed(tunnel.info_hash, owned=tunnel.id in owned)
+
+    return LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel), vanish=vanish)
+
+
+def _closure(store: AppStore, tunnel_id: str) -> ClosureReason | None:
+    """Read a tunnel's closure back.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+
+    Returns:
+        Why it closed; ``None`` while it has not.
+    """
+    tunnel = store.tunnels.get(TunnelId(tunnel_id))
+    assert tunnel is not None
+    return tunnel.closure_reason
+
+
+def test_a_step_error_at_ingest_closes_once_its_torrent_left_the_client(store: AppStore, tmp_path: Path) -> None:
+    """P25 D-2: the failed ingest's torrent removed from the client, its tunnel closes ``torrent_removed``.
+
+    A direct add has no wanted row, so the acquisition's sweep never sees it; the hand block outlived
+    its torrent. The one whose torrent is still held stays blocked, for a person to judge.
+    """
+    error: BlockDetails = {"error": "ingest failed: transfer failed"}
+    _blocked(store, "orphan", BlockReason.STEP_ERROR, error)
+    _blocked(store, "held", BlockReason.STEP_ERROR, error)
+    bus = EventBus()
+    closed: list[TunnelClosed] = []
+    bus.subscribe(TunnelClosed, closed.append)
+    probes = _Probes()
+    probes.held_ = {"held".ljust(40, "0")}
+
+    assert _vanishing_watch(store, tmp_path, bus=bus).tick(probes, _NOW) == []
+
+    assert probes.count("held") == 1
+    assert _state(store, "orphan") is TunnelState.CLOSED
+    assert _closure(store, "orphan") is ClosureReason.TORRENT_REMOVED
+    assert [(event.tunnel_id, event.reason) for event in closed] == [("orphan", ClosureReason.TORRENT_REMOVED)]
+    assert _state(store, "held") is TunnelState.BLOCKED
+    assert _resume_asks(store, "orphan") == []
+    assert _resume_asks(store, "held") == []
+
+
+def test_a_hand_block_whose_medium_the_library_owns_ends_done_once_its_torrent_left(
+    store: AppStore, tmp_path: Path
+) -> None:
+    """Its torrent gone and its medium owned (filed by hand elsewhere): done, with no closure (DESIGN § 2.6)."""
+    _blocked(store, "owned", BlockReason.STEP_ERROR, {"error": "boom"})
+
+    _vanishing_watch(store, tmp_path, owned=frozenset({"owned"})).tick(_Probes(), _NOW)
+
+    assert _state(store, "owned") is TunnelState.DONE
+    assert _closure(store, "owned") is None
+
+
+def test_a_hand_block_carrying_its_staged_medium_is_never_closed_by_its_torrent(
+    store: AppStore, tmp_path: Path
+) -> None:
+    """A step error past the ingest: its medium is in the staging, its torrent is not even read."""
+    tunnel = _blocked(store, "staged", BlockReason.STEP_ERROR, {"error": "boom"}, rung=Rung.CLEAN)
+    tunnel.staging_path = "complete/Staged.Release"
+    store.tunnels.save(tunnel)
+    probes = _Probes()
+
+    assert _vanishing_watch(store, tmp_path).tick(probes, _NOW) == []
+
+    assert probes.calls == []
+    assert _state(store, "staged") is TunnelState.BLOCKED
+
+
+def test_a_failing_read_of_the_client_closes_no_hand_block(store: AppStore, tmp_path: Path) -> None:
+    """The client cannot be read: nothing is known gone, the hand block is kept."""
+    _blocked(store, "orphan", BlockReason.STEP_ERROR, {"error": "boom"})
+    probes = _Probes()
+    probes.failing.add("held")
+
+    _vanishing_watch(store, tmp_path).tick(probes, _NOW)
+
+    assert probes.count("held") == 1
+    assert _state(store, "orphan") is TunnelState.BLOCKED

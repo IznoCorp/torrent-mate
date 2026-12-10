@@ -1157,6 +1157,54 @@ class TestLiftWatch:
 
         assert seen == {"resumed": ["tunnel-1"], "state": TunnelState.QUEUED, "asks": [TunnelAction.RESUME]}
 
+    def test_the_booted_lift_watch_closes_a_hand_block_whose_torrent_left_the_client(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """P25 D-2: a direct add's ingest ``step_error``, its torrent removed: the wired watch closes it."""
+        from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
+        from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
+
+        class _TorrentGone:
+            """Probes where the client holds none of the torrents asked."""
+
+            def answering(self, reason: BlockReason, subject: str | None) -> bool:
+                return False
+
+            def mounted(self, volume: str) -> bool:
+                return False
+
+            def space(self) -> SpaceReading:
+                return SpaceReading(staging_free_bytes=0)
+
+            def ratios(self, hashes: frozenset[str]) -> dict[str, float]:
+                return {}
+
+            def held(self, hashes: frozenset[str]) -> frozenset[str]:
+                return frozenset()
+
+            def ratio_floor(self, tracker: str | None) -> float | None:
+                return None
+
+        seen: dict[str, object] = {}
+
+        def close_one(supervisor: Supervisor) -> None:
+            store = supervisor._store
+            tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40)
+            tunnel.advance(Rung.INGEST, 900)
+            tunnel.block(BlockReason.STEP_ERROR, {"error": "ingest failed: transfer failed"}, 900)
+            store.tunnels.save(tunnel)
+            lifts = supervisor._lifts
+            assert isinstance(lifts, LiftWatch)
+            lifts.tick(_TorrentGone(), 1000)
+            stored = store.tunnels.get(TunnelId("tunnel-1"))
+            assert stored is not None
+            seen["state"] = stored.state
+            seen["closure"] = stored.closure_reason
+
+        self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True), close_one)
+
+        assert seen == {"state": TunnelState.CLOSED, "closure": ClosureReason.TORRENT_REMOVED}
+
     def test_the_booted_lift_watch_asks_a_tunnel_waiting_on_plex(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

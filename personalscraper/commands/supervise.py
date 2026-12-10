@@ -46,6 +46,7 @@ from personalscraper.app.system.components import (
     service_apps,
 )
 from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
@@ -404,12 +405,17 @@ def supervise(ctx: typer.Context) -> None:
     plex = partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
-        # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), and
-        # asks again those waiting inside their Plex check.
+        # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), asks
+        # again those waiting inside their Plex check, and ends those blocked by hand before their
+        # staging whose torrent left the client (P25 D-2: a direct add has no wanted row for the sweep).
+        vanished = VanishedTunnels(
+            tunnels=services.app_store.tunnels, data_dir=config.paths.data_dir, event_bus=app_context.event_bus
+        )
         lifts = LiftWatch(
             services.app_store.tunnels,
             resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
             recheck=lambda tunnel: services.tunnels.tunnels.recheck(services.credentials.system_actor(), tunnel),
+            vanish=lambda tunnel: vanished.torrent_removed(str(tunnel.info_hash), owned=library_owns(acquire, tunnel)),
         )
         probes = EngineLiftProbes(
             config,
