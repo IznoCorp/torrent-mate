@@ -508,7 +508,9 @@ class LibraryDeletion:
         return plans
 
     @requires("deleteLibraryItems")
-    def delete_lesser_copies(self, actor: Actor, ranking: RankingConfig, *, apply: bool) -> tuple[GroupReport, ...]:
+    def delete_lesser_copies(
+        self, actor: Actor, ranking: RankingConfig, *, apply: bool, run_uid: str | None = None
+    ) -> tuple[GroupReport, ...]:
         """Keep the best copy of each medium one row holds in several folders, and delete the others.
 
         Each copy is scored by the acquisition ranking over the index's facts
@@ -522,6 +524,8 @@ class LibraryDeletion:
             actor: Who deletes; authorised by ``@requires`` (``library.delete``).
             ranking: The configured acquisition ranking.
             apply: Delete; ``False`` only reports what would be, taking no lock.
+            run_uid: The ``pipeline_run`` uid of the run that asked the deletion, written on each
+                folder's journal row; ``None`` outside a run.
 
         Returns:
             One report per group.
@@ -550,7 +554,9 @@ class LibraryDeletion:
             if not apply:
                 return _with_emptied_parents(judged)
             done = {
-                plan.item_id: self._delete_one(actor, plan, decided) for _report, plan in judged if plan is not None
+                plan.item_id: self._delete_one(actor, plan, decided, run_uid=run_uid)
+                for _report, plan in judged
+                if plan is not None
             }
             told = self._told_plex(list(done.values()))
             plex = dict(zip(done, (one.plex for one in told.media), strict=True))
@@ -672,7 +678,9 @@ class LibraryDeletion:
         )
         return replace(report, copies=copies, plex=plex)
 
-    def _delete_one(self, actor: Actor, plan: _DeletionPlan, permit: _Decided) -> _Deleted:
+    def _delete_one(
+        self, actor: Actor, plan: _DeletionPlan, permit: _Decided, *, run_uid: str | None = None
+    ) -> _Deleted:
         """Delete one validated medium's folders, its emptied parents and, when nothing was kept, its rows.
 
         A :class:`_CopyPlan` deletes the lesser copies' folders alone. Whatever their outcomes,
@@ -689,6 +697,8 @@ class LibraryDeletion:
             plan: What the medium's deletion touches.
             permit: The decisions read for every folder of the request, which each
                 folder's deletion consults.
+            run_uid: The ``pipeline_run`` uid each folder's journal row is tied to, ``None``
+                outside a run (a web request).
 
         Returns:
             What was done, its deleted folders and the parents their deletion removed (for
@@ -711,6 +721,7 @@ class LibraryDeletion:
                     actor=who,
                     label=f"media {provider.value}/{provider_id}",
                     permit=permit,
+                    run_uid=run_uid,
                     config=self._config,
                 )
             except SandboxGuardError as exc:

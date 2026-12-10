@@ -520,3 +520,23 @@ def test_a_half_failed_deletion_points_nothing_at_the_emptied_folder(
         "SELECT p.disk_id FROM media_file f JOIN path p ON p.id = f.path_id WHERE f.deleted_at IS NULL"
     ).fetchall()
     assert live == [(1,)]
+
+
+@pytest.mark.parametrize(("env_uid", "journaled"), [("keepbestrun", "keepbestrun"), (None, None)])
+def test_the_lesser_copy_is_journaled_under_the_runs_uid(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, env_uid: str | None, journaled: str | None
+) -> None:
+    """Launched by the maintenance runner, the deletion's journal row names its run; typed by hand, none."""
+    if env_uid is None:
+        monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    else:
+        monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", env_uid)
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+
+    assert shelf.payload("--apply")["deleted"] == 1
+
+    rows = shelf.conn.execute("SELECT path, actor, run_uid FROM destructive_op").fetchall()
+    assert [(path, run_uid) for path, _actor, run_uid in rows] == [(str(lesser.parent), journaled)]
+    assert rows[0][1].startswith("cli:")

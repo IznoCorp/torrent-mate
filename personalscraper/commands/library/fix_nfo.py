@@ -227,7 +227,9 @@ def library_fix_nfo(
     media-domain URLs (typically redundant TVDB series-page links from legacy
     scrapers), the command truncates the file after the root close tag.
 
-    Dry-run by default — use ``--apply`` to mutate files.
+    Dry-run by default — use ``--apply`` to mutate files. Every rewrite is journaled under the run
+    named by ``PERSONALSCRAPER_RUN_UID`` when the maintenance runner launched the command, under none
+    otherwise.
     """
     import sqlite3 as _sqlite3  # noqa: PLC0415
 
@@ -260,6 +262,9 @@ def library_fix_nfo(
         conn.close()
 
     stats = FixNfoStats(items_scanned=len(rows))
+    # The maintenance runner names its run here (v0's and the v1 worker's alike); a fix typed by
+    # hand has no run row, so its journal rows name none rather than a phantom uid.
+    run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID") or None
     trial: list[str] = []
     # The command reads the index's folders, not the disks: an absent disk would only look like absent NFOs.
     folders = [Path(row["dispatch_path"]) for row in rows]
@@ -420,6 +425,7 @@ def library_fix_nfo(
                     path=bak_path,
                     actor="maintenance",
                     detail="library-fix-nfo: previous NFO backup replaced",
+                    run_uid=run_uid,
                 )
 
             try:
@@ -456,6 +462,7 @@ def library_fix_nfo(
                 path=nfo_path,
                 actor="maintenance",
                 detail="library-fix-nfo: trailing content cut from the NFO",
+                run_uid=run_uid,
             )
             log.info(
                 "nfo_fix_truncate",

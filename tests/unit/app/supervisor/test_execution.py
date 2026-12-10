@@ -155,3 +155,47 @@ def test_an_index_newer_than_the_code_returns_1_untouched(test_config) -> None:
     with sqlite3.connect(db_path) as check:
         assert check.execute("PRAGMA user_version").fetchone()[0] == newer
     check.close()
+
+
+@pytest.mark.parametrize(("env_uid", "journaled"), [("v1rescrape", "v1rescrape"), (None, None)])
+def test_a_rescrape_journals_under_the_requests_uid(
+    test_config, monkeypatch: pytest.MonkeyPatch, env_uid: str | None, journaled: str | None
+) -> None:
+    """The worker runs under the request's ``PERSONALSCRAPER_RUN_UID``: the rescrape journals under it, none without."""
+    _migrated_index(test_config)
+    if env_uid is None:
+        monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    else:
+        monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", env_uid)
+    seen: dict[str, object] = {}
+
+    def fake_rescrape(*args: object, **kwargs: object) -> LibraryRescrapeResult:
+        seen.update(kwargs)
+        return LibraryRescrapeResult(
+            rescraped_at="2026",
+            disk_filter=None,
+            category_filter=None,
+            only_filter=None,
+            dry_run=False,
+            fixed_count=1,
+            skipped_count=0,
+            error_count=0,
+            candidate_count=1,
+        )
+
+    @contextmanager
+    def run_row(config: object, command: str):
+        yield MagicMock()
+
+    monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", fake_rescrape)
+
+    rescrape_item(
+        test_config,
+        MagicMock(),
+        42,
+        console=Console(quiet=True),
+        run_row=run_row,
+        step_boundary=_step_boundary,
+    )
+
+    assert seen.get("run_uid", "absent") == journaled

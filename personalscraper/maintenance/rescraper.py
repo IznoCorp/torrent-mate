@@ -346,7 +346,9 @@ def _find_largest_video(media_dir: Path) -> Path | None:
     return largest
 
 
-def _write_nfo_journaled(nfo_gen: NFOGenerator, xml: str, path: Path, journal_db: Path | None) -> None:
+def _write_nfo_journaled(
+    nfo_gen: NFOGenerator, xml: str, path: Path, journal_db: Path | None, run_uid: str | None = None
+) -> None:
     """Write an NFO and, when it replaced a previous one, journal it once written.
 
     Args:
@@ -354,6 +356,7 @@ def _write_nfo_journaled(nfo_gen: NFOGenerator, xml: str, path: Path, journal_db
         xml: NFO content.
         path: Destination NFO.
         journal_db: ``library.db`` holding the destructive journal. ``None`` journals nothing.
+        run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
     """
     replaced = path.exists()
     nfo_gen.write_nfo(xml, path)
@@ -364,6 +367,7 @@ def _write_nfo_journaled(nfo_gen: NFOGenerator, xml: str, path: Path, journal_db
             path=path,
             actor=_JOURNAL_ACTOR,
             detail="library-rescrape: NFO regenerated over the previous one",
+            run_uid=run_uid,
         )
 
 
@@ -432,6 +436,7 @@ def _rescrape_item(
     external_ids_json: str | None = None,
     force: bool = False,
     journal_db: Path | None = None,
+    run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
 ) -> RescrapeAction | None:
@@ -461,6 +466,7 @@ def _rescrape_item(
             nothing to do is reported skipped (``SKIP_ALREADY_OK``), never dropped.
         journal_db: ``library.db`` whose destructive journal takes the files this
             rescrape writes over or deletes. ``None`` journals nothing.
+        run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives the show or seasons whose catalogue did not answer.
 
@@ -592,7 +598,7 @@ def _rescrape_item(
                 _inject_db_external_ids(show_dict, external_ids_json)
                 xml = nfo_gen.generate_tvshow_nfo(show_dict)
             if not dry_run:
-                _write_nfo_journaled(nfo_gen, xml, nfo_path, journal_db)
+                _write_nfo_journaled(nfo_gen, xml, nfo_path, journal_db, run_uid)
             actions.append(ACTION_NFO_REGENERATED)
             log.info("library_rescrape_nfo", title=title, dry_run=dry_run)
         except Exception as exc:
@@ -613,6 +619,7 @@ def _rescrape_item(
             actions,
             errors,
             journal_db=journal_db,
+            run_uid=run_uid,
             unread=unread,
         )
 
@@ -655,6 +662,7 @@ def _rescrape_item(
                 patterns,
                 dry_run,
                 journal_db=journal_db,
+                run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,
             )
@@ -776,6 +784,7 @@ def _rescrape_episode_nfos(
     actions: list[str],
     errors: list[str],
     journal_db: Path | None = None,
+    run_uid: str | None = None,
     unread: list[Unread] | None = None,
 ) -> None:
     """Regenerate the NFO of each given episode video from the matched provider.
@@ -796,6 +805,7 @@ def _rescrape_episode_nfos(
         actions: Appended with one ``episode_nfo_regenerated: <relative path>`` per file.
         errors: Appended with one message per file whose generation failed.
         journal_db: ``library.db`` whose destructive journal takes each NFO written over.
+        run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
     """
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
@@ -853,7 +863,7 @@ def _rescrape_episode_nfos(
             }
             if not dry_run:
                 xml = nfo_gen.generate_episode_nfo(episode_data, extract_stream_info(video))
-                _write_nfo_journaled(nfo_gen, xml, video.with_suffix(".nfo"), journal_db)
+                _write_nfo_journaled(nfo_gen, xml, video.with_suffix(".nfo"), journal_db, run_uid)
             actions.append(f"{ACTION_EPISODE_NFO_REGENERATED}: {rel}")
             log.info("library_rescrape_episode_nfo", show=show_dir.name, nfo=rel, dry_run=dry_run)
         except Exception as exc:
@@ -870,6 +880,7 @@ def _rescrape_episodes(
     patterns: NamingPatterns,
     dry_run: bool,
     journal_db: Path | None = None,
+    run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
 ) -> None:
@@ -891,6 +902,7 @@ def _rescrape_episodes(
         dry_run: Preview without changes.
         journal_db: ``library.db`` whose destructive journal takes each file the renames move
             and each sidecar they delete.
+        run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
     """
@@ -951,6 +963,7 @@ def _rescrape_episodes(
                     path=path,
                     actor=_JOURNAL_ACTOR,
                     detail="library-rescrape: sidecar of a renamed episode deleted",
+                    run_uid=run_uid,
                 )
 
         def journal_move(source: Path, dest: Path) -> None:
@@ -961,6 +974,7 @@ def _rescrape_episodes(
                     path=source,
                     actor=_JOURNAL_ACTOR,
                     detail=f"library-rescrape: {source} -> {dest}",
+                    run_uid=run_uid,
                 )
 
         rename_episodes(
@@ -1193,6 +1207,7 @@ def rescrape_library(
     *,
     event_bus: EventBus,
     registry: ProviderRegistry,
+    run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
 ) -> LibraryRescrapeResult:
@@ -1229,6 +1244,8 @@ def rescrape_library(
             reach the run's push relay and RichConsole subscribers.
         registry: Configured :class:`ProviderRegistry` for resolving metadata
             clients (TMDB, TVDB).
+        run_uid: The ``pipeline_run`` uid of the run that asked the rescrape, written on every
+            journal row so a row can be tied to its run; ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives what the run could not read: disks, folders, NFOs and the
             shows or seasons whose catalogue did not answer.
@@ -1297,6 +1314,7 @@ def rescrape_library(
                 external_ids_json=external_ids_json,
                 force=item_id is not None,
                 journal_db=config.indexer.db_path,
+                run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,
             )

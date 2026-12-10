@@ -15,6 +15,7 @@ Examples:
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
@@ -59,7 +60,13 @@ def library_keep_best_copy(
     cfg = ctx.obj.config if ctx.obj is not None else load_config(config)
     services = build_app_services(cfg, get_settings(), event_bus=EventBus())
     try:
-        groups = services.deletion.delete_lesser_copies(services.credentials.system_actor(), cfg.ranking, apply=apply)
+        groups = services.deletion.delete_lesser_copies(
+            services.credentials.system_actor(),
+            cfg.ranking,
+            apply=apply,
+            # The maintenance runner's run (see library-clean); none when typed by hand.
+            run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+        )
     except AppRefusal as exc:
         typer.echo(t("cli_library.keep_best_copy.refused", code=str(exc.code)), err=True)
         raise typer.Exit(code=1) from exc

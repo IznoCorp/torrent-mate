@@ -8,6 +8,7 @@ imports engine modules only, never ``commands`` nor ``cli_helpers``.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -468,6 +469,8 @@ def rescrape_item(
                     max_items=None,
                     event_bus=app_context.event_bus,
                     registry=app_context.provider_registry,
+                    # The worker runs under the request's uid; a rescrape typed by hand journals none.
+                    run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
                 )
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates

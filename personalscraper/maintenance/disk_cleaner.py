@@ -129,6 +129,7 @@ def _delete_dir(
     db_path: Path,
     permit: DeletePermit = AllowAllPermit(),
     config: Config | None = None,
+    run_uid: str | None = None,
 ) -> None:
     """Delete a directory through :func:`delete_media_folder` and fold its outcome into *result*.
 
@@ -148,6 +149,7 @@ def _delete_dir(
         permit: Deletion authority (fail-open default: AllowAllPermit).
         config: Loaded configuration forwarded to :func:`delete_media_folder`, whose
             sandbox guard needs it in a sandbox.
+        run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
 
     Returns:
         None. *result* is updated in place; a deletion the sandbox guard refuses is
@@ -155,7 +157,14 @@ def _delete_dir(
     """
     try:
         outcome = delete_media_folder(
-            path, db_path=db_path, actor="disk-clean", label=label, permit=permit, dry_run=dry_run, config=config
+            path,
+            db_path=db_path,
+            actor="disk-clean",
+            label=label,
+            permit=permit,
+            run_uid=run_uid,
+            dry_run=dry_run,
+            config=config,
         )
     except SandboxGuardError as exc:
         result.error_count += 1
@@ -196,6 +205,7 @@ def _delete_file(
     db_path: Path,
     permit: DeletePermit = AllowAllPermit(),
     config: Config | None = None,
+    run_uid: str | None = None,
 ) -> None:
     """Delete a single file, handling errors gracefully.
 
@@ -218,6 +228,7 @@ def _delete_file(
             a sandbox, where it is required: a file outside the marked, mounted
             roots (or any file when no *config* is given) is refused and counted as
             an error, before any consult, unlink, journal row or outbox event.
+        run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
     """
     if is_sandboxed():
         try:
@@ -263,7 +274,14 @@ def _delete_file(
         result.freed_bytes += size
         result.details.append(f"Deleted {label}: {path}")
         # §7 / Star City — append-only destruction trail.
-        record_destruction(db_path, op=OP_DELETE, path=path, actor="disk-clean", detail=f"Nettoyage disque — {label}")
+        record_destruction(
+            db_path,
+            op=OP_DELETE,
+            path=path,
+            actor="disk-clean",
+            detail=f"Nettoyage disque — {label}",
+            run_uid=run_uid,
+        )
         # Write-through: notify the indexer that this file was removed.
         _publish_deleted(path, label, db_path)
     except OSError as exc:
@@ -369,6 +387,7 @@ def clean_library(
     disk_filter: str | None = None,
     category_filter: str | None = None,
     permit: DeletePermit = AllowAllPermit(),
+    run_uid: str | None = None,
 ) -> CleanResult:
     """Clean the media library across storage disks.
 
@@ -395,6 +414,8 @@ def clean_library(
             Defaults to :class:`~personalscraper.core.delete_permit.AllowAllPermit`
             (fail-open — always ALLOW). Inject a real ``DeletePermit``
             via the command boundary when seed-safety is desired.
+        run_uid: The ``pipeline_run`` uid of the run that asked the clean, written on every journal
+            row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
 
     Returns:
         CleanResult with counts and details.
@@ -473,6 +494,7 @@ def clean_library(
                             db_path,
                             permit=permit,
                             config=config,
+                            run_uid=run_uid,
                         )
                     continue
                 db_path = config.indexer.db_path
@@ -488,6 +510,7 @@ def clean_library(
                     db_path,
                     permit=permit,
                     config=config,
+                    run_uid=run_uid,
                 )
 
     return result
@@ -504,6 +527,7 @@ def _clean_media_dir(
     db_path: Path,
     permit: DeletePermit = AllowAllPermit(),
     config: Config | None = None,
+    run_uid: str | None = None,
 ) -> None:
     """Clean a single media directory.
 
@@ -520,6 +544,7 @@ def _clean_media_dir(
         permit: Deletion authority forwarded to ``_delete_dir`` / ``_delete_file``
             (fail-open default: AllowAllPermit).
         config: Loaded configuration forwarded to ``_delete_dir`` / ``_delete_file`` for the sandbox guard.
+        run_uid: The ``pipeline_run`` uid forwarded to ``_delete_dir`` / ``_delete_file`` for the journal.
     """
     try:
         entries = list(media_dir.iterdir())
@@ -535,12 +560,12 @@ def _clean_media_dir(
 
         # .actors directory
         if clean_actors and name == ".actors" and item.is_dir():
-            _delete_dir(item, result, dry_run, ".actors", db_path, permit=permit, config=config)
+            _delete_dir(item, result, dry_run, ".actors", db_path, permit=permit, config=config, run_uid=run_uid)
             continue
 
         # Junk files (including macOS resource forks "._*")
         if clean_junk and (name in _JUNK_FILES or is_apple_double(name)) and item.is_file():
-            _delete_file(item, result, dry_run, "junk file", db_path, permit=permit, config=config)
+            _delete_file(item, result, dry_run, "junk file", db_path, permit=permit, config=config, run_uid=run_uid)
             continue
 
         # Empty directories and release-group artifacts
@@ -548,6 +573,8 @@ def _clean_media_dir(
             # Detect release-group style names (contain dots + group suffix)
             is_release = "." in name and any(c.isupper() for c in name.split(".")[-1] if c.isalpha())
             if clean_release and is_release:
-                _delete_dir(item, result, dry_run, "release artifact", db_path, permit=permit, config=config)
+                _delete_dir(
+                    item, result, dry_run, "release artifact", db_path, permit=permit, config=config, run_uid=run_uid
+                )
             elif clean_empty:
-                _delete_dir(item, result, dry_run, "empty dir", db_path, permit=permit, config=config)
+                _delete_dir(item, result, dry_run, "empty dir", db_path, permit=permit, config=config, run_uid=run_uid)
