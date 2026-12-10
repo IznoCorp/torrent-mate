@@ -106,7 +106,7 @@ class AcquireFacts:
             ]
 
     def _of(self, store: AcquireStore, item: WantedItem) -> Acquisition:
-        """Read a wanted row as the card does: its follow's title, its key and its requesters.
+        """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 
         Args:
             store: The open store.
@@ -120,6 +120,7 @@ class AcquireFacts:
         follow_kind = follow.kind if follow is not None else ("movie" if item.kind == "movie" else "show")
         key = AcquisitionKey.of(item.media_ref, follow_kind).wire
         provenance = store.provenance.by_hash(item.grabbed_hash) if item.grabbed_hash is not None else None
+        card = store.follow.card(item.followed_id) if item.followed_id is not None else None
         return Acquisition(
             wanted_id=item.id,
             title=follow.title if follow is not None else key,
@@ -138,6 +139,7 @@ class AcquireFacts:
             release_name=(provenance.release_name or None) if provenance is not None else None,
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
+            poster=card.poster_url if card is not None else None,
         )
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:

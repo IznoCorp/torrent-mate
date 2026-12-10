@@ -12,7 +12,8 @@ mapping is deliberate:
   ingest's or of the « other » directory, no acquisition behind it) ``null`` (row 106);
 * ``mediaId`` is the staged medium's staging id, the key the staging verbs are addressed by;
   ``null`` where no staging folder backs the card (row 106);
-* ``poster`` is ``null`` and ``withoutPoster`` true: the read model knows no poster.
+* ``poster`` is the acquisition's follow's poster; ``null`` and ``withoutPoster`` true where none is known
+  (a direct add, a folder dropped by hand, a follow whose provider gave none).
 
 A block's details are named as the engine writes them (``tracker``, ``threshold``, ``provider``,
 ``size_bytes``) and served under the contract's names.
@@ -281,9 +282,9 @@ class QueueCardModel(ContractModel):
         secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim
             (D-L08-5), and a server sends facts.
         kind: ``movie`` or ``show``; ``None`` when nothing says it.
-        without_poster: True: no poster is known.
+        without_poster: True when no poster is known; left out when one is.
         ids: The medium's provider identity, ``None`` before it is identified.
-        poster: The poster's address; ``None``.
+        poster: The poster's address; ``None`` when none is known.
         requester: The first who asked, and where, when anyone did.
         ladder: The eight rungs.
         failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
@@ -336,9 +337,8 @@ class QueueCardModel(ContractModel):
             "media_id": card.media_id,
             "title": card.title,
             "kind": _kind_of(card),
-            "without_poster": True,
             "ids": _ids_of_key(card.media_key),
-            "poster": None,
+            "poster": card.poster,
             "ladder": [JourneyStageModel.from_stage(stage) for stage in card.ladder],
             "dropped_by_hand": card.dropped_by_hand,
             "requesters": [CardAccountModel.from_requester(one) for one in card.requesters],
@@ -348,6 +348,8 @@ class QueueCardModel(ContractModel):
             "trigger": card.trigger if card.trigger in ("manual", "automatic") else None,
             "release": card.release,
         }
+        if card.poster is None:
+            values["without_poster"] = True
         if card.requesters:
             first = card.requesters[0]
             values["requester"] = RequesterModel(name=first.name, via=first.via.value)
