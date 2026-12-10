@@ -158,6 +158,7 @@ class TestReadAcquisitionQueue:
         It is dated from its first unanswered call; a tracker the config does not enable is none.
         """
         test_config.tracker.providers["c411"] = TrackerProviderConfig(enabled=True)
+        test_config.tracker.providers["off"] = TrackerProviderConfig(enabled=False)
         with closing(build_acquire_store(test_config.acquire)) as store:
             store.tracker_health.record_failure("c411", 500, "timeout", answered=False)
             store.tracker_health.record_failure("off", 500, "timeout", answered=False)
