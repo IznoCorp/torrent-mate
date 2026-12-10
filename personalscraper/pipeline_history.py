@@ -536,7 +536,7 @@ class PipelineRunWriter:
             raise IndexUnavailable(str(exc)) from exc
 
     def outcome(self, run_uid: str) -> str | None:
-        """Read the outcome of one run's row — the one read of this writer, and the one that raises.
+        """Read the outcome of one run's row — a read of this writer that raises, as :meth:`running_runs`.
 
         A supervisor settling a silent worker must tell « no row » from « unreadable now »: a
         locked or broken store is retried, never taken for a missing row, so this read is not
