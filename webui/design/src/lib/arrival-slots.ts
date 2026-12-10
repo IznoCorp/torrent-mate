@@ -7,6 +7,7 @@
 // last rung still to come, has left both — what arrived reads in the
 // Médiathèque's « Récents ». One he set aside is « Mis de côté »'s, folded at
 // the end of « À traiter » and outside everything it counts (ruling 16).
+import type { components } from "../contract/types";
 import { type QueueCard } from "./engine-queue.ts";
 import { isSetAside } from "./set-aside.ts";
 
@@ -48,8 +49,8 @@ export function waitsOnAnOutage(card: QueueCard): boolean {
   return (card.ladder ?? []).some((rung) => rung.rung === SEARCHED && rung.reason === TRACKER_OUTAGE);
 }
 
-/** One tracker's outage, as the queue serves it. */
-export type TrackerOutage = { tracker: string; since: number | null; waiting: number };
+/** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */
+export type TrackerOutage = components["schemas"]["TrackerOutage"];
 
 /**
  * The outages « À traiter » draws, one card each, whatever the searches they hold.
