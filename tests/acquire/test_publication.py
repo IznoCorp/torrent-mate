@@ -147,6 +147,7 @@ class Streams:
             self.width = values.get("width")
             self.height = values.get("height")
             self.forced = False
+            self.title = values.get("title")
 
     def extract_streams(self, path: Path) -> Sequence[Any]:
         """Return the same tracks for every file."""

@@ -609,7 +609,7 @@ class PublicationService:
             if keeper is not None:
                 content = as_draft(sheet)
                 self._room_for(keeper, tracker, content.title)
-            torrent, info_hash = self._build(item, tracker, files, publisher)
+            torrent, info_hash = self._build(item, tracker, files, publisher, content.title)
             self._inject(injection, item, tracker, torrent, info_hash)
             # A draft is shared from the start: the person may submit it on the site at any minute.
             if keeper is not None or publisher.rules.seeds_first:
@@ -770,9 +770,14 @@ class PublicationService:
             raise _Stop(issue="drafts_full")
 
     def _build(
-        self, item: TorrentItem, tracker: str, files: Sequence[tuple[str, int]], publisher: TorrentPublisher
+        self,
+        item: TorrentItem,
+        tracker: str,
+        files: Sequence[tuple[str, int]],
+        publisher: TorrentPublisher,
+        title: str,
     ) -> tuple[bytes, str]:
-        """Read the files, build the ``.torrent`` and record its hash (step 5).
+        """Read the files, build the ``.torrent`` and record its hash and the name it is sent under (step 5).
 
         Returns:
             The ``.torrent``, which carries the passkey, and its info-hash.
@@ -793,7 +798,8 @@ class PublicationService:
         # A hash the client already holds is somebody's entry: not recorded, so nothing ever removes it.
         if self._client.get_by_hashes({info_hash}):
             raise _Stop("inject_failed")
-        self._store.publications.built(item.hash, tracker, info_hash)
+        # The tracker's naming rules may have renamed the release: its list and its search know that name.
+        self._store.publications.built(item.hash, tracker, info_hash, title=title)
         return torrent, info_hash
 
     def _inject(

@@ -45,6 +45,28 @@ def _prepare(store: ConcreteAcquireStore, source: str = "aa", tracker: str = "c4
     )
 
 
+def test_the_name_the_tracker_asked_for_is_recorded_with_the_built_torrent(store: ConcreteAcquireStore) -> None:
+    """The tracker's naming rules renamed the release: its list and its search know that name."""
+    assert _prepare(store)
+
+    assert store.publications.built("aa", "c411", "bbbb", title="Some.Release.VFF.EAC3.5.1")
+
+    publication = store.publications.get("aa", "c411")
+    assert publication is not None
+    assert (publication.title, publication.info_hash) == ("Some.Release.VFF.EAC3.5.1", "bbbb")
+
+
+def test_a_built_torrent_without_a_name_keeps_the_prepared_one(store: ConcreteAcquireStore) -> None:
+    """No name given: the release's own, recorded at its preparation, stays."""
+    assert _prepare(store)
+
+    assert store.publications.built("aa", "c411", "bbbb")
+
+    publication = store.publications.get("aa", "c411")
+    assert publication is not None
+    assert publication.title == "Some.Release"
+
+
 def _to_state(store: ConcreteAcquireStore, state: CrossSeedPublicationState, source: str = "aa") -> None:
     """Bring a publication to *state* by the store's own writes.
 

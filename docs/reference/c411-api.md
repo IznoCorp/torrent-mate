@@ -11,6 +11,7 @@ Torznab client (`api/tracker/torznab.py`), which holds all the protocol logic an
 | Name used below  | What it is                                                                                      |
 | ---------------- | ----------------------------------------------------------------------------------------------- |
 | **guide**        | C411's own integration guide and keys page (« Intégrations API »), as read 2026-12-07.          |
+| **validator**    | The naming validator of C411's upload page, read in its public front-end code on 2026-12-10.   |
 | **panel**        | The site's « Marge de téléchargement » panel, read 2026-12-07.                                  |
 | **wiki**         | C411's wiki page « Ratio & Seedtime », read 2026-10-03.                                         |
 | **TorrentMaker** | The TorrentMaker project's `docs/C411/` notes (undated, outside this repository).               |
@@ -498,8 +499,9 @@ captured): a 2xx is accepted, `data.id` kept when present; a 4xx is a refusal, `
 - Seed until at least one leecher has the whole torrent.
 - A torrent nobody seeds when it is submitted is refused: it is shared **before** it is sent
   (TorrentMaker, `guide/prerequis.md` and `guide/evaluation-statut.md`).
-- A release taken from elsewhere keeps its original name exactly (TorrentMaker,
-  `guide/prerequis.md`).
+- A release taken from elsewhere keeps its original name (TorrentMaker, `guide/prerequis.md`), **as far as
+  the naming rules allow**: the API refuses a name the validator refuses (« Naming »), so a repost
+  named `FRENCH` or with no audio codec is renamed.
 - A moderator validates, asks for a correction (48 h), refuses or bans (malicious content).
   Refusal grounds include non-conformity, duplicate, removed or replaced team tag.
 - Pending uploads allowed by uploader status: Novice 1, Apprenti (5 validated) 3, Confirmé (15) 10,
@@ -651,7 +653,58 @@ adds no grace to the seed time (`acquire/obligations.py`). The commented example
 
 ## Naming (bears on a grab and a cross-seed)
 
-(TorrentMaker `nommage/` and `regles/films-videos.md`.)
+(TorrentMaker `nommage/` and `regles/films-videos.md`; the validator below.)
+
+**The validator.** The upload page checks the name before it sends anything, and the API applies the
+same rules: on 2026-12-10 `POST /api/torrents` refused a name the validator flags, with a 4xx whose words
+are its two messages, « Erreur de nommage : Le tag FRENCH n'est pas autorisé. Utilisez un tag précis :
+VFF (France), VFQ (Québec), VFI (Internationale). | Le codec audio est obligatoire (AAC, AC3, EAC3, DTS,
+TrueHD, FLAC, etc.) ». The site's wiki page is `/wiki/nommage` (behind the login). It splits the name
+into its team (`-TAG` at the end) and the rest, the rest into dot-separated tokens, upper-cased, the
+title's words included. Its rules for a video release, **error** (refused) or *warn*:
+
+| Rule (validator's code)                    | What it asks                                                                                   |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `french_not_allowed` **error**             | No `FRENCH` token: `VFF` (France), `VFQ` (Québec) or `VFI` (international).                    |
+| `vf_not_allowed` **error**                 | No `VF` alone: `VFF`, `VFQ` or `VFI`.                                                         |
+| `multi_requires_vf_type` **error**         | `MULTI` is followed by `VFF`, `VFQ`, `VFI` or `VF2`.                                          |
+| `multi_vf_type_position_invalid` **error** | The French tag comes after `MULTI`.                                                            |
+| `multi_vf_type_multiple` **error**         | One French tag after `MULTI`; `VF2` says France and Québec together.                           |
+| `vf_type_multiple_forbidden` **error**     | Without `MULTI`, two French tags are refused: `MULTI.VF2`.                                     |
+| `multi_with_vo_forbidden` **error**        | No `VO`, `ENGLISH` or `VOSTFR` with `MULTI`.                                                   |
+| `subfrench_not_allowed` **error**          | `SUBFRENCH` is `VOSTFR`.                                                                       |
+| `language_english_should_be_vostfr` **error** | `VO` or `ENGLISH` alone is refused: `VOSTFR` with French subtitles.                         |
+| `language_missing` **error**               | A language tag.                                                                                |
+| `audio_codec_missing` **error**            | An audio codec token: `AAC`, `AC3`, `EAC3`, `DDP`, `DTS`, `DTSHD`, `DTS-HD`, `DTS-HDMA`, `DTS-X`, `DTSX`, `TRUEHD`, `FLAC`, `MP3`, `OPUS`, `VORBIS`, `PCM`, `LPCM`. `DDP5` (from `DDP5.1`) is none of them. |
+| `audio_codec_missing_atmos_only` **error** | `ATMOS` alone is no codec: `TrueHD.Atmos`, `EAC3.Atmos`.                                       |
+| `audio_channels_missing` *warn*            | The channels after the codec: `AC3.5.1`, `DTS.7.1`, `AAC.2.0`.                                 |
+| `video_multiple_audio_codecs_forbidden` *warn* | One audio codec in the name.                                                               |
+| `video_audio_codec_slot_invalid` *warn*    | The audio codec after the source.                                                              |
+| `order_mismatch` *warn*                    | `Title.SxxExx.Language.Resolution.Source.(Details).AudioCodec.VideoCodec-TAG`.                 |
+| `video_codec_missing` **error**            | A video codec: `x264`, `x265`, `H264`, `H265`, `HEVC`, `AVC`, `AV1`, `XVID`, `DIVX`, `VP9`, `MPEG2`, `VC1`. |
+| `source_missing` **error**                 | A source: `BluRay`, `WEB`, `WEBRip`, `HDTV`, `DVDRip`…                                         |
+| `webdl_not_allowed` **error**              | `WEB-DL` and `WEBDL` are `WEB`.                                                                |
+| `bdrip_not_allowed`, `hdrip_not_allowed` **error** | `BDRip`/`BRRip` are `BLURAY`; `HDRip` is no source.                                    |
+| `video_4k_not_allowed` **error**           | `4K` is `2160p`.                                                                               |
+| `resolution_missing_hd` **error**          | A resolution for an HD source.                                                                 |
+| `year_missing` **error**                   | A year, for a film.                                                                            |
+| `tag_missing` **error**                    | A team tag at the end; `-NOTAG` when the origin is unknown.                                    |
+| `video_team_tag_invalid_chars` **error**   | The team tag is alphanumeric.                                                                  |
+| `accent`, `space_separator`, `special_chars`, `separator_noise`, `double_dot_separator` **error** | No accent, no space, no underscore, no `..`; dots only.  |
+| `video_brackets_not_allowed` **error**     | No `[` `]`.                                                                                    |
+| `extended_wording_required` **error**      | `VERSION.LONGUE` and `VL` are `EXTENDED`.                                                      |
+| `integrale_wording` **error**              | `COMPLETE` is `INTEGRALE` for a series.                                                        |
+| `video_uhd_*`, `dvdrip_*`, `vc1_source_required` **error** | `UHD` with `REMUX`/`BDMV`/`ISO` only, a 2160p disc says `UHD`; DVDRip is SD; VC-1 on a disc only. |
+
+**What the publisher enforces** (`api/tracker/c411_naming.py`): the precise French tag and the audio
+codec, the two rules a repost most often breaks. The sheet proposes the release's name with those two
+written in, read from the main video's audio tracks: the French tag from each French track's language
+tag region (`fr-FR` `VFF`, `fr-CA` `VFQ`, `fr-BE` `VFB`), else from its title (`VFF`, `VFQ`, `VFI`,
+`France`, `Québec`…), `VF2` for a `MULTI` with both France and Québec; the codec and its channels from the
+first audio track (`EAC3.5.1`), before the video codec; `SUBFRENCH` becomes `VOSTFR`; `DDP5.1` is
+written `DDP.5.1`. What the tracks do not say is never guessed: the name keeps it, and the check says
+`language_unknown` (an imprecise French tag) or `quality_unknown` (no audio codec) before any draft or
+sending. The other rules are not checked by TorrentMate.
 
 - Words are separated by **dots**; no accents. The origin team tag is kept on a repost; adding
   one's own is forbidden; `-NOTAG` when the origin is unknown. Team tags lose their special
@@ -697,6 +750,7 @@ adds no grace to the seed time (`acquire/obligations.py`). The commented example
 | `<error>` root in a successful HTTP answer                     | The client raises: `TrackerAuthError` for codes 100–102, `ApiError` otherwise. Which codes C411 sends besides 100 is not documented. |
 | Profile `401` / `403` / `429`                                  | Key absent or invalid (`TrackerAuthError`) / no `profile:read` (`ApiError`) / limit reached. |
 | Upload `403` with `descriptionFormat=html`                     | The account lacks `torrent:use_html_prez`.                                                 |
+| Upload `4xx` « Erreur de nommage : … »                         | The name breaks the validator's rules (« Naming »), each broken rule's message after the colon, joined by « \| ». |
 | Prowlarr, Sonarr, Radarr or Jackett connection test fails      | Wrong URL form (see « Hosts ») or wrong key.                                               |
 | Downloads refused                                              | Upload under 80 % of download (`insufficient_balance`).                                    |
 | Announce refused                                               | A C411 announce address set on another tracker's torrent.                                  |

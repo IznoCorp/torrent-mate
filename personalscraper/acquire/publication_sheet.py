@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast, get_args
 from guessit import guessit
 
 from personalscraper.acquire.domain import CrossSeedUploadIssue
-from personalscraper.api.tracker._publish import Publication
+from personalscraper.api.tracker._publish import AudioTrack, Publication, ReleaseNamer
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
 from personalscraper.conf import ids
 from personalscraper.core.languages import language_code
@@ -156,6 +156,11 @@ class StreamTrack(Protocol):
         """Whether a subtitle track is a forced one."""
         ...
 
+    @property
+    def title(self) -> str | None:
+        """The track's title, as its container names it."""
+        ...
+
 
 class FileStreams(Protocol):
     """Port: read a file's headers. The indexer's ``MediaInfoWrapper(min_size_mb=0)`` is one."""
@@ -232,6 +237,7 @@ class PublicationSheet:
             "files": sent.files,
             "season": sent.season,
             "episode": sent.episode,
+            "audio": [[track.lang, track.title, track.codec, track.channels] for track in sent.audio],
             "media": None if ref is None else [ref.tvdb_id, ref.tmdb_id, ref.imdb_id],
         }
         encoded = json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass")
@@ -607,7 +613,9 @@ def build_sheet(
 
     Returns:
         The sheet. The files are read for their headers only; only the publisher's ``check`` may
-        call its tracker, and only when the sheet has no issue of its own.
+        call its tracker, and only when the sheet has no issue of its own. Its title is the name the
+        tracker's naming rules ask for when the publisher has such rules (``ReleaseNamer``), else the
+        release's own.
     """
     issues: set[CrossSeedUploadIssue] = set()
     title, release_files = release_layout(files)
@@ -678,7 +686,17 @@ def build_sheet(
         files=release_files,
         season=season,
         episode=episode,
+        audio=tuple(
+            AudioTrack(lang=track.lang, title=track.title, codec=track.codec, channels=track.channels)
+            for track in tracks
+            if track.kind == "audio"
+        ),
     )
+    # The name the tracker's naming rules ask for; its language tag is read again from it.
+    if isinstance(publisher, ReleaseNamer):
+        named = publisher.release_name(publication)
+        if named != publication.title:
+            publication = replace(publication, title=named, language=_language_tag(named) or "")
 
     if publisher is None:
         issues.add("tracker_unsupported")

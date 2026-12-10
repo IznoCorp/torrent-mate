@@ -382,6 +382,8 @@ class MediaStreamRow:
             non-subtitle or pre-migration rows.
         format: Normalised subtitle format (``'srt'``, ``'pgs'``, ``'ass'``,
             ``'dvd_subtitle'``, ...); ``None`` for non-subtitle or unknown.
+        title: The track's title as its container names it (``'French (France) AD'``);
+            read from the file only, never stored: ``None`` on a row read from the table.
     """
 
     id: int
@@ -400,6 +402,7 @@ class MediaStreamRow:
     is_default: bool | None = None
     forced: bool | None = None
     format: str | None = None
+    title: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

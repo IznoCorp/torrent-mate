@@ -26,7 +26,7 @@ from personalscraper.acquire.publication_sheet import (
     draft_issues,
 )
 from personalscraper.api.torrent._base import TorrentItem
-from personalscraper.api.tracker._publish import Publication, PublicationRules, Published
+from personalscraper.api.tracker._publish import AudioTrack, Publication, PublicationRules, Published
 from personalscraper.api.tracker.c411_publish import C411Publisher
 from personalscraper.conf import ids as CID
 from personalscraper.core.event_bus import EventBus
@@ -48,6 +48,7 @@ class FakeTrack:
     width: int | None = None
     height: int | None = None
     forced: bool | None = None
+    title: str | None = None
 
 
 _VIDEO = FakeTrack("video", codec="AVC", width=1920, height=1080)
@@ -173,7 +174,7 @@ def _sheet(
     medium: SheetMedium | None = None,
     unidentified: bool = False,
     streams: FakeStreams | None = None,
-    publisher: FakePublisher | None = None,
+    publisher: FakePublisher | C411Publisher | None = None,
 ) -> PublicationSheet:
     """Seed one byte-sized file per name and build the sheet, with a publisher unless one is given."""
     origin, files = _seed(tmp_path, [(name, b"x") for name in names])
@@ -680,6 +681,7 @@ _OTHER_PARTS: dict[str, object] = {
     "files": (("other.mkv", 1),),
     "season": 9,
     "episode": 9,
+    "audio": (AudioTrack(lang="en", title=None, codec="A_AC3", channels=2),),
 }
 
 
@@ -799,7 +801,7 @@ def test_the_issues_are_the_ones_the_store_holds() -> None:
     assert UPLOAD_ISSUES == get_args(CrossSeedUploadIssue)
 
 
-_HDLIGHT = "Great.Film.2024.MULTi.1080p.BluRay.HDLight.x264-GRP"
+_HDLIGHT = "Great.Film.2024.MULTi.VFF.1080p.BluRay.HDLight.AC3.5.1.x264-GRP"
 
 
 @pytest.mark.parametrize(
@@ -859,3 +861,62 @@ def test_a_draft_leaves_out_the_fields_in_doubt(tmp_path: Path) -> None:
         sheet.publication.source,
         sheet.publication.resolution,
     )
+
+
+def _c411() -> C411Publisher:
+    return C411Publisher.from_env(
+        {"C411_UPLOAD_API_KEY": "PLANTEDsheetupload5555ffff", "C411_PASSKEY": "PLANTEDsheetpass6666aaaa"},
+        event_bus=EventBus(),
+    )
+
+
+_LUPIN = "Lupin.2021.S04.FRENCH.1080p.WEB.H265-SUPPLY"
+#: The refused release's tracks (2026-12-10): two E-AC-3 6-channel French tracks of France, one of them AD.
+_LUPIN_TRACKS = (
+    FakeTrack("video", codec="V_MPEGH/ISO/HEVC", width=1920, height=1080),
+    FakeTrack("audio", lang="fr-FR", codec="A_EAC3", channels=6, title="French (France)"),
+    FakeTrack("audio", lang="fr-FR", codec="A_EAC3", channels=6, title="French (France) AD"),
+    FakeTrack("subtitle", lang="fr-FR", codec="S_TEXT/UTF8", title="French (France) SDH"),
+)
+
+
+def test_the_name_c411_refused_is_proposed_as_it_asks(tmp_path: Path) -> None:
+    """The precise tag and the audio codec, read from the tracks; the language follows the new tag."""
+    names = [f"{_LUPIN}/Lupin.S04E0{episode}.FRENCH.1080p.WEB.H265-SUPPLY.mkv" for episode in (1, 2)]
+
+    with responses.RequestsMock(assert_all_requests_are_fired=False):
+        sheet = _sheet(
+            tmp_path,
+            names,
+            medium=_medium(CID.TV_SHOWS, "Lupin"),
+            streams=FakeStreams(_LUPIN_TRACKS),
+            publisher=_c411(),
+        )
+
+    assert sheet.publication.title == "Lupin.2021.S04.VFF.1080p.WEB.EAC3.5.1.H265-SUPPLY"
+    assert sheet.publication.language == "VFF"
+    assert [track.title for track in sheet.publication.audio] == ["French (France)", "French (France) AD"]
+    assert "language_unknown" not in sheet.issues
+    assert "quality_unknown" not in sheet.issues
+
+
+def test_a_name_the_tracks_cannot_mend_is_stopped_before_anything_is_sent(tmp_path: Path) -> None:
+    """French tracks that say no variant and no codec: the name stays, and both faults are issues."""
+    names = [f"{_LUPIN}/Lupin.S04E01.FRENCH.1080p.WEB.H265-SUPPLY.mkv"]
+    unsaid = (_LUPIN_TRACKS[0], FakeTrack("audio", lang="fre", channels=6))
+
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as http:
+        sheet = _sheet(
+            tmp_path,
+            names,
+            medium=_medium(CID.TV_SHOWS, "Lupin"),
+            streams=FakeStreams(unsaid),
+            publisher=_c411(),
+        )
+        asked = len(http.calls)
+
+    assert sheet.publication.title == _LUPIN
+    assert ("language_unknown", "quality_unknown") == tuple(
+        issue for issue in sheet.issues if issue in ("language_unknown", "quality_unknown")
+    )
+    assert asked == 0

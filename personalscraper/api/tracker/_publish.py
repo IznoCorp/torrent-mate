@@ -70,13 +70,30 @@ class PublicationRules:
 
 
 @dataclass(frozen=True)
+class AudioTrack:
+    """One audio track of the release's main video, as its container names it.
+
+    Attributes:
+        lang: The container's language tag (``fr``, ``fr-FR``, ``fra``…), ``None`` when it names none.
+        title: The track's title (``French (France) AD``…), ``None`` when it has none.
+        codec: The codec, as MediaInfo names it (``A_EAC3``, ``E-AC-3``, ``mp4a-40-2``…).
+        channels: The number of channels.
+    """
+
+    lang: str | None
+    title: str | None
+    codec: str | None
+    channels: int | None
+
+
+@dataclass(frozen=True)
 class Publication:
     """Everything one publication sends: the sheet's content, then the torrent built from it.
 
     The sheet is checked before the files are read, so the torrent is absent until then.
 
     Attributes:
-        title: The release's original name.
+        title: The release's name: its original one, or the one the tracker's naming rules asked for.
         category: The library's category of the medium; the publisher maps it to the tracker's.
         language: The name's language tag (``MULTI``, ``VFF``, ``VOSTFR``…).
         source: The name's source tag (``WEB-DL``, ``BluRay``…).
@@ -87,6 +104,8 @@ class Publication:
         season: The season of a series, else ``None``.
         episode: The episode, ``None`` for a whole season or a film.
         torrent: The ``.torrent``. Its announce URL carries the passkey: left out of the ``repr``.
+        audio: The main video's audio tracks, in the container's order, for a tracker whose naming rules
+            ask what they hold.
     """
 
     title: str
@@ -100,6 +119,7 @@ class Publication:
     season: int | None = None
     episode: int | None = None
     torrent: bytes | None = field(default=None, repr=False)
+    audio: tuple[AudioTrack, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -142,6 +162,15 @@ class CategoryNamer(Protocol):
 
     def category_words(self, category: str) -> str | None:
         """Return what a library category is sent as; ``None`` when the tracker takes no such category."""
+        ...
+
+
+@runtime_checkable
+class ReleaseNamer(Protocol):
+    """Capability — name a release as the tracker's naming rules ask, from what its files hold."""
+
+    def release_name(self, publication: Publication) -> str:
+        """Return the name the tracker asks for, as far as the files say it; the release's own otherwise."""
         ...
 
 
@@ -266,6 +295,7 @@ def clean_words(text: str, secrets: Iterable[str]) -> str:
 
 
 __all__ = [
+    "AudioTrack",
     "CategoryNamer",
     "Draft",
     "DraftKeeper",
@@ -274,6 +304,7 @@ __all__ = [
     "PublicationRules",
     "Published",
     "Refused",
+    "ReleaseNamer",
     "RulesUnread",
     "TorrentPublisher",
     "Unanswered",

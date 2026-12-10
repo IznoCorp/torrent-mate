@@ -9,6 +9,8 @@ no upload was ever captured, so an answer that is not understood is never taken 
 * The language, quality, season and episode are named by their slugs, and their ids are the ones
   ``GET /api/categories/{id}/options`` answers. What it does not answer is never computed: the rules
   are then unread and nothing is sent. A name's tag that has no documented value is an issue.
+* The name follows C411's naming rules (``c411_naming``): the publisher proposes it, with the precise
+  French tag and the audio codec read from the files, and a name that still breaks them is an issue.
 
 The same publisher keeps drafts (``DraftKeeper``, ``/api/user/drafts``). C411 documents those calls and
 neither their body's names nor their answers, so the body is the *upload's* documented names in JSON, the
@@ -40,6 +42,7 @@ from personalscraper.api.tracker._publish import (
 )
 from personalscraper.api.tracker._quality import after_title
 from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
+from personalscraper.api.tracker.c411_naming import c411_name, name_faults
 from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.api.transport._http import FormAnswer, HttpTransport
 from personalscraper.api.transport._policy import RateLimitPolicy, RetryPolicy, TransportPolicy
@@ -421,6 +424,17 @@ class C411Publisher:
         subcategory = _SUBCATEGORIES.get(category)
         return None if subcategory is None else f"{_VIDEO_CATEGORY_NAME} / {_SUBCATEGORY_NAMES[subcategory]}"
 
+    def release_name(self, publication: Publication) -> str:
+        """Return the name C411's naming rules ask for, the precise French tag and the audio codec in it.
+
+        Args:
+            publication: The sheet's content; its audio tracks say what is written.
+
+        Returns:
+            The name with what the tracks say written in; what they do not say stays as it was, an issue.
+        """
+        return c411_name(publication.title, publication.audio)
+
     def check(self, publication: Publication, *, read_rules: bool = True) -> tuple[str, ...]:
         """Return the issues C411 adds for a sheet.
 
@@ -434,7 +448,9 @@ class C411Publisher:
         Returns:
             The issue codes, empty when it can be sent.
         """
-        issues = self._issues(publication)
+        # The name C411 would refuse: its French tag is not a precise one, or it names no audio codec.
+        faults = name_faults(publication.title)
+        issues = tuple(dict.fromkeys(self._issues(publication) + faults))
         if read_rules and not issues:
             try:
                 self._options(publication)
@@ -569,27 +585,35 @@ class C411Publisher:
         answer = self._call("DELETE", _DRAFT_PATH.format(id=_checked_id(draft_id)))
         return self._settled(answer)
 
-    def change_draft(self, draft_id: str, fields: Mapping[str, str]) -> bool:
-        """Change text fields of a draft, one PATCH.
+    def change_draft(
+        self, draft_id: str, fields: Mapping[str, str], *, torrent: tuple[str, bytes] | None = None
+    ) -> bool:
+        """Change text fields of a draft, or its ``.torrent``, one PATCH.
 
         Args:
             draft_id: The id of a draft TorrentMate saved.
             fields: The upload's names of the fields to change and their new text; only ``title``,
                 ``description`` and ``uploaderNote`` are known.
+            torrent: The new ``.torrent``'s file name and bytes, sent under the names C411's upload page
+                sends (``torrentFileName``, ``torrentFileData``); ``None`` leaves the draft's own.
 
         Returns:
             ``False`` when there is no such draft (404).
 
         Raises:
-            ValueError: The id is not one path segment, or a field is not one of those.
+            ValueError: The id is not one path segment, a field is not one of those, or nothing is to change.
             Refused: C411 would not.
             NotSent: Nothing left.
             Unanswered: No usable answer came back.
         """
         unknown = sorted(set(fields) - _CHANGEABLE)
-        if unknown or not fields:
+        if unknown or not (fields or torrent):
             raise ValueError(f"no such field to change: {', '.join(unknown) or 'none given'}")
-        answer = self._call("PATCH", _DRAFT_PATH.format(id=_checked_id(draft_id)), dict(fields))
+        body: dict[str, Any] = dict(fields)
+        if torrent is not None:
+            body["torrentFileName"] = torrent[0]
+            body["torrentFileData"] = base64.b64encode(torrent[1]).decode("ascii")
+        answer = self._call("PATCH", _DRAFT_PATH.format(id=_checked_id(draft_id)), body)
         return self._settled(answer)
 
     def draft_url(self, draft_id: str | None) -> str:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from pathlib import Path
@@ -21,10 +22,12 @@ import responses
 
 from personalscraper.api.torrent._create import piece_length_for
 from personalscraper.api.tracker._publish import (
+    AudioTrack,
     NotSent,
     Publication,
     Published,
     Refused,
+    ReleaseNamer,
     RulesUnread,
     TorrentPublisher,
     Unanswered,
@@ -48,7 +51,7 @@ TORRENT = b"d4:infod6:lengthi1eee"
 NFO = b"General\nComplete name : Great.Film.mkv\n"
 DESCRIPTION = "[center]Great Film (2024)[/center] A film about a film."
 
-FILM = "Great.Film.2024.MULTi.1080p.BluRay.HDLight.x265-GRP"
+FILM = "Great.Film.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.5.1.x265-GRP"
 
 _GIB = 1024**3
 _MIB = 1024**2
@@ -408,12 +411,12 @@ def test_the_name_s_tags_become_the_options(
         (_publication(category="concerts_perso"), "category_unknown"),
         (_publication(language="VO"), "language_unknown"),
         (_publication(language=""), "language_unknown"),
-        (_publication("F.2024.MULTi.1080p.BluRay.HDLight.x265-TFA"), "banned_team"),
-        (_publication("F.2024.MULTi.1080p.BluRay.HDLight.x265-k0RE"), "banned_team"),
-        (_publication("F.2024.MULTi.1080p.BluRay.HDLight.x265-Firesoul64"), "banned_team"),
-        (_publication("F.2024.MULTi.1080p.BluRay.HDLight.x265-AMEN"), "banned_team"),
-        (_publication("F.2024.MULTi.1080p.BluRay.HDLight.x265-BOUC"), "banned_team"),
-        (_publication("F.2024.MULTi.1080p.BluRay.HDLight.x265-BOUBA"), "banned_team"),
+        (_publication("F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-TFA"), "banned_team"),
+        (_publication("F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-k0RE"), "banned_team"),
+        (_publication("F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-Firesoul64"), "banned_team"),
+        (_publication("F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-AMEN"), "banned_team"),
+        (_publication("F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-BOUC"), "banned_team"),
+        (_publication("F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-BOUBA"), "banned_team"),
     ],
 )
 def test_what_c411_does_not_take_is_said_without_asking_it(
@@ -431,8 +434,8 @@ def test_what_c411_does_not_take_is_said_without_asking_it(
 @pytest.mark.parametrize(
     "title",
     [
-        "Amen.2002.MULTi.1080p.BluRay.HDLight.x265-GRP",
-        "F.2024.MULTi.1080p.BluRay.HDLight.x265-Tsundere-Raws",
+        "Amen.2002.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-GRP",
+        "F.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.x265-Tsundere-Raws",
     ],
 )
 def test_a_title_word_is_not_a_banned_team(http: responses.RequestsMock, title: str) -> None:
@@ -440,6 +443,30 @@ def test_a_title_word_is_not_a_banned_team(http: responses.RequestsMock, title: 
     _serve_options(http, 6)
 
     assert _publisher().check(_publication(title)) == ()
+
+
+#: The name C411 refused on 2026-12-10, « Erreur de nommage », for its two faults.
+REFUSED = "Lupin.2021.S04.FRENCH.1080p.WEB.H265-SUPPLY"
+
+
+def test_a_name_c411_refuses_is_said_without_asking_it(http: responses.RequestsMock) -> None:
+    """``FRENCH`` and no audio codec: both said by the check, before any request."""
+    publication = _publication(REFUSED, category=CID.TV_SHOWS, language="FRENCH", source="WEB", season=4)
+
+    assert _publisher().check(publication) == ("language_unknown", "quality_unknown")
+    assert len(http.calls) == 0
+
+
+def test_the_name_proposed_is_read_from_the_audio_tracks() -> None:
+    """The release's own name with the precise tag and the codec of its files written in."""
+    tracks = (
+        AudioTrack(lang="fr-FR", title="French (France)", codec="A_EAC3", channels=6),
+        AudioTrack(lang="fr-FR", title="French (France) AD", codec="A_EAC3", channels=6),
+    )
+    publication = replace(_publication(REFUSED, category=CID.TV_SHOWS, language="FRENCH", source="WEB"), audio=tracks)
+
+    assert _publisher().release_name(publication) == "Lupin.2021.S04.VFF.1080p.WEB.EAC3.5.1.H265-SUPPLY"
+    assert isinstance(_publisher(), ReleaseNamer)
 
 
 def test_a_sending_needs_the_torrent(http: responses.RequestsMock) -> None:
