@@ -28,6 +28,7 @@ import { poseStuckFolders, setAside } from "./handlers/staging";
 import { poseTunnelError } from "./handlers/follow-errors";
 import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identity";
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
+import { poseTrackerOutage } from "./handlers/posed-outage";
 import { poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
@@ -81,6 +82,8 @@ export type MockSeeds = {
   poseBlock: typeof poseBlock;
   /** Poses one dependency down — a DERIVATION, never read: the backend serves its reachability (BK6). */
   poseServiceDown: typeof poseServiceDown;
+  /** Poses one tracker down holding searches — a DERIVATION, never read: the backend serves its outage, one card (ruling A). */
+  poseTrackerOutage: typeof poseTrackerOutage;
   /** The engine sees one acquisition's cause lifted and resumes it, with its live event (BK2). */
   liftBlock: typeof liftBlock;
   /** The engine sees one cause lifted and resumes every acquisition it held, in one live event (BK2). */
@@ -189,6 +192,7 @@ export const mockSeeds: MockSeeds = {
   poseDroppedByHand,
   poseBlock,
   poseServiceDown,
+  poseTrackerOutage,
   liftBlock,
   liftCause,
   poseClosure,

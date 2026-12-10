@@ -1532,7 +1532,16 @@
       "nowSortTitle": "Trier « En cours »",
       "nowSortMeta": "L'ordre de la file d'abord, tel que le moteur le sert ; « Avancement » met en tête ce qui est le plus près d'arriver.",
       "nowSearchLabel": "Filtrer les acquisitions en cours",
-      "todoSearchLabel": "Filtrer les cartes à traiter"
+      "todoSearchLabel": "Filtrer les cartes à traiter",
+      "outage": {
+        "title": "{{tracker}} injoignable",
+        "waiting_one": "{{count}} recherche en attente",
+        "waiting_other": "{{count}} recherches en attente",
+        "none": "Aucune recherche en attente",
+        "cause": "{{tracker}} ne répond pas : les recherches qui passent par lui attendent.",
+        "causeSince": "{{tracker}} ne répond pas depuis {{time}} : les recherches qui passent par lui attendent.",
+        "lift": "Elles repartent seules dès qu'il répond, et cette carte part."
+      }
     },
     "accountPage": {
       "install": {
@@ -2338,6 +2347,9 @@
         "provider_unreachable": "Elle reprend seule dès que {{provider}} répond.",
         "plex_unreachable": "La vérification reprend seule dès que Plex répond.",
         "client_unreachable": "Le suivi reprend seul dès que qBittorrent répond."
+      },
+      "searchReasons": {
+        "tracker_unreachable": "{{tracker}} ne répond pas : la recherche attend."
       },
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",

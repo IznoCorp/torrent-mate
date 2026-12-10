@@ -848,6 +848,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
+        AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
     )
@@ -897,6 +898,10 @@ def _build_tunnel_services(
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id), RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
+            trackers=AcquireTrackers(
+                open_store=lambda: build_acquire_store(config.acquire),
+                names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
+            ),
         )
 
     return TunnelServices(

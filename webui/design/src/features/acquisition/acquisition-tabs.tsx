@@ -6,7 +6,7 @@ import { useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Tabs } from "../../ui/tabs";
 import { moreButton } from "../../ui/variants";
-import { inFlightCards, todoCards } from "../../lib/arrival-slots";
+import { inFlightCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { useRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { drawnTab, tabsOpenTo } from "./tab-memory";
@@ -35,7 +35,8 @@ export function AcquisitionTabs(): ReactElement {
     // « EN COURS » COUNTS WHAT MOVES — « En vol », the one list it draws.
     { id: "now", label: t("screens.acquisition.tabNow"), count: queue ? own(inFlightCards(queue)) : 0 },
     // « À TRAITER » COUNTS ITS CARDS, the number the bar's badge says too.
-    { id: "todo", label: t("screens.acquisition.tabTodo"), count: queue ? own(todoCards(queue)) : 0 },
+    // AN OUTAGE IS ONE CARD of it (ruling A): the queue serves only the outages the account may read.
+    { id: "todo", label: t("screens.acquisition.tabTodo"), count: queue ? own(todoCards(queue)) + outageCards(queue).length : 0 },
   ].filter((tab) => open.includes(tab.id));
   return (
     <Tabs

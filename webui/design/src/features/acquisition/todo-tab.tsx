@@ -16,10 +16,10 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
-import { blockDoor, mediumCardMarkup, plexFoundNothing } from "./card-markup";
+import { blockDoor, mediumCardMarkup, outageCardMarkup, plexFoundNothing } from "./card-markup";
 import { closureFoot } from "./closure-markup";
-import { setAsideCards, todoCards } from "../../lib/arrival-slots";
-import { causeOf, orderTodo } from "./todo-order";
+import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
+import { causeOf, orderTodoItems } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { Disclosure } from "../../ui/disclosure";
@@ -73,9 +73,12 @@ export function TodoTab(): ReactElement {
     );
   }
   const blocked = queue ? todoCards(queue) : [];
+  // A TRACKER THAT DOES NOT ANSWER IS ONE CARD (ruling A of 2026-12-10), ordered and filtered with the rest;
+  // the media its outage holds stay in « En cours », the reason on their card.
+  const outages = queue ? outageCards(queue) : [];
   const setAside = queue ? setAsideCards(queue) : [];
   const filter = todoFilterInForce(state);
-  const drawn = orderTodo(blocked, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
+  const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
@@ -122,7 +125,7 @@ export function TodoTab(): ReactElement {
         data-part="surface/body"
         data-region="acquisition/body"
       >
-        {blocked.length === 0 ? (
+        {blocked.length + outages.length === 0 ? (
           <Markup
             className={emptyNote()}
             data-part="empty-state"
@@ -142,7 +145,9 @@ export function TodoTab(): ReactElement {
             tag="section"
             className={sectionClass()}
             data-part="section"
-            html={drawn.map((card) => mediumCardMarkup(card, feet(card))).join("")}
+            html={drawn
+              .map((item) => (item.card ? mediumCardMarkup(item.card, feet(item.card)) : outageCardMarkup(item.outage, rights)))
+              .join("")}
           />
         )}
         {setAside.length === 0 ? null : (

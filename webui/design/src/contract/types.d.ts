@@ -2823,6 +2823,8 @@ export interface components {
             inFlight: components["schemas"]["QueueCard"][];
             /** @description WHAT ARRIVED THROUGH THE PIPELINE, each an acquisition card: a finished torrent the sort took in, requested by a follow or added directly in the download client. An arrival is a card (ruling 2), at its rung, with its requester. */
             arrivals: components["schemas"]["QueueCard"][];
+            /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each search its outage left inconclusive stays in `inFlight`, its « searched » rung waiting with the reason `tracker_unreachable`; the card leaves once the engine sees the tracker answer. */
+            outages: components["schemas"]["TrackerOutage"][];
         };
         /** @description the medium Plex matched a shelved folder to — what « Confirmer » and « Corriger » act on */
         PlexMatch: {
@@ -3145,6 +3147,15 @@ export interface components {
             message: string | null;
             /** @description since when it is off by failure, Unix-epoch seconds, or null when the operator switched it off */
             since: number | null;
+        };
+        /** @description a tracker that does not answer, said once: its outage's card in « À traiter », whatever the searches it holds (ruling A, 2026-12-10) */
+        TrackerOutage: {
+            /** @description the tracker's name — what its door « Voir le tracker » opens */
+            tracker: string;
+            /** @description since when it does not answer, epoch seconds; null when unknown */
+            since: number | null;
+            /** @description the searches it left inconclusive that the reader may see — each resumes on its own once it answers */
+            waiting: number;
         };
         /**
          * @description who settled a decision: the operator, by a pick or a manual search, or the engine, by an identification it made alone. DIVERGENCE: the engine writes no decision row for an identification it made alone — the interface reads one here, as a settled row with `engine` as its author.
