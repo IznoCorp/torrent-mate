@@ -136,6 +136,24 @@ class TestPartialOutageIsRetryable:
         assert verdict.outcome == "trackers_unavailable"
         assert verdict.found is None
 
+    def test_a_search_that_queried_no_tracker_concludes_nothing(self) -> None:
+        """Every priority tracker without a client ⇒ trackers_unavailable, never a concluded no_candidates.
+
+        Live evidence (2026-12-10 14:24, row 393): tm-design's two priority trackers were
+        off, the registry logged ``tracker_unavailable`` for each and queried none, and The
+        Rookie's eight season rows persisted ``no_candidates`` / ``found=0``.
+        """
+        orchestrator = _orchestrator_returning(SearchOutcome(results=[], trackers_queried=0, trackers_errored=0))
+        season = WantedItem(
+            media_ref=MediaRef(tvdb_id=99), kind="season", season=1, status="pending", enqueued_at=1_700_000_000
+        )
+
+        verdict = orchestrator.search(season, QualityProfile())
+
+        assert verdict.outcome == "trackers_unavailable"
+        assert verdict.disposition == "retryable"
+        assert verdict.found is None
+
 
 class TestVocabularyStaysCoherent:
     """The new outcome must be declared everywhere the taxonomy is enumerated."""

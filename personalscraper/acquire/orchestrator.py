@@ -798,6 +798,10 @@ class GrabOrchestrator:
             return _QueryAttempt(
                 hard_stop=_SearchChainResult(exit_path=_all_errored_exit_path(outcome), ranked=[], top=None)
             )
+        if outcome.trackers_queried == 0:
+            # No tracker was asked (none has a client, or every one is held off): an empty list
+            # here says nothing of what the trackers hold — panne ≠ absence (row 393).
+            return _QueryAttempt(hard_stop=_SearchChainResult(exit_path="trackers_unavailable", ranked=[], top=None))
         if not outcome.results:
             # A PARTIAL outage is not an absence. ``all_errored`` (handled above)
             # only catches a unanimous failure; with one tracker rate-limited and
