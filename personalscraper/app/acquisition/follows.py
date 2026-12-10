@@ -33,13 +33,14 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from contextlib import AbstractContextManager, closing, contextmanager
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
+from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -219,6 +220,7 @@ class FollowService:
         bus: EventBus,
         clock: Callable[[], float] = time.time,
         today: Callable[[], date] = date.today,
+        clients: Callable[[], AbstractContextManager[tuple[object, object]]] | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -232,6 +234,8 @@ class FollowService:
             bus: The process's bus, where a follow made or left is published, after the write commits.
             clock: The epoch clock.
             today: Today's date.
+            clients: Opens the ``(tmdb, tvdb)`` clients a follow's missing poster is resolved through;
+                ``None`` resolves none.
         """
         self._open_store = open_store
         self._open_ownership = open_ownership
@@ -242,6 +246,7 @@ class FollowService:
         self._bus = bus
         self._clock = clock
         self._today = today
+        self._clients = clients
 
     # ── reads ────────────────────────────────────────────────────────────
 
@@ -859,7 +864,7 @@ class FollowService:
         requesters = follow.requesters_or_owner(owner)
         own = next((one for one in requesters if one.account_id == actor.account_id), None)
         in_force: InForce = follow.in_force(holds)
-        card = store.follow.card(follow.id)
+        card = self._card(store, row)
         status, aired, owned, next_air = self._status(store, ownership, row, card)
         return FollowView(
             key=follow.key.wire,
@@ -881,6 +886,45 @@ class FollowService:
             own_paused=own.paused if own is not None else False,
             paused=in_force.paused,
         )
+
+    def _card(self, store: AcquireStore, row: FollowedSeries) -> FollowCard | None:
+        """A follow's card facts, its poster resolved by the follow's own ids and stored when the row has none.
+
+        The create stores no poster (its body carries none), so the provider is asked here, once per row
+        that lacks one: the follow just made and one written before reads its poster alike. Fail-soft: a
+        provider that does not answer leaves the card as it was, for the next read to try again; a store
+        that refuses the write still reads the poster resolved.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The card facts, or ``None`` when the row went.
+        """
+        assert row.id is not None
+        card = store.follow.card(row.id)
+        if card is None or card.poster_url is not None or self._clients is None:
+            return card
+        try:
+            with self._clients() as (tmdb_client, tvdb_client):
+                resolved = enrich_follow_metadata(
+                    row.media_ref,
+                    row.kind,
+                    tmdb_client=tmdb_client,
+                    tvdb_client=tvdb_client,
+                    existing=FollowMetadata(title=row.title, year=row.year),
+                )
+        except Exception:  # the poster is a nicety: the read stands whatever the provider does
+            log.warning("app.follows.poster_unresolved", followed_id=row.id, exc_info=True)
+            return card
+        if resolved.poster_url is None:
+            return card
+        try:
+            store.follow.merge_metadata(row.id, poster_url=resolved.poster_url, overview=None, year=None)
+        except Exception:  # a store that refuses the write still serves the poster this read resolved
+            log.warning("app.follows.poster_not_stored", followed_id=row.id, exc_info=True)
+        return replace(card, poster_url=resolved.poster_url)
 
     @staticmethod
     def _rows(store: AcquireStore, row: FollowedSeries, kind: WantedKind) -> list[WantedItem]:

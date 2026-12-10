@@ -9,6 +9,7 @@ starts a follow taking work asks the supervisor for one ``prime`` of it; the ask
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import threading
 import time
@@ -890,3 +891,55 @@ def _stored_requester(followed_id: int, account: AccountId, *, via: str) -> Foll
         The row.
     """
     return FollowRequester(followed_id=followed_id, account_id=account, via=via, floor=None, paused=False, since=NOW)  # type: ignore[arg-type]
+
+
+class TestThePosters:
+    """A follow stored with no poster reads the provider's, and keeps it (tm-design list, 2026-12-10)."""
+
+    def test_a_posterless_follow_reads_and_stores_the_providers_poster(self, world: FollowWorld) -> None:
+        """The create stores no poster: the read resolves it by the follow's own id and stores it.
+
+        A follow written before the fix (no poster on its row) heals the same way.
+        """
+
+        @dataclasses.dataclass(frozen=True)
+        class Image:
+            type: str
+            url: str
+
+        @dataclasses.dataclass(frozen=True)
+        class Details:
+            images: tuple[Image, ...]
+
+        class Tvdb:
+            def get_series(self, tvdb_id: int) -> Details:
+                return Details(images=(Image(type="poster", url=f"https://artworks.example/{tvdb_id}.jpg"),))
+
+        @contextlib.contextmanager
+        def clients() -> Iterator[tuple[object, object]]:
+            yield object(), Tvdb()
+
+        follows = FollowService(
+            open_store=world.open_store,
+            open_ownership=lambda: world.ownership,
+            app_store=world.app_store,
+            runs=world.runs,
+            owner=lambda: OWNER,
+            system=lambda: SYSTEM,
+            bus=world.bus,
+            clock=lambda: world.clock,
+            today=lambda: TODAY,
+            clients=clients,
+        )
+        legacy = world.legacy_follow(MediaRef(tvdb_id=350665), title="The Rookie")
+
+        created = follows.create(actor(DAVE), SHOW, title="Breaking Bad", kind="show", year=2008)
+        posters = {view.title: view.poster for view in follows.read_follows(actor(DAVE))}
+
+        assert created.poster == "https://artworks.example/81189.jpg"
+        assert posters == {
+            "Breaking Bad": "https://artworks.example/81189.jpg",
+            "The Rookie": "https://artworks.example/350665.jpg",
+        }
+        card = world.store.follow.card(legacy)
+        assert card is not None and card.poster_url == "https://artworks.example/350665.jpg"
