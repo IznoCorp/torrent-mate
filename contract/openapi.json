@@ -11170,7 +11170,7 @@
           },
           "outages": {
             "type": "array",
-            "description": "ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each search its outage left inconclusive stays in `inFlight`, its « searched » rung waiting with the reason `tracker_unreachable`; the card leaves once the engine sees the tracker answer.",
+            "description": "ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer.",
             "items": {
               "$ref": "#/components/schemas/TrackerOutage"
             }
@@ -12190,7 +12190,7 @@
       },
       "TrackerOutage": {
         "type": "object",
-        "description": "a tracker that does not answer, said once: its outage's card in « À traiter », whatever the searches it holds (ruling A, 2026-12-10)",
+        "description": "a tracker that does not answer, said once: its outage's card in « À traiter », whatever the acquisitions it holds (ruling A, 2026-12-10)",
         "properties": {
           "tracker": {
             "type": "string",
@@ -12206,7 +12206,7 @@
           "waiting": {
             "type": "integer",
             "minimum": 0,
-            "description": "the searches it left inconclusive that the reader may see — each resumes on its own once it answers"
+            "description": "the acquisitions it holds that the reader may see, the searches it left inconclusive and the tunnels it blocked — each resumes on its own once it answers"
           }
         },
         "required": [

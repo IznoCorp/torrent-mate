@@ -1535,11 +1535,11 @@
       "todoSearchLabel": "Filtrer les cartes à traiter",
       "outage": {
         "title": "{{tracker}} injoignable",
-        "waiting_one": "{{count}} recherche en attente",
-        "waiting_other": "{{count}} recherches en attente",
-        "none": "Aucune recherche en attente",
-        "cause": "{{tracker}} ne répond pas : les recherches qui passent par lui attendent.",
-        "causeSince": "{{tracker}} ne répond pas depuis {{time}} : les recherches qui passent par lui attendent.",
+        "waiting_one": "{{count}} acquisition en attente",
+        "waiting_other": "{{count}} acquisitions en attente",
+        "none": "Aucune acquisition en attente",
+        "cause": "{{tracker}} ne répond pas : les acquisitions qui passent par lui attendent.",
+        "causeSince": "{{tracker}} ne répond pas depuis {{time}} : les acquisitions qui passent par lui attendent.",
         "lift": "Elles repartent seules dès qu'il répond, et cette carte part."
       }
     },

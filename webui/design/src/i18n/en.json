@@ -1535,11 +1535,11 @@
       "todoSearchLabel": "Filter the cards to handle",
       "outage": {
         "title": "{{tracker}} unreachable",
-        "waiting_one": "{{count}} search waiting",
-        "waiting_other": "{{count}} searches waiting",
-        "none": "No search waiting",
-        "cause": "{{tracker}} is not answering: the searches that go through it wait.",
-        "causeSince": "{{tracker}} has not answered since {{time}}: the searches that go through it wait.",
+        "waiting_one": "{{count}} acquisition waiting",
+        "waiting_other": "{{count}} acquisitions waiting",
+        "none": "No acquisition waiting",
+        "cause": "{{tracker}} is not answering: the acquisitions that go through it wait.",
+        "causeSince": "{{tracker}} has not answered since {{time}}: the acquisitions that go through it wait.",
         "lift": "They resume on their own once it answers, and this card leaves."
       }
     },

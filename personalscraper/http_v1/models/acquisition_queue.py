@@ -20,7 +20,7 @@ class TrackerOutageModel(ContractModel):
     Attributes:
         tracker: The tracker's name.
         since: When it stopped answering, epoch seconds; ``None`` when unknown.
-        waiting: The searches it left inconclusive that the reader may see.
+        waiting: The acquisitions it holds that the reader may see, searches and tunnels.
     """
 
     tracker: str

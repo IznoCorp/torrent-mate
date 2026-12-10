@@ -21,8 +21,9 @@ folder listed at a name a reclassification moved a medium out of is not the held
 card. A folder a medium was reclassified into (:func:`reclassified_places`) has no card.
 
 **The outages** (ruling A, 2026-12-10): a tracker the health record holds unanswered is ONE card,
-``outages``, counting the searches it left inconclusive; each of those stays in ``inFlight``, its
-« cherché » waiting on ``tracker_unreachable``, lifted on its own once the tracker answers.
+``outages``, counting the acquisitions it holds: the searches it left inconclusive, each staying in
+``inFlight``, its « cherché » waiting on ``tracker_unreachable``, and the tunnels it blocked, each
+staying in ``arrivals``; all lifted on their own once the tracker answers.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -35,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -302,7 +304,8 @@ class TrackerOutage:
     Attributes:
         tracker: The tracker that does not answer.
         since: When it stopped answering; ``None`` when unknown.
-        waiting: The searches it left inconclusive that the reader may see; each resumes on its own.
+        waiting: The acquisitions it holds that the reader may see, searches and tunnels; each resumes on
+            its own.
     """
 
     tracker: str
@@ -889,6 +892,20 @@ _TRACKER: Final = "tracker"
 _TRACKERS_JOINED: Final = ", "
 
 
+def _outage_of(tunnel: Tunnel) -> tuple[str, ...]:
+    """The tracker whose outage blocks a tunnel, the ONE card that holds it (ruling A, 2026-12-10).
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        That tracker, or nothing when no tracker's outage blocks it.
+    """
+    tracker = tunnel.block_details.get(_TRACKER)
+    blocked = tunnel.state is TunnelState.BLOCKED and tunnel.block_reason is BlockReason.TRACKER_UNREACHABLE
+    return (str(tracker),) if blocked and tracker is not None else ()
+
+
 def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
     """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
 
@@ -973,6 +990,7 @@ class CardReads:
         staged = {self._media_id(folder.path) for folder in self._folders.staged_folders()}
         owners = staged_owners(tunnels, staged, self._staging_root)
         arrivals = []
+        stopped: Counter[str] = Counter()
         for tunnel in tunnels:
             if tunnel.state is TunnelState.DONE:
                 continue
@@ -981,6 +999,7 @@ class CardReads:
             card = self._tunnel_card(tunnel, owners=owners)
             if self._readable(actor, card):
                 arrivals.append(card)
+                stopped.update(_outage_of(tunnel))
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
         buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
@@ -1001,7 +1020,11 @@ class CardReads:
             blocked=tuple(buckets[_Bucket.BLOCKED]),
             in_flight=tuple(buckets[_Bucket.IN_FLIGHT]),
             arrivals=tuple(arrivals),
-            outages=tuple(TrackerOutage(one.tracker, one.since, held) for one in down if held or seen_all),
+            outages=tuple(
+                TrackerOutage(one.tracker, one.since, held + stopped[one.tracker])
+                for one in down
+                if held or stopped[one.tracker] or seen_all
+            ),
         )
 
     @requires("readJourney")

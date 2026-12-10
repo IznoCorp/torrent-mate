@@ -29,6 +29,11 @@ posed 60 minutes ago):
    cards, oldest first, once the state is posed again (the mock's world resets
    with the document; the remembered dials do not) (r5).
 
+RE-AIMED (ruling A of 2026-12-10): a tracker's outage is ONE card in « À
+traiter », named by its tracker; the medium it holds waits in « En cours ».
+c411's outage card stands where Silo · S03 stood — the same external cause, the
+same time — and the list names it « c411 ».
+
 Red before the lot: the tab draws three titled sections and no pill.
 """
 import asyncio
@@ -44,13 +49,13 @@ FILTERS = ACQ.get("todoFilter", {})
 SORTS = ACQ.get("todoSort", {})
 ORDER = ["all", "resolve", "plex", "step", "disks", "ratio", "unreachable", "closed"]
 # The external blocks the state poses, newest first, by the key they are drawn under.
-EXTERNAL_NEWEST = ["President Curtis", "Conclave", "This City Is Ours", "Silo|S03"]
+EXTERNAL_NEWEST = ["President Curtis", "Conclave", "This City Is Ours", "c411"]
 # The closure it poses, not yet seen — the third group.
 CLOSED = "The Alabama Solution"
 # What the state poses, cause by cause — what each choice of the filter counts.
 COMPOSITION = {"all": 9, "resolve": 3, "plex": 0, "step": 1, "disks": 1, "ratio": 1, "unreachable": 2, "closed": 1}
 # « Service injoignable », oldest first: c411 down 90 minutes, TMDB 20.
-UNREACHABLE_OLDEST = ["Silo|S03", "Conclave"]
+UNREACHABLE_OLDEST = ["c411", "Conclave"]
 # The two « Service injoignable » blocks posed again after the reload, in the
 # dense world, without a named state's reset of the remembered dials.
 REPOSE = """() => {
@@ -62,7 +67,7 @@ REPOSE = """() => {
   window.__store.write({scen: 'loaded', page: 'acq', acqTab: 'todo'});
 }"""
 # Every card with a time, oldest first: the blocks and the closure mixed.
-TIMED_OLDEST = ["Silo|S03", CLOSED, "This City Is Ours", "Conclave", "President Curtis"]
+TIMED_OLDEST = ["c411", CLOSED, "This City Is Ours", "Conclave", "President Curtis"]
 
 LIST = """() => {
   const body = document.querySelector('#view [data-region="acquisition/body"]');
@@ -77,7 +82,7 @@ LIST = """() => {
     titles: [...body.querySelectorAll('[data-part="section/title"]')]
       .filter(title => !title.closest('[data-part="section/set-aside"]')).map(title => title.textContent.trim()),
     keys: [...body.querySelectorAll('[data-part="card"]')].filter(card => !card.closest('[data-part="section/set-aside"]'))
-      .map(card => card.dataset.acquisition),
+      .map(card => card.dataset.acquisition ?? card.dataset.outage),
     filter: pill('data-todo-filter-pill'),
     sort: pill('data-todo-sort-pill'),
   };

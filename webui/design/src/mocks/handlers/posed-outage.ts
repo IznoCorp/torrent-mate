@@ -5,8 +5,9 @@
 // attente »), avec sa cause, où la régler, et la reprise automatique ; les
 // médias touchés restent dans « En cours » avec la raison sur leur carte. »
 // The backend serves it: one `outages` entry per tracker whose last call went
-// unanswered, and each search it left inconclusive waiting on « cherché » with
-// the cause `tracker_unreachable` (`personalscraper/app/tunnels/read_model.py`).
+// unanswered, counting each acquisition it holds — a search it left
+// inconclusive, waiting on « cherché », and a tunnel it stopped (`poseBlock`),
+// both with the cause `tracker_unreachable` (`personalscraper/app/tunnels/read_model.py`).
 import type { components } from "../../contract/types";
 import { mockState } from "../state";
 import { forgetLadder, ladderOf, rungIndex } from "./ladder";
@@ -17,7 +18,7 @@ type TrackerOutage = components["schemas"]["TrackerOutage"];
 
 // The rung a search stands on, the cause its tracker's outage holds it by.
 const SEARCHED = "searched";
-const TRACKER_CAUSE = "tracker_unreachable";
+export const TRACKER_CAUSE = "tracker_unreachable";
 // The first rung a search's row lived: it was asked for.
 const REQUESTED: Rung["rung"] = "requested";
 // The engine lifts it on its own: the rung WAITS (DECIDED 3).
@@ -25,8 +26,23 @@ const WAITING: Rung["state"] = "waiting";
 // One minute, in epoch seconds.
 const MINUTE = 60;
 
-/** The trackers posed down with searches, since when, per state of the layer — renewed by a reset. */
+/** The trackers posed down, since when, per state of the layer — renewed by a reset. */
 const posed = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Holds one tracker down since a moment, until the layer is next reset: its
+ * outage is served while the tracker does not answer.
+ *
+ * @param tracker The tracker's name.
+ * @param since When it stopped answering, epoch seconds.
+ */
+export function holdOutage(tracker: string, since: number): void {
+  const owner = mockState();
+  const held = posed.get(owner) ?? new Map<string, number>();
+  // DOWN SINCE ITS FIRST UNANSWERED CALL: a later block it poses does not move it.
+  held.set(tracker, Math.min(since, held.get(tracker) ?? since));
+  posed.set(owner, held);
+}
 
 /**
  * Poses one tracker down, and each search it holds waiting on it, until the
@@ -39,10 +55,7 @@ const posed = new WeakMap<object, Map<string, number>>();
  */
 export function poseTrackerOutage(tracker: string, subjects: string[], minutesAgo = 0): void {
   const since = Math.floor(Date.now() / 1000) - minutesAgo * MINUTE;
-  const owner = mockState();
-  const held = posed.get(owner) ?? new Map<string, number>();
-  held.set(tracker, since);
-  posed.set(owner, held);
+  holdOutage(tracker, since);
   for (const subject of subjects) {
     forgetLadder(subject);
     const at = rungIndex(SEARCHED);
@@ -62,8 +75,8 @@ export function poseTrackerOutage(tracker: string, subjects: string[], minutesAg
 
 /**
  * The outages the queue serves: one per tracker posed down and still not
- * answering, counting the searches it holds now — a lift (`liftCause`) puts
- * the tracker back and the card leaves.
+ * answering, counting the acquisitions it holds now, searches and tunnels — a
+ * lift (`liftCause`) puts the tracker back and the card leaves.
  *
  * @returns Them.
  */
@@ -76,7 +89,7 @@ export function servedOutages(): TrackerOutage[] {
     .map(([tracker, since]) => ({
       tracker,
       since,
-      waiting: ladders.filter((ladder) => ladder.some((rung) => rung.rung === SEARCHED
-        && rung.reason === TRACKER_CAUSE && rung.tracker === tracker)).length,
+      waiting: ladders.filter((ladder) => ladder.some((rung) => rung.reason === TRACKER_CAUSE
+        && rung.tracker === tracker)).length,
     }));
 }
