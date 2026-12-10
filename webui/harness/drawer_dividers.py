@@ -22,7 +22,13 @@ WHAT THIS RULE HOLDS:
 2. between the bottom of the last navigation entry seen whole and the top of the appearance's heading,
    exactly ONE horizontal line is painted — at 1024 × 768, 1280 × 800 and 1280 × 660 (the pinned
    menu, open), at every window height from 620 to 900 px at 1280 px wide, and at 390 px (the phone's
-   drawer, open, at the top of its scroll and at its end).
+   drawer, open, at the top of its scroll and at its end);
+3. the same single line after the navigation is scrolled down through each of its snap positions, a
+   frame apart as a reader's scroll goes, then sent back to its top in ONE frame (a scrollbar drag, a
+   Tab wrapping onto the first entry) — at 1280 × 560 and 1280 × 540, where the scroll's end takes a
+   group's first entry wholly above the top. An observer alone reads « above the top » and « below the
+   cut » as the same ratio 0, so a jump from one to the other crossed no threshold, and the group kept
+   the line it had above the top: two lines again.
 
 A LINE IS PAINTED when an element of the drawer draws a top or bottom border at least 1 px wide in a
 colour that is not transparent (read through a canvas, never parsed), and the point in the middle of
@@ -45,6 +51,26 @@ DESKTOPS = ((1024, 768), (1280, 800), (1280, 660))
 SWEEP_WIDTH = 1280
 SWEEP_HEIGHTS = range(620, 901, 10)
 SETTLE_MS = 200
+# The windows where the scroll's end takes a group's first entry wholly above the navigation's top, and
+# how long each snap position is held on the way down (several frames: a scroll the reader drives).
+JUMPS = ((1280, 560), (1280, 540))
+STEP_MS = 250
+
+# Down through every snap position in turn — each group's start, under the navigation's scroll padding —
+# then the end of the scroll.
+STEP_DOWN = """async (step) => {
+  const nav = document.querySelector('#drawer nav');
+  const base = nav.getBoundingClientRect().top + nav.clientTop;
+  const padding = parseFloat(getComputedStyle(nav).scrollPaddingTop) || 0;
+  const stops = [...nav.querySelectorAll(':scope > .grp')].map(
+    (group) => group.getBoundingClientRect().top - base + nav.scrollTop - padding);
+  for (const top of [...stops, nav.scrollHeight]) {
+    nav.scrollTop = top;
+    await new Promise((resolve) => setTimeout(resolve, step));
+  }
+  return nav.scrollTop;
+}"""
+TO_TOP = "()=>{document.querySelector('#drawer nav').scrollTop = 0}"
 
 # Every group of the menu, in document order, with its heading and the width of its top border.
 READ_GROUPS = """() => [...document.querySelectorAll('#drawer .grp')].map((group) => ({
@@ -151,6 +177,21 @@ async def main():
             str(dict(list(doubled.items())[:6])),
         )
         await context.close()
+
+        for width, height in JUMPS:
+            context, page = await open_desktop(browser, width, height)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            end = await page.evaluate(STEP_DOWN, STEP_MS)
+            await page.evaluate(TO_TOP)
+            await page.wait_for_timeout(SETTLE_MS * 3)
+            painted = await page.evaluate(READ_PAINTED)
+            journal.check(
+                f"3: {width} × {height}, down through every snap position to {end} px, then back to the top in "
+                "one frame: one line between the last whole entry and the appearance",
+                one_line(painted),
+                str(painted),
+            )
+            await context.close()
 
         context, page = await open_page(browser, viewport=PHONE_VIEWPORT, is_mobile=True, has_touch=True)
         page.on("pageerror", lambda error: errors.append(str(error)))
