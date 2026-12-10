@@ -742,6 +742,24 @@ def test_an_entry_of_another_instance_is_not_found_and_not_touched(
     assert seen == []
 
 
+def test_an_entry_of_our_category_without_our_tag_is_not_found_and_not_touched(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """A torrent filed under our category by hand, without our instance tag, is none of ours: 404, nothing deleted."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient([replace(scoped_torrent(_HASH_A, "tm-preprod", tags=["c411"]), content_path=shared)])
+    bus, seen = events
+
+    with pytest.raises(DownloadNotFound):
+        _scoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == []
+    assert seen == []
+
+
 def test_files_another_instance_holds_stay_and_its_entry_with_them(
     store: ConcreteAcquireStore,
     journal: Journal,
