@@ -4973,7 +4973,7 @@
       },
       "PublicationSheetModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PublicationSheet``: what a publication would send but the ``.torrent``.\n\nAttributes:\n    tracker: Where it would be published.\n    digest: A hash of the whole sheet, sent back with the ask.\n    title: The release's own name.\n    category: The tracker's category in its words, ``None`` when unknown.\n    language: The languages declared, ``None`` when unknown.\n    quality: The source and definition declared, ``None`` when unknown.\n    nfo: The information file's text.\n    description: The description, in the tracker's language.\n    files: The files it would share.\n    total_size: Their bytes together.\n    issues: What keeps TorrentMate from sending it.\n    drafts: Whether this tracker keeps drafts and TorrentMate can write them.\n    draft_issues: What stops a draft.",
+        "description": "The contract's ``PublicationSheet``: what a publication would send but the ``.torrent``.\n\nAttributes:\n    tracker: Where it would be published.\n    digest: A hash of the whole sheet, sent back with the ask.\n    title: The release's own name.\n    category: The tracker's category in its words, ``None`` when unknown.\n    language: The languages declared, ``None`` when unknown.\n    quality: The source and definition declared, ``None`` when unknown.\n    nfo: The information file's text.\n    mediainfo: MediaInfo's text report of the main video, ``None`` when there is none.\n    description: The description, in the tracker's language.\n    files: The files it would share.\n    total_size: Their bytes together.\n    issues: What keeps TorrentMate from sending it.\n    drafts: Whether this tracker keeps drafts and TorrentMate can write them.\n    draft_issues: What stops a draft.",
         "properties": {
           "category": {
             "anyOf": [
@@ -5081,6 +5081,17 @@
             ],
             "title": "Language"
           },
+          "mediainfo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediainfo"
+          },
           "nfo": {
             "anyOf": [
               {
@@ -5124,6 +5135,7 @@
           "language",
           "quality",
           "nfo",
+          "mediainfo",
           "description",
           "files",
           "totalSize",

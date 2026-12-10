@@ -86,6 +86,7 @@ class UploadSheet:
         language: The language declared, ``None`` when unknown.
         quality: The source and definition declared, ``None`` when unknown.
         nfo: The information file's text.
+        mediainfo: MediaInfo's text report of the main video, ``None`` when there is none.
         description: The description, in the tracker's language.
         files: The files it would share.
         total_size: Their bytes together.
@@ -101,6 +102,7 @@ class UploadSheet:
     language: str | None
     quality: str | None
     nfo: str | None
+    mediainfo: str | None
     description: str | None
     files: tuple[UploadFile, ...]
     total_size: int
@@ -243,6 +245,7 @@ class UploadService:
             language=None if "language_unknown" in issues else publication.language or None,
             quality=None if "quality_unknown" in issues else quality or None,
             nfo=_text(publication.nfo),
+            mediainfo=publication.mediainfo or None,
             description=publication.description or None,
             files=tuple(UploadFile(name=name, size=size) for name, size in files),
             total_size=sheet.total_size,

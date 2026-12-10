@@ -257,10 +257,18 @@ def test_the_sheet_says_what_would_be_sent_under_the_workers_digest(gestures: Ge
     assert (sheet.tracker, sheet.title, sheet.digest) == (_TARGET, _RELEASE, gestures.world.digest())
     assert (sheet.category, sheet.language, sheet.quality) == ("movies words", "MULTI", "WEB-DL 1080p")
     assert sheet.nfo == "release notes\n"
+    assert sheet.mediainfo == "General\n"
     assert sheet.description
     assert [(file.name, file.size) for file in sheet.files] == gestures.world.files
     assert sheet.total_size == sum(size for _name, size in gestures.world.files)
     assert (sheet.issues, sheet.drafts, sheet.draft_issues) == ((), False, ())
+
+
+def test_a_video_the_reader_cannot_report_leaves_no_report(gestures: Gestures, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty MediaInfo report is said absent (``None``), never an empty text drawn as one."""
+    monkeypatch.setattr(Streams, "text_report", lambda _self, _path: "")
+
+    assert gestures.service.sheet(_UPLOADER, _SOURCE, _TARGET).mediainfo is None
 
 
 def test_a_tracker_that_keeps_drafts_is_said_so(gestures: Gestures) -> None:

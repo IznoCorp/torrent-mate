@@ -167,6 +167,7 @@ class PublicationSheetModel(ContractModel):
         language: The languages declared, ``None`` when unknown.
         quality: The source and definition declared, ``None`` when unknown.
         nfo: The information file's text.
+        mediainfo: MediaInfo's text report of the main video, ``None`` when there is none.
         description: The description, in the tracker's language.
         files: The files it would share.
         total_size: Their bytes together.
@@ -182,6 +183,7 @@ class PublicationSheetModel(ContractModel):
     language: str | None
     quality: str | None
     nfo: str | None
+    mediainfo: str | None
     description: str | None
     files: list[PublicationFileModel]
     total_size: int
