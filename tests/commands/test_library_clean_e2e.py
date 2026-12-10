@@ -8,6 +8,7 @@ junk files, --only / --disk filters, and mutual-exclusion of --apply/--dry-run.
 from __future__ import annotations
 
 import re
+import sqlite3
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -292,6 +293,58 @@ def test_clean_idempotent_second_run_noop(tmp_path, test_config) -> None:
     assert r2.exit_code == 0, r2.output
     clean = _ansi_clean(r2.output)
     assert "0 items" in clean.lower(), f"Second run should find 0 items, got: {clean}"
+
+
+# ── 8b. Journal rows carry the run that made them ──
+
+
+def _journal_rows(db_path: Path) -> list[tuple[str, str, str | None]]:
+    """Read the ``destructive_op`` rows as ``(path, actor, run_uid)``, oldest first.
+
+    Args:
+        db_path: The library database the clean journaled into.
+
+    Returns:
+        One tuple per journal row.
+    """
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return conn.execute("SELECT path, actor, run_uid FROM destructive_op ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def test_clean_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -> None:
+    """A clean the runner launched journals its folder and file deletions under the run's uid.
+
+    The maintenance runner (v0 and the v1 supervisor's worker alike) hands its child the run's
+    uid in ``PERSONALSCRAPER_RUN_UID``; the rows read ``runUid`` null before (P25 D-5).
+    """
+    cfg, actors_dir, db_path = _setup_movie_with_actors(tmp_path, test_config)
+    junk = actors_dir.parent / "Thumbs.db"
+    junk.write_bytes(b"thumbs")
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "8fc8ad86run")
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-clean", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    rows = _journal_rows(db_path)
+    assert sorted(rows) == sorted(
+        [(str(actors_dir), "disk-clean", "8fc8ad86run"), (str(junk), "disk-clean", "8fc8ad86run")]
+    )
+
+
+def test_clean_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkeypatch) -> None:
+    """A clean typed by hand has no run row: its journal rows name none rather than a phantom uid."""
+    cfg, actors_dir, db_path = _setup_movie_with_actors(tmp_path, test_config)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-clean", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    assert _journal_rows(db_path) == [(str(actors_dir), "disk-clean", None)]
 
 
 # ── 9. Closure-of-loop ──

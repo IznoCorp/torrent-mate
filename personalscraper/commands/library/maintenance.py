@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import typer
@@ -151,6 +152,9 @@ def library_clean(
     default "all" run) because the deletion granularity is the entire release
     directory.
 
+    Every real deletion is journaled under the run named by ``PERSONALSCRAPER_RUN_UID`` when the
+    maintenance runner launched the command, under none otherwise.
+
     Examples:
         personalscraper library-clean
         personalscraper library-clean --dry-run
@@ -227,6 +231,9 @@ def library_clean(
             disk_filter=disk,
             category_filter=category_id,
             permit=permit,
+            # The maintenance runner names its run here (v0's and the v1 worker's alike); a clean
+            # typed by hand has no run row, so its journal rows name none rather than a phantom uid.
+            run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
         )
 
         if result.dry_run:
