@@ -27,7 +27,7 @@ describe("a season card without a served line", () => {
   it("reads « auto » alone, no leading separator, for an automatic film", async () => {
     await i18next.changeLanguage("fr");
 
-    const markup = mediumCardMarkup({ ...ROOKIE, title: "Kyma", kind: "movie", season: null, episode: null,
+    const markup = mediumCardMarkup({ ...ROOKIE, title: "Kyma", season: null, episode: null,
       trigger: "automatic" });
 
     expect(markup).not.toContain("· auto");
