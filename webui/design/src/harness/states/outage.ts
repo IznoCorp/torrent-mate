@@ -1,5 +1,5 @@
 // The named states of a tracker's outage (ruling A of 2026-12-10): ONE card in
-// « À traiter » — « c411 injoignable — 3 recherches en attente », its cause,
+// « À traiter » — « C411 injoignable — 3 recherches en attente », its cause,
 // where it is settled and the auto-resume — and the media it holds in
 // « En cours », the reason on their card.
 //
@@ -41,7 +41,7 @@ function outage(id: string, label: string, tab: "todo" | "now", after?: () => vo
 export function outageStates(): NamedState[] {
   return [
     outage("acq-tracker-outage",
-      "À traiter — c411 ne répond pas depuis 1 h 30 : UNE carte « c411 injoignable — 3 recherches en attente », sa cause, « Voir le tracker », la reprise seule",
+      "À traiter — C411 ne répond pas depuis 1 h 30 : UNE carte « C411 injoignable — 3 recherches en attente », sa cause, « Voir le tracker », la reprise seule",
       "todo"),
     outage("acq-tracker-outage-now",
       "En cours — les trois recherches que la panne de c411 tient restent ici, la raison sur leur carte",

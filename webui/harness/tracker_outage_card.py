@@ -9,10 +9,12 @@ outage, had made a card each.
 What this holds:
 
 1. on `acq-tracker-outage`, « À traiter » draws ONE outage card for c411: its
-   title names the tracker, its subtitle the three searches it holds, its
-   reason line the cause and the lift, its foot « Voir le tracker » leading to
-   c411 on the Trackers page — and none of the three media it holds;
-2. the tab's count is the cards it draws, the outage counted once;
+   title names the tracker as the interface does (« C411 », never its key),
+   its subtitle the three searches it holds, its reason line the cause and the
+   lift, its foot « Voir le tracker » leading to c411 on the Trackers page —
+   and none of the three media it holds;
+2. the tab's count is the cards it draws, the outage counted once, and the
+   bar's badge, read from the Médiathèque, says the same number;
 3. on `acq-tracker-outage-now`, « En cours » draws the three media, each card
    saying the search waits on c411;
 4. on `acq-tracker-outage-lifted`, c411 answers again: the outage card is gone.
@@ -33,6 +35,8 @@ OUTAGE = WORDS["screens"]["acquisition"]["outage"]
 DOOR = WORDS["screens"]["acquisition"]["ratioReasonTracker"]
 SEARCH_REASON = WORDS["surfaces"]["ladder"]["searchReasons"]["tracker_unreachable"]
 TRACKER = "c411"
+# How the interface names it: the settings' subjects, never the configuration key.
+NAME = WORDS["settings"]["subjects"][TRACKER]
 HELD = ["This City Is Ours", "President Curtis", "Silo|S03"]
 WAITING = 3
 
@@ -50,6 +54,10 @@ MEDIA = """() => [...document.querySelectorAll('#view [data-region="acquisition/
     key: card.dataset.acquisition,
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
   }))"""
+BADGE = """() => {
+  const badge = document.querySelector('#nav button[data-page="acq"] [data-part="shell/tab-badge"]');
+  return badge ? Number(badge.textContent.trim()) : 0;
+}"""
 COUNT = """(tab) => {
   const count = document.querySelector(`[data-acqtab="${tab}"] [data-part="segment/count"]`);
   return count ? Number(count.textContent.trim()) : null;
@@ -90,8 +98,8 @@ async def main():
         journal.check(f"« À traiter » draws ONE outage card, for {TRACKER}",
                       [one["tracker"] for one in outages] == [TRACKER], str(outages))
         card = outages[0] if outages else {"title": "", "subtitle": "", "reason": "", "door": []}
-        journal.check(f"its title names the tracker — « {filled(OUTAGE['title'], tracker=TRACKER)} »",
-                      card["title"] == filled(OUTAGE["title"], tracker=TRACKER), card["title"])
+        journal.check(f"its title names the tracker — « {filled(OUTAGE['title'], tracker=NAME)} »",
+                      card["title"] == filled(OUTAGE["title"], tracker=NAME), card["title"])
         journal.check(f"its subtitle counts the searches it holds — « {filled(OUTAGE['waiting_other'], count=WAITING)} »",
                       card["subtitle"] == filled(OUTAGE["waiting_other"], count=WAITING), card["subtitle"])
         journal.check("its reason line says the cause and the lift",
@@ -105,6 +113,12 @@ async def main():
         count = await page.evaluate(COUNT, "todo")
         journal.check("« À traiter » counts the cards it draws, the outage once",
                       count == len(media) + len(outages), f"count {count}, cards {len(media)} + {len(outages)}")
+        await page.evaluate("()=>document.querySelector('#nav button[data-page=\"lib\"]')?.click()")
+        await page.wait_for_timeout(ACTED)
+        await page.evaluate("()=>window.__mocks.quiet()")
+        badge = await page.evaluate(BADGE)
+        journal.check("read from the Médiathèque, the bar's badge says « À traiter »'s count, the outage once",
+                      count is not None and count > 0 and badge == count, f"badge {badge}, count {count}")
 
         await go(page, journal, "acq-tracker-outage-now")
         await page.wait_for_timeout(ACTED)

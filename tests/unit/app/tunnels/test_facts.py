@@ -308,3 +308,14 @@ def test_the_unreachable_trackers_are_the_configured_ones_whose_last_call_went_u
     )
 
     assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500)]
+
+
+def test_an_unreachable_tracker_carries_its_last_answer(test_config: Config) -> None:
+    """A tracker down carries when it last answered: a verdict older than that is not its outage (review 1215, 2)."""
+    with _store(test_config) as store:
+        store.tracker_health.record_ok("c411", 400)
+        store.tracker_health.record_failure("c411", 500, "timeout", answered=False)
+
+    trackers = AcquireTrackers(open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411",))
+
+    assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500, last_ok_at=400)]

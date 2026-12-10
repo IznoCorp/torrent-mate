@@ -6,7 +6,8 @@
 // times disagree on purpose (the newest card is a closure, last by urgency).
 import { describe, expect, it } from "vitest";
 import type { QueueCard } from "../../lib/engine-queue";
-import { causeOf, orderTodo, todoCounts } from "./todo-order";
+import type { TrackerOutage } from "../../lib/arrival-slots";
+import { causeOf, orderTodo, orderTodoItems, todoCounts, type TodoItem } from "./todo-order";
 
 /**
  * A card stopped on one rung.
@@ -65,5 +66,33 @@ describe("the search typed in the zone", () => {
     expect(todoCounts(ALL, "u").all).toBe(3);
     expect(todoCounts(ALL, "du").ratio).toBe(1);
     expect(todoCounts(ALL, "du").disks).toBe(0);
+  });
+});
+
+// ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10): an external
+// cause the engine lifts, between the ratio's card (400) and the disk's (200) in time.
+const outage: TrackerOutage = { tracker: "c411", since: 250, waiting: 3 };
+const named = (items: TodoItem[]) => items.map((item) => (item.card ? item.card.title : item.outage.tracker));
+
+describe("a tracker's outage among the cards", () => {
+  it("orders with the external causes by urgency, and by since when it does not answer", () => {
+    expect(named(orderTodoItems(ALL, [outage], "all", "urgency")))
+      .toEqual(["Furious", "Lucky", "Dune", "c411", "Silo", "Alien"]);
+    expect(named(orderTodoItems(ALL, [outage], "all", "newest")))
+      .toEqual(["Alien", "Dune", "Furious", "c411", "Silo", "Lucky"]);
+    expect(named(orderTodoItems(ALL, [outage], "all", "oldest")))
+      .toEqual(["Silo", "c411", "Furious", "Dune", "Alien", "Lucky"]);
+  });
+  it("is kept by « injoignable », and by no other cause", () => {
+    expect(named(orderTodoItems(ALL, [outage], "unreachable", "urgency"))).toEqual(["c411"]);
+    expect(named(orderTodoItems(ALL, [outage], "disks", "urgency"))).toEqual(["Silo"]);
+  });
+  it("is found by its tracker's name", () => {
+    expect(named(orderTodoItems(ALL, [outage], "all", "urgency", "C41"))).toEqual(["c411"]);
+    expect(named(orderTodoItems(ALL, [outage], "all", "urgency", "sil"))).toEqual(["Silo"]);
+  });
+  it("counts once in the whole and under « injoignable », with the search applied", () => {
+    expect(todoCounts(ALL, "", [outage])).toEqual({ all: 6, resolve: 1, plex: 0, step: 1, disks: 1, ratio: 1, unreachable: 1, closed: 1 });
+    expect(todoCounts(ALL, "sil", [outage]).unreachable).toBe(0);
   });
 });
