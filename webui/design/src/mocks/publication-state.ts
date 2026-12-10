@@ -27,9 +27,9 @@ const UNFILLED: Partial<Record<Schemas["UploadIssue"], Partial<Schemas["Publicat
   tracker_unsupported: { category: null, language: null, quality: null, description: null },
 };
 
-/** What one fills in on the site, so that its absence stops no draft (O-4 = A). */
+/** What one fills in on the site, so that its absence stops no draft (O-4 = A); the title is edited there. */
 const FILLED_ON_THE_SITE: ReadonlySet<Schemas["UploadIssue"]> = new Set([
-  "category_unknown", "language_unknown", "quality_unknown",
+  "category_unknown", "language_unknown", "quality_unknown", "audio_codec_unknown",
 ]);
 
 const DRAFT_TRACKERS: ReadonlySet<string> = new Set(CROSS_SEED.draftTrackers);

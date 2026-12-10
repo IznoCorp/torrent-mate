@@ -274,18 +274,22 @@ class _PublicationSubStore:
             )
         return cursor.rowcount == 1
 
-    def built(self, source_hash: str, tracker: str, info_hash: str) -> bool:
+    def built(self, source_hash: str, tracker: str, info_hash: str, *, title: str | None = None) -> bool:
         """Record the hash of the torrent built for a prepared publication.
 
         Args:
             source_hash: The origin's info-hash.
             tracker: The tracker.
             info_hash: The built torrent's info-hash.
+            title: The name it is sent under, when the tracker's naming rules changed the release's own;
+                ``None`` keeps the one recorded at its preparation.
 
         Returns:
             ``True`` when the publication was ``prepared``.
         """
-        return self._move(source_hash, tracker, ("prepared",), "info_hash = ?", (info_hash.lower(),))
+        if title is None:
+            return self._move(source_hash, tracker, ("prepared",), "info_hash = ?", (info_hash.lower(),))
+        return self._move(source_hash, tracker, ("prepared",), "info_hash = ?, title = ?", (info_hash.lower(), title))
 
     def claim_sending(self, source_hash: str, tracker: str, at: float) -> bool:
         """Take the right to send a prepared publication, committed before the request leaves.

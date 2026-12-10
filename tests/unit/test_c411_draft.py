@@ -465,9 +465,9 @@ def test_an_upload_follows_the_catalogue_that_has_no_quality_type(http: response
 @pytest.mark.parametrize(
     ("title", "source", "resolution"),
     [
-        ("F.2024.MULTi.1080p.WEBRip.x264-G", "WEBRip", "1080p"),
-        ("F.2024.MULTi.1080p.BluRay.x264-G", "BluRay", "1080p"),
-        ("F.2024.MULTi.720p.WEB.H264-G", "WEB", "720p"),
+        ("F.2024.MULTi.VFF.1080p.WEBRip.AC3.x264-G", "WEBRip", "1080p"),
+        ("F.2024.MULTi.VFF.1080p.BluRay.AC3.x264-G", "BluRay", "1080p"),
+        ("F.2024.MULTi.VFF.720p.WEB.AC3.H264-G", "WEB", "720p"),
     ],
 )
 def test_a_quality_no_value_holds_blocks_while_the_catalogue_offers_the_type(
@@ -488,8 +488,8 @@ def test_a_quality_no_value_holds_blocks_while_the_catalogue_offers_the_type(
 @pytest.mark.parametrize(
     ("title", "source", "resolution"),
     [
-        ("F.2024.MULTi.1080p.WEBRip.x264-G", "WEBRip", "1080p"),
-        ("F.2024.MULTi.720p.WEB.H264-G", "WEB", "720p"),
+        ("F.2024.MULTi.VFF.1080p.WEBRip.AC3.x264-G", "WEBRip", "1080p"),
+        ("F.2024.MULTi.VFF.720p.WEB.AC3.H264-G", "WEB", "720p"),
     ],
 )
 def test_no_quality_type_in_the_catalogue_means_no_quality_to_know(
@@ -692,6 +692,29 @@ def test_a_change_is_one_patch_of_the_named_fields(http: responses.RequestsMock)
     assert (request.method, request.url) == ("PATCH", ONE_URL)
     assert _body(request) == {"description": "A new description, long enough."}
     assert len(http.calls) == 1
+
+
+def test_a_change_may_replace_the_torrent_under_the_upload_page_s_names(http: responses.RequestsMock) -> None:
+    """The renamed release: its title and its rebuilt ``.torrent`` in one PATCH, the data plain base64."""
+    http.patch(ONE_URL, json={"success": True})
+    name = "Lupin.2021.S04.VFF.1080p.WEB.EAC3.5.1.H265-SUPPLY"
+
+    changed = _publisher().change_draft("abc123", {"title": name}, torrent=(f"{name}.torrent", TORRENT))
+
+    assert changed is True
+    assert _body(http.calls[0].request) == {
+        "title": name,
+        "torrentFileName": f"{name}.torrent",
+        "torrentFileData": base64.b64encode(TORRENT).decode("ascii"),
+    }
+    assert len(http.calls) == 1
+
+
+def test_a_change_with_nothing_to_change_sends_nothing(http: responses.RequestsMock) -> None:
+    """No field and no torrent: nothing leaves."""
+    with pytest.raises(ValueError, match="none given"):
+        _publisher().change_draft("abc123", {})
+    assert len(http.calls) == 0
 
 
 def test_a_change_of_a_field_nobody_documented_is_not_sent(http: responses.RequestsMock) -> None:

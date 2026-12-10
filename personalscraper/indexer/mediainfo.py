@@ -279,6 +279,7 @@ class MediaInfoWrapper:
                         is_default=_yesno_to_bool(getattr(track, "default", None)),
                         forced=_yesno_to_bool(getattr(track, "forced", None)) if kind == "subtitle" else None,
                         format=_normalise_subtitle_format(track) if kind == "subtitle" else None,
+                        title=_str_or_none(getattr(track, "title", None)),
                     )
                 )
 

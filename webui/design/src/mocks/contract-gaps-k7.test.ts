@@ -110,7 +110,7 @@ describe("what the contract says of a publication (K7-G2 to G6, G11, G12)", () =
 
   it("gives every upload issue a sentence in both languages", () => {
     const issues = SCHEMAS.UploadIssue.enum as string[];
-    expect(issues).toHaveLength(19);
+    expect(issues).toHaveLength(20);
     for (const words of [fr.screens.crossSeed, en.screens.crossSeed] as unknown as { issues: Record<string, string> }[]) {
       expect(Object.keys(words.issues).sort()).toEqual([...issues].sort());
     }
@@ -359,6 +359,14 @@ describe("the layer says which tracker keeps drafts (K7-G14)", () => {
 
     crossSeedDials.poseSheetIssues(UPLOADABLE, TRACKER, ["language_unknown", "archive_files"]);
     expect(readSheet().payload.draftIssues).toEqual(["archive_files"]);
+  });
+
+  it("a name without its audio codec stops a publication and no draft, its quality kept", () => {
+    crossSeedDials.poseSheetIssues(UPLOADABLE, TRACKER, ["audio_codec_unknown"]);
+    const sheet = readSheet().payload;
+    expect(sheet.issues).toEqual(["audio_codec_unknown"]);
+    expect(sheet.draftIssues).toEqual([]);
+    expect(sheet.quality).not.toBeNull();
   });
 });
 

@@ -723,8 +723,8 @@ class PublicationSubStore(Protocol):
         """Open a publication; ``False`` when the earlier one may be online or kept as a draft."""
         ...
 
-    def built(self, source_hash: str, tracker: str, info_hash: str) -> bool:
-        """Record the built torrent's hash on a ``prepared`` publication."""
+    def built(self, source_hash: str, tracker: str, info_hash: str, *, title: str | None = None) -> bool:
+        """Record the built torrent's hash on a ``prepared`` publication, and the name it is sent under."""
         ...
 
     def claim_sending(self, source_hash: str, tracker: str, at: float) -> bool:
