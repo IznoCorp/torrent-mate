@@ -1746,3 +1746,78 @@ def test_an_outage_counts_only_the_searches_the_reader_may_see(
 
     assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
     assert reads.queue(_actor(OWNER)).outages == ()
+
+
+def test_an_outage_counts_only_the_searches_whose_card_waits_on_it(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """« N recherches en attente » counts the cards that say they wait, and those alone (review 1215, 1 and 3).
+
+    A search running now does not wait, an episode a season absorbed climbs the season's ladder, and a
+    search that found nothing was answered: none of them says it waits, so none is counted.
+    """
+    acquisitions.add(_searched_in_outage(1, ALICE))
+    acquisitions.add(_searched_in_outage(2, ALICE, outcome="no_candidates"))
+    acquisitions.add(
+        _acquisition(
+            3,
+            ALICE,
+            status="searching",
+            episode=3,
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="trackers_unavailable",
+        )
+    )
+    acquisitions.add(_acquisition(10, ALICE, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    acquisitions.add(
+        _acquisition(
+            11,
+            ALICE,
+            status="absorbed",
+            absorbed_by=10,
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="trackers_unavailable",
+        )
+    )
+    reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
+
+    queue = reads.queue(_actor(ALICE))
+
+    waiting = [card for card in queue.in_flight if _rung(card.ladder, LadderRung.SEARCHED).state is StageState.WAITING]
+    assert [card.episode for card in waiting] == [1]
+    assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
+
+
+def test_a_verdict_older_than_the_trackers_last_answer_is_not_its_outage(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """A tracker that answered after a search began did not leave that search inconclusive (review 1215, 2).
+
+    Episode 1 was searched at 20 while another tracker was down; c411 answered at 100 and stopped
+    answering at 500: episode 1's verdict is not c411's, and neither its card nor c411's names it.
+    Episode 2's search began at 490, and that very search found c411 silent at 500: it is c411's.
+    """
+    acquisitions.add(_searched_in_outage(1, ALICE))
+    acquisitions.add(
+        _acquisition(
+            2,
+            ALICE,
+            status="pending",
+            episode=2,
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_at=490,
+            last_search_outcome="trackers_unavailable",
+            last_search_found=None,
+        )
+    )
+    reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500, last_ok_at=100)]))
+
+    queue = reads.queue(_actor(ALICE))
+
+    stale, held = (_rung(card.ladder, LadderRung.SEARCHED) for card in queue.in_flight)
+    assert (stale.state, stale.reason) == (StageState.DONE, None)
+    assert (held.state, held.details) == (StageState.WAITING, {"tracker": "c411"})
+    assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)

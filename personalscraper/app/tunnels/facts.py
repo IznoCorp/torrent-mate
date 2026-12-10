@@ -181,12 +181,12 @@ class AcquireTrackers:
         A refused identifier is an answer: that tracker is up (``TrackerHealth.answering``).
 
         Returns:
-            Them, in the config's order, each since its first unanswered call.
+            Them, in the config's order, each since its first unanswered call and with its last answer.
         """
         with closing(self._open_store()) as store:
             rows = [store.tracker_health.get(name) for name in self._names()]
         down = [row for row in rows if row is not None and not row.reachable]
-        return [TrackerDown(row.tracker, row.unreachable_since) for row in down]
+        return [TrackerDown(row.tracker, row.unreachable_since, row.last_ok_at) for row in down]
 
 
 class ProvenanceGrabDates:
