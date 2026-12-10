@@ -675,18 +675,18 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     queue = reads.queue(_actor(ALICE))
 
     assert [card.episode for card in queue.takeable] == [5]
-    assert [card.episode for card in queue.blocked] == [6]
-    assert [card.episode for card in queue.in_flight] == [7, 8]
+    assert queue.blocked == ()
+    assert [card.episode for card in queue.in_flight] == [6, 7, 8]
     assert queue.arrivals == ()
     takeable = _only(queue.takeable)
     assert _rung(takeable.ladder, LadderRung.SEARCHED).state is StageState.DONE
     assert _rung(takeable.ladder, LadderRung.GRABBED).state is StageState.PENDING
-    downloading = queue.in_flight[1]
+    downloading = queue.in_flight[2]
     assert _rung(downloading.ladder, LadderRung.GRABBED).state is StageState.DONE
     assert _rung(downloading.ladder, LadderRung.DOWNLOADING).state is StageState.NOW
     assert downloading.release == "Silo.S02E08.1080p"
     assert downloading.journey_id is None
-    never_searched = queue.in_flight[0]
+    never_searched = queue.in_flight[1]
     assert _rung(never_searched.ladder, LadderRung.SEARCHED).state is StageState.PENDING
 
 
@@ -920,14 +920,18 @@ def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
         ("trackers_unavailable", None, "in_flight"),
         ("circuit_open", None, "in_flight"),
         ("available", 2, "takeable"),
-        ("no_candidates", 0, "blocked"),
+        ("no_candidates", 0, "in_flight"),
+        ("no_matching_episode", 0, "in_flight"),
+        ("tracker_auth", None, "blocked"),
     ],
-    ids=["outage", "open-circuit", "found", "nothing"],
+    ids=["outage", "open-circuit", "found", "nothing", "no-such-episode", "broken-key"],
 )
 def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
     reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, bucket: str
 ) -> None:
-    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, only a concluded nothing blocks.
+    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, a release not found waits in flight.
+
+    A broken key waits on the operator's settings: it stays blocked (amended ruling, line 255).
 
     Args:
         reads: The reads.
@@ -953,6 +957,40 @@ def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
     assert {name: len(getattr(queue, name)) for name in ("takeable", "blocked", "in_flight")} == {
         name: int(name == bucket) for name in ("takeable", "blocked", "in_flight")
     }
+
+
+@pytest.mark.parametrize("kind", [TunnelKind.SEASON, TunnelKind.EPISODE, TunnelKind.MOVIE])
+def test_a_wanted_whose_search_found_no_release_waits_in_flight_not_on_the_operator(
+    reads: CardReads, acquisitions: FakeAcquisitions, kind: TunnelKind
+) -> None:
+    """Ruling Q7: a release not found yet is no block his hand lifts — its card waits in « En cours ».
+
+    The Rookie's eight seasons, searched with nothing found, filled « À traiter » (row 393).
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        kind: The wanted's kind: a season, an episode or a film.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            kind=kind,
+            status="pending",
+            season=None if kind is TunnelKind.MOVIE else 2,
+            episode=5 if kind is TunnelKind.EPISODE else None,
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="no_candidates",
+            last_search_found=0,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    assert [card.wanted_id for card in queue.in_flight] == [1]
 
 
 def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(

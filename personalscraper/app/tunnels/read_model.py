@@ -379,8 +379,8 @@ class Queue:
 
     Attributes:
         takeable: What a last search found and nothing grabbed yet.
-        blocked: Searched, with no release to take.
-        in_flight: Searching, downloading, or carried by a season.
+        blocked: Searched, with a verdict that waits on an intervention (a broken key).
+        in_flight: Searching, searched with no release found yet, downloading, or carried by a season.
         arrivals: Every tunnel's card, on its ladder.
     """
 
@@ -829,14 +829,22 @@ _BUCKET_OF_STATE: Final = {
     "absorbed": _Bucket.IN_FLIGHT,
 }
 
+#: The verdicts of a search that concluded no release is there yet: the next search lifts them, no
+#: intervention does, so a ``pending`` row carrying one waits in flight (row 393).
+_NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", "no_matching_season"})
+
 
 def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
     """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
 
     A row ``searching`` is in flight. Any other open row takes K3's own derivation
-    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable, ``pending`` (searched,
-    concluded, nothing takeable) is blocked, and ``unverified`` (never searched, or an outage:
-    panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight.
+    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable; ``unverified`` (never
+    searched, or an outage: panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight. A
+    ``pending`` row whose search found no release (:data:`_NOT_FOUND_OUTCOMES`) is in flight too: the
+    next search lifts it, no intervention does. Any other ``pending`` row is blocked: its verdict waits
+    on an intervention (a broken key waits on the tracker's settings), and « À traiter » carries every
+    block that asks for one (the operator's amended ruling, operator-method.md « Environnements et
+    back-end »).
 
     Args:
         acquisition: The acquisition.
@@ -854,6 +862,8 @@ def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
         last_search_outcome=acquisition.last_search_outcome,
         last_search_found=acquisition.last_search_found,
     )
+    if state == "pending" and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES:
+        return _Bucket.IN_FLIGHT
     return _BUCKET_OF_STATE.get(state)
 
 
