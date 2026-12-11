@@ -6,17 +6,24 @@ list (O-5) and stay readable as the last pass of their schedule.
 
 A list that cannot be read answers ``degraded``, never a short list passing for a whole one; one run
 that cannot be read is refused, never « not found ».
+
+A tunnel request still climbing has no row yet: its running line comes from ``app.db`` and is listed as
+the newest (row 414 D22). A tunnel's passage is dated by its filing and lasts its rungs, never the wait
+between them on a sibling's medium lock (D21).
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from personalscraper.app.errors import AppUnavailable, RefusalCode
+from personalscraper.app.history.passages import TUNNEL_COMMAND
 from personalscraper.app.library.listing import library_unavailable, open_reader
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
@@ -81,6 +88,8 @@ class RunSummary:
         failed_step: The first step in error; ``None`` when none failed.
         blocked_count: How many media the run blocked.
         subject: For one medium's passage, its title; ``None`` otherwise.
+        season: For one medium's passage, the season its release carries; ``None`` otherwise.
+        release: For one medium's passage, its release's name; ``None`` otherwise.
     """
 
     run_uid: str
@@ -96,6 +105,8 @@ class RunSummary:
     failed_step: str | None
     blocked_count: int
     subject: str | None
+    season: int | None = None
+    release: str | None = None
 
 
 @dataclass(frozen=True)
@@ -186,6 +197,25 @@ def command_of(row: RunRow) -> str | None:
     return row.command if row.kind == _MAINTENANCE else None
 
 
+def _option(options_json: str | None, key: str, kind: type[str] | type[int]) -> str | int | None:
+    """One fact of one medium's passage, from the options its row was written with.
+
+    Args:
+        options_json: The column.
+        key: The fact: ``subject``, ``season`` or ``release``.
+        kind: The type it holds.
+
+    Returns:
+        It; ``None`` when the options name none.
+    """
+    try:
+        options = json.loads(options_json or "null")
+    except ValueError:
+        return None
+    value = options.get(key) if isinstance(options, dict) else None
+    return value if isinstance(value, kind) and not isinstance(value, bool) else None
+
+
 def _subject(options_json: str | None) -> str | None:
     """The title of one medium's passage, from the options its row was written with.
 
@@ -195,16 +225,41 @@ def _subject(options_json: str | None) -> str | None:
     Returns:
         The title; ``None`` when the options name none.
     """
-    try:
-        options = json.loads(options_json or "null")
-    except ValueError:
-        return None
-    subject = options.get("subject") if isinstance(options, dict) else None
+    subject = _option(options_json, "subject", str)
     return subject if isinstance(subject, str) else None
 
 
+def _release(options_json: str | None) -> str | None:
+    """The release name of one medium's passage.
+
+    Args:
+        options_json: The column.
+
+    Returns:
+        The name; ``None`` when the options name none.
+    """
+    release = _option(options_json, "release", str)
+    return release if isinstance(release, str) else None
+
+
+def _season(options_json: str | None) -> int | None:
+    """The season one medium's passage carries.
+
+    Args:
+        options_json: The column.
+
+    Returns:
+        The season; ``None`` when the options name none.
+    """
+    season = _option(options_json, "season", int)
+    return season if isinstance(season, int) else None
+
+
 def _duration(row: RunRow) -> float | None:
-    """How long a run lasted.
+    """How long a run lasted: a tunnel's passage, the time spent on its rungs.
+
+    Between two rungs a tunnel waits, on its sibling's medium lock or in the queue: that wait is not
+    its work, so a passage whose every step holds its times lasts their sum (row 414 D21).
 
     Args:
         row: The run.
@@ -212,7 +267,12 @@ def _duration(row: RunRow) -> float | None:
     Returns:
         Seconds; ``None`` while it runs.
     """
-    return None if row.ended_at is None else row.ended_at - row.started_at
+    if row.ended_at is None:
+        return None
+    stays = [(step.started_at, step.ended_at) for step in row.steps]
+    if row.command == TUNNEL_COMMAND and stays and all(start is not None and end is not None for start, end in stays):
+        return sum(end - start for start, end in stays if start is not None and end is not None)
+    return row.ended_at - row.started_at
 
 
 def _summary(row: RunRow) -> RunSummary:
@@ -238,19 +298,32 @@ def _summary(row: RunRow) -> RunSummary:
         failed_step=failed_step(row.steps),
         blocked_count=sum((step.counts or {}).get("blocked", 0) for step in row.steps),
         subject=_subject(row.options_json),
+        season=_season(row.options_json),
+        release=_release(row.options_json),
     )
+
+
+def _no_running() -> tuple[RunRow, ...]:
+    """No run climbing outside ``library.db``: the source of a history read with no ``app.db``.
+
+    Returns:
+        None.
+    """
+    return ()
 
 
 class RunHistory:
     """The history of one environment's runs, read-only."""
 
-    def __init__(self, library_db: Path) -> None:
+    def __init__(self, library_db: Path, running: Callable[[], tuple[RunRow, ...]] = _no_running) -> None:
         """Name the index; nothing is opened yet.
 
         Args:
             library_db: Path of ``library.db``.
+            running: The runs climbing that ``library.db`` holds no row of yet: the tunnel requests.
         """
         self._index = LibraryIndex(library_db)
+        self._running = running
 
     def page(
         self,
@@ -271,19 +344,36 @@ class RunHistory:
         Returns:
             The page and the total of the listed runs; empty and ``degraded`` when the history cannot be read.
         """
+        limit = min(max(limit, 0), _SQLITE_MAX)
+        offset = min(max(offset, 0), _SQLITE_MAX)
+        try:
+            climbing = self._running() if kind != RunKindFilter.MAINTENANCE else ()
+        except Exception:  # ``app.db`` unread: the rows are listed, the page said possibly short
+            log.error("app.history.running_unreadable", exc_info=True)
+            climbing, degraded = (), True
+        else:
+            degraded = False
+        # The running lines are the newest: they head the list newest first, and end it oldest first.
+        running = sorted(climbing, key=lambda row: row.started_at, reverse=not ascending)
+        head = [] if ascending else running[offset : offset + limit]
         try:
             with self._index.reader() as reader:
                 rows, total = reader.history_page(
                     kind=None if kind == RunKindFilter.ALL else str(kind),
                     ascending=ascending,
-                    limit=min(max(limit, 0), _SQLITE_MAX),
-                    offset=min(max(offset, 0), _SQLITE_MAX),
+                    limit=limit - len(head),
+                    offset=offset - min(offset, len(running)) if not ascending else offset,
                     quiet_commands=QUIET_COMMANDS,
                 )
         except (IndexUnavailable, sqlite3.Error) as exc:
             log.error("app.history.unreadable", error=type(exc).__name__, reason=str(exc))
             return HistoryPage(runs=(), total=0, degraded=True)
-        return HistoryPage(runs=tuple(_summary(row) for row in rows), total=total)
+        tail: list[RunRow] = []
+        if ascending:
+            start = max(0, offset - total)
+            tail = running[start : start + limit - len(rows)]
+        listed = (*head, *rows, *tail)
+        return HistoryPage(runs=tuple(_summary(row) for row in listed), total=total + len(running), degraded=degraded)
 
     def run(self, run_uid: str) -> RunDetail | None:
         """Read one run in full.
@@ -295,13 +385,21 @@ class RunHistory:
             The run; ``None`` when no run has that uid.
 
         Raises:
-            AppUnavailable: ``library.unavailable`` when the history cannot be read.
+            AppUnavailable: ``library.unavailable`` when the history cannot be read, ``library.db`` or,
+                for a run it holds no row of, ``app.db``.
         """
         with open_reader(self._index) as reader:
             try:
                 row = reader.run(run_uid)
             except sqlite3.Error as exc:
                 raise library_unavailable(IndexUnavailable(str(exc))) from exc
+        if row is None:
+            try:
+                climbing = self._running()
+            except Exception as exc:  # ``app.db`` unread: the run may be climbing, so never « not found »
+                log.error("app.history.running_unreadable", exc_info=True)
+                raise AppUnavailable("The run history cannot be read.", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
+            row = next((line for line in climbing if line.run_uid == run_uid), None)
         if row is None:
             return None
         return RunDetail(

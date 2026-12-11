@@ -6664,7 +6664,7 @@
       },
       "RunSummary": {
         "additionalProperties": false,
-        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.",
+        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.\n    season: For one medium's passage, the season its release carries.\n    release: For one medium's passage, its release's name.",
         "properties": {
           "blockedCount": {
             "title": "Blockedcount",
@@ -6736,9 +6736,31 @@
               }
             ]
           },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
           "runUid": {
             "title": "Runuid",
             "type": "string"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
           },
           "startedAt": {
             "title": "Startedat",

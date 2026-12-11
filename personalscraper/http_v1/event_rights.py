@@ -75,7 +75,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         # The tunnels.
         "TunnelQueued": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelAdmitted": ("readAcquisitionQueue", "readStaging", "readJourney"),
-        "TunnelProgressed": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelProgressed": ("readAcquisitionQueue", "readStaging", "readJourney", "readPipelineHistory"),
         "TunnelBlocked": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelResumed": (
             "readAcquisitionQueue",

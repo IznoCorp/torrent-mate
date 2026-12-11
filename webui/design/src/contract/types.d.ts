@@ -2706,6 +2706,7 @@ export interface components {
             /** @description ISO 8601, UTC; null while the run is still going */
             endedAt?: string | null;
             outcome?: components["schemas"]["RunOutcome"] | null;
+            /** @description how long it lasted; one medium's passage lasts the time spent on its rungs, never the wait between them on a sibling's medium lock */
             durationS?: number | null;
             /** @enum {string} */
             kind: "pipeline" | "maintenance";
@@ -2719,6 +2720,10 @@ export interface components {
             blockedCount: number;
             /** @description for one medium's passage, its title; null otherwise */
             subject: string | null;
+            /** @description for one medium's passage, the season its release carries; null otherwise */
+            season?: number | null;
+            /** @description for one medium's passage, its release's name; null otherwise */
+            release?: string | null;
         };
         /** @description One passage in full: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output. */
         RunDetail: {

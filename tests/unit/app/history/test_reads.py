@@ -13,6 +13,7 @@ from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.history.reads import RunHistory
 from personalscraper.indexer import library_view
 from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.indexer.library_view import PipelineStepRecord, RunRow
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
@@ -247,3 +248,121 @@ def test_an_unreadable_history_is_degraded_in_the_list_and_refused_for_one_run(t
     assert (page.runs, page.total, page.degraded) == ((), 0, True)
     with pytest.raises(AppUnavailable):
         history.run("run")
+
+
+def _tunnel_steps(*stays: tuple[str, float, float]) -> list[dict[str, Any]]:
+    """A tunnel passage's ``steps_json``: each rung done between its two instants.
+
+    Args:
+        *stays: ``(rung, entered, left)``.
+
+    Returns:
+        The entries.
+    """
+    return [
+        {"name": name, "status": "success", "success_count": 1, "started_at": entered, "ended_at": left}
+        for name, entered, left in stays
+    ]
+
+
+def test_a_tunnel_passage_lasts_its_rungs_never_the_wait_between_them(db_path: Path) -> None:
+    """D21: ingested, then refused at its sibling's medium lock for 15 min: the duration is its rungs' 2 min 12."""
+    _row(
+        db_path,
+        "waited",
+        started_at=1000.0,
+        ended_at=2032.0,
+        command="tunnel",
+        options_json=json.dumps({"subject": "A Show"}),
+        steps=_tunnel_steps(("ingest", 1000.0, 1000.0), ("sort", 1900.0, 1902.0), ("dispatch", 1902.0, 2032.0)),
+    )
+
+    (run,) = RunHistory(db_path).page().runs
+
+    assert run.duration_s == 132.0
+
+
+def test_tunnel_passages_name_their_season_and_release_and_are_listed_by_their_filing(db_path: Path) -> None:
+    """D22: two seasons of one show opened together are told apart, the one filed last listed first."""
+    for uid, season, filed in (("s04", 4, 1300.0), ("s08", 8, 1100.0)):
+        _row(
+            db_path,
+            uid,
+            started_at=1000.0 + season,
+            ended_at=filed,
+            command="tunnel",
+            options_json=json.dumps({"subject": "A Show", "season": season, "release": f"A.Show.S0{season}.1080p"}),
+            steps=_tunnel_steps(("ingest", 1000.0 + season, filed)),
+        )
+
+    runs = RunHistory(db_path).page().runs
+
+    assert [(run.run_uid, run.season, run.release) for run in runs] == [
+        ("s04", 4, "A.Show.S04.1080p"),
+        ("s08", 8, "A.Show.S08.1080p"),
+    ]
+
+
+def _running(uid: str, started_at: float) -> RunRow:
+    """A tunnel request still climbing, as its source answers it.
+
+    Args:
+        uid: The request's uid.
+        started_at: When it was admitted.
+
+    Returns:
+        Its row.
+    """
+    return RunRow(
+        run_uid=uid,
+        trigger="system",
+        dry_run=False,
+        started_at=started_at,
+        ended_at=None,
+        outcome="running",
+        kind="pipeline",
+        command="tunnel",
+        options_json=json.dumps({"subject": "A Show", "season": 8, "release": "A.Show.S08.1080p"}),
+        steps=(PipelineStepRecord(name="dispatch", status="running", started_at=started_at),),
+    )
+
+
+def test_a_running_tunnel_heads_the_newest_page_on_its_rung_and_is_read_alone(db_path: Path) -> None:
+    """D22: a tunnel climbing is the newest line, running, counted and paged as one more; one run answers it."""
+    _row(db_path, "a", started_at=1000.0)
+    _row(db_path, "b", started_at=1001.0, kind="maintenance", command="grab")
+    history = RunHistory(db_path, running=lambda: (_running("live", 2000.0),))
+
+    page = history.page()
+    assert ([run.run_uid for run in page.runs], page.total) == (["live", "b", "a"], 3)
+    live = page.runs[0]
+    assert (live.outcome, live.ended_at, live.duration_s) == ("running", None, None)
+    assert (live.subject, live.season, live.release) == ("A Show", 8, "A.Show.S08.1080p")
+    assert [(step.name, step.status) for step in live.steps] == [("dispatch", "running")]
+    assert [run.run_uid for run in history.page(limit=2, offset=1).runs] == ["b", "a"]
+    assert [run.run_uid for run in history.page(ascending=True).runs] == ["a", "b", "live"]
+    assert [run.run_uid for run in history.page(kind="maintenance").runs] == ["b"]
+    detail = history.run("live")
+    assert detail is not None
+    assert (detail.outcome, detail.subject) == ("running", "A Show")
+
+
+def test_an_unreadable_app_db_still_lists_the_rows_and_refuses_one_run_it_would_have_held(db_path: Path) -> None:
+    """``app.db`` unread: the page lists ``library.db``'s rows said degraded; one run not there is refused."""
+    _row(db_path, "a", started_at=1000.0)
+
+    def unreadable() -> tuple[RunRow, ...]:
+        """An ``app.db`` another process holds.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+    history = RunHistory(db_path, running=unreadable)
+
+    page = history.page()
+    assert ([run.run_uid for run in page.runs], page.total, page.degraded) == (["a"], 1, True)
+    assert history.run("a") is not None
+    with pytest.raises(AppUnavailable):
+        history.run("live")

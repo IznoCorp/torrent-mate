@@ -6,6 +6,7 @@ The real supervisor admits and settles, the real tunnel body climbs fake kernels
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.history.passages import running_passages
 from personalscraper.app.history.reads import RunHistory, RunOutcome
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
@@ -45,7 +47,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.indexer.db import ensure_library_schema
-from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.indexer.library_view import LibraryIndex, RunRow
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
@@ -780,3 +782,32 @@ def test_a_held_library_costs_one_write_a_tick_and_every_line_is_computed_at_onc
     world.supervisor.tick_admission()
 
     assert sorted((row.run_uid, row.subject) for row in world.rows()) == sorted(zip(uids, ("One", "Two"), strict=True))
+
+
+def test_a_climbing_tunnel_is_a_running_line_on_its_rung_and_its_filed_line_names_season_and_release(
+    world: _World,
+) -> None:
+    """D22: while it dispatches, the tunnel reads running on that rung; settled, its line names season and release."""
+    world.tunnel(release_name="A.Show.S04.1080p", season=4)
+    seen: list[RunRow] = []
+    kernels = _passes(world, Rung.INGEST, Rung.SORT)
+
+    def dispatch(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        seen.extend(running_passages(world.config, world.store))
+        world.clock.now += 10
+        return medium
+
+    uid = world.ask()
+    world.settle(uid, world.execute(uid, {**kernels, Rung.DISPATCH: dispatch}))
+
+    (live,) = seen
+    assert (live.run_uid, live.outcome, live.ended_at, live.command) == (uid, "running", None, "tunnel")
+    assert json.loads(live.options_json or "{}") == {
+        "subject": "A.Show.S04.1080p",
+        "season": 4,
+        "release": "A.Show.S04.1080p",
+    }
+    assert [(step.name, step.status) for step in live.steps] == [("dispatch", "running")]
+    assert running_passages(world.config, world.store) == ()
+    (row,) = world.rows()
+    assert (row.run_uid, row.season, row.release) == (uid, 4, "A.Show.S04.1080p")

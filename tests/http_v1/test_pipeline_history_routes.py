@@ -9,14 +9,19 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.history.reads import QUIET_COMMANDS
+from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
 from personalscraper.indexer.db import ensure_library_schema
 
@@ -158,6 +163,39 @@ class TestReadTheHistory:
         run = v1_client(rights=_VIEW).get("/pipeline/history").json()["runs"][0]
 
         assert (run["subject"], run["command"]) == ("A Film", None)
+
+    def test_a_climbing_tunnel_is_listed_on_its_rung(
+        self, v1_client: Callable[..., TestClient], library: Path, test_config: Config
+    ) -> None:
+        """D22, through the services as the process builds them: a tunnel request running in ``app.db``."""
+        _row(library, "run-1")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"),
+            created_at=int(_START),
+            updated_at=int(_START),
+            release_name="A.Show.S04.1080p",
+            season=4,
+        )
+        tunnel.advance(Rung.DISPATCH, int(_START) + 60)
+        request = RunRequest.ask(
+            RunKind.TUNNEL,
+            RunTrigger.SYSTEM,
+            TunnelJob(TunnelAction.START, tunnel.id),
+            AccountId("account-admin"),
+            _START + 30,
+        )
+        with closing(build_app_store(test_config)) as store:
+            store.tunnels.save(tunnel)
+            store.runs.insert(request)
+            request.admit(None, _START + 40)
+            store.runs.save(request)
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history").json()
+
+        live = body["runs"][0]
+        assert ([run["runUid"] for run in body["runs"]], body["total"]) == ([request.uid, "run-1"], 2)
+        assert (live["outcome"], live["season"], live["release"]) == ("running", 4, "A.Show.S04.1080p")
+        assert [(step["name"], step["status"]) for step in live["steps"]] == [("dispatch", "running")]
 
     def test_a_page_is_a_slice_of_the_total(self, v1_client: Callable[..., TestClient], library: Path) -> None:
         """``limit`` and ``offset`` cut, the total does not move."""

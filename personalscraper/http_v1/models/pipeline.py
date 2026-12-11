@@ -225,6 +225,8 @@ class RunSummary(ContractModel):
         failed_step: The first step in error.
         blocked_count: How many media the run blocked.
         subject: For one medium's passage, its title.
+        season: For one medium's passage, the season its release carries.
+        release: For one medium's passage, its release's name.
     """
 
     run_uid: str
@@ -240,6 +242,8 @@ class RunSummary(ContractModel):
     failed_step: str | None
     blocked_count: int
     subject: str | None
+    season: int | None = None
+    release: str | None = None
 
     @classmethod
     def of(cls, run: reads.RunSummary) -> RunSummary:
@@ -266,6 +270,8 @@ class RunSummary(ContractModel):
                 "failed_step": run.failed_step,
                 "blocked_count": run.blocked_count,
                 "subject": run.subject,
+                "season": run.season,
+                "release": run.release,
             }
         )
 

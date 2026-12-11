@@ -46,11 +46,15 @@ const DETECTION_COMMAND = "follow-detect";
  * COMPOSED FROM THE INSTANT, never printed raw. An ISO timestamp is a machine's
  * way of writing a date, and this interface's reader is not a machine.
  *
+ * ONE MEDIUM'S PASSAGE IS DATED BY ITS FILING (row 414 D22). Eight seasons of a
+ * show opened in the same minute all read that minute; what tells them apart is
+ * when each was filed, and the history lists them in that order.
+ *
  * @param run The run.
  * @returns The day and the hour, in the shape the page already uses.
  */
-export function whenItRan(run: Pick<RunSummary, "startedAt">): string {
-  const instant = new Date(run.startedAt);
+export function whenItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
+  const instant = new Date(run.subject && run.endedAt ? run.endedAt : run.startedAt);
   const day = String(instant.getDate()).padStart(2, "0");
   const month = String(instant.getMonth() + 1).padStart(2, "0");
   const hour = String(instant.getHours()).padStart(2, "0");
@@ -125,6 +129,10 @@ export function whatItDid(run: RunSummary,
   const halted = run.failedStep ?? blockedStep(run);
   const step = halted ? say(`screens.run.step.${halted}`, { defaultValue: "" }) : "";
   const stopped = step === "" ? null : say("screens.system.runStopped", { step });
+  // A TUNNEL STILL CLIMBING SAYS THE RUNG IT IS ON (row 414 D22): « Mettre tout
+  // en pause » over no line naming what runs is a pipeline busy with nothing.
+  const rung = run.subject && run.outcome === "running" ? steps.at(-1)?.name : undefined;
+  const climbing = rung ? say(`screens.run.step.${rung}`, { defaultValue: "" }) : "";
   // PER KIND. A detection counts what it detected, and « rien de nouveau »
   // over a count is the report contradicting itself; a run still going and a
   // command whose steps count nothing have nothing to report yet but their time.
@@ -139,7 +147,7 @@ export function whatItDid(run: RunSummary,
         : say("screens.system.detectedCount", { count: found }));
     }
     if (duration !== "") parts.push(duration);
-    return [stopped, ...parts].filter(Boolean).join(" · ");
+    return [stopped, climbing, ...parts].filter(Boolean).join(" · ");
   }
   const dispatched = steps.find((step) => step.name === DISPATCH)?.successCount ?? 0;
   const blocked = run.blockedCount ?? 0;
@@ -153,6 +161,8 @@ export function whatItDid(run: RunSummary,
   else if (stopped === null && !run.subject) parts.push(say("screens.system.runNothing", { count: 0 }));
   if (blocked > 0 && !run.subject) parts.push(say("screens.system.runBlocked", { count: blocked }));
   if (duration !== "") parts.push(duration);
+  // ITS RELEASE, LAST: two passages of one show differ by it when nothing else does.
+  if (run.subject && run.release) parts.push(run.release);
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -163,9 +173,15 @@ export function whatItDid(run: RunSummary,
  * @param say The translator.
  * @returns The phrase.
  */
-export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger">,
+export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger"> & Partial<Pick<RunSummary, "season">>,
                         say: (key: string, options?: Record<string, string>) => string): string {
-  if (run.subject) return run.subject;
+  if (run.subject) {
+    // THE SEASON BESIDE THE TITLE: each season of a show is its own tunnel, and its own line.
+    const season = run.season === null || run.season === undefined
+      ? null
+      : say("screens.system.runSeason", { season: String(run.season) });
+    return season === null ? run.subject : `${run.subject} · ${season}`;
+  }
   if (run.kind === MAINTENANCE && run.command) {
     return say("screens.system.runCommand", { command: commandName(run.command) });
   }
@@ -179,7 +195,8 @@ export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "
  * @param say The translator.
  * @returns The name, its quotation marks bound to their words.
  */
-export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">,
+export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">
+                           & Partial<Pick<RunSummary, "endedAt" | "season">>,
                          say: (key: string, options?: Record<string, string>) => string): string {
   return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
 }
