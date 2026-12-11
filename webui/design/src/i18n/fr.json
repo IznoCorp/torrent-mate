@@ -1383,6 +1383,11 @@
       "blocked": "À traiter",
       "blockedFoot": "Résoudre →",
       "inflight": "En vol",
+      "triggerWaiting": "En attente du traitement automatique",
+      "triggerWaitingReason": {
+        "configuration": "Téléchargé : il attend le traitement automatique des téléchargements, coupé par la configuration du serveur. Il se rallume depuis la configuration.",
+        "person": "Téléchargé : il attend le traitement automatique des téléchargements, qui a été désactivé. Il se réactive dans Système."
+      },
       "followFoot": "Suivre",
       "pillAll": "Tout",
       "pillSeries": "Séries",
@@ -1474,6 +1479,9 @@
       },
       "todoEmptyTitle": "Rien n'est bloqué.",
       "todoEmptyBody": "Ce qui avance est dans « En cours ».",
+      "todoEmptyTriggerOffTitle": "Aucune carte à traiter.",
+      "todoEmptyTriggerOffBody_one": "{{count}} téléchargement terminé attend dans « En cours » le traitement automatique, qui est coupé.",
+      "todoEmptyTriggerOffBody_other": "{{count}} téléchargements terminés attendent dans « En cours » le traitement automatique, qui est coupé.",
       "todoResolve": "À résoudre",
       "todoTunnelError": "Une étape ne passe pas",
       "todoSetAside": "Mis de côté",

@@ -18,10 +18,12 @@ import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
 import { blockDoor, mediumCardMarkup, outageCardMarkup, plexFoundNothing } from "./card-markup";
 import { closureFoot } from "./closure-markup";
-import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
+import { inFlightCards, outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { causeOf, orderTodoItems } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
+import { useTriggerOff } from "./queries";
+import { splitOnTrigger } from "./trigger-wait";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { type QueueCard } from "../../lib/engine-queue";
@@ -51,6 +53,8 @@ export function TodoTab(): ReactElement {
   const rights = useRights();
   // A BLOCK THE ENGINE LIFTS while he looks at this tab is said (DECIDED 5).
   useResumedMessage(queue);
+  // WHY THE AUTOMATIC TRIGGER IS OFF, if it is — `NowTab`'s read (row 403).
+  const off = useTriggerOff();
   // A REFUSED READ IS SAID WHATEVER THE PHASE — `NowTab`'s reason.
   if (state.phase !== "ready" || queueRefused) {
     return (
@@ -77,6 +81,8 @@ export function TodoTab(): ReactElement {
   // the media its outage holds stay in « En cours », the reason on their card.
   const outages = queue ? outageCards(queue) : [];
   const setAside = queue ? setAsideCards(queue) : [];
+  // WHAT « EN COURS » HOLDS DOES NOT ALL ADVANCE while the trigger is off: the empty text says what waits on it.
+  const waitingOnTrigger = queue ? splitOnTrigger(inFlightCards(queue), off).waiting.length : 0;
   const filter = todoFilterInForce(state);
   const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
@@ -129,10 +135,15 @@ export function TodoTab(): ReactElement {
           <Markup
             className={emptyNote()}
             data-part="empty-state"
-            html={emptyNoteMarkup(
-              t("screens.acquisition.todoEmptyTitle"),
-              t("screens.acquisition.todoEmptyBody"),
-            )}
+            html={waitingOnTrigger > 0
+              ? emptyNoteMarkup(
+                t("screens.acquisition.todoEmptyTriggerOffTitle"),
+                t("screens.acquisition.todoEmptyTriggerOffBody", { count: waitingOnTrigger }),
+              )
+              : emptyNoteMarkup(
+                t("screens.acquisition.todoEmptyTitle"),
+                t("screens.acquisition.todoEmptyBody"),
+              )}
           />
         ) : drawn.length === 0 ? (
           <Markup

@@ -1383,6 +1383,11 @@
       "blocked": "To handle",
       "blockedFoot": "Resolve →",
       "inflight": "In flight",
+      "triggerWaiting": "Waiting for automatic processing",
+      "triggerWaitingReason": {
+        "configuration": "Downloaded: it waits for the automatic processing of downloads, turned off by the server's configuration. It is turned back on there.",
+        "person": "Downloaded: it waits for the automatic processing of downloads, which was turned off. It is turned back on in System."
+      },
       "followFoot": "Follow",
       "pillAll": "All",
       "pillSeries": "Series",
@@ -1474,6 +1479,9 @@
       },
       "todoEmptyTitle": "Nothing is blocked.",
       "todoEmptyBody": "What is moving is in “In progress”.",
+      "todoEmptyTriggerOffTitle": "No card to handle.",
+      "todoEmptyTriggerOffBody_one": "{{count}} finished download waits in “In progress” for automatic processing, which is off.",
+      "todoEmptyTriggerOffBody_other": "{{count}} finished downloads wait in “In progress” for automatic processing, which is off.",
       "todoResolve": "To resolve",
       "todoTunnelError": "A step does not go through",
       "todoSetAside": "Set aside",

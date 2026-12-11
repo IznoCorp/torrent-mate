@@ -5,8 +5,10 @@ import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
 import { mediumCardMarkup } from "./card-markup";
 import { inFlightCards } from "../../lib/arrival-slots";
+import type { QueueCard } from "../../lib/engine-queue";
 import { followOffered } from "./follow-offer";
-import { useFollows } from "./queries";
+import { useFollows, useTriggerOff } from "./queries";
+import { splitOnTrigger } from "./trigger-wait";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { body, emptyNote, section as sectionClass } from "../../ui/variants";
@@ -38,6 +40,8 @@ export function NowTab(): ReactElement {
   const { data: follows } = useFollows();
   // THE ACTS ARE THE ACCOUNT'S (§ 17): a card it may only read draws no foot.
   const rights = useRights();
+  // WHY THE AUTOMATIC TRIGGER IS OFF, if it is (row 403): a complete download it alone would take waits.
+  const off = useTriggerOff();
 
   // A REFUSED READ IS SAID WHATEVER THE PHASE: only the harness sets the error phase, so a real refusal
   // would otherwise leave the loading face.
@@ -67,6 +71,25 @@ export function NowTab(): ReactElement {
   const onTheirWay = queue ? inFlightCards(queue) : [];
   // THE ONE DERIVATION of the list, the pill's count and its panel's: the filter and the sort in force, the search applied.
   const inflight = orderNow(onTheirWay, nowFilterInForce(state), nowSortInForce(state), String(state[NOW_SEARCH_KEY] ?? ""));
+  const { flying, waiting } = splitOnTrigger(inflight, off);
+  // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1). A card that waits says why.
+  const cardOf = (card: QueueCard, reason?: string) =>
+    mediumCardMarkup(
+      reason === undefined ? card : { ...card, reason },
+      offeredFeet(
+        followOffered(card, follows ?? [])
+          ? {
+              label: t("screens.acquisition.followFoot"),
+              attributes: {
+                "data-follow": card.title,
+                "data-follow-ids": JSON.stringify(card.ids),
+              },
+            }
+          : undefined,
+        card,
+        rights,
+      ),
+    );
 
   return (
     <>
@@ -87,37 +110,23 @@ export function NowTab(): ReactElement {
             html={emptyNoteMarkup(t(onTheirWay.length === 0 ? "screens.acquisition.nowEmpty" : "screens.acquisition.nowFilterEmpty"), "")}
           />
         ) : null}
-        {inflight.length > 0 ? (
+        {flying.length > 0 ? (
           <Markup
             tag="section"
             className={sectionClass()}
             data-part="section"
-            html={sectionInnerMarkup(
-              "info",
-              t("screens.acquisition.inflight"),
-              String(inflight.length),
-              // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
-              inflight
-                .map((card) =>
-                  mediumCardMarkup(
-                    card,
-                    offeredFeet(
-                      followOffered(card, follows ?? [])
-                        ? {
-                            label: t("screens.acquisition.followFoot"),
-                            attributes: {
-                              "data-follow": card.title,
-                              "data-follow-ids": JSON.stringify(card.ids),
-                            },
-                          }
-                        : undefined,
-                      card,
-                      rights,
-                    ),
-                  ),
-                )
-                .join(""),
-            )}
+            html={sectionInnerMarkup("info", t("screens.acquisition.inflight"), String(flying.length),
+              flying.map((card) => cardOf(card)).join(""))}
+          />
+        ) : null}
+        {/* NOTHING WILL TAKE THEM while the trigger is off: not « En vol », each card says why it waits. */}
+        {waiting.length > 0 && off !== null ? (
+          <Markup
+            tag="section"
+            className={sectionClass()}
+            data-part="section/trigger-waiting"
+            html={sectionInnerMarkup("waiting", t("screens.acquisition.triggerWaiting"), String(waiting.length),
+              waiting.map((card) => cardOf(card, t(`screens.acquisition.triggerWaitingReason.${off}`))).join(""))}
           />
         ) : null}
       </div>

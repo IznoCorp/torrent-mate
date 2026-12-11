@@ -26,6 +26,7 @@ import { crossSeedStates } from "./states/cross-seed";
 import { tunnelStates } from "./states/tunnel";
 import { blockedStates } from "./states/blocked";
 import { outageStates } from "./states/outage";
+import { triggerWaitStates } from "./states/trigger-wait";
 import { devLotsStates } from "./states/dev-lots";
 
 /**
@@ -47,6 +48,7 @@ function namedStates(): NamedState[] {
     ...tunnelStates(),
     ...blockedStates(),
     ...outageStates(),
+    ...triggerWaitStates(),
     ...mediaStates(),
     ...drawerStates(),
     ...menuStates(),

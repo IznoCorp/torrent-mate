@@ -3,7 +3,7 @@
 // THE QUEUE ITSELF IS `lib/queue.ts` — two surfaces read it, and invariant 7
 // forbids one feature importing another. What is here is this surface's alone:
 // the reserve of suggestions its deck draws, and the follows it lists.
-import { heldRights } from "../../lib/account";
+import { heldRights, useRights } from "../../lib/account";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { isOwn } from "../../lib/rights";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import { outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
+import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -233,6 +234,26 @@ export function useGrabNextSearch() {
     ...acquisitionStatusQuery,
     select: (status: AcquisitionStatus) => status.nextSearch,
   });
+}
+
+/**
+ * Why the automatic trigger is off, from the pipeline's status.
+ *
+ * THE SAME KEY AND THE SAME SHAPE AS SYSTÈME'S, deliberately: one address, one cached answer, read
+ * through the operation rather than through that feature (invariant 7). An account that may not
+ * read the status does not ask for it, and nothing is asserted.
+ *
+ * Returns:
+ *     The reason, or null when the trigger is on or its status is not read.
+ */
+export function useTriggerOff(): TriggerOff | null {
+  const rights = useRights();
+  const { data } = useQuery({
+    queryKey: ["/api/v1/pipeline/status"],
+    queryFn: async () => read<PipelineStatus>("/api/v1/pipeline/status"),
+    enabled: rights.holds("system.view"),
+  });
+  return triggerOff(data);
 }
 
 /** What the operator follows. */
