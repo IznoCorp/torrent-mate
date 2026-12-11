@@ -92,8 +92,9 @@ export function SeasonList({
   // this sheet, so the row redraws when one arrives.
   const waiting = useQueuedSeasons(followTitle);
   const askedInFlight = useAskedInFlight();
-  // The seasons whose whole recovery is live, followed or not (Q5).
-  const asked = useAskedSeasons(followTitle);
+  // The seasons whose whole recovery is live, followed or not (Q5), and those a
+  // tunnel carries, matched by the sheet's identity (row 414, D20).
+  const asked = useAskedSeasons(followTitle, sheet?.ids);
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.

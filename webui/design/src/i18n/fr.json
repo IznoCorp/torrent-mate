@@ -754,6 +754,7 @@
       "seasonWaitingOnPipeline": "En file — pipeline en cours",
       "seasonRequested": "Demandée",
       "seasonRequestedAutomatic": "Demandée · auto",
+      "seasonOnItsWay": "En route",
       "episodeState": {
         "in_library": "En médiathèque",
         "to_grab": "À récupérer",

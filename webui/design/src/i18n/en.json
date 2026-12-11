@@ -754,6 +754,7 @@
       "seasonWaitingOnPipeline": "Queued — pipeline running",
       "seasonRequested": "Requested",
       "seasonRequestedAutomatic": "Requested · auto",
+      "seasonOnItsWay": "On its way",
       "episodeState": {
         "in_library": "In the library",
         "to_grab": "To grab",
