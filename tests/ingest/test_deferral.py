@@ -10,6 +10,9 @@ hash from the result on the next call.
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.ingest.deferral import (
@@ -128,6 +131,22 @@ class TestSpaceDeferral:
         t = _torrent(content_path=content)
         out = classify_deferrals([t], min_ratio=0.0, ingest_dir=tmp_path, min_free_gb=10, disk_space_ok=_space_ok)
         assert out == {}
+
+    @pytest.mark.parametrize(("clones", "deferred"), [(True, False), (False, True)], ids=["clone", "copy"])
+    def test_a_clone_on_the_same_volume_needs_only_the_floor(
+        self, tmp_path: Path, clones: bool, deferred: bool
+    ) -> None:
+        """Ingest would clone on the same volume: free space above the floor is enough, as ingest judges it."""
+        content = tmp_path / "payload"
+        content.mkdir()
+        t = _torrent(content_path=content, size=1_000)
+        usage = MagicMock(free=1024**3 + 10)
+        with (
+            patch("personalscraper.ingest.ingest.shutil.disk_usage", return_value=usage),
+            patch("personalscraper.ingest.deferral._clones_in_place", return_value=clones),
+        ):
+            out = classify_deferrals([t], min_ratio=0.0, ingest_dir=tmp_path, min_free_gb=1)
+        assert out == ({"aaaa": REASON_INSUFFICIENT_SPACE} if deferred else {})
 
 
 class TestExclusions:

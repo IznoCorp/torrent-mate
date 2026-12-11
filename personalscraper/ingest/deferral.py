@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from personalscraper.ingest.ingest import _check_disk_space
+from personalscraper.ingest.ingest import _check_disk_space, _clones_in_place
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -63,7 +63,8 @@ def classify_deferrals(
       make progress via the ``found_in_staging`` marker, so it is not deferred).
     - ``insufficient_space`` — the staging disk lacks room for the torrent's
       declared size (approximation of ingest's on-disk measure; conservative
-      either way, re-evaluated every cycle).
+      either way, re-evaluated every cycle). A content ingest would clone on
+      the same volume costs no room, only the floor applies.
 
     Reasons are checked in ingest's own order so the reported reason matches
     what a run would actually log first.
@@ -96,8 +97,11 @@ def classify_deferrals(
             if not staged:
                 deferred[torrent.hash] = REASON_CONTENT_MISSING
                 continue
+        # Ingest clones on the same volume: that costs no free space.
+        cloned = content is not None and _clones_in_place(Path(content), ingest_dir)
+        required = 0 if cloned else torrent.size_bytes
         try:
-            if not disk_space_ok(ingest_dir, torrent.size_bytes, min_free_gb):
+            if not disk_space_ok(ingest_dir, required, min_free_gb):
                 deferred[torrent.hash] = REASON_INSUFFICIENT_SPACE
                 continue
         except OSError:

@@ -233,6 +233,28 @@ def test_no_room_on_the_ingest_disk_is_deferred_and_not_marked(tmp_path: Path) -
     assert not (tmp_path / "097-TEMP" / "Big (2024)").exists()
 
 
+@pytest.mark.parametrize(
+    ("clones", "kind"),
+    [(True, OutcomeKind.TRANSFERRED), (False, OutcomeKind.DEFERRED)],
+    ids=["same-volume-clone", "real-copy"],
+)
+def test_a_clone_on_the_same_volume_needs_only_the_floor(tmp_path: Path, clones: bool, kind: OutcomeKind) -> None:
+    """A clone costs no free space: free space above the floor but below the content's size is enough."""
+    config = _config(tmp_path)
+    config.thresholds.min_free_space_staging_gb = 1
+    source = _source(tmp_path, "The Rookie S01")
+    ctx = _context(tmp_path, config, _client({"The Rookie S01": source}))
+    usage = MagicMock(free=1024**3 + 10)
+
+    with (
+        patch("personalscraper.ingest.ingest.shutil.disk_usage", return_value=usage),
+        patch("personalscraper.ingest.ingest._clones_in_place", return_value=clones),
+    ):
+        outcome = ingest_one(_torrent("The Rookie S01", "hash_rookie"), ctx)
+
+    assert outcome.kind is kind
+
+
 def test_a_failed_transfer_is_failed_and_not_marked(tmp_path: Path) -> None:
     """The transfer itself fails → failed(transfer failed), never marked."""
     config = _config(tmp_path)
