@@ -665,6 +665,50 @@ def test_a_dispatch_that_ends_during_the_walk_leaves_no_leftover(
     assert reads._walk_orphans(config, clock.now) == ()
 
 
+def test_a_dispatch_that_starts_during_the_walk_leaves_no_leftover(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk lock is read after the walk too: a tunnel that takes its disk mid-walk writes no leftover."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    disk = config.disks[0]
+    Path(disk.path).mkdir(parents=True, exist_ok=True)
+    holding = ExitStack()
+    walk = reads._walk
+
+    def starting(*args: Any, **kwargs: Any) -> None:
+        """Walk, a dispatch taking the disk and writing its stage as soon as the walk has begun."""
+        if not (Path(disk.path) / ".tmp_dispatch_6_series_Rookie").exists():
+            holding.enter_context(dispatch_disk_lock(disk.id, config.paths.data_dir))
+            _stage(disk.path, "Rookie")
+        walk(*args, **kwargs)
+
+    monkeypatch.setattr(reads, "_walk", starting)
+
+    with holding:
+        assert reads._walk_orphans(config, clock.now) == ()
+
+
+def test_a_stage_the_batch_files_into_place_during_the_walk_is_no_leftover(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stage gone by the walk's end was filed into place, even one older than the running batch's lock."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    disk = config.disks[0]
+    stage = _stage(disk.path, "Rookie", touched=clock.now - 1000)
+    walk = reads._walk
+
+    def filing(*args: Any, **kwargs: Any) -> None:
+        """Walk, the batch's dispatch renaming its stage into place once the walk has seen its disk."""
+        walk(*args, **kwargs)
+        if args[1] == disk.id and kwargs.get("depth") == 0:
+            stage.rename(Path(disk.path) / "Rookie")
+
+    monkeypatch.setattr(reads, "_walk", filing)
+    batch_since = max(stage.stat().st_mtime, stage.stat().st_ctime) + 100
+
+    assert reads._walk_orphans(config, clock.now, batch_since) == ()
+
+
 def _stage(disk_path: str | Path, name: str, *, touched: float | None = None) -> Path:
     """Make a dispatch stage on a disk.
 
