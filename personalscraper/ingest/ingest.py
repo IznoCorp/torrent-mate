@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from personalscraper.api.torrent._base import scoped, scoped_hashes, tags_to_take, triage_skip_reason
 from personalscraper.api.torrent._errors import (
@@ -215,7 +215,7 @@ def _load_clonefile() -> Callable[[bytes, bytes, int], int] | None:
         return None
     clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
     clonefile.restype = ctypes.c_int
-    return clonefile  # type: ignore[no-any-return]
+    return cast("Callable[[bytes, bytes, int], int]", clonefile)
 
 
 _CLONEFILE = _load_clonefile()
