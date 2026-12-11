@@ -82,7 +82,7 @@
     },
     "error_label": "Error:",
     "no_client": "No torrent client configured. Check config/torrent.json5.",
-    "not_own": "{{info_hash}} is not a torrent of production: absent from the client, or a sandbox's. Nothing was changed."
+    "not_own": "{{info_hash}} is not a torrent of this environment: absent from the client, or another environment's. Nothing was changed."
   },
   "spine": {
     "rescrape": {

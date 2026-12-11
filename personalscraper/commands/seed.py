@@ -58,6 +58,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.api.torrent._base import HashLookup, TorrentItem
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.conf.models.config import Config
 
 log = get_logger("cli.seed")
@@ -80,19 +81,19 @@ def _seed_tag(scope: object) -> str:
     return SEED_ONLY if isinstance(scope, ProductionScope) else SEED_PURE
 
 
-def _own_torrent(client: HashLookup, info_hash: str, scope: ProductionScope) -> TorrentItem:
-    """Return the torrent of a hash, refusing one that is not production's.
+def _own_torrent(client: HashLookup, info_hash: str, scope: ClientScope) -> TorrentItem:
+    """Return the torrent of a hash, refusing one that is not this instance's.
 
     Args:
         client: The torrent client.
         info_hash: The hash asked for.
-        scope: Production's scope.
+        scope: The instance's scope.
 
     Returns:
         The torrent.
 
     Raises:
-        typer.Exit: Code 1 when the client holds no such torrent, or a sandbox does.
+        typer.Exit: Code 1 when the client holds no such torrent, or another instance does.
     """
     own, _foreign = lookup_scoped(client, {info_hash.lower()}, scope)
     if not own:
@@ -116,16 +117,16 @@ def seed_mark(
     """Mark a torrent already in the client as seeded only, never triaged.
 
     The tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, written with the
-    instance tag it is read with, and refused on a torrent that is not production's.
-    Idempotent: tagging a torrent that already carries them is a no-op at the client level.
+    instance tag it is read with. Under any scope it is refused on a torrent that is not the
+    instance's. Idempotent: tagging a torrent that already carries them is a no-op at the client level.
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
         info_hash: Lowercase-hex info hash of the torrent to tag.
 
     Raises:
-        typer.Exit: Exit code 1 when no torrent client is configured, or, under
-            ``production_scope``, when the torrent is not production's.
+        typer.Exit: Exit code 1 when no torrent client is configured, or, under a scope,
+            when the torrent is not the instance's.
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
@@ -139,7 +140,8 @@ def seed_mark(
         scope = config.torrent.active_scope()
         marker = _seed_tag(scope)
         tags = [marker]
-        if isinstance(scope, ProductionScope):
+        if scope is not None:
+            # A sandbox's seed-pure decides what prod v0 ingests: never on another instance's torrent.
             tags += tags_to_take(_own_torrent(app_context.torrent_client, info_hash, scope), scope)
         app_context.torrent_client.add_tags(info_hash, tags)
         log.info("seed_marked", info_hash=info_hash, tag=marker)
@@ -157,7 +159,7 @@ def seed_unmark(
     """Remove the seeded-only mark from a torrent in the client.
 
     The tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, the instance tag
-    staying, and refused on a torrent that is not production's.
+    staying. Under any scope it is refused on a torrent that is not the instance's.
     Idempotent: removing the tag from a torrent that does not carry it is a no-op at the
     client level.
 
@@ -166,8 +168,8 @@ def seed_unmark(
         info_hash: Lowercase-hex info hash of the torrent to untag.
 
     Raises:
-        typer.Exit: Exit code 1 when no torrent client is configured, or, under
-            ``production_scope``, when the torrent is not production's.
+        typer.Exit: Exit code 1 when no torrent client is configured, or, under a scope,
+            when the torrent is not the instance's.
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
@@ -180,7 +182,7 @@ def seed_unmark(
             raise typer.Exit(code=1)
         scope = config.torrent.active_scope()
         marker = _seed_tag(scope)
-        if isinstance(scope, ProductionScope):
+        if scope is not None:
             _own_torrent(app_context.torrent_client, info_hash, scope)
         app_context.torrent_client.remove_tags(info_hash, [marker])
         log.info("seed_unmarked", info_hash=info_hash, tag=marker)

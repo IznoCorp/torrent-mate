@@ -82,7 +82,7 @@
     },
     "error_label": "Erreur :",
     "no_client": "Aucun client torrent configuré. Vérifiez config/torrent.json5.",
-    "not_own": "{{info_hash}} n'est pas un torrent de la production : absent du client, ou à un environnement d'essai. Rien n'a été changé."
+    "not_own": "{{info_hash}} n'est pas un torrent de cet environnement : absent du client, ou à un autre environnement. Rien n'a été changé."
   },
   "spine": {
     "rescrape": {
