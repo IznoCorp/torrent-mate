@@ -647,17 +647,19 @@ def test_a_folder_dropped_by_hand_starts_at_arrived(reads: CardReads, repository
     assert reads.queue(_actor(ALICE)).arrivals == ()
 
 
-def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
-    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
-) -> None:
-    """Row 410 (D16): a folder a batch run staged is the grabs of its wanted rows, never a folder dropped by hand.
+SILO_FOLDER = "/staging/001-TV Shows/Silo (2023)"
 
-    Its tunnel names no torrent nor wanted row; the provenance places two seasons' torrents in its
-    folder: the card is titled and postered by their follow, asked by their requesters, its four
-    rungs before « arrivé » done — requested when the first was, grabbed when the last was.
+
+def _silo_seasons(*more: Acquisition) -> list[Acquisition]:
+    """Build the two Silo seasons a batch run staged in one folder, asked by Alice then by Bob.
+
+    Args:
+        *more: Other acquisitions the provenance places in the same folder.
+
+    Returns:
+        Them, the seasons first.
     """
-    folder = "/staging/001-TV Shows/Silo (2023)"
-    acquisitions.staged[folder] = [
+    return [
         _acquisition(
             1,
             ALICE,
@@ -678,27 +680,65 @@ def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
             grabbed_at=40,
             poster="https://image.example/silo.jpg",
         ),
+        *more,
     ]
-    repository.save(
-        _tunnel(
-            "t-batch",
-            info_hash=None,
-            wanted_id=None,
-            kind=None,
-            season=None,
-            episode=None,
-            release_name="Silo (2023)",
-            chosen_at=None,
-            staging_path=folder,
-            created_at=500,
-            rung=Rung.DISPATCH,
-            state=TunnelState.RUNNING,
-            rungs=[
-                *_passed(Rung.INGEST, Rung.SORT, Rung.SCRAPE, start=500),
-                RungEntry(Rung.DISPATCH, RungState.RUNNING, 530),
-            ],
-        )
-    )
+
+
+def _batch_tunnel(tunnel_id: str, **fields: object) -> Tunnel:
+    """Build the tunnel a batch run's staged folder opened: no torrent nor wanted row, dispatching.
+
+    Args:
+        tunnel_id: Its id.
+        **fields: The fields that differ.
+
+    Returns:
+        The tunnel.
+    """
+    values: dict[str, object] = {
+        "info_hash": None,
+        "wanted_id": None,
+        "kind": None,
+        "season": None,
+        "episode": None,
+        "release_name": "Silo (2023)",
+        "chosen_at": None,
+        "staging_path": SILO_FOLDER,
+        "created_at": 500,
+        "rung": Rung.DISPATCH,
+        "state": TunnelState.RUNNING,
+        "rungs": [
+            *_passed(Rung.INGEST, Rung.SORT, Rung.SCRAPE, start=500),
+            RungEntry(Rung.DISPATCH, RungState.RUNNING, 530),
+        ],
+    }
+    values.update(fields)
+    return _tunnel(tunnel_id, **values)
+
+
+def _carries_nothing(card: Card) -> bool:
+    """Whether a staged folder's card carries no acquisition: its folder's name, no poster, nobody asking.
+
+    Args:
+        card: The card.
+
+    Returns:
+        Whether it is the card of a folder dropped by hand.
+    """
+    return (card.title, card.poster, card.requesters, card.dropped_by_hand) == ("Silo (2023)", None, (), True)
+
+
+def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """Row 410 (D16): a folder a batch run staged is the grabs of its wanted rows, never a folder dropped by hand.
+
+    Its tunnel names no torrent nor wanted row; the provenance places two seasons' torrents in its
+    folder: the card is titled and postered by their follow, asked by their requesters, its four
+    rungs before « arrivé » done — requested when the first was, grabbed when the last was.
+    """
+    acquisitions.staged[SILO_FOLDER] = _silo_seasons()
+    folders.held.append(StagedFolder(SILO_FOLDER, series=True))
+    repository.save(_batch_tunnel("t-batch"))
 
     card = _only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals)
 
@@ -707,6 +747,99 @@ def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
     assert [stage.state for stage in card.ladder[:4]] == [StageState.DONE] * 4
     assert (_rung(card.ladder, LadderRung.REQUESTED).at, _rung(card.ladder, LadderRung.GRABBED).at) == (10, 40)
     assert _only(reads.queue(_actor(BOB)).arrivals).journey_id == TunnelId("t-batch")
+
+
+def test_a_staged_folder_s_journey_is_the_ladder_its_card_carries(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """Row 410 (review round 1): the journey reads the folder's grabs as the queue does, for whoever asked."""
+    acquisitions.staged[SILO_FOLDER] = _silo_seasons()
+    folders.held.append(StagedFolder(SILO_FOLDER, series=True))
+    repository.save(_batch_tunnel("t-batch"))
+
+    card = _only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals)
+
+    assert reads.journey(_actor(BOB), TunnelId("t-batch")) == card.ladder
+
+
+def test_a_staged_folder_never_carries_another_medium_s_grab(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """Row 410 (review round 1): a grab of another medium in the folder names nothing on the tunnel's card.
+
+    The provenance also places a film Bob asked for in the folder, sorted first: it gives the card
+    neither its title, nor its poster, nor a requester, nor a date.
+    """
+    stray = _acquisition(
+        3,
+        BOB,
+        title="Matrix",
+        kind=TunnelKind.MOVIE,
+        media_key=FILM,
+        season=None,
+        episode=None,
+        enqueued_at=1,
+        last_search_at=99,
+        grabbed_at=99,
+        poster="https://image.example/matrix.jpg",
+    )
+    acquisitions.staged[SILO_FOLDER] = [stray, *_silo_seasons()[:1]]
+    folders.held.append(StagedFolder(SILO_FOLDER, series=True))
+    repository.save(_batch_tunnel("t-batch"))
+
+    card = _only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals)
+
+    assert (card.title, card.poster) == ("Silo", "https://image.example/silo.jpg")
+    assert [one.account_id for one in card.requesters] == [ALICE]
+    assert (_rung(card.ladder, LadderRung.REQUESTED).at, _rung(card.ladder, LadderRung.GRABBED).at) == (10, 30)
+    assert reads.queue(_actor(BOB)).arrivals == ()
+
+
+def test_a_staged_folder_with_no_medium_yet_carries_nothing(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """Row 410 (review round 1): until its scrape names the medium, a folder's grabs are not the tunnel's."""
+    acquisitions.staged[SILO_FOLDER] = _silo_seasons()
+    folders.held.append(StagedFolder(SILO_FOLDER, series=True))
+    repository.save(_batch_tunnel("t-batch", media_key=None))
+
+    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"folder_left_at": 560}, id="its-folder-left"),
+        pytest.param({"filed_path": "/disk/TV Shows/Silo (2023)"}, id="its-medium-filed"),
+    ],
+)
+def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    folders: FakeFolders,
+    fields: dict[str, object],
+) -> None:
+    """Row 410 (review round 1): a later folder staged under the same name never lends its grabs to an old tunnel.
+
+    The tunnel's ``staging_path`` stays its last once its folder left; the provenance there now
+    places the grabs of the folder staged after it.
+    """
+    acquisitions.staged[SILO_FOLDER] = _silo_seasons()
+    folders.held.append(StagedFolder(SILO_FOLDER, series=True))
+    repository.save(_batch_tunnel("t-old", **fields))
+
+    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals))
+
+
+def test_a_tunnel_whose_folder_is_not_staged_carries_nothing(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 410 (review round 1): a tunnel whose folder the staging no longer lists carries no grab from its path."""
+    acquisitions.staged[SILO_FOLDER] = _silo_seasons()
+    repository.save(_batch_tunnel("t-gone"))
+
+    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals))
 
 
 def test_a_done_tunnel_has_no_card_but_keeps_its_journey(

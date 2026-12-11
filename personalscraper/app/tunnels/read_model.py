@@ -1129,7 +1129,9 @@ class CardReads:
         tunnel = self._tunnels.get(journey_id)
         if tunnel is None:
             return None
-        card = self._tunnel_card(tunnel)
+        # The same owners the queue reads, so a staged folder's ladder is the one its card carries.
+        staged = {self._media_id(folder.path) for folder in self._folders.staged_folders()}
+        card = self._tunnel_card(tunnel, owners=staged_owners(self._tunnels.listed(), staged, self._staging_root))
         return card.ladder if self._readable(actor, card) else None
 
     @requires("readStaging")
@@ -1253,7 +1255,15 @@ class CardReads:
             Its card.
         """
         acquisition = self._acquisitions.acquisition(tunnel.wanted_id) if tunnel.wanted_id is not None else None
-        carried = self._carried(tunnel) if acquisition is None else ()
+        media_id = self._media_id(tunnel.staging_path)
+        owns = (
+            media_id is not None
+            and (owners or {}).get(media_id) == tunnel.id
+            and not tunnel.filed
+            and tunnel.folder_left_at is None
+        )
+        # Only the folder the tunnel owns now holds its grabs: never a later folder of the same name.
+        carried = self._carried(tunnel) if acquisition is None and owns else ()
         # The acquisition that names the medium: the tunnel's own, else the first its folder carries.
         named = acquisition if acquisition is not None else (carried[0] if carried else None)
         dropped = tunnel.info_hash is None and tunnel.wanted_id is None and not carried
@@ -1275,13 +1285,6 @@ class CardReads:
         closure = None
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is not None and tunnel.closed_at is not None:
             closure = Closure(tunnel.closure_reason, tunnel.closed_at, tunnel.closure_winner)
-        media_id = self._media_id(tunnel.staging_path)
-        owns = (
-            media_id is not None
-            and (owners or {}).get(media_id) == tunnel.id
-            and not tunnel.filed
-            and tunnel.folder_left_at is None
-        )
         return Card(
             journey_id=tunnel.id,
             title=title,
@@ -1311,21 +1314,26 @@ class CardReads:
 
         A folder a batch run staged opens a tunnel of its own, with no torrent and no wanted row
         (``arrivals``, « left by the batch »); the torrents ``staging_provenance`` holds in that folder
-        are still the grabs of wanted rows, and their medium is the tunnel's once its key is known.
+        are still the grabs of wanted rows. Only those of the tunnel's own medium are its: until its
+        scrape names that medium, the folder may hold another's grabs, so it carries none. The caller
+        asks only for a tunnel that owns its folder now.
 
         Args:
             tunnel: The tunnel.
 
         Returns:
-            Those acquisitions; none for a tunnel of a torrent or of a wanted row, one with no folder,
-            or a folder the provenance holds nothing open in.
+            Those acquisitions; none for a tunnel of a torrent or of a wanted row, one with no folder
+            or no medium yet, or a folder the provenance holds nothing open of its medium in.
         """
-        if tunnel.wanted_id is not None or tunnel.info_hash is not None or tunnel.staging_path is None:
+        if (
+            tunnel.wanted_id is not None
+            or tunnel.info_hash is not None
+            or tunnel.staging_path is None
+            or tunnel.media_key is None
+        ):
             return ()
         return tuple(
-            one
-            for one in self._acquisitions.acquisitions_in(tunnel.staging_path)
-            if tunnel.media_key is None or one.media_key == tunnel.media_key
+            one for one in self._acquisitions.acquisitions_in(tunnel.staging_path) if one.media_key == tunnel.media_key
         )
 
     def _folder_card(self, folder: StagedFolder) -> Card:
