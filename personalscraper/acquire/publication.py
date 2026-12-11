@@ -1020,7 +1020,7 @@ class PublicationService:
         source, tracker = publication.source_hash, publication.tracker
         claimed = self._claimed(publication)
         if claimed is not None:
-            for entry in self._client.get_by_hashes({claimed}):
+            for entry in self._own(claimed):
                 injection.resume_and_tag(entry.hash, entry.save_path)
         keeper = self._publishers.get(tracker)
         drafts = self._drafts_of(keeper, tracker) if isinstance(keeper, DraftKeeper) else None

@@ -256,3 +256,15 @@ def test_a_sandbox_still_marks_seed_pure(test_config: Config) -> None:
 
     assert result.exit_code == 0, result.output
     assert client.added == [(_PREPROD, [SEED_PURE])]
+
+
+@pytest.mark.parametrize("verb", ["mark", "unmark"])
+@pytest.mark.parametrize("info_hash", [_BY_HAND, _DEV, "9" * 40], ids=["prod", "dev", "absent"])
+def test_a_sandbox_leaves_another_instances_torrent_alone(test_config: Config, verb: str, info_hash: str) -> None:
+    """The preprod never tags nor untags prod's or dev's torrent: ``seed-pure`` decides prod v0's ingest."""
+    client = _TagsOnlyClient()
+
+    result = _run(["seed", verb, info_hash], test_config, SCOPED_TORRENT_CONFIG, client)
+
+    assert result.exit_code == 1, result.output
+    assert (client.added, client.removed) == ([], [])

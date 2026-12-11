@@ -40,6 +40,8 @@ from tests.acquire.test_publication import (
     World,
     _die,
     _listed,
+    _production,
+    _scoped,
 )
 
 _OTHER = "b" * 40
@@ -482,6 +484,28 @@ def test_killed_at_the_saving_or_after(world: World, monkeypatch: pytest.MonkeyP
 
     assert len(keeper.saved) == 1
     _assert_shared_draft(world, state)
+
+
+@pytest.mark.parametrize(
+    ("shape", "taken_by"), [(_scoped, "prod"), (_production, "tm-preprod")], ids=["sandbox", "production"]
+)
+def test_a_saving_left_on_an_entry_another_instance_took_leaves_it_alone(
+    world: World, shape: Any, taken_by: str
+) -> None:
+    """The entry is another instance's by the time the pass settles: neither resumed nor tagged."""
+    shape(world)
+    keeper = _keeper(world)
+    keeper.save_error = Killed()
+    with pytest.raises(Killed):
+        _draft(world)
+    built = world.built_hash()
+    resumed = list(world.client.resumed)
+    world.client.change(built, category=taken_by)
+
+    world.service().settle_publications()
+
+    assert world.client.resumed == resumed
+    assert (world.client.tags_added, world.client.deleted) == ({}, [])
 
 
 def _write_dies_after_the_search(world: World) -> Any:
