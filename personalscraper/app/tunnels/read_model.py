@@ -37,8 +37,8 @@ from __future__ import annotations
 import hashlib
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from os import PathLike
 from pathlib import PurePath, PurePosixPath
@@ -82,6 +82,7 @@ __all__ = [
     "RequesterVia",
     "Stage",
     "StageState",
+    "StageWait",
     "StagedFolder",
     "StagedFolderFacts",
     "StagingBuckets",
@@ -123,6 +124,16 @@ class StageState(StrEnum):
     ASIDE = "aside"
     SKIPPED = "skipped"
     PENDING = "pending"
+
+
+class StageWait(StrEnum):
+    """Why a rung waits its turn, never a block: nothing stopped it, nobody lifts it (the contract's ``BlockReason``).
+
+    ``medium_held``: the tunnel was refused at its media folder's lock, which a sibling tunnel holds while
+    it files the same medium (a season of the same show); it climbs again once that filing ends.
+    """
+
+    MEDIUM_HELD = "medium_held"
 
 
 class RequesterVia(StrEnum):
@@ -239,6 +250,17 @@ class AcquisitionFacts(Protocol):
         """
         ...
 
+    def grabbed_by(self, info_hash: str) -> Acquisition | None:
+        """Read the acquisition that grabbed a torrent, whatever its status.
+
+        Args:
+            info_hash: The torrent's hash, in any letter case.
+
+        Returns:
+            The oldest wanted row holding that hash; ``None`` for a torrent no acquisition grabbed.
+        """
+        ...
+
 
 class DownloadFacts(Protocol):
     """Where the card reads the client's torrents."""
@@ -337,7 +359,7 @@ class Stage:
         rung: Which rung.
         state: How it stands.
         at: When it was passed, or since when it runs; ``None`` when unknown or not reached.
-        reason: Why it is blocked, while it is.
+        reason: Why it is blocked, while it is; or why it waits its turn (:class:`StageWait`).
         resumes: Who lifts that block; ``None`` on a rung not stopped.
         blocked_since: When it stopped.
         details: What the block names beside its reason (tracker, threshold, provider, size).
@@ -349,7 +371,7 @@ class Stage:
     rung: LadderRung
     state: StageState
     at: int | None = None
-    reason: BlockReason | None = None
+    reason: BlockReason | StageWait | None = None
     resumes: Resumes | None = None
     blocked_since: int | None = None
     details: BlockDetails = field(default_factory=dict)
@@ -487,6 +509,9 @@ _VERIFIED: Final = frozenset({Rung.PLEX})
 
 #: The states a stopped or moving step lends the rung that carries it.
 _STANDING: Final = frozenset({StageState.NOW, StageState.WAITING, StageState.BLOCKED})
+
+#: The states of a rung a tunnel stands on while it moves: running, or waiting its turn.
+_MOVING: Final = frozenset({StageState.NOW, StageState.WAITING})
 
 #: The tunnel states still on their way.
 _OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
@@ -859,6 +884,19 @@ def _pending_shelf() -> Stage:
     return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
 
 
+def _waiting_on_medium(stage: Stage) -> Stage:
+    """Lay a rung, and the step it stands on, waiting for the media folder a sibling tunnel holds.
+
+    Args:
+        stage: The rung the tunnel stands on, running or waiting.
+
+    Returns:
+        It waiting, its reason ``medium_held``; its steps done or not reached kept as they are.
+    """
+    steps = tuple(_waiting_on_medium(step) if step.state in _MOVING else step for step in stage.steps)
+    return replace(stage, state=StageState.WAITING, reason=StageWait.MEDIUM_HELD, steps=steps)
+
+
 def _arrived(tunnel: Tunnel) -> Stage:
     """Lay « arrivé »: the tunnel's ingest, or its opening for a tunnel that has no ingest.
 
@@ -1038,6 +1076,7 @@ class CardReads:
         owner: CardRequester,
         staging_root: str | PathLike[str],
         trackers: TrackerFacts | None = None,
+        medium_waits: Callable[[TunnelId], bool] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1051,9 +1090,12 @@ class CardReads:
             staging_root: The staging root a ``mediaId`` is relative to.
             trackers: The trackers that do not answer; ``None`` when no health record is wired, and no
                 outage is then read.
+            medium_waits: Whether a tunnel's last execution was refused at a media folder's lock still
+                held (``tunnel_waits_on_held``); ``None`` when none is wired, and no such wait is read.
         """
         self._tunnels = tunnels
         self._trackers = trackers
+        self._medium_waits = medium_waits
         self._acquisitions = acquisitions
         self._downloads = downloads
         self._folders = folders
@@ -1266,6 +1308,14 @@ class CardReads:
         carried = self._carried(tunnel) if acquisition is None and owns else ()
         # The acquisition that names the medium: the tunnel's own, else the first its folder carries.
         named = acquisition if acquisition is not None else (carried[0] if carried else None)
+        # Until its scrape names the medium, the grab says it: the wanted row that grabbed the hash,
+        # whatever its status, so a season waiting on its show's lock is known on its way (row 420).
+        # Its identity only — a closed row is no acquisition the card names (row 100).
+        grabbed = None
+        if tunnel.media_key is None:
+            grabbed = acquisition
+            if grabbed is None and tunnel.info_hash is not None:
+                grabbed = self._acquisitions.grabbed_by(tunnel.info_hash)
         dropped = tunnel.info_hash is None and tunnel.wanted_id is None and not carried
         if acquisition is not None:
             requesters = acquisition.requesters
@@ -1290,14 +1340,15 @@ class CardReads:
             title=title,
             kind=tunnel.kind
             or (acquisition.kind if acquisition is not None else None)
-            or (folder.kind if folder is not None else None),
-            media_key=tunnel.media_key,
+            or (folder.kind if folder is not None else None)
+            or (grabbed.kind if grabbed is not None else None),
+            media_key=grabbed.media_key if grabbed is not None else tunnel.media_key,
             info_hash=tunnel.info_hash,
             ladder=self._tunnel_ladder(tunnel, acquisition, carried),
             requesters=requesters,
             trigger=named.trigger if named is not None else None,
-            season=tunnel.season,
-            episode=tunnel.episode,
+            season=grabbed.season if grabbed is not None else tunnel.season,
+            episode=grabbed.episode if grabbed is not None else tunnel.episode,
             release=tunnel.release_name,
             plex_match=self._plex_match(tunnel),
             failed_step=tunnel.failed_step,
@@ -1463,13 +1514,33 @@ class CardReads:
             enriched,
             _laid(LadderRung.SHELVED, tunnel, _FILED, done_on=_DISPATCHED),
         )
-        return (
+        ladder = (
             *before,
             _arrived(tunnel),
             _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
             _carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)),
             _verified(tunnel),
         )
+        if not self._waits_on_medium(tunnel):
+            return ladder
+        # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.
+        standing = next((index for index, stage in enumerate(ladder) if stage.state in _MOVING), None)
+        if standing is None:
+            return ladder
+        return (*ladder[:standing], _waiting_on_medium(ladder[standing]), *ladder[standing + 1 :])
+
+    def _waits_on_medium(self, tunnel: Tunnel) -> bool:
+        """Whether a tunnel on its way waits for the lock of a media folder another tunnel holds.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Whether its last execution was refused at a lock still held; ``False`` for a tunnel
+            blocked or at its end, or with no wait wired.
+        """
+        moving = tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING)
+        return moving and self._medium_waits is not None and self._medium_waits(tunnel.id)
 
     def _kept_newer(self, tunnel: Tunnel) -> tuple[FilingUnit, ...]:
         """The episodes a season pack's filing left to a release chosen later (BK4).

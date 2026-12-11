@@ -857,6 +857,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
+    from personalscraper.lock import tunnel_locks_dir_for, tunnel_waits_on_held  # noqa: PLC0415 — idem
 
     acquire_db = config.acquire.db_path
     index_db = config.indexer.db_path
@@ -886,6 +887,8 @@ def _build_tunnel_services(
         """
         return credentials.system_actor().account_id
 
+    locks_dir = tunnel_locks_dir_for(config.paths.data_dir)
+
     def open_cards() -> CardReads:
         """Build the card reads for one call: the owner named now, the stores opened by each read.
 
@@ -904,6 +907,7 @@ def _build_tunnel_services(
                 open_store=lambda: build_acquire_store(config.acquire),
                 names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
             ),
+            medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
         )
 
     return TunnelServices(

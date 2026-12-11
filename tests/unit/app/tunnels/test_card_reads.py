@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.read_model import (
     Stage,
     StagedFolder,
     StageState,
+    StageWait,
     TrackerDown,
     TrackerOutage,
     media_id_for,
@@ -109,6 +110,18 @@ class FakeAcquisitions:
             Those staged there.
         """
         return list(self.staged.get(folder, []))
+
+    def grabbed_by(self, info_hash: str) -> Acquisition | None:
+        """Read the acquisition that grabbed a torrent, whatever its status.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The oldest held row holding that hash, or ``None``.
+        """
+        holding = [one for one in self.rows.values() if (one.grabbed_hash or "").lower() == info_hash.lower()]
+        return min(holding, key=lambda one: one.wanted_id, default=None)
 
 
 @dataclass
@@ -409,6 +422,36 @@ def test_a_tunnel_blocked_library_full_blocks_the_shelving(
         assert stage.details == {"size": 4_000_000_000}
     assert _rung(shelved.steps, LadderRung.SORTED).state is StageState.DONE
     assert _rung(card.ladder, LadderRung.VERIFIED).state is StageState.PENDING
+
+
+def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """Row 419 (D21): ingested, refused at the sort by the lock a sibling's filing holds — « arrivé » says it waits.
+
+    A tunnel the lock port says no wait for keeps running on « arrivé », with no reason.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_tunnel("t-sibling", rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST)))
+    repository.save(
+        _tunnel("t-other", info_hash="b" * 40, rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST))
+    )
+    reads = CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        medium_waits=lambda tunnel_id: tunnel_id == "t-sibling",
+    )
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+    waiting = _rung(cards[TunnelId("t-sibling")].ladder, LadderRung.ARRIVED)
+    moving = _rung(cards[TunnelId("t-other")].ladder, LadderRung.ARRIVED)
+
+    assert (waiting.state, waiting.reason, waiting.resumes) == (StageState.WAITING, StageWait.MEDIUM_HELD, None)
+    assert (moving.state, moving.reason) == (StageState.NOW, None)
 
 
 def test_a_lifted_block_is_in_its_rungs_blocks(
@@ -1563,6 +1606,28 @@ def test_a_direct_add_s_card_names_no_wanted_row(reads: CardReads, repository: T
     repository.save(_tunnel("t-direct", wanted_id=None, info_hash="d" * 40))
 
     assert _only(reads.queue(_actor(OWNER)).arrivals).wanted_id is None
+
+
+def test_an_unidentified_tunnel_names_the_medium_and_season_its_torrent_was_grabbed_for(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 420: before its scrape, a tunnel's card is the medium and season the closed row grabbed its hash for.
+
+    The Rookie's season 3 pack waits on its show's medium lock before sort: the tunnel holds no identity
+    yet, and its season's wanted row is done, so it names no acquisition (row 100). Its card still
+    carries that row's medium and season, so the media sheet knows the season is on its way.
+    """
+    acquisitions.add(
+        _acquisition(1, OWNER, kind=TunnelKind.SEASON, status="done", season=3, episode=None, grabbed_hash="b" * 40)
+    )
+    repository.save(
+        _tunnel("t-waiting", wanted_id=None, info_hash="b" * 40, media_key=None, kind=None, season=None, episode=None)
+    )
+
+    card = _only(reads.queue(_actor(OWNER)).arrivals)
+
+    assert (card.media_key, card.kind, card.season, card.episode) == (SHOW, TunnelKind.SEASON, 3, None)
+    assert card.wanted_id is None
 
 
 def test_a_staged_folder_s_kind_comes_from_its_directory(

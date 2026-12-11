@@ -111,8 +111,11 @@ function SeasonDetails({
   const waiting = useQueuedSeasons(follow.title);
   const askedInFlight = useAskedInFlight();
   // WHETHER THE SEASON'S WHOLE RECOVERY IS LIVE, followed or not (Q5), and
-  // whether the engine launched it (Q19) — undefined when nothing recovers it.
-  const recovery = useAskedSeasons(follow.title).get(season[0]);
+  // whether the engine launched it (Q19) — undefined when nothing recovers it. A
+  // tunnel's card is titled with its release: matched by the medium's identity,
+  // as the sheet's rows match it (row 420).
+  const ids = follow.ids ?? heldIdentity(follow.title)?.ids ?? undefined;
+  const recovery = useAskedSeasons(follow.title, ids).get(season[0]);
   const askedOnce = recovery !== undefined;
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());

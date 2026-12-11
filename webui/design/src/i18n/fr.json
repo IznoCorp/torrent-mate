@@ -754,6 +754,7 @@
       "seasonWaitingOnPipeline": "En file — pipeline en cours",
       "seasonRequested": "Demandée",
       "seasonRequestedAutomatic": "Demandée · auto",
+      "seasonOnItsWay": "En route",
       "episodeState": {
         "in_library": "En médiathèque",
         "to_grab": "À récupérer",
@@ -2356,6 +2357,7 @@
       "ratioWithoutThreshold": "Différé : le ratio sur {{tracker}} est trop bas, et ce tracker n'a aucun seuil réglé.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
+        "medium_held": "En file — attend qu'un autre téléchargement du même média soit rangé, puis repart seul.",
         "plex_match": "Le match Plex attend votre confirmation.",
         "ratio_below_threshold": "Différé : le ratio sur {{tracker}} est sous son seuil de {{minimum}}.",
         "insufficient_space": "Différé : pas assez d'espace sur le disque de staging pour le recevoir.",

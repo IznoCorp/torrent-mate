@@ -204,6 +204,20 @@ export const offCatalogueMark = cva(
 
 // ── The season tree ─────────────────────────────────────────────────────────
 
+/**
+ * A mark that leads a season's count in its row's head — a live recovery's chip and the rung
+ * its card stands on. A layout, not a look: the chip inside is the design system's own.
+ *
+ * IT LEADS THE COUNT: the disclosure orders it before the fraction (`data-before-count`), so
+ * « 0/14 » keeps the column every season's count stands in. Where the row is too narrow to hold
+ * it beside the count and the shortfall — the follow panel, a phone — it takes a line of its own
+ * under the head, starting where « Saison n » starts, rather than pushing the shortfall onto one.
+ */
+export const seasonLeadMark = cva(
+  "inline-flex items-center gap-4 @max-[560px]/season:order-2 @max-[560px]/season:basis-full " +
+    "@max-[560px]/season:ps-[calc(20px+var(--spacing-4))]",
+);
+
 /** The season's fraction, at the end of its summary. */
 export const seasonFraction = cva(
   "sfr ml-auto [font-family:ui-monospace,SFMono-Regular,Menlo,monospace] text-3 font-semibold " +

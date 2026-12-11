@@ -20,10 +20,15 @@ WHAT IT HOLDS:
                        « Chercher maintenant », no « Aucune release conforme » on its Suivis card.
   R-season-recovery-g  the row's half: on the two automatic subjects the row's ONE chip reads
                        « Demandée · auto » — never a second chip; on the manual subject no « auto ».
+  R-season-recovery-h  the row's head (row 420): the mark and its rung never stand between the count
+                       and the shortfall — the count and « N manquant(s) » share the line « Saison n »
+                       opens, as on every season, and the mark leads the count on that line or takes
+                       a line of its own under it; on the media sheet and the follow panel, on a
+                       phone and on a desktop.
 """
 import asyncio
 
-from common import PANEL_IN, SETTLED, Journal, open_page, browser_channel, chrome_launch_args
+from common import PANEL_IN, SETTLED, Journal, open_desktop, open_page, browser_channel, chrome_launch_args
 from playwright.async_api import async_playwright
 
 REQUESTED = "Demandée"  # french-ok: the row's mark, asserted as drawn
@@ -83,6 +88,49 @@ ROW = """([title, season]) => {
     fraction: (summary.match(/\\d+\\/\\d+/) || [''])[0],
   };
 }"""
+
+# The head of one series' season row on screen: where its count, its shortfall and its mark stand.
+HEAD = """([title, season]) => {
+  const marks = [...document.querySelectorAll(`[data-asked-season="${CSS.escape(title + '|' + season)}"]`)]
+    .filter((one) => one.checkVisibility({visibilityProperty: true, opacityProperty: true}));
+  const summary = marks.length ? marks[marks.length - 1].closest('summary') : null;
+  if (!summary) return {found: false};
+  const box = (element) => {
+    const rect = element.getBoundingClientRect();
+    return {left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top),
+            bottom: Math.round(rect.bottom)};
+  };
+  const count = summary.querySelector('.sfr');
+  const shortfall = summary.querySelector('[data-part="season/missing"]');
+  const mark = summary.querySelector('[data-part="season/asked"]');
+  const standing = summary.querySelector('[data-part="season/standing"]');
+  return {found: !!(count && shortfall && mark), count: count && box(count), shortfall: shortfall && box(shortfall),
+          mark: mark && box(mark), standing: standing && box(standing)};
+}"""
+
+
+def head_holds(head):
+    """Whether a season row's head keeps its count's line: count and shortfall on it, the mark not between.
+
+    Args:
+        head: What `HEAD` read.
+
+    Returns:
+        True when the count and the shortfall share one line, and the mark (and its rung) either
+        ends before the count on that line or stands on a line below it.
+    """
+    if not head.get("found"):
+        return False
+    count, shortfall = head["count"], head["shortfall"]
+    if abs(shortfall["top"] - count["top"]) > 4 or shortfall["left"] < count["right"]:
+        return False
+    for part in (head["mark"], head.get("standing")):
+        if part is None:
+            continue
+        below = part["top"] >= count["bottom"]
+        if not below and part["right"] > count["left"]:
+            return False
+    return True
 
 
 async def at(page, state, title, season, panel=None):
@@ -158,7 +206,21 @@ async def main():
         journal.check("R-g: a manual recovery's row carries no « auto »",
                       not any("auto" in chip for chip in row.get("infoChips", [])), str(row))
 
+        # THE HEAD KEEPS THE COUNT'S LINE, with a rung beside the mark (arrived) and with none.
+        for case, panel in (("season-card-arrived", "Silo"), ("season-row-requested-sheet", None)):
+            await at(page, case, "Silo", 3, panel=panel)
+            head = await page.evaluate(HEAD, ["Silo", 3])
+            journal.check(f"R-h: at {case}, on a phone, the count and « 1 manquant » share the head's line and "
+                          "the mark does not stand between them", head_holds(head), str(head))
+
         journal.check("no JS error", not errors, str(errors))
+        await context.close()
+        context, page = await open_desktop(browser)
+        for case, panel in (("season-card-arrived", "Silo"), ("season-row-requested-sheet", None)):
+            await at(page, case, "Silo", 3, panel=panel)
+            head = await page.evaluate(HEAD, ["Silo", 3])
+            journal.check(f"R-h: at {case}, on a desktop, the count and « 1 manquant » share the head's line and "
+                          "the mark does not stand between them", head_holds(head), str(head))
         await context.close()
         await browser.close()
     journal.summary()
