@@ -365,6 +365,40 @@ class TestQBitClient:
         assert items[0].progress == 0.5
         client._client.torrents_info.assert_called_once_with(torrent_hashes=["abc"])  # type: ignore[attr-defined]
 
+    def test_listings_leave_out_the_sandboxes_torrents(self) -> None:
+        """Prod never lists a torrent of the dev or preprod sandbox sharing its client.
+
+        The sandboxes file their torrents under ``tm-dev`` / ``tm-preprod`` (or a subcategory);
+        listed, they would hold prod's quiescence gate, enter its work set and its ingest.
+        """
+
+        def torrent(info_hash: str, category: str) -> MagicMock:
+            t = MagicMock()
+            t.hash = info_hash
+            t.name = info_hash
+            t.total_size = 1000
+            t.progress = 0.5
+            t.state = "downloading"
+            t.content_path = "/data"
+            t.category = category
+            t.added_on = 1712345678
+            return t
+
+        client = self._client()
+        client._client.torrents_info.return_value = [  # type: ignore[attr-defined]
+            torrent("prod", ""),
+            torrent("own", "movies"),
+            torrent("near", "tm-devx"),
+            torrent("dev", "tm-dev"),
+            torrent("preprod", "tm-preprod"),
+            torrent("sub", "tm-dev/c411"),
+        ]
+
+        kept = {"prod", "own", "near"}
+        assert {t.hash for t in client.get_completed()} == kept
+        assert client.get_all_hashes() == kept
+        assert {t.hash for t in client.get_by_hashes({"prod", "dev", "preprod"})} == kept
+
     def test_get_by_hashes_empty_short_circuits(self) -> None:
         """get_by_hashes(set()) returns [] WITHOUT querying (a bare query = all torrents)."""
         client = self._client()
