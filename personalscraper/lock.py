@@ -46,8 +46,8 @@ it runs nothing. Its own claims of the lock meanwhile find it held for it. A pro
 parent removes no lock but its own: orphaned, it must not remove the next holder's.
 """
 
+import fcntl
 import hashlib
-import json
 import math
 import os
 import signal
@@ -728,11 +728,12 @@ def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
 
 
 def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
-    """Return ``True`` when a live process holds the dispatch lock of one disk (read-only probe).
+    """Return ``True`` when a process holds the dispatch lock of one disk (non-blocking probe).
 
-    Reads the holder pid the lock's sidecar names (:func:`dispatch_disk_lock` writes it once it holds
-    the flock and removes it before it releases), never taking the lock: a sidecar a crashed holder
-    left names a dead pid, read as free.
+    The kernel's flock on ``<data_dir>/locks/disk/<disk_id>.lock`` is the truth, never the pid its
+    sidecar names: a holder killed outright leaves its sidecar, whose pid a live process may take
+    again, while the kernel released its flock. A shared flock is tried without waiting and given
+    back at once; a holder that meets it in that instant waits as for any other (``dispatch_disk_lock``).
 
     Args:
         disk_id: The configured id of the disk.
@@ -741,21 +742,18 @@ def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
     Returns:
         ``True`` while that disk is being filed onto.
     """
-    sidecar = data_dir / "locks" / _DISK_LOCKS_SUBDIR / f"{disk_id}.lock.json"
     try:
-        pid = int(json.loads(sidecar.read_text())["pid"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-    if pid <= 0:
+        fd = os.open(data_dir / "locks" / _DISK_LOCKS_SUBDIR / f"{disk_id}.lock", os.O_RDONLY)
+    except OSError:
+        # No lock file: no dispatch ever took this disk's lock.
         return False
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # Alive, owned by another user: held, as for ``pipeline.lock``.
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
         return True
-    return True
+    finally:
+        os.close(fd)  # closing the descriptor gives back the shared flock it took
+    return False
 
 
 @contextmanager

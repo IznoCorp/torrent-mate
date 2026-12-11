@@ -7,6 +7,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Iterator
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -630,7 +631,7 @@ def test_the_orphan_sweep_answers_pending_first_then_what_it_found(
 def test_a_stage_a_live_dispatch_writes_is_no_leftover(
     config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A dispatch stage on a disk a tunnel files onto, or while the batch holds the pipeline, is in use."""
+    """A dispatch stage on a disk a tunnel files onto is in use."""
     monkeypatch.setattr(reads, "is_mounted", lambda path: True)
     first, second, _ = config.disks
     for disk in (first, second):
@@ -641,8 +642,93 @@ def test_a_stage_a_live_dispatch_writes_is_no_leftover(
         found = reads._walk_orphans(config, clock.now)
     assert [orphan.path for orphan in found] == [str(Path(second.path) / ".tmp_dispatch_6_series_Rookie")]
 
-    _hold(config, os.getpid())
+
+def test_a_dispatch_that_ends_during_the_walk_leaves_no_leftover(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk lock is read before the walk too: a tunnel that lets its disk go mid-walk wrote no leftover."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    disk = config.disks[0]
+    Path(disk.path).mkdir(parents=True, exist_ok=True)
+    (Path(disk.path) / ".tmp_dispatch_6_series_Rookie").mkdir()
+    holding = ExitStack()
+    holding.enter_context(dispatch_disk_lock(disk.id, config.paths.data_dir))
+    walk = reads._walk
+
+    def ending(*args: Any, **kwargs: Any) -> None:
+        """Walk, the dispatch ending as soon as the walk has begun."""
+        holding.close()
+        walk(*args, **kwargs)
+
+    monkeypatch.setattr(reads, "_walk", ending)
+
     assert reads._walk_orphans(config, clock.now) == ()
+
+
+def _stage(disk_path: str | Path, name: str, *, touched: float | None = None) -> Path:
+    """Make a dispatch stage on a disk.
+
+    Args:
+        disk_path: The disk.
+        name: The medium.
+        touched: Its modification time; now when not given.
+
+    Returns:
+        The stage.
+    """
+    stage = Path(disk_path) / f".tmp_dispatch_6_series_{name}"
+    stage.mkdir(parents=True)
+    if touched is not None:
+        os.utime(stage, (touched, touched))
+    return stage
+
+
+def _swept(system: SystemReads) -> list[str]:
+    """Walk once and answer the names of the entries found.
+
+    Args:
+        system: The reads.
+
+    Returns:
+        The entries' names.
+    """
+    system.locks()
+    system.join_sweep()
+    return sorted(Path(orphan.path).name for orphan in system.locks().sweep.orphans)
+
+
+def test_the_batch_hides_only_the_stages_written_since_it_took_the_pipeline(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under a pipeline run, a stage older than its lock is a leftover still; a fresh one is its dispatch's."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    disk = config.disks[0]
+    left = _stage(disk.path, "Left")
+    started = max(left.stat().st_mtime, left.stat().st_ctime) + 100
+    _stage(disk.path, "Filing", touched=started + 100)
+    (Path(disk.path) / "cat_x").mkdir()
+    (Path(disk.path) / "cat_x" / ".ingest_tmp_Silo").mkdir()
+    _running(store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now))
+    _hold(config, os.getpid())
+    os.utime(config.paths.data_dir / "pipeline.lock", (started, started))
+
+    assert _swept(_reads(config, store, clock)) == [".ingest_tmp_Silo", ".tmp_dispatch_6_series_Left"]
+
+
+def test_a_maintenance_holder_hides_no_stage(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A maintenance command holds the pipeline and writes no stage: every stage is drawn."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    disk = config.disks[0]
+    _stage(disk.path, "Left")
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), AccountId("a"), clock.now
+    )
+    _running(store, request)
+    _hold(config, os.getpid())
+
+    assert _swept(_reads(config, store, clock)) == [".tmp_dispatch_6_series_Left"]
 
 
 def test_an_entry_names_its_disk_and_its_medium(
