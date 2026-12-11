@@ -239,6 +239,17 @@ class AcquisitionFacts(Protocol):
         """
         ...
 
+    def grabbed_by(self, info_hash: str) -> Acquisition | None:
+        """Read the acquisition that grabbed a torrent, whatever its status.
+
+        Args:
+            info_hash: The torrent's hash, in any letter case.
+
+        Returns:
+            The oldest wanted row holding that hash; ``None`` for a torrent no acquisition grabbed.
+        """
+        ...
+
 
 class DownloadFacts(Protocol):
     """Where the card reads the client's torrents."""
@@ -1266,6 +1277,14 @@ class CardReads:
         carried = self._carried(tunnel) if acquisition is None and owns else ()
         # The acquisition that names the medium: the tunnel's own, else the first its folder carries.
         named = acquisition if acquisition is not None else (carried[0] if carried else None)
+        # Until its scrape names the medium, the grab says it: the wanted row that grabbed the hash,
+        # whatever its status, so a season waiting on its show's lock is known on its way (row 420).
+        # Its identity only — a closed row is no acquisition the card names (row 100).
+        grabbed = None
+        if tunnel.media_key is None:
+            grabbed = acquisition
+            if grabbed is None and tunnel.info_hash is not None:
+                grabbed = self._acquisitions.grabbed_by(tunnel.info_hash)
         dropped = tunnel.info_hash is None and tunnel.wanted_id is None and not carried
         if acquisition is not None:
             requesters = acquisition.requesters
@@ -1290,14 +1309,15 @@ class CardReads:
             title=title,
             kind=tunnel.kind
             or (acquisition.kind if acquisition is not None else None)
-            or (folder.kind if folder is not None else None),
-            media_key=tunnel.media_key,
+            or (folder.kind if folder is not None else None)
+            or (grabbed.kind if grabbed is not None else None),
+            media_key=grabbed.media_key if grabbed is not None else tunnel.media_key,
             info_hash=tunnel.info_hash,
             ladder=self._tunnel_ladder(tunnel, acquisition, carried),
             requesters=requesters,
             trigger=named.trigger if named is not None else None,
-            season=tunnel.season,
-            episode=tunnel.episode,
+            season=grabbed.season if grabbed is not None else tunnel.season,
+            episode=grabbed.episode if grabbed is not None else tunnel.episode,
             release=tunnel.release_name,
             plex_match=self._plex_match(tunnel),
             failed_step=tunnel.failed_step,
