@@ -4,8 +4,8 @@ import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
 import { useUiState } from "../../lib/store-access";
-import { FollowsFilters, followFilterInForce, followSortInForce } from "./follows-filters";
-import { followsInView, orderFollows } from "./follow-order";
+import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
+import { FOLLOW_FILTERS, followsInView, orderFollows } from "./follow-order";
 import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { Disclosure } from "../../ui/disclosure";
@@ -202,6 +202,15 @@ export function FollowsTab(): ReactElement {
     content = (
       <div className={sectionClass()} data-part="section"><Skeletons count={5} shape="card" /></div>
     );
+  } else if (term === "" && follows.length > 0 && paused.length === follows.length) {
+    // EVERY FOLLOW IS PAUSED: the list is empty, the fold below is not — never
+    // « Aucun suivi. » above « En pause 1 » (row 410, D13).
+    content = (
+      <Markup
+        className={emptyNote()} data-part="empty-state"
+        html={emptyNoteMarkup(t("screens.acquisition.emptyAllPaused"), t("screens.acquisition.emptyAllPausedBody"))}
+      />
+    );
   } else if (visible.length === 0) {
     content = (
       <Markup
@@ -214,11 +223,16 @@ export function FollowsTab(): ReactElement {
             // wrong here — and the legacy escaped it at exactly this spot.
             term: escapeHtml(state.filter as string),
           })
-        : t("screens.acquisition.emptyNoFollows"),
+        // FOLLOWS HELD, THE PILL KEEPS NONE: never « Aucun suivi. » above « En pause N » (row 410, D13).
+        : follows.length > 0
+          ? t("screens.acquisition.emptyPill", { pill: t(followFilterWord(followFilterInForce(state))) })
+          : t("screens.acquisition.emptyNoFollows"),
       term !== ""
         ? `${t("screens.acquisition.emptyFilterBodyBefore")}<b>${follows.length}</b>${t("screens.acquisition.emptyFilterBodyAfter")}`
-        // `strong`, never `b`: the note draws every `b` as a block, and the « + » is a word of the sentence.
-        : `${t("screens.acquisition.emptyNoFollowsBodyBefore")}<strong>${t("screens.acquisition.emptyNoFollowsBodyPlus")}</strong>${t("screens.acquisition.emptyNoFollowsBodyAfter")}`,
+        : follows.length > 0
+          ? t("screens.acquisition.emptyPillBody", { all: t(followFilterWord(FOLLOW_FILTERS[0])) })
+          // `strong`, never `b`: the note draws every `b` as a block, and the « + » is a word of the sentence.
+          : `${t("screens.acquisition.emptyNoFollowsBodyBefore")}<strong>${t("screens.acquisition.emptyNoFollowsBodyPlus")}</strong>${t("screens.acquisition.emptyNoFollowsBodyAfter")}`,
         )}
       />
     );

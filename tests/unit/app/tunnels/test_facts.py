@@ -196,6 +196,40 @@ class TestAcquisition:
 
         assert listed == [ids["grabbed"]]
 
+    def test_a_staged_folder_s_acquisitions_are_the_grabs_its_provenance_places_in_it(
+        self, test_config: Config
+    ) -> None:
+        """Row 410: the wanted rows grabbed as the torrents in the folder, a done one too; none from another folder."""
+        folder = "/staging/002-TVSHOWS/Breaking Bad (2008)"
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = []
+            for season, info_hash, place in ((1, "1" * 40, folder), (2, "2" * 40, folder), (3, "3" * 40, "/elsewhere")):
+                wanted = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="season",
+                        status="grabbed",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=season,
+                    )
+                )
+                store.wanted.mark_grabbed(wanted, info_hash)
+                store.provenance.upsert_grab(
+                    info_hash, followed_id=followed, media_ref=MediaRef(tvdb_id=81189), kind="season", grabbed_at=30
+                )
+                store.provenance.set_current_path(info_hash, path=f"{place}/Season {season}")
+                ids.append(wanted)
+            store.wanted.mark_done(ids[0])
+
+        read = _facts(test_config).acquisitions_in(folder)
+
+        assert [(one.wanted_id, one.title, one.media_key, one.season) for one in read] == [
+            (ids[0], "Breaking Bad", "tvdb:81189", 1),
+            (ids[1], "Breaking Bad", "tvdb:81189", 2),
+        ]
+
 
 class _Client:
     """A torrent client holding one torrent, or failing."""
