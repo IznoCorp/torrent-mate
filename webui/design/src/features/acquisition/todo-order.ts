@@ -9,6 +9,7 @@
 // order every card by its time alone.
 import type { QueueCard } from "../../lib/engine-queue";
 import type { TrackerOutage } from "../../lib/arrival-slots";
+import type { TriggerHold } from "./trigger-wait";
 import { titleMatches } from "./title-search";
 
 /** The filter's choices, in the order its panel offers them. */
@@ -109,41 +110,76 @@ export function orderTodo(cards: QueueCard[], filter: TodoFilter, sort: TodoSort
   return orderTodoItems(cards, [], filter, sort, search).flatMap((item) => (item.card ? [item.card] : []));
 }
 
-/** One item « À traiter » draws: a medium's card, or a tracker's outage (ruling A of 2026-12-10). */
-export type TodoItem = { card: QueueCard; outage?: undefined } | { card?: undefined; outage: TrackerOutage };
+/**
+ * One item « À traiter » draws: a medium's card, a tracker's outage (ruling A of 2026-12-10), or the
+ * automatic trigger's hold (row 403).
+ */
+export type TodoItem =
+  | { card: QueueCard; outage?: undefined; hold?: undefined }
+  | { card?: undefined; outage: TrackerOutage; hold?: undefined }
+  | { card?: undefined; outage?: undefined; hold: TriggerHold };
 
 // AN OUTAGE IS AN EXTERNAL CAUSE THE ENGINE LIFTS ON ITS OWN: the filter « injoignable » keeps it.
 const OUTAGE_CAUSE: TodoCause = "unreachable";
+// THE TRIGGER'S HOLD IS AN EXTERNAL CAUSE: its downloads leave on their own once it is back on. No filter
+// names it yet — « Tout » keeps it, and its group is the external causes'.
 
 /**
  * An item's cause, as the filter names it.
  *
  * @param item The item.
- * @returns Its cause.
+ * @returns Its cause, or undefined for the trigger's hold, which no filter names.
  */
-function causeOfItem(item: TodoItem): TodoCause {
-  return item.card ? causeOf(item.card) : OUTAGE_CAUSE;
+function causeOfItem(item: TodoItem): TodoCause | undefined {
+  if (item.card) return causeOf(item.card);
+  return item.outage ? OUTAGE_CAUSE : undefined;
 }
 
 /**
- * When an item stopped: a card's, else since when its tracker does not answer.
+ * An item's urgency group: its cause's, the external causes' for the trigger's hold.
+ *
+ * @param item The item.
+ * @returns The group.
+ */
+function groupOf(item: TodoItem): number {
+  const cause = causeOfItem(item);
+  return cause === undefined ? EXTERNAL : GROUP[cause];
+}
+
+/**
+ * When an item stopped: a card's, an outage's since when its tracker does not answer; the hold carries no time.
  *
  * @param item The item.
  * @returns The time, or null when the answer carries none.
  */
 function stoppedAtItem(item: TodoItem): number | null {
-  return item.card ? stoppedAt(item.card) : item.outage.since;
+  if (item.card) return stoppedAt(item.card);
+  return item.outage ? item.outage.since : null;
 }
 
 /**
- * Whether an item holds what was typed: a card by its title, an outage by its tracker's name.
+ * Whether an item holds what was typed: a card by its title, an outage by its tracker's name; the
+ * hold names no title, and is kept only while nothing is typed.
  *
  * @param item The item.
  * @param search What was typed.
  * @returns True when it holds it.
  */
 function itemMatches(item: TodoItem, search: string): boolean {
-  return titleMatches(item.card ? item.card.title : item.outage.tracker, search);
+  if (item.card) return titleMatches(item.card.title, search);
+  return titleMatches(item.outage ? item.outage.tracker : "", search);
+}
+
+/**
+ * Every item of the list, before any filter: the cards, the outages, the trigger's hold.
+ *
+ * @param cards Every card of the list.
+ * @param outages Every outage the queue serves.
+ * @param holds The trigger's hold, if any.
+ * @returns The items, in that order.
+ */
+function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHold[]): TodoItem[] {
+  return [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage })), ...holds.map((hold) => ({ hold }))];
 }
 
 /**
@@ -155,12 +191,14 @@ function itemMatches(item: TodoItem, search: string): boolean {
  * @param filter The filter in force.
  * @param sort The sort in force.
  * @param search What was typed in the filter zone.
+ * @param holds The automatic trigger's hold, when it is off and holds downloads (`triggerHolds`).
  * @returns The items drawn, in their order.
  */
 export function orderTodoItems(
   cards: QueueCard[], outages: TrackerOutage[], filter: TodoFilter, sort: TodoSort, search = "",
+  holds: TriggerHold[] = [],
 ): TodoItem[] {
-  const items: TodoItem[] = [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage }))];
+  const items = itemsOf(cards, outages, holds);
   const kept = items.filter((item) => (filter === "all" || causeOfItem(item) === filter) && itemMatches(item, search));
   const time = stoppedAtItem;
   if (sort === "newest") return kept.sort((left, right) => newestFirst(time(left), time(right)));
@@ -169,8 +207,7 @@ export function orderTodoItems(
     if (one === null || other === null) return newestFirst(one, other);
     return one - other;
   });
-  return kept.sort((left, right) => GROUP[causeOfItem(left)] - GROUP[causeOfItem(right)]
-    || newestFirst(time(left), time(right)));
+  return kept.sort((left, right) => groupOf(left) - groupOf(right) || newestFirst(time(left), time(right)));
 }
 
 /**
@@ -179,13 +216,19 @@ export function orderTodoItems(
  * @param cards Every card of the list.
  * @param search What was typed in the filter zone: the pill says what the list shows, so each cause counts with it applied.
  * @param outages Every outage the queue serves: one card each, under « injoignable ».
+ * @param holds The automatic trigger's hold: one card, counted in « all » alone.
  * @returns The count per filter, « all » included.
  */
-export function todoCounts(cards: QueueCard[], search = "", outages: TrackerOutage[] = []): Record<TodoFilter, number> {
+export function todoCounts(
+  cards: QueueCard[], search = "", outages: TrackerOutage[] = [], holds: TriggerHold[] = [],
+): Record<TodoFilter, number> {
   const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
-  const items: TodoItem[] = [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage }))];
+  const items = itemsOf(cards, outages, holds);
   const found = items.filter((item) => itemMatches(item, search));
   counts.all = found.length;
-  for (const item of found) counts[causeOfItem(item)] += 1;
+  for (const item of found) {
+    const cause = causeOfItem(item);
+    if (cause !== undefined) counts[cause] += 1;
+  }
   return counts;
 }

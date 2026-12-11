@@ -1003,6 +1003,7 @@
       "orphansNone": "none",
       "orphansFound_one": "one entry was left behind",
       "orphansFound_other": "{{count}} entries were left behind",
+      "orphanLine": "{{kind}} · on {{disk}}",
       "toLocksRepair": "Removing what a crash left behind is done from Maintenance. ",
       "ageNow": "just now",
       "ageMinutes_one": "a minute ago",
@@ -1384,6 +1385,11 @@
       "blocked": "To handle",
       "blockedFoot": "Resolve →",
       "inflight": "In flight",
+      "triggerWaiting": "Waiting for automatic processing",
+      "triggerWaitingReason": {
+        "configuration": "Downloaded: it waits for the automatic processing of downloads, stopped by the configuration. It is turned back on from the configuration.",
+        "person": "Downloaded: it waits for the automatic processing of downloads, which was turned off. It is turned back on in System."
+      },
       "followFoot": "Follow",
       "pillAll": "All",
       "pillSeries": "Series",
@@ -1543,6 +1549,22 @@
         "cause": "{{tracker}} is not answering: the acquisitions that go through it wait.",
         "causeSince": "{{tracker}} has not answered since {{time}}: the acquisitions that go through it wait.",
         "lift": "They resume on their own once it answers, and this card leaves."
+      },
+      "triggerHold": {
+        "title": "Automatic processing off",
+        "picture": "Paused",
+        "waiting_one": "{{count}} finished download waiting",
+        "waiting_other": "{{count}} finished downloads waiting",
+        "cause": {
+          "configuration": "Stopped by the configuration: it is turned back on from the configuration, not from here.",
+          "person": "The automatic processing of downloads was turned off: it is turned back on in System."
+        },
+        "lift": {
+          "configuration": "The finished downloads go on by themselves once it is back on, and this card leaves.",
+          "person": "The finished downloads go on by themselves once it is turned back on, and this card leaves."
+        },
+        "chip": "waiting",
+        "door": "See in System"
       }
     },
     "accountPage": {

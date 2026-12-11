@@ -11045,10 +11045,20 @@
           },
           "ageS": {
             "type": "number"
+          },
+          "disk": {
+            "type": "string",
+            "description": "the disk it lies on, by its configured id; `staging` for the staging"
+          },
+          "name": {
+            "type": "string",
+            "description": "the medium it was made for: what the screen names, never the local path"
           }
         },
         "required": [
           "ageS",
+          "disk",
+          "name",
           "path",
           "prefix"
         ]

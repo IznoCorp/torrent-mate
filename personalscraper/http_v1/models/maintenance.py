@@ -136,11 +136,15 @@ class TmpOrphan(ContractModel):
         path: Where it is.
         prefix: The marker of its name.
         age_s: Its age when it was found.
+        disk: The disk it lies on, by its configured id; ``staging`` for the staging.
+        name: The medium it was made for.
     """
 
     path: str
     prefix: str
     age_s: float
+    disk: str
+    name: str
 
 
 class TmpOrphanSweep(ContractModel):
@@ -200,7 +204,10 @@ class Locks(ContractModel):
             sweep=TmpOrphanSweep(
                 status=sweep.status,
                 age_s=sweep.age_s,
-                orphans=[TmpOrphan(path=one.path, prefix=one.prefix, age_s=one.age_s) for one in sweep.orphans],
+                orphans=[
+                    TmpOrphan(path=one.path, prefix=one.prefix, age_s=one.age_s, disk=one.disk, name=one.name)
+                    for one in sweep.orphans
+                ],
             ),
         )
 

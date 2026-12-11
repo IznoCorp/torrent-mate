@@ -27,6 +27,7 @@ import { currentRung } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
+import type { TriggerHold } from "./trigger-wait";
 
 
 /** One rung of a card's ladder, as the card reads it. */
@@ -448,5 +449,42 @@ export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string 
     reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
     chip: { tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") },
     foot: door === undefined ? undefined : [{ label: i18next.t(TRACKER_DOOR.label), attributes: door }],
+  });
+}
+
+// What the trigger's hold is marked by, among the cards that are no medium (R46).
+const NON_MEDIUM_TRIGGER = "trigger";
+// Système's pipeline section, where a person turns the trigger back on.
+const PIPELINE_SECTION = "pipeline";
+
+/**
+ * ONE CARD FOR THE AUTOMATIC TRIGGER'S HOLD (row 403; operator-method, « chaque carte dit sa
+ * cause, ce qui la lève et où elle se règle »), as a tracker's outage is one (ruling A). Its title
+ * names the trigger off, its subtitle the downloads it holds, its reason line the cause, where it
+ * is turned back on and the auto-resume. Turned off by a person, its foot ALONE leads to Système's
+ * pipeline section, drawn when the account may open Système (§ 17); off by the configuration, no
+ * lever in the interface turns it on, so it offers no door.
+ *
+ * @param hold The hold.
+ * @param rights What the account may do.
+ * @returns The card's markup.
+ */
+export function triggerHoldCardMarkup(hold: TriggerHold, rights: Rights): string {
+  const door = hold.reason === "person" ? systemDoor("screens.acquisition.triggerHold.door", PIPELINE_SECTION) : undefined;
+  const foot = door !== undefined && rights.holds(door.right)
+    ? [{ label: i18next.t(door.label), attributes: door.attributes({ rung: "", state: "waiting" }) ?? {} }]
+    : undefined;
+  // THE PICTURE NAMES IT SHORT: the title's long words would be cut at a poster's width.
+  const picture = i18next.t("screens.acquisition.triggerHold.picture");
+  return cardMarkup({
+    title: i18next.t("screens.acquisition.triggerHold.title"),
+    attributes: { "data-trigger-hold": hold.reason, "data-nonmedia": NON_MEDIUM_TRIGGER },
+    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.pause, label: picture }) },
+    body: {},
+    subtitle: i18next.t("screens.acquisition.triggerHold.waiting", { count: hold.waiting }),
+    reason: escapeMarkup(`${i18next.t(`screens.acquisition.triggerHold.cause.${hold.reason}`)} ${
+      i18next.t(`screens.acquisition.triggerHold.lift.${hold.reason}`)}`),
+    chip: { tone: RUNG_TONE.waiting, label: i18next.t("screens.acquisition.triggerHold.chip") },
+    foot,
   });
 }

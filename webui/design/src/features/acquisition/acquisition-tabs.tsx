@@ -10,6 +10,8 @@ import { inFlightCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { useRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { drawnTab, tabsOpenTo } from "./tab-memory";
+import { useTriggerOff } from "./queries";
+import { triggerHolds } from "./trigger-wait";
 
 // The tab bar, and the « more » control that opens the watch-and-obligations
 // sheet. Shared by the four surfaces below.
@@ -28,6 +30,7 @@ export function AcquisitionTabs(): ReactElement {
   // EVERY COUNT IS THE ACCOUNT'S OWN (R-L18-g): a card another account asked
   // for is drawn read-only to a role that sees everyone's, and counted by none.
   const rights = useRights();
+  const off = useTriggerOff();
   const own = (cards: Parameters<typeof isOwn>[0][]) => cards.filter((card) => isOwn(card, rights)).length;
   const open = tabsOpenTo(rights);
   const tabs = [
@@ -36,7 +39,9 @@ export function AcquisitionTabs(): ReactElement {
     { id: "now", label: t("screens.acquisition.tabNow"), count: queue ? own(inFlightCards(queue)) : 0 },
     // « À TRAITER » COUNTS ITS CARDS, the number the bar's badge says too.
     // AN OUTAGE IS ONE CARD of it (ruling A): the queue serves only the outages the account may read.
-    { id: "todo", label: t("screens.acquisition.tabTodo"), count: queue ? own(todoCards(queue)) + outageCards(queue).length : 0 },
+    // THE TRIGGER'S HOLD IS ONE CARD of it too (row 403).
+    { id: "todo", label: t("screens.acquisition.tabTodo"),
+      count: queue ? own(todoCards(queue)) + outageCards(queue).length + triggerHolds(queue, off).length : 0 },
   ].filter((tab) => open.includes(tab.id));
   return (
     <Tabs

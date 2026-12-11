@@ -46,6 +46,11 @@ vi.mock("../../lib/queue", async (original) => {
   };
 });
 vi.mock("./resumed", () => ({ useResumedMessage: () => undefined }));
+// THE PIPELINE'S STATUS IS NOT READ HERE: the automatic trigger is taken as on (row 403).
+vi.mock("./queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./queries")>()),
+  useTriggerOff: () => null,
+}));
 vi.mock("./todo-pills", () => ({
   TODO_SEARCH_KEY: "todoSearch", TodoPills: () => null,
   todoFilterInForce: () => "all", todoSortInForce: () => "urgency",

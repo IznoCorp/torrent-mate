@@ -479,6 +479,36 @@ class TestHistoryWriterFinalize:
             assert row["outcome"] == "killed"
             assert row["ended_at"] is not None
 
+    def test_shutdown_during_the_last_step_is_killed(self, tmp_path: Path) -> None:
+        """A signal landing during dispatch, the last step, finalizes ``killed``, never ``success``.
+
+        A supervisor restart signals the worker mid-dispatch (its rsync cut, code 20): no step
+        boundary follows the last step, so the row read ``success`` and the adopting supervisor
+        settled the run ``success`` (row 407, run fd4dc0d5).
+        """
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+
+        def _signalled_dispatch(ctx: StepContext) -> StepReport:
+            """The signal lands mid-copy: the rsync dies, the step ends with its item in error."""
+            pipeline.request_shutdown(reason="signal_SIGINT")
+            return StepReport(name="dispatch", error_count=1)
+
+        def _verified_one(ctx: StepContext) -> tuple[StepReport, list[Path]]:
+            """One verified folder, so dispatch runs instead of being skipped."""
+            return StepReport(name="verify", success_count=1), [tmp_path / "The Rookie (2018)"]
+
+        registry["verify"] = _verified_one  # type: ignore[assignment]
+        registry["dispatch"] = _signalled_dispatch  # type: ignore[assignment]
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "killed"
+
 
 class TestHistoryWriterCrashedRun:
     """A run in which a step crashed is finalized ``'error'`` and names the first crash.

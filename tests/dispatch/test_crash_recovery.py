@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from personalscraper.dispatch.crash_recovery import (
     ARTIFACT_TABLE,
     DISPATCH_TMP_PREFIX,
@@ -19,9 +21,13 @@ from personalscraper.dispatch.crash_recovery import (
     LEGACY_DISPATCH_TMP_PREFIX,
     LOCKOUT_STALE_AGE_S,
     MERGE_BACKUP_NAME,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
     DryRunPolicy,
     RootKind,
     SweepRoot,
+    _stage_name,
+    stage_medium_name,
     sweep_orphans,
 )
 
@@ -295,3 +301,30 @@ class TestMultipleRoots:
         )
 
         assert cleaned == 3
+
+
+class TestStageMediumName:
+    """An entry is named back by the medium it was made for (row 411)."""
+
+    @pytest.mark.parametrize("prefix", [DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX])
+    @pytest.mark.parametrize(
+        ("category", "name"),
+        [("movies", "Heat (1995)"), ("tv_shows_animation", "Over_the_Garden_Wall"), ("films", "2001 A Space Odyssey")],
+    )
+    def test_a_stage_beside_the_categories_reads_back_its_medium(self, prefix: str, category: str, name: str) -> None:
+        """The stage's name, made by ``_stage_name``, gives back the media name without its category."""
+        entry = _stage_name(prefix, Path("/disk") / category / name)
+
+        assert stage_medium_name(entry, prefix) == name
+
+    @pytest.mark.parametrize(
+        ("entry", "prefix", "name"),
+        [
+            ("_tmp_dispatch_Big Chicken (2026)", LEGACY_DISPATCH_TMP_PREFIX, "Big Chicken (2026)"),
+            (".ingest_tmp_Silo", INGEST_TMP_PREFIX, "Silo"),
+            (".ingest_tmp_12_Monkeys", INGEST_TMP_PREFIX, "12_Monkeys"),
+        ],
+    )
+    def test_an_entry_inside_a_category_drops_only_its_marker(self, entry: str, prefix: str, name: str) -> None:
+        """A legacy stage and an ingest copy carry no category: only the marker goes."""
+        assert stage_medium_name(entry, prefix) == name

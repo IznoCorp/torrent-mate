@@ -3,7 +3,7 @@
 // THE QUEUE ITSELF IS `lib/queue.ts` — two surfaces read it, and invariant 7
 // forbids one feature importing another. What is here is this surface's alone:
 // the reserve of suggestions its deck draws, and the follows it lists.
-import { heldRights } from "../../lib/account";
+import { heldRights, useRights } from "../../lib/account";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { isOwn } from "../../lib/rights";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import { outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
+import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -235,6 +236,26 @@ export function useGrabNextSearch() {
   });
 }
 
+/**
+ * Why the automatic trigger is off, from the pipeline's status.
+ *
+ * THE SAME KEY AND THE SAME SHAPE AS SYSTÈME'S, deliberately: one address, one cached answer, read
+ * through the operation rather than through that feature (invariant 7). An account that may not
+ * read the status does not ask for it, and nothing is asserted.
+ *
+ * Returns:
+ *     The reason, or null when the trigger is on or its status is not read.
+ */
+export function useTriggerOff(): TriggerOff | null {
+  const rights = useRights();
+  const { data } = useQuery({
+    queryKey: PIPELINE_STATUS_KEY,
+    queryFn: async () => read<PipelineStatus>("/api/v1/pipeline/status"),
+    enabled: rights.holds("system.view"),
+  });
+  return triggerOff(data);
+}
+
 /** What the operator follows. */
 export function useFollows() {
   const world = useUiState().scen === "loaded" ? "loaded" : "";
@@ -442,7 +463,12 @@ export function acquisitionBadge(): number {
   // account cannot open is a number it cannot explain.
   const rights = heldRights();
   if (!rights.holds("acquisition.todo.view")) return 0;
-  return queue ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length : 0;
+  // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
+  const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
+  return queue
+    ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
+      + triggerHolds(queue, off).length
+    : 0;
 }
 
 /**
@@ -456,4 +482,6 @@ export function acquisitionBadge(): number {
 export function useAcquisitionBadgeReads(): void {
   const scenario = useUiState().scen === "loaded" ? "loaded" : "";
   useAcquisitionQueue(scenario);
+  // AND THE TRIGGER'S STATUS: its hold is one card the badge counts.
+  useTriggerOff();
 }

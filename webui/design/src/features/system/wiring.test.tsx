@@ -10,7 +10,9 @@ import { reasonInWords } from "./reasons";
 const LOCKS = {
   pipelineLock: { held: false, ageS: null, stale: false, pid: null, holder: null, command: null, runUid: null },
   sentinels: { pause: false, pauseAgeS: null },
-  sweep: { status: "ready", orphans: [{ path: "/medias/.ingest_tmp_Silo", prefix: ".ingest_tmp_", ageS: 90 }] },
+  sweep: { status: "ready", orphans: [{
+    path: "/medias/.ingest_tmp_Silo", prefix: ".ingest_tmp_", ageS: 90, disk: "staging", name: "Silo",
+  }] },
 };
 
 const ACTIONS = [{ id: "library-clean", group: "clean", risk: "destructive", long: true, unavailable: null }];
@@ -55,6 +57,14 @@ describe("the words, where each surface draws them", () => {
     const { LocksBlock } = await import("./locks");
     expect(await textOf(createElement(LocksBlock)))
       .toContain("arrivée interrompue"); // french-ok: the rendered words
+  });
+
+  it("names a temporary entry by its medium and its disk, never by its local path", async () => {
+    const { LocksBlock } = await import("./locks");
+    const text = await textOf(createElement(LocksBlock));
+    expect(text).not.toContain("/medias");
+    expect(text).toContain("Silo");
+    expect(text).toContain(i18next.t("screens.system.disk.staging"));
   });
 
   it("agrees the pause that is off with its feminine name", async () => {

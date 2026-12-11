@@ -458,6 +458,10 @@ class Pipeline:
                     # Abort before dispatch on a trailers error unless opted out.
                     self._handle_trailers_error(report)
 
+            # No boundary follows the last step: a signal that landed during it (a supervisor
+            # restart cutting dispatch's rsync) would otherwise finalize the run ``success``.
+            self._check_shutdown_requested(boundary="after_last_step")
+
         except _PipelineInterrupted as exc:
             # Operator-requested shutdown honored at a step boundary.
             # The remaining steps are skipped; the finally below still

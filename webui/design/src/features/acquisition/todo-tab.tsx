@@ -16,12 +16,14 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
-import { blockDoor, mediumCardMarkup, outageCardMarkup, plexFoundNothing } from "./card-markup";
+import { blockDoor, mediumCardMarkup, outageCardMarkup, plexFoundNothing, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { causeOf, orderTodoItems } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
+import { useTriggerOff } from "./queries";
+import { triggerHolds } from "./trigger-wait";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { type QueueCard } from "../../lib/engine-queue";
@@ -51,6 +53,8 @@ export function TodoTab(): ReactElement {
   const rights = useRights();
   // A BLOCK THE ENGINE LIFTS while he looks at this tab is said (DECIDED 5).
   useResumedMessage(queue);
+  // WHY THE AUTOMATIC TRIGGER IS OFF, if it is — `NowTab`'s read (row 403).
+  const off = useTriggerOff();
   // A REFUSED READ IS SAID WHATEVER THE PHASE — `NowTab`'s reason.
   if (state.phase !== "ready" || queueRefused) {
     return (
@@ -77,8 +81,11 @@ export function TodoTab(): ReactElement {
   // the media its outage holds stay in « En cours », the reason on their card.
   const outages = queue ? outageCards(queue) : [];
   const setAside = queue ? setAsideCards(queue) : [];
+  // THE TRIGGER OFF HOLDING DOWNLOADS IS ONE CARD (row 403), as an outage is; its downloads stay in « En cours ».
+  const holds = triggerHolds(queue, off);
   const filter = todoFilterInForce(state);
-  const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
+  const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""),
+    holds);
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
@@ -125,7 +132,7 @@ export function TodoTab(): ReactElement {
         data-part="surface/body"
         data-region="acquisition/body"
       >
-        {blocked.length + outages.length === 0 ? (
+        {blocked.length + outages.length + holds.length === 0 ? (
           <Markup
             className={emptyNote()}
             data-part="empty-state"
@@ -146,7 +153,8 @@ export function TodoTab(): ReactElement {
             className={sectionClass()}
             data-part="section"
             html={drawn
-              .map((item) => (item.card ? mediumCardMarkup(item.card, feet(item.card)) : outageCardMarkup(item.outage, rights)))
+              .map((item) => (item.card ? mediumCardMarkup(item.card, feet(item.card))
+                : item.outage ? outageCardMarkup(item.outage, rights) : triggerHoldCardMarkup(item.hold, rights)))
               .join("")}
           />
         )}
