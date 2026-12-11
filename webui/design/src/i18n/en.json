@@ -2355,6 +2355,7 @@
       "ratioWithoutThreshold": "Deferred: the ratio on {{tracker}} is too low, and this tracker has no threshold set.",
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
+        "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
         "plex_match": "The Plex match is waiting for your confirmation.",
         "ratio_below_threshold": "Deferred: the ratio on {{tracker}} is below its {{minimum}} threshold.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
