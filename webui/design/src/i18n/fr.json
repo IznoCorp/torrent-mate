@@ -1022,7 +1022,7 @@
       "turnTriggerOff": "Désactiver le traitement automatique",
       "automaticTriggerDown": "Arrêté par une panne technique : il ne répond pas.",
       "automaticTriggerOff": "Les téléchargements terminés n'ouvrent plus de passage tout seuls.",
-      "automaticTriggerConfigOff": "Coupé par la configuration du serveur : il se rallume depuis la configuration, pas d'ici.",
+      "automaticTriggerConfigOff": "Arrêté par la configuration : il se rallume depuis la configuration, pas d'ici.",
       "watchIdle": "Détection des nouveautés : jamais lancée.",
       "watchLast": "Dernière vérification : {{when}} —",
       "detectedCount_one": "{{count}} détecté",
