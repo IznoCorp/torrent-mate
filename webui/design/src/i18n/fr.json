@@ -1550,7 +1550,7 @@
       },
       "triggerHold": {
         "title": "Traitement automatique coupé",
-        "picture": "Auto",
+        "picture": "Pause",
         "waiting_one": "{{count}} téléchargement terminé en attente",
         "waiting_other": "{{count}} téléchargements terminés en attente",
         "cause": {
