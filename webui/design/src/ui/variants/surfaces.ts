@@ -470,7 +470,11 @@ export const disclosure = cva(
         // and a row crowded with marks (« 6/7 », « 1 manquant », « 3 à venir
         // · dès le … ») carries them onto the next line instead (§ 12) — a
         // summary that shrank its items broke the title into « Saison / 3 ».
-        season: "season [border-top:1px_solid_var(--color-border)] first-of-type:[border-top:0] py-4 " +
+        // The marks after « Saison n » follow its count, save the one that leads it
+        // (`data-before-count`, a live recovery's): the count keeps its column. The fold is
+        // the container a mark asks its width of (invariant 12).
+        season: "season @container/season [border-top:1px_solid_var(--color-border)] first-of-type:[border-top:0] py-4 " +
+          "[&>summary>:not([data-before-count])]:order-1 " +
           "[&>summary]:flex-wrap [&>summary]:gap-4 [&>summary]:py-2 [&>summary]:text-2 [&>summary]:font-bold " +
           "[&>summary]:uppercase [&>summary]:[letter-spacing:0.06em] [&>summary]:text-muted-foreground",
       },

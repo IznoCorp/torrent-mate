@@ -111,6 +111,18 @@ class FakeAcquisitions:
         """
         return list(self.staged.get(folder, []))
 
+    def grabbed_by(self, info_hash: str) -> Acquisition | None:
+        """Read the acquisition that grabbed a torrent, whatever its status.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The oldest held row holding that hash, or ``None``.
+        """
+        holding = [one for one in self.rows.values() if (one.grabbed_hash or "").lower() == info_hash.lower()]
+        return min(holding, key=lambda one: one.wanted_id, default=None)
+
 
 @dataclass
 class FakeDownloads:
@@ -1594,6 +1606,28 @@ def test_a_direct_add_s_card_names_no_wanted_row(reads: CardReads, repository: T
     repository.save(_tunnel("t-direct", wanted_id=None, info_hash="d" * 40))
 
     assert _only(reads.queue(_actor(OWNER)).arrivals).wanted_id is None
+
+
+def test_an_unidentified_tunnel_names_the_medium_and_season_its_torrent_was_grabbed_for(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 420: before its scrape, a tunnel's card is the medium and season the closed row grabbed its hash for.
+
+    The Rookie's season 3 pack waits on its show's medium lock before sort: the tunnel holds no identity
+    yet, and its season's wanted row is done, so it names no acquisition (row 100). Its card still
+    carries that row's medium and season, so the media sheet knows the season is on its way.
+    """
+    acquisitions.add(
+        _acquisition(1, OWNER, kind=TunnelKind.SEASON, status="done", season=3, episode=None, grabbed_hash="b" * 40)
+    )
+    repository.save(
+        _tunnel("t-waiting", wanted_id=None, info_hash="b" * 40, media_key=None, kind=None, season=None, episode=None)
+    )
+
+    card = _only(reads.queue(_actor(OWNER)).arrivals)
+
+    assert (card.media_key, card.kind, card.season, card.episode) == (SHOW, TunnelKind.SEASON, 3, None)
+    assert card.wanted_id is None
 
 
 def test_a_staged_folder_s_kind_comes_from_its_directory(

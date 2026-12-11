@@ -124,6 +124,21 @@ class AcquireFacts:
             hashes = store.provenance.hashes_under(folder)
             return [self._of(store, item) for item in store.wanted.list_by_grabbed_hashes(hashes)]
 
+    def grabbed_by(self, info_hash: str) -> Acquisition | None:
+        """Read the acquisition that grabbed a torrent, whatever its status (row 420).
+
+        A closed row keeps its grabbed hash: it still says which medium and season the torrent is.
+
+        Args:
+            info_hash: The torrent's hash, in any letter case.
+
+        Returns:
+            The oldest wanted row holding that hash; ``None`` for a torrent no acquisition grabbed.
+        """
+        with closing(self._open_store()) as store:
+            holding = store.wanted.list_by_grabbed_hashes([info_hash])
+            return self._of(store, holding[0]) if holding else None
+
     def _of(self, store: AcquireStore, item: WantedItem) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 
