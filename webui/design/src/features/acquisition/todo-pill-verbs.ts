@@ -8,6 +8,7 @@ import { queueKey, type AcquisitionQueue } from "../../lib/queue";
 import { panel, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { TODO_FILTERS, TODO_SORTS, todoCounts, type TodoFilter, type TodoSort } from "./todo-order";
+import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus } from "./trigger-wait";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache } from "../../ui/panel/contract";
 import { choicesDescriptor, closeThenApply } from "../../ui/pill-select";
@@ -32,7 +33,8 @@ registerProducer("todo-filter", {
     // the panel says what exists. « Mis de côté » is outside the list (ruling 16).
     // THE SEARCH TYPED IS APPLIED, so a cause counts what the list would show once chosen.
     const state = store.read().state;
-    const counts = todoCounts(todoCards(queue), String(state[TODO_SEARCH_KEY] ?? ""), outageCards(queue));
+    const holds = triggerHolds(queue, triggerOff(cache.held<PipelineStatus>(PIPELINE_STATUS_KEY)));
+    const counts = todoCounts(todoCards(queue), String(state[TODO_SEARCH_KEY] ?? ""), outageCards(queue), holds);
     const current = todoFilterInForce(state);
     return choicesDescriptor(
       i18next.t("screens.acquisition.todoFilterTitle"),

@@ -1383,6 +1383,11 @@
       "blocked": "À traiter",
       "blockedFoot": "Résoudre →",
       "inflight": "En vol",
+      "triggerWaiting": "En attente du traitement automatique",
+      "triggerWaitingReason": {
+        "configuration": "Téléchargé : il attend le traitement automatique des téléchargements, arrêté par la configuration. Il se rallume depuis la configuration.",
+        "person": "Téléchargé : il attend le traitement automatique des téléchargements, qui a été désactivé. Il se réactive dans Système."
+      },
       "followFoot": "Suivre",
       "pillAll": "Tout",
       "pillSeries": "Séries",
@@ -1542,6 +1547,22 @@
         "cause": "{{tracker}} ne répond pas : les acquisitions qui passent par lui attendent.",
         "causeSince": "{{tracker}} ne répond pas depuis {{time}} : les acquisitions qui passent par lui attendent.",
         "lift": "Elles repartent seules dès qu'il répond, et cette carte part."
+      },
+      "triggerHold": {
+        "title": "Traitement automatique coupé",
+        "picture": "Pause",
+        "waiting_one": "{{count}} téléchargement terminé en attente",
+        "waiting_other": "{{count}} téléchargements terminés en attente",
+        "cause": {
+          "configuration": "Arrêté par la configuration : il se rallume depuis la configuration, pas d'ici.",
+          "person": "Le traitement automatique des téléchargements a été désactivé : il se réactive dans Système."
+        },
+        "lift": {
+          "configuration": "Les téléchargements terminés repartent seuls dès qu'il est rallumé, et cette carte part.",
+          "person": "Les téléchargements terminés repartent seuls dès qu'il est réactivé, et cette carte part."
+        },
+        "chip": "en attente",
+        "door": "Voir dans Système"
       }
     },
     "accountPage": {
