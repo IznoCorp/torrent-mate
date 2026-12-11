@@ -15,6 +15,9 @@ import type { SeasonRecovery } from "./asked-seasons";
  * downloaded and seeding read « Demandée · auto » while « En cours » said
  * « arrivé ». The rung word is the ladder's own, the one the follow panel says.
  *
+ * A SEASON NOBODY ASKED FOR — a tunnel of a pack added by hand — says it is on its
+ * way, never « Demandée » (row 414, D20).
+ *
  * @param props.title The medium.
  * @param props.season The season, 1-based.
  * @param props.recovery Who launched it, and the rung its card stands on.
@@ -27,7 +30,9 @@ export function SeasonRequested({ title, season, recovery }: {
   return (
     <>
       <span className={chip({ tone: "info" })} data-tone="info" data-part="season/asked" data-asked-season={`${title}|${season}`}>
-        {t(recovery.automatic ? "screens.media.seasonRequestedAutomatic" : "screens.media.seasonRequested")}
+        {t(!recovery.asked
+          ? "screens.media.seasonOnItsWay"
+          : recovery.automatic ? "screens.media.seasonRequestedAutomatic" : "screens.media.seasonRequested")}
       </span>
       {recovery.rung === null ? null : (
         <>
