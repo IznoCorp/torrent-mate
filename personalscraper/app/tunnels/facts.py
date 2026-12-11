@@ -107,6 +107,23 @@ class AcquireFacts:
                 if item.grabbed_hash is not None or item.followed_id not in removed
             ]
 
+    def acquisitions_in(self, folder: str) -> Sequence[Acquisition]:
+        """Read the acquisitions whose grabbed torrents ``staging_provenance`` places in a folder (row 410).
+
+        The provenance's own containment (``hashes_under``): a record whose ``current_path`` is the
+        folder or under it, its journey not ended — so a release filed long ago from a folder of the
+        same name is never read back into a new one.
+
+        Args:
+            folder: The folder, absolute under the staging root.
+
+        Returns:
+            The wanted rows grabbed as those torrents, whatever their status, by wanted row.
+        """
+        with closing(self._open_store()) as store:
+            hashes = store.provenance.hashes_under(folder)
+            return [self._of(store, item) for item in store.wanted.list_by_grabbed_hashes(hashes)]
+
     def _of(self, store: AcquireStore, item: WantedItem) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 

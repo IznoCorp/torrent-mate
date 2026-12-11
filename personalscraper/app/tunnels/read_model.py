@@ -37,7 +37,7 @@ from __future__ import annotations
 import hashlib
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from os import PathLike
@@ -224,6 +224,18 @@ class AcquisitionFacts(Protocol):
 
         Returns:
             Them, whatever reader they are for.
+        """
+        ...
+
+    def acquisitions_in(self, folder: str) -> Sequence[Acquisition]:
+        """Read the acquisitions whose grabbed torrents the staging provenance places in a folder.
+
+        Args:
+            folder: The folder, absolute under the staging root.
+
+        Returns:
+            Them, whatever their status, by wanted row; none when no open provenance record is
+            at or under the folder.
         """
         ...
 
@@ -912,6 +924,34 @@ def _outage_of(tunnel: Tunnel) -> tuple[str, ...]:
     return (str(tracker),) if blocked and tracker is not None else ()
 
 
+def _latest(instants: Iterable[int | None]) -> int | None:
+    """The latest of the instants recorded.
+
+    Args:
+        instants: Epoch seconds, ``None`` where none was recorded.
+
+    Returns:
+        The latest, or ``None`` when none was recorded.
+    """
+    return max((one for one in instants if one is not None), default=None)
+
+
+def _requesters_of(acquisitions: Sequence[Acquisition]) -> tuple[CardRequester, ...]:
+    """Who asked for any of several acquisitions, each account once, in the order first met.
+
+    Args:
+        acquisitions: The acquisitions.
+
+    Returns:
+        Their requesters, an account asking for several named once, as it asked first.
+    """
+    named: dict[AccountId, CardRequester] = {}
+    for acquisition in acquisitions:
+        for requester in acquisition.requesters:
+            named.setdefault(requester.account_id, requester)
+    return tuple(named.values())
+
+
 def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[TrackerDown, ...]:
     """The trackers that do not answer and that left an acquisition's last search inconclusive.
 
@@ -1213,16 +1253,21 @@ class CardReads:
             Its card.
         """
         acquisition = self._acquisitions.acquisition(tunnel.wanted_id) if tunnel.wanted_id is not None else None
-        dropped = tunnel.info_hash is None and tunnel.wanted_id is None
+        carried = self._carried(tunnel) if acquisition is None else ()
+        # The acquisition that names the medium: the tunnel's own, else the first its folder carries.
+        named = acquisition if acquisition is not None else (carried[0] if carried else None)
+        dropped = tunnel.info_hash is None and tunnel.wanted_id is None and not carried
         if acquisition is not None:
             requesters = acquisition.requesters
+        elif carried:
+            requesters = _requesters_of(carried)
         elif tunnel.info_hash is not None and tunnel.wanted_id is None:
             requesters = (self._owner,)
         else:
             requesters = ()
         title = (
-            acquisition.title
-            if acquisition is not None
+            named.title
+            if named is not None
             else tunnel.release_name
             or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else None)
             or tunnel.id
@@ -1245,9 +1290,9 @@ class CardReads:
             or (folder.kind if folder is not None else None),
             media_key=tunnel.media_key,
             info_hash=tunnel.info_hash,
-            ladder=self._tunnel_ladder(tunnel, acquisition),
+            ladder=self._tunnel_ladder(tunnel, acquisition, carried),
             requesters=requesters,
-            trigger=acquisition.trigger if acquisition is not None else None,
+            trigger=named.trigger if named is not None else None,
             season=tunnel.season,
             episode=tunnel.episode,
             release=tunnel.release_name,
@@ -1258,7 +1303,29 @@ class CardReads:
             media_id=media_id if owns else None,
             wanted_id=tunnel.wanted_id,
             series=folder is not None and folder.series,
-            poster=acquisition.poster if acquisition is not None else None,
+            poster=next((one.poster for one in (acquisition, *carried) if one is not None and one.poster), None),
+        )
+
+    def _carried(self, tunnel: Tunnel) -> tuple[Acquisition, ...]:
+        """The acquisitions a staged folder's tunnel carries though it names none (row 410).
+
+        A folder a batch run staged opens a tunnel of its own, with no torrent and no wanted row
+        (``arrivals``, « left by the batch »); the torrents ``staging_provenance`` holds in that folder
+        are still the grabs of wanted rows, and their medium is the tunnel's once its key is known.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Those acquisitions; none for a tunnel of a torrent or of a wanted row, one with no folder,
+            or a folder the provenance holds nothing open in.
+        """
+        if tunnel.wanted_id is not None or tunnel.info_hash is not None or tunnel.staging_path is None:
+            return ()
+        return tuple(
+            one
+            for one in self._acquisitions.acquisitions_in(tunnel.staging_path)
+            if tunnel.media_key is None or one.media_key == tunnel.media_key
         )
 
     def _folder_card(self, folder: StagedFolder) -> Card:
@@ -1336,17 +1403,29 @@ class CardReads:
         key = details.get(_MATCH_KEY)
         return PlexMatch(title, key if isinstance(key, str) else None)
 
-    def _tunnel_ladder(self, tunnel: Tunnel, acquisition: Acquisition | None) -> tuple[Stage, ...]:
+    def _tunnel_ladder(
+        self, tunnel: Tunnel, acquisition: Acquisition | None, carried: Sequence[Acquisition] = ()
+    ) -> tuple[Stage, ...]:
         """Lay a tunnel's eight rungs.
 
         Args:
             tunnel: The tunnel.
             acquisition: Its acquisition, if it has one.
+            carried: The acquisitions its staged folder carries when it names none (:meth:`_carried`).
 
         Returns:
             The ladder.
         """
-        if tunnel.wanted_id is None:
+        before: tuple[Stage, ...]
+        if carried:
+            # Asked when the first was, searched and grabbed when the last was; downloaded, as staged.
+            before = (
+                Stage(LadderRung.REQUESTED, StageState.DONE, at=min(one.enqueued_at for one in carried)),
+                Stage(LadderRung.SEARCHED, StageState.DONE, at=_latest(one.last_search_at for one in carried)),
+                Stage(LadderRung.GRABBED, StageState.DONE, at=_latest(one.grabbed_at for one in carried)),
+                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+            )
+        elif tunnel.wanted_id is None:
             before = tuple(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL)
         else:
             grabbed_at = tunnel.chosen_at

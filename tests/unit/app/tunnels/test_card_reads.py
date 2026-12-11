@@ -70,6 +70,7 @@ class FakeAcquisitions:
     """K3's acquisitions as the card reads them, held in memory."""
 
     rows: dict[int, Acquisition] = field(default_factory=dict)
+    staged: dict[str, list[Acquisition]] = field(default_factory=dict)
 
     def add(self, acquisition: Acquisition) -> None:
         """Hold one acquisition.
@@ -97,6 +98,17 @@ class FakeAcquisitions:
             Them, in insertion order.
         """
         return list(self.rows.values())
+
+    def acquisitions_in(self, folder: str) -> Sequence[Acquisition]:
+        """Read the acquisitions whose torrents the provenance places in a folder.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Those staged there.
+        """
+        return list(self.staged.get(folder, []))
 
 
 @dataclass
@@ -633,6 +645,68 @@ def test_a_folder_dropped_by_hand_starts_at_arrived(reads: CardReads, repository
     assert _rung(card.ladder, LadderRung.ARRIVED).state is StageState.DONE
     assert _rung(card.ladder, LadderRung.ARRIVED).at == 500
     assert reads.queue(_actor(ALICE)).arrivals == ()
+
+
+def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 410 (D16): a folder a batch run staged is the grabs of its wanted rows, never a folder dropped by hand.
+
+    Its tunnel names no torrent nor wanted row; the provenance places two seasons' torrents in its
+    folder: the card is titled and postered by their follow, asked by their requesters, its four
+    rungs before « arrivé » done — requested when the first was, grabbed when the last was.
+    """
+    folder = "/staging/001-TV Shows/Silo (2023)"
+    acquisitions.staged[folder] = [
+        _acquisition(
+            1,
+            ALICE,
+            kind=TunnelKind.SEASON,
+            season=1,
+            episode=None,
+            enqueued_at=10,
+            grabbed_at=30,
+            poster="https://image.example/silo.jpg",
+        ),
+        _acquisition(
+            2,
+            BOB,
+            kind=TunnelKind.SEASON,
+            season=2,
+            episode=None,
+            enqueued_at=15,
+            grabbed_at=40,
+            poster="https://image.example/silo.jpg",
+        ),
+    ]
+    repository.save(
+        _tunnel(
+            "t-batch",
+            info_hash=None,
+            wanted_id=None,
+            kind=None,
+            season=None,
+            episode=None,
+            release_name="Silo (2023)",
+            chosen_at=None,
+            staging_path=folder,
+            created_at=500,
+            rung=Rung.DISPATCH,
+            state=TunnelState.RUNNING,
+            rungs=[
+                *_passed(Rung.INGEST, Rung.SORT, Rung.SCRAPE, start=500),
+                RungEntry(Rung.DISPATCH, RungState.RUNNING, 530),
+            ],
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals)
+
+    assert (card.title, card.poster, card.dropped_by_hand) == ("Silo", "https://image.example/silo.jpg", False)
+    assert [one.account_id for one in card.requesters] == [ALICE, BOB]
+    assert [stage.state for stage in card.ladder[:4]] == [StageState.DONE] * 4
+    assert (_rung(card.ladder, LadderRung.REQUESTED).at, _rung(card.ladder, LadderRung.GRABBED).at) == (10, 40)
+    assert _only(reads.queue(_actor(BOB)).arrivals).journey_id == TunnelId("t-batch")
 
 
 def test_a_done_tunnel_has_no_card_but_keeps_its_journey(
