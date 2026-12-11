@@ -15,6 +15,16 @@ the single reconciliation pass, pure over the acquire ports:
 - ``grabbed`` + torrent still present            → left alone (downloading /
   seeding — the pipeline will land it, then the next pass closes it).
 
+With the tunnels on (K4b P10, DESIGN § 2.6), the caller hands the tunnels
+(:class:`VanishedReleases`) and a vanished torrent first closes its tunnel
+(``torrent_removed``); the removed hash is then remembered as tried and the row
+requeued, so the next search seeks another release (ruling O-5 A). A tunnel that
+still carries the medium (staged, or its execution running) keeps the row in
+flight, and a vanished torrent whose work the library owns ends its tunnel
+``done``. A torrent still held whose tunnel closed ``files_absent`` (its files
+gone from a volume still mounted) is tried and requeued the same way. Handed
+nothing, the sweep is today's.
+
 Season rows (``kind == "season"``) go through the SAME sweep. Their ownership
 answer cannot come from the per-file ``ownership.owns`` port (it has no
 season-level notion), so it is derived from the aired catalog instead: a season
@@ -62,11 +72,11 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
-from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted
+from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -85,8 +95,11 @@ log = get_logger("acquire.reconcile")
 # 25 then 50).
 _PROGRESS_THRESHOLDS: tuple[int, ...] = (75, 50, 25)
 
+# What _resolve_provider answers when no obligation names the tracker.
+_UNKNOWN_PROVIDER = "unknown"
 
-def _list_open_rows(store: "AcquireStore") -> "list[WantedItem]":
+
+def _list_open_rows(store: AcquireStore) -> list[WantedItem]:
     """Return every OPEN wanted row (grabbed / searching / available / pending).
 
     The four statuses of ``OPEN_WANTED_STATUSES``, fetched through the
@@ -107,6 +120,39 @@ def _list_open_rows(store: "AcquireStore") -> "list[WantedItem]":
     ]
 
 
+def _end_finished_requests(store: AcquireStore, *, now: int) -> int:
+    """Remove every one-off request whose season is closed and whose rows are all closed (DESIGN § 2.7).
+
+    A request (``scope = 'request'``, O-2 A) lives for its season: it ends when its season
+    wanted row has closed (``done``, ``abandoned`` or ``fallback_episodes``) AND nothing of
+    it is open any more, the episodes a fallback re-queued included. A request with no
+    season row at all is never ended: the ask writes that row in the same transaction as the
+    request, so none means nothing was asked yet, and ending it on that silence would end it
+    before it began. The row, its wanted rows and its history stay (``removed_at``, inactive).
+
+    The conditions are checked by :meth:`end_request` inside its own write, never from a
+    snapshot read here: a row a concurrent pass opens meanwhile keeps the request standing.
+
+    Args:
+        store: The acquire store.
+        now: Unix epoch seconds stamped as ``removed_at``.
+
+    Returns:
+        How many requests this pass removed.
+    """
+    ended = 0
+    for request in store.follow.list_requests():
+        if request.id is None:
+            continue
+        try:
+            if store.follow.end_request(request.id, now=now):
+                ended += 1
+                log.info("acquire.reconcile.request_ended", followed_id=request.id, title=request.title)
+        except Exception as exc:  # noqa: BLE001 — fail-soft per row: the next sweep ends it
+            log.warning("acquire.reconcile.request_end_failed", followed_id=request.id, error=str(exc))
+    return ended
+
+
 @dataclass(frozen=True)
 class _SeasonOwnership:
     """What the library can say about one season of one follow.
@@ -121,13 +167,13 @@ class _SeasonOwnership:
     """
 
     aired: int
-    missing: "tuple[int, ...] | None"
+    missing: tuple[int, ...] | None
 
 
 def _season_ownership(
-    store: "AcquireStore",
-    ownership: "OwnershipChecker",
-    row: "WantedItem",
+    store: AcquireStore,
+    ownership: OwnershipChecker,
+    row: WantedItem,
 ) -> _SeasonOwnership:
     """Answer ownership for a SEASON wanted row from the aired catalog.
 
@@ -193,7 +239,7 @@ def _season_ownership(
     return _SeasonOwnership(aired=len(episodes), missing=tuple(missing))
 
 
-def _journey_reached_the_library(store: "AcquireStore", row_hash: str) -> bool:
+def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:
     """Answer whether this grab's journey actually got shelved (fail-soft ``False``).
 
     The one signal that ends a season's bet on a single pack. « The torrent is
@@ -225,7 +271,7 @@ def _journey_reached_the_library(store: "AcquireStore", row_hash: str) -> bool:
     return journey is not None and journey.status in LANDED_JOURNEY_STATUSES
 
 
-def _resolve_provider(store: "AcquireStore", row_hash: str) -> str:
+def _resolve_provider(store: AcquireStore, row_hash: str) -> str:
     """Resolve the tracker a grabbed release came from (truthful, fail-soft).
 
     The wanted row carries no tracker field; the seed obligation recorded at
@@ -245,17 +291,35 @@ def _resolve_provider(store: "AcquireStore", row_hash: str) -> str:
         obligation = store.seed.find_active_by_hash(row_hash)
     except Exception as exc:  # noqa: BLE001 — fail-soft: advisory read
         log.warning("acquire.reconcile.provider_lookup_failed", info_hash=row_hash, error=str(exc))
-        return "unknown"
-    return obligation.source_tracker if obligation is not None else "unknown"
+        return _UNKNOWN_PROVIDER
+    return obligation.source_tracker if obligation is not None else _UNKNOWN_PROVIDER
+
+
+def _claim_gone(store: AcquireStore, row_hash: str) -> bool:
+    """Claim the ``TorrentRemoved`` emission of a hash, fail-soft.
+
+    Args:
+        store: The acquire store (``download_marks`` sub-store).
+        row_hash: Lowercase info-hash of the torrent seen gone.
+
+    Returns:
+        ``True`` only when THIS call won the claim; ``False`` when the hash was already announced, or
+        when the mark could not be written (no mark, no event: an advisory emit is never duplicated).
+    """
+    try:
+        return store.download_marks.try_mark_gone(row_hash)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: advisory mark
+        log.warning("acquire.reconcile.gone_mark_failed", info_hash=row_hash, error=str(exc))
+        return False
 
 
 def _emit_for_row(
-    store: "AcquireStore",
-    row: "WantedItem",
+    store: AcquireStore,
+    row: WantedItem,
     row_hash: str,
-    item: "TorrentItem",
+    item: TorrentItem,
     title_by_id: dict[int, str],
-    event_bus: "EventBus",
+    event_bus: EventBus,
 ) -> None:
     """Emit the download transitions not yet recorded for one row (D6-D9).
 
@@ -339,9 +403,9 @@ def _emit_for_row(
 
 
 def _emit_download_events(
-    store: "AcquireStore",
-    client_items: "dict[str, TorrentItem]",
-    event_bus: "EventBus",
+    store: AcquireStore,
+    client_items: dict[str, TorrentItem],
+    event_bus: EventBus,
 ) -> None:
     """Emit download events for every open hash-carrying row seen in the client.
 
@@ -383,6 +447,81 @@ def _emit_download_events(
             )
 
 
+def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> tuple[bool, _SeasonOwnership]:
+    """Whether the library owns a wanted row's work, by its provider ids.
+
+    Per-file ownership has no season-level answer, so a season row's ownership
+    is derived from the aired catalog: non-empty for the season AND every aired
+    episode owned. Any blind spot (no followed_id, empty/unreadable catalog, a
+    lookup that raised) reads not owned and the row falls through to the hash
+    paths — a season is never mis-closed, nor declared finished, on missing
+    knowledge.
+
+    Args:
+        store: The acquire store (a season's aired catalog).
+        ownership: The library's ownership port.
+        row: The wanted row.
+
+    Returns:
+        Whether the work is owned, and what the library says of the season (no
+        answer for a row that is no season).
+    """
+    if row.kind == "season":
+        season_ownership = _season_ownership(store, ownership, row)
+        return season_ownership.missing == (), season_ownership
+    try:
+        owned = ownership.owns(row.media_ref, kind=row.kind, season=row.season, episode=row.episode)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: treat as not owned
+        log.warning("acquire.reconcile.ownership_error", wanted_id=row.id, error=str(exc))
+        owned = False
+    return owned, _SeasonOwnership(aired=0, missing=None)
+
+
+def row_owned(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> bool:
+    """Whether the library owns a wanted row's work by its provider ids, as the sweep decides it.
+
+    The tunnels' ingest reads it on a torrent gone (K4b P10, DESIGN § 2.6): a medium the library
+    owns ends its tunnel ``done``, whichever of the sweep and the ingest sees the torrent gone first.
+
+    Args:
+        store: The acquire store.
+        ownership: The library's ownership port.
+        row: The wanted row.
+
+    Returns:
+        Whether the work is owned; ``False`` on a blind spot.
+    """
+    return _ownership_of(store, ownership, row)[0]
+
+
+class VanishedReleases(Protocol):
+    """The tunnels a vanished torrent closes (K4b P10): ``VanishedTunnels``, handed with the tunnels on."""
+
+    def torrent_removed(self, info_hash: str, *, owned: bool) -> bool:
+        """Close the tunnel of a torrent gone from the client, or end it when the library owns its medium.
+
+        Args:
+            info_hash: The torrent's lowercase hash.
+            owned: Whether the library owns the work: the tunnel ends with no closure.
+
+        Returns:
+            Whether a tunnel still carries the release: the row is left to it.
+        """
+        ...
+
+    def files_absent(self, info_hash: str) -> bool:
+        """Say whether a torrent the client still holds lost its files: its tunnel closed ``files_absent``.
+
+        Args:
+            info_hash: The torrent's lowercase hash.
+
+        Returns:
+            Whether its tunnel, none other on its way, closed ``files_absent``: the row seeks another
+            release.
+        """
+        ...
+
+
 @dataclass(frozen=True)
 class ReconcileSummary:
     """Counts of one reconciliation pass (feeds the run row / CLI output).
@@ -391,13 +530,17 @@ class ReconcileSummary:
         checked: How many ``grabbed`` rows were examined.
         closed_owned: Rows closed ``done`` because the library owns the work.
         requeued_missing: Rows requeued ``pending`` because the torrent
-            vanished from the client and the work is not owned.
+            vanished from the client and the work is not owned, or, with the
+            tunnels on, its tunnel closed ``files_absent``.
         still_in_flight: Rows left ``grabbed`` (torrent still known to the
-            client, work not owned yet — download/seed in progress).
+            client, work not owned yet — download/seed in progress — or, with
+            the tunnels on, its torrent gone and a tunnel still carrying it).
         fell_back_to_episodes: Season rows closed ``fallback_episodes`` because
             their pack REACHED the library without carrying every aired
             episode — the season attempt is over, the remainder is queued
             episode by episode.
+        ended_requests: One-off requests removed because their season wanted row and every
+            row of theirs had closed (DESIGN § 2.7).
         closed_movie_followed_ids: ``followed_id`` of every ``kind == "movie"``
             row this pass ACTUALLY transitioned to ``done`` (mark_done returned
             ``True``). The D2-A retirement rule — a followed film leaves the
@@ -415,15 +558,69 @@ class ReconcileSummary:
     still_in_flight: int = 0
     fell_back_to_episodes: int = 0
     closed_movie_followed_ids: tuple[int, ...] = ()
+    ended_requests: int = 0
+
+
+def _vanished_from(row_hash: str, client_hashes: set[str] | None, foreign: frozenset[str] | set[str]) -> bool:
+    """Whether a row's torrent is known to have left the client.
+
+    Args:
+        row_hash: The row's lowercase hash; empty when it holds none.
+        client_hashes: The hashes the client holds, ``None`` on a blind spot.
+        foreign: The hashes held in another instance's category.
+
+    Returns:
+        ``True`` only when the client was read and holds the hash nowhere.
+    """
+    return bool(row_hash) and client_hashes is not None and row_hash not in client_hashes and row_hash not in foreign
+
+
+def _ask_tunnels(vanished: VanishedReleases, row: WantedItem, row_hash: str, *, owned: bool) -> bool | None:
+    """Hand a vanished torrent to the tunnels, fail-soft.
+
+    Args:
+        vanished: The tunnels.
+        row: The wanted row.
+        row_hash: Its torrent's lowercase hash.
+        owned: Whether the library owns the work.
+
+    Returns:
+        Whether a tunnel still carries the release; ``None`` when the tunnels could not answer.
+    """
+    try:
+        return vanished.torrent_removed(row_hash, owned=owned)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: never decide on a blind spot
+        log.warning("acquire.reconcile.tunnel_unanswered", wanted_id=row.id, info_hash=row_hash, error=str(exc))
+        return None
+
+
+def _files_absent(vanished: VanishedReleases, row: WantedItem, row_hash: str) -> bool:
+    """Ask the tunnels whether a held torrent's files are gone, fail-soft.
+
+    Args:
+        vanished: The tunnels.
+        row: The wanted row.
+        row_hash: Its torrent's lowercase hash.
+
+    Returns:
+        Whether its tunnel closed ``files_absent``; ``False`` when the tunnels could not answer.
+    """
+    try:
+        return vanished.files_absent(row_hash) is True
+    except Exception as exc:  # noqa: BLE001 — fail-soft: never decide on a blind spot
+        log.warning("acquire.reconcile.tunnel_unanswered", wanted_id=row.id, info_hash=row_hash, error=str(exc))
+        return False
 
 
 def reconcile_wanted(
-    store: "AcquireStore",
-    ownership: "OwnershipChecker",
-    client_items: "dict[str, TorrentItem] | None",
+    store: AcquireStore,
+    ownership: OwnershipChecker,
+    client_items: dict[str, TorrentItem] | None,
     *,
-    event_bus: "EventBus",
-    record_obligation: "Callable[[str], bool] | None" = None,
+    event_bus: EventBus,
+    record_obligation: Callable[[str], bool] | None = None,
+    foreign: frozenset[str] | set[str] = frozenset(),
+    vanished: VanishedReleases | None = None,
 ) -> ReconcileSummary:
     """Reconcile every ``grabbed`` wanted row against library + client truth.
 
@@ -460,6 +657,17 @@ def reconcile_wanted(
             grab-time writer never got to record lands now
             (``DeleteAuthority.record_grab_obligation``). Fail-soft — it returns
             a bool and never raises into the sweep.
+        foreign: Lowercase hashes the client holds OUTSIDE this instance's scope
+            (``lookup_scoped``'s second result). Such a hash is not « vanished »:
+            its row stays in flight with its hash, never requeued nor confirmed,
+            exactly as the obligation sweep leaves a foreign hash alone.
+        vanished: The tunnels, handed with ``pipeline.tunnels.enabled``; ``None``
+            (the default) keeps today's path. A torrent gone from the client
+            closes its tunnel first (or ends it, the work owned); unless a tunnel
+            still carries it, its hash is then remembered as tried before the
+            requeue. A torrent still held whose tunnel closed ``files_absent`` is
+            tried and requeued too. Fail-soft: tunnels that cannot answer leave
+            the row as it is this pass.
 
     Returns:
         The :class:`ReconcileSummary` counts.
@@ -491,29 +699,13 @@ def reconcile_wanted(
         if row.id is None:  # pragma: no cover — SELECT always carries the id
             continue
         checked += 1
-        season_ownership = _SeasonOwnership(aired=0, missing=None)
-        if row.kind == "season":
-            # Per-file ownership has no season-level answer, so a season row's
-            # ownership is derived from the aired catalog: non-empty for the
-            # season AND every aired episode owned. Any blind spot (no
-            # followed_id, empty/unreadable catalog, a lookup that raised) reads
-            # ``None`` and the row falls through to the hash paths — a season is
-            # never mis-closed, nor declared finished, on missing knowledge.
-            season_ownership = _season_ownership(store, ownership, row)
-            owned = season_ownership.missing == ()
-        else:
-            try:
-                owned = ownership.owns(
-                    row.media_ref,
-                    kind=row.kind,
-                    season=row.season,
-                    episode=row.episode,
-                )
-            except Exception as exc:  # noqa: BLE001 — fail-soft: treat as not owned
-                log.warning("acquire.reconcile.ownership_error", wanted_id=row.id, error=str(exc))
-                owned = False
+        owned, season_ownership = _ownership_of(store, ownership, row)
 
         if owned:
+            row_hash = (row.grabbed_hash or "").lower()
+            if vanished is not None and _vanished_from(row_hash, client_hashes, foreign):
+                # Filed by hand elsewhere, its torrent gone: the tunnel ends with no closure.
+                _ask_tunnels(vanished, row, row_hash, owned=True)
             if store.wanted.mark_done(row.id):
                 closed += 1
                 # D2-A — a followed FILM whose media just landed is retired by
@@ -597,7 +789,34 @@ def reconcile_wanted(
             )
             continue
 
+        if client_hashes is not None and row_hash in foreign:
+            in_flight += 1
+            continue
+
         if client_hashes is not None and row_hash not in client_hashes:
+            # E6: the poll that sees the torrent gone says so, once per hash: the mark is claimed before the
+            # emit, so a season pack's rows (one hash), a tunnel that keeps the row on its hash through the
+            # next passes, and an application removal that already said it ``removedHere`` all stay silent.
+            # Not for a 'searching' row: its hash is an intent whose add may never have reached the client,
+            # so nothing left it. The obligation is released by the sweep, after its confirmation.
+            if row.status != "searching" and _claim_gone(store, row_hash):
+                provider = _resolve_provider(store, row_hash)
+                event_bus.emit(
+                    TorrentRemoved(
+                        info_hash=row_hash,
+                        tracker=None if provider == _UNKNOWN_PROVIDER else provider,
+                        by="goneFromClient",
+                    )
+                )
+            if vanished is not None:
+                # O-5 A: the tunnel closes first, then the release is tried and another one sought.
+                carried = _ask_tunnels(vanished, row, row_hash, owned=False)
+                if carried is not False:
+                    in_flight += 1
+                    continue
+                # A 'searching' row's hash is an intent whose add may never have reached the client.
+                if row.status != "searching":
+                    store.wanted.append_tried_hash(row.id, row_hash)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
                 log.warning(
@@ -634,6 +853,16 @@ def reconcile_wanted(
                         )
             continue
 
+        # O-5 A for files gone while the torrent seeds on (DESIGN § 2.6): its tunnel closed
+        # ``files_absent``, so nothing will file this release; it is tried and another one sought.
+        # Its hash cleared, the next pass leaves the row to the search.
+        if vanished is not None and client_hashes is not None and _files_absent(vanished, row, row_hash):
+            store.wanted.append_tried_hash(row.id, row_hash)
+            if store.wanted.requeue_missing(row.id):
+                requeued += 1
+                log.warning("acquire.reconcile.requeued_files_absent", wanted_id=row.id, info_hash=row_hash)
+            continue
+
         in_flight += 1
 
     # O4/D6 — the emission pass runs over a FRESH fetch of the open rows, so a
@@ -651,6 +880,10 @@ def reconcile_wanted(
     except Exception as exc:  # noqa: BLE001 — fail-soft: advisory prune
         log.warning("acquire.reconcile.marks_prune_failed", error=str(exc))
 
+    # A one-off request ends with its season: judged AFTER the sweep above, so the pass that
+    # closes the season row ends the request in the same breath.
+    ended_requests = _end_finished_requests(store, now=now)
+
     summary = ReconcileSummary(
         checked=checked,
         closed_owned=closed,
@@ -659,6 +892,7 @@ def reconcile_wanted(
         still_in_flight=in_flight,
         fell_back_to_episodes=fell_back,
         closed_movie_followed_ids=tuple(closed_movie_followed_ids),
+        ended_requests=ended_requests,
     )
     log.info(
         "acquire.reconcile.complete",
@@ -672,4 +906,4 @@ def reconcile_wanted(
     return summary
 
 
-__all__ = ["ReconcileSummary", "reconcile_wanted"]
+__all__ = ["ReconcileSummary", "VanishedReleases", "reconcile_wanted", "row_owned"]

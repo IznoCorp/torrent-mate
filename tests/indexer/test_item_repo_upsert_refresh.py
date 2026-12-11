@@ -16,6 +16,10 @@ from personalscraper.indexer import migrations as _migrations_pkg
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.item_repo import MediaItemRow
+from tests._provider_ids import fixture_ids
+
+#: A row an upsert creates needs a provider id.
+_IDS = fixture_ids("Sherlock Holmes")
 
 
 def _row(**overrides) -> MediaItemRow:
@@ -51,7 +55,7 @@ def _conn(tmp_path: Path) -> sqlite3.Connection:
 def test_rescan_refreshes_artwork_and_nfo_status(tmp_path: Path) -> None:
     """A later scan carrying fresh artwork/nfo facts overwrites the stale ones."""
     conn = _conn(tmp_path)
-    item_id = item_repo.upsert(conn, _row(artwork_json=None, nfo_status="missing"))
+    item_id = item_repo.upsert(conn, _row(artwork_json=None, nfo_status="missing", external_ids_json=_IDS))
 
     # The poster appeared on disk; the next scan reports it.
     item_repo.upsert(conn, _row(artwork_json='{"poster": 1}', nfo_status="valid"))
@@ -67,7 +71,7 @@ def test_rescan_refreshes_artwork_and_nfo_status(tmp_path: Path) -> None:
 def test_none_artwork_preserves_stored_value(tmp_path: Path) -> None:
     """A caller that computes no artwork facts (dispatch path) preserves them."""
     conn = _conn(tmp_path)
-    item_id = item_repo.upsert(conn, _row(artwork_json='{"poster": 1}', nfo_status="valid"))
+    item_id = item_repo.upsert(conn, _row(artwork_json='{"poster": 1}', nfo_status="valid", external_ids_json=_IDS))
 
     item_repo.upsert(conn, _row(artwork_json=None, nfo_status=None))
 
@@ -135,3 +139,27 @@ class TestExternalIdsRefresh:
             conn.execute("SELECT external_ids_json FROM media_item WHERE id = ?", (item_id,)).fetchone()[0]
         )
         assert stored["tmdb"]["series_id"] == "1420"
+
+
+def test_year_backfill_preserves_stored_facts(tmp_path: Path) -> None:
+    """The year-backfill branch keeps the NFO facts a fact-less caller does not carry."""
+    conn = _conn(tmp_path)
+    item_id = item_repo.upsert(
+        conn,
+        _row(
+            year=None,
+            external_ids_json=_IDS,
+            overview="A detective and his doctor.",
+            poster_url="https://img/p.jpg",
+            date_provider_read=1_700_000_000.0,
+        ),
+    )
+
+    # A later caller brings the first explicit year but no facts: the year is
+    # backfilled and the facts already stored survive.
+    assert item_repo.upsert(conn, _row(year=2009)) == item_id
+
+    stored = conn.execute(
+        "SELECT year, overview, poster_url, date_provider_read FROM media_item WHERE id = ?", (item_id,)
+    ).fetchone()
+    assert tuple(stored) == (2009, "A detective and his doctor.", "https://img/p.jpg", 1_700_000_000.0)

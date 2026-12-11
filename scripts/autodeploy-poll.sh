@@ -3,7 +3,7 @@
 # autodeploy-poll.sh — branch-driven continuous deployment (TorrentMate).
 #
 # Watches origin and redeploys a clone when the branch it tracks advances:
-#   prod    : ~/deploy/torrentmate   ⟵ prod     → scripts/deploy.sh
+#   prod    : ~/deploy/torrentmate-app ⟵ prod   → scripts/deploy.sh   (v1's clone)
 #   staging : ~/staging/torrentmate  ⟵ staging  → scripts/deploy-staging.sh
 #
 # The git flow (docs/features/git-flow/DESIGN.md): `prod` and `staging` move
@@ -21,7 +21,7 @@
 #
 set -euo pipefail
 
-PROD_CLONE="${TM_PROD_CLONE:-$HOME/deploy/torrentmate}"
+PROD_CLONE="${TM_PROD_CLONE:-$HOME/deploy/torrentmate-app}"
 STAGING_CLONE="${TM_STAGING_CLONE:-$HOME/staging/torrentmate}"
 
 # The ceiling, in seconds, on any git network operation — without it a remote

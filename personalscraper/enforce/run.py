@@ -8,9 +8,13 @@ Executes three sub-components in order:
 Each component works on the state left by the previous one.
 """
 
+from pathlib import Path
+
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.enforce._items import require_media_item
 from personalscraper.enforce.coherence_checker import check_coherence
 from personalscraper.enforce.file_sanitizer import sanitize_files
 from personalscraper.enforce.structure_validator import validate_structure
@@ -18,8 +22,18 @@ from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.enforce import EnforceDetails
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 log = get_logger("enforce.run")
+
+#: The code of each action the sanitizer reports, ``skipped`` apart.
+_SANITIZE_CODES = {
+    "renamed": StepReasonCode.ENFORCE_NAME_SANITIZED,
+    "deleted_duplicate": StepReasonCode.ENFORCE_DUPLICATE_REMOVED,
+    "deleted_ds_store": StepReasonCode.ENFORCE_DS_STORE_REMOVED,
+    "deleted_resource_fork": StepReasonCode.ENFORCE_RESOURCE_FORK_REMOVED,
+    "error": StepReasonCode.ENFORCE_SANITIZE_FAILED,
+}
 
 
 def run_enforce(
@@ -29,6 +43,7 @@ def run_enforce(
     only: frozenset[str] | None = None,
     *,
     event_bus: EventBus,
+    item: Path | None = None,
 ) -> StepReport:
     """Run the enforce pipeline step.
 
@@ -49,22 +64,36 @@ def run_enforce(
             registry-driven).
         event_bus: Required in-process EventBus. Each per-item
         lifecycle transition emits an ``ItemProgressed`` event on the bus.
+        item: One medium folder (directly under the movie or TV category) that
+            each sub-component works on alone — a tunnel's enforce rung. ``None``
+            (default) enforces the whole staging, as the batch always did.
 
     Returns:
         StepReport with enforce counts and details.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+        ValueError: ``item`` is not a medium of the movie or TV category. Nothing
+            is touched.
     """
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    assert_all_within_sandbox(config, config.paths.staging_dir)
+    if item is not None:
+        require_media_item(config, item)
     log.info("enforce_start", dry_run=dry_run)
 
     # Each sub-component emits its per-item ``started`` events (F8, real
     # lifecycle) as it works; the terminal transitions + counters are recorded
     # below from the returned results.
-    sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus)
-    structure_results = validate_structure(settings, config, dry_run, bus=event_bus)
-    coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus)
+    sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus, item=item)
+    structure_results = validate_structure(settings, config, dry_run, bus=event_bus, item=item)
+    coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus, item=item)
 
     success = 0
     warnings_list: list[str] = []
     details: list[str] = []
+    reasons: list[StepReason] = []
     # Typed-payload accumulators (STEP_REPORT_CONTRACT: EnforceDetails). Coherence
     # results only warn (never correct or fail), so they feed neither list.
     corrected: list[str] = []
@@ -83,6 +112,10 @@ def run_enforce(
                 f"[sanitize:{sanitize_result.action}] {sanitize_result.old_name}"
                 + (f" → {sanitize_result.new_name}" if sanitize_result.new_name else "")
             )
+            params: dict[str, ReasonParam] = {"name": sanitize_result.old_name or ""}
+            if sanitize_result.action == "renamed":
+                params["newName"] = sanitize_result.new_name or ""
+            reasons.append(StepReason(_SANITIZE_CODES[sanitize_result.action], params))
             event_bus.emit(
                 ItemProgressed(
                     step="enforce",
@@ -118,8 +151,9 @@ def run_enforce(
             success += 1
             corrected.append(item_name)
             for fix in structure_result.fixes:
-                details.append(f"[structure:fix] {item_name}: {fix}")
                 log.info("enforce_structure_fix", item=item_name, fix=fix)
+            details.extend(f"[structure:fix] {item_name}: {fix}" for fix in structure_result.fixes)
+            reasons.extend(getattr(structure_result, "fix_reasons", []))
             event_bus.emit(
                 ItemProgressed(step="enforce", item=item_name, status="fixed", details={"component": "structure"})
             )
@@ -138,8 +172,9 @@ def run_enforce(
             )
             log.info("enforce_structure_ok", item=item_name)
         for w in structure_result.warnings:
-            warnings_list.append(f"{item_name}: {w}")
             log.warning("enforce_structure_warning", item=item_name, warning=w)
+        warnings_list.extend(f"{item_name}: {w}" for w in structure_result.warnings)
+        reasons.extend(getattr(structure_result, "reasons", []))
 
     # Coherence warnings (``started`` already emitted by ``check_coherence``, F8)
     for coherence_result in coherence_results:
@@ -159,8 +194,9 @@ def run_enforce(
             )
             log.info("enforce_coherence_ok", item=item_name)
         for w in coherence_result.warnings:
-            warnings_list.append(f"[coherence] {item_name}: {w}")
             log.warning("enforce_coherence_warning", item=item_name, warning=w)
+        warnings_list.extend(f"[coherence] {item_name}: {w}" for w in coherence_result.warnings)
+        reasons.extend(getattr(coherence_result, "reasons", []))
 
     skip_count = sum(1 for sr in sanitize_results if sr.action == "skipped") + sum(
         1 for sr in structure_results if sr.action == "validated"
@@ -185,6 +221,7 @@ def run_enforce(
         error_count=error_count,
         warnings=warnings_list,
         details=details,
+        reasons=reasons,
         details_payload=EnforceDetails(  # type: ignore[arg-type]  # coerced to dict via StepReport.__post_init__
             corrected=corrected,
             already_compliant=already_compliant,

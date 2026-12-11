@@ -20,13 +20,15 @@ class _Foo(Event):
 
 
 def test_app_context_is_frozen() -> None:
-    """``AppContext`` is a frozen dataclass with exactly six fields.
+    """``AppContext`` is a frozen dataclass with exactly seven fields.
 
     The fifth field ``torrent_client`` was added when the torrent client was
     promoted into the boundary bundle (DESIGN D3/D9). The sixth field
     ``acquire`` was added by RP5c (acquire-lobe): the acquisition lobe
     injection handle, which now owns the ``TrackerRegistry`` migrated from
-    RP5a's old ``tracker_registry`` field.
+    RP5a's old ``tracker_registry`` field. The seventh field ``tracker_health``
+    was added by K5 P11b (k5-health-wiring): the tracker health record the
+    registry and the factory consult.
     """
     expected = {
         "config",
@@ -35,6 +37,7 @@ def test_app_context_is_frozen() -> None:
         "provider_registry",
         "torrent_client",
         "acquire",
+        "tracker_health",
     }
     field_names = {f.name for f in dataclasses.fields(AppContext)}
     assert field_names == expected

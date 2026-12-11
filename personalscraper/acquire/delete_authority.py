@@ -7,6 +7,8 @@ use torrent-client content_path — those two trees never overlap after ingest
 
 Fail-open contract: store absent / unreadable / lock-timeout / no-obligation
 / any lookup error → ALLOW. VETO only on positively-known unmet obligation.
+:class:`StrictDeletePermit` makes the same decision for the library's deletion
+from the interface, and RAISES where this one allows (operator ruling R1).
 
 Logging: personalscraper.logger.get_logger (NOT structlog.get_logger).
 """
@@ -14,24 +16,30 @@ Logging: personalscraper.logger.get_logger (NOT structlog.get_logger).
 from __future__ import annotations
 
 import time
+from contextlib import closing
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
+from personalscraper.acquire.store import _SeedSubStore
+from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
+    ObligationsUnreadable,
     PermitDecision,
     veto,
 )
 from personalscraper.core.event_bus import current_run_uid
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
-    from personalscraper.conf.models.api_config import TrackerEconomyConfig
-    from personalscraper.core.event_bus import Event
+    from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig
+    from personalscraper.core.event_bus import Event, EventBus
 
     class _ReadOnlyTorrentClient(TorrentLister, TorrentStateInspector, Protocol):
         """Read-only torrent client: lists completed torrents + inspects seeding state.
@@ -62,13 +70,17 @@ class DeleteAuthority:
         _economy: Mapping of tracker name → TrackerEconomyConfig used to
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
+        _event_bus: The bus an obligation created, or breached, is announced on.
     """
 
     def __init__(
         self,
-        store: "ConcreteAcquireStore | None",
-        torrent_client: "_ReadOnlyTorrentClient | None" = None,
-        economy: "dict[str, TrackerEconomyConfig] | None" = None,
+        store: ConcreteAcquireStore | None,
+        torrent_client: _ReadOnlyTorrentClient | None = None,
+        economy: dict[str, TrackerEconomyConfig] | None = None,
+        scope: ClientScope | None = None,
+        *,
+        event_bus: EventBus,
     ) -> None:
         """Initialise with the acquire store, torrent client, and economy map.
 
@@ -78,13 +90,23 @@ class DeleteAuthority:
                 TorrentStateInspector) for dispatch-time correlation, or None.
             economy: Tracker-name → TrackerEconomyConfig map for resolving the
                 source tracker from a torrent's tags, or None.
+            scope: The instance's scope in a shared client — ``record_dispatch``
+                then correlates only the torrents of its category; ``None`` =
+                the whole client.
+            event_bus: The bus ``SeedObligationRecorded`` and ``SeedObligationBreached`` are emitted on.
         """
         self._store = store
         self._torrent_client = torrent_client
         self._economy = economy
+        self._scope = scope
+        self._event_bus = event_bus
 
     def has_active_obligation(self, info_hash: str) -> bool:
-        """Return ``True`` when *info_hash* has a live, unmet seed obligation.
+        """Return ``True`` when *info_hash*'s files are owed to a seed.
+
+        Owed: the hash has an unreleased seed obligation, it is the origin of a running cross-seed,
+        whose entry seeds the very same files, or a publication of them is out, or may be, with no
+        running pair, or their tracker keeps a draft of them.
 
         Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
         for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup
@@ -97,12 +119,16 @@ class DeleteAuthority:
             info_hash: The torrent info-hash to check.
 
         Returns:
-            ``True`` when a positively-known active obligation exists.
+            ``True`` when a positively-known active obligation or running cross-seed exists.
         """
         if self._store is None:
             return False
         try:
-            return self._store.seed.find_active_by_hash(info_hash) is not None
+            if self._store.seed.find_active_by_hash(info_hash) is not None:
+                return True
+            if any(pair.state == "active" for pair in self._store.cross_seed_pairs.of_source(info_hash)):
+                return True
+            return self._store.publications.keeps_files(info_hash)
         except Exception as exc:  # noqa: BLE001 — fail-safe: unknown → no positive obligation
             log.warning("acquire.delete_authority.obligation_check_failed", info_hash=info_hash, error=str(exc))
             return False
@@ -121,7 +147,8 @@ class DeleteAuthority:
         ``dispatched_path`` raising ENAMETOOLONG/EACCES on ``Path.exists()``) —
         → ALLOW (DESIGN §9).  VETO only when a positively-known unmet obligation
         exists AND the dispatched_path still exists on disk (path-exists guard
-        makes stale obligations inert).  Seed-time only; ratio is deferred to C1.
+        makes stale obligations inert).  A row the sweep marked met (``satisfied_at``) is met; an
+        unjudged one falls back to the wall-clock seed-time floor (K5 O-13).
 
         Args:
             path: Absolute path about to be deleted.
@@ -154,7 +181,7 @@ class DeleteAuthority:
 
         Extracted from :meth:`may_delete` so the fail-open ``try/except`` wraps
         BOTH the store lookup and the per-obligation loop (find_active_under +
-        seed-time + path-exists). The VETO/ALLOW logic is unchanged.
+        seed-time + path-exists). The VETO/ALLOW logic is :func:`_decide`'s.
 
         Args:
             path: Absolute path about to be deleted.
@@ -162,48 +189,8 @@ class DeleteAuthority:
         Returns:
             ALLOW if permitted, veto(reason) if a live unmet obligation exists.
         """
-        assert self._store is not None  # noqa: S101 — guarded by the caller
-
-        obligations = self._store.seed.find_active_under(path)
-        if not obligations:
-            return ALLOW
-
-        now = int(time.time())
-
-        for obligation in obligations:
-            # Path-exists guard: a stale obligation (crash before move,
-            # dispatched_path for a file that was never created) is inert.
-            dp = obligation.dispatched_path
-            if dp is not None and not Path(dp).exists():
-                log.debug(
-                    "acquire.delete_authority.stale_obligation_inert",
-                    path=str(path),
-                    info_hash=obligation.info_hash,
-                )
-                continue
-
-            # Seed-time check (ratio deferred to C1).
-            seed_time_elapsed = now - obligation.added_at
-            if seed_time_elapsed >= obligation.min_seed_time_s:
-                continue
-
-            # Positively-known unmet obligation → VETO.
-            reason = (
-                f"seeding obligation not met: tracker={obligation.source_tracker} "
-                f"info_hash={obligation.info_hash[:8]}... "
-                f"elapsed={seed_time_elapsed}s < required={obligation.min_seed_time_s}s"
-            )
-            log.warning(
-                "acquire.delete_authority.veto",
-                path=str(path),
-                info_hash=obligation.info_hash,
-                source_tracker=obligation.source_tracker,
-                seed_time_elapsed=seed_time_elapsed,
-                min_seed_time_s=obligation.min_seed_time_s,
-            )
-            return veto(reason)
-
-        return ALLOW
+        assert self._store is not None  # guarded by the caller
+        return _decide(self._store.seed, path)
 
     def record_dispatch(
         self,
@@ -278,7 +265,7 @@ class DeleteAuthority:
 
         # Single cached get_completed() — fail-soft on any client error.
         try:
-            completed = self._torrent_client.get_completed()
+            completed = scoped(self._torrent_client.get_completed(), self._scope)
         except Exception as exc:  # noqa: BLE001 — fail-soft: never interrupt the caller
             log.warning(
                 "acquire.record_dispatch.miss",
@@ -359,7 +346,7 @@ class DeleteAuthority:
     def _correlate_and_record(
         self,
         *,
-        completed: "list[TorrentItem]",
+        completed: list[TorrentItem],
         basename: str,
         size: int,
         dispatched_dest: Path,
@@ -386,14 +373,15 @@ class DeleteAuthority:
             dispatched_dest: The destination path recorded on the obligation.
 
         Returns:
-            Always an empty list — the recorder announces nothing itself. The
+            Always an empty list — an obligation created is announced here, once
+            written, whether or not the move then lands. The
             ``list[Event]`` return is kept so the dispatch template's emit loop
             is byte-identical (it iterates an empty list).
         """
         # ``self._store`` is non-None here (guarded by the record_dispatch
         # pre-checks); assert for the type checker.
-        assert self._store is not None  # noqa: S101
-        assert self._torrent_client is not None  # noqa: S101
+        assert self._store is not None
+        assert self._torrent_client is not None
 
         matches = [t for t in completed if t.name == basename and t.size_bytes == size]
 
@@ -447,7 +435,8 @@ class DeleteAuthority:
         # obligations are created at grab, path-less), BACKFILL its
         # dispatched_path instead of inserting a duplicate.
         try:
-            if self._store.seed.find_active_by_hash(item.hash) is not None:
+            standing = self._store.seed.find_active_by_hash(item.hash)
+            if standing is not None:
                 self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest))
             else:
                 self._store.seed.add(
@@ -469,6 +458,10 @@ class DeleteAuthority:
             )
             return []
 
+        if standing is None:
+            self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, str(dispatched_dest))
+        elif standing.dispatched_path != str(dispatched_dest):
+            self._announce_recorded(item.hash, standing.source_tracker, standing.min_seed_time_s, str(dispatched_dest))
         log.info(
             "acquire.record_dispatch.hit",
             info_hash=item.hash,
@@ -493,7 +486,9 @@ class DeleteAuthority:
         an honest MISS: no obligation is invented with made-up floors.
 
         Fail-soft throughout: a client error, a missing store or a store write
-        failure returns ``False`` and never interrupts the sweep.
+        failure returns ``False`` and never interrupts the sweep. Under a scope a
+        hash held in another instance's category is not ours: it is skipped with a
+        log line and gets no obligation.
 
         Args:
             info_hash: Info-hash of the recovered torrent.
@@ -508,7 +503,7 @@ class DeleteAuthority:
         try:
             if self._store.seed.find_active_by_hash(info_hash) is not None:
                 return False  # idempotent: the obligation is already there
-            items = list(self._torrent_client.get_by_hashes({info_hash.lower()}))
+            items, _foreign = lookup_scoped(self._torrent_client, {info_hash.lower()}, self._scope)
             item = next((t for t in items if t.hash.lower() == info_hash.lower()), None)
             if item is None:
                 log.debug("acquire.record_grab_obligation.no_live_torrent", info_hash=info_hash)
@@ -536,10 +531,31 @@ class DeleteAuthority:
         except Exception as exc:  # noqa: BLE001 — fail-soft: the sweep must survive
             log.warning("acquire.record_grab_obligation.failed", info_hash=info_hash, error=str(exc))
             return False
+        self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, None)
         log.info("acquire.record_grab_obligation.recorded", info_hash=info_hash, tracker=tracker_name)
         return True
 
-    def _resolve_tracker(self, item: "TorrentItem") -> "tuple[str, TrackerEconomyConfig] | None":
+    def _announce_recorded(
+        self, info_hash: str, source_tracker: str, min_seed_time_s: int, dispatched_path: str | None
+    ) -> None:
+        """Announce an obligation just written.
+
+        Args:
+            info_hash: The torrent's info-hash.
+            source_tracker: Its tracker.
+            min_seed_time_s: The seed time it owes, in seconds.
+            dispatched_path: Where its media was filed; ``None`` before a move.
+        """
+        self._event_bus.emit(
+            SeedObligationRecorded(
+                info_hash=info_hash,
+                source_tracker=source_tracker,
+                min_seed_time_s=min_seed_time_s,
+                dispatched_path=dispatched_path,
+            )
+        )
+
+    def _resolve_tracker(self, item: TorrentItem) -> tuple[str, TrackerEconomyConfig] | None:
         """Resolve the source tracker for *item* from its tags and the economy map.
 
         The RP1 acquisition flow tags each torrent with its source tracker.
@@ -563,13 +579,15 @@ class DeleteAuthority:
         return None
 
     def mark_breach(self, path: Path) -> None:
-        """Mark every active obligation under *path* as breached (DESIGN §7.3).
+        """Mark every active obligation under *path* as breached (DESIGN §7.3), and announce each.
 
         Called by the dispatch flow when the "real media wins" rule deletes a
         live payload before its seed obligation is met. Delegates to
-        :meth:`_SeedSubStore.mark_breached_under` (boundary-safe descendant
-        match). **Fail-soft**: a missing store is a silent no-op and any store
-        write error is swallowed + logged — the caller is never interrupted.
+        :meth:`_SeedSubStore.mark_breached_rows_under` (boundary-safe descendant
+        match), then emits one ``SeedObligationBreached`` per row it marked
+        (emit-after-persist; none when a re-run marks nothing). **Fail-soft**: a
+        missing store is a silent no-op and any store write error is swallowed +
+        logged, announcing nothing — the caller is never interrupted.
 
         Args:
             path: Absolute path whose active obligations are breached.
@@ -578,17 +596,149 @@ class DeleteAuthority:
             log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
             return
         try:
-            count = self._store.seed.mark_breached_under(path, int(time.time()))
+            marked = self._store.seed.mark_breached_rows_under(path, int(time.time()))
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
             return
-        log.info("acquire.mark_breach.done", path=str(path), count=count)
+        log.info("acquire.mark_breach.done", path=str(path), count=len(marked))
+        for obligation in marked:
+            self._event_bus.emit(
+                SeedObligationBreached(
+                    info_hash=obligation.info_hash,
+                    source_tracker=obligation.source_tracker,
+                    dispatched_path=obligation.dispatched_path,
+                )
+            )
+
+
+def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
+    """Decide whether *path* may go, from the active obligations under it (raises on any lookup error).
+
+    VETO only when a positively-known unmet obligation exists AND its
+    dispatched_path still exists on disk (the path-exists guard makes stale
+    obligations inert). An obligation the sweep marked met (``satisfied_at`` set, by seed time or
+    by ratio) is met; one it has not judged yet falls back to the wall-clock seed-time floor,
+    ``added_at + min_seed_time_s`` (K5 O-13). The veto names
+    the first unmet obligation and carries, as ``owed_until``, the latest moment
+    any of them is met (``added_at + min_seed_time_s``).
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: Absolute path about to be deleted.
+
+    Returns:
+        ALLOW if permitted, veto(reason) if a live unmet obligation exists.
+    """
+    obligations = seed.find_active_under(path)
+    if not obligations:
+        return ALLOW
+
+    now = int(time.time())
+    unmet: list[SeedObligation] = []
+
+    for obligation in obligations:
+        # Path-exists guard: a stale obligation (crash before move,
+        # dispatched_path for a file that was never created) is inert.
+        dp = obligation.dispatched_path
+        if dp is not None and not Path(dp).exists():
+            log.debug(
+                "acquire.delete_authority.stale_obligation_inert",
+                path=str(path),
+                info_hash=obligation.info_hash,
+            )
+            continue
+
+        # The sweep's judgement first (K5 O-13): it reads the torrent's own seed time AND ratio, so a
+        # row it marked met is met whichever rule it met, before the wall-clock floor.
+        if obligation.satisfied_at is not None:
+            continue
+        # Fallback for a row the sweep has not judged yet: the wall-clock seed-time floor.
+        if now - obligation.added_at >= obligation.min_seed_time_s:
+            continue
+        unmet.append(obligation)
+
+    if not unmet:
+        return ALLOW
+
+    # Positively-known unmet obligation → VETO.
+    first = unmet[0]
+    seed_time_elapsed = now - first.added_at
+    reason = (
+        f"seeding obligation not met: tracker={first.source_tracker} "
+        f"info_hash={first.info_hash[:8]}... "
+        f"elapsed={seed_time_elapsed}s < required={first.min_seed_time_s}s"
+    )
+    log.warning(
+        "acquire.delete_authority.veto",
+        path=str(path),
+        info_hash=first.info_hash,
+        source_tracker=first.source_tracker,
+        seed_time_elapsed=seed_time_elapsed,
+        min_seed_time_s=first.min_seed_time_s,
+    )
+    return veto(reason, owed_until=max(one.added_at + one.min_seed_time_s for one in unmet))
+
+
+#: How long a read of ``acquire.db`` waits for a writer's lock before it is unreadable.
+_READ_TIMEOUT_S: Final[float] = 5.0
+
+
+class StrictDeletePermit:
+    """The library deletion's permit: the seed obligations read, or the deletion refused (operator ruling R1).
+
+    The same decision as :class:`DeleteAuthority` (:func:`_decide`), with the opposite
+    answer to what cannot be read: where the pipeline's deleters ALLOW (DESIGN § 9,
+    fail-open), a deletion started from the interface is refused, since a medium still
+    owed to a tracker cannot be told apart. ``acquire.db`` is opened READ-ONLY for each
+    decision and closed after it: the web process never creates it, never migrates it,
+    never quarantines it, and holds no connection between two decisions.
+    """
+
+    def __init__(self, db_path: Path) -> None:
+        """Hold the path of ``acquire.db``; nothing is opened yet.
+
+        Args:
+            db_path: Path of ``acquire.db`` (resolved by the config layer).
+        """
+        self._db_path = db_path
+
+    def may_delete(self, path: Path) -> PermitDecision:
+        """Consult the persisted seed obligations, refusing to answer when they cannot be read.
+
+        Args:
+            path: Absolute path about to be deleted.
+
+        Returns:
+            ALLOW if permitted, veto(reason, owed_until=…) if a live unmet obligation exists.
+
+        Raises:
+            ObligationsUnreadable: ``acquire.db`` is absent, corrupt, locked past
+                :data:`_READ_TIMEOUT_S`, of a schema the read does not know, or any
+                lookup failed.
+        """
+        if not self._db_path.is_file():
+            log.warning("acquire.delete_authority.store_absent", path=str(path))
+            raise ObligationsUnreadable("acquire.db is absent")
+        try:
+            with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
+                return _decide(_SeedSubStore(conn), path)
+        except Exception as exc:
+            log.warning(
+                "acquire.delete_authority.store_unreadable",
+                path=str(path),
+                error=type(exc).__name__,
+                detail=str(exc),
+            )
+            raise ObligationsUnreadable(f"acquire.db cannot be read: {type(exc).__name__}") from exc
 
 
 def build_delete_authority(
-    store: "ConcreteAcquireStore | None",
-    torrent_client: "_ReadOnlyTorrentClient | None" = None,
-    economy: "dict[str, TrackerEconomyConfig] | None" = None,
+    store: ConcreteAcquireStore | None,
+    torrent_client: _ReadOnlyTorrentClient | None = None,
+    economy: dict[str, TrackerEconomyConfig] | None = None,
+    scope: ClientScope | None = None,
+    *,
+    event_bus: EventBus,
 ) -> DeleteAuthority:
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
@@ -597,11 +747,15 @@ def build_delete_authority(
         torrent_client: A read-only torrent client (TorrentLister +
             TorrentStateInspector) for dispatch-time correlation, or None.
         economy: Tracker-name → TrackerEconomyConfig map, or None.
+        scope: The instance's scope in a shared client, or None for the whole client.
+        event_bus: The bus a breach is announced on.
 
     Returns:
         A DeleteAuthority ready for injection into dispatch/maintenance.
     """
-    return DeleteAuthority(store=store, torrent_client=torrent_client, economy=economy)
+    return DeleteAuthority(
+        store=store, torrent_client=torrent_client, economy=economy, scope=scope, event_bus=event_bus
+    )
 
 
-__all__ = ["DeleteAuthority", "build_delete_authority"]
+__all__ = ["DeleteAuthority", "StrictDeletePermit", "build_delete_authority"]

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "health-check",
+    "enabled": true,
+    "cron": "15 * * * *",
+    "lastAt": 1786346100,
+    "lastOutcome": "success",
+    "lastRunUid": "a-health-check",
+    "nextAt": 1786349700,
+    "state": "on_time"
+  },
+  {
+    "id": "grab",
+    "enabled": true,
+    "cron": "20 3,15 * * *",
+    "lastAt": 1786324800,
+    "lastOutcome": "success",
+    "lastRunUid": "a-grab",
+    "nextAt": 1786368000,
+    "state": "on_time"
+  },
+  {
+    "id": "search",
+    "enabled": true,
+    "cron": "10 3,15 * * *",
+    "lastAt": 1786324200,
+    "lastOutcome": "success",
+    "lastRunUid": "a-search",
+    "nextAt": 1786367400,
+    "state": "on_time"
+  },
+  {
+    "id": "follow-detect",
+    "enabled": true,
+    "cron": "0 3 * * *",
+    "lastAt": 1786323600,
+    "lastOutcome": "success",
+    "lastRunUid": "a-follow-detect",
+    "nextAt": 1786410000,
+    "state": "on_time"
+  },
+  {
+    "id": "index-enrich",
+    "enabled": true,
+    "cron": "30 4 * * 0",
+    "lastAt": 1786242600,
+    "lastOutcome": "success",
+    "lastRunUid": "a-index-enrich",
+    "nextAt": 1786847400,
+    "state": "on_time"
+  },
+  {
+    "id": "backfill-ids",
+    "enabled": true,
+    "cron": "0 5 * * 0",
+    "lastAt": 1786244400,
+    "lastOutcome": "success",
+    "lastRunUid": "a-backfill-ids",
+    "nextAt": 1786849200,
+    "state": "on_time"
+  },
+  {
+    "id": "suggestions-refresh",
+    "enabled": true,
+    "cron": "30 5 * * 0",
+    "lastAt": null,
+    "lastOutcome": null,
+    "lastRunUid": null,
+    "nextAt": 1786851000,
+    "state": "on_time"
+  },
+  {
+    "id": "index-full",
+    "enabled": true,
+    "cron": "0 1 * * 1",
+    "lastAt": null,
+    "lastOutcome": null,
+    "lastRunUid": null,
+    "nextAt": 1786921200,
+    "state": "on_time"
+  },
+  {
+    "id": "seed-sweep",
+    "enabled": true,
+    "cron": "45 * * * *",
+    "lastAt": 1786344300,
+    "lastOutcome": "success",
+    "lastRunUid": "a-seed-sweep",
+    "nextAt": 1786347900,
+    "state": "on_time"
+  },
+  {
+    "id": "cross-seed-sweep",
+    "enabled": true,
+    "cron": "25 * * * *",
+    "lastAt": 1786343100,
+    "lastOutcome": "success",
+    "lastRunUid": "a-cross-seed-sweep",
+    "nextAt": 1786346700,
+    "state": "on_time"
+  },
+  {
+    "id": "library-catalogue-refresh",
+    "enabled": true,
+    "cron": "0 6 * * *",
+    "lastAt": 1786334400,
+    "lastOutcome": "success",
+    "lastRunUid": "a-library-catalogue-refresh",
+    "nextAt": 1786420800,
+    "state": "on_time"
+  },
+  {
+    "id": "seed-purge",
+    "enabled": false,
+    "cron": "0 2 * * *",
+    "lastAt": null,
+    "lastOutcome": null,
+    "lastRunUid": null,
+    "nextAt": null,
+    "state": "on_time"
+  }
+]

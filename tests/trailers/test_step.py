@@ -3,14 +3,13 @@
 Orchestrator is fully mocked; no real discovery or downloads occur.
 """
 
-from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus
-from personalscraper.models import PipelineReport, StepReport
+from personalscraper.models import StepReport
 from personalscraper.trailers.step import run_trailers
 
 
@@ -155,16 +154,6 @@ class TestStepReportBackwardCompat:
         assert step.counts == {}
         assert step.failed_items == []
 
-    def test_to_html_renders_without_new_fields(self):
-        """PipelineReport.to_html() works when StepReport has no status/counts/failed_items."""
-        report = PipelineReport(started_at=datetime(2026, 4, 24, 0, 0, 0))
-        report.add_step("ingest", StepReport(name="ingest", success_count=3))
-        report.add_step("sort", StepReport(name="sort", success_count=5))
-        report.finished_at = datetime(2026, 4, 24, 0, 2, 30)
-        html = report.to_html()
-        assert "Ingest" in html
-        assert "3 OK" in html
-
 
 class TestRunTrailersVerifiedFiltering:
     """Tests for verified-path filtering in run_trailers() (C8)."""
@@ -261,30 +250,6 @@ class TestRunTrailersVerifiedFiltering:
         mock_orch.run.assert_called_once_with(items=None)
 
 
-class TestStepReportTelegramSummary:
-    """Verify StepReport counts flow through to PipelineReport.to_html() for Telegram delivery.
-
-    DESIGN section 11 promises a summary like "N trailers downloaded, M skipped, K failed".
-    This test asserts the counts flow through to_html() so Telegram delivery works without
-    touching notifier.py.
-    """
-
-    def test_step_report_renders_in_pipeline_html(self):
-        """StepReport(name='trailers', counts={...}) renders via PipelineReport.to_html()."""
-        step = StepReport(
-            name="trailers",
-            success_count=2,
-            counts={"downloaded": 2, "skipped": 3, "error": 1},
-        )
-        report = PipelineReport(started_at=datetime(2026, 4, 24, 0, 0, 0))
-        report.add_step("trailers", step)
-        report.finished_at = datetime(2026, 4, 24, 0, 1, 0)
-        html = report.to_html()
-        # Trailers step name and at least one count number must appear in the HTML.
-        assert "trailers" in html.lower()
-        assert "2" in html  # downloaded
-
-
 # ── Sub-phase 11.6 new tests ──────────────────────────────────────────────────
 
 
@@ -361,7 +326,7 @@ class TestRunTrailersBusPassThrough:
 
     Pre-fix the function instantiated a throwaway ``EventBus()`` for the
     orchestrator, so every event emitted by trailer download work fell into a
-    void with no subscribers — breaking the Telegram/RichConsole delivery
+    void with no subscribers — breaking the push/RichConsole delivery
     contract for the trailers stage of ``personalscraper run``.
     """
 

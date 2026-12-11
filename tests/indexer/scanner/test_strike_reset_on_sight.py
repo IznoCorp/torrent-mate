@@ -131,6 +131,39 @@ def test_the_batched_path_clears_them_too() -> None:
     assert strikes == 0, f"the batched path must reset too, got {strikes}"
 
 
+@pytest.mark.parametrize(
+    ("size", "oshash", "stamp"),
+    [
+        pytest.param(1024, "aaaa", 5_000, id="same-content"),
+        pytest.param(1024, None, 5_000, id="no-hash-computed"),
+        pytest.param(2048, "aaaa", None, id="another-size"),
+        pytest.param(1024, "bbbb", None, id="another-hash"),
+    ],
+)
+def test_a_live_row_whose_content_changed_awaits_enrichment(size: int, oshash: str | None, stamp: int | None) -> None:
+    """A file replaced by one dated before the enrichment is due for another, whichever write saw it."""
+    for buffer in (None, []):
+        conn = _make_conn()
+        _disk_id, path_id, file_id = _seed(conn)
+        conn.execute("UPDATE media_file SET oshash = 'aaaa', enriched_at = 5000 WHERE id = ?", (file_id,))
+
+        _upsert_file_row(
+            conn,
+            path_id=path_id,
+            filename="Movie.mkv",
+            size_bytes=size,
+            mtime_ns=1_000 * 1_000_000_000,
+            ctime_ns=None,
+            generation=2,
+            oshash_value=oshash,
+            insert_buffer=buffer,
+        )
+        if buffer is not None:
+            _flush_insert_buffer(conn, buffer)
+
+        assert conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()[0] == stamp
+
+
 def test_a_complete_scan_between_two_misses_breaks_the_chain() -> None:
     """The 2026-06-30 shape, replayed: miss, miss, SIGHTING, miss → never three.
 
@@ -534,12 +567,15 @@ def test_a_resurrected_row_of_the_same_size_and_mtime_keeps_them(batched: bool) 
 
 
 @pytest.mark.parametrize("batched", [False, True], ids=["direct", "batched"])
-def test_a_live_row_of_another_size_keeps_them(batched: bool) -> None:
-    """Only a tombstoned row is judged: a live one's drift is the incremental repair's business."""
+def test_a_live_row_of_another_size_loses_only_its_enrichment(batched: bool) -> None:
+    """Its release and hashes stay; its streams describe the old content, so it is enriched again.
+
+    The next incremental cannot ask for it: this write makes tier 1 equal to the disk's.
+    """
     conn = _make_conn()
     _disk_id, path_id, file_id = _seed(conn)
     release_id = _seed_derived(conn, file_id)
 
     _sight(conn, path_id, size_bytes=2048, mtime_ns=1, batched=batched)
 
-    assert _derived(conn, file_id) == (release_id, "p", "f", 1, None)
+    assert _derived(conn, file_id) == (release_id, "p", "f", None, None)

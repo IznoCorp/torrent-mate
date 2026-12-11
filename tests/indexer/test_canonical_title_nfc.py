@@ -10,6 +10,7 @@ Test (b): upsert with an NFD title when an NFC row already exists performs
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 import time
 import unicodedata
@@ -20,6 +21,7 @@ import pytest
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.schema import MediaItemRow
+from tests._provider_ids import fixture_ids
 
 _MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -110,7 +112,7 @@ def test_upsert_nfd_title_updates_existing_nfc_row(conn: sqlite3.Connection) -> 
     """
     # Seed: insert via item_repo.insert so _canonical_title is bypassed — we
     # want the stored title to be NFC as it would be from an original NFC scan.
-    nfc_item = _make_item(_NFC_TITLE_WITH_YEAR)
+    nfc_item = dataclasses.replace(_make_item(_NFC_TITLE_WITH_YEAR), external_ids_json=fixture_ids(_NFC_BASE))
     original_id = item_repo.upsert(conn, nfc_item)
 
     # Act: upsert with an NFD title (simulates macOS iterdir() decomposed name).

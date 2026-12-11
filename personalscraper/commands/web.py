@@ -23,35 +23,53 @@ from typing import TYPE_CHECKING
 import typer
 import uvicorn
 
-from personalscraper.cli_helpers import _build_app_context, handle_cli_errors
+from personalscraper.app.accounts.passwords import hash_password
+from personalscraper.app.composition import (
+    ONE_ATTEMPT,
+    attach_tracker_health,
+    build_app_context,
+    record_configuration_boot,
+)
+from personalscraper.app.configuration.restart import BootProcess
+from personalscraper.app.notifications.wiring import attach_push_relay
+from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.conf.envfile import write_env_keys
-from personalscraper.config import get_settings
+from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.isolation import EnvironmentIsolationError, assert_prod_scoped
+from personalscraper.conf.loader import resolve_config_path
+from personalscraper.config import env_file_path, get_settings
+from personalscraper.http_v1.standalone import build_standalone_v1_app
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import build_redis_publisher
 from personalscraper.web.app import create_app
-from personalscraper.web.auth.passwords import hash_password
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger(__name__)
 
-# Repo-root ``.env`` — the LOCAL layer of the credential overlay pydantic-settings
-# reads (see ``personalscraper.config._resolve_env_files`` / ``_ENV_FILES``: a
+# Repo-root ``.env`` — the default target when ``PERSONALSCRAPER_ENV_FILE`` is unset
+# (``env_file_path`` picks the explicit file otherwise). It is the LOCAL layer of
+# the credential overlay pydantic-settings reads (see ``personalscraper.config._resolve_env_files`` / ``_ENV_FILES``: a
 # canonical `.env` may be layered UNDER this one, but the local file wins, so
 # ``web.py set-keys`` correctly writes the authoritative layer). web.py lives two
 # package levels deep (personalscraper/commands/web.py), so the repo root is
 # three parents up.
 _ENV_PATH = Path(__file__).resolve().parent.parent.parent / ".env"
 
+#: The setting ``serve-v1`` refuses to start without under ``prod`` and ``staging``.
+_FORWARD_URL_KEY = "web.plex_forward_url"
+
 web_app = typer.Typer(
     name="web",
     invoke_without_command=True,
-    help="TorrentMate web UI daemon and admin commands.",
+    help=t("cli_web.app_help"),
 )
 
 
-@web_app.callback(invoke_without_command=True)
+@web_app.callback(invoke_without_command=True, help=t("cli_web.app_help"))
 @cli_telemetry("web")
 @handle_cli_errors
 def web(
@@ -59,12 +77,12 @@ def web(
     host: str | None = typer.Option(
         None,
         "--host",
-        help="Override config.web.host (bind address). Defaults to config.web.host.",
+        help=t("cli_web.host_help"),
     ),
     port: int | None = typer.Option(
         None,
         "--port",
-        help="Override config.web.port (e.g. 8711 for the staging clone). Defaults to config.web.port.",
+        help=t("cli_web.port_help"),
     ),
 ) -> None:
     """Start the TorrentMate web UI daemon (FastAPI + uvicorn).
@@ -102,7 +120,7 @@ def web(
     assert config is not None
 
     if not config.web.enabled:
-        typer.echo("Web daemon is disabled (config.web.enabled=false).")
+        typer.echo(t("cli_web.disabled"))
         log.info("web_disabled")
         raise typer.Exit(code=1)
 
@@ -112,11 +130,7 @@ def web(
     index_html = static_dir / "index.html"
 
     if not index_html.exists() and not config.web.dev_mode:
-        msg = (
-            "SPA not built — static/index.html is missing. "
-            "Run the deploy script or set web.dev_mode=true in config/web.json5."
-        )
-        typer.echo(msg, err=True)
+        typer.echo(t("cli_web.spa_missing"), err=True)
         log.error("web_boot_refused", reason="spa_missing", static_dir=str(static_dir))
         raise typer.Exit(code=1)
 
@@ -129,13 +143,27 @@ def web(
     bind_port = config.web.port if port is None else port
 
     # Build the AppContext once for process lifetime — no torrent client
-    # (the web process never contacts a torrent daemon).
-    app_context = _build_app_context(config, settings, build_torrent_client=False)
+    # (the web process never contacts a torrent daemon). Its bus and its
+    # registry are the process's: v1 is handed them, so its provider calls
+    # make one attempt (D1).
+    app_context = build_app_context(config, settings, build_torrent_client=False, provider_retry=ONE_ATTEMPT)
+    # A search made from a request, and the breakers of the trackers it queries, are real calls into a tracker:
+    # the process's tracker health hears of them (K5), so a tracker that keeps failing is switched off here too.
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
+    # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
+    # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
+    redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")
+    # What the process's bus carries is pushed (K5). With v1 mounted, its services' relay takes this one's
+    # place on the same bus (``create_app``): a bus carries one.
+    push_relay = attach_push_relay(config, settings, app_context.event_bus)
 
     try:
         log.info("web_starting", host=bind_host, port=bind_port)
+        # Only v1 reads the restart status: without it, this process writes nothing in ``app.db``.
+        if config.web.v1_enabled:
+            record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
         uvicorn.run(
-            create_app(config, settings),
+            create_app(config, settings, app_context=app_context),
             host=bind_host,
             port=bind_port,
             # ``log_config=None`` keeps uvicorn from installing its OWN logging
@@ -145,6 +173,9 @@ def web(
             log_config=None,
         )
     finally:
+        push_relay.close()
+        if redis_publisher is not None:
+            redis_publisher.close()
         app_context.provider_registry.close()
         acquire = app_context.acquire
         if acquire is not None:
@@ -152,14 +183,96 @@ def web(
         log.info("web_shutdown_complete")
 
 
-@web_app.command("set-password")
+@web_app.command("serve-v1", help=t("cli_web.serve_v1.help"))
+@handle_cli_errors
+def serve_v1(
+    ctx: typer.Context,
+    host: str = typer.Option("127.0.0.1", "--host", help=t("cli_web.serve_v1.host_help")),
+    port: int = typer.Option(8713, "--port", help=t("cli_web.serve_v1.port_help")),
+    interface: Path | None = typer.Option(None, "--interface", help=t("cli_web.serve_v1.interface_help")),
+) -> None:
+    """Serve v1 at ``/api/v1``, for a reverse proxy on this machine, in any environment.
+
+    The process holds one application context: its bus, streamed and pushed from, its
+    providers and its tracker health. It builds no torrent client, and each provider call
+    made for a request makes one attempt.
+
+    Args:
+        ctx: Typer context carrying the loaded ``Config`` on ``ctx.obj``.
+        host: The bind address; loopback by default, the reverse proxy being local.
+        port: The bind port.
+        interface: A published application build to serve behind the session; none serves
+            ``/api/v1`` alone.
+
+    Raises:
+        typer.Exit: Code 1 under ``prod`` or ``staging`` without ``web.plex_forward_url``, and
+            under ``prod`` with a torrent client that has no ``production_scope``.
+        SqliteSchemaNewerError: The index's schema is newer than the code's.
+        FileNotFoundError: ``--interface`` is no published build.
+    """
+    config: Config = ctx.obj.config
+    assert config is not None
+
+    environment = current_environment()
+    # Without it plex.tv leaves the sign-in window on Plex, never back on the public interface.
+    if environment is not Environment.DEV and config.web.plex_forward_url is None:
+        refusal = t("cli_web.serve_v1.setting_missing", key=_FORWARD_URL_KEY, environment=environment.value)
+        typer.echo(refusal, err=True)
+        log.error("web_serve_v1_refused", reason="setting_missing", setting=_FORWARD_URL_KEY)
+        raise typer.Exit(code=1)
+    try:
+        assert_prod_scoped(config, environment)
+    except EnvironmentIsolationError as exc:
+        typer.echo(t("cli_web.serve_v1.unscoped_client", error=str(exc)), err=True)
+        log.error("web_serve_v1_refused", reason="unscoped_torrent_client", client=config.torrent.active)
+        raise typer.Exit(code=1) from exc
+
+    log.info("web_serve_v1_starting", host=host, port=port, environment=environment.value)
+    settings = get_settings()
+    app_context = build_app_context(config, settings, build_torrent_client=False, provider_retry=ONE_ATTEMPT)
+    redis_publisher = None
+    try:
+        # A search made from a request, and the breakers of the trackers it queries, are heard by the
+        # process's tracker health (K5). What the bus carries is pushed by the services' own relay.
+        attach_tracker_health(app_context.tracker_health, app_context.event_bus)
+        # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
+        # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")
+        record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
+        uvicorn.run(
+            build_standalone_v1_app(
+                config,
+                settings,
+                event_bus=app_context.event_bus,
+                providers=app_context.provider_registry,
+                interface=interface,
+            ),
+            host=host,
+            port=port,
+            # Same reason as the daemon's: uvicorn's own logging config would route its
+            # records around our handlers, and therefore around the secret redaction.
+            log_config=None,
+            # The app trusts its proxy's headers itself (``build_standalone_v1_app``); uvicorn's
+            # own middleware, widened by ``FORWARDED_ALLOW_IPS``, must not be a second decision.
+            proxy_headers=False,
+        )
+    finally:
+        if redis_publisher is not None:
+            redis_publisher.close()
+        app_context.provider_registry.close()
+        acquire = app_context.acquire
+        if acquire is not None:
+            acquire.close()
+
+
+@web_app.command("set-password", help=t("cli_web.set_password.help"))
 @handle_cli_errors
 def set_password(
     ctx: typer.Context,
     write: bool = typer.Option(
         False,
         "--write",
-        help="Atomically write the generated keys into the repo-root .env (after confirmation).",
+        help=t("cli_web.set_password.write_help"),
     ),
 ) -> None:
     """Generate the web UI password hash (and a JWT secret) for ``.env``.
@@ -185,8 +298,8 @@ def set_password(
     assert config is not None
 
     default_username = config.web.username
-    username = typer.prompt("Web UI username", default=default_username)
-    password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+    username = typer.prompt(t("cli_web.set_password.username_prompt"), default=default_username)
+    password = typer.prompt(t("cli_web.set_password.password_prompt"), hide_input=True, confirmation_prompt=True)
 
     password_hash = hash_password(password)
 
@@ -199,17 +312,15 @@ def set_password(
     username_matches_config = username == default_username
 
     if write:
-        confirmed = typer.confirm(f"Write these keys into {_ENV_PATH}?")
+        env_path = env_file_path(_ENV_PATH)
+        confirmed = typer.confirm(t("cli_web.set_password.confirm_write", path=str(env_path)))
         if not confirmed:
-            typer.echo("Aborted; .env left unchanged.")
+            typer.echo(t("cli_web.set_password.aborted"))
             raise typer.Exit(code=0)
-        write_env_keys(keys, _ENV_PATH)
-        typer.echo(f"Updated {_ENV_PATH} (restart the web daemon to apply).")
+        write_env_keys(keys, env_path)
+        typer.echo(t("cli_web.set_password.updated", path=str(env_path)))
         if not username_matches_config:
-            typer.echo(
-                f"Reminder: username '{username}' differs from config.web.username "
-                f"('{default_username}') — update config/web.json5 to match."
-            )
+            typer.echo(t("cli_web.set_password.reminder", username=username, configured=default_username))
         # Never log secret values — only booleans about what changed.
         log.info(
             "web_set_password_written",
@@ -218,12 +329,9 @@ def set_password(
         )
         return
 
-    typer.echo("# Add these lines to your .env file:")
+    typer.echo(t("cli_web.set_password.add_lines"))
     for key, value in keys.items():
-        typer.echo(f"{key}={value}")
+        typer.echo(f"{key}={value}")  # french-ok: layout only, a .env line
     if not username_matches_config:
-        typer.echo(
-            f"# Note: username '{username}' differs from config.web.username "
-            f"('{default_username}') — update config/web.json5 to match."
-        )
+        typer.echo(t("cli_web.set_password.note", username=username, configured=default_username))
     log.info("web_set_password_printed", jwt_secret_generated=jwt_secret_generated)

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 
 from personalscraper.acquire._store_rows import (
@@ -19,6 +19,7 @@ from personalscraper.acquire._store_rows import (
     decode_tried_hashes,
 )
 from personalscraper.acquire.domain import (
+    HOLD_REASONS,
     OPEN_WANTED_STATUSES,
     WantedItem,
     WantedKind,
@@ -27,6 +28,9 @@ from personalscraper.acquire.domain import (
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.wanted_store")
+
+#: The hold reasons as the pair the SQL guards bind (see ``claim_for_grab``, ``record_grab_failure``).
+_HOLD = tuple(sorted(HOLD_REASONS))
 
 
 class _WantedSubStore:
@@ -64,8 +68,8 @@ class _WantedSubStore:
                 INSERT INTO wanted
                   (followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   last_search_outcome, last_search_found, absorbed_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   last_search_outcome, last_search_found, absorbed_by, trigger)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item.followed_id,
@@ -81,10 +85,11 @@ class _WantedSubStore:
                     item.last_search_outcome,
                     item.last_search_found,
                     item.absorbed_by,
+                    item.trigger,
                 ),
             )
             row_id = cur.lastrowid
-        assert row_id is not None  # noqa: S101 — INSERT always sets lastrowid
+        assert row_id is not None  # INSERT always sets lastrowid
         return row_id
 
     def get(self, wanted_id: int) -> WantedItem | None:
@@ -102,7 +107,7 @@ class _WantedSubStore:
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found,
-                   tried_hashes_json, absorbed_by
+                   tried_hashes_json, absorbed_by, trigger
             FROM wanted WHERE id = ?
             """,
             (wanted_id,),
@@ -136,8 +141,8 @@ class _WantedSubStore:
         rows = self._conn.execute(
             "SELECT id, followed_id, media_ref_json, kind, season, episode, "
             "status, criteria_json, enqueued_at, last_search_at, attempts, grabbed_hash, "
-            "last_search_outcome, last_search_found, tried_hashes_json, absorbed_by "
-            "FROM wanted WHERE status = ? ORDER BY " + order_by,  # noqa: S608 — order_by is an internal literal
+            "last_search_outcome, last_search_found, tried_hashes_json, absorbed_by, trigger "
+            "FROM wanted WHERE status = ? ORDER BY " + order_by,  # order_by is an internal literal
             (status,),
         ).fetchall()
         return [_row_to_wanted(r) for r in rows]
@@ -259,11 +264,11 @@ class _WantedSubStore:
                 SET status = 'searching',
                     attempts = attempts + 1,
                     last_search_at = ?,
-                    last_grab_reason = NULL,
-                    last_grab_at = NULL
+                    last_grab_reason = CASE WHEN last_grab_reason IN (?, ?) THEN last_grab_reason END,
+                    last_grab_at = CASE WHEN last_grab_reason IN (?, ?) THEN last_grab_at END
                 WHERE id = ? AND status = 'available'
                 """,
-                (now, wanted_id),
+                (now, *_HOLD, *_HOLD, wanted_id),
             )
             return cur.rowcount == 1
 
@@ -450,6 +455,35 @@ class _WantedSubStore:
         ).fetchall()
         return {row["h"] for row in rows}
 
+    def list_by_grabbed_hashes(self, hashes: Iterable[str]) -> list[WantedItem]:
+        """Return the rows of any status holding one of *hashes*, oldest first.
+
+        A seeding torrent's acquisition is usually closed, so no status is filtered out.
+
+        Args:
+            hashes: Info hashes, in any letter case.
+
+        Returns:
+            The matching :class:`WantedItem` rows by id; empty for no hash.
+        """
+        wanted = sorted({info_hash.lower() for info_hash in hashes})
+        if not wanted:
+            return []
+        placeholders = ", ".join("?" for _ in wanted)
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            f"""
+            SELECT id, followed_id, media_ref_json, kind, season, episode,
+                   status, criteria_json, enqueued_at, last_search_at, attempts,
+                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+            FROM wanted
+            WHERE lower(grabbed_hash) IN ({placeholders})
+            ORDER BY id
+            """,  # noqa: S608 — only placeholders are interpolated
+            wanted,
+        ).fetchall()
+        return [_row_to_wanted(row) for row in rows]
+
     def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
         """Persist ``status='grabbed'`` AND the ``info_hash`` (idempotence guard).
 
@@ -533,7 +567,7 @@ class _WantedSubStore:
                 f"""
                 SELECT id, followed_id, media_ref_json, kind, season, episode,
                        status, criteria_json, enqueued_at, last_search_at, attempts,
-                       grabbed_hash, last_search_outcome, last_search_found, absorbed_by
+                       grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
                 FROM wanted
                 WHERE status IN ({placeholders}) AND lower(grabbed_hash) = lower(?)
                 """,  # noqa: S608 — placeholders are generated from an internal frozenset
@@ -665,6 +699,19 @@ class _WantedSubStore:
                 (json.dumps([*existing, normalized]), wanted_id),
             )
 
+    def set_carried_grabbed_hash(self, wanted_id: int, info_hash: str) -> None:
+        """Write the torrent a carried row already held: :meth:`add` writes none (a carried write).
+
+        For a row just added by a carried write only. A row of this engine takes its hash through
+        :meth:`record_grab_intent`, whose claim guards it.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            info_hash: The hash v0 held for it.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("UPDATE wanted SET grabbed_hash = ? WHERE id = ?", (info_hash, wanted_id))
+
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically remember the failed release AND requeue the row for a re-grab.
 
@@ -729,13 +776,21 @@ class _WantedSubStore:
         Called when a season wanted absorbs its live episode siblings (R5).
         Runs inside a single ``BEGIN IMMEDIATE`` transaction.
 
+        A row already holding a torrent is NOT absorbed (SR2 under Q9): a
+        ``grabbed`` row, or a live row whose ``grabbed_hash`` is set (the D2
+        crash window — the torrent was added, its status write lost). Its torrent
+        runs and the reconciliation closes it as any other, so its status stays
+        as it is. It only receives ``absorbed_by``, the pointer its card follows
+        to the season.
+
         Args:
             season_wanted_id: Rowid of the absorbing season ``wanted`` row.
             episode_ids: Rowids of the episode rows to absorb.
 
         Returns:
-            Number of rows actually transitioned (may be less than len(episode_ids)
-            if some were already absorbed/closed).
+            Number of rows actually transitioned to ``absorbed`` (may be less
+            than len(episode_ids) if some were already absorbed/closed, or hold
+            a torrent — a pointed row is not counted).
         """
         if not episode_ids:
             return 0
@@ -743,7 +798,14 @@ class _WantedSubStore:
         with self._write_tx(self._conn):
             cur = self._conn.execute(
                 f"UPDATE wanted SET status = 'absorbed', absorbed_by = ? "
-                f"WHERE id IN ({placeholders}) AND status IN ('pending', 'searching', 'available')",
+                f"WHERE id IN ({placeholders}) AND status IN ('pending', 'searching', 'available') "
+                f"AND grabbed_hash IS NULL",
+                (season_wanted_id, *episode_ids),
+            )
+            self._conn.execute(
+                f"UPDATE wanted SET absorbed_by = ? WHERE id IN ({placeholders}) "
+                f"AND (status = 'grabbed' OR (status IN ('pending', 'searching', 'available') "
+                f"AND grabbed_hash IS NOT NULL))",
                 (season_wanted_id, *episode_ids),
             )
             return cur.rowcount
@@ -854,10 +916,38 @@ class _WantedSubStore:
             at: Unix-epoch seconds of the failure.
         """
         with self._write_tx(self._conn):
+            # A hold outlives every later failure that is not itself a hold (DESIGN O-14): only
+            # ``mark_grabbed`` of a person's new pick clears it.
             self._conn.execute(
-                "UPDATE wanted SET last_grab_reason = ?, last_grab_at = ? WHERE id = ?",
-                (reason, at, wanted_id),
+                """
+                UPDATE wanted
+                SET last_grab_reason = CASE WHEN last_grab_reason IN (?, ?) AND ? NOT IN (?, ?)
+                                            THEN last_grab_reason ELSE ? END,
+                    last_grab_at = CASE WHEN last_grab_reason IN (?, ?) AND ? NOT IN (?, ?)
+                                        THEN last_grab_at ELSE ? END
+                WHERE id = ?
+                """,
+                (*_HOLD, reason, *_HOLD, reason, *_HOLD, reason, *_HOLD, at, wanted_id),
             )
+
+    def ids_with_grab_reason(self, reasons: Iterable[str]) -> frozenset[int]:
+        """Return the ids of the rows whose LAST grab attempt left one of *reasons*.
+
+        Reads the ``last_grab_reason`` column that :meth:`record_grab_failure` writes and
+        :meth:`mark_grabbed` clears. The grab pass uses it to hold back the rows whose person-named
+        release is gone or failed (:data:`~personalscraper.acquire.domain.HOLD_REASONS`): no
+        migration, the column is the hold.
+
+        Args:
+            reasons: The reason slugs to look for.
+
+        Returns:
+            The matching rows' rowids; empty when none.
+        """
+        slugs = tuple(reasons)
+        marks = ", ".join("?" for _ in slugs)
+        rows = self._conn.execute(f"SELECT id FROM wanted WHERE last_grab_reason IN ({marks})", slugs).fetchall()  # noqa: S608 — only placeholders are interpolated
+        return frozenset(int(r[0]) for r in rows)
 
     def list_available(self) -> list[WantedItem]:
         """Items a search found takeable but the grab pass has not taken yet.
@@ -891,7 +981,7 @@ class _WantedSubStore:
             """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by
+                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
             FROM wanted
             WHERE status = 'searching' AND last_search_at < ?
             ORDER BY id
@@ -906,7 +996,7 @@ class _WantedSubStore:
         Read-model support: a per-episode reader needs all the rows of a follow
         in ONE query (rather than one lookup per episode) AND it needs the
         closed rows too, because the « which row governs » rule is applied by
-        the caller — :func:`~personalscraper.web.acquisition.states.select_wanted_facts`
+        the caller — :func:`~personalscraper.app.acquisition.states.select_wanted_facts`
         — not by a WHERE clause that each caller would have to re-invent.
 
         Args:
@@ -922,7 +1012,7 @@ class _WantedSubStore:
             """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by
+                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
             FROM wanted
             WHERE followed_id IS ? AND kind = ?
             ORDER BY id
@@ -968,7 +1058,7 @@ class _WantedSubStore:
         query = """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by
+                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
             FROM wanted
             WHERE followed_id IS ?
               AND kind = ?

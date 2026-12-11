@@ -25,23 +25,30 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
+from personalscraper.commands.library._trial import emit_with_trial, would_delete_row
+from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.i18n import t
+from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
 
 
-@app.command("library-merge-duplicate-items")
+@app.command(
+    "library-merge-duplicate-items", help=t("cli_library.merge_duplicate_items.library_merge_duplicate_items_help")
+)
 @handle_cli_errors
 def library_merge_duplicate_items(
     ctx: typer.Context,
     apply: bool = typer.Option(
-        False,
-        "--apply",
-        help="Merge the groups (default: list them and the item each merges into; write nothing).",
+        False, "--apply", help=t("cli_library.merge_duplicate_items.library_merge_duplicate_items_apply_help")
     ),
-    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.json5 or config dir."),
-    db: Path | None = typer.Option(None, "--db", help="Path to library.db (overrides config)."),
+    config: Path | None = typer.Option(
+        None, "--config", "-c", help=t("cli_library.merge_duplicate_items.library_merge_duplicate_items_config_help")
+    ),
+    db: Path | None = typer.Option(
+        None, "--db", help=t("cli_library.merge_duplicate_items.library_merge_duplicate_items_db_help")
+    ),
 ) -> None:
     """Merge every group of items sharing a ``dispatch_path`` into its oldest item.
 
@@ -59,15 +66,16 @@ def library_merge_duplicate_items(
     else:
         cfg = ctx.obj.config if ctx.obj is not None else load_config(config)
         if cfg.indexer.db_path is None:
-            typer.echo("indexer.db_path is not configured", err=True)
+            typer.echo(t("cli_library.merge_duplicate_items.db_path_not_configured"), err=True)
             raise typer.Exit(code=1)
         db_path = Path(cfg.indexer.db_path)
 
     if not db_path.exists():
-        typer.echo(f"Database not found: {db_path}", err=True)
+        typer.echo(t("cli_library.merge_duplicate_items.database_not_found", path=str(db_path)), err=True)
         raise typer.Exit(code=1)
 
     conn = _sqlite3.connect(str(db_path))
+    refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
     _apply_pragmas(conn)
     try:
         report = merge_duplicate_items(conn, dry_run=dry_run)
@@ -80,7 +88,12 @@ def library_merge_duplicate_items(
             skipped=len(report.skipped),
             merged=report.merged,
         )
-        emit(
+        trial = [
+            would_delete_row(item_id, group.titles[item_id])
+            for group in (report.groups if dry_run else ())
+            for item_id in group.duplicate_ids
+        ]
+        emit_with_trial(
             {
                 "dry_run": dry_run,
                 "groups": [
@@ -104,7 +117,8 @@ def library_merge_duplicate_items(
                 "would_merge" if dry_run else "merged": (
                     sum(len(group.duplicate_ids) for group in report.groups) if dry_run else report.merged
                 ),
-            }
+            },
+            trial,
         )
     finally:
         conn.close()

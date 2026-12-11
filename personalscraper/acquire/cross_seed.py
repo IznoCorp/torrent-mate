@@ -7,29 +7,44 @@ downward on ``api/`` ports + ``acquire.db``, never importing triage packages.
 from __future__ import annotations
 
 import time as _time_module
-from typing import TYPE_CHECKING, Callable
+from collections.abc import Callable, Collection, Mapping
+from typing import TYPE_CHECKING, Final, cast
 
+from personalscraper.acquire._cross_seed_injection import CrossSeedInjection, PairOutcome, Placement
+from personalscraper.acquire._cross_seed_quota import take_search_turn
 from personalscraper.acquire._cross_seed_support import (
     CrossSeedResult,
     SweepResult,
+    _build_local_layout,
     _candidate_id,
     _media_type_for,
-    _normalize_qbit_files,
+    same_files,
 )
-from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected
+from personalscraper.acquire.domain import CrossSeedReason, CrossSeedWrite
+from personalscraper.acquire.entry_tracker import EntryTracker
+from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
+from personalscraper.acquire.title_ids import AcquireTitleIds, TitleIds
 from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent._base import TorrentItem, _bencode_info_hash, parse_torrent_layout
+from personalscraper.api.torrent._base import (
+    TorrentItem,
+    _bencode_info_hash,
+    parse_torrent_layout,
+    scoped,
+    triage_skip_reason,
+)
 from personalscraper.api.torrent._layout import MatchVerdict, TorrentLayout, structural_match
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._fetch import resolve_source
 from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.tags import SEED_PURE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.acquire._dedup import SearchOutcome
+    from personalscraper.acquire.publication import PublicationClient, PublicationService
+    from personalscraper.acquire.publication_sheet import FileStreams, SheetMediumReader
     from personalscraper.acquire.store import ConcreteAcquireStore
+    from personalscraper.api._contracts import MediaType
     from personalscraper.api.torrent._contracts import (
         TorrentController,
         TorrentInjector,
@@ -37,19 +52,47 @@ if TYPE_CHECKING:
         TorrentTagger,
     )
     from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.api.tracker._publish import TorrentPublisher
     from personalscraper.api.tracker._registry import TrackerRegistry
     from personalscraper.conf.models.config import Config
 
 logger = get_logger(__name__)
 
-# Recheck verification poll interval (seconds).
-_VERIFY_POLL_INTERVAL_S = 2
+# A candidate whose published size is further than this from the origin's is not downloaded: the margin
+# covers a site that rounds, the exact comparison stays ``structural_match``.
+_SIZE_TOLERANCE: Final = 0.01
+
+# The engine's refusals the contract's closed list does not name, as a pair stores them. All are possible
+# only in a shared client; the result, the event and the log keep the precise code.
+_STORED_REFUSALS: Final[dict[str, CrossSeedReason]] = {
+    "shared_hash": "self_candidate",
+    "category_missing": "inject_failed",
+    "category_save_path": "inject_failed",
+    "save_path_outside_root": "inject_failed",
+    "hash_underivable": "inject_failed",
+}
+
+# The reasons that are a failure; every other one is a mismatch. A pair keeps a failure over a mismatch.
+_FAILURES: Final[frozenset[str]] = frozenset(
+    {
+        "fetch_failed",
+        "magnet_not_supported",
+        "parse_failed",
+        "inject_failed",
+        "obligation_write_failed",
+        "verify_timeout",
+        "recheck_failed",
+        # A publication's two, which its service writes on the pair.
+        "creation_failed",
+        "publish_failed",
+    }
+)
 
 
 class CrossSeedService:
     """Orchestrates cross-seed matching + injection for completed torrents.
 
-    One instance per process lifetime, built in :func:`_build_app_context`.
+    One instance per process lifetime, built in :func:`build_app_context`.
     Depends on *ports* (protocols), not concrete tracker/transport
     implementations — inject fakes for testing.
 
@@ -61,11 +104,15 @@ class CrossSeedService:
         _tagger: Torrent tagging capability.
         _store: The acquire store (cross_seed history + seed obligations).
         _config: The loaded application configuration.
-        _event_bus: In-process event bus — ``CrossSeedInjected`` and
-            ``CrossSeedRejected`` are emitted unconditionally per the
+        _event_bus: In-process event bus — ``CrossSeedInjected``, ``CrossSeedRejected`` and
+            ``CrossSeedSearched`` are emitted unconditionally per the
             emit-after-persist convention.
+        _title_ids: The title keys of a torrent, which the title exclusions are read by.
+        _entry_tracker: Resolves the tracker a client entry runs on.
         _clock: Monotonic clock callable (default: :func:`time.monotonic`).
         _sleep: Sleep callable (default: :func:`time.sleep`).
+        _wall_clock: Epoch clock the shared search delay and quota day are read on (default:
+            :func:`time.time`).
     """
 
     def __init__(
@@ -80,6 +127,8 @@ class CrossSeedService:
         event_bus: EventBus,
         clock: Callable[[], float] = _time_module.monotonic,
         sleep: Callable[[float], None] = _time_module.sleep,
+        title_ids: TitleIds | None = None,
+        wall_clock: Callable[[], float] = _time_module.time,
     ) -> None:
         """Initialise with injected narrow dependencies.
 
@@ -94,6 +143,9 @@ class CrossSeedService:
             event_bus: In-process event bus for typed emission.
             clock: Monotonic clock callable (injectable for tests).
             sleep: Sleep callable (injectable for tests).
+            title_ids: What names a torrent's title; ``None`` reads what ``acquire.db`` knows. A caller
+                holding ``app.db`` adds the tunnel's ids.
+            wall_clock: Epoch clock callable (injectable for tests).
         """
         self._registry = registry
         self._lister = lister
@@ -105,26 +157,67 @@ class CrossSeedService:
         self._event_bus = event_bus
         self._clock = clock
         self._sleep = sleep
+        self._wall_clock = wall_clock
+        self._title_ids = title_ids or AcquireTitleIds(store)
+        self._switches: Callable[[], Config] = lambda: self._config
+        self._entry_tracker = EntryTracker(config)
 
-    def check(self, info_hash: str) -> CrossSeedResult:
-        """Per-completion cross-seed for a single torrent (X1 — D3).
+    def use_title_ids(self, title_ids: TitleIds) -> None:
+        """Name the torrents' titles by *title_ids* from now on.
+
+        For a caller that holds what the composition of the engine does not: the tunnels of ``app.db``.
+
+        Args:
+            title_ids: The title keys the title exclusions are read by.
+        """
+        self._title_ids = title_ids
+
+    def use_switches(self, switches: Callable[[], Config]) -> None:
+        """Read the trackers' cross-seed switches by *switches* from now on, not as they were at the start.
+
+        Args:
+            switches: The configuration with its cross-seed switches as the files say them now.
+        """
+        self._switches = switches
+
+    def check(
+        self,
+        info_hash: str,
+        *,
+        trackers: Collection[str] | None = None,
+        by_hand: bool = False,
+        release_name: str | None = None,
+    ) -> CrossSeedResult:
+        """Cross-seed one torrent on every tracker still due (X1 — D3, K6 DESIGN § 2.2).
 
         Implements the DESIGN §"Cross-seed engine flow":
 
         1. Global kill-switch check.
-        2. Locate source torrent via :meth:`TorrentLister.get_completed`.
-        3. Skip ``SEED_PURE``-tagged torrents.
+        2. Settle the attempts a dead process left; locate source torrent via
+           :meth:`TorrentLister.get_completed`.
+        3. Skip a torrent the triage leaves alone (``triage_skip_reason``):
+           ``SEED_PURE`` unscoped; under a scope, a torrent that is not the
+           instance's and an own ``seed-only`` cross-seed.
         4. Read local layout via :meth:`TorrentInjector.list_files` +
            :meth:`TorrentInjector.properties`.
-        5. Determine eligible target trackers (``cross_seed=true``, enabled,
-           not origin, not recently searched).
-        6. Search candidates by release name via
-           :meth:`TrackerRegistry.search_candidates`, grouped by provider.
-        7. For each candidate: fetch → parse → structural_match → inject →
-           verify → resume + tag + obligation.
+        5. Take the trackers still due (:meth:`due_trackers`).
+        6. Wait out the shared delay and count one unit of the daily quota
+           (:func:`~personalscraper.acquire._cross_seed_quota.take_search_turn`); with the quota
+           spent the torrent is skipped as ``quota_spent``. A torrent skipped earlier costs nothing.
+        7. Search candidates by release name, on those trackers alone.
+        8. On each tracker, try its candidates until one verifies: fetch → parse → structural_match →
+           claim → inject → verify → obligation + resume + tag
+           (:class:`~personalscraper.acquire._cross_seed_injection.CrossSeedInjection`). The pair's
+           outcome is written, then the search history, then the event.
+
+        A tracker that did not answer is left as it was and not recorded, so the next pass asks again;
+        a hand search writes it ``error`` / ``fetch_failed`` instead.
 
         Args:
             info_hash: V1 info-hash of the completed source torrent.
+            trackers: The only trackers this pass may search, among the due ones; ``None`` for all.
+            by_hand: A person asked: the re-search window is ignored, nothing else is.
+            release_name: The name to search under; ``None`` reads the client's display name.
 
         Returns:
             A :class:`CrossSeedResult` describing injected/rejected/skipped.
@@ -138,7 +231,10 @@ class CrossSeedService:
             result.skip_reason = "disabled"
             return result
 
-        # 2. Locate source TorrentItem.
+        # 2. Settle what a dead process left, then locate the source TorrentItem.
+        injection = self.injection()
+        with injection.locks:
+            injection.settle_attempts(self._settle)
         item = self._find_completed(info_hash)
         if item is None:
             logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="not_found")
@@ -146,357 +242,543 @@ class CrossSeedService:
             result.skip_reason = "not_found"
             return result
 
-        # 3. Skip SEED_PURE (it IS a cross-seed already).
-        if SEED_PURE in item.tags:
-            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="seed_pure")
+        # 3. Skip what the triage leaves alone (a seed-pure / seed-only torrent IS a cross-seed already).
+        skip_reason = triage_skip_reason(item, self._config.torrent.active_scope())
+        if skip_reason is not None:
+            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason=skip_reason)
             result.skipped = True
-            result.skip_reason = "seed_pure"
+            result.skip_reason = skip_reason
             return result
 
-        # 4. Read local layout.
-        local_layout = self._build_local_layout(item)
-        if local_layout is None:
-            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="no_piece_size")
+        # 4. Read local layout; a torrent no check can search is skipped here.
+        local_layout = self._local_layout(item)
+        if isinstance(local_layout, str):
+            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason=local_layout)
             result.skipped = True
-            result.skip_reason = "no_piece_size"
+            result.skip_reason = local_layout
             return result
 
-        # Reject non-v1 local — can never structurally match under v1 semantics.
-        if local_layout.meta_version != 1:
-            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="v2_hybrid")
+        # 5. The trackers still due.
+        name = release_name or item.name
+        media_type = _media_type_for(name)
+        due, skip_reason = self._due(item, media_type, trackers=trackers, by_hand=by_hand)
+        if skip_reason is not None:
+            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason=skip_reason)
             result.skipped = True
-            result.skip_reason = "v2_hybrid"
+            result.skip_reason = skip_reason
             return result
 
-        # 4b. Refuse to inject when no save_path is available (D10 — write-then-resume
-        # requires a data directory to seed from).
-        if not item.save_path:
-            logger.info(
-                "acquire.cross_seed.skip",
+        # 6. Every search takes its turn, whoever asked: one unit per torrent, whatever the trackers.
+        if not take_search_turn(
+            self._store.cross_seed, self._config.cross_seed, wall_clock=self._wall_clock, sleep=self._sleep
+        ):
+            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="quota_spent")
+            result.skipped = True
+            result.skip_reason = "quota_spent"
+            return result
+
+        # 7. One search by release name (D7 — strongest signal), on the due trackers alone.
+        search: SearchOutcome = self._registry.search_candidates(name, media_type, only=due)
+        candidates_by_provider: dict[str, list[TrackerResult]] = {}
+        for r in search.results:
+            candidates_by_provider.setdefault(r.provider, []).append(r)
+
+        errored = set(search.errored_names)
+        answered = set(search.queried_names) - errored
+        if errored:
+            logger.warning(
+                "acquire.cross_seed.search_partial_outage",
                 info_hash=info_hash,
-                reason="no_save_path",
+                errored_trackers=sorted(errored),
             )
-            result.skipped = True
-            result.skip_reason = "no_save_path"
-            return result
 
-        # 5. Determine eligible target trackers, excluding origin + recently searched.
-        origin_tracker = self._resolve_origin(item)
-        eligible = self._eligible_trackers(origin_tracker)
-        exclude_days = self._config.cross_seed.exclude_recent_search_days
-        remaining = [
-            t for t in eligible if not self._store.cross_seed.was_searched_recently(info_hash, t, exclude_days)
-        ]
+        # 8. Every due tracker, each to its own outcome. ``held`` are the entries this origin already
+        # has in the client, and the origins it is itself the cross-seed of: none is a candidate again.
+        held = {info_hash.lower()} | self._copied_from(info_hash)
+        held.update(p.entry_hash for p in self._store.cross_seed_pairs.of_source(info_hash) if p.entry_hash)
+        origin_tracker = self._entry_tracker.of(item)
+        for tracker in due:
+            if tracker in answered:
+                candidates = candidates_by_provider.get(tracker, [])
+                # The claim's lock is held until the outcome is written.
+                with injection.locks:
+                    outcome = self._try_tracker(result, injection, item, local_layout, tracker, candidates, held)
+                    if outcome is not None:
+                        result.searched.add(tracker)
+                        self._settle(item.hash, tracker, item.save_path, outcome, origin_tracker)
+            elif by_hand and tracker in errored:
+                # The person who asked gets an answer; no search ran, so none is recorded.
+                failed = PairOutcome("error", "fetch_failed")
+                self._settle(item.hash, tracker, item.save_path, failed, origin_tracker, searched=False)
 
-        # 5b. Scope remaining to trackers actually queryable for this media type.
-        # _eligible_trackers uses the flat media-type-AGNOSTIC priority list, but
-        # search_candidates honours the per-media-type priority_by_media_type
-        # override.  A tracker in eligible but absent from the per-media-type
-        # override is not a target for this media type — crossing it off
-        # remaining prevents a perpetual re-search storm where a never-queried
-        # tracker keeps remaining non-empty, the all_excluded_recent
-        # short-circuit never fires, and check() runs a full network search on
-        # every call.
-        media_type = _media_type_for(item.name)
+        return result
+
+    def due_trackers(
+        self,
+        item: TorrentItem,
+        *,
+        trackers: Collection[str] | None = None,
+        by_hand: bool = False,
+    ) -> list[str]:
+        """Return the trackers a pass on *item* would search, in priority order (K6 DESIGN § 2.2).
+
+        A due tracker is enabled, switched on (``cross_seed``), in ``tracker.priority``, queryable for
+        the medium (so not held off by a failure) and not the origin's. A pair that is active, that has
+        an open draft, or is excluded (itself, or its title) is not due; nor, unless *by_hand*, is one
+        searched within ``exclude_recent_search_days``. The engine's own switch is not read here.
+
+        Args:
+            item: The origin torrent.
+            trackers: Narrows the answer to those names; ``None`` for all.
+            by_hand: A person asked: the re-search window is ignored.
+
+        Returns:
+            The due tracker names.
+        """
+        return self._due(item, _media_type_for(item.name), trackers=trackers, by_hand=by_hand)[0]
+
+    def backlog(self, limit: int, *, asked: Collection[str] = ()) -> list[str]:
+        """Return the next torrents of the back-catalogue a check would search (K6 DESIGN § 2.6).
+
+        Never searched first, then the oldest search first. A torrent is taken when the triage keeps it,
+        a tracker is due and its layout can be read: one a check skips records no search, so taken it
+        would head the list at every pass. Nothing is searched and no quota is read.
+
+        Args:
+            limit: How many at most.
+            asked: Lower-case hashes already asked of a check, left out.
+
+        Returns:
+            Their info-hashes, as the client names them.
+
+        Raises:
+            Exception: The last failure, when something failed and no torrent could be read at all.
+        """
+        scope = self._config.torrent.active_scope()
+        completed = scoped(self._lister.get_completed(), scope)
+        last = self._store.cross_seed.last_searches()
+        chosen: list[str] = []
+        failure: Exception | None = None
+        read = False
+        for item in sorted(completed, key=lambda one: last.get(one.hash.lower(), 0.0)):
+            if len(chosen) >= limit:
+                break
+            if item.hash.lower() in asked or triage_skip_reason(item, scope) is not None:
+                continue
+            try:
+                if not self.due_trackers(item):
+                    continue
+                layout = self._local_layout(item)
+            except Exception as exc:  # noqa: BLE001 — one torrent never costs the others their pass
+                failure = exc
+                logger.warning("acquire.cross_seed.backlog_item_error", info_hash=item.hash, error=str(exc))
+                continue
+            read = True
+            if not isinstance(layout, str):
+                chosen.append(item.hash)
+        if failure is not None and not read:
+            raise failure
+        return chosen
+
+    def _local_layout(self, item: TorrentItem) -> TorrentLayout | str:
+        """Read the origin's layout, or why no candidate can be compared with it.
+
+        Args:
+            item: The origin torrent.
+
+        Returns:
+            Its layout; else the skip reason: ``no_piece_size``, ``v2_hybrid`` (a non-v1 torrent never
+            matches under v1 semantics) or ``no_save_path`` (D10: an injection seeds from the origin's
+            data directory).
+        """
+        layout = _build_local_layout(self._injector, item)
+        if layout is None:
+            return "no_piece_size"
+        if layout.meta_version != 1:
+            return "v2_hybrid"
+        if not item.save_path:
+            return "no_save_path"
+        return layout
+
+    def _due(
+        self,
+        item: TorrentItem,
+        media_type: MediaType,
+        *,
+        trackers: Collection[str] | None,
+        by_hand: bool,
+    ) -> tuple[list[str], str | None]:
+        """Return the due trackers, or why there is none (:meth:`due_trackers`).
+
+        Args:
+            item: The origin torrent.
+            media_type: The medium the registry is asked about.
+            trackers: Narrows the answer to those names; ``None`` for all.
+            by_hand: A person asked: the re-search window is ignored.
+
+        Returns:
+            The due trackers and ``None``; else ``[]`` and the skip reason:
+            ``not_queryable_for_media_type``, ``all_excluded_recent`` or ``nothing_due``.
+        """
+        # _eligible_trackers uses the flat media-type-AGNOSTIC priority list, but search_candidates
+        # honours the per-media-type override: a tracker absent from it is never queried, so it is no
+        # target here either, or it would stay due for ever.
+        eligible = self._eligible_trackers(self._resolve_origin(item))
         queryable = self._registry.queryable_for(str(media_type))
-        not_queryable = [t for t in remaining if t not in queryable]
-        if not_queryable:
-            for tracker in not_queryable:
+        for tracker in eligible:
+            if tracker not in queryable:
                 logger.debug(
                     "cross_seed_tracker_not_queryable_for_type",
                     tracker=tracker,
                     media_type=str(media_type),
                 )
-            remaining = [t for t in remaining if t in queryable]
+        targets = [t for t in eligible if t in queryable]
+        if not targets:
+            return [], "not_queryable_for_media_type"
+        if trackers is not None:
+            targets = [t for t in targets if t in trackers]
 
-        if not remaining:
-            # Distinguish two emptiness causes (observability polish, phase 13):
-            # (a) all_excluded_recent — there ARE queryable trackers in
-            #     eligible but they were excluded by the recent-search
-            #     window (the storm-prevention path from 12.1).
-            # (b) not_queryable_for_media_type — NO eligible tracker is
-            #     queryable for this media type at all (the per-media-type
-            #     priority override dropped them all).
-            eligible_queryable = any(t in queryable for t in eligible)
-            reason = "all_excluded_recent" if eligible_queryable else "not_queryable_for_media_type"
-            logger.info(
-                "acquire.cross_seed.skip",
+        pairs = self._store.cross_seed_pairs
+        active = {p.tracker for p in pairs.of_source(item.hash) if p.state == "active"}
+        # A draft holds the pair's one attempt: a search could only spend quota.
+        origin = item.hash.lower()
+        drafted = {d.tracker for d in self._store.publications.open_drafts() if d.source_hash == origin}
+        keys = self._title_ids.keys_of(item.hash)
+        days = self._config.cross_seed.exclude_recent_search_days
+        recent = {t for t in targets if self._store.cross_seed.was_searched_recently(item.hash, t, days)}
+        due = [
+            t
+            for t in targets
+            if t not in active | drafted and not pairs.is_excluded(item.hash, t, keys) and (by_hand or t not in recent)
+        ]
+        if due:
+            return due, None
+        all_recent = bool(targets) and not by_hand and recent.issuperset(targets)
+        return [], "all_excluded_recent" if all_recent else "nothing_due"
+
+    def _copied_from(self, info_hash: str) -> set[str]:
+        """Return the hashes this torrent is itself a cross-seed of, however far.
+
+        Torrents the operator grabbed with the same files on several trackers could adopt each other in a
+        ring: every one would then read as a copy and none as an origin.
+
+        Args:
+            info_hash: The origin of this pass.
+
+        Returns:
+            Their lower-case hashes.
+        """
+        found: set[str] = set()
+        wanted = [info_hash]
+        while wanted:
+            for pair in self._store.cross_seed_pairs.by_entry(wanted.pop()):
+                if pair.source_hash not in found:
+                    found.add(pair.source_hash)
+                    wanted.append(pair.source_hash)
+        return found
+
+    def publication_service(
+        self,
+        *,
+        publishers: Callable[[EventBus], Mapping[str, TorrentPublisher]],
+        medium: Callable[[ConcreteAcquireStore], SheetMediumReader],
+        streams: FileStreams,
+        read_config: Callable[[], Config],
+    ) -> PublicationService:
+        """Compose the publication service over the engine's own dependencies.
+
+        It reads the title exclusions by the same keys as the engine, those of :meth:`use_title_ids`.
+
+        Args:
+            publishers: Builds a publisher per tracker over the engine's event bus.
+            medium: Builds what names an origin's medium over the engine's store.
+            streams: Reads a file's headers.
+            read_config: Reads the configuration as it is now.
+
+        Returns:
+            The service.
+        """
+        from personalscraper.acquire.publication import PublicationService  # noqa: PLC0415 — it imports this module's
+
+        return PublicationService(
+            cross_seed=self,
+            registry=self._registry,
+            # The engine is built only over a client that can inject, which is one that can publish.
+            client=cast("PublicationClient", self._lister),
+            publishers=publishers(self._event_bus),
+            medium=medium(self._store),
+            streams=streams,
+            store=self._store,
+            read_config=read_config,
+            event_bus=self._event_bus,
+            title_ids=self._title_ids,
+            clock=self._clock,
+            sleep=self._sleep,
+            wall_clock=self._wall_clock,
+        )
+
+    def injection(self) -> CrossSeedInjection:
+        """Build the client side of one pass on the engine's current dependencies."""
+        return CrossSeedInjection(
+            lister=self._lister,
+            injector=self._injector,
+            controller=self._controller,
+            tagger=self._tagger,
+            store=self._store,
+            config=self._config,
+            event_bus=self._event_bus,
+            title_ids=self._title_ids,
+            entry_tracker=self._entry_tracker,
+            clock=self._clock,
+            sleep=self._sleep,
+            switches=self._switches,
+        )
+
+    def _try_tracker(
+        self,
+        result: CrossSeedResult,
+        injection: CrossSeedInjection,
+        item: TorrentItem,
+        local_layout: TorrentLayout,
+        tracker: str,
+        candidates: list[TrackerResult],
+        held: set[str],
+    ) -> PairOutcome | None:
+        """Try one tracker's candidates until one verifies.
+
+        Args:
+            result: The pass's result, which takes the injection or the rejections.
+            injection: The client side of the pass.
+            item: The origin torrent.
+            local_layout: The origin's file layout.
+            tracker: The tracker.
+            candidates: Its search results.
+            held: Lower-case hashes the client already holds for this origin; a new entry is added.
+
+        Returns:
+            ``active`` on the first verified candidate; ``stopped`` when the pair was excluded or its
+            tracker switched off during its check; ``noMatch`` with no candidate; else ``error`` with the
+            last failure, or the last mismatch when nothing failed. ``None`` leaves the pair to what holds it.
+        """
+        if not candidates:
+            logger.debug("acquire.cross_seed.no_candidates", info_hash=item.hash, tracker=tracker)
+            return PairOutcome("noMatch")
+        failed: PairOutcome | None = None
+        mismatched: PairOutcome | None = None
+        for candidate in candidates:
+            placement = self._try_candidate(result, injection, item, local_layout, tracker, candidate, held)
+            if placement.stopped:
+                return PairOutcome("stopped")
+            if placement.entry_hash is not None:
+                held.add(placement.entry_hash.lower())
+                return PairOutcome(
+                    "active", candidate=candidate.title, entry_hash=placement.entry_hash, added=placement.added
+                )
+            if placement.reason is None:
+                return None
+            stored = _STORED_REFUSALS.get(placement.reason, cast("CrossSeedReason", placement.reason))
+            refused = PairOutcome("error", stored, candidate.title)
+            if stored in _FAILURES:
+                failed = refused
+            else:
+                mismatched = refused
+        outcome = failed or mismatched
+        assert outcome is not None  # the loop ran at least once
+        return outcome
+
+    def _try_candidate(
+        self,
+        result: CrossSeedResult,
+        injection: CrossSeedInjection,
+        item: TorrentItem,
+        local_layout: TorrentLayout,
+        tracker: str,
+        candidate: TrackerResult,
+        held: set[str],
+    ) -> Placement:
+        """Download, compare and, on a match, place one candidate.
+
+        Args:
+            result: The pass's result, which takes the injection or the rejection.
+            injection: The client side of the pass.
+            item: The origin torrent.
+            local_layout: The origin's file layout.
+            tracker: The tracker the candidate comes from.
+            candidate: The search result.
+            held: Lower-case hashes the client already holds for this origin, never injected again.
+
+        Returns:
+            What became of the candidate.
+        """
+        info_hash = item.hash
+
+        def rejected(rejected_id: str, reason: str) -> Placement:
+            """Record the rejection and hand its code back."""
+            self._reject(result, rejected_id, tracker, reason, info_hash)
+            return Placement(reason=reason)
+
+        # The published size is enough to refuse another release; 0 is unknown.
+        published = candidate.size.bytes
+        if published and item.size_bytes and abs(published - item.size_bytes) > item.size_bytes * _SIZE_TOLERANCE:
+            logger.debug(
+                "acquire.cross_seed.rejected",
                 info_hash=info_hash,
-                reason=reason,
-                eligible_count=len(eligible),
+                tracker=tracker,
+                reason="file_list_mismatch",
+                published_size=published,
             )
-            result.skipped = True
-            result.skip_reason = reason
-            return result
+            return rejected(_candidate_id(candidate), "file_list_mismatch")
 
-        # 6. Search candidates by release name (D7 — strongest signal).
-        # The registry does not support per-tracker restriction, so we search
-        # all managed trackers once and group results by provider.
-        search_outcome = self._registry.search_candidates(item.name, media_type)
-        candidates_by_provider: dict[str, list["TrackerResult"]] = {}
-        for r in search_outcome.results:
-            candidates_by_provider.setdefault(r.provider, []).append(r)
-
-        # Record search history ONLY for trackers that were actually queried
-        # AND succeeded.  A tracker absent from queried_names was never
-        # reached (not in the per-media-type priority override, or its
-        # client was None) — recording it as "searched" would produce a
-        # false 3-day lockout.  An errored tracker is NOT recorded — retry
-        # is possible on the next check (within the exclude_recent_search_days
-        # window).  A tracker that succeeded but returned zero hits IS
-        # recorded (no candidates for the exclude window = don't re-search
-        # the same query fruitlessly).
-        errored_names = set(search_outcome.errored_names)
-        queried_set = set(search_outcome.queried_names)
-        for tracker in remaining:
-            if tracker in queried_set and tracker not in errored_names:
-                self._store.cross_seed.record_search(info_hash, tracker)
-
-        if errored_names:
+        # Fetch .torrent bytes (fail-soft per candidate).
+        try:
+            source = resolve_source(candidate, self._registry.transports())
+        except (TorrentFetchError, TrackerAuthError, CircuitOpenError, ApiError) as exc:
             logger.warning(
-                "acquire.cross_seed.search_partial_outage",
+                "acquire.cross_seed.rejected",
                 info_hash=info_hash,
-                errored_trackers=sorted(errored_names),
+                tracker=tracker,
+                reason="fetch_failed",
+                error=str(exc),
             )
+            return rejected(_candidate_id(candidate), "fetch_failed")
 
-        # 7. Per-tracker → per-candidate loop.
-        # ONE injection per source torrent max (first match wins).
-        for tracker in remaining:
-            candidates = candidates_by_provider.get(tracker, [])
-            if not candidates:
-                logger.debug("acquire.cross_seed.no_candidates", info_hash=info_hash, tracker=tracker)
-                continue
+        # Cross-seed only works with .torrent file bytes (not magnets).
+        if source.file_bytes is None:
+            logger.debug(
+                "acquire.cross_seed.rejected",
+                info_hash=info_hash,
+                tracker=tracker,
+                reason="magnet_not_supported",
+            )
+            return rejected(_candidate_id(candidate), "magnet_not_supported")
 
-            for candidate in candidates:
-                # Fetch .torrent bytes (fail-soft per candidate).
-                try:
-                    source = resolve_source(candidate, self._registry.transports())
-                except (TorrentFetchError, TrackerAuthError, CircuitOpenError, ApiError) as exc:
-                    logger.warning(
-                        "acquire.cross_seed.rejected",
-                        info_hash=info_hash,
-                        tracker=tracker,
-                        reason="fetch_failed",
-                        error=str(exc),
-                    )
-                    self._reject(result, _candidate_id(candidate), tracker, "fetch_failed", info_hash)
-                    continue
+        # Parse candidate layout.
+        try:
+            candidate_layout = parse_torrent_layout(source.file_bytes)
+        except ValueError as exc:
+            logger.warning(
+                "acquire.cross_seed.rejected",
+                info_hash=info_hash,
+                tracker=tracker,
+                reason="parse_failed",
+                error=str(exc),
+            )
+            return rejected(_candidate_id(candidate), "parse_failed")
 
-                # Cross-seed only works with .torrent file bytes (not magnets).
-                if source.file_bytes is None:
-                    logger.debug(
-                        "acquire.cross_seed.rejected",
-                        info_hash=info_hash,
-                        tracker=tracker,
-                        reason="magnet_not_supported",
-                    )
-                    self._reject(result, _candidate_id(candidate), tracker, "magnet_not_supported", info_hash)
-                    continue
+        # Said before anything refuses the candidate: a publication must know the files are there.
+        if same_files(local_layout, candidate_layout):
+            result.same_files.add(tracker)
 
-                # Parse candidate layout.
-                try:
-                    candidate_layout = parse_torrent_layout(source.file_bytes)
-                except ValueError as exc:
-                    logger.warning(
-                        "acquire.cross_seed.rejected",
-                        info_hash=info_hash,
-                        tracker=tracker,
-                        reason="parse_failed",
-                        error=str(exc),
-                    )
-                    self._reject(result, _candidate_id(candidate), tracker, "parse_failed", info_hash)
-                    continue
+        # The hash is computed before anything is sent. Self-candidate guard: a candidate whose v1
+        # info-hash the client already holds for this origin (the origin itself, cross-posted byte for
+        # byte, or the entry of another tracker's pair) is never injected.
+        candidate_hash: str | None = None
+        try:
+            candidate_hash = _bencode_info_hash(source.file_bytes)
+        except ValueError:
+            logger.debug(
+                "acquire.cross_seed.hash_uncomputable",
+                info_hash=info_hash,
+                tracker=tracker,
+            )
+        else:
+            if candidate_hash.lower() in held:
+                logger.info(
+                    "acquire.cross_seed.rejected",
+                    info_hash=info_hash,
+                    tracker=tracker,
+                    reason="self_candidate",
+                )
+                return rejected(_candidate_id(candidate), "self_candidate")
 
-                # Self-candidate guard: compute the candidate's v1 info-hash
-                # and reject when it equals the source info_hash.  This covers
-                # byte-identical same-hash releases cross-posted on other
-                # trackers (injecting the same hash is always a no-op at best
-                # and a recheck/delete hazard at worst) and the case where the
-                # origin tracker is unresolvable and the search returns the
-                # source torrent itself.
-                # Wrapped in try/except ValueError — proceed without the guard
-                # but log hash_uncomputable (belt-and-braces delete guard below
-                # still protects against self-deletion when inject returns the
-                # source hash).
-                try:
-                    candidate_hash = _bencode_info_hash(source.file_bytes)
-                except ValueError:
-                    logger.debug(
-                        "acquire.cross_seed.hash_uncomputable",
-                        info_hash=info_hash,
-                        tracker=tracker,
-                    )
-                else:
-                    if candidate_hash.lower() == info_hash.lower():
-                        logger.info(
-                            "acquire.cross_seed.rejected",
-                            info_hash=info_hash,
-                            tracker=tracker,
-                            reason="self_candidate",
-                        )
-                        self._reject(result, _candidate_id(candidate), tracker, "self_candidate", info_hash)
-                        continue
+        # Structural match — strict full-match only (D4).
+        verdict = structural_match(local_layout, candidate_layout)
+        if verdict != MatchVerdict.MATCH:
+            logger.debug(
+                "acquire.cross_seed.rejected",
+                info_hash=info_hash,
+                tracker=tracker,
+                reason=verdict.value,
+            )
+            return rejected(_candidate_id(candidate), verdict.value)
 
-                # Structural match — strict full-match only (D4).
-                verdict = structural_match(local_layout, candidate_layout)
-                if verdict != MatchVerdict.MATCH:
-                    logger.debug(
-                        "acquire.cross_seed.rejected",
-                        info_hash=info_hash,
-                        tracker=tracker,
-                        reason=verdict.value,
-                    )
-                    self._reject(result, _candidate_id(candidate), tracker, verdict.value, info_hash)
-                    continue
+        # MATCH → the client side: left alone, adopted, or injected and checked.
+        placement = injection.place(item, tracker, source.file_bytes, candidate_hash)
+        if placement.reason is not None:
+            rejected_id = placement.injected_hash or _candidate_id(candidate)
+            self._reject(result, rejected_id, tracker, placement.reason, info_hash)
+        elif placement.entry_hash is not None and placement.added:
+            result.injected.append(placement.entry_hash)
+        return placement
 
-                # MATCH → inject → verify → resume + tag + obligation.
-                try:
-                    injected_hash = self._injector.inject(
-                        source.file_bytes,
-                        save_path=item.save_path,
-                        recheck=True,
-                        paused=True,
-                    )
-                except (ValueError, ApiError) as exc:
-                    logger.warning(
-                        "acquire.cross_seed.rejected",
-                        info_hash=info_hash,
-                        tracker=tracker,
-                        reason="inject_failed",
-                        error=str(exc),
-                        exc_info=True,
-                    )
-                    self._reject(result, _candidate_id(candidate), tracker, "inject_failed", info_hash)
-                    continue
+    def _settle(
+        self,
+        source_hash: str,
+        tracker: str,
+        save_path: str,
+        outcome: PairOutcome,
+        origin_tracker: str | None,
+        *,
+        searched: bool = True,
+    ) -> None:
+        """Write a pair's outcome, then the search history, then the events.
 
-                verify_failure = self._verify_injection(injected_hash)
-                if verify_failure is None:
-                    # D10 — write-then-resume finalization:
-                    # (i) persist obligation FIRST (abort on failure);
-                    # (ii) resume (log but keep obligation on failure);
-                    # (iii) tag (best-effort); (iv) emit event.
-                    try:
-                        self._write_obligation(injected_hash, tracker, item)
-                    except Exception as exc:  # noqa: BLE001 — caller handles
-                        logger.error(
-                            "acquire.cross_seed.obligation_write_failed",
-                            info_hash=injected_hash,
-                            tracker=tracker,
-                            error=str(exc),
-                            consequence="hit_and_run_risk — deleting injection",
-                            exc_info=True,
-                        )
-                        # Belt-and-braces: guard the delete when injected_hash
-                        # equals the source info_hash (self-candidate that
-                        # slipped through the early guard because
-                        # _bencode_info_hash raised ValueError →
-                        # hash_uncomputable, or qBit Conflict409 dedup
-                        # returned the source hash).  Deleting the source
-                        # torrent itself would be a catastrophic data-loss
-                        # bug.  The same guard also exists in the
-                        # verify-failure branch below.
-                        if injected_hash.lower() == info_hash.lower():
-                            logger.error(
-                                "acquire.cross_seed.self_delete_averted",
-                                info_hash=info_hash,
-                                injected_hash=injected_hash,
-                                tracker=tracker,
-                            )
-                        else:
-                            try:
-                                self._controller.delete(injected_hash, delete_files=False)
-                            except Exception as del_exc:  # noqa: BLE001 — best-effort cleanup
-                                logger.error(
-                                    "acquire.cross_seed.obligation_delete_failed",
-                                    info_hash=injected_hash,
-                                    error=str(del_exc),
-                                    exc_info=True,
-                                )
-                        self._reject(result, injected_hash, tracker, "obligation_write_failed", info_hash)
-                        continue
+        An outcome that injected nothing leaves a pair that is active, or that another process claimed,
+        as it is, and says nothing of it. A ``stopped`` pair is already written. The write itself says
+        whether the pair entered a failure, which the event carries.
 
-                    try:
-                        self._controller.resume(injected_hash)
-                    except Exception as exc:  # noqa: BLE001 — state is recoverable
-                        logger.error(
-                            "acquire.cross_seed.stranded_paused_injection",
-                            info_hash=injected_hash,
-                            save_path=item.save_path,
-                            error=str(exc),
-                            hint="manual_resume_required",
-                            exc_info=True,
-                        )
-
-                    try:
-                        self._tagger.add_tags(injected_hash, [SEED_PURE])
-                    except Exception as exc:  # noqa: BLE001 — best-effort tagging
-                        logger.warning(
-                            "acquire.cross_seed.tag_failed",
-                            info_hash=injected_hash,
-                            error=str(exc),
-                            consequence="will_be_reprocessed_as_new_work_until_tagged",
-                        )
-
-                    self._event_bus.emit(
-                        CrossSeedInjected(
-                            info_hash=injected_hash,
-                            source_tracker=tracker,
-                            source_hash=info_hash,
-                            save_path=item.save_path,
-                        )
-                    )
-                    logger.info(
-                        "acquire.cross_seed.injected",
-                        info_hash=info_hash,
-                        injected_hash=injected_hash,
-                        tracker=tracker,
-                    )
-                    result.injected.append(injected_hash)
-                    # ONE injection per source torrent max — first match wins.
-                    return result
-                else:
-                    # Verification failed → remove injection, NO obligation (D10).
-                    # *verify_failure* is the rejection reason:
-                    #   "verify_timeout" — deadline passed, no definitive verdict
-                    #     (the recheck may still be running or may have finished
-                    #     with non-1.0 progress — the current progress-only poll
-                    #     cannot distinguish).
-                    #   "recheck_failed" — reserved for a future definitive
-                    #     check-failed observation.
-                    # Belt-and-braces: guard the delete when injected_hash equals
-                    # the source info_hash (self-candidate that slipped through
-                    # the early guard because _bencode_info_hash raised ValueError
-                    # → hash_uncomputable).  Deleting the source torrent itself
-                    # would be a catastrophic data-loss bug.  The same guard
-                    # also exists in the obligation_write_failed branch above.
-                    if injected_hash.lower() == info_hash.lower():
-                        logger.error(
-                            "acquire.cross_seed.self_delete_averted",
-                            info_hash=info_hash,
-                            injected_hash=injected_hash,
-                            tracker=tracker,
-                        )
-                    else:
-                        try:
-                            self._controller.delete(injected_hash, delete_files=False)
-                        except Exception as exc:  # noqa: BLE001 — best-effort cleanup
-                            logger.error(
-                                "acquire.cross_seed.recheck_failed_delete_error",
-                                info_hash=injected_hash,
-                                error=str(exc),
-                                exc_info=True,
-                            )
-                    logger.warning(
-                        "acquire.cross_seed.rejected",
-                        info_hash=info_hash,
-                        injected_hash=injected_hash,
-                        tracker=tracker,
-                        reason=verify_failure,
-                    )
-                    self._reject(result, injected_hash, tracker, verify_failure, info_hash)
-                    # Continue to next candidate in this tracker.
-
-        return result
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            save_path: The data directory the pair shares.
+            outcome: What the pass or the settlement found.
+            origin_tracker: The tracker the origin torrent runs on, ``None`` when nothing says it.
+            searched: The tracker answered the search, which the re-search window counts.
+        """
+        written: CrossSeedWrite | None = None
+        if outcome.state != "stopped":
+            adopted = outcome.state == "active" and not outcome.added
+            if adopted and outcome.entry_hash is not None:
+                # Taken from another origin's pair, which injected it: not the operator's own torrent.
+                holders = self._store.cross_seed_pairs.by_entry(outcome.entry_hash)
+                adopted = not any(one.state == "active" and not one.adopted for one in holders)
+            written = self._store.cross_seed_pairs.write_outcome(
+                source_hash,
+                tracker,
+                state=outcome.state,
+                at=_time_module.time(),
+                reason=outcome.reason,
+                candidate=outcome.candidate,
+                via="search",
+                entry_hash=outcome.entry_hash,
+                keep_claim=not outcome.added,
+                failures=_FAILURES,
+                adopted=adopted,
+            )
+            if not written:
+                logger.info("acquire.cross_seed.pair_claimed", info_hash=source_hash, tracker=tracker)
+                return
+        if searched:
+            self._store.cross_seed.record_search(source_hash, tracker)
+        if outcome.added and outcome.entry_hash is not None:
+            self._event_bus.emit(
+                CrossSeedInjected(
+                    info_hash=outcome.entry_hash,
+                    tracker=tracker,
+                    source_tracker=tracker,
+                    source_hash=source_hash,
+                    save_path=save_path,
+                )
+            )
+        self._event_bus.emit(
+            CrossSeedSearched(
+                info_hash=source_hash,
+                tracker=tracker,
+                state=outcome.state,
+                entered_failure=outcome.reason if written is CrossSeedWrite.ENTERED_FAILURE else None,
+                origin_tracker=origin_tracker,
+            )
+        )
 
     def _reject(self, result: CrossSeedResult, rejected_id: str, tracker: str, reason: str, source_hash: str) -> None:
         """Record a per-candidate rejection AND emit its ``CrossSeedRejected`` event.
@@ -530,24 +812,10 @@ class CrossSeedService:
         """Throttled back-catalog sweep over all completed torrents (X2 — D6).
 
         Iterates every completed torrent via :meth:`TorrentLister.get_completed`,
-        skipping ``SEED_PURE``-tagged items.  For each eligible torrent:
-
-        * **Quota gate** — checks
-          :meth:`~personalscraper.acquire.store._CrossSeedSubStore.daily_searches_remaining`
-          against ``max_searches_per_day``; stops early when quota is exhausted.
-        * Calls :meth:`check` for the torrent.
-        * Only counts a **quota unit** when :meth:`check` actually searched
-          (i.e. the result was NOT skipped) — one unit per source torrent,
-          even when ``check()`` queries several trackers.  This is documented
-          in the :class:`~personalscraper.conf.models.watch_seed.CrossSeedConfig`
-          docstring: the quota is per-source-torrent sweep operation.
-        * Honours ``min_delay_between_searches_s`` by sleeping between
-          quota-counted ``check()`` calls (not after skipped ones, not after
-          the last).
-
-        Per-completion searches (``check()`` called standalone) are
-        **quota-exempt** — only the back-catalog sweep counts toward the
-        daily cap.
+        skipping the items the triage leaves alone (``triage_skip_reason``), and
+        calls :meth:`check` for each.  The sweep counts and waits nothing itself:
+        :meth:`check` takes each search's turn on the shared quota and delay.  It
+        stops at the first torrent :meth:`check` skips as ``quota_spent``.
 
         Global kill-switch: when ``cross_seed.enabled`` is ``False``, returns
         immediately with all fields zero and ``quota_exhausted=False``.
@@ -567,12 +835,9 @@ class CrossSeedService:
         injected = 0
         item_errors = 0
         quota_exhausted = False
-        max_per_day = self._config.cross_seed.max_searches_per_day
-        delay = self._config.cross_seed.min_delay_between_searches_s
-        need_sleep = False  # Set after a quota-counted check(); never cleared.
 
         try:
-            completed = self._lister.get_completed()
+            completed = scoped(self._lister.get_completed(), self._config.torrent.active_scope())
         except Exception as exc:  # noqa: BLE001 — fail-soft, logged
             logger.error(
                 "acquire.cross_seed.sweep.lister_error",
@@ -580,30 +845,15 @@ class CrossSeedService:
             )
             return SweepResult(lister_failed=True)
 
+        scope = self._config.torrent.active_scope()
         for item in completed:
-            # Skip SEED_PURE (cheap tag check — avoids wasted check() call).
-            if SEED_PURE in item.tags:
+            # Skip what the triage leaves alone (cheap tag check — avoids wasted check() call).
+            if triage_skip_reason(item, scope) is not None:
                 continue
-
-            # Quota gate — stop if no daily searches remain.
-            remaining = self._store.cross_seed.daily_searches_remaining(max_per_day)
-            if remaining <= 0:
-                quota_exhausted = True
-                logger.info(
-                    "acquire.cross_seed.sweep.quota_exhausted",
-                    checked=checked,
-                    injected=injected,
-                    max_per_day=max_per_day,
-                )
-                break
-
-            # Honour inter-search delay between quota-counted calls.
-            if need_sleep:
-                self._sleep(delay)
 
             try:
                 result = self.check(item.hash)
-            except Exception as exc:  # noqa: BLE001 — per-item isolation
+            except Exception as exc:  # per-item isolation
                 logger.error(
                     "acquire.cross_seed.sweep_item_error",
                     info_hash=item.hash,
@@ -611,22 +861,19 @@ class CrossSeedService:
                     exc_info=True,
                 )
                 item_errors += 1
-                # Consume quota + set sleep even on error — the search was
-                # attempted and the throttle must hold (throttle-hole fix:
-                # per-item errors used to bypass both, allowing an unbounded
-                # fast-iterate error loop with no inter-call delay).
-                self._store.cross_seed.increment_daily_count()
-                need_sleep = True
                 continue
+
+            if result.skip_reason == "quota_spent":
+                quota_exhausted = True
+                logger.info(
+                    "acquire.cross_seed.sweep.quota_exhausted",
+                    checked=checked,
+                    injected=injected,
+                    max_per_day=self._config.cross_seed.max_searches_per_day,
+                )
+                break
             checked += 1
             injected += len(result.injected)
-
-            if not result.skipped:
-                # Count ONE quota unit per source torrent that was actually
-                # searched (even if check() queried several trackers).
-                self._store.cross_seed.increment_daily_count()
-                need_sleep = True
-            # If skipped, need_sleep stays as-is — no sleep before the next item.
 
         logger.info(
             "acquire.cross_seed.sweep.finished",
@@ -657,7 +904,7 @@ class CrossSeedService:
             else ``None``.
         """
         try:
-            completed = self._lister.get_completed()
+            completed = scoped(self._lister.get_completed(), self._config.torrent.active_scope())
         except Exception as exc:  # noqa: BLE001 — fail-soft, logged
             logger.warning(
                 "acquire.cross_seed.lister_error",
@@ -670,89 +917,8 @@ class CrossSeedService:
                 return item
         return None
 
-    def _build_local_layout(self, item: TorrentItem) -> TorrentLayout | None:
-        """Build a :class:`TorrentLayout` from the local torrent's metadata.
-
-        Normalizes the qBittorrent :meth:`list_files` output to the same
-        root-excluded frame that :func:`~personalscraper.api.torrent._base.parse_torrent_layout`
-        produces (see :func:`_normalize_qbit_files` for the convention).
-
-        Args:
-            item: The source :class:`TorrentItem`.
-
-        Returns:
-            A :class:`TorrentLayout` built from the local torrent's file list
-            and properties, or ``None`` if ``piece_size`` is missing from
-            properties or if the layout construction raises
-            :class:`ValueError` (e.g., empty file list or invalid
-            ``piece_size``).
-        """
-        files = self._injector.list_files(item.hash)
-        props = self._injector.properties(item.hash)
-        piece_size_raw = props.get("piece_size")
-        if piece_size_raw is None:
-            logger.warning(
-                "acquire.cross_seed.no_piece_size",
-                info_hash=item.hash,
-                properties_keys=list(props.keys()),
-            )
-            return None
-        if isinstance(piece_size_raw, int):
-            piece_length = piece_size_raw
-        elif isinstance(piece_size_raw, str):
-            piece_length = int(piece_size_raw)
-        else:
-            logger.warning(
-                "acquire.cross_seed.no_piece_size",
-                info_hash=item.hash,
-                piece_size_type=type(piece_size_raw).__name__,
-            )
-            return None
-        # Read meta_version from properties when available.
-        # qBittorrent does not expose this in ``torrents/properties``, but
-        # the fake injector in tests can inject it so the v2/hybrid skip is
-        # exercised — and a future qBit API that DOES include it Just Works.
-        meta_version_raw = props.get("meta_version")
-        if meta_version_raw is not None:
-            if isinstance(meta_version_raw, int):
-                meta_version = meta_version_raw
-            elif isinstance(meta_version_raw, str):
-                meta_version = int(meta_version_raw)
-            else:
-                meta_version = 1
-        else:
-            meta_version = 1
-
-        # Normalize qBit list_files output to the candidate frame: qBittorrent
-        # ``torrents/files`` returns names INCLUDING the root folder for
-        # multi-file torrents, while parse_torrent_layout yields root-excluded
-        # paths.  Stripping the shared prefix and using it as the layout name
-        # makes the two frames comparable.
-        normalized_files, layout_name = _normalize_qbit_files(files, item.name)
-        total_size = sum(size for _, size in normalized_files)
-        try:
-            return TorrentLayout(
-                name=layout_name,
-                piece_length=piece_length,
-                files=normalized_files,
-                total_size=total_size,
-                meta_version=meta_version,
-            )
-        except ValueError:
-            logger.warning(
-                "acquire.cross_seed.no_piece_size",
-                info_hash=item.hash,
-                reason="layout_construction_failed",
-                file_count=len(normalized_files),
-            )
-            return None
-
     def _resolve_origin(self, item: TorrentItem) -> str | None:
-        """Resolve the origin tracker from *item*'s tags.
-
-        Intersects ``item.tags`` with the known tracker provider names from
-        config. The first tag that names a configured tracker wins — same
-        convention as :class:`DeleteAuthority._resolve_tracker`.
+        """Resolve the tracker *item* came from: by its tags, then by its announce host.
 
         Args:
             item: The source :class:`TorrentItem`.
@@ -760,16 +926,14 @@ class CrossSeedService:
         Returns:
             The origin tracker name, or ``None`` if unresolved.
         """
-        known_trackers = set(self._config.tracker.providers.keys())
-        for tag in item.tags:
-            if tag in known_trackers:
-                return tag
-        logger.warning(
-            "acquire.cross_seed.origin_unresolved",
-            info_hash=item.hash,
-            tags=item.tags,
-        )
-        return None
+        origin = self._entry_tracker.of(item)
+        if origin is None:
+            logger.warning(
+                "acquire.cross_seed.origin_unresolved",
+                info_hash=item.hash,
+                tags=item.tags,
+            )
+        return origin
 
     def _eligible_trackers(self, origin: str | None) -> list[str]:
         """Return ordered list of eligible target tracker names.
@@ -798,90 +962,6 @@ class CrossSeedService:
                 continue
             eligible.append(name)
         return eligible
-
-    def _verify_injection(self, injected_hash: str) -> str | None:
-        """Poll until *injected_hash* appears verified or the configurable timeout.
-
-        Args:
-            injected_hash: The info-hash of the injected torrent.
-
-        Returns:
-            ``None`` when the injection was verified (progress >= 1.0).
-            A rejection reason string otherwise:
-
-            * ``"verify_timeout"`` — the ``verify_timeout_s`` deadline
-              passed without a definitive verdict.  The recheck may still
-              be running, or may have finished with a non-1.0 progress that
-              the current poll cannot observe — we cannot distinguish with
-              the data available from ``get_completed()``.
-            * ``"recheck_failed"`` — **reserved** for a future poll
-              observation of a definitive check-failed state (e.g. torrent
-              present, progress stuck, and qBit reports the recheck
-              finished).  Not reachable with the current ``progress``-only
-              poll; all timeouts return ``"verify_timeout"``.
-        """
-        timeout_s = self._config.cross_seed.verify_timeout_s
-        deadline = self._clock() + timeout_s
-        while self._clock() < deadline:
-            try:
-                completed = self._lister.get_completed()
-            except Exception as exc:  # noqa: BLE001 — fail-soft poll error
-                logger.warning(
-                    "acquire.cross_seed.verify_poll_error",
-                    injected_hash=injected_hash,
-                    error=str(exc),
-                )
-                self._sleep(_VERIFY_POLL_INTERVAL_S)
-                continue
-            for item in completed:
-                if item.hash == injected_hash and item.progress >= 1.0:
-                    return None
-            self._sleep(_VERIFY_POLL_INTERVAL_S)
-        logger.warning(
-            "acquire.cross_seed.verify_timeout",
-            injected_hash=injected_hash,
-            timeout_s=timeout_s,
-        )
-        return "verify_timeout"
-
-    def _write_obligation(self, injected_hash: str, tracker: str, source_item: TorrentItem) -> None:
-        """Write a :class:`SeedObligation` for the verified cross-seed injection.
-
-        Raises the original exception on store write failure so the caller
-        can abort finalization (delete the injection, reject the candidate)
-        rather than silently seeding with no obligation row (hit-and-run risk).
-        The caller is responsible for logging the ERROR with the H&R consequence.
-
-        Obligation fields (D10): ``source_tracker`` is the *target* tracker
-        (where the cross-seed was injected), ``min_seed_time_s`` /
-        ``min_ratio`` are read from that tracker's
-        :class:`TrackerEconomyConfig`, defaulting to 0 when absent (same
-        convention as the delete authority).
-
-        Args:
-            injected_hash: The info-hash of the injected torrent.
-            tracker: The target tracker name.
-            source_item: The source :class:`TorrentItem` (for content path).
-
-        Raises:
-            Exception: The store write error, re-raised for the caller to handle.
-        """
-        provider_cfg = self._config.tracker.providers.get(tracker)
-        economy = provider_cfg.economy if provider_cfg else None
-        min_seed_time_s = economy.min_seed_time if economy else 0
-        min_ratio = economy.min_ratio if economy else 0.0
-
-        dispatched_path = str(source_item.content_path) if source_item.content_path else source_item.save_path
-
-        obligation = SeedObligation(
-            info_hash=injected_hash,
-            source_tracker=tracker,
-            min_seed_time_s=min_seed_time_s,
-            min_ratio=min_ratio,
-            added_at=int(_time_module.time()),
-            dispatched_path=dispatched_path,
-        )
-        self._store.seed.add(obligation)
 
 
 __all__ = ["CrossSeedResult", "CrossSeedService", "SweepResult"]

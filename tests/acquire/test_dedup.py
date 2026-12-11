@@ -11,18 +11,18 @@ Ground-truth sample provenance (verified against the fixtures):
 - ``docs/reference/_samples/c411/search-inception.xml``
 - a second tracker's live Inception capture (2026-05, tracker since
   decommissioned and its JSON sample deleted) — the divergent-title pairs are
-  inlined below verbatim; the ``tr4ker`` provider label on those fixtures is
+  inlined below verbatim; the ``draupnirr`` provider label on those fixtures is
   arbitrary (the dedup engine treats provider as an opaque string).
 
 Cross-tracker pair #1 (AAC, EXACT same size 4677887384, divergent info_hash):
-    tr4ker "Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 HE-AAC 5.1 - QTZ"
+    draupnirr "Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 HE-AAC 5.1 - QTZ"
            info_hash=41fa1a36… seeders=101
     c411   "Inception.2010.MULTI.VFF.2160p.BluRay.HDR10.AAC.5.1.x265-QTZ"
            info_hash=0450af2b… seeders=110
     → MUST merge (re-pack → divergent hash → caught by the fuzzy key).
 
 Cross-tracker pair #2 (DTS, ~0.6 % size diff — exercises the tolerance window):
-    tr4ker "Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 DTS 5.1 - QTZ"
+    draupnirr "Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 DTS 5.1 - QTZ"
            size=7352098468 info_hash=5a3b9563… seeders=175
     c411   "Inception.2010.MULTi.VFF.2160p.BluRay.4KLight.HDR.10bit.DTS.5.1.x265-QTZ"
            size=7396633907 info_hash=b08b70d0… seeders=141
@@ -35,16 +35,20 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from personalscraper.acquire._dedup import (
     SearchOutcome,
     dedup,
     normalize_title_core,
 )
+from personalscraper.acquire.desired import QualityProfile
+from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.api.tracker._registry import TrackerRegistry
+from personalscraper.core.units import ByteSize
 
 
 def _make_registry(trackers: dict, priority: list[str]) -> TrackerRegistry:
@@ -66,6 +70,7 @@ def _make_result(
     resolution: str | None = None,
     is_freeleech: bool = False,
     is_silverleech: bool = False,
+    tracker_ratio_state: str | None = None,
 ) -> TrackerResult:
     """Construct a TrackerResult with the fields the dedup engine reads."""
     return TrackerResult(
@@ -79,6 +84,7 @@ def _make_result(
         resolution=resolution,
         is_freeleech=is_freeleech,
         is_silverleech=is_silverleech,
+        tracker_ratio_state=tracker_ratio_state,
     )
 
 
@@ -86,8 +92,8 @@ def _make_result(
 # Real -QTZ sample objects (verified against the fixtures, real seeder counts)
 # ---------------------------------------------------------------------------
 
-_QTZ_AAC_TR4KER = _make_result(
-    "tr4ker",
+_QTZ_AAC_DRAUPNIRR = _make_result(
+    "draupnirr",
     "Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 HE-AAC 5.1 - QTZ",
     4677887384,
     info_hash="41fa1a3678fc8100ecb29e020264015d9d781642",
@@ -102,8 +108,8 @@ _QTZ_AAC_C411 = _make_result(
     seeders=110,
     resolution="2160p",
 )
-_QTZ_DTS_TR4KER = _make_result(
-    "tr4ker",
+_QTZ_DTS_DRAUPNIRR = _make_result(
+    "draupnirr",
     "Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 DTS 5.1 - QTZ",
     7352098468,
     info_hash="5a3b9563fe21c5a11b8feeb40c2c7f46a1a8b1a6",
@@ -127,10 +133,10 @@ _QTZ_DTS_C411 = _make_result(
 
 def test_search_candidates_happy_path() -> None:
     """A single healthy tracker → SearchOutcome with its results, 0 errored."""
-    result = _make_result("tr4ker", "Inception 2010", 1_000_000)
+    result = _make_result("draupnirr", "Inception 2010", 1_000_000)
     mock_client = MagicMock()
     mock_client.search.return_value = [result]
-    registry = _make_registry({"tr4ker": mock_client}, ["tr4ker"])
+    registry = _make_registry({"draupnirr": mock_client}, ["draupnirr"])
 
     outcome = registry.search_candidates("Inception", MediaType.MOVIE, 2010)
 
@@ -143,18 +149,18 @@ def test_search_candidates_happy_path() -> None:
 
 def test_search_candidates_merges_two_trackers_unranked() -> None:
     """Results from both trackers are concatenated in priority order, un-ranked."""
-    r_tr4ker = _make_result("tr4ker", "Inception 2010 tr4ker", 1_000_000, seeders=5)
+    r_draupnirr = _make_result("draupnirr", "Inception 2010 draupnirr", 1_000_000, seeders=5)
     r_c411 = _make_result("c411", "Inception 2010 c411", 2_000_000, seeders=500)
-    tr4ker = MagicMock()
-    tr4ker.search.return_value = [r_tr4ker]
+    draupnirr = MagicMock()
+    draupnirr.search.return_value = [r_draupnirr]
     c411 = MagicMock()
     c411.search.return_value = [r_c411]
-    registry = _make_registry({"tr4ker": tr4ker, "c411": c411}, ["tr4ker", "c411"])
+    registry = _make_registry({"draupnirr": draupnirr, "c411": c411}, ["draupnirr", "c411"])
 
     outcome = registry.search_candidates("Inception", MediaType.MOVIE, 2010)
 
-    # Un-ranked: tr4ker (priority 0, fewer seeders) appears before c411.
-    assert outcome.results == [r_tr4ker, r_c411]
+    # Un-ranked: draupnirr (priority 0, fewer seeders) appears before c411.
+    assert outcome.results == [r_draupnirr, r_c411]
     assert outcome.trackers_queried == 2
     assert outcome.trackers_errored == 0
 
@@ -162,8 +168,8 @@ def test_search_candidates_merges_two_trackers_unranked() -> None:
 def test_search_candidates_tracker_error_increments_errored() -> None:
     """An ApiError from one tracker is swallowed but counted; results survive."""
     mock_client = MagicMock()
-    mock_client.search.side_effect = ApiError(provider="tr4ker", http_status=500, message="down")
-    registry = _make_registry({"tr4ker": mock_client}, ["tr4ker"])
+    mock_client.search.side_effect = ApiError(provider="draupnirr", http_status=500, message="down")
+    registry = _make_registry({"draupnirr": mock_client}, ["draupnirr"])
 
     outcome = registry.search_candidates("Inception", MediaType.MOVIE, None)
 
@@ -175,8 +181,8 @@ def test_search_candidates_tracker_error_increments_errored() -> None:
 def test_search_candidates_all_errored_flag() -> None:
     """Every queried tracker errored → all_errored is True (retryable outage)."""
     mock_client = MagicMock()
-    mock_client.search.side_effect = ApiError(provider="tr4ker", http_status=503, message="down")
-    registry = _make_registry({"tr4ker": mock_client}, ["tr4ker"])
+    mock_client.search.side_effect = ApiError(provider="draupnirr", http_status=503, message="down")
+    registry = _make_registry({"draupnirr": mock_client}, ["draupnirr"])
 
     outcome = registry.search_candidates("Inception", MediaType.MOVIE, None)
 
@@ -197,22 +203,22 @@ def test_search_outcome_empty_is_not_all_errored() -> None:
 
 def test_normalize_strips_noise_tokens_real_qtz_dts_pair() -> None:
     """The real DTS -QTZ pair (divergent punctuation/order) → identical core."""
-    a = normalize_title_core(_QTZ_DTS_TR4KER.title)
+    a = normalize_title_core(_QTZ_DTS_DRAUPNIRR.title)
     b = normalize_title_core(_QTZ_DTS_C411.title)
     assert a == b, f"Expected same core for the DTS -QTZ pair, got {sorted(a)!r} vs {sorted(b)!r}"
 
 
 def test_normalize_strips_noise_tokens_real_qtz_aac_pair() -> None:
     """The real AAC -QTZ pair (HE-AAC vs AAC, HDR10 vs HDR) → identical core."""
-    a = normalize_title_core(_QTZ_AAC_TR4KER.title)
+    a = normalize_title_core(_QTZ_AAC_DRAUPNIRR.title)
     b = normalize_title_core(_QTZ_AAC_C411.title)
     assert a == b, f"Expected same core for the AAC -QTZ pair, got {sorted(a)!r} vs {sorted(b)!r}"
 
 
 def test_normalize_aac_core_differs_from_dts_core() -> None:
     """AAC and DTS variants have distinct cores — the audio token discriminates."""
-    aac = normalize_title_core(_QTZ_AAC_TR4KER.title)
-    dts = normalize_title_core(_QTZ_DTS_TR4KER.title)
+    aac = normalize_title_core(_QTZ_AAC_DRAUPNIRR.title)
+    dts = normalize_title_core(_QTZ_DTS_DRAUPNIRR.title)
     assert aac != dts
 
 
@@ -245,8 +251,8 @@ def test_normalize_order_independent() -> None:
 
 def test_dedup_same_info_hash_within_tracker_collapses() -> None:
     """PRIMARY key: identical info_hash → one survivor (within-tracker re-announce)."""
-    r1 = _make_result("tr4ker", "Movie 2020", 1_000_000, info_hash="AAAA", seeders=5)
-    r2 = _make_result("tr4ker", "Movie 2020 repack", 1_000_000, info_hash="aaaa", seeders=99)
+    r1 = _make_result("draupnirr", "Movie 2020", 1_000_000, info_hash="AAAA", seeders=5)
+    r2 = _make_result("draupnirr", "Movie 2020 repack", 1_000_000, info_hash="aaaa", seeders=99)
     survivors = dedup([r1, r2])
     assert len(survivors) == 1
     # Hash key is case-insensitive ("AAAA" == "aaaa") and best-provenance keeps r2.
@@ -255,7 +261,7 @@ def test_dedup_same_info_hash_within_tracker_collapses() -> None:
 
 def test_dedup_qtz_aac_pair_merges_exact_size() -> None:
     """LOAD-BEARING: the real AAC -QTZ pair (divergent hash, EXACT size) merges to 1."""
-    survivors = dedup([_QTZ_AAC_TR4KER, _QTZ_AAC_C411])
+    survivors = dedup([_QTZ_AAC_DRAUPNIRR, _QTZ_AAC_C411])
     assert len(survivors) == 1, "AAC -QTZ cross-tracker pair must merge into 1 survivor, got " + str(
         [(r.provider, r.title[:48]) for r in survivors]
     )
@@ -266,13 +272,13 @@ def test_dedup_qtz_aac_pair_merges_exact_size() -> None:
 
 def test_dedup_qtz_dts_pair_merges_via_size_tolerance() -> None:
     """LOAD-BEARING: the real DTS -QTZ pair (~0.6 % size diff) merges via the 2 % window."""
-    survivors = dedup([_QTZ_DTS_TR4KER, _QTZ_DTS_C411])
+    survivors = dedup([_QTZ_DTS_DRAUPNIRR, _QTZ_DTS_C411])
     assert len(survivors) == 1, (
         "DTS -QTZ cross-tracker pair must merge into 1 survivor (size within tolerance), got "
         + str([(r.provider, r.size.bytes) for r in survivors])
     )
-    # Best provenance: tr4ker has more seeders (175 > 141).
-    assert survivors[0].provider == "tr4ker"
+    # Best provenance: draupnirr has more seeders (175 > 141).
+    assert survivors[0].provider == "draupnirr"
     assert survivors[0].seeders == 175
 
 
@@ -282,7 +288,7 @@ def test_dedup_all_four_qtz_items_collapse_to_exactly_two_groups() -> None:
     NOT 1 (proves AAC ≠ DTS: 57 % size diff + different audio token), and
     NOT 4 (proves the cross-tracker merge genuinely fires on divergent titles).
     """
-    survivors = dedup([_QTZ_AAC_TR4KER, _QTZ_AAC_C411, _QTZ_DTS_TR4KER, _QTZ_DTS_C411])
+    survivors = dedup([_QTZ_AAC_DRAUPNIRR, _QTZ_AAC_C411, _QTZ_DTS_DRAUPNIRR, _QTZ_DTS_C411])
     assert len(survivors) == 2, "Expected exactly 2 groups (AAC + DTS), got " + str(
         [(r.provider, r.size.bytes, r.title[:40]) for r in survivors]
     )
@@ -291,13 +297,13 @@ def test_dedup_all_four_qtz_items_collapse_to_exactly_two_groups() -> None:
     assert sizes == [4677887384, 7352098468]
     providers = {r.size.bytes: r.provider for r in survivors}
     assert providers[4677887384] == "c411"  # AAC: c411 wins on seeders
-    assert providers[7352098468] == "tr4ker"  # DTS: tr4ker wins on seeders
+    assert providers[7352098468] == "draupnirr"  # DTS: draupnirr wins on seeders
 
 
 def test_dedup_vf_vs_vostfr_same_size_stays_distinct() -> None:
     """Language preservation: a VF cut and a VOSTFR cut never merge, even at equal size."""
     vff = _make_result(
-        "tr4ker",
+        "draupnirr",
         "Inception 2010 MULTi VFF 2160p BluRay x265 QTZ",
         7_000_000_000,
         resolution="2160p",
@@ -314,7 +320,7 @@ def test_dedup_vf_vs_vostfr_same_size_stays_distinct() -> None:
 
 def test_dedup_no_info_hash_uses_fuzzy_key() -> None:
     """Two hash-less results with matching fuzzy key + size → deduplicated."""
-    r1 = _make_result("tr4ker", "Movie 2020 1080p BluRay x265 GRP", 2_000_000_000)
+    r1 = _make_result("draupnirr", "Movie 2020 1080p BluRay x265 GRP", 2_000_000_000)
     r2 = _make_result("c411", "Movie.2020.1080p.BluRay.x265-GRP", 2_010_000_000)  # ~0.5 % diff
     survivors = dedup([r1, r2])
     assert len(survivors) == 1
@@ -327,7 +333,7 @@ def test_dedup_size_beyond_tolerance_stays_distinct() -> None:
     identical core tokens but a large size gap must NOT collapse.
     """
     small = _make_result(
-        "tr4ker",
+        "draupnirr",
         "Movie 2020 MULTi VFF 2160p BluRay x265 GRP",
         4_677_887_384,
         resolution="2160p",
@@ -345,7 +351,7 @@ def test_dedup_size_beyond_tolerance_stays_distinct() -> None:
 def test_dedup_best_provenance_freeleech_beats_seeders() -> None:
     """Provenance priority: freeleech outranks a higher seeder count."""
     free = _make_result(
-        "tr4ker",
+        "draupnirr",
         "Movie 2020 MULTi VFF 2160p BluRay x265 GRP",
         2_000_000_000,
         seeders=1,
@@ -362,4 +368,186 @@ def test_dedup_best_provenance_freeleech_beats_seeders() -> None:
     survivors = dedup([free, busy])
     assert len(survivors) == 1
     assert survivors[0].is_freeleech
-    assert survivors[0].provider == "tr4ker"
+    assert survivors[0].provider == "draupnirr"
+
+
+# ---------------------------------------------------------------------------
+# Provenance and the tracker's ratio standing (K5 P24, O-11 B)
+# ---------------------------------------------------------------------------
+
+
+def _copy(
+    provider: str,
+    *,
+    seeders: int,
+    standing: str | None = None,
+    is_freeleech: bool = False,
+    is_silverleech: bool = False,
+    info_hash: str | None = None,
+) -> TrackerResult:
+    """One tracker's copy of the same release, carrying that tracker's ratio standing."""
+    return _make_result(
+        provider,
+        "Movie 2020 MULTi VFF 2160p BluRay x265 GRP",
+        2_000_000_000,
+        info_hash=info_hash,
+        seeders=seeders,
+        resolution="2160p",
+        is_freeleech=is_freeleech,
+        is_silverleech=is_silverleech,
+        tracker_ratio_state=standing,
+    )
+
+
+def test_dedup_standing_under_floor_loses_to_the_other_copy_despite_more_seeders() -> None:
+    """A copy on an ``under_floor`` tracker is dropped for the other copy, seeders notwithstanding."""
+    under = _copy("c411", seeders=900, standing="under_floor")
+    other = _copy("draupnirr", seeders=1, standing="comfortable")
+
+    survivors = dedup([under, other])
+
+    assert [r.provider for r in survivors] == ["draupnirr"]
+
+
+def test_dedup_standing_unknown_beats_under_floor() -> None:
+    """A tracker with no standing is not under its floor."""
+    under = _copy("c411", seeders=900, standing="under_floor")
+    unknown = _copy("draupnirr", seeders=1)
+
+    survivors = dedup([under, unknown])
+
+    assert [r.provider for r in survivors] == ["draupnirr"]
+
+
+def test_dedup_standing_freeleech_on_under_floor_still_wins() -> None:
+    """Freeleech ranks above the standing: a free download costs the ratio nothing."""
+    free_under = _copy("c411", seeders=1, standing="under_floor", is_freeleech=True)
+    other = _copy("draupnirr", seeders=900, standing="comfortable")
+
+    survivors = dedup([other, free_under])
+
+    assert [r.provider for r in survivors] == ["c411"]
+
+
+def test_dedup_standing_silverleech_on_under_floor_still_wins() -> None:
+    """Silverleech ranks above the standing too."""
+    silver_under = _copy("c411", seeders=1, standing="under_floor", is_silverleech=True)
+    other = _copy("draupnirr", seeders=900, standing="comfortable")
+
+    survivors = dedup([other, silver_under])
+
+    assert [r.provider for r in survivors] == ["c411"]
+
+
+def test_dedup_standing_above_the_floor_leaves_the_seeders_to_decide() -> None:
+    """``under_target``, ``comfortable`` and no standing are equals: only the floor counts."""
+    copies = [
+        _copy("c411", seeders=5, standing="comfortable"),
+        _copy("draupnirr", seeders=50, standing="under_target"),
+        _copy("v3x", seeders=20),
+    ]
+
+    survivors = dedup(copies)
+
+    assert [r.provider for r in survivors] == ["draupnirr"]
+
+
+_STANDINGS = {"c411": "under_floor", "draupnirr": "comfortable"}
+
+
+def test_rank_candidates_attaches_the_standing_before_dedup() -> None:
+    """With a criterion on the standing, the kept copy is the one off the ``under_floor`` tracker."""
+    ranking = RankingConfig(
+        criteria=[RankingCriterion(field="tracker_ratio_state", values={"under_floor": -50, "comfortable": 10})],
+        min_seeders=0,
+    )
+
+    representatives, ranked = rank_candidates(
+        [_copy("c411", seeders=900), _copy("draupnirr", seeders=1)],
+        QualityProfile(),
+        None,
+        ranking,
+        tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [(r.provider, r.tracker_ratio_state) for r in representatives] == [("draupnirr", "comfortable")]
+    assert [r.provider for r, _ in ranked] == ["draupnirr"]
+
+
+def test_rank_candidates_without_the_criterion_dedups_on_seeders() -> None:
+    """No criterion names the standing: the resolver is never read and the dedup is unchanged."""
+    asked: list[str] = []
+
+    def standing_of(tracker: str) -> str | None:
+        asked.append(tracker)
+        return _STANDINGS.get(tracker)
+
+    representatives, _ = rank_candidates(
+        [_copy("c411", seeders=900), _copy("draupnirr", seeders=1)],
+        QualityProfile(),
+        None,
+        RankingConfig(min_seeders=0),
+        tracker_ratio_state_of=standing_of,
+    )
+
+    assert [r.provider for r in representatives] == ["c411"]
+    assert asked == []
+
+
+_STANDING_RANKING = RankingConfig(
+    criteria=[RankingCriterion(field="tracker_ratio_state", values={"under_floor": -50, "comfortable": 10})],
+)
+
+
+def test_rank_candidates_standing_never_keeps_a_copy_below_min_seeders() -> None:
+    """The copy off the floor has too few seeders to rank: the ``under_floor`` copy is the one kept."""
+    _, ranked = rank_candidates(
+        [_copy("c411", seeders=900), _copy("draupnirr", seeders=0)],
+        QualityProfile(),
+        None,
+        _STANDING_RANKING,
+        tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [r.provider for r, _ in ranked] == ["c411"]
+
+
+def test_rank_candidates_standing_never_keeps_an_excluded_copy() -> None:
+    """The copy off the floor already failed for this item: the ``under_floor`` copy is the one kept."""
+    _, ranked = rank_candidates(
+        [
+            _copy("c411", seeders=900, info_hash="a" * 40),
+            _copy("draupnirr", seeders=1, info_hash="B" * 40),
+        ],
+        QualityProfile(),
+        None,
+        _STANDING_RANKING,
+        exclude_hashes=frozenset({"b" * 40}),
+        tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [r.provider for r, _ in ranked] == ["c411"]
+
+
+@pytest.mark.parametrize(
+    ("unusable", "exclude_hashes"),
+    [
+        pytest.param(
+            _copy("draupnirr", seeders=900, is_freeleech=True, info_hash="B" * 40),
+            frozenset({"b" * 40}),
+            id="excluded-freeleech",
+        ),
+        pytest.param(_copy("draupnirr", seeders=0, is_silverleech=True), frozenset(), id="no-seeder-silverleech"),
+    ],
+)
+def test_rank_candidates_never_keeps_a_copy_rank_drops(unusable: TrackerResult, exclude_hashes: frozenset[str]) -> None:
+    """With no criterion on the standing, a copy ``rank()`` drops loses to a usable one."""
+    _, ranked = rank_candidates(
+        [unusable, _copy("c411", seeders=5, info_hash="a" * 40)],
+        QualityProfile(),
+        None,
+        RankingConfig(),
+        exclude_hashes=exclude_hashes,
+    )
+
+    assert [r.provider for r, _ in ranked] == ["c411"]

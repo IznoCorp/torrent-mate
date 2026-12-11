@@ -1,0 +1,65 @@
+[
+  {
+    "id": "items",
+    "count": 1863,
+    "state": null,
+    "parts": {
+      "files": 97999,
+      "movies": 1018,
+      "shows": 845
+    },
+    "at": null,
+    "mode": null
+  },
+  {
+    "id": "last_scan",
+    "count": null,
+    "state": "succeeded",
+    "parts": null,
+    "at": 1786684200,
+    "mode": "repair"
+  },
+  {
+    "id": "repair_queue",
+    "count": 0,
+    "state": "none",
+    "parts": null,
+    "at": null,
+    "mode": null
+  },
+  {
+    "id": "outbox",
+    "count": 0,
+    "state": "none",
+    "parts": null,
+    "at": null,
+    "mode": null
+  },
+  {
+    "id": "nfo",
+    "count": 625,
+    "state": "to_clean",
+    "parts": {
+      "invalid": 18,
+      "missing": 607
+    },
+    "at": null,
+    "mode": null
+  },
+  {
+    "id": "soft_deleted",
+    "count": 0,
+    "state": "none",
+    "parts": null,
+    "at": null,
+    "mode": null
+  },
+  {
+    "id": "unidentified",
+    "count": 0,
+    "state": "none",
+    "parts": null,
+    "at": null,
+    "mode": null
+  }
+]

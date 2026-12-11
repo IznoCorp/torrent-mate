@@ -193,6 +193,22 @@ class MediaInfoWrapper:
 
         return self._extract_via_pymediainfo(path)
 
+    def text_report(self, path: Path) -> str:
+        """Return MediaInfo's text report of a file, as its command line prints it.
+
+        The report holds the file's full path: a caller that shows it outside this machine
+        removes it. Holds :data:`_MEDIAINFO_PARSE_LOCK` for the call.
+
+        Args:
+            path: Absolute filesystem path of the media file.
+
+        Returns:
+            The report.
+        """
+        assert MediaInfo is not None
+        with _MEDIAINFO_PARSE_LOCK:
+            return str(MediaInfo.parse(str(path), output="", full=False))
+
     def _extract_via_pymediainfo(self, path: Path) -> list[MediaStreamRow]:
         """Extract per-stream metadata using libmediainfo (slow path).
 
@@ -263,6 +279,7 @@ class MediaInfoWrapper:
                         is_default=_yesno_to_bool(getattr(track, "default", None)),
                         forced=_yesno_to_bool(getattr(track, "forced", None)) if kind == "subtitle" else None,
                         format=_normalise_subtitle_format(track) if kind == "subtitle" else None,
+                        title=_str_or_none(getattr(track, "title", None)),
                     )
                 )
 

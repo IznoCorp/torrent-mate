@@ -11,11 +11,20 @@ indexer/, scraper/, or any triage package).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
+from enum import IntEnum
+from typing import Final, Literal
 
 from personalscraper.core.identity import MediaRef
+
+#: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
+#: dozen candidates one row holds.
+_HANDLE_DIGEST_LENGTH: Final = 16
+
+#: Separates a handle's wanted row from its digest.
+RELEASE_HANDLE_SEPARATOR: Final = ":"
 
 WantedKind = Literal["movie", "episode", "season"]
 WantedStatus = Literal[
@@ -29,6 +38,89 @@ WantedStatus = Literal[
     "fallback_episodes",
 ]
 FollowKind = Literal["movie", "show"]
+#: Why a ``followed_series`` row exists: ``"follow"`` (a standing follow, every row written before
+#: migration 027) or ``"request"`` (a one-off request, DESIGN O-2 A).
+FollowScope = Literal["follow", "request"]
+#: How an account asked for a follow (``acquisition_requester.via``).
+RequesterVia = Literal["follow", "request"]
+#: What put a ``wanted`` row in the queue: a person's ask, or the engine's own rule.
+WantedTrigger = Literal["manual", "automatic"]
+#: Why a title is suggested, as the CODE the interface words: it resembles one the library holds, or one
+#: an account follows (``suggestion.reason``).
+SuggestionReason = Literal["similar_to_owned", "similar_to_followed"]
+
+#: Why a seed obligation is met: the seed-time floor (judged first) or the ratio floor.
+SatisfiedBy = Literal["seedTime", "ratio"]
+
+#: Why a seed obligation ended: an application gesture released it at the gesture, or the sweep saw its
+#: torrent gone from the client.
+ReleasedBy = Literal["removedHere", "goneFromClient"]
+
+#: Why a tracker is switched off by failure: its identifier was refused, or it stayed unreachable.
+TrackerDisabledReason = Literal["identifierRefused", "unreachable"]
+
+#: What an attempt on a cross-seed pair ends in.
+CrossSeedOutcome = Literal["active", "error", "noMatch"]
+#: The stored state of a cross-seed pair: an attempt's outcome, or stopped after it ran or was attempted.
+CrossSeedPairState = Literal[CrossSeedOutcome, "stopped"]
+#: Why a pair's candidate was refused or failed: the contract's closed list.
+CrossSeedReason = Literal[
+    "piece_length_mismatch",
+    "file_list_mismatch",
+    "root_name_mismatch",
+    "v2_hybrid",
+    "self_candidate",
+    "fetch_failed",
+    "verify_timeout",
+    "recheck_failed",
+    "magnet_not_supported",
+    "parse_failed",
+    "inject_failed",
+    "obligation_write_failed",
+    "creation_failed",
+    "publish_failed",
+]
+#: How a pair got its candidate: found on the tracker, or created here and published there.
+CrossSeedVia = Literal["search", "upload"]
+#: Why a pair was stopped: the tracker's switch, a removal by the application, or its entry gone from the client.
+CrossSeedStopCause = Literal["switch", "removed", "gone"]
+#: How far a publication went. ``refused``: known not to be online, the tracker refused it, it stopped
+#: before the sending, or its draft was deleted. ``draft``: the tracker keeps it, nothing is public.
+#: ``draft_missing``: the draft left the tracker's list, published or deleted on the site.
+CrossSeedPublicationState = Literal[
+    "prepared", "sending", "unanswered", "refused", "sent", "listed", "draft", "draft_missing"
+]
+#: What was asked of a publication: that the tracker publish it, or keep it as a draft.
+CrossSeedPublicationAct = Literal["publication", "draft"]
+#: Why TorrentMate itself sent nothing to a tracker: the closed list of the upload's issues.
+CrossSeedUploadIssue = Literal[
+    "medium_unidentified",
+    "kind_unsupported",
+    "category_unknown",
+    "language_unknown",
+    "quality_unknown",
+    "audio_codec_unknown",
+    "archive_files",
+    "forbidden_source",
+    "banned_team",
+    "several_seasons",
+    "file_too_large",
+    "upload_key_missing",
+    "tracker_unsupported",
+    "sheet_changed",
+    "rules_unread",
+    "already_there",
+    "conditions_changed",
+    "interrupted",
+    "drafts_full",
+    "draft_there",
+]
+
+#: The ``failure_kind`` of a refusal of the tracker's identifier (HTTP 401/403, Torznab 100-102): the one
+#: kind that counts toward ``TrackerHealthRow.auth_failures``.
+TRACKER_FAILURE_AUTH: Final = "auth"
+#: The quality floors a requester can set, as vertical resolutions.
+REQUESTER_FLOORS: frozenset[int] = frozenset({720, 1080, 2160})
 
 #: The ``wanted`` statuses that describe an acquisition still in flight — the
 #: ONE definition of « open », so no reader can invent its own. ``done`` and
@@ -36,6 +128,40 @@ FollowKind = Literal["movie", "show"]
 #: and letting one speak for its episode is how two surfaces start disagreeing
 #: about the same episode (acq-states phase 5).
 OPEN_WANTED_STATUSES: frozenset[str] = frozenset({"pending", "searching", "available", "grabbed"})
+
+
+#: The grab reason a person's named release leaves when it is no longer offered (K3 P9c, DESIGN O-14).
+CHOSEN_RELEASE_GONE = "chosen_release_gone"
+#: The grab reason a person's named release leaves when its grab ended any other way (an outage, a dead swarm,
+#: an add failure): the person's choice is still unmet, so the row is held as for a gone release.
+CHOSEN_RELEASE_FAILED = "chosen_release_failed"
+#: The reasons that HOLD a row (DESIGN O-14: « c'est moi qui dois refaire ce choix, donc on attend »). The
+#: engine's own pick never stands in for a held row; only a person's new pick that is grabbed clears the hold
+#: (``mark_grabbed``). A claim and a later failure keep it (``claim_for_grab``, ``record_grab_failure``).
+HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED})
+
+
+def release_handle(wanted_id: int, *, provider: str, title: str, info_hash: str | None, size_bytes: int) -> str:
+    """Name one release found for one wanted row: the handle a person picks it by, and the grab takes it by.
+
+    ``<wantedId>:<digest>``: the row, so the grab finds where the choice was made without reading
+    every row; and a digest of what the release IS (its tracker, title, hash and size), never of
+    its rank. A search that offers the same release again gives the same handle; another release
+    gives another, even one published under the very same name.
+
+    Args:
+        wanted_id: The wanted row the release was found for.
+        provider: The tracker that offers it.
+        title: Its name as the tracker publishes it.
+        info_hash: Its torrent info-hash, ``None`` when the tracker gives none.
+        size_bytes: Its size.
+
+    Returns:
+        The handle.
+    """
+    identity = "\x1f".join((provider, title, info_hash or "", str(size_bytes)))
+    digest = hashlib.sha256(identity.encode()).hexdigest()[:_HANDLE_DIGEST_LENGTH]
+    return f"{wanted_id}{RELEASE_HANDLE_SEPARATOR}{digest}"
 
 
 @dataclass(frozen=True)
@@ -89,15 +215,37 @@ class FollowedSeries:
     #: sight and the replacement the UI promised never runs. Cleared as soon as
     #: the wanted row exists.
     replace_owned: bool = False
+    #: ``"follow"`` (every row written before migration 027) or ``"request"``: a one-off
+    #: request is a ``followed_series`` row with this scope (DESIGN O-2 A). Populated by
+    #: every ``followed_series`` reader; no writer sets it yet.
+    scope: FollowScope = "follow"
+    #: Unix epoch seconds when the last requester left, ``None`` while the follow stands.
+    removed_at: int | None = None
 
     def __post_init__(self) -> None:
-        """Validate the kind literal.
+        """Validate the kind and scope literals.
 
         Raises:
-            ValueError: If ``kind`` is not ``"movie"`` or ``"show"``.
+            ValueError: If ``kind`` is not ``"movie"`` or ``"show"``, or ``scope`` is not
+                ``"follow"`` or ``"request"``.
         """
         if self.kind not in ("movie", "show"):
             raise ValueError(f'Invalid FollowedSeries.kind={self.kind!r}; must be "movie" or "show"')
+        if self.scope not in ("follow", "request"):
+            raise ValueError(f'Invalid FollowedSeries.scope={self.scope!r}; must be "follow" or "request"')
+
+    @property
+    def is_following(self) -> bool:
+        """Whether this row is a standing follow: active, of scope ``follow`` and not removed.
+
+        A one-off request row (DESIGN O-2 A) or a removed row is not a follow even when its
+        ``active`` flag reads true, so a caller asking « is this medium followed? » reads
+        this and never ``active`` alone.
+
+        Returns:
+            ``True`` for a standing follow.
+        """
+        return self.active and self.scope == "follow" and self.removed_at is None
 
 
 @dataclass(frozen=True)
@@ -227,6 +375,10 @@ class WantedItem:
             dead release. Empty tuple = none tried (the default for pre-existing
             rows and the ordinary first grab). Populated only by SELECTs that
             fetch ``tried_hashes_json``; other reads leave it empty.
+        trigger: What put the row in the queue: ``"manual"`` (a person's ask) or
+            ``"automatic"`` (detect, the search conversions). ``None`` is an honest
+            "unknown": every row written before migration 027, and v0's frozen season
+            route, which writes none.
     """
 
     media_ref: MediaRef
@@ -245,12 +397,13 @@ class WantedItem:
     last_search_found: int | None = None
     tried_hashes: tuple[str, ...] = ()
     absorbed_by: int | None = None
+    trigger: WantedTrigger | None = None
 
     def __post_init__(self) -> None:
-        """Validate kind and status values.
+        """Validate kind, status and trigger values.
 
         Raises:
-            ValueError: If kind or status is not a valid literal.
+            ValueError: If kind, status or trigger is not a valid literal.
         """
         valid_kinds: tuple[str, ...] = ("movie", "episode", "season")
         valid_statuses: tuple[str, ...] = (
@@ -267,6 +420,8 @@ class WantedItem:
             raise ValueError(f"Invalid WantedItem.kind={self.kind!r}; must be one of {valid_kinds}")
         if self.status not in valid_statuses:
             raise ValueError(f"Invalid WantedItem.status={self.status!r}; must be one of {valid_statuses}")
+        if self.trigger not in (None, "manual", "automatic"):
+            raise ValueError(f'Invalid WantedItem.trigger={self.trigger!r}; must be "manual", "automatic" or None')
 
 
 @dataclass(frozen=True)
@@ -286,6 +441,12 @@ class SeedObligation:
         satisfied_at: Unix epoch seconds when obligation was satisfied (nullable).
         breached_at: Unix epoch seconds when obligation was breached (nullable).
         released_at: Unix epoch seconds when tracker released the obligation (nullable).
+        id: ``seed_obligation`` row id, set on rows read back from the store and
+            ``None`` on a not-yet-stored obligation.
+        absent_since: Unix epoch seconds of the first sweep that did not find the
+            torrent in the client (nullable); cleared when the torrent is seen again.
+        cross_seed_of: For a cross-seed copy, the hash of the torrent it was cross-seeded from; ``None``
+            for every other obligation. Written at insert; the store's reads do not carry it yet.
     """
 
     info_hash: str
@@ -297,6 +458,9 @@ class SeedObligation:
     satisfied_at: int | None = None
     breached_at: int | None = None
     released_at: int | None = None
+    id: int | None = None
+    absent_since: int | None = None
+    cross_seed_of: str | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.
@@ -318,10 +482,32 @@ class SeedObligation:
 
 
 @dataclass(frozen=True)
-class RatioState:
-    """Per-tracker ratio state (DORMANT — writer arrives with Ratio C1, Vague 5).
+class ObligationRecord:
+    """A ``seed_obligation`` row with every fact it holds, as the obligations read model needs it.
 
-    Table is created now as a data-carrier; no RP3 code writes to it.
+    Attributes:
+        obligation: The obligation itself, ``cross_seed_of`` included.
+        satisfied_by: Why it was met; ``None`` when unmet, or met before migration 029.
+        released_by: How it ended; ``None`` while running, or released with no cause recorded.
+        breach_seen_at: When the operator marked its breach seen (nullable).
+        observed_ratio: The torrent's own ratio at the last sweep (nullable).
+        observed_seed_time_s: The torrent's own seed time at the last sweep (nullable).
+    """
+
+    obligation: SeedObligation
+    satisfied_by: SatisfiedBy | None = None
+    released_by: ReleasedBy | None = None
+    breach_seen_at: int | None = None
+    observed_ratio: float | None = None
+    observed_seed_time_s: int | None = None
+
+
+@dataclass(frozen=True)
+class RatioState:
+    """Per-tracker ratio state: the latest finite ratio the tracker published (C411's: its client's quotient).
+
+    Written by the account-statistics poll (``app/trackers/stats_poll.py``); the history of readings
+    is ``tracker_observation``.
 
     Attributes:
         tracker_name: Tracker identifier (PK).
@@ -359,14 +545,349 @@ class AiredEpisodeRow:
     updated_at: int
 
 
+@dataclass(frozen=True)
+class FollowCard:
+    """The card facts of a ``followed_series`` row the follow readers show, beside its identity.
+
+    Attributes:
+        poster_url: The poster's address the add path or the backfill stored, or ``None``.
+        series_status: The provider's raw production status of a show (« Continuing »,
+            « Ended »), or ``None`` when unknown or for a film.
+    """
+
+    poster_url: str | None
+    series_status: str | None
+
+
+@dataclass(frozen=True)
+class FollowRequester:
+    """One account's ask for a follow (``acquisition_requester`` table).
+
+    The engine never learns of rights: ``account_id`` is an opaque id, and the rules over
+    requesters (what is in force, who may read) are the acquisition model's, not the store's.
+
+    Attributes:
+        followed_id: FK to the ``followed_series`` row asked for.
+        account_id: The asking account, opaque to the engine.
+        via: How the account asked: ``"follow"`` or ``"request"``.
+        floor: The requester's own quality floor as a vertical resolution (720, 1080 or
+            2160), ``None`` when none is set.
+        paused: Whether this requester paused its ask.
+        since: Unix epoch seconds when the account first asked.
+    """
+
+    followed_id: int
+    account_id: str
+    via: RequesterVia
+    floor: int | None
+    paused: bool
+    since: int
+
+    def __post_init__(self) -> None:
+        """Validate the via and the floor before the CHECK constraints would.
+
+        Raises:
+            ValueError: If ``via`` is not ``"follow"`` or ``"request"``, or ``floor`` is
+                neither ``None`` nor one of :data:`REQUESTER_FLOORS`.
+        """
+        if self.via not in ("follow", "request"):
+            raise ValueError(f'Invalid FollowRequester.via={self.via!r}; must be "follow" or "request"')
+        if self.floor is not None and self.floor not in REQUESTER_FLOORS:
+            raise ValueError(
+                f"Invalid FollowRequester.floor={self.floor!r}; must be None or one of {sorted(REQUESTER_FLOORS)}"
+            )
+
+
+@dataclass(frozen=True)
+class WantedCandidate:
+    """One ranked candidate a concluded search found for a wanted row (``wanted_candidate``).
+
+    The set of a wanted row is replaced wholesale by its next concluded search. The row
+    carries no ``wanted_id``: the set is read and written by the wanted row's id.
+
+    Attributes:
+        rank: Position in the ranked set, 1 the best; unique within a wanted row.
+        provider: The tracker that offered the release.
+        title: The release's title as the tracker published it.
+        info_hash: The torrent info-hash, ``None`` when the tracker gave none.
+        size_bytes: The release's size.
+        seeders: The seeders when searched.
+        resolution: The parsed resolution (``"1080p"``), ``None`` when unknown.
+        source: The parsed source (``"WEB"``), ``None`` when unknown.
+        language: The parsed language tag, ``None`` when unknown.
+        score: The ranking score.
+        season: The season the release numbers, ``None`` when it numbers none.
+        episode: The episode the release numbers, ``None`` for a pack or none.
+        searched_at: Unix epoch seconds of the concluded search that found it.
+    """
+
+    rank: int
+    provider: str
+    title: str
+    info_hash: str | None
+    size_bytes: int
+    seeders: int
+    resolution: str | None
+    source: str | None
+    language: str | None
+    score: int
+    season: int | None
+    episode: int | None
+    searched_at: int
+
+
+@dataclass(frozen=True)
+class SuggestionRow:
+    """One title of the suggestions deck (``suggestion``, migration 028).
+
+    The deck is replaced wholesale by each refresh; a title is in it once, by
+    ``(provider, provider_id, kind)``.
+
+    Attributes:
+        provider: The provider that recommended the title (``"trakt"``, ``"tmdb"``…).
+        provider_id: The title's id at that provider: a number, an IMDb id or a slug.
+        kind: ``"movie"`` or ``"show"``.
+        title: The provider's title.
+        year: The release or first-air year, ``None`` when the provider gave none.
+        rating: The provider's rating, ``None`` when the recommendation carried none.
+        poster: The poster's address, ``None`` when the recommendation carried none.
+        reason: Why it is suggested, as a code.
+        seed_key: The title whose recommendation this is (``"tmdb:603"``, ``"imdb:tt0133093"``).
+        refreshed_at: Unix epoch seconds of the refresh that wrote the row.
+        id: The row's rising key (the deck's order and its cursor); ``None`` until persisted.
+        external_ids: The other ids the provider gave the title beside ``provider_id``
+            (``"imdb"`` / ``"tmdb"`` / ``"tvdb"`` → the id as text): a provider that names its titles
+            by a slug is matched to the library and the follows by these. Empty when it gave none.
+    """
+
+    provider: str
+    provider_id: str
+    kind: FollowKind
+    title: str
+    year: int | None
+    rating: float | None
+    poster: str | None
+    reason: SuggestionReason
+    seed_key: str
+    refreshed_at: int
+    id: int | None = None
+    external_ids: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class TrackerObservation:
+    """One reading of an account's figures, as the tracker published them (migration 029).
+
+    Nothing is derived: a tracker whose client does not publish a figure leaves it ``None``. The one
+    exception is C411's ratio, its site's formula over its own totals, applied by its client.
+
+    Attributes:
+        tracker: The tracker's name.
+        observed_at: Unix epoch seconds of the reading (with ``tracker``, the row's key).
+        uploaded_bytes: Bytes the account uploaded.
+        downloaded_bytes: Bytes the account downloaded.
+        ratio: The account's ratio; ``None`` when the tracker published volumes and no ratio (C411
+            excepted, see above), or when the ratio is infinite.
+        ratio_infinite: ``True`` when the tracker's ratio is infinite (draupnirr's ``null``, C411's
+            total download of 0), as distinct from an absent one.
+        bonus: The bonus-point balance, ``None`` when the tracker does not publish one.
+        hnr_count: The hit-and-run count, ``None`` when the tracker does not publish one.
+    """
+
+    tracker: str
+    observed_at: int
+    uploaded_bytes: int
+    downloaded_bytes: int
+    ratio: float | None = None
+    ratio_infinite: bool = False
+    bonus: float | None = None
+    hnr_count: int | None = None
+
+
+@dataclass(frozen=True)
+class TrackerHealthRow:
+    """What the engine recorded of one tracker's health (the tracker health table, migration 029).
+
+    Attributes:
+        tracker: The tracker's name (the row's key).
+        reachable: ``False`` from the first unanswered call, ``True`` again at the next answer.
+        unreachable_since: Unix epoch seconds of the first unanswered call of the run, ``None`` while reachable.
+        last_ok_at: When a call last succeeded, ``None`` when none did.
+        last_failure_at: When a call last failed, kept as history after a success.
+        failure_kind: The kind of that last failure (``"auth"``, ``"circuit"``, ``"timeout"``, ``"api"``…).
+        auth_failures: How many identifier refusals ran consecutively (reset by a success).
+        first_auth_failure_at: When that run of refusals began, ``None`` when there is none.
+        disabled_reason: Why the engine switched the tracker off, ``None`` when it did not.
+        disabled_message: The engine's message for that switch-off.
+        disabled_since: When the tracker was switched off.
+        ratio_alerted_at: When the ratio alert was sent, ``None`` once the ratio recovered.
+        updated_at: Unix epoch seconds of the last write to the row.
+    """
+
+    tracker: str
+    reachable: bool
+    unreachable_since: int | None
+    last_ok_at: int | None
+    last_failure_at: int | None
+    failure_kind: str | None
+    auth_failures: int
+    first_auth_failure_at: int | None
+    disabled_reason: TrackerDisabledReason | None
+    disabled_message: str | None
+    disabled_since: int | None
+    ratio_alerted_at: int | None
+    updated_at: int
+
+
+class CrossSeedWrite(IntEnum):
+    """What writing a pair's outcome did; false when nothing was written."""
+
+    HELD = 0
+    WRITTEN = 1
+    #: Written, and the pair entered a failure: it was not in one when the write replaced it.
+    ENTERED_FAILURE = 2
+
+
+@dataclass(frozen=True)
+class SearchClaim:
+    """The answer to a claim of one cross-seed search (K6 DESIGN § 2.4).
+
+    With both fields at their default the search is counted and may go.
+
+    Attributes:
+        spent: No unit is left today; nothing was counted.
+        wait_s: Seconds of the delay still to run before a claim can go; nothing was counted.
+    """
+
+    spent: bool = False
+    wait_s: int = 0
+
+
+@dataclass(frozen=True)
+class CrossSeedPair:
+    """What is stored of one (origin torrent, other tracker) pair (``cross_seed_pair``, migration 031).
+
+    Attributes:
+        source_hash: The origin's info-hash, lower case.
+        tracker: The other tracker.
+        state: The pair's state, ``None`` only while a first attempt is in progress.
+        reason: The code of a failure or a mismatch.
+        candidate: The candidate's release name on that tracker.
+        via: How the pair got its candidate.
+        at: Unix epoch seconds the state was taken (the injection, for a pair that ran).
+        stopped_at: Unix epoch seconds of the stop.
+        stop_cause: Why it was stopped.
+        entry_hash: The cross-seed's own client entry, while active.
+        attempt_hash: The info-hash of an injection in progress.
+        attempt_at: Unix epoch seconds that injection began.
+        absent_since: Unix epoch seconds the sweep first did not find the entry of a running pair that
+            has no obligation of its own (migration 032).
+        tracker_reason: The tracker's words on a refused publication (migration 033).
+        upload_issue: Why TorrentMate sent nothing (migration 033).
+        adopted: The running entry was already in the client, not injected by the engine: stopping the pair
+            leaves it and its obligation (migration 034).
+    """
+
+    source_hash: str
+    tracker: str
+    state: CrossSeedPairState | None = None
+    reason: CrossSeedReason | None = None
+    candidate: str | None = None
+    via: CrossSeedVia | None = None
+    at: float | None = None
+    stopped_at: float | None = None
+    stop_cause: CrossSeedStopCause | None = None
+    entry_hash: str | None = None
+    attempt_hash: str | None = None
+    attempt_at: float | None = None
+    absent_since: float | None = None
+    tracker_reason: str | None = None
+    upload_issue: CrossSeedUploadIssue | None = None
+    adopted: bool = False
+
+
+@dataclass(frozen=True)
+class CrossSeedPublication:
+    """What is stored of one publication asked for a pair (``cross_seed_publication``, migrations 033 and 035).
+
+    Attributes:
+        source_hash: The origin's info-hash, lower case.
+        tracker: The tracker published to.
+        state: How far it went.
+        sheet_digest: The digest of the sheet the person read.
+        asked_by: The account that asked.
+        prepared_at: Unix epoch seconds it was prepared.
+        title: The release name sent, ``None`` when the origin could not be read.
+        info_hash: The hash of the torrent built here, ``None`` until it is.
+        site_hash: The hash the tracker gives it, ``info_hash`` again when it confirms ours.
+        site_id: The tracker's identifier of the torrent.
+        sent_at: Unix epoch seconds the sending was claimed; ``None`` while a draft, and on
+            ``draft_missing`` when the draft was first not found.
+        answered_at: Unix epoch seconds it was known accepted or refused.
+        followed_at: Unix epoch seconds of the last question asked about it afterwards.
+        act: What was asked.
+        draft_id: The tracker's identifier of the draft, ``None`` when it never gave one.
+        draft_at: Unix epoch seconds the draft was sent, ``None`` for what was never a draft.
+    """
+
+    source_hash: str
+    tracker: str
+    state: CrossSeedPublicationState
+    sheet_digest: str
+    asked_by: str
+    prepared_at: float
+    title: str | None = None
+    info_hash: str | None = None
+    site_hash: str | None = None
+    site_id: str | None = None
+    sent_at: float | None = None
+    answered_at: float | None = None
+    followed_at: float | None = None
+    act: CrossSeedPublicationAct = "publication"
+    draft_id: str | None = None
+    draft_at: float | None = None
+
+
 __all__ = [
+    "RELEASE_HANDLE_SEPARATOR",
+    "CHOSEN_RELEASE_FAILED",
+    "CHOSEN_RELEASE_GONE",
+    "HOLD_REASONS",
     "OPEN_WANTED_STATUSES",
+    "REQUESTER_FLOORS",
+    "TRACKER_FAILURE_AUTH",
     "AiredEpisode",
     "AiredEpisodeRow",
+    "CrossSeedOutcome",
+    "CrossSeedPair",
+    "CrossSeedPairState",
+    "CrossSeedPublication",
+    "CrossSeedPublicationAct",
+    "CrossSeedPublicationState",
+    "CrossSeedReason",
+    "CrossSeedStopCause",
+    "CrossSeedUploadIssue",
+    "CrossSeedVia",
+    "CrossSeedWrite",
+    "FollowRequester",
+    "FollowScope",
     "FollowedSeries",
+    "ObligationRecord",
     "RatioState",
+    "ReleasedBy",
+    "RequesterVia",
+    "SatisfiedBy",
+    "SearchClaim",
     "SeedObligation",
+    "SuggestionReason",
+    "SuggestionRow",
+    "TrackerDisabledReason",
+    "TrackerHealthRow",
+    "TrackerObservation",
+    "WantedCandidate",
     "WantedItem",
     "WantedKind",
     "WantedStatus",
+    "WantedTrigger",
+    "release_handle",
 ]

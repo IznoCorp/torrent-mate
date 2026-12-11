@@ -15,14 +15,15 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper._fs_utils import name_key
 from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS, NON_VIDEO_CATEGORY_IDS
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import apply_migrations, open_db
+from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.indexer.db import ensure_library_schema, open_db
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_DISK,
@@ -32,6 +33,7 @@ from personalscraper.indexer.repos.item_repo import (
 from personalscraper.indexer.scanner._modes._item_stage import (
     _nfo_metadata_for_dir,
     build_item_row,
+    idless_reason,
     scan_and_stage_dir,
 )
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemKind, MediaItemRow
@@ -56,9 +58,6 @@ _SERIES_CATEGORY_IDS = frozenset(
         "tv_programs",
     }
 )
-
-# Path to the migration SQL scripts, relative to this package.
-_MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "indexer" / "migrations"
 
 
 def _normalize_key(name: str) -> str:
@@ -150,7 +149,22 @@ class IndexEntry:
     category: str
     path: str
     media_type: str
-    last_updated: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    last_updated: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+def _may_still_exist(path: Path) -> bool:
+    """Return whether *path* is a folder, or cannot be told not to be one.
+
+    Args:
+        path: A media folder.
+
+    Returns:
+        ``False`` only when the filesystem answers that no folder is there.
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return True
 
 
 class MediaIndex:
@@ -207,8 +221,9 @@ class MediaIndex:
             db_path = configured_db_path
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._db_path = db_path
+        # Migrate under the indexer's lock before opening: one path for every library DB migration.
+        ensure_library_schema(db_path)
         self._conn = open_db(db_path, event_bus=event_bus)
-        apply_migrations(self._conn, _MIGRATIONS_DIR)
 
         log.info("indexer.dispatch.opened", db_path=str(db_path))
 
@@ -245,7 +260,7 @@ class MediaIndex:
         except Exception as exc:  # noqa: BLE001 — defensive; log and swallow
             log.warning("media_index.close_error", error=str(exc), error_type=type(exc).__name__)
 
-    def __enter__(self) -> "MediaIndex":
+    def __enter__(self) -> MediaIndex:
         """Enter the context manager.
 
         Returns:
@@ -346,7 +361,7 @@ class MediaIndex:
                     category=item_row.category_id,
                     path=dispatch_path,
                     media_type=media_type,
-                    last_updated=datetime.fromtimestamp(item_row.date_modified, tz=timezone.utc).isoformat(),
+                    last_updated=datetime.fromtimestamp(item_row.date_modified, tz=UTC).isoformat(),
                 )
             # Stale denormalized target: the stored path's folder year
             # contradicts the matched item's year. Reject and fall through to
@@ -412,7 +427,7 @@ class MediaIndex:
                         category=item_row.category_id,
                         path=dispatch_path,
                         media_type=_kind_to_media_type(item_row.kind),
-                        last_updated=datetime.fromtimestamp(item_row.date_modified, tz=timezone.utc).isoformat(),
+                        last_updated=datetime.fromtimestamp(item_row.date_modified, tz=UTC).isoformat(),
                     )
 
             if best_entry is not None:
@@ -513,7 +528,7 @@ class MediaIndex:
                 category=item_row.category_id,
                 path=dispatch_path,
                 media_type=media_type,
-                last_updated=datetime.fromtimestamp(item_row.date_modified, tz=timezone.utc).isoformat(),
+                last_updated=datetime.fromtimestamp(item_row.date_modified, tz=UTC).isoformat(),
             )
         return None
 
@@ -582,7 +597,16 @@ class MediaIndex:
                 nfo_title, _nfo_year = parse_title_year(media_dir.name)
                 meta, nfo_status = _nfo_metadata_for_dir(media_dir, nfo_title, is_tvshow)
             else:
-                meta = {"tmdb_id": None, "imdb_id": None, "tvdb_id": None, "canonical_provider": None, "ratings": []}
+                meta = {
+                    "tmdb_id": None,
+                    "imdb_id": None,
+                    "tvdb_id": None,
+                    "canonical_provider": None,
+                    "ratings": [],
+                    "overview": None,
+                    "poster_url": None,
+                    "date_provider_read": None,
+                }
                 nfo_status = "missing"
             row = build_item_row(
                 title=entry.name,
@@ -601,15 +625,27 @@ class MediaIndex:
                 nfo_default=meta["canonical_provider"],
                 nfo_status=nfo_status,
                 ratings=meta["ratings"],
+                overview=meta["overview"],
+                poster_url=meta["poster_url"],
+                date_provider_read=meta["date_provider_read"],
             )
             row["date_created"] = now_ts
             row["date_modified"] = now_ts
             # The item already carrying this folder owns it, whatever its stored
-            # title: a title-only upsert missed a drifted row and inserted a
-            # second item on the same dispatch_path. ``upsert`` reuses the owner
-            # only when it is the same work (kind, compatible year).
+            # title, once no provider id has matched: a title-only upsert missed
+            # a drifted row and inserted a second item on the same dispatch_path.
+            # ``upsert`` reuses the owner only when it is the same work (kind,
+            # compatible year, no conflicting provider id).
             owner_id = item_repo.find_id_by_dispatch_path(self._conn, entry.path)
-            item_id = item_repo.upsert(self._conn, MediaItemRow(**row), existing_id=owner_id)
+            try:
+                item_id = item_repo.upsert(
+                    self._conn, MediaItemRow(**row), existing_id=owner_id, dispatch_path=entry.path
+                )
+            except item_repo.MissingProviderIdError:
+                log.warning(
+                    "indexer.item.skipped_no_provider_id", media_dir=entry.path, reason=idless_reason(nfo_status)
+                )
+                return
 
         # Write dispatch-specific attributes (upsert replaces on conflict).
         for key, value in (
@@ -629,7 +665,8 @@ class MediaIndex:
         Deletes all dispatch-attributed items from the DB, then re-walks each
         disk directory and re-stages each media dir via the shared
         ``_item_stage.scan_and_stage_dir`` (full rich rows — seasons, episodes,
-        ``item_issue``).
+        ``item_issue``). A row holding no provider id, and a row whose folder is
+        there but cannot be staged back, are kept.
 
         Every category directory present on a disk is walked, whatever the
         disk's ``categories`` (they gate where NEW media go, not what is indexed).
@@ -649,10 +686,50 @@ class MediaIndex:
         Returns:
             Total number of entries indexed.
         """
-        # Remove all previously dispatch-attributed items.
-        for item_row, _disk, _path in item_repo.list_all_dispatch_items(self._conn):
-            item_repo.remove_by_id(self._conn, item_row.id)
+        before = [(row, path) for row, _disk, path in item_repo.list_all_dispatch_items(self._conn)]
+        # A row holding no provider id is never removed: the walk could not create it again.
+        kept = {row.id for row, _path in before if not item_repo.holds_provider_id(row.external_ids_json)}
+        while True:
+            doomed = [(row, path) for row, path in before if row.id not in kept]
+            if not doomed:
+                # Nothing to remove: no transaction, so no write lock held over the walk.
+                staged = self._stage_disks(disk_configs, categories)
+                break
+            self._conn.execute("SAVEPOINT media_index_rebuild")
+            for item_row, _path in doomed:
+                item_repo.remove_by_id(self._conn, item_row.id)
+            staged = self._stage_disks(disk_configs, categories)
+            # A removed row whose folder is there but was not staged back (a missing
+            # or half-written NFO, an I/O error) is restored and kept by a new pass.
+            lost = {
+                row.id
+                for row, path in doomed
+                if path and item_repo.dispatch_path_key(path) not in staged and _may_still_exist(Path(path))
+            }
+            if lost:
+                self._conn.execute("ROLLBACK TO SAVEPOINT media_index_rebuild")
+            self._conn.execute("RELEASE SAVEPOINT media_index_rebuild")
+            if not lost:
+                break
+            kept |= lost
 
+        log.info("index_rebuilt", entries=len(staged))
+        return len(staged)
+
+    def _stage_disks(
+        self,
+        disk_configs: list[DiskConfig],
+        categories: dict[str, CategoryConfig] | None,
+    ) -> list[str]:
+        """Stage every media folder of the mounted disks into the index.
+
+        Args:
+            disk_configs: List of DiskConfig objects.
+            categories: Categories dict used to resolve a folder name back to its id.
+
+        Returns:
+            The :func:`item_repo.dispatch_path_key` of each folder staged.
+        """
         # Build folder_name → category_id reverse map (one-shot per rebuild).
         folder_to_id: dict[str, str] = {}
         if categories:
@@ -660,9 +737,9 @@ class MediaIndex:
                 folder_to_id[cat.folder_name.lower()] = cid
 
         now_ts = int(time.time())
-        count = 0
+        staged: list[str] = []
         for config in disk_configs:
-            if not config.path.exists():
+            if not is_mounted(config.path):
                 log.info("disk_not_mounted", disk=config.id)
                 continue
 
@@ -713,6 +790,8 @@ class MediaIndex:
                             kind=kind,
                             now_s=now_ts,
                         )
+                        if item_id is None:
+                            continue
                         # Dispatch rows key on the FULL folder name (incl. year)
                         # so the dispatch exact-match lookup (``find`` →
                         # ``_normalize_key``) and ``add()`` dedup find them.
@@ -730,13 +809,12 @@ class MediaIndex:
                                 value=_normalize_key(media_dir.name),
                             ),
                         )
-                        count += 1
+                        staged.append(item_repo.dispatch_path_key(str(media_dir)))
                     except OSError:
                         log.warning("dispatch_rebuild_item_error", media_dir=str(media_dir), exc_info=True)
                         continue
 
-        log.info("index_rebuilt", entries=count)
-        return count
+        return staged
 
     def remove_stale(self, disk_configs: list[DiskConfig]) -> int:
         """Remove entries for paths that no longer exist.

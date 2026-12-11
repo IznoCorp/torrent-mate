@@ -155,7 +155,7 @@ def test_store_satisfies_protocol(store: ConcreteAcquireStore) -> None:
 def test_two_stores_same_path_both_open_and_read_no_lock_error(tmp_path: Path) -> None:
     """REGRESSION: two stores on the SAME db_path both open + read concurrently.
 
-    The committed 3.3 store held the writer FileLock for its lifetime, so a
+    The committed 3.3 store held the writer flock for its lifetime, so a
     second store on the same path crashed with AcquireLockError — which broke
     the shared composition root (e.g. the library-index cron during a pipeline
     run).  With the corrected model (SQLite-native single-writer, lock-free
@@ -183,7 +183,7 @@ def test_write_through_one_store_visible_to_another(tmp_path: Path) -> None:
     A FollowedSeries written through store A is read back through a *separate*
     store B opened on the same db_path — proving BEGIN IMMEDIATE commits are
     durable and shared cross-process/cross-handle (the SQLite-native serializer
-    that replaced the lifetime FileLock).
+    that replaced the lifetime flock).
     """
     db_path = tmp_path / "acquire.db"
     writer = build_acquire_store(AcquireConfig(db_path=db_path))
@@ -233,6 +233,40 @@ def test_write_tx_issues_begin_immediate(tmp_path: Path) -> None:
             rival.close()
     finally:
         s.close()
+
+
+def test_a_unit_of_work_commits_its_writes_together(store: ConcreteAcquireStore) -> None:
+    """Writes inside ``transaction()`` join it: none is visible to another connection before the block ends."""
+    other = sqlite3.connect(str(store._db_path))
+    try:
+        with store.transaction():
+            followed_id = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A", added_at=1))
+            store.follow.set_active(followed_id, False)
+            assert other.execute("SELECT COUNT(*) FROM followed_series").fetchone()[0] == 0
+        assert other.execute("SELECT active FROM followed_series").fetchone()[0] == 0
+    finally:
+        other.close()
+
+
+def test_a_unit_of_work_that_raises_leaves_nothing(store: ConcreteAcquireStore) -> None:
+    """An exception leaving the block rolls back every write it joined."""
+    with pytest.raises(RuntimeError), store.transaction():
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A", added_at=1))
+        raise RuntimeError("part-way")
+
+    assert store.follow.list_all() == []
+
+
+def test_a_joined_write_that_fails_undoes_only_itself(store: ConcreteAcquireStore) -> None:
+    """A write failing inside the unit (caught by its caller) rolls back to its savepoint; the rest commits."""
+    with store.transaction():
+        kept = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A", added_at=1))
+        with pytest.raises(RuntimeError), _write_tx(store._conn):  # type: ignore[arg-type]
+            store._conn.execute("UPDATE followed_series SET title = 'B' WHERE id = ?", (kept,))  # type: ignore[union-attr]
+            raise RuntimeError("this write only")
+
+    (row,) = store.follow.list_all()
+    assert (row.id, row.title) == (kept, "A")
 
 
 # ---------------------------------------------------------------------------
@@ -1053,7 +1087,7 @@ def test_seed_round_trip_and_marks(store: ConcreteAcquireStore) -> None:
     """A SeedObligation round-trips and find_by_dispatched_path resolves it."""
     obligation = SeedObligation(
         info_hash="abcdef0123456789",
-        source_tracker="tr4ker",
+        source_tracker="draupnirr",
         min_seed_time_s=259200,
         min_ratio=1.5,
         added_at=1_700_000_200,
@@ -1061,11 +1095,31 @@ def test_seed_round_trip_and_marks(store: ConcreteAcquireStore) -> None:
     )
     oid = store.seed.add(obligation)
     found = store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Example (2024)"))
-    assert found == obligation
+    assert found == replace(obligation, id=oid)
 
     # mark_satisfied makes it inactive → no longer found.
     store.seed.mark_satisfied(oid, satisfied_at=1_700_000_999)
     assert store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Example (2024)")) is None
+
+
+def test_seed_reads_carry_the_row_id(store: ConcreteAcquireStore) -> None:
+    """Every seed read returns the obligation with its row id (K0 P6)."""
+    obligation = SeedObligation(
+        info_hash="feedface00112233",
+        source_tracker="draupnirr",
+        min_seed_time_s=259200,
+        min_ratio=1.5,
+        added_at=1_700_000_200,
+        dispatched_path="/Volumes/Disk1/Movies/Id (2024)",
+    )
+    oid = store.seed.add(obligation)
+    by_hash = store.seed.find_active_by_hash("feedface00112233")
+    by_path = store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Id (2024)"))
+    under = store.seed.find_active_under(Path("/Volumes/Disk1/Movies"))
+    assert by_hash is not None and by_hash.id == oid
+    assert by_path is not None and by_path.id == oid
+    assert [o.id for o in under] == [oid]
+    assert obligation.id is None, "constructions without an id stay valid"
 
 
 def test_seed_mark_breached(store: ConcreteAcquireStore) -> None:
@@ -1091,7 +1145,7 @@ def test_mark_breached_under_descendant_and_count(store: ConcreteAcquireStore) -
     """mark_breached_under breaches an active descendant obligation and returns the count."""
     obligation = SeedObligation(
         info_hash="under111",
-        source_tracker="tr4ker",
+        source_tracker="draupnirr",
         min_seed_time_s=999999,
         min_ratio=1.0,
         added_at=1_700_000_000,
@@ -1134,7 +1188,7 @@ def test_mark_breached_under_excludes_released(store: ConcreteAcquireStore) -> N
     """mark_breached_under skips already-released obligations (released_at IS NOT NULL)."""
     obligation = SeedObligation(
         info_hash="under333",
-        source_tracker="tr4ker",
+        source_tracker="draupnirr",
         min_seed_time_s=999999,
         min_ratio=1.0,
         added_at=1_700_000_002,
@@ -1151,7 +1205,7 @@ def test_mark_breached_under_idempotent_skips_already_breached(store: ConcreteAc
     """A second mark_breached_under on the same path is a no-op (idempotent count=0)."""
     obligation = SeedObligation(
         info_hash="under444",
-        source_tracker="tr4ker",
+        source_tracker="draupnirr",
         min_seed_time_s=999999,
         min_ratio=1.0,
         added_at=1_700_000_003,
@@ -1173,7 +1227,7 @@ def test_find_active_under_exact_match(store: ConcreteAcquireStore) -> None:
     """find_active_under returns an obligation whose dispatched_path exactly matches path."""
     obligation = SeedObligation(
         info_hash="aaa111",
-        source_tracker="tr4ker",
+        source_tracker="draupnirr",
         min_seed_time_s=100,
         min_ratio=1.0,
         added_at=1_700_000_000,
@@ -1215,7 +1269,7 @@ def test_find_active_under_no_sibling_prefix_match(store: ConcreteAcquireStore) 
     """
     obligation = SeedObligation(
         info_hash="ccc333",
-        source_tracker="tr4ker",
+        source_tracker="draupnirr",
         min_seed_time_s=300,
         min_ratio=1.0,
         added_at=1_700_000_002,
@@ -1254,7 +1308,7 @@ def test_find_active_under_returns_multiple_descendants(store: ConcreteAcquireSt
     obligations = [
         SeedObligation(
             info_hash="eee1",
-            source_tracker="tr4ker",
+            source_tracker="draupnirr",
             min_seed_time_s=100,
             min_ratio=1.0,
             added_at=1_700_000_100,
@@ -1262,7 +1316,7 @@ def test_find_active_under_returns_multiple_descendants(store: ConcreteAcquireSt
         ),
         SeedObligation(
             info_hash="eee2",
-            source_tracker="tr4ker",
+            source_tracker="draupnirr",
             min_seed_time_s=200,
             min_ratio=1.0,
             added_at=1_700_000_200,
@@ -1289,25 +1343,25 @@ def test_find_active_under_returns_multiple_descendants(store: ConcreteAcquireSt
 def test_ratio_upsert_round_trip(store: ConcreteAcquireStore) -> None:
     """ratio.upsert inserts then updates the same PK row (data-carrier)."""
     initial = RatioState(
-        tracker_name="tr4ker",
+        tracker_name="draupnirr",
         observed_ratio=1.2,
         accumulated_seed_time_s=3600,
         hnr_count=0,
         updated_at=1000,
     )
     store.ratio.upsert(initial)
-    assert store.ratio.get("tr4ker") == initial
+    assert store.ratio.get("draupnirr") == initial
 
     # Upsert again on the same PK must REPLACE, not duplicate.
     updated = RatioState(
-        tracker_name="tr4ker",
+        tracker_name="draupnirr",
         observed_ratio=1.9,
         accumulated_seed_time_s=7200,
         hnr_count=1,
         updated_at=2000,
     )
     store.ratio.upsert(updated)
-    assert store.ratio.get("tr4ker") == updated
+    assert store.ratio.get("draupnirr") == updated
 
 
 def test_ratio_get_missing_returns_none(store: ConcreteAcquireStore) -> None:

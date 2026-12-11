@@ -22,7 +22,6 @@ import pytest
 import requests
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
-from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.api.tracker._registry import TrackerRegistry
@@ -30,6 +29,7 @@ from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
 from personalscraper.api.tracker.torznab import TorznabClient, TorznabDescriptor
 from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.units import ByteSize
 from tests.unit.test_c411_client import _load_xml  # shared live XML fixtures — never copied
 
 # A second, deliberately different dialect: another host, another endpoint
@@ -38,7 +38,7 @@ from tests.unit.test_c411_client import _load_xml  # shared live XML fixtures �
 # member, so an existing one stands in as the identity — only the descriptor
 # under test matters here, not the real tracker it names.
 OTHER_DESCRIPTOR = TorznabDescriptor(
-    provider=ProviderName.TR4KER,
+    provider=ProviderName.DRAUPNIRR,
     display_name="Other",
     base_url="https://other.example",
     api_path="/api/torznab",
@@ -269,8 +269,8 @@ class TestDescriptorDrivesTheRequest:
         client = _client(OTHER_DESCRIPTOR)
         client._transport.get.return_value = _rss(_item())  # type: ignore[attr-defined]
 
-        assert client.provider_name == "tr4ker"
-        assert client.search("Inception")[0].provider == "tr4ker"
+        assert client.provider_name == "draupnirr"
+        assert client.search("Inception")[0].provider == "draupnirr"
 
 
 class TestPolicyFromDescriptor:
@@ -280,7 +280,7 @@ class TestPolicyFromDescriptor:
         """Base URL, timeout and api-key parameter follow the descriptor."""
         policy = _OtherClient.policy("k")
 
-        assert policy.provider_name == "tr4ker"
+        assert policy.provider_name == "draupnirr"
         assert policy.base_url == "https://other.example"
         assert policy.timeout_seconds == 42
         assert isinstance(policy.auth, ApiKeyAuth)
@@ -430,7 +430,7 @@ class TestDialectQuirks:
     def test_guid_with_xml_attributes_yields_its_text_only(self) -> None:
         """``<guid isPermaLink="true">`` decodes to a dict — only ``#text`` may surface.
 
-        Live-observed on Tr4ker (2026-07-28): stringifying the node put
+        Live-observed on a since-removed tracker (2026-07-28): stringifying the node put
         ``"{'@isPermaLink': 'true', '#text': 'https://…'}"`` into ``tracker_id``.
         """
         permalink = "https://indexer.example/torrent/abc"
@@ -485,7 +485,7 @@ class TestDialectQuirks:
         with pytest.raises(ApiError) as exc_info:
             client.search("x")
 
-        assert exc_info.value.provider == "tr4ker"
+        assert exc_info.value.provider == "draupnirr"
         assert exc_info.value.http_status == 100
         assert exc_info.value.message == "Other error"
 
@@ -519,7 +519,7 @@ class TestFailSoftContract:
         with pytest.raises(ApiError) as exc_info:
             client.search("Inception")
 
-        assert exc_info.value.provider == "tr4ker"
+        assert exc_info.value.provider == "draupnirr"
         assert exc_info.value.http_status == 0
         assert "shape drift" in exc_info.value.message
 
@@ -545,8 +545,8 @@ class TestFailSoftContract:
             broken._transport.get.return_value = failure  # type: ignore[attr-defined]
 
         registry = TrackerRegistry(
-            trackers={"tr4ker": broken, "c411": _OkTracker("c411")},  # type: ignore[dict-item]
-            priority=["tr4ker", "c411"],
+            trackers={"draupnirr": broken, "c411": _OkTracker("c411")},  # type: ignore[dict-item]
+            priority=["draupnirr", "c411"],
             ranking=RankingConfig(min_seeders=0),
         )
 

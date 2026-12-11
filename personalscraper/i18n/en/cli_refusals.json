@@ -1,0 +1,174 @@
+{
+  "request": {
+    "invalid": "The request is invalid.",
+    "cross_origin": "The request came from another origin and was refused.",
+    "key_reused": "The idempotency key was already used for another request.",
+    "in_progress": "The request carrying this idempotency key is still running."
+  },
+  "route": {
+    "unknown": "No operation answers this request."
+  },
+  "internal": "The command failed unexpectedly; see the log.",
+  "auth": {
+    "required": "This needs a signed-in session.",
+    "refused": "The sign-in was refused.",
+    "plex_only": "This account signs in with Plex: it has no password here.",
+    "rate_limited": "Too many failed attempts; try again later.",
+    "access_disabled": "This account's access is cut: an Admin gives it back in Accounts."
+  },
+  "right": {
+    "missing": "The account's role lacks the right this needs.",
+    "unknown": "A right named is not one the server knows."
+  },
+  "instance": {
+    "read_only": "This instance is read-only: nothing was changed.",
+    "forbidden_write": "This instance forbids this change: nothing was changed."
+  },
+  "account": {
+    "unknown": "No account has the e-mail given as EMAIL.",
+    "email_invalid": "An account needs a name and a valid e-mail.",
+    "email_taken": "An account already has this e-mail.",
+    "admin_untouchable": "Only an Admin changes an Admin account or gives the Admin role.",
+    "last_admin": "No account would be left on the Admin role: nothing was changed.",
+    "access_admin_only": "Only an Admin cuts or gives back an account's access.",
+    "owner_access": "The server owner's access is never cut.",
+    "own_access": "An Admin cannot cut their own access.",
+    "admin_owner_only": "Only the server's owner gives the Admin role.",
+    "owner_admin": "The server owner's account never leaves the Admin role."
+  },
+  "media": {
+    "not_found": "No media answers this provider id.",
+    "ambiguous": "Several library rows or folders hold this provider id: settle the duplicate before deleting; nothing was deleted."
+  },
+  "acquisition": {
+    "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",
+    "not_requester": "This acquisition is not yours: only those who asked for it set it.",
+    "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
+    "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
+    "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now."
+  },
+  "follow": {
+    "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
+    "ambiguous": "One identifier designates several follows: settle the duplicate before changing it."
+  },
+  "suggestion": {
+    "not_found": "No suggestion answers this identifier: nothing was changed."
+  },
+  "staging": {
+    "not_in_tunnel": "No run carries this folder: there is nothing to resume.",
+    "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
+    "place_taken": "A folder of the same name already holds that place: nothing was moved.",
+    "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
+    "in_tunnel": "A run waiting or blocked carries this folder: resume or abandon it before reclassifying it."
+  },
+  "provider": {
+    "unavailable": "A metadata provider did not answer; try again later."
+  },
+  "library": {
+    "locked": "The pipeline holds the library: try again when the run ends; nothing was deleted.",
+    "obligations_unreadable": "The seeding obligations cannot be read: nothing was deleted while what a tracker is still owed is unknown.",
+    "unavailable": "The library index (library.db) is unreadable or absent; nothing was read or changed."
+  },
+  "role": {
+    "unknown": "No role has this id.",
+    "system_immutable": "The Admin role cannot be changed.",
+    "own_role": "A manager who is not Admin cannot change their own role.",
+    "escalation": "The role would give rights your own role lacks.",
+    "name_required": "A role needs a name.",
+    "name_taken": "Another role already has this name.",
+    "in_use": "An account holds this role: it cannot be deleted.",
+    "default": "New accounts start on this role: it cannot be deleted."
+  },
+  "password": {
+    "required": "A local account needs a password.",
+    "too_short": "The password needs at least {{minimum}} characters, including an uppercase letter, a digit and a special character.",
+    "current_wrong": "The current password is wrong: nothing was changed.",
+    "held_by_cli": "The server owner's fallback password is changed with \"accounts set-password\" on the server only.",
+    "reset_admin_only": "Only an Admin resets a password; change your own from your profile.",
+    "too_weak": "The password needs at least {{minimum}} characters, including an uppercase letter, a digit and a special character: one of them is missing.",
+    "reset_own": "An Admin changes their own password from their profile, with the current one."
+  },
+  "plex": {
+    "unreachable": "plex.tv did not answer; try again later.",
+    "server_unreachable": "The Plex server did not answer; try again later.",
+    "token_refused": "plex.tv refused the sign-in; start it again.",
+    "pin_unknown": "No Plex sign-in started in this browser answers this request; start it again.",
+    "pin_expired": "The Plex sign-in expired; start it again."
+  },
+  "session": {
+    "unknown": "No session of this account holds that id.",
+    "current": "The current session is ended by signing out, not from this list."
+  },
+  "device": {
+    "unknown": "No device of this account holds that token.",
+    "token_dead": "The push service declared this token dead."
+  },
+  "plex_correction": {
+    "no_match": "Plex shows no item to correct.",
+    "plex_unreachable": "Plex did not answer the correction.",
+    "identity_not_held": "The correction names another identity than the one held.",
+    "ambiguous": "Plex offers several matches for the identity held.",
+    "no_candidate": "Plex offers no match for the identity held.",
+    "match_refused": "Plex refused the new match."
+  },
+  "journey": {
+    "ended": "This journey has ended: nothing moves it again.",
+    "filed": "This journey's medium is filed: it is not scraped again.",
+    "not_at_plex": "This journey waits on no Plex match.",
+    "not_closed": "This journey is not closed: there is no closure to mark seen.",
+    "running": "This journey is running: it is abandoned once it stops.",
+    "not_filed": "This journey's medium is not filed: its staged folder is discarded instead.",
+    "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm."
+  },
+  "tunnel": {
+    "medium_filed": "The tunnel's medium is filed: it left the staging."
+  },
+  "decision": {
+    "not_found": "No decision answers this id.",
+    "not_pending": "This decision is already settled.",
+    "not_settled": "This decision is not settled so: no operator resolved it, or it still waits.",
+    "started": "The tunnel carrying this decision's medium has started its scrape.",
+    "folder_taken": "The medium's library folder is another decision's.",
+    "medium_gone": "No tunnel and no staged folder carries this decision's medium."
+  },
+  "tracker": {
+    "broken_obligation_not_found": "This tracker has no broken obligation on this torrent.",
+    "still_failing": "{{tracker}} still fails: it is not switched on."
+  },
+  "download": {
+    "not_found": "The download client holds no entry with that hash.",
+    "client_unavailable": "The download client does not answer."
+  },
+  "cross_seed": {
+    "not_running": "This cross-seed no longer runs: nothing was cut.",
+    "duplicate": "This cross-seed already waits, runs or is being worked on.",
+    "engine_off": "The cross-seed engine is off: it searches and injects nothing.",
+    "not_searchable": "This cross-seed cannot be searched: it is excluded or running, the download is not finished, or the tracker is off.",
+    "not_uploadable": "This cross-seed may not take that publication gesture.",
+    "already_published": "This tracker already took the publication: nothing was sent.",
+    "unanswered": "The last publication had no answer: say first whether it is on the tracker.",
+    "sheet_changed": "The sheet changed after it was read: nothing was sent.",
+    "draft_exists": "This cross-seed already holds a draft: nothing was sent.",
+    "no_draft": "This cross-seed holds no draft: nothing was deleted.",
+    "draft_missing": "The tracker does not have this draft: nothing was deleted.",
+    "tracker_unavailable": "The tracker refused or did not answer: nothing changed."
+  },
+  "maintenance": {
+    "action_unknown": "No maintenance action carries that identifier.",
+    "duplicate": "The same action already waits or runs.",
+    "dry_run_first": "This action requires a successful dry run first.",
+    "journal_unavailable": "The deletion journal does not answer."
+  },
+  "configuration": {
+    "file_unknown": "This environment has no configuration file of that name.",
+    "invalid": "The configuration would not load with these values.",
+    "password_in_url": "An address in the configuration may not carry a password."
+  },
+  "secret": {
+    "unknown": "No secret of that name is set here.",
+    "invalid": "This value cannot be written to the env file as typed."
+  },
+  "restart": {
+    "not_configured": "No restart is configured for this instance."
+  }
+}

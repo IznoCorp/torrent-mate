@@ -61,7 +61,7 @@ Import direction: ``acquire/`` imports ``api/`` / ``core/`` / ``conf/`` /
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._dedup import SearchOutcome, dedup
@@ -73,12 +73,14 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
+from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed, WantedAbandoned
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.torrent._base import TorrentLimits
-from personalscraper.api.torrent._contracts import GlobalRateLimiter, TorrentLimiter
+from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox
+from personalscraper.api.torrent._contracts import GlobalRateLimiter, TorrentLimiter, TorrentLister
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._ranking import rank
+from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.logger import get_logger
 
@@ -87,11 +89,13 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.api.torrent._base import TorrentSource
     from personalscraper.api.torrent._contracts import TorrentAdder
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.api.tracker._ranking import RankingConfig
     from personalscraper.api.tracker._registry import TrackerRegistry
     from personalscraper.conf.models.acquire import BandwidthConfig
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
 
@@ -169,12 +173,15 @@ class _SearchChainResult:
             Empty on every path except ``"available"``.
         top: Top-ranked ``(result, score)`` pair, or ``None`` when no candidate
             survived.
+        offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
+            Set on the ``"available"`` path alone, where a person's picked release is looked for.
     """
 
     exit_path: str
     ranked: list[tuple[TrackerResult, int]]
     top: tuple[TrackerResult, int] | None
     raw_before_filter: list[TrackerResult] | None = None
+    offered: tuple[TrackerResult, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -194,9 +201,9 @@ class _QueryAttempt:
             ``None`` and the empty list flows on to ``rank_candidates``).
     """
 
-    hard_stop: "_SearchChainResult | None" = None
-    empty_verdict: "_SearchChainResult | None" = None
-    results: "list[TrackerResult]" = field(default_factory=list)
+    hard_stop: _SearchChainResult | None = None
+    empty_verdict: _SearchChainResult | None = None
+    results: list[TrackerResult] = field(default_factory=list)
 
 
 #: High-level bucket a search verdict falls into. Kept as a named alias so the
@@ -224,12 +231,18 @@ class SearchVerdict:
             falsely claim « I looked, there is nothing » (panne ≠ absence).
         chosen: The top-ranked candidate, for logging only — the grab pass
             re-searches rather than re-using a stored reference.
+        ranked: Every ranked ``(result, score)`` pair, best first — the survivors of the hard
+            filters, the dedup and the ``min_seeders`` floor. The search pass stores the best
+            of them as the row's candidates (K3 P9b); the grab pass still re-searches and
+            takes the first, so the ranking is read, never changed. Empty off the
+            ``available`` outcome.
     """
 
     disposition: SearchDisposition
     outcome: str  # member of SEARCH_OUTCOMES
     found: int | None  # takeable count; None = not concluded (NEVER 0 on outage)
     chosen: TrackerResult | None = None  # top-ranked candidate, for logging only
+    ranked: tuple[tuple[TrackerResult, int], ...] = ()
     raw_results: tuple[TrackerResult, ...] | None = None
     """Raw results before the per-kind filter, captured for R2 conversion.
 
@@ -240,16 +253,42 @@ class SearchVerdict:
     """
 
 
+def _with_ratio_standing(results: list[TrackerResult], standing_of: Callable[[str], str | None]) -> list[TrackerResult]:
+    """Return *results* each carrying its tracker's ratio standing.
+
+    The standing is read once per tracker, not once per result: one search holds many
+    results of the same few trackers. The inputs are left untouched (copies are returned).
+
+    Args:
+        results: The candidates, one or more per tracker.
+        standing_of: Tracker name → its standing, or ``None``.
+
+    Returns:
+        The same candidates, in the same order, with ``tracker_ratio_state`` set.
+    """
+    standings: dict[str, str | None] = {}
+    out: list[TrackerResult] = []
+    for result in results:
+        if result.provider not in standings:
+            standings[result.provider] = standing_of(result.provider)
+        out.append(replace(result, tracker_ratio_state=standings[result.provider]))
+    return out
+
+
 def rank_candidates(
-    results: "list[TrackerResult]",
-    profile: "QualityProfile",
-    media_ref: "MediaRef | None",
-    ranking: "RankingConfig",
+    results: list[TrackerResult],
+    profile: QualityProfile,
+    media_ref: MediaRef | None,
+    ranking: RankingConfig,
     *,
-    exclude_hashes: "frozenset[str]" = frozenset(),
-    media_kind: "str | None" = None,
-) -> "tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]":
+    exclude_hashes: frozenset[str] = frozenset(),
+    media_kind: str | None = None,
+    tracker_ratio_state_of: Callable[[str], str | None] | None = None,
+) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
+
+    The dedup keeps, of each release, a copy ``rank()`` would keep
+    (``min_seeders``, ``exclude_hashes``) over any it would drop.
 
     Shared by :meth:`GrabOrchestrator.grab` (the real acquisition path) and the
     ``grab --dry-run`` preview so both consume the SAME ranked result — F4: a
@@ -281,6 +320,14 @@ def rank_candidates(
             per-media-type size thresholds (#376). ``None`` (default) keeps the
             current byte-identical behaviour; passed by the orchestrator's
             ``_search_chain`` from the wanted item's ``.kind`` field.
+        tracker_ratio_state_of: Resolves a tracker's name to its ratio standing
+            (:class:`personalscraper.acquire.standing.RatioStanding`), or ``None``
+            for no standing. When set, every hard-filter survivor carries its
+            tracker's standing in ``tracker_ratio_state`` before ``dedup()``, so
+            the dedup keeps a copy off an ``under_floor`` tracker and a
+            criterion naming that field scores it. Ignored (not even called) when no
+            criterion of ``ranking`` names the field. ``None`` (default) leaves the
+            field ``None``, and the dedup and ``rank()`` ignore the standing.
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
@@ -288,9 +335,39 @@ def rank_candidates(
         ``(result, score)`` list (highest score first).
     """
     survivors = apply_hard_filters(results, profile, media_ref)
-    representatives = dedup(survivors)
+    # Read the standings only when a criterion scores them: with none configured (the shipped
+    # template, every prod config) the store is not touched and the results are not copied.
+    # Before dedup: the copy it keeps of a release must already know its tracker's standing.
+    if tracker_ratio_state_of is not None and any(c.field == "tracker_ratio_state" for c in ranking.criteria):
+        survivors = _with_ratio_standing(survivors, tracker_ratio_state_of)
+
+    # The two drops of rank(): dedup must not keep a copy rank() then drops.
+    def eligible(result: TrackerResult) -> bool:
+        excluded = result.info_hash is not None and result.info_hash.lower() in exclude_hashes
+        return result.seeders >= ranking.min_seeders and not excluded
+
+    representatives = dedup(survivors, eligible=eligible)
     ranked = rank(representatives, ranking, exclude_hashes=exclude_hashes, media_kind=media_kind)
     return representatives, ranked
+
+
+def _handle_on(wanted_id: int, result: TrackerResult) -> str:
+    """Name what a tracker offers the way a stored candidate of the row *wanted_id* is named.
+
+    Args:
+        wanted_id: The wanted row.
+        result: The release offered.
+
+    Returns:
+        Its handle.
+    """
+    return release_handle(
+        wanted_id,
+        provider=result.provider,
+        title=result.title,
+        info_hash=result.info_hash,
+        size_bytes=result.size.bytes,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -345,7 +422,126 @@ class GrabOutcome:
     found: int | None = None
 
 
-def _build_limits(bw: "BandwidthConfig", *, client_is_limiter: bool) -> "TorrentLimits | None":
+def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentScope) -> str | None:
+    """Say why a downloaded torrent must not be added under the instance's scope.
+
+    The client is shared with another instance, so the hash is checked before
+    anything is added: a hash already present is never added (the add would be
+    idempotent and the torrent would stay in the other instance's category and
+    tags). Every case that cannot PROVE the hash free refuses (fail-closed).
+    The hash is the payload's own (``source.info_hash``, what the client will
+    compute), never the tracker's, which may be absent or wrong.
+
+    Args:
+        client: The torrent client.
+        source: The resolved torrent.
+        scope: What this instance owns in the client.
+
+    Returns:
+        ``None`` when the add may proceed, else the refusal reason:
+        ``scope_unverifiable`` (the client cannot list its hashes),
+        ``hash_underivable`` (the source yields no hash) or ``shared_hash``
+        (the hash is already in the client).
+    """
+    if not isinstance(client, TorrentLister):
+        log.warning("acquire.grab.scope_unverifiable", client_type=type(client).__name__)
+        return "scope_unverifiable"
+    try:
+        info_hash = source.info_hash.lower()
+    except ValueError:
+        log.warning("acquire.grab.hash_underivable", category=scope.category)
+        return "hash_underivable"
+    if info_hash in {h.lower() for h in client.get_all_hashes()}:
+        log.info("acquire.grab.shared_hash", info_hash=info_hash, category=scope.category)
+        return "shared_hash"
+    return None
+
+
+def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_categories: tuple[str, ...]) -> str | None:
+    """Say why prod must not add a torrent a sandbox already holds.
+
+    Prod's counterpart (production's scope, or unscoped) of :func:`_scope_refusal`: an add of a hash a sandbox holds is
+    idempotent, and prod would then treat the sandbox's torrent as its own. Only a hash held under
+    a sandbox category, or a subcategory of one, is refused (a hash prod itself holds keeps today's
+    add). The decision rests on the torrent's own category, looked up by hash: a category filter
+    returns ``c/x`` under ``c`` only when the client's subcategories setting is on. Every case that
+    cannot PROVE the hash is not a sandbox's refuses (fail-closed).
+
+    Args:
+        client: The torrent client.
+        source: The resolved torrent.
+        sandbox_categories: The categories that belong to the sandboxes.
+
+    Returns:
+        ``None`` when the add may proceed, else the refusal reason: ``scope_unverifiable`` (the
+        client cannot look a hash up), ``hash_underivable`` (the source yields no hash) or
+        ``sandbox_hash`` (a sandbox category or subcategory holds the hash).
+    """
+    if not isinstance(client, TorrentLister):
+        log.warning("acquire.grab.scope_unverifiable", client_type=type(client).__name__)
+        return "scope_unverifiable"
+    try:
+        info_hash = source.info_hash.lower()
+    except ValueError:
+        log.warning("acquire.grab.hash_underivable", category=None)
+        return "hash_underivable"
+    for item in client.get_by_hashes({info_hash}):
+        if item.hash.lower() == info_hash and in_sandbox(item.category, sandbox_categories):
+            log.info("acquire.grab.sandbox_hash", info_hash=info_hash, category=item.category)
+            return "sandbox_hash"
+    return None
+
+
+def _add_marks(scope: ClientScope | None, provider: str) -> tuple[str | None, list[str]]:
+    """Say where an add is filed and what it is tagged.
+
+    Args:
+        scope: What this instance owns in the client, or ``None``.
+        provider: The tracker the release came from.
+
+    Returns:
+        ``(category, tags)``: no category and the provider alone unscoped; a sandbox's category with
+        its tags; production's tags under no category.
+    """
+    if scope is None:
+        return None, [provider]
+    category = scope.category if isinstance(scope, TorrentScope) else None
+    return category, [provider, *scope.grab_tags]
+
+
+def _add_in_scope(
+    client: TorrentAdder,
+    source: TorrentSource,
+    *,
+    provider: str,
+    scope: ClientScope | None,
+    limits: TorrentLimits | None,
+) -> str:
+    """Add a torrent, inside the instance's scope when one is configured.
+
+    ``scope`` ``None`` is today's add, verbatim. Under a scope the add carries
+    the marks :func:`_add_marks` gives; the caller has already passed
+    :func:`_scope_refusal` or :func:`_sandbox_refusal`.
+
+    The check-then-add is not atomic: another instance could add the same hash
+    between the listing and the add. That residue is accepted — one instance
+    per client scope is the supported topology.
+
+    Args:
+        client: The torrent client.
+        source: The resolved torrent.
+        provider: The tracker the release came from (first tag).
+        scope: What this instance owns in the client, or ``None``.
+        limits: Per-torrent limits, or ``None``.
+
+    Returns:
+        The client's info hash.
+    """
+    category, tags = _add_marks(scope, provider)
+    return client.add(source, category=category, tags=tags, limits=limits)
+
+
+def _build_limits(bw: BandwidthConfig, *, client_is_limiter: bool) -> TorrentLimits | None:
     """Build per-torrent limits from bandwidth config (O4).
 
     Returns ``None`` when no caps are configured or the client lacks
@@ -406,10 +602,13 @@ class GrabOrchestrator:
         event_bus: EventBus,
         ranking: RankingConfig,
         title_resolver: Callable[[WantedItem], str | None] | None = None,
-        year_resolver: "Callable[[WantedItem], int | None] | None" = None,
-        original_title_resolver: "Callable[[WantedItem], str | None] | None" = None,
-        episode_count_resolver: "Callable[[WantedItem], int | None] | None" = None,
-        bandwidth: "BandwidthConfig",
+        year_resolver: Callable[[WantedItem], int | None] | None = None,
+        original_title_resolver: Callable[[WantedItem], str | None] | None = None,
+        episode_count_resolver: Callable[[WantedItem], int | None] | None = None,
+        bandwidth: BandwidthConfig,
+        scope: ClientScope | None = None,
+        sandbox_categories: tuple[str, ...] = (),
+        tracker_ratio_state_resolver: Callable[[str], str | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -448,7 +647,27 @@ class GrabOrchestrator:
             bandwidth: Per-torrent and global bandwidth caps for seed safety
                 (O4). Carries per-torrent limits applied at add time and
                 global limits re-asserted at run start.
+            scope: What this instance owns in a shared torrent client. ``None``
+                (the default, v0 prod) = the whole client: no category, no
+                instance tags, global caps applied. A sandbox's = adds land in its
+                category with its tags, a hash already in the client is refused, and
+                the global caps are left to the other instance. Production's = adds
+                carry its tags under no category, its list of sandboxes applies, and
+                the global caps stay its own.
+            sandbox_categories: Unscoped instance only: the categories that belong to the
+                sandboxes sharing the client. A hash held under one is refused, never adopted.
+                Production's scope carries its own list.
+            tracker_ratio_state_resolver: Tracker name → its ratio standing
+                (:meth:`personalscraper.acquire.standing.RatioStanding.of`), a seam like the
+                title resolvers so the orchestrator keeps no store dependency. The standing is
+                put on each candidate before ``rank()``. ``None`` (default; every caller before
+                K3 P10) fills nothing.
         """
+        self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
+        self._scope = scope
+        if isinstance(scope, ProductionScope):
+            sandbox_categories = scope.sandbox_categories
+        self._sandbox_categories = () if isinstance(scope, TorrentScope) else sandbox_categories
         self._tracker_registry = tracker_registry
         self._torrent_client = torrent_client
         self._event_bus = event_bus
@@ -470,6 +689,11 @@ class GrabOrchestrator:
         bw = self._bandwidth
         if bw.global_down is None and bw.global_up is None:
             return
+        if isinstance(self._scope, TorrentScope):
+            # The client is shared: a global cap would throttle the other
+            # instance's torrents too.
+            log.info("acquire.global_limits_skipped", category=self._scope.category)
+            return
         tc = self._torrent_client
         if tc is None or not isinstance(tc, GlobalRateLimiter):
             return
@@ -480,6 +704,40 @@ class GrabOrchestrator:
             )
         except ApiError as exc:
             log.warning("acquire.global_limits.failed", error=str(exc))
+
+    def scope_allows_grab(self) -> bool:
+        """Say whether a grab pass may run: the scope's category is fit to receive adds.
+
+        Checked ONCE per grab run, before any tracker search: under a scope the
+        category must exist and file its torrents under the scope's
+        ``download_root`` (an add under an unknown category lands in the client's
+        default save path, in the other instance's area). A refusal skips the whole
+        pass with one log event naming the cause — checking per item would cost a
+        tracker search and a ``GrabFailed`` per item per tick. Fail closed: a client
+        that cannot be read refuses too. Nothing is created.
+
+        Always ``True`` without a scope, without a client, or with a client that
+        defines no categories (see :func:`category_refusal`).
+
+        Returns:
+            ``True`` when the pass may proceed, ``False`` when it must be skipped.
+        """
+        if not isinstance(self._scope, TorrentScope) or self._torrent_client is None:
+            return True
+        try:
+            reason = category_refusal(self._torrent_client, self._scope)
+            error = None
+        except ApiError as exc:
+            reason, error = "category_check_failed", str(exc)
+        if reason is None:
+            return True
+        log.warning(
+            "acquire.grab_pass.scope_refused",
+            reason=reason,
+            category=self._scope.category,
+            error=error,
+        )
+        return False
 
     # ------------------------------------------------------------------
     # Shared search→filter→rank chain
@@ -492,7 +750,7 @@ class GrabOrchestrator:
         title: str | None,
         original_title: str | None,
         year: int | None,
-    ) -> "_QueryAttempt":
+    ) -> _QueryAttempt:
         """Run ONE tracker query and the kind-specific identity narrowing.
 
         The seam that lets :meth:`_search_chain` play the same
@@ -597,7 +855,7 @@ class GrabOrchestrator:
         item: WantedItem,
         profile: QualityProfile,
         *,
-        exclude_hashes: "frozenset[str]" = frozenset(),
+        exclude_hashes: frozenset[str] = frozenset(),
     ) -> _SearchChainResult:
         """Run the shared search→filter→rank pipeline and return the exit path.
 
@@ -730,14 +988,20 @@ class GrabOrchestrator:
         # hard-filter survivors (``dedup([])`` is ``[]``), so the two guards
         # below keep the all_filtered / no_seeders taxonomy bit-for-bit.
         representatives, ranked = rank_candidates(
-            results, profile, media_ref, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind
+            results,
+            profile,
+            media_ref,
+            self._ranking,
+            exclude_hashes=exclude_hashes,
+            media_kind=item.kind,
+            tracker_ratio_state_of=self._tracker_ratio_state_resolver,
         )
         if not representatives:
             return _SearchChainResult(exit_path="all_filtered", ranked=[], top=None)
         if not ranked:
             return _SearchChainResult(exit_path="no_seeders", ranked=[], top=None)
 
-        return _SearchChainResult(exit_path="available", ranked=ranked, top=ranked[0])
+        return _SearchChainResult(exit_path="available", ranked=ranked, top=ranked[0], offered=tuple(results))
 
     # ------------------------------------------------------------------
     # Public methods
@@ -748,7 +1012,7 @@ class GrabOrchestrator:
         item: WantedItem,
         profile: QualityProfile,
         *,
-        exclude_hashes: "frozenset[str]" = frozenset(),
+        exclude_hashes: frozenset[str] = frozenset(),
     ) -> SearchVerdict:
         """State availability for one wanted item — NEVER downloads.
 
@@ -832,6 +1096,7 @@ class GrabOrchestrator:
             outcome=outcome,
             found=found,
             chosen=chosen,
+            ranked=tuple(result.ranked),
             raw_results=raw_results,
         )
 
@@ -840,8 +1105,10 @@ class GrabOrchestrator:
         item: WantedItem,
         profile: QualityProfile,
         *,
-        on_intent: "Callable[[str], None] | None" = None,
-        exclude_hashes: "frozenset[str]" = frozenset(),
+        on_intent: Callable[[str], None] | None = None,
+        exclude_hashes: frozenset[str] = frozenset(),
+        release: str | None = None,
+        release_id: str | None = None,
     ) -> GrabOutcome:
         """Execute the full grab chain for one claimed ``WantedItem``.
 
@@ -890,6 +1157,20 @@ class GrabOrchestrator:
                 releases already grabbed-and-failed for this item (reswitch
                 #342), so a re-grab after an auto-reswitch never re-picks the
                 same dead release. Empty by default (the ordinary first grab).
+            release: The name of a release a PERSON chose (K3 P9c, DESIGN O-14). The grab still
+                re-searches and keeps every filter and the ranking, but takes only a release of that
+                name: if the re-search offers releases but not that one, nothing is added and the
+                outcome is a retryable ``chosen_release_gone``, never a substitute. A re-search that
+                concludes nothing is offered at all keeps its ``not_found`` mapping (the service
+                records the verdict, clears the candidates and holds the row).
+                ``None`` (default) is the engine's own choice: the best-ranked release
+                of the re-search, whatever the search pass ranked first earlier.
+            release_id: The handle of the very release the person picked
+                (:func:`~personalscraper.acquire.domain.release_handle` on this item's row), beside
+                *release*. Only that release is taken, never another published under its name: it is
+                looked for in what the trackers offer BEFORE the dedup, so a copy the dedup now ranks
+                behind another is still the one added, and it keeps the hard filters and the seeders
+                floor. Not offered: ``chosen_release_gone``. ``None`` matches by *release*'s name.
 
         Returns:
             The :class:`GrabOutcome` describing success / retryable / terminal.
@@ -914,6 +1195,9 @@ class GrabOrchestrator:
             return self._retryable(media_ref, "search_api_error")
         if result.exit_path == "trackers_unavailable":
             return self._retryable(media_ref, "trackers_unavailable")
+        if result.exit_path == "trackers_degraded":
+            # A partial outage: the search did not conclude, so it is retried like the unanimous one.
+            return self._retryable(media_ref, "trackers_degraded")
         if result.exit_path == "no_candidates":
             return self._not_found(media_ref, "no_candidates")
         if result.exit_path == "no_matching_episode":
@@ -929,8 +1213,30 @@ class GrabOrchestrator:
         # The chain only reaches "available" with a non-empty ``ranked`` list, so
         # ``top`` is guaranteed present here; assert it so the invariant is
         # checked rather than implied by the exit-path chain above.
-        assert result.top is not None  # noqa: S101 — "available" always carries a top
-        top, _score = result.top
+        assert result.top is not None  # "available" always carries a top
+        ranked = result.ranked
+        if release is None:
+            top, _score = result.top
+        else:
+            if release_id is not None:
+                assert item.id is not None  # a handle names the claimed row
+                picked = [one for one in result.offered if _handle_on(item.id, one) == release_id]
+                _, ranked = rank_candidates(
+                    picked,
+                    profile,
+                    media_ref,
+                    self._ranking,
+                    exclude_hashes=exclude_hashes,
+                    media_kind=item.kind,
+                    tracker_ratio_state_of=self._tracker_ratio_state_resolver,
+                )
+            else:
+                # Only the release a person named, by its exact name: the dedup already keeps one ranked
+                # representative per release across trackers, and any other name is a substitute.
+                ranked = [pair for pair in ranked if pair[0].title == release]
+            if not ranked:
+                return self._retryable(media_ref, CHOSEN_RELEASE_GONE)
+            top = ranked[0][0]
 
         # --- No torrent client → cannot add (search-only / dry-run). RETRYABLE. ---
         if self._torrent_client is None:
@@ -954,7 +1260,30 @@ class GrabOrchestrator:
             # tracker has already run its search() in THIS grab, so a
             # login-style tracker's authed transport exists — a transient boot
             # login blip can no longer strand it for the process lifetime.
-            attempt = resolve_first_available(result.ranked, self._tracker_registry.transports(), top=top)
+            # Under a scope (or, unscoped, a sandbox's hash) a candidate whose hash is shared gives way to the
+            # next ranked one within this grab: the next pass would re-pick the
+            # same top (only failed hashes are excluded), starving the item.
+            # The check runs BEFORE ``on_intent``: an intent, once reserved, is
+            # never rewritten, so it must name the candidate that is added.
+            remaining = ranked
+            while True:
+                attempt = resolve_first_available(remaining, self._tracker_registry.transports(), top=top)
+                if attempt.source is None:
+                    break
+                if isinstance(self._scope, TorrentScope):
+                    refusal = _scope_refusal(self._torrent_client, attempt.source, self._scope)
+                elif self._sandbox_categories:
+                    refusal = _sandbox_refusal(self._torrent_client, attempt.source, self._sandbox_categories)
+                else:
+                    break
+                if refusal is None:
+                    break
+                if refusal not in ("shared_hash", "sandbox_hash"):
+                    return self._retryable(media_ref, refusal, chosen=attempt.chosen)
+                remaining = [pair for pair in remaining if pair[0] is not attempt.chosen]
+                if not remaining:
+                    return self._retryable(media_ref, refusal, chosen=attempt.chosen)
+                top = remaining[0][0]
             if attempt.source is None:
                 # Nothing resolved: conclude on the candidate the walk blames,
                 # so the operator alert names the tracker that broke rather
@@ -998,7 +1327,14 @@ class GrabOrchestrator:
                     "acquire.grab.limits_unsupported",
                     client_type=type(self._torrent_client).__name__,
                 )
-            info_hash = self._torrent_client.add(source, category=None, tags=[top.provider], limits=limits)
+            added = _add_in_scope(
+                self._torrent_client,
+                source,
+                provider=top.provider,
+                scope=self._scope,
+                limits=limits,
+            )
+            info_hash = added
         except CircuitOpenError:
             # Sibling of ApiError — MUST precede the ApiError clause.
             return self._retryable(media_ref, "circuit_open", chosen=top)
@@ -1037,12 +1373,13 @@ class GrabOrchestrator:
             provider=top.provider,
             kind=item.kind,
         )
+        added_category, added_tags = _add_marks(self._scope, top.provider)
         return GrabOutcome(
             disposition="success",
             info_hash=info_hash,
             chosen=top,
-            category=None,
-            tags=(top.provider,),
+            category=added_category,
+            tags=tuple(added_tags),
             found=len(result.ranked),
         )
 
@@ -1064,7 +1401,7 @@ class GrabOrchestrator:
             A :class:`GrabOutcome` with ``disposition="retryable"``.
         """
         source_tracker = chosen.provider if chosen is not None else None
-        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=source_tracker, reason=reason))
+        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=source_tracker, reason=reason, code=reason))
         log.warning("acquire.grab.retryable", reason=reason, source_tracker=source_tracker)
         return GrabOutcome(disposition="retryable", reason=reason, chosen=chosen, found=None)
 
@@ -1089,7 +1426,7 @@ class GrabOrchestrator:
         Returns:
             A :class:`GrabOutcome` with ``disposition="not_found"``.
         """
-        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=None, reason=reason))
+        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=None, reason=reason, code=reason))
         log.info("acquire.grab.not_found", reason=reason)
         return GrabOutcome(disposition="not_found", reason=reason, found=0)
 
@@ -1112,13 +1449,14 @@ class GrabOrchestrator:
         """
         # WantedAbandoned.media_ref is non-optional; the orchestrator always has
         # one (every WantedItem carries a MediaRef), so the cast is safe.
-        assert media_ref is not None  # noqa: S101 — every WantedItem has a MediaRef
+        assert media_ref is not None  # every WantedItem has a MediaRef
         self._event_bus.emit(WantedAbandoned(media_ref=media_ref, reason=reason))
         log.warning("acquire.grab.terminal", reason=reason)
         return GrabOutcome(disposition="terminal", reason=reason, chosen=chosen, found=None)
 
 
 __all__ = [
+    "CHOSEN_RELEASE_GONE",
     "GrabOrchestrator",
     "build_search_query",
     "GrabOutcome",

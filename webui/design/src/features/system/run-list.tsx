@@ -1,0 +1,239 @@
+// « Les passages » — what the machine has done lately, one row per run.
+//
+// A ROW IS A PATH. Each run has its own address, and the row leads there: the
+// list answers « what happened », the screen behind it answers « what happened
+// in that one ». A list that shows a summary and nothing to open is a list the
+// reader has to take on trust.
+//
+// THE LINE IS COMPOSED HERE, from the counts. A server sending « 1 rangé · 1
+// bloqué » would be writing the interface's words for it, and the demand
+// register asks for the figures instead. So this file builds the sentence, and
+// the rule reads the figures against it.
+//
+// AND A SHORT LIST SAYS IT IS SHORT. `degraded` means the read failed and what
+// is drawn may be missing rows: printing it as a complete list is the clause
+// NE-DOIT-PAS-5 names, and the sentence sits ABOVE the rows it qualifies.
+import { useTranslation } from "react-i18next";
+import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading } from "../../ui/variants";
+import { FactRows } from "../../ui/fact-rows";
+import { guidance } from "../../ui/variants/layout";
+import { blockedStep, passageOutcome } from "./outcome";
+import { usePipelineHistory, usePipelineState } from "./queries";
+import { commandName } from "./compose";
+import { unbroken } from "../../lib/unbroken";
+import "./run-verbs";
+import type { ReactElement } from "react";
+import { headedGroup } from "./variants";
+import type { components } from "../../contract/types";
+
+type RunSummary = components["schemas"]["RunSummary"];
+
+/** Seconds in a minute, for the duration a row says. */
+const MINUTE = 60;
+/** Seconds in an hour: from there on, a duration is said in minutes alone. */
+const HOUR = 60 * MINUTE;
+
+/** The step whose success count is what a passage RANGED. */
+const DISPATCH = "dispatch";
+/** What a maintenance run is, as the contract's own token spells it. */
+const MAINTENANCE = "maintenance";
+/** The command a veille runs, as the history records it. */
+const DETECTION_COMMAND = "follow-detect";
+
+/**
+ * When a passage ran, as the row says it.
+ *
+ * COMPOSED FROM THE INSTANT, never printed raw. An ISO timestamp is a machine's
+ * way of writing a date, and this interface's reader is not a machine.
+ *
+ * @param run The run.
+ * @returns The day and the hour, in the shape the page already uses.
+ */
+export function whenItRan(run: Pick<RunSummary, "startedAt">): string {
+  const instant = new Date(run.startedAt);
+  const day = String(instant.getDate()).padStart(2, "0");
+  const month = String(instant.getMonth() + 1).padStart(2, "0");
+  const hour = String(instant.getHours()).padStart(2, "0");
+  const minute = String(instant.getMinutes()).padStart(2, "0");
+  return `${day}/${month} ${hour} h ${minute}`;
+}
+
+/**
+ * One duration, as the row says it.
+ *
+ * @param seconds How long it took, or null when the run has not ended.
+ * @param say The translator.
+ * @returns The duration in words, or an empty string.
+ */
+export function durationInWords(seconds: number | null | undefined,
+                         say: (key: string, options?: { count: number; seconds?: string }) => string): string {
+  if (seconds === null || seconds === undefined) return "";
+  const total = Math.round(seconds);
+  if (total < MINUTE) return say("screens.system.runSeconds", { count: total });
+  if (total >= HOUR) return say("screens.system.runMinutes", { count: Math.round(seconds / MINUTE) });
+  // UNDER AN HOUR THE SECONDS ARE SAID. Rounded to the minute, 104 s read
+  // « 2 min » and 439 s « 7 min »: a passage's length is what the row reports,
+  // and a figure a minute off is not that length.
+  const minute = Math.floor(total / MINUTE);
+  const rest = total % MINUTE;
+  if (rest === 0) return say("screens.system.runMinutes", { count: minute });
+  return say("screens.system.runMinutesSeconds", { count: minute, seconds: String(rest).padStart(2, "0") });
+}
+
+/**
+ * How long a passage still going has been going, as its row says it.
+ *
+ * THE RUNNING ROW HAD NOTHING ON ITS SECOND LINE (B-538): its duration is null
+ * until it ends, so it read one text line shorter than the same row once ended.
+ * It says the time elapsed instead, in the words the rungs use for a step under
+ * way — « en cours » — counted in whole minutes, and in words under the first
+ * one: « 0 min » would read as a passage that has not begun.
+ *
+ * @param startedAt When the run started, as the history answers it.
+ * @param say The translator.
+ * @param now The instant it is read at, in milliseconds.
+ * @returns The elapsed time in words, or an empty string when the start does not parse.
+ */
+function runningSince(startedAt: string, say: (key: string, options?: { count: number }) => string,
+                      now: number): string {
+  const started = Date.parse(startedAt);
+  if (Number.isNaN(started)) return "";
+  const count = Math.floor(Math.max(0, now - started) / 1000 / MINUTE);
+  return count === 0
+    ? say("screens.system.runRunningJustNow")
+    : say("screens.system.runRunningSince", { count });
+}
+
+/**
+ * What one passage DID, composed from the counts it recorded.
+ *
+ * @param run The run, as the history answers it.
+ * @param say The translator.
+ * @param now The instant a running passage's elapsed time is read at, in milliseconds.
+ * @returns The composite line.
+ */
+export function whatItDid(run: RunSummary,
+                   say: (key: string, options?: { count?: number; step?: string; defaultValue?: string }) => string,
+                   now: number = Date.now()): string {
+  const steps = run.steps ?? [];
+  const duration = run.outcome === "running"
+    ? runningSince(run.startedAt, say, now)
+    : durationInWords(run.durationS, say);
+  // A FAILED RUN SAYS WHERE IT STOPPED, before anything it counted, and so does a
+  // medium that stayed blocked.
+  // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named.
+  const halted = run.failedStep ?? blockedStep(run);
+  const step = halted ? say(`screens.run.step.${halted}`, { defaultValue: "" }) : "";
+  const stopped = step === "" ? null : say("screens.system.runStopped", { step });
+  // PER KIND. A detection counts what it detected, and « rien de nouveau »
+  // over a count is the report contradicting itself; a run still going and a
+  // command whose steps count nothing have nothing to report yet but their time.
+  if (run.command === DETECTION_COMMAND || run.kind === MAINTENANCE || run.outcome === "running") {
+    const found = run.command === DETECTION_COMMAND
+      ? (steps[0]?.counts as { detected?: number } | undefined)?.detected
+      : undefined;
+    const parts = [];
+    if (found !== undefined) {
+      parts.push(found === 0
+        ? say("screens.system.runNothing", { count: 0 })
+        : say("screens.system.detectedCount", { count: found }));
+    }
+    if (duration !== "") parts.push(duration);
+    return [stopped, ...parts].filter(Boolean).join(" · ");
+  }
+  const dispatched = steps.find((step) => step.name === DISPATCH)?.successCount ?? 0;
+  const blocked = run.blockedCount ?? 0;
+  const parts = [stopped];
+  // NOTHING IS A SENTENCE OF ITS OWN. « 0 rangé » reads as a report that counted
+  // something; « rien de nouveau » is what the run actually found — never said
+  // of a run that stopped before filing anything.
+  // ONE MEDIUM'S PASSAGE COUNTS NO MEDIA: its row's word says it is blocked, and a
+  // passage that filed nothing still processed the medium its row names.
+  if (dispatched > 0) parts.push(say("screens.system.runSorted", { count: dispatched }));
+  else if (stopped === null && !run.subject) parts.push(say("screens.system.runNothing", { count: 0 }));
+  if (blocked > 0 && !run.subject) parts.push(say("screens.system.runBlocked", { count: blocked }));
+  if (duration !== "") parts.push(duration);
+  return parts.filter(Boolean).join(" · ");
+}
+
+/**
+ * What one passage was: a medium's title, a command, or what started it.
+ *
+ * @param run The run.
+ * @param say The translator.
+ * @returns The phrase.
+ */
+export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger">,
+                        say: (key: string, options?: Record<string, string>) => string): string {
+  if (run.subject) return run.subject;
+  if (run.kind === MAINTENANCE && run.command) {
+    return say("screens.system.runCommand", { command: commandName(run.command) });
+  }
+  return say(`screens.system.trigger.${run.trigger}`, { defaultValue: run.trigger });
+}
+
+/**
+ * A passage's row name: when it ran, and what it was.
+ *
+ * @param run The run.
+ * @param say The translator.
+ * @returns The name, its quotation marks bound to their words.
+ */
+export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">,
+                         say: (key: string, options?: Record<string, string>) => string): string {
+  return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
+}
+
+/**
+ * The passages, newest first, each one a path to its own screen.
+ *
+ * @returns The section, in whichever of its states the read left it.
+ */
+export function RunList(): ReactElement {
+  const { t } = useTranslation();
+  const { data: history } = usePipelineHistory();
+  // A RUN UNDER WAY SAYS ITS TIME ANEW at each answer of the status, which its steps bring: the history
+  // does not move until it ends, and the page does not draw for another's read. Read, so it is followed.
+  void usePipelineState().dataUpdatedAt;
+  const runs = history?.runs ?? [];
+
+  return (
+    <div className={headedGroup()} data-part="runs" data-region="system/runs">
+      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.runs")}</h2>
+
+      {history?.degraded ? (
+        // ABOVE THE ROWS IT QUALIFIES, because a warning under a list is read
+        // after the list has already been believed.
+        <div className={guidance()} data-part="runs/degraded">
+          {t("screens.system.runsDegraded")}
+        </div>
+      ) : null}
+
+      {history !== undefined && runs.length === 0 ? (
+        <div data-part="runs/empty">
+          <p className={emptyNote()} data-part="empty-state">{t("screens.system.noRuns")}</p>
+        </div>
+      ) : null}
+
+      <ol className={factList()} data-part="flux">
+        <FactRows
+          rows={runs.map((run) => {
+            const ended = passageOutcome(run);
+            return {
+              label: runLabel(run, t),
+              value: ended ? t(ended.word) : "",
+              tone: ended?.tone,
+              secondaryLine: whatItDid(run, t),
+              target: { run: run.runUid },
+            };
+          })}
+        />
+      </ol>
+
+      <button className={crossReference()} data-part="cross-reference" data-go="acq" data-dial="todo">
+        {t("screens.system.toAcquisition")}
+        <span className={crossReferenceLink()}>{t("screens.system.toAcquisitionLink")}</span>
+      </button>
+    </div>
+  );
+}

@@ -2,11 +2,10 @@
 
 Hosts the indexer-domain event classes emitted by:
 
-- :func:`personalscraper.indexer.db.check_free_space` and
-  :func:`personalscraper.indexer._disk_guard.handle_disk_full` →
+- :func:`personalscraper.dispatch.disk_full.signal_full_disks` and
+  :func:`personalscraper.indexer.db.check_free_space` →
   :class:`DiskFullWarning` when a disk-check call discovers free
-  space below the safety threshold (or a mid-scan ``OperationalError``
-  confirms the disk is full).
+  space below the safety threshold.
 - :func:`personalscraper.indexer.scanner.scan` →
   :class:`LibraryScanCompleted` emitted from the function's outer
   ``finally`` block, so every termination path (success, error,
@@ -20,6 +19,7 @@ consumer calls ``event_from_envelope``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from personalscraper.core.event_bus import Event
@@ -27,19 +27,15 @@ from personalscraper.core.event_bus import Event
 
 @dataclass(frozen=True, kw_only=True)
 class DiskFullWarning(Event):
-    """Emitted by the disk-guard when free space falls below the threshold.
+    """Emitted when a disk's free space falls below the threshold.
 
     Attributes:
-        disk_path: Filesystem path that triggered the warning (the DB file
-            path for SQLite-bound checks, or the staging directory for
-            ingest-time checks).
+        disk_path: Filesystem path that triggered the warning (the configured
+            staging or storage disk path, or the DB file path for the
+            indexer's pre-open check).
         free_bytes: Currently free bytes on the disk hosting ``disk_path``.
-            ``0`` is a valid sentinel when the precise value is unavailable
-            (e.g. mid-scan ``OperationalError`` paths where SQLite has
-            already reported "disk is full" without exposing the byte count).
-        threshold_bytes: Bytes required for the call that triggered the
-            warning to succeed (typically ``2 × expected_growth_bytes``).
-            ``0`` is the convention when no explicit threshold was set.
+        threshold_bytes: The floor ``free_bytes`` is under (a configured
+            ``thresholds.min_free_space_*_gb``, or ``2 × expected_growth_bytes``).
     """
 
     disk_path: Path
@@ -74,6 +70,32 @@ class LibraryScanCompleted(Event):
     scanned: int
     errors: int
     elapsed_s: float
+
+
+class ScanSkipReason(StrEnum):
+    """Why a disk's post-dispatch index refresh did not happen."""
+
+    DISABLED = "disabled"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, kw_only=True)
+class LibraryScanSkipped(Event):
+    """Emitted when a disk touched by dispatch was NOT re-indexed afterwards.
+
+    The post-dispatch incremental scan is what brings the index up to date with
+    what dispatch just wrote. When it is disabled (flag or config) or fails, the
+    library's counts for that disk are stale; a live consumer must be told rather
+    than show them silently.
+
+    Attributes:
+        disk: Disk label whose index was not refreshed (``DispatchResult.disk``).
+        reason: ``disabled`` (maintenance switched off) or ``failed`` (the
+            incremental scan raised or returned a non-zero exit code).
+    """
+
+    disk: str
+    reason: ScanSkipReason
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -146,9 +168,25 @@ class BackfillCompleted(Event):
     ratings_added_count: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class LibraryItemsDeleted(Event):
+    """Media were deleted from the library on an operator's order: folders, index rows or both.
+
+    Emitted once the deletions of one order are done, never when none of them removed anything.
+
+    Attributes:
+        media_count: How many media lost a folder or a row.
+    """
+
+    media_count: int
+
+
 __all__ = [
     "DiskFullWarning",
     "LibraryScanCompleted",
+    "LibraryScanSkipped",
+    "LibraryItemsDeleted",
+    "ScanSkipReason",
     "BackfillStarted",
     "BackfillItemCompleted",
     "BackfillSkipped",

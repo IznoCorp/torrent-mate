@@ -20,6 +20,7 @@ import pytest
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.schema import MediaItemKind, MediaItemRow
+from tests._provider_ids import fixture_ids
 
 _MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -47,6 +48,7 @@ def _make_item(
     kind: MediaItemKind = "movie",
     year: int | None = 2024,
     category_id: str = "movies",
+    external_ids_json: str = "{}",
 ) -> MediaItemRow:
     """Return a minimal :class:`MediaItemRow`.
 
@@ -55,6 +57,7 @@ def _make_item(
         kind: ``'movie'`` or ``'show'``.
         year: Release year; ``None`` if unknown.
         category_id: Logical category from config.
+        external_ids_json: Provider ids; a row an upsert creates needs one.
 
     Returns:
         Populated :class:`MediaItemRow` ready for insertion.
@@ -68,7 +71,7 @@ def _make_item(
         original_title=None,
         year=year,
         category_id=category_id,
-        external_ids_json="{}",
+        external_ids_json=external_ids_json,
         ratings_json=None,
         canonical_provider=None,
         nfo_status=None,
@@ -181,8 +184,26 @@ def test_upsert_same_title_different_kind_no_collision(conn: sqlite3.Connection)
 
 def test_upsert_same_title_different_year_no_collision(conn: sqlite3.Connection) -> None:
     """A remake (different explicit year) must NOT collapse into the original's row."""
-    first = item_repo.upsert(conn, _make_item(title="Scrubs (2001)", kind="show", year=2001, category_id="tv_shows"))
-    second = item_repo.upsert(conn, _make_item(title="Scrubs (2026)", kind="show", year=2026, category_id="tv_shows"))
+    first = item_repo.upsert(
+        conn,
+        _make_item(
+            title="Scrubs (2001)",
+            kind="show",
+            year=2001,
+            category_id="tv_shows",
+            external_ids_json=fixture_ids("Scrubs 2001"),
+        ),
+    )
+    second = item_repo.upsert(
+        conn,
+        _make_item(
+            title="Scrubs (2026)",
+            kind="show",
+            year=2026,
+            category_id="tv_shows",
+            external_ids_json=fixture_ids("Scrubs 2026"),
+        ),
+    )
 
     assert first != second, "the 2026 revival must be a distinct row from the 2001 original"
     count = conn.execute("SELECT COUNT(*) FROM media_item WHERE kind = 'show'").fetchone()[0]
@@ -193,7 +214,9 @@ def test_upsert_same_title_different_year_no_collision(conn: sqlite3.Connection)
 
 def test_upsert_same_title_year_none_still_merges(conn: sqlite3.Connection) -> None:
     """DEV #53 preserved: same title where one side has no year still merges (no split)."""
-    first = item_repo.upsert(conn, _make_item(title="Inception (2010)", kind="movie", year=2010))
+    first = item_repo.upsert(
+        conn, _make_item(title="Inception (2010)", kind="movie", year=2010, external_ids_json=fixture_ids("Inception"))
+    )
     # A later scan that could not parse a year (year=None) must MERGE, not split.
     second = item_repo.upsert(conn, _make_item(title="Inception", kind="movie", year=None))
 
@@ -204,7 +227,9 @@ def test_upsert_same_title_year_none_still_merges(conn: sqlite3.Connection) -> N
 
 def test_upsert_same_title_same_year_merges(conn: sqlite3.Connection) -> None:
     """Same title + same explicit year is the same item — must merge into one row."""
-    first = item_repo.upsert(conn, _make_item(title="Dune (2021)", kind="movie", year=2021))
+    first = item_repo.upsert(
+        conn, _make_item(title="Dune (2021)", kind="movie", year=2021, external_ids_json=fixture_ids("Dune"))
+    )
     second = item_repo.upsert(conn, _make_item(title="Dune", kind="movie", year=2021))
 
     assert first == second
@@ -219,7 +244,9 @@ def test_upsert_same_title_both_years_none_still_merges(conn: sqlite3.Connection
     NULL years as distinct), so the upsert SELECT-first path is the only
     safeguard against duplicate year-less rows — this pins it.
     """
-    first = item_repo.upsert(conn, _make_item(title="NoYearMovie", kind="movie", year=None))
+    first = item_repo.upsert(
+        conn, _make_item(title="NoYearMovie", kind="movie", year=None, external_ids_json=fixture_ids("NoYear"))
+    )
     second = item_repo.upsert(conn, _make_item(title="NoYearMovie", kind="movie", year=None))
 
     assert first == second
@@ -235,7 +262,12 @@ def test_upsert_year_none_first_then_two_explicit_years_split(conn: sqlite3.Conn
     ``"Scrubs (2001)"`` and ``"Scrubs (2026)"`` into one row, re-introducing the
     dispatch_path collision the fix targets.
     """
-    yearless = item_repo.upsert(conn, _make_item(title="Scrubs", kind="show", year=None, category_id="tv_shows"))
+    yearless = item_repo.upsert(
+        conn,
+        _make_item(
+            title="Scrubs", kind="show", year=None, category_id="tv_shows", external_ids_json=fixture_ids("Scrubs 2001")
+        ),
+    )
     # First explicit year heals the year-less row in place (backfills year=2001).
     first_explicit = item_repo.upsert(
         conn, _make_item(title="Scrubs (2001)", kind="show", year=2001, category_id="tv_shows")
@@ -243,7 +275,14 @@ def test_upsert_year_none_first_then_two_explicit_years_split(conn: sqlite3.Conn
     assert first_explicit == yearless, "the first explicit year must heal the year-less row, not insert a new one"
     # A different explicit year must now split into its own row, not re-merge.
     second_explicit = item_repo.upsert(
-        conn, _make_item(title="Scrubs (2026)", kind="show", year=2026, category_id="tv_shows")
+        conn,
+        _make_item(
+            title="Scrubs (2026)",
+            kind="show",
+            year=2026,
+            category_id="tv_shows",
+            external_ids_json=fixture_ids("Scrubs 2026"),
+        ),
     )
     assert second_explicit != yearless, "a different-year remake must not be absorbed by the (now-2001) row"
 
@@ -265,8 +304,26 @@ def test_upsert_yearless_match_with_multiple_remakes_warns(
     """
     import logging
 
-    item_repo.upsert(conn, _make_item(title="Scrubs (2001)", kind="show", year=2001, category_id="tv_shows"))
-    item_repo.upsert(conn, _make_item(title="Scrubs (2026)", kind="show", year=2026, category_id="tv_shows"))
+    item_repo.upsert(
+        conn,
+        _make_item(
+            title="Scrubs (2001)",
+            kind="show",
+            year=2001,
+            category_id="tv_shows",
+            external_ids_json=fixture_ids("Scrubs 2001"),
+        ),
+    )
+    item_repo.upsert(
+        conn,
+        _make_item(
+            title="Scrubs (2026)",
+            kind="show",
+            year=2026,
+            category_id="tv_shows",
+            external_ids_json=fixture_ids("Scrubs 2026"),
+        ),
+    )
 
     with caplog.at_level(logging.WARNING):
         item_repo.upsert(conn, _make_item(title="Scrubs", kind="show", year=None, category_id="tv_shows"))
@@ -573,7 +630,7 @@ def test_migration_007_canonicalises_existing_titles(tmp_path: Path) -> None:
     assert row[0] == "Test", f"Expected canonicalised 'Test', got {row[0]!r}"
 
     user_version = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert user_version == 16
+    assert user_version == 18
 
     conn.close()
 
@@ -610,7 +667,7 @@ def test_migration_007_dedups_post_canonicalisation(tmp_path: Path) -> None:
     assert row[2] == 200  # date_modified merged to max
 
     user_version = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert user_version == 16
+    assert user_version == 18
 
     conn.close()
 
@@ -624,15 +681,15 @@ def test_migration_007_idempotent(tmp_path: Path) -> None:
     apply_migrations(conn, _MIGRATIONS_DIR)  # fresh 001–013
 
     user_v1 = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert user_v1 == 16
+    assert user_v1 == 18
 
     # Second apply — must be no-op.
     apply_migrations(conn, _MIGRATIONS_DIR)
     user_v2 = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert user_v2 == 16
+    assert user_v2 == 18
 
     versions = [r[0] for r in conn.execute("SELECT version FROM schema_version ORDER BY version").fetchall()]
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], f"Got {versions}"
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], f"Got {versions}"
 
     conn.close()
 

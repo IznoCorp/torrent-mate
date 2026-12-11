@@ -10,10 +10,12 @@ from pathlib import Path
 
 from personalscraper._fs_utils import is_apple_double
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.enforce._items import media_folders
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.text_utils import sanitize_filename
@@ -52,6 +54,7 @@ def sanitize_files(
     dry_run: bool = False,
     *,
     bus: EventBus,
+    item: Path | None = None,
 ) -> list[SanitizeResult]:
     """Sanitize all filenames in staging categories.
 
@@ -68,9 +71,15 @@ def sanitize_files(
         config: Application config used to resolve staging_dir and category folder names.
         dry_run: If True, log actions without modifying filesystem.
         bus: Required in-process EventBus for the per-item ``started`` events.
+        item: One medium folder to sanitize alone — everything under it, not its
+            own name; ``None`` (default) sanitizes both categories whole.
 
     Returns:
         List of SanitizeResult for each action taken.
+
+    Raises:
+        SandboxGuardError: In a sandbox, a category directory is outside the
+            sandbox's marked, mounted roots.
     """
     results: list[SanitizeResult] = []
     staging = config.paths.staging_dir
@@ -82,7 +91,13 @@ def sanitize_files(
         cat_dir = staging / dir_name
         if not cat_dir.exists():
             continue
-        results.extend(_sanitize_directory(cat_dir, dry_run, bus))
+        # Sandbox guard (a no-op in prod): the sanitizer deletes and renames under *cat_dir*.
+        assert_all_within_sandbox(config, cat_dir)
+        if item is None:
+            results.extend(_sanitize_directory(cat_dir, dry_run, bus))
+        else:
+            for folder in media_folders(cat_dir, item):
+                results.extend(_sanitize_directory(folder, dry_run, bus))
 
     return results
 

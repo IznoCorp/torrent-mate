@@ -1,0 +1,701 @@
+"""``PushRelay``: the five ``trackers.view`` events pushed to the accounts that may and want to receive them."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from personalscraper.acquire.events import (
+    CrossSeedDraftChanged,
+    CrossSeedRejected,
+    RatioAlertRaised,
+    SeedObligationBreached,
+    SeedObligationReleased,
+    SeedObligationSatisfied,
+    TrackerDisabled,
+)
+from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID, RoleKind
+from personalscraper.app.accounts.ids import RoleId
+from personalscraper.app.accounts.model import Account, Role
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications import push_events
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.push_memory import PushMemory
+from personalscraper.app.store.component_repository import ComponentKind
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
+from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
+from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.i18n import Language
+from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.pipeline_events import StepErrored
+from personalscraper.push.dispatch import DispatchReport
+from tests.conftest import LoggedEvents
+
+_VIEWER = "account-viewer"
+_ADMIN = "account-admin"
+_BLIND = "account-blind"
+_HASH = "A" * 40
+
+
+class _Push:
+    """Records each fan-out; raises for the accounts in :attr:`broken`.
+
+    Attributes:
+        sent: ``(account_id, message)`` per call.
+        broken: Accounts whose send raises.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing sent."""
+        self.sent: list[tuple[str, PushMessage]] = []
+        self.broken: set[str] = set()
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            One device took it.
+
+        Raises:
+            RuntimeError: For an account in :attr:`broken`.
+        """
+        if account_id in self.broken:
+            raise RuntimeError("the channel broke")
+        self.sent.append((account_id, message))
+        return DispatchReport(delivered=1)
+
+
+def _account(account_id: str, role_id: str, language: Language) -> Account:
+    """An account on one role, speaking one language.
+
+    Args:
+        account_id: Its key.
+        role_id: Its role.
+        language: Its language.
+
+    Returns:
+        The account.
+    """
+    return Account(
+        id=account_id,
+        name=account_id,
+        email=f"{account_id}@example.org",
+        avatar="",
+        role_id=role_id,
+        password_hash=None,
+        created_at=1.0,
+        updated_at=1.0,
+        language=language,
+    )
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """An ``app.db`` with a French viewer of the trackers and an account without ``trackers.view``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    app_store.roles.insert_role(
+        Role(id=RoleId("role-seeder"), name="seeder", kind=RoleKind.ORDINARY, rights=frozenset({Right.TRACKERS_VIEW})),
+        now=1.0,
+    )
+    app_store.accounts.insert_account(_account(_VIEWER, "role-seeder", Language.FR))
+    app_store.accounts.insert_account(_account(_BLIND, "household", Language.EN))
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def push() -> _Push:
+    """The push channel's fake.
+
+    Returns:
+        The fake.
+    """
+    return _Push()
+
+
+@pytest.fixture
+def bus(store: AppStore, push: _Push) -> EventBus:
+    """A bus with the relay listening, its sends run at once and its titles faked.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+
+    Returns:
+        The bus.
+    """
+    event_bus = EventBus()
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        title_of=lambda info_hash, dispatched_path: f"title of {info_hash[:4]}",
+        defer=lambda send: send(),
+    )
+    relay.subscribe(event_bus)
+    return event_bus
+
+
+_OBLIGATION_LINK = f"/trackers?panel=torrent:{_HASH.lower()}:c411"
+_TITLED = {"title": f"title of {_HASH[:4].lower()}", "tracker": "c411"}
+
+
+@pytest.mark.parametrize(
+    ("event", "code", "params", "link"),
+    [
+        (
+            SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="seedTime"),
+            "obligation.met.seed_time",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="ratio"),
+            "obligation.met.ratio",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="removedHere"),
+            "obligation.released.removed_here",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"),
+            "obligation.released.gone_from_client",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationBreached(info_hash=_HASH, source_tracker="c411", dispatched_path=None),
+            "obligation.breached",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2),
+            "tracker.ratio_low",
+            {"tracker": "v3x", "ratio": 1.1, "threshold": 1.2},
+            "/trackers?list=trackers",
+        ),
+        (
+            TrackerDisabled(tracker="v3x", reason="unreachable", since=5),
+            "tracker.disabled",
+            {"tracker": "v3x"},
+            "/trackers?list=trackers",
+        ),
+    ],
+)
+def test_each_event_is_pushed_with_its_code_params_and_link(
+    bus: EventBus, push: _Push, event: Event, code: str, params: dict[str, object], link: str
+) -> None:
+    """DESIGN § 2.7's five events, each with the code the worker words and the page its tap lands on."""
+    bus.emit(event)
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [(_VIEWER, code, params, link)]
+
+
+def test_a_push_is_tagged_by_its_code_and_its_object(bus: EventBus, push: _Push) -> None:
+    """A repeat about one object replaces the push on screen: the tag names the code and the object (D3)."""
+    bus.emit(SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="ratio"))
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    bus.emit(TrackerDisabled(tracker="v3x", reason="unreachable", since=5))
+
+    assert [(m.code, m.tag) for _, m in push.sent] == [
+        ("obligation.met.ratio", f"obligation.met.ratio:{_HASH.lower()}:c411"),
+        ("tracker.ratio_low", "tracker.ratio_low:v3x"),
+        ("tracker.disabled", "tracker.disabled:v3x"),
+    ]
+
+
+def test_two_objects_of_one_code_give_two_tags_and_one_object_twice_gives_the_same(bus: EventBus, push: _Push) -> None:
+    """Two trackers under threshold stay both on screen; the same tracker twice replaces its own push."""
+    for tracker in ("v3x", "c411", "v3x"):
+        bus.emit(RatioAlertRaised(tracker=tracker, ratio=1.1, threshold=1.2))
+
+    tags = [m.tag for _, m in push.sent]
+    assert tags[0] != tags[1]
+    assert tags[0] == tags[2]
+
+
+def test_two_obligations_met_on_one_tracker_keep_their_own_tags(bus: EventBus, push: _Push) -> None:
+    """The torrent is part of the object: a batch of obligations met in one pass shows each of them."""
+    for info_hash in ("A" * 40, "B" * 40):
+        bus.emit(SeedObligationSatisfied(info_hash=info_hash, source_tracker="c411", satisfied_by="ratio"))
+
+    assert len({m.tag for _, m in push.sent}) == 2
+
+
+def test_an_account_without_the_right_receives_nothing(bus: EventBus, push: _Push) -> None:
+    """Two accounts, one without ``trackers.view``: one push."""
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert [account for account, _ in push.sent] == [_VIEWER]
+
+
+def test_the_admin_receives_every_type(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """The Admin role bypasses the list of rights."""
+    store.accounts.insert_account(_account(_ADMIN, SYSTEM_ROLE_ID, Language.EN))
+
+    bus.emit(TrackerDisabled(tracker="v3x", reason="unreachable", since=5))
+
+    assert sorted(account for account, _ in push.sent) == [_ADMIN, _VIEWER]
+
+
+def test_an_account_whose_access_was_cut_receives_nothing(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """A cut account may not sign in: its devices are told nothing more."""
+    store.accounts.set_sign_in_allowed(_VIEWER, allowed=False, now=2.0)
+
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert push.sent == []
+
+
+def test_a_switch_off_silences_that_type_alone(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """The account's switch of the type is honoured."""
+    store.preferences.set_enabled(_VIEWER, "tracker.ratio_low", enabled=False, now=2.0)
+
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    assert push.sent == []
+    bus.emit(TrackerDisabled(tracker="v3x", reason="unreachable", since=5))
+
+    assert [m.code for _, m in push.sent] == ["tracker.disabled"]
+
+
+def test_the_message_is_in_the_accounts_language(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """Each account is told in the language it speaks."""
+    store.accounts.insert_account(_account(_ADMIN, SYSTEM_ROLE_ID, Language.EN))
+
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert sorted((account, m.language) for account, m in push.sent) == [(_ADMIN, "en"), (_VIEWER, "fr")]
+
+
+def test_a_channel_fault_leaves_the_emitter_running_and_costs_no_other_account(
+    bus: EventBus, push: _Push, store: AppStore, logged_events: LoggedEvents
+) -> None:
+    """One account's send raises: logged, the others are still pushed, nothing reaches the emitter."""
+    store.accounts.insert_account(_account(_ADMIN, SYSTEM_ROLE_ID, Language.EN))
+    push.broken = {_VIEWER}
+
+    with logged_events() as logs:
+        bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert [account for account, _ in push.sent] == [_ADMIN]
+    assert "push_relay.send_failed" in [entry["event"] for entry in logs]
+
+
+def test_a_fault_before_the_send_never_reaches_the_emitter(push: _Push, logged_events: LoggedEvents) -> None:
+    """An ``app.db`` that cannot be read is logged by the relay itself."""
+
+    class _BrokenAccounts:
+        def holding(self, right: Right) -> list[Account]:
+            """Fail."""
+            raise RuntimeError("app.db unreadable")
+
+    relay = PushRelay(_BrokenAccounts(), None, push, defer=lambda send: send())  # type: ignore[arg-type]
+
+    with logged_events() as logs:
+        relay.on_ratio_alert_raised(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert push.sent == []
+    assert "push_relay.failed" in [entry["event"] for entry in logs]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411"),
+        SeedObligationReleased(info_hash=_HASH, source_tracker="c411"),
+    ],
+)
+def test_an_event_that_does_not_say_why_is_not_pushed(bus: EventBus, push: _Push, event: Event) -> None:
+    """The code carries the why; none is invented for an emitter that gave none."""
+    bus.emit(replace(event))
+
+    assert push.sent == []
+
+
+class _SlowPush(_Push):
+    """A channel whose send waits for :attr:`answer`, as one waiting on FCM does.
+
+    Attributes:
+        answer: Set to let the pending send go on.
+    """
+
+    def __init__(self) -> None:
+        """Start with the answer withheld."""
+        super().__init__()
+        self.answer = threading.Event()
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Wait for the answer, then record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            An empty report.
+        """
+        # Bounded, so a send made on the emitter's thread fails the test instead of hanging it.
+        self.answer.wait(timeout=2.0)
+        return super().notify_account(account_id, message)
+
+
+def test_a_send_is_deferred_off_the_emitter_and_drained_by_close(store: AppStore) -> None:
+    """The emitter does not wait for the channel; ``close`` does, and then stops listening."""
+    push = _SlowPush()
+    event_bus = EventBus()
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push)
+    relay.subscribe(event_bus)
+
+    event_bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    sent_when_emit_returned = list(push.sent)
+    answer = threading.Timer(0.2, push.answer.set)
+    answer.start()
+    relay.close()
+    sent_when_close_returned = [m.params["ratio"] for _, m in push.sent]
+    answer.join()
+    event_bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.0, threshold=1.2))
+
+    assert sent_when_emit_returned == []
+    assert sent_when_close_returned == [1.1]
+    assert len(push.sent) == 1
+
+
+def test_two_first_sends_at_once_share_one_worker(store: AppStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two threads sending first at once get one worker, so ``close`` waits for both sends."""
+    built: list[ThreadPoolExecutor] = []
+    second_is_building = threading.Event()
+
+    def build(*args: Any, **kwargs: Any) -> ThreadPoolExecutor:
+        # The first builder is held until a second one builds too, when the relay lets it.
+        built.append(ThreadPoolExecutor(*args, **kwargs))
+        if len(built) == 2:
+            second_is_building.set()
+        second_is_building.wait(timeout=0.5)
+        return built[-1]
+
+    monkeypatch.setattr(push_events, "ThreadPoolExecutor", build)
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), _Push())
+    sends = [threading.Thread(target=relay._submit, args=(lambda: None,)) for _ in range(2)]
+    for send in sends:
+        send.start()
+    for send in sends:
+        send.join()
+    relay.close()
+
+    assert len(built) == 1
+
+
+@pytest.mark.parametrize(("language", "label"), [(Language.FR, "Un torrent"), (Language.EN, "A torrent")])
+def test_a_torrent_nothing_names_is_labelled_in_the_accounts_language(
+    store: AppStore, push: _Push, language: Language, label: str
+) -> None:
+    """No title known: a neutral label in the recipient's language, never a hash."""
+    store.accounts.set_language(_VIEWER, language, now=2.0)
+    event_bus = EventBus()
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        title_of=lambda info_hash, dispatched_path: None,
+        defer=lambda send: send(),
+    )
+    relay.subscribe(event_bus)
+
+    event_bus.emit(SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"))
+
+    assert [dict(m.params) for _, m in push.sent] == [{"title": label, "tracker": "c411"}]
+
+
+_OPERATOR = "account-operator"
+
+
+@pytest.fixture
+def operator(store: AppStore) -> str:
+    """An English account holding ``system.view`` alone, beside the trackers' viewer.
+
+    Args:
+        store: The store.
+
+    Returns:
+        Its key.
+    """
+    rights = frozenset({Right.SYSTEM_VIEW})
+    store.roles.insert_role(
+        Role(id=RoleId("role-operator"), name="operator", kind=RoleKind.ORDINARY, rights=rights), now=1.0
+    )
+    store.accounts.insert_account(_account(_OPERATOR, "role-operator", Language.EN))
+    return _OPERATOR
+
+
+def _breaker_opened(breaker: str = "tmdb") -> CircuitBreakerOpened:
+    """A breaker tripping.
+
+    Args:
+        breaker: Its name.
+
+    Returns:
+        The event.
+    """
+    return CircuitBreakerOpened(
+        breaker=breaker, failure_count=5, last_error_class="Timeout", last_error_message="no answer"
+    )
+
+
+_SYSTEM_EVENTS = [
+    (
+        StepErrored(step="scrape", error_class="OSError", error_message="boom", code="step_error"),
+        "system.run_failed",
+        {"step": "scrape"},
+    ),
+    (
+        DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
+        "system.disk_full",
+        {"disk": "Disk 2"},
+    ),
+    (_breaker_opened(), "system.service_down", {"service": "tmdb"}),
+]
+
+
+@pytest.mark.parametrize(("event", "code", "params"), _SYSTEM_EVENTS)
+def test_each_system_event_is_pushed_to_system_view_holders_alone(
+    bus: EventBus, push: _Push, operator: str, event: Event, code: str, params: dict[str, object]
+) -> None:
+    """The three system events: their code and parameter, the tap on the system page, never to a trackers' viewer."""
+    bus.emit(event)
+
+    assert [(account, m.code, dict(m.params), m.link, m.language) for account, m in push.sent] == [
+        (operator, code, params, "/system", "en")
+    ]
+
+
+@pytest.mark.parametrize(("event", "code", "params"), _SYSTEM_EVENTS)
+def test_a_system_type_switched_off_is_not_sent(
+    bus: EventBus, push: _Push, store: AppStore, operator: str, event: Event, code: str, params: dict[str, object]
+) -> None:
+    """The account's switch of each system type is honoured."""
+    store.preferences.set_enabled(operator, code, enabled=False, now=2.0)
+
+    bus.emit(event)
+
+    assert push.sent == []
+
+
+def test_a_breaker_that_stays_open_is_pushed_once_until_it_closes(bus: EventBus, push: _Push, operator: str) -> None:
+    """A failed half-open probe re-opens the breaker every cooldown: one outage is one push, per service."""
+    bus.emit(_breaker_opened())
+    bus.emit(_breaker_opened())
+    bus.emit(_breaker_opened("tvdb"))
+    assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb"]
+
+    bus.emit(CircuitBreakerClosed(breaker="tmdb"))
+    bus.emit(_breaker_opened())
+
+    assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb", "tmdb"]
+
+
+def test_the_health_checks_finding_is_a_service_down_push(store: AppStore, push: _Push, operator: str) -> None:
+    """``push_health_finding``: the variant's code and parameters, under ``system.service_down``'s switch."""
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send())
+
+    relay.push_health_finding("system.service_down.log_errors", {"count": 3})
+    store.preferences.set_enabled(operator, "system.service_down", enabled=False, now=2.0)
+    relay.push_health_finding("system.service_down.log_unreadable", {})
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, "system.service_down.log_errors", {"count": 3}, "/system")
+    ]
+
+
+def test_a_bus_carries_one_relay_the_last_subscribed(store: AppStore, push: _Push, operator: str) -> None:
+    """A second relay on a bus takes the first one's place; closing the first afterwards silences nothing."""
+    event_bus = EventBus()
+    first, second = (
+        PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send()) for _ in range(2)
+    )
+    first.subscribe(event_bus)
+    second.subscribe(event_bus)
+
+    event_bus.emit(_breaker_opened())
+    first.close()
+    event_bus.emit(_breaker_opened("tvdb"))
+    second.close()
+    event_bus.emit(_breaker_opened("trakt"))
+
+    assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb"]
+
+
+def _changed(component: str, state: ServiceState) -> ServiceStateChanged:
+    """A component changing state.
+
+    Args:
+        component: Its id.
+        state: What it is now.
+
+    Returns:
+        The event.
+    """
+    kind = ComponentKind.SERVICE if component in ("web", "supervisor") else ComponentKind.DEPENDENCY
+    return ServiceStateChanged(component=component, kind=kind, state=state, since=1.0)
+
+
+def _remembering_bus(store: AppStore, push: _Push, memory: PushMemory) -> EventBus:
+    """A bus with a relay of its own over a shared memory, as another process of the environment has.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+        memory: The environment's memory.
+
+    Returns:
+        The bus.
+    """
+    event_bus = EventBus()
+    PushRelay(
+        AppStoreAccounts(store), AppStoreSwitches(store), push, memory=memory, defer=lambda send: send()
+    ).subscribe(event_bus)
+    return event_bus
+
+
+def test_a_component_down_is_pushed_once_until_it_answers_again(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """One outage, one push across processes; unknown says nothing and forgets nothing."""
+    memory = PushMemory(tmp_path / "pushed.json")
+    first, second = (_remembering_bus(store, push, memory) for _ in range(2))
+
+    first.emit(_changed("web", ServiceState.OFFLINE))
+    second.emit(_changed("web", ServiceState.UNKNOWN))
+    second.emit(_changed("web", ServiceState.OFFLINE))
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, "system.service_down", {"service": "web"}, "/system")
+    ]
+
+    second.emit(_changed("web", ServiceState.REACHABLE))
+    assert len(push.sent) == 1
+    first.emit(_changed("web", ServiceState.OFFLINE))
+
+    assert len(push.sent) == 2
+
+
+def test_the_supervisor_down_has_its_own_type(bus: EventBus, push: _Push, operator: str) -> None:
+    """``system.supervisor_down``, no parameter; the account's switch of ``service_down`` does not silence it."""
+    bus.emit(_changed("supervisor", ServiceState.OFFLINE))
+
+    assert [(account, m.code, dict(m.params)) for account, m in push.sent] == [(operator, "system.supervisor_down", {})]
+
+
+@pytest.mark.parametrize("breaker_first", [True, False])
+def test_a_dependency_and_its_breaker_are_one_outage(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, breaker_first: bool
+) -> None:
+    """Whichever of the watch and the breaker speaks first, one push; back, the next outage is pushed."""
+    event_bus = _remembering_bus(store, push, PushMemory(tmp_path / "pushed.json"))
+    outage: list[Event] = [_breaker_opened(), _changed("tmdb", ServiceState.OFFLINE)]
+
+    for event in outage if breaker_first else reversed(outage):
+        event_bus.emit(event)
+    assert len(push.sent) == 1
+
+    event_bus.emit(_changed("tmdb", ServiceState.REACHABLE))
+    event_bus.emit(_changed("tmdb", ServiceState.OFFLINE))
+
+    assert len(push.sent) == 2
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        CrossSeedRejected(info_hash="e" * 40, tracker="c411", reason="fetch_failed", source_hash=_HASH),
+        CrossSeedRejected(
+            info_hash="e" * 40, tracker="c411", reason="inject_failed", source_hash=_HASH, publication=1.0
+        ),
+        CrossSeedDraftChanged(info_hash=_HASH, tracker="c411", status="draft_missing"),
+    ],
+    ids=["a-search-candidate", "a-publication-stopped-for-another-reason", "a-draft-gone-missing"],
+)
+def test_only_an_uploads_two_failures_are_pushed(bus: EventBus, push: _Push, event: Event) -> None:
+    """A search's rejection says one candidate, never a pair's failure."""
+    bus.emit(event)
+
+    assert push.sent == []
+
+
+def test_a_publications_failure_no_device_took_is_pushed_at_its_next_announcement(store: AppStore) -> None:
+    """Nobody was told: the publication is not remembered as pushed."""
+
+    class _Deaf(_Push):
+        """Records each fan-out; no device takes it."""
+
+        def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+            """Record the fan-out, delivered to nobody."""
+            super().notify_account(account_id, message)
+            return DispatchReport(delivered=0)
+
+    deaf, event_bus = _Deaf(), EventBus()
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), deaf, defer=lambda send: send())
+    relay.subscribe(event_bus)
+    event = CrossSeedRejected(
+        info_hash="e" * 40, tracker="c411", reason="publish_failed", source_hash=_HASH, publication=1.0
+    )
+
+    event_bus.emit(event)
+    event_bus.emit(replace(event))
+
+    assert len(deaf.sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (_breaker_opened("tmdb"), _breaker_opened("tvdb")),
+        (
+            DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
+            DiskFullWarning(disk_path=Path("/Volumes/Disk 3"), free_bytes=0, threshold_bytes=0),
+        ),
+        (
+            StepErrored(step="scrape", error_class="OSError", error_message="boom", code="step_error"),
+            StepErrored(step="dispatch", error_class="OSError", error_message="boom", code="step_error"),
+        ),
+    ],
+)
+def test_two_system_objects_of_one_code_give_two_tags(
+    bus: EventBus, push: _Push, operator: str, first: Event, second: Event
+) -> None:
+    """Two services down, two full disks, two failed steps: each stays on screen."""
+    bus.emit(first)
+    bus.emit(second)
+
+    assert len({m.tag for _, m in push.sent}) == 2
+
+
+def test_the_supervisor_down_is_tagged_by_its_code_alone(bus: EventBus, push: _Push, operator: str) -> None:
+    """One supervisor, one object: the tag is the code."""
+    bus.emit(_changed("supervisor", ServiceState.OFFLINE))
+
+    assert [m.tag for _, m in push.sent] == ["system.supervisor_down"]

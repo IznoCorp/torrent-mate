@@ -1680,7 +1680,7 @@
         "type": "object"
       },
       "HealthResponse": {
-        "description": "Response model for the health-check endpoint.\n\nAttributes:\n    status: Always ``\"ok\"`` if the handler is reachable.\n    redis: ``True`` if the configured Redis instance responds to PING.\n    db: ``True`` if ``library.db`` exists at the configured data_dir path.",
+        "description": "Response model for the health-check endpoint.\n\nAttributes:\n    status: Always ``\"ok\"`` if the handler is reachable.\n    redis: ``True`` if the configured Redis instance responds to PING.\n    db: ``True`` if the environment's library store exists at the configured data_dir path.",
         "properties": {
           "db": {
             "title": "Db",
@@ -4860,7 +4860,7 @@
         "type": "object"
       },
       "TmpOrphan": {
-        "description": "A single temporary orphan entry found during a bounded filesystem sweep.\n\nMatched by the crash-recovery marker prefixes (``.tmp_dispatch_*``, its\nlegacy ``_tmp_dispatch_*`` form, ``.ingest_tmp_*``) and reported up to a\nhard cap of 100 entries.\n\nAttributes:\n    path: Absolute or relative path to the orphan entry.\n    prefix: The matched prefix (``\".tmp_dispatch_\"``,\n        ``\"_tmp_dispatch_\"`` or ``\".ingest_tmp_\"``).\n    age_s: Age of the orphan entry in seconds (``time.time() - mtime``).",
+        "description": "A single temporary orphan entry found during a bounded filesystem sweep.\n\nMatched by the crash-recovery marker prefixes (``.tmp_dispatch_*``, its\nlegacy ``_tmp_dispatch_*`` form, a film replace's ``.tmp_replace_new_*`` and\n``.tmp_replace_old_*``, ``.ingest_tmp_*``) and reported up to a hard cap of\n100 entries.\n\nAttributes:\n    path: Absolute or relative path to the orphan entry.\n    prefix: The matched prefix (``\".tmp_dispatch_\"``, ``\"_tmp_dispatch_\"``,\n        ``\".tmp_replace_new_\"``, ``\".tmp_replace_old_\"`` or ``\".ingest_tmp_\"``).\n    age_s: Age of the orphan entry in seconds (``time.time() - mtime``).",
         "properties": {
           "age_s": {
             "title": "Age S",
@@ -7067,7 +7067,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Health-check endpoint \u2014 reachable, Redis, and DB presence.\n\nBoth probes are **fail-soft**: they never raise and never block boot.\nA down Redis or missing DB returns ``false`` for that key, not a 5xx.\n\nReturns:\n    A dict with:\n    - **status**: Always ``\"ok\"`` if this handler is reachable.\n    - **redis**: ``True`` if the configured Redis instance responds to PING.\n    - **db**: ``True`` if ``library.db`` exists at the configured data_dir path.",
+        "description": "Health-check endpoint \u2014 reachable, Redis, and DB presence.\n\nBoth probes are **fail-soft**: they never raise and never block boot.\nA down Redis or missing DB returns ``false`` for that key, not a 5xx.\n\nReturns:\n    A dict with:\n    - **status**: Always ``\"ok\"`` if this handler is reachable.\n    - **redis**: ``True`` if the configured Redis instance responds to PING.\n    - **db**: ``True`` if the environment's library store exists at the configured data_dir path.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {

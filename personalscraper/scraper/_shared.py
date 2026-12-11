@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.confidence import MatchResult
 
 if TYPE_CHECKING:
@@ -40,6 +41,9 @@ class ScrapeResult:
             "restored_from_db").
         error: Error message if action is "error".
         warnings: Non-fatal issues (e.g. artwork download failure).
+        code: Why ``action`` is "error", for the step report.
+        error_class: The class of the exception behind that error, never its message.
+        reasons: The codes of ``warnings``, one each; the step report adds the item's name.
         decision_candidates: Top-5 scored candidates for the scrape-arbiter
             decision queue. Set when the item is enqueued for operator
             review (action is "queued_for_decision") or additively when
@@ -62,6 +66,9 @@ class ScrapeResult:
     action: str = "error"
     error: str | None = None
     warnings: list[str] = field(default_factory=list)
+    code: StepReasonCode | None = None
+    error_class: str | None = None
+    reasons: list[StepReason] = field(default_factory=list)
     decision_candidates: list[DecisionCandidate] | None = None
     decision_trigger: str | None = None
 

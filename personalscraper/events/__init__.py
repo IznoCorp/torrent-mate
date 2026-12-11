@@ -6,6 +6,10 @@ guarantees ``event_from_envelope`` can resolve any production event class even
 if its declaring module has not been touched by the caller's import graph
 (DESIGN §Event catalog).
 
+The catalog sits below the application layer and imports nothing from ``personalscraper.app``:
+``AccountRightsChanged`` (E8) is registered by ``personalscraper.app.accounts.events``, which
+``personalscraper.app.services`` imports in every process that can emit it.
+
 The public re-export surface mirrors the canonical catalog in
 ``docs/features/event-bus/DESIGN.md`` (§Event catalog). Importers should
 prefer the producer module (e.g. ``from personalscraper.pipeline_events
@@ -20,17 +24,28 @@ from __future__ import annotations
 from personalscraper import pipeline_events as _pipeline_events  # noqa: F401
 from personalscraper.acquire import events as _acquire_events  # noqa: F401
 from personalscraper.acquire.events import (
+    AcquisitionChanged,
+    BrokenObligationSeen,
+    CrossSeedDraftChanged,
+    CrossSeedExclusionChanged,
     CrossSeedInjected,
     CrossSeedRejected,
+    CrossSeedSearched,
     GrabFailed,
     GrabSucceeded,
+    PreprodPurgeCompleted,
+    RatioAlertRaised,
     RatioMeasured,
     SeedObligationBreached,
     SeedObligationRecorded,
+    SeedObligationReleased,
     SeedObligationSatisfied,
     SeriesFollowed,
     SeriesUnfollowed,
+    SuggestionsChanged,
     TrackerAuthFailed,
+    TrackerDisabled,
+    TrackerReenabled,
     WantedAbandoned,
     WantedEnqueued,
     WatcherRunTriggered,
@@ -58,7 +73,9 @@ from personalscraper.indexer.events import (
     BackfillSkipped,
     BackfillStarted,
     DiskFullWarning,
+    LibraryItemsDeleted,
     LibraryScanCompleted,
+    LibraryScanSkipped,
 )
 from personalscraper.pipeline_events import (
     ItemProgressed,
@@ -76,40 +93,53 @@ from personalscraper.verify import events as _verify_events  # noqa: F401
 from personalscraper.verify.events import VerifyItemDone
 
 __all__ = [
+    "AcquisitionChanged",
     "BackfillCompleted",
     "BackfillItemCompleted",
     "BackfillSkipped",
     "BackfillStarted",
+    "BrokenObligationSeen",
     "CircuitBreakerClosed",
     "CircuitBreakerHalfOpened",
     "CircuitBreakerOpened",
+    "CrossSeedDraftChanged",
+    "CrossSeedExclusionChanged",
     "CrossSeedInjected",
     "CrossSeedRejected",
+    "CrossSeedSearched",
     "DiskFullWarning",
     "GrabFailed",
     "GrabSucceeded",
     "ItemDispatched",
     "ItemProgressed",
+    "LibraryItemsDeleted",
     "LibraryScanCompleted",
+    "LibraryScanSkipped",
     "LockedCapabilityUnresolved",
     "PipelineEnded",
     "PipelinePaused",
     "PipelineResumed",
     "PipelineStarted",
+    "PreprodPurgeCompleted",
     "ProviderExhaustedEvent",
     "ProviderFallbackTriggered",
+    "RatioAlertRaised",
     "RatioMeasured",
     "RegistryBootValidated",
     "RegistryFanOutCompleted",
     "SeedObligationBreached",
     "SeedObligationRecorded",
+    "SeedObligationReleased",
     "SeedObligationSatisfied",
     "SeriesFollowed",
     "SeriesUnfollowed",
     "StepCompleted",
     "StepErrored",
     "StepStarted",
+    "SuggestionsChanged",
     "TrackerAuthFailed",
+    "TrackerDisabled",
+    "TrackerReenabled",
     "TrailerDownloaded",
     "VerifyItemDone",
     "WantedAbandoned",

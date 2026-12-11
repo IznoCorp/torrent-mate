@@ -1,0 +1,285 @@
+"""The ``health-check`` job: daemon liveness, recent log errors, a stuck lock and the full disks.
+
+Every check is fail-soft: one that itself errors is reported, never crashes. The push says one
+thing a run: the services that do not answer, named together, else what was found in the log
+(``contract/openapi.json`` ``PushCode``). A finding that persists is pushed once, again when it
+changes, and after a healthy pass. A daemon the component watch already pushed as down
+(:mod:`personalscraper.app.system.components`) is not pushed again: one outage, one push.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.app.jobs.base import JobResult
+from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
+from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
+from personalscraper.app.system.components import service_apps
+from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.disk_full import signal_full_disks
+from personalscraper.logger import LOGS_DIR, get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.supervisor.execution import RunRecorder
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+
+log = get_logger("health_check")
+
+DEFAULT_LOOKBACK_MINUTES: Final = 90
+DEFAULT_MAX_RUN_MINUTES: Final = 60
+
+# The long-running daemon of each environment that MUST have a live process. Cron apps
+# (follow-detect, grab, index-enrich, backfill-ids) legitimately sit ``pid=None`` between
+# fires. One PM2 runs them all: a check reads its own environment's daemon only.
+_REQUIRED_DAEMONS: Final[dict[Environment, tuple[str, ...]]] = {
+    Environment.PROD: ("torrentmate-supervisor",),
+    Environment.STAGING: ("personalscraper-preprod-watch",),
+    Environment.DEV: ("torrentmate-supervisor-dev",),
+}
+
+# Events that are noise, not failures, and must not trigger an alert.
+_BENIGN_EVENTS = frozenset(
+    {
+        "indexer.spotlight.flag_ignored_macfuse",  # macFUSE ghost inodes — operator directive: ignore
+    }
+)
+
+
+#: The push codes of what a run found: a service that does not answer, or something in the log.
+_SERVICE_DOWN: Final = "system.service_down"
+_LOG_ERRORS: Final = "system.service_down.log_errors"
+_LOG_UNREADABLE: Final = "system.service_down.log_unreadable"
+
+
+class _Anomaly(str):
+    """An anomaly line carrying what its push says; a plain ``str`` everywhere else.
+
+    Attributes:
+        code: The push code.
+        params: Its parameters.
+    """
+
+    code: str
+    params: dict[str, str | float]
+
+    def __new__(cls, line: str, code: str, **params: str | float) -> _Anomaly:
+        """Build the line with its push.
+
+        Args:
+            line: The anomaly, as logged and printed.
+            code: The push code.
+            **params: The code's parameters.
+
+        Returns:
+            The line.
+        """
+        anomaly = super().__new__(cls, line)
+        anomaly.code = code
+        anomaly.params = params
+        return anomaly
+
+
+def check_daemons() -> list[str]:
+    """Return anomaly strings for any daemon this environment requires that is not truly running.
+
+    Returns:
+        One string per unhealthy required daemon (empty when all are live).
+    """
+    anomalies: list[str] = []
+    try:
+        raw = subprocess.run(
+            ["pm2", "jlist"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        apps = {a.get("name"): a for a in json.loads(raw.stdout or "[]")}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        line = f"pm2 jlist failed ({type(exc).__name__}: {exc}) — cannot verify daemons"
+        return [_Anomaly(line, _SERVICE_DOWN, service="PM2")]
+
+    for name in _REQUIRED_DAEMONS[current_environment()]:
+        app_entry = apps.get(name)
+        if app_entry is None:
+            anomalies.append(_Anomaly(f"{name}: not registered in PM2", _SERVICE_DOWN, service=name))
+            continue
+        status = app_entry.get("pm2_env", {}).get("status")
+        pid = app_entry.get("pid")
+        if status != "online" or not pid:
+            line = f"{name}: status={status!r} pid={pid!r} (expected online with a live pid)"
+            anomalies.append(_Anomaly(line, _SERVICE_DOWN, service=name))
+    return anomalies
+
+
+def check_recent_errors(lookback_minutes: int, logs_dir: Path) -> list[str]:
+    """Scan the JSON log for ``error``-level lines within the lookback window.
+
+    Args:
+        lookback_minutes: How far back to consider a log line recent.
+        logs_dir: The directory holding ``personalscraper.json``.
+
+    Returns:
+        Up to 5 anomaly strings summarising recent errors (empty when none).
+    """
+    log_path = logs_dir / "personalscraper.json"
+    if not log_path.exists():
+        return []
+    cutoff = datetime.now() - timedelta(minutes=lookback_minutes)
+    hits: list[str] = []
+    try:
+        # Tail-ish: only the last slice matters; read all but keep it bounded.
+        lines = log_path.read_text(errors="replace").splitlines()[-4000:]
+    except OSError as exc:
+        return [_Anomaly(f"cannot read {log_path.name} ({exc})", _LOG_UNREADABLE)]
+
+    for line in lines:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("level") != "error":
+            continue
+        event = d.get("event", "")
+        if event in _BENIGN_EVENTS:
+            continue
+        ts_raw = d.get("timestamp", "")
+        try:
+            ts = datetime.fromisoformat(ts_raw.replace("Z", ""))
+        except ValueError:
+            ts = None
+        if ts is not None and ts < cutoff:
+            continue
+        hits.append(f"{ts_raw[-19:]} {event}")
+    if not hits:
+        return []
+    heading = f"{len(hits)} error log line(s) in the last {lookback_minutes}min:"
+    summary: list[str] = [_Anomaly(heading, _LOG_ERRORS, count=len(hits))]
+    summary.extend(f"  • {h}" for h in hits[-5:])
+    return summary
+
+
+def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
+    """Report a pipeline.lock that has been held longer than a run should take.
+
+    Args:
+        config: Loaded configuration.
+        max_run_minutes: Age beyond which a held lock is considered stuck.
+
+    Returns:
+        A one-element anomaly list when the lock looks stuck, else empty.
+    """
+    from personalscraper.lock import is_lock_held  # noqa: PLC0415
+
+    lock_path = Path(config.paths.data_dir) / "pipeline.lock"
+    if not lock_path.exists() or not is_lock_held(lock_path):
+        return []
+    try:
+        age_min = (datetime.now().timestamp() - lock_path.stat().st_mtime) / 60
+    except OSError:
+        return []
+    if age_min > max_run_minutes:
+        line = f"pipeline.lock held for {age_min:.0f}min (> {max_run_minutes}min) — a run may be stuck"
+        return [_Anomaly(line, _SERVICE_DOWN, service="pipeline")]
+    return []
+
+
+def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
+    """Push what the run found, once: the services that do not answer, else the log's finding.
+
+    A daemon the component watch pushed as down and has not seen back is left out of both.
+
+    Args:
+        config: The loaded configuration.
+        settings: The loaded settings.
+        anomalies: The run's anomaly lines.
+    """
+    memory = push_memory_of(config)
+    told = {
+        app
+        for component, app in service_apps(current_environment()).items()
+        if memory.recall(component_entry(component))
+    }
+    found = [line for line in anomalies if isinstance(line, _Anomaly) and line.params.get("service") not in told]
+    if not found:
+        return
+    down = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]
+    if down:
+        push_health_finding(config, settings, _SERVICE_DOWN, {"service": ", ".join(down)})
+    else:
+        push_health_finding(config, settings, found[0].code, found[0].params)
+
+
+def run(
+    config: Config | None,
+    settings: Settings | None,
+    *,
+    event_bus: EventBus,
+    row: RunRecorder | None,
+    lookback_minutes: int = DEFAULT_LOOKBACK_MINUTES,
+    max_run_minutes: int = DEFAULT_MAX_RUN_MINUTES,
+    no_alert: bool = False,
+    detect: Callable[[], list[str]] | None = None,
+    on_report: Callable[[list[str]], None] | None = None,
+) -> JobResult:
+    """Check the daemons, the recent log errors, the lock and the disks, and push what is wrong.
+
+    A full disk is signalled as ``DiskFullWarning`` until its push was asked, once per crossing;
+    it is not an anomaly of this report. The push is best-effort and never changes the code.
+
+    Args:
+        config: Loaded configuration; needed unless *detect* is given with *no_alert*.
+        settings: Loaded settings; needed unless *no_alert*.
+        event_bus: Where the full disks are signalled.
+        row: The caller's run row, or ``None``.
+        lookback_minutes: Recent-error scan window.
+        max_run_minutes: Held-lock age beyond which the pipeline is stuck.
+        no_alert: Signal and push nothing.
+        detect: The checks, answering their anomaly lines; ``None`` runs the three above.
+        on_report: Told the anomaly lines (empty when healthy), before anything is pushed.
+
+    Returns:
+        Code 0 when healthy, 1 when anything was found, with the number of findings.
+    """
+    if detect is None:
+        assert config is not None
+        anomalies = check_daemons()
+        anomalies += check_recent_errors(lookback_minutes, LOGS_DIR)
+        anomalies += check_stuck_lock(config, max_run_minutes)
+    else:
+        anomalies = detect()
+    # --no-alert signals nothing, and so leaves the next pass its crossing to signal.
+    if not no_alert:
+        assert config is not None
+        assert settings is not None
+        push_relay = attach_push_relay(config, settings, event_bus)
+        try:
+            signal_full_disks(config, event_bus, push_memory_of(config))
+        finally:
+            push_relay.close()
+
+    # One finding per anomaly line carrying a push: the log's own bullets are its detail.
+    counts = {"anomalies": sum(isinstance(line, _Anomaly) for line in anomalies)}
+    if not anomalies:
+        if not no_alert:
+            assert config is not None
+            rearm_health_finding(config)
+        log.info("health_check_ok")
+    else:
+        log.warning("health_check_anomalies", count=len(anomalies), anomalies=anomalies)
+    if on_report is not None:
+        on_report(anomalies)
+    if anomalies and not no_alert:
+        assert config is not None
+        assert settings is not None
+        _push(config, settings, anomalies)
+    if row is not None:
+        row.record_counts(counts)
+    return JobResult(1 if anomalies else 0, counts)

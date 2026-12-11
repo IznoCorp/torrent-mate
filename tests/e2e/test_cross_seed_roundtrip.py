@@ -37,7 +37,7 @@ from personalscraper.core.tags import SEED_PURE
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
     _TRACKER_C411,
-    _TRACKER_TR4KER,
+    _TRACKER_DRAUPNIRR,
     FakeTorrentClient,
     FakeTracker,
     FakeTransport,
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> "Iterator[ConcreteAcquireStore]":
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """Yield a real :class:`ConcreteAcquireStore` on ``tmp_path/acquire.db``.
 
     Mirrors the integration-level fixture in
@@ -116,21 +116,21 @@ class TestCrossSeedRoundtrip:
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
         # Fake transport returning the matching .torrent bytes.
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         # Fake tracker returning one candidate.
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         injected_events: list[CrossSeedInjected] = []
@@ -156,8 +156,8 @@ class TestCrossSeedRoundtrip:
 
         # SeedObligation was persisted.
         obligations = store.seed.find_active_under(Path(item.save_path))
-        assert any(o.source_tracker == _TRACKER_TR4KER for o in obligations), (
-            f"Expected a SeedObligation with source_tracker={_TRACKER_TR4KER!r} "
+        assert any(o.source_tracker == _TRACKER_DRAUPNIRR for o in obligations), (
+            f"Expected a SeedObligation with source_tracker={_TRACKER_DRAUPNIRR!r} "
             f"under {item.save_path!r}, got {obligations!r}"
         )
 
@@ -168,7 +168,7 @@ class TestCrossSeedRoundtrip:
     def test_watcher_predicate_ignores_seed_pure(self) -> None:
         """Watcher work predicate (W7) excludes SEED_PURE-tagged torrents.
 
-        When a completed hash is present in ``seed_pure_hashes``, the watcher's
+        When a completed hash is present in ``triage_skipped_hashes``, the watcher's
         work-set computation subtracts it, producing an empty ``cross_seed_new``
         set → no FIRE_RUN → IDLE.
 
@@ -181,7 +181,7 @@ class TestCrossSeedRoundtrip:
         inp = WatcherInput(
             completed_hashes=frozenset({"abc123"}),
             ingested_hashes=frozenset(),
-            seed_pure_hashes=frozenset({"abc123"}),  # same hash is SEED_PURE
+            triage_skipped_hashes=frozenset({"abc123"}),  # same hash is SEED_PURE
             sentinel_present=False,
             pipeline_lock_held=False,
             now=1_000_000.0,

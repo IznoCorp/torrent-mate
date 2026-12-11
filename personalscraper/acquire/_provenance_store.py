@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from personalscraper.acquire._store_rows import _media_ref_from_json, _media_ref_to_json
+from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -120,7 +121,7 @@ def provenance_row_is_stuck(
     return exists_fn(row.current_path)
 
 
-def journey_release_name(row: "ProvenanceRow | None") -> str | None:
+def journey_release_name(row: ProvenanceRow | None) -> str | None:
     """Return the release ACTUALLY grabbed for this journey, or None when unknown.
 
     A card that shows only the wanted media's title cannot distinguish the film from a
@@ -288,8 +289,8 @@ class _ProvenanceSubStore:
         try:
             with self._write_tx(self._conn):
                 self._conn.execute(sql, params)
-        except Exception as exc:  # noqa: BLE001 — advisory: a provenance write never fails a step
-            log.error(  # noqa: TRY400 — the traceback is carried by exc_info, not by log.exception's level
+        except Exception as exc:  # advisory: a provenance write never fails a step
+            log.error(  # the traceback is carried by exc_info, not by log.exception's level
                 "acquire.provenance.write_failed",
                 error=str(exc),
                 error_type=type(exc).__name__,
@@ -348,6 +349,54 @@ class _ProvenanceSubStore:
                 release_name,
             ),
         )
+
+    def carry(self, row: ProvenanceRow) -> CarriedAnswer:
+        """Write a journey with its own dates, never over one (a carried write).
+
+        Unlike the other writes this one is NOT best-effort: the reprise must know what it wrote, so
+        an error is raised. Only the facts of a journey still on its way are written: its identity,
+        its follow, its paths and the dates of the stages it reached.
+
+        Args:
+            row: The journey; its hash is stored in lower case.
+
+        Returns:
+            ``carried``; ``already there`` when the hash holds the same facts; ``differs`` when it
+            holds others, which are left.
+        """
+        facts: dict[str, object] = {
+            "followed_id": row.followed_id,
+            "media_ref_json": None if row.media_ref is None else _media_ref_to_json(row.media_ref),
+            "kind": row.kind,
+            "ingest_path": row.ingest_path,
+            "current_path": row.current_path,
+            "scraped_ref_json": None if row.scraped_ref is None else _media_ref_to_json(row.scraped_ref),
+            "grabbed_at": row.grabbed_at,
+            "ingested_at": row.ingested_at,
+            "scraped_at": row.scraped_at,
+            "status": row.status,
+            "release_name": row.release_name,
+            "reconstructed_at": row.reconstructed_at,
+            "season": row.season,
+            "episode": row.episode,
+            "estimated_stages": row.estimated_stages,
+        }
+        columns = ", ".join(facts)
+        info_hash = row.info_hash.lower()
+        with self._write_tx(self._conn):
+            held = self._conn.execute(
+                f"SELECT {columns} FROM staging_provenance WHERE info_hash = ?",  # noqa: S608 — fixed names
+                (info_hash,),
+            ).fetchone()
+            if held is not None:
+                same = tuple(held) == tuple(facts.values())
+                return CarriedAnswer.ALREADY_THERE if same else CarriedAnswer.DIFFERS
+            marks = ", ".join("?" for _ in facts)
+            self._conn.execute(
+                f"INSERT INTO staging_provenance (info_hash, {columns}) VALUES (?, {marks})",  # noqa: S608
+                (info_hash, *facts.values()),
+            )
+        return CarriedAnswer.CARRIED
 
     def set_ingest(self, info_hash: str, *, ingest_path: str, ingested_at: int, run_uid: str | None = None) -> None:
         """Record the staging folder at ingest (UPDATE-only — no-op if untracked).
@@ -450,6 +499,22 @@ class _ProvenanceSubStore:
         folder holds no tracked item (a manual/direct item).
         """
         self._write_by_hashes("current_path = ?", (new_path,), self.hashes_under(old_path))
+
+    def close_path(self, path: str) -> None:
+        """Take the tracked SUBTREE at a removed folder out of every folder.
+
+        Every open row whose ``current_path`` is *path* or lives under it keeps its journey (its
+        stages, dates and status) with no ``current_path``: no later folder of that name is taken
+        for it. The status stays: the closed statuses both say « reached the library », which a
+        removed item did not. :meth:`prune_stale` leaves such a row in place.
+
+        Resolves by path, writes by ``info_hash``. UPDATE-only — a no-op when the folder holds no
+        tracked item.
+
+        Args:
+            path: Where the removed folder was.
+        """
+        self._write_by_hashes("current_path = NULL", (), self.hashes_under(path))
 
     def record_dispatch_by_path(
         self, staging_path: str, *, dispatch_path: str, dispatched_at: int, run_uid: str | None = None
@@ -563,7 +628,7 @@ class _ProvenanceSubStore:
             self._conn.row_factory = sqlite3.Row
             row = self._conn.execute(
                 f"SELECT * FROM staging_provenance {where}",
-                params,  # noqa: S608 — fixed literals
+                params,  # fixed literals
             ).fetchone()
             return _row_to_provenance(row) if row is not None else None
         except Exception as exc:  # noqa: BLE001 — fail-soft: a read error is a miss, never a crash

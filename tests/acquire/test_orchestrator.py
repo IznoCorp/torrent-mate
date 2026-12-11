@@ -47,7 +47,6 @@ from personalscraper.acquire.orchestrator import (
     rank_candidates,
 )
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api._units import ByteSize
 from personalscraper.api.torrent._base import TorrentSource
 from personalscraper.api.torrent._contracts import TorrentAdder
 from personalscraper.api.tracker._base import TrackerResult
@@ -57,12 +56,13 @@ from personalscraper.conf.models.acquire import BandwidthConfig
 from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
 
 _RESOLVE = "personalscraper.acquire._resolve_walk.resolve_source"
 
 
 def _make_wanted(
-    kind: 'Literal["movie", "episode", "season"]' = "movie",
+    kind: Literal["movie", "episode", "season"] = "movie",
     tvdb_id: int = 12345,
     season: int | None = None,
 ) -> WantedItem:
@@ -281,11 +281,11 @@ class _StalenessFakeRegistry:
         return self._search_outcome
 
     def transports(self) -> dict[str, object]:
-        """Return ``{}`` on the FIRST call (boot blip), ``{tr4ker: ...}`` after."""
+        """Return ``{}`` on the FIRST call (boot blip), ``{draupnirr: ...}`` after."""
         self.transports_calls += 1
         if self.transports_calls == 1:
             return {}
-        return {"tr4ker": self._recovered}
+        return {"draupnirr": self._recovered}
 
 
 def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
@@ -293,17 +293,17 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
 
     Transports are read FRESH at grab time, not from a boot snapshot.
 
-    Drives one grab whose top result is a tr4ker hit with a RELATIVE
+    Drives one grab whose top result is a draupnirr hit with a RELATIVE
     ``/torrents/7/download`` url (no magnet → needs a transport). The fake
     registry returns an EMPTY transports map on its first call (simulating a
     transient boot blip that dropped the tracker) and the recovered
-    ``{"tr4ker": <transport>}`` on every later call. With the boot-snapshot bug
+    ``{"draupnirr": <transport>}`` on every later call. With the boot-snapshot bug
     the orchestrator would hand ``resolve_source`` the empty map → no transport
     → ``fetch_failed``. The fix reads ``transports()`` at grab time, so
     ``resolve_source`` receives the recovered transport and the add path runs.
     """
     tracker_result = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="7",
         title="Some Show 2024 1080p WEB x265-GRP",
         size=ByteSize(3_000_000_000),
@@ -318,7 +318,7 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
         trackers_queried=1,
         trackers_errored=0,
     )
-    recovered_transport = MagicMock(name="tr4ker_transport")
+    recovered_transport = MagicMock(name="draupnirr_transport")
     registry = _StalenessFakeRegistry(search_outcome=search_outcome, recovered_transport=recovered_transport)
 
     torrent_client = MagicMock(spec=TorrentAdder)
@@ -363,11 +363,11 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
     torrent_client.add.assert_called_once()
     assert not [e for e in spy.events if isinstance(e, GrabFailed)]
 
-    # resolve_source received the FRESH recovered map containing tr4ker — proving
+    # resolve_source received the FRESH recovered map containing draupnirr — proving
     # the orchestrator did NOT reuse the empty boot snapshot consumed above. The
     # registry's transports() was called at grab time (the 2nd call: boot blip +
     # the live grab-time read).
-    assert captured["transports"] == {"tr4ker": recovered_transport}
+    assert captured["transports"] == {"draupnirr": recovered_transport}
     assert registry.transports_calls >= 2
 
 
@@ -491,7 +491,7 @@ def test_a_broken_tracker_does_not_stop_the_walk_at_a_healthy_sibling() -> None:
     good_source = MagicMock(spec=TorrentSource)
     with patch(_RESOLVE) as mock_resolve:
         mock_resolve.side_effect = [
-            TrackerAuthError(provider="tr4ker", http_status=403, message="forbidden"),
+            TrackerAuthError(provider="draupnirr", http_status=403, message="forbidden"),
             good_source,
         ]
         outcome = orchestrator.grab(_make_wanted(), QualityProfile())
@@ -606,6 +606,24 @@ def test_all_trackers_errored_retryable_not_abandoned() -> None:
     assert [e for e in spy.events if isinstance(e, GrabFailed)]
     # Distinct from a clean no_candidates → must NOT abandon.
     assert not [e for e in spy.events if isinstance(e, WantedAbandoned)]
+
+
+def test_partial_outage_grab_retryable_trackers_degraded_not_abandoned() -> None:
+    """One tracker errored, the other empty → RETRYABLE trackers_degraded, never an AssertionError.
+
+    The search chain concludes ``trackers_degraded`` (not ``available``), and grab() must map it like the
+    other inconclusive outcomes: nothing grabbed, a retryable reason recorded, the row not abandoned.
+    """
+    outcome_partial = SearchOutcome(results=[], trackers_queried=2, trackers_errored=1)
+    orchestrator, spy, _registry, torrent_client, _seed = _make_orchestrator(search_outcome=outcome_partial)
+    outcome = orchestrator.grab(_make_wanted(), QualityProfile())
+
+    assert outcome.disposition == "retryable"
+    assert outcome.reason == "trackers_degraded"
+    assert [e for e in spy.events if isinstance(e, GrabFailed)]
+    assert not [e for e in spy.events if isinstance(e, WantedAbandoned)]
+    assert torrent_client is not None
+    torrent_client.add.assert_not_called()
 
 
 def test_clean_zero_hits_not_found_no_candidates() -> None:
@@ -954,7 +972,7 @@ def test_search_no_matching_season_wrong_series_regression() -> None:
     def _wanted_series_title(item: WantedItem) -> str | None:
         return "Les Groos"
 
-    orchestrator._title_resolver = _wanted_series_title  # noqa: SLF001 — test wiring of the D3 seam
+    orchestrator._title_resolver = _wanted_series_title  # test wiring of the D3 seam
 
     season_item = WantedItem(
         media_ref=MediaRef(tvdb_id=478476),
@@ -995,7 +1013,7 @@ def test_search_no_matching_episode_wrong_series_regression() -> None:
     def _wanted_series_title(item: WantedItem) -> str | None:
         return "Les Groos"
 
-    orchestrator._title_resolver = _wanted_series_title  # noqa: SLF001 — test wiring of the D3 seam
+    orchestrator._title_resolver = _wanted_series_title  # test wiring of the D3 seam
 
     episode_item = WantedItem(
         media_ref=MediaRef(tvdb_id=478476),
@@ -1038,8 +1056,8 @@ def test_search_no_matching_episode_wrong_series_with_both_resolvers_regression(
     def _wanted_series_original_title(item: WantedItem) -> str | None:
         return "The Groos"
 
-    orchestrator._title_resolver = _wanted_series_title  # noqa: SLF001 — test wiring of the D3 seam
-    orchestrator._original_title_resolver = _wanted_series_original_title  # noqa: SLF001 — same seam
+    orchestrator._title_resolver = _wanted_series_title  # test wiring of the D3 seam
+    orchestrator._original_title_resolver = _wanted_series_original_title  # same seam
 
     episode_item = WantedItem(
         media_ref=MediaRef(tvdb_id=478476),
@@ -1392,7 +1410,7 @@ def test_search_pass_accepts_original_language_release(followed_id: int = 34) ->
     registry.search_candidates.return_value = SearchOutcome(results=[release], trackers_queried=1, trackers_errored=0)
     registry.transports.return_value = {"c411": MagicMock()}
 
-    def _build(original_title_resolver: "object | None") -> GrabOrchestrator:
+    def _build(original_title_resolver: object | None) -> GrabOrchestrator:
         kwargs: dict[str, object] = {}
         if original_title_resolver is not None:
             kwargs["original_title_resolver"] = original_title_resolver
@@ -1442,7 +1460,7 @@ class TestOriginalTitleRetryQuery:
             bandwidth=BandwidthConfig(),
         )
 
-    def _registry(self, by_query: "dict[str, list[TrackerResult]]", *, errored: int = 0) -> MagicMock:
+    def _registry(self, by_query: dict[str, list[TrackerResult]], *, errored: int = 0) -> MagicMock:
         registry = MagicMock()
 
         def _search(query: str, _media_type: object, _year: object) -> SearchOutcome:
@@ -1456,7 +1474,7 @@ class TestOriginalTitleRetryQuery:
         registry.transports.return_value = {"c411": MagicMock()}
         return registry
 
-    def _queries(self, registry: MagicMock) -> "list[str]":
+    def _queries(self, registry: MagicMock) -> list[str]:
         return [c.args[0] for c in registry.search_candidates.call_args_list]
 
     def test_movie_junk_only_fr_query_retries_and_finds(self) -> None:
@@ -1650,7 +1668,7 @@ def _make_season_result(
 ) -> TrackerResult:
     """Build a tracker result for season-pack filter tests."""
     return TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="test",
         title=title,
         size=ByteSize(10_000_000_000),
@@ -1936,7 +1954,7 @@ def test_rank_season_media_kind_uses_season_tiers() -> None:
 
     # 80 GB — above the 50GB season tier
     big = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="s1",
         title="Show.S01.Complete.1080p",
         size=ByteSize(80_000_000_000),
@@ -1945,7 +1963,7 @@ def test_rank_season_media_kind_uses_season_tiers() -> None:
     )
     # 15 GB — below the 50GB season tier, but above the 10GB generic tier
     below_season_tier = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="s2",
         title="Show.S01.Complete.720p",
         size=ByteSize(15_000_000_000),

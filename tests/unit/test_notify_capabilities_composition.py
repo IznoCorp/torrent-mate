@@ -13,29 +13,12 @@ from unittest.mock import MagicMock
 
 from personalscraper.api.notify._contracts import HealthChecker, Notifier
 from personalscraper.api.notify.healthchecks import HealthcheckClient
-from personalscraper.api.notify.telegram import TelegramNotifier
-
-
-def _telegram() -> TelegramNotifier:
-    """Build a :class:`TelegramNotifier` with a mock HTTP transport."""
-    transport = MagicMock()
-    return TelegramNotifier(transport=transport, chat_id="42")
 
 
 def _healthcheck() -> HealthcheckClient:
     """Build a :class:`HealthcheckClient` with a mock HTTP transport."""
     transport = MagicMock()
     return HealthcheckClient(transport=transport)
-
-
-def test_telegram_notifier_is_notifier_isinstance() -> None:
-    """``TelegramNotifier`` satisfies :class:`Notifier` via structural subtyping."""
-    assert isinstance(_telegram(), Notifier)
-
-
-def test_telegram_notifier_not_health_checker_isinstance() -> None:
-    """``TelegramNotifier`` does not advertise the :class:`HealthChecker` capability."""
-    assert not isinstance(_telegram(), HealthChecker)
 
 
 def test_healthcheck_client_is_health_checker_isinstance() -> None:

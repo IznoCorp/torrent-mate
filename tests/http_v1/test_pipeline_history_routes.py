@@ -1,0 +1,327 @@
+"""The history on v1 (K8 DESIGN § 2.3): ``readPipelineHistory``, a page of runs, and ``readRun``, one in full.
+
+The times go out in ISO 8601 UTC. A page that cannot be read answers ``degraded``; one run that
+cannot be read is refused, never « not found ».
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.history.reads import QUIET_COMMANDS
+from personalscraper.conf.models.config import Config
+from personalscraper.indexer.db import ensure_library_schema
+
+_VIEW = frozenset({Right.SYSTEM_VIEW})
+# 2026-08-14T05:08:00+00:00.
+_START = 1_786_684_080.0
+
+
+@pytest.fixture
+def library(test_config: Config) -> Path:
+    """The environment's ``library.db``, migrated.
+
+    Args:
+        test_config: The synthetic configuration.
+
+    Returns:
+        The store's path.
+    """
+    assert test_config.indexer.db_path is not None
+    path = Path(test_config.indexer.db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_library_schema(path)
+    return path
+
+
+def _row(
+    db_path: Path,
+    uid: str,
+    *,
+    started_at: float = _START,
+    outcome: str = "success",
+    kind: str = "pipeline",
+    command: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
+    options_json: str | None = None,
+    error: str | None = None,
+    output_tail: str | None = None,
+) -> None:
+    """Insert one ``pipeline_run`` row, ended 10 s after its start unless it still runs.
+
+    Args:
+        db_path: ``library.db``.
+        uid: The run's uid.
+        started_at: When it started, epoch seconds.
+        outcome: How it ended, or ``running``.
+        kind: ``pipeline`` or ``maintenance``.
+        command: Its command.
+        steps: Its ``steps_json`` entries.
+        options_json: Its options.
+        error: Its recorded error.
+        output_tail: Its output's tail.
+    """
+    ended_at = None if outcome == "running" else started_at + 10
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, error,"
+            " kind, command, options_json, output_tail) VALUES (?, 'web', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                uid,
+                started_at,
+                ended_at,
+                outcome,
+                json.dumps(steps or []),
+                error,
+                kind,
+                command,
+                options_json,
+                output_tail,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _uids(client: TestClient, query: str = "") -> tuple[list[str], int]:
+    """The uids of a page, and the total.
+
+    Args:
+        client: The signed-in client.
+        query: The query string, with its ``?``.
+
+    Returns:
+        ``(uids, total)``.
+    """
+    response = client.get(f"/pipeline/history{query}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["degraded"] is False
+    return [run["runUid"] for run in body["runs"]], body["total"]
+
+
+class TestReadTheHistory:
+    """``GET /pipeline/history``."""
+
+    def test_a_run_as_the_list_carries_it(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """Its times in ISO UTC, its counts, the failing step, how many it blocked."""
+        steps = [
+            {"name": "ingest", "status": "success", "success_count": 3, "skip_count": 1},
+            {"name": "verify", "status": "success", "counts": {"blocked": 2}},
+            {"name": "dispatch", "status": "error", "error_count": 1},
+        ]
+        _row(library, "run-1", outcome="error", steps=steps)
+
+        response = v1_client(rights=_VIEW).get("/pipeline/history")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["total"], body["degraded"]) == (1, False)
+        run = body["runs"][0]
+        assert run["startedAt"] == "2026-08-14T05:08:00+00:00"
+        assert run["endedAt"] == "2026-08-14T05:08:10+00:00"
+        assert (run["runUid"], run["trigger"], run["dryRun"], run["outcome"]) == ("run-1", "web", False, "error")
+        assert (run["kind"], run["command"], run["durationS"]) == ("pipeline", None, 10.0)
+        assert (run["failedStep"], run["blockedCount"], run["subject"]) == ("dispatch", 2, None)
+        assert run["steps"][0] == {
+            "name": "ingest",
+            "status": "success",
+            "successCount": 3,
+            "skipCount": 1,
+            "errorCount": None,
+            "unmatchedCount": None,
+            "counts": None,
+        }
+
+    def test_a_run_still_going_has_no_end(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """``running``, no end and no duration."""
+        _row(library, "run-1", outcome="running")
+
+        run = v1_client(rights=_VIEW).get("/pipeline/history").json()["runs"][0]
+
+        assert (run["outcome"], run["endedAt"], run["durationS"], run["failedStep"]) == ("running", None, None, None)
+
+    def test_a_mediums_passage_names_it(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """A tunnel's row carries its title as ``subject``, and names no command."""
+        _row(library, "run-1", command="tunnel", options_json=json.dumps({"subject": "A Film"}))
+
+        run = v1_client(rights=_VIEW).get("/pipeline/history").json()["runs"][0]
+
+        assert (run["subject"], run["command"]) == ("A Film", None)
+
+    def test_a_page_is_a_slice_of_the_total(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """``limit`` and ``offset`` cut, the total does not move."""
+        for index in range(5):
+            _row(library, f"run-{index}", started_at=_START + index)
+        client = v1_client(rights=_VIEW)
+
+        assert _uids(client, "?limit=2&offset=1") == (["run-3", "run-2"], 5)
+        assert _uids(client, "?offset=9") == ([], 5)
+
+    @pytest.mark.parametrize(
+        ("query", "expected"),
+        [
+            ("", ["run-2", "run-1", "run-0"]),
+            ("?sort=-started_at", ["run-2", "run-1", "run-0"]),
+            ("?sort=started_at", ["run-0", "run-1", "run-2"]),
+        ],
+        ids=["default", "newest", "oldest"],
+    )
+    def test_both_sorts(
+        self, v1_client: Callable[..., TestClient], library: Path, query: str, expected: list[str]
+    ) -> None:
+        """Newest first unless asked otherwise."""
+        for index in range(3):
+            _row(library, f"run-{index}", started_at=_START + index)
+
+        assert _uids(v1_client(rights=_VIEW), query) == (expected, 3)
+
+    @pytest.mark.parametrize(
+        ("query", "expected"),
+        [
+            ("", ["command", "pass"]),
+            ("?kind=all", ["command", "pass"]),
+            ("?kind=pipeline", ["pass"]),
+            ("?kind=maintenance", ["command"]),
+        ],
+        ids=["default", "all", "pipeline", "maintenance"],
+    )
+    def test_the_three_kinds(
+        self, v1_client: Callable[..., TestClient], library: Path, query: str, expected: list[str]
+    ) -> None:
+        """Each keeps its own, and counts only them."""
+        _row(library, "pass", started_at=_START)
+        _row(library, "command", started_at=_START + 1, kind="maintenance", command="library-gc")
+
+        assert _uids(v1_client(rights=_VIEW), query) == (expected, len(expected))
+
+    def test_a_quiet_pass_that_succeeded_is_not_listed(
+        self, v1_client: Callable[..., TestClient], library: Path
+    ) -> None:
+        """A failed one is."""
+        command = sorted(QUIET_COMMANDS)[0]
+        _row(library, "quiet", kind="maintenance", command=command)
+        _row(library, "failed", kind="maintenance", command=command, outcome="error")
+
+        assert _uids(v1_client(rights=_VIEW)) == (["failed"], 1)
+
+    def test_a_history_that_cannot_be_read_is_degraded(
+        self, v1_client: Callable[..., TestClient], library: Path
+    ) -> None:
+        """200 with ``degraded``, never a short list passing for a whole one."""
+        library.write_bytes(b"not a database")
+
+        response = v1_client(rights=_VIEW).get("/pipeline/history")
+
+        assert response.status_code == 200
+        assert response.json() == {"runs": [], "total": 0, "degraded": True}
+
+    @pytest.mark.parametrize("query", ["?sort=ended_at", "?kind=other", "?limit=many"])
+    def test_a_parameter_outside_the_contract_is_invalid(
+        self, v1_client: Callable[..., TestClient], query: str
+    ) -> None:
+        """400 ``request.invalid``."""
+        response = v1_client(rights=_VIEW).get(f"/pipeline/history{query}")
+
+        assert (response.status_code, response.json()["code"]) == (400, "request.invalid")
+
+    def test_it_asks_the_right_to_view_the_system(self, v1_client: Callable[..., TestClient]) -> None:
+        """``pipeline.control`` alone does not read."""
+        response = v1_client(rights=frozenset({Right.PIPELINE_CONTROL})).get("/pipeline/history")
+
+        assert (response.status_code, response.json()["code"]) == (403, "right.missing")
+
+
+class TestReadOneRun:
+    """``GET /pipeline/history/{runUid}``."""
+
+    def test_a_run_in_full(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """Each step's times and reason codes, the error, the options and the output."""
+        steps = [
+            {
+                "name": "ingest",
+                "status": "success",
+                "started_at": _START,
+                "ended_at": _START + 4,
+                "success_count": 1,
+                "reason_codes": [{"code": "step.ingest.copied", "params": {"name": "A.Film.mkv"}}],
+            },
+            {
+                "name": "sort",
+                "status": "error",
+                "started_at": _START + 4,
+                "ended_at": _START + 5,
+                "reason_codes": [{"code": "step.more", "params": {"count": 3}}],
+            },
+            {"name": "clean", "status": "success"},
+        ]
+        _row(
+            library,
+            "run-1",
+            outcome="error",
+            kind="maintenance",
+            command="library-gc",
+            steps=steps,
+            error="OSError: boom",
+            options_json="{}",
+            output_tail="last line",
+        )
+
+        response = v1_client(rights=_VIEW).get("/pipeline/history/run-1")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["runUid"], body["outcome"], body["kind"], body["command"]) == (
+            "run-1",
+            "error",
+            "maintenance",
+            "library-gc",
+        )
+        assert (body["startedAt"], body["endedAt"]) == ("2026-08-14T05:08:00+00:00", "2026-08-14T05:08:10+00:00")
+        assert (body["error"], body["optionsJson"], body["outputTail"]) == ("OSError: boom", "{}", "last line")
+        ingest, failed, clean = body["steps"]
+        assert (ingest["startedAt"], ingest["endedAt"], ingest["elapsedS"]) == (
+            "2026-08-14T05:08:00+00:00",
+            "2026-08-14T05:08:04+00:00",
+            4.0,
+        )
+        assert ingest["reasons"] == [{"code": "step.ingest.copied", "params": {"name": "A.Film.mkv"}}]
+        assert failed["status"] == "error"
+        # A count stays an integer: the interface words « 3 », never « 3.0 ».
+        assert '"params":{"count":3}' in response.text
+        assert (clean["startedAt"], clean["endedAt"], clean["elapsedS"], clean["reasons"]) == (None, None, None, None)
+
+    def test_an_unknown_run_is_not_found(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """404, with the code of an address nothing answers."""
+        response = v1_client(rights=_VIEW).get("/pipeline/history/no-such-run")
+
+        body = response.json()
+        assert (response.status_code, body["code"]) == (404, "route.unknown")
+        # The history's own refusal: a router with no such operation answers the same status and code.
+        assert body["detail"] == "No run carries that identifier."
+
+    def test_a_history_that_cannot_be_read_is_unavailable(
+        self, v1_client: Callable[..., TestClient], library: Path
+    ) -> None:
+        """503 ``library.unavailable``, never « not found »."""
+        library.write_bytes(b"not a database")
+
+        response = v1_client(rights=_VIEW).get("/pipeline/history/run-1")
+
+        assert (response.status_code, response.json()["code"]) == (503, "library.unavailable")
+
+    def test_it_asks_the_right_to_view_the_system(self, v1_client: Callable[..., TestClient]) -> None:
+        """``pipeline.control`` alone does not read."""
+        response = v1_client(rights=frozenset({Right.PIPELINE_CONTROL})).get("/pipeline/history/run-1")
+
+        assert (response.status_code, response.json()["code"]) == (403, "right.missing")

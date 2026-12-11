@@ -52,7 +52,7 @@ from personalscraper.api.torrent._contracts import (
 from personalscraper.api.torrent.qbittorrent import QBitClient
 from personalscraper.api.tracker._contracts import CategoryListable, TorrentSearchable
 from personalscraper.api.tracker.c411 import C411Client
-from personalscraper.api.tracker.tr4ker import Tr4kerClient
+from personalscraper.api.tracker.draupnirr import DraupnirrClient
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.scanner._modes.backfill_ids import run_backfill_ids
@@ -403,11 +403,11 @@ def test_e2e_rt_facade_satisfies_rating_only() -> None:
 
 
 def test_e2e_tracker_clients_compose_capabilities() -> None:
-    """Both Tr4ker and C411 satisfy TorrentSearchable + CategoryListable."""
+    """Both Draupnirr and C411 satisfy TorrentSearchable + CategoryListable."""
     transport = MagicMock()
-    tr4ker = Tr4kerClient(transport=transport)
+    draupnirr = DraupnirrClient(transport=transport)
     c411 = C411Client(transport=transport)
-    for client in (tr4ker, c411):
+    for client in (draupnirr, c411):
         assert isinstance(client, TorrentSearchable)
         assert isinstance(client, CategoryListable)
 
@@ -431,13 +431,9 @@ def test_e2e_notify_clients_match_capabilities() -> None:
     capability it does not implement.
     """
     from personalscraper.api.notify.healthchecks import HealthcheckClient  # noqa: PLC0415
-    from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415
 
-    telegram = TelegramNotifier(transport=MagicMock(), chat_id="42")
     healthcheck = HealthcheckClient(transport=MagicMock())
 
-    assert isinstance(telegram, Notifier)
-    assert not isinstance(telegram, HealthChecker)
     assert isinstance(healthcheck, HealthChecker)
     assert not isinstance(healthcheck, Notifier)
 

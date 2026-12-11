@@ -20,9 +20,10 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
-from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
+from personalscraper.api.notify.fcm import FcmSender, PushMessage, PushOutcome, PushResult
 from personalscraper.logger import get_logger
 from personalscraper.push.store import PushSubscriptionStore
 
@@ -127,4 +128,50 @@ class PushDispatcher:
         return report
 
 
-__all__ = ["DispatchReport", "PushDispatcher", "PushSender"]
+class PushChannel(Protocol):
+    """What a notifier needs of the push channel — :class:`PushDispatcher` and :class:`UnconfiguredPush` satisfy it."""
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Sends one message to every live device of an account; never raises on a delivery failure."""
+        ...
+
+
+class UnconfiguredPush:
+    """The push channel of a process with no FCM sender configured: it sends nothing, and says so.
+
+    The in-app channel still tells the account; a missing FCM configuration is the operator's to
+    see in the log, never a failure of what raised the message.
+    """
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Send nothing; log ``push.not_configured``.
+
+        Args:
+            account_id: The account the message was for.
+            message: The message, whose code is logged.
+
+        Returns:
+            An empty report: nothing delivered, nothing failed.
+        """
+        log.info("push.not_configured", account_id=account_id, code=message.code)
+        return DispatchReport()
+
+
+def build_push_channel(subscriptions: PushSubscriptionStore, service_account_file: str) -> PushChannel:
+    """Build the push channel of a process outside the web server (the supervisor, before it exits).
+
+    Args:
+        subscriptions: The environment's subscription store.
+        service_account_file: The ``FCM_SERVICE_ACCOUNT_FILE`` setting; empty means no FCM.
+
+    Returns:
+        A dispatcher over a real FCM sender, or :class:`UnconfiguredPush` when the setting is empty.
+        An unreadable file still gives a dispatcher: its sends answer ``misconfigured``, which the
+        sender logs and the dispatcher reports.
+    """
+    if not service_account_file:
+        return UnconfiguredPush()
+    return PushDispatcher(FcmSender.from_service_account_file(Path(service_account_file).expanduser()), subscriptions)
+
+
+__all__ = ["DispatchReport", "PushChannel", "PushDispatcher", "PushSender", "UnconfiguredPush", "build_push_channel"]

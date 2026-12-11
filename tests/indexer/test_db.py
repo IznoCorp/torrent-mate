@@ -1,15 +1,13 @@
 """Unit tests for personalscraper.indexer.db.
 
 Covers PRAGMA configuration, writer-lock lifecycle, stale-lock recovery,
-live-lock blocking, malformed-DB quarantine, disk-full pre-checks, and the
-mid-scan disk-full WAL checkpoint flow.
+live-lock blocking, malformed-DB quarantine, and disk-full pre-checks.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -17,7 +15,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer._disk_guard import handle_disk_full
 from personalscraper.indexer.db import (
     IndexerCorruptError,
     IndexerDiskFullError,
@@ -117,17 +114,17 @@ class TestIndexerLockLifecycle:
     """Verify lock acquire / release and lockfile cleanup."""
 
     def test_lock_acquired_and_released(self, tmp_path: Path) -> None:
-        """Lock is held inside the context and both lock files removed after exit."""
+        """Lock is held inside the context; the sidecar goes after exit, the flock file stays."""
         db_path = tmp_path / "library.db"
         lock_path = Path(str(db_path) + ".lock")
         meta_path = Path(str(db_path) + ".lock.json")
 
         with indexer_lock(db_path):
-            # FileLock file and metadata sidecar must exist while held
+            # flock file and metadata sidecar must exist while held
             assert lock_path.exists()
             assert meta_path.exists()
 
-        assert not lock_path.exists()
+        assert lock_path.exists()
         assert not meta_path.exists()
 
     def test_lockfile_contains_pid_and_hostname(self, tmp_path: Path) -> None:
@@ -151,7 +148,7 @@ class TestStaleLockRecovery:
     """A lockfile referencing a dead PID should be recovered transparently."""
 
     def test_stale_lock_recovered(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        """When lockfile PID is dead (os.kill raises OSError), lock is broken and acquired."""
+        """When the sidecar PID is gone (ProcessLookupError), the stale sidecar is dropped and the lock acquired."""
         import logging
 
         db_path = tmp_path / "library.db"
@@ -161,15 +158,15 @@ class TestStaleLockRecovery:
         dead_pid = 99999
         # Write stale metadata sidecar (simulates a previous holder that crashed)
         meta_path.write_text(json.dumps({"pid": dead_pid, "started_at": 0.0, "hostname": "test"}))
-        # Write the FileLock file too so FileLock sees it as held
+        # Write the flock file too, as a crashed holder would have left it
         lock_path.touch()
 
         with caplog.at_level(logging.WARNING):
-            with patch("os.kill", side_effect=OSError("no such process")):
+            with patch("os.kill", side_effect=ProcessLookupError()):
                 with indexer_lock(db_path, timeout=0.1):
                     pass  # Should succeed after stale recovery
 
-        assert not lock_path.exists()
+        assert lock_path.exists()
         assert not meta_path.exists()
 
         # structlog passes a dict as record.msg; check the "event" key
@@ -312,58 +309,6 @@ class TestDiskFullPreCheck:
 
         # The DB file must NOT have been created
         assert not db_path.exists()
-
-
-# ---------------------------------------------------------------------------
-# Mid-scan disk-full: wal_checkpoint(TRUNCATE) invoked
-# ---------------------------------------------------------------------------
-
-
-class TestHandleDiskFull:
-    """handle_disk_full issues PRAGMA wal_checkpoint(TRUNCATE) on disk-full errors."""
-
-    def test_checkpoint_called_and_disk_full_raised(self, tmp_path: Path) -> None:
-        """wal_checkpoint(TRUNCATE) runs and IndexerDiskFullError is raised.
-
-        sqlite3.Connection is an immutable C type whose methods cannot be
-        patched on instances or the class.  We pass a MagicMock as the
-        connection so we can record ``execute`` and ``commit`` calls while
-        still verifying the control flow of ``handle_disk_full``.
-        """
-        mock_conn = MagicMock(spec=sqlite3.Connection)
-
-        exc = sqlite3.OperationalError("database or disk is full")
-        with pytest.raises(IndexerDiskFullError):
-            handle_disk_full(mock_conn, exc, event_bus=EventBus())
-
-        # Verify that PRAGMA wal_checkpoint(TRUNCATE) was called.
-        # call_args_list entries are call objects; extract first positional arg.
-        sql_calls = [str(c.args[0]).upper() for c in mock_conn.execute.call_args_list if c.args]
-        assert any("WAL_CHECKPOINT" in s for s in sql_calls), f"Expected WAL_CHECKPOINT call; got: {sql_calls}"
-        # Verify commit was attempted
-        mock_conn.commit.assert_called_once()
-
-    def test_non_disk_full_error_returns_none(self, tmp_path: Path) -> None:
-        """Other OperationalErrors return None silently."""
-        db_path = tmp_path / "library.db"
-        conn = open_db(db_path, event_bus=EventBus())
-
-        exc = sqlite3.OperationalError("no such table: foo")
-        result = handle_disk_full(conn, exc, event_bus=EventBus())
-        conn.close()
-
-        assert result is None
-
-    def test_disk_io_error_signal_triggers(self, tmp_path: Path) -> None:
-        """'disk I/O error' message also triggers checkpoint + IndexerDiskFullError."""
-        db_path = tmp_path / "library.db"
-        conn = open_db(db_path, event_bus=EventBus())
-
-        exc = sqlite3.OperationalError("disk I/O error")
-        with pytest.raises(IndexerDiskFullError):
-            handle_disk_full(conn, exc, event_bus=EventBus())
-
-        conn.close()
 
 
 # ---------------------------------------------------------------------------

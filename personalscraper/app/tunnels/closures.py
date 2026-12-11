@@ -1,0 +1,229 @@
+"""A vanished medium closes (K4b DESIGN § 2.6, BK3; ruling O-5 A).
+
+A tunnel whose release vanished before its ingest brought the medium into the staging closes:
+``torrent_removed`` when its torrent left the client, ``files_absent`` when its files left a volume
+still mounted; the volume absent is the ``content_missing`` block, which waits for the remount. The
+ingest kernel tells them apart (:class:`~personalscraper.app.tunnels.blocks.RungVanished`) and the
+rung runner closes the tunnel.
+
+Between executions the acquisition's sweep (:func:`~personalscraper.acquire.reconcile.reconcile_wanted`)
+sees the torrent gone too. Handed :class:`VanishedTunnels` — with ``pipeline.tunnels.enabled`` only,
+:meth:`VanishedTunnels.for_environment` — it closes the tunnel first, then remembers the removed hash
+as tried and requeues the wanted row, so another release is sought (O-5 A). A medium the library
+owns by its provider ids ends its tunnel ``done``, with no closure: it was filed by hand elsewhere.
+A torrent the client still holds whose tunnel closed ``files_absent`` is tried and requeued the
+same way (:meth:`VanishedTunnels.files_absent`); its files back, the arrivals open a new tunnel on
+it, and the filing precedence (DESIGN § 2.8) settles it against the release grabbed since.
+A sweep handed no tunnels (detect's, the post-dispatch one) closes the owned row alone; the tunnel's
+ingest then reads the same ownership and ends it ``done`` all the same.
+
+A tunnel past its ingest carries its medium in the staging: its torrent leaving the client (the
+ingest's own move removes it, a person may after it) closes nothing, and its wanted row is left to
+the tunnel, which files the medium. A tunnel whose execution runs holds its lock: it is left to that
+execution, whose ingest sees the torrent gone, and the next sweep finds it closed. Each move is
+announced once saved: ``TunnelClosed``, or ``TunnelDone`` for an owned medium.
+
+The sweep walks the wanted rows only: a direct add has none. A tunnel blocked on a judgement
+(``step_error`` at its ingest, ``resumes`` hand) is never resumed on its own, so no ingest would see
+its torrent gone either. The lift watch reads, each cycle, which torrents of those blocks the client
+still holds and hands the gone ones here (:meth:`~personalscraper.app.tunnels.lifts.LiftWatch.tick`),
+the ownership read as the ingest reads it (:func:`library_owns`).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone, identity_of
+from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelState
+from personalscraper.app.tunnels.steps import TunnelStore, tunnel_lock_key
+from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
+
+__all__ = ["TunnelsByHash", "VanishedTunnels", "carries_its_medium", "library_owns"]
+
+log = get_logger("app.tunnels.closures")
+
+
+class TunnelsByHash(TunnelStore, Protocol):
+    """Where the tunnel of a torrent is read and written (``TunnelRepository``)."""
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Read a torrent's tunnel: the one not closed, else the latest closed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The tunnel, or ``None`` when the torrent has none.
+        """
+        ...
+
+
+def carries_its_medium(tunnel: Tunnel) -> bool:
+    """Whether the tunnel no longer needs its torrent: its medium is staged, or filed.
+
+    Args:
+        tunnel: A tunnel on its way.
+
+    Returns:
+        Whether its ingest brought the medium into the staging.
+    """
+    return tunnel.staging_path is not None or tunnel.filed
+
+
+def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool:
+    """Whether the library owns the medium of the tunnel's acquisition, by its provider ids.
+
+    Read on a torrent gone (DESIGN § 2.6): an owned medium ends its tunnel ``done``, with no closure.
+
+    Args:
+        acquire: The acquire lobe; ``None`` without one.
+        tunnel: The tunnel.
+
+    Returns:
+        The sweep's own answer (:func:`~personalscraper.acquire.reconcile.row_owned`) over the
+        tunnel's wanted row; ``False`` for a direct add, without an acquire lobe, or on a read
+        that failed.
+    """
+    from personalscraper.acquire.reconcile import row_owned  # noqa: PLC0415 — the acquire lobe loads only here
+
+    store = getattr(acquire, "store", None)
+    ownership = getattr(acquire, "ownership", None)
+    if tunnel.wanted_id is None or store is None or ownership is None:
+        return False
+    try:
+        row = store.wanted.get(tunnel.wanted_id)
+        return row is not None and row_owned(store, ownership, row)
+    except Exception:  # fail-soft: a blind spot is no ownership
+        log.warning("tunnel.ownership_unread", tunnel_id=tunnel.id, exc_info=True)
+        return False
+
+
+class VanishedTunnels:
+    """Closes the tunnel of a torrent gone from the client: the acquisition sweep's port."""
+
+    def __init__(
+        self,
+        *,
+        tunnels: TunnelsByHash,
+        data_dir: Path,
+        event_bus: EventBus,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        """Hold what a closure needs.
+
+        Args:
+            tunnels: Where the tunnels are read and written.
+            data_dir: The pipeline data directory (the tunnel locks under it).
+            event_bus: Where the closures are announced.
+            clock: The epoch clock.
+        """
+        self._tunnels = tunnels
+        self._data_dir = data_dir
+        self._bus = event_bus
+        self._clock = clock
+
+    @classmethod
+    @contextmanager
+    def for_environment(cls, config: Config, event_bus: EventBus) -> Iterator[VanishedTunnels | None]:
+        """Open the environment's tunnels for a sweep, when the tunnels are on.
+
+        Args:
+            config: Loaded configuration (the switch, the data directory).
+            event_bus: Where the closures are announced.
+
+        Yields:
+            The port over the environment's ``app.db``, closed after; ``None`` with
+            ``pipeline.tunnels.enabled`` false, where the sweep takes today's path.
+        """
+        if not config.pipeline.tunnels.enabled:
+            yield None
+            return
+        from personalscraper.app.store.store import build_app_store  # noqa: PLC0415 — opened only with the tunnels on
+
+        store = build_app_store(config)
+        try:
+            yield cls(tunnels=store.tunnels, data_dir=config.paths.data_dir, event_bus=event_bus)
+        finally:
+            store.close()
+
+    def torrent_removed(self, info_hash: str, *, owned: bool) -> bool:
+        """Close the tunnel of a torrent gone from the client, or end it when the library owns its medium.
+
+        Args:
+            info_hash: The torrent's hash.
+            owned: Whether the library owns the medium by its provider ids: the tunnel ends ``done``,
+                with no closure.
+
+        Returns:
+            Whether a tunnel still carries the release — its medium staged or filed, or its execution
+            running: the caller leaves the wanted row to it. ``False`` once the tunnel is closed or
+            ended, or when the torrent has none.
+        """
+        tunnel = self._tunnels.by_hash(info_hash)
+        if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
+            return False
+        if carries_its_medium(tunnel):
+            return True
+        locks_dir = tunnel_locks_dir_for(self._data_dir)
+        lock = acquire_tunnel_lock(tunnel_lock_key(tunnel.id), self._data_dir / "pipeline.lock", locks_dir)
+        if lock is None:
+            log.info("tunnel.vanished_while_running", tunnel_id=tunnel.id, info_hash=info_hash)
+            return True
+        try:
+            # Read again under the lock: an execution that ended meanwhile may have moved it.
+            tunnel = self._tunnels.get(tunnel.id)
+            if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
+                return False
+            if carries_its_medium(tunnel):
+                return True
+            self._end(tunnel, owned=owned)
+            return False
+        finally:
+            release_tunnel_lock(lock)
+
+    def files_absent(self, info_hash: str) -> bool:
+        """Say whether a torrent the client still holds lost its files: its tunnel closed ``files_absent``.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            Whether its tunnel — the one on its way first, else the latest closed — closed
+            ``files_absent``; ``False`` when the torrent has none.
+        """
+        tunnel = self._tunnels.by_hash(info_hash)
+        return (
+            tunnel is not None
+            and tunnel.state is TunnelState.CLOSED
+            and tunnel.closure_reason is ClosureReason.FILES_ABSENT
+        )
+
+    def _end(self, tunnel: Tunnel, *, owned: bool) -> None:
+        """End the tunnel, saved then announced: done when owned, else closed ``torrent_removed``.
+
+        Args:
+            tunnel: The tunnel, under its lock, on its way.
+            owned: Whether the library owns its medium.
+        """
+        now = int(self._clock())
+        if owned:
+            tunnel.done(now)
+            self._tunnels.save(tunnel)
+            log.info("tunnel.done_owned", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
+            self._bus.emit(TunnelDone(**identity_of(tunnel)))
+            return
+        tunnel.close(ClosureReason.TORRENT_REMOVED, None, now)
+        self._tunnels.save(tunnel)
+        log.info("tunnel.torrent_removed", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
+        self._bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.TORRENT_REMOVED))

@@ -9,14 +9,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.enforce._items import media_folders
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import sanitize_filename
 
 log = get_logger("enforce.structure")
@@ -43,6 +46,8 @@ class StructureResult:
             ``"error"``.
         fixes: List of human-readable descriptions of changes made.
         warnings: Non-fatal issues that did not prevent validation.
+        fix_reasons: The code of each fix, in the order of ``fixes``.
+        reasons: The code of each warning, in the order of ``warnings``.
     """
 
     path: Path
@@ -50,6 +55,8 @@ class StructureResult:
     action: str  # "validated", "repaired", "error"
     fixes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    fix_reasons: list[StepReason] = field(default_factory=list)
+    reasons: list[StepReason] = field(default_factory=list)
 
 
 def validate_structure(
@@ -58,6 +65,7 @@ def validate_structure(
     dry_run: bool = False,
     *,
     bus: EventBus,
+    item: Path | None = None,
 ) -> list[StructureResult]:
     """Validate and fix directory structure for all staging items.
 
@@ -76,26 +84,33 @@ def validate_structure(
         dry_run: When ``True``, report planned fixes without modifying
             the filesystem.
         bus: Required in-process EventBus for the per-item ``started`` events.
+        item: One medium folder to validate alone; ``None`` (default) validates
+            every media directory of both categories.
 
     Returns:
         One :class:`StructureResult` per media directory scanned.
+
+    Raises:
+        SandboxGuardError: In a sandbox, a category directory is outside the
+            sandbox's marked, mounted roots.
     """
     results: list[StructureResult] = []
     staging = config.paths.staging_dir
 
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
     if movies_dir.exists():
-        for folder in sorted(movies_dir.iterdir()):
-            if folder.is_dir() and not folder.name.startswith("."):
-                bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_validate_movie(folder, dry_run))
+        # Sandbox guard (a no-op in prod): validation repairs and purges under each category dir.
+        assert_all_within_sandbox(config, movies_dir)
+        for folder in media_folders(movies_dir, item):
+            bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
+            results.append(_validate_movie(folder, dry_run))
 
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
     if tvshows_dir.exists():
-        for folder in sorted(tvshows_dir.iterdir()):
-            if folder.is_dir() and not folder.name.startswith("."):
-                bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_validate_tvshow(folder, dry_run))
+        assert_all_within_sandbox(config, tvshows_dir)
+        for folder in media_folders(tvshows_dir, item):
+            bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
+            results.append(_validate_tvshow(folder, dry_run))
 
     return results
 
@@ -143,6 +158,12 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
                         log.warning("enforce_structure_nfo_rename_failed", name=nfo.name, exc_info=True, error=str(exc))
                         continue
                 result.fixes.append(f"Renamed NFO to canonical: {nfo.name} -> {expected_nfo}")
+                result.fix_reasons.append(
+                    StepReason(
+                        StepReasonCode.ENFORCE_NFO_RENAMED,
+                        {"name": movie_dir.name, "file": nfo.name, "newName": expected_nfo},
+                    )
+                )
             # else: a canonical NFO already exists — keep this valid one untouched
             # (never destroy an identification; a duplicate is harmless).
             continue
@@ -154,6 +175,9 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
                 log.warning("enforce_structure_nfo_delete_failed", name=nfo.name, exc_info=True, error=str(exc))
                 continue
         result.fixes.append(f"Removed extra NFO: {nfo.name}")
+        result.fix_reasons.append(
+            StepReason(StepReasonCode.ENFORCE_EXTRA_NFO_REMOVED, {"name": movie_dir.name, "file": nfo.name})
+        )
 
     # --- Duplicate artwork removal ----------------------------------------
     # Group files by artwork type suffix so we can detect duplicates.
@@ -185,6 +209,9 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
                     log.warning("enforce_structure_artwork_delete_failed", name=f.name, exc_info=True, error=str(exc))
                     continue
             result.fixes.append(f"Removed duplicate artwork: {f.name}")
+            result.fix_reasons.append(
+                StepReason(StepReasonCode.ENFORCE_DUPLICATE_ARTWORK_REMOVED, {"name": movie_dir.name, "file": f.name})
+            )
 
     if result.fixes:
         result.action = "repaired"
@@ -236,9 +263,21 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
                     error=str(exc),
                 )
                 result.warnings.append(f"Failed to move orphan episode '{f.name}' into Saison folder: {exc}")
+                result.reasons.append(
+                    StepReason(
+                        StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
+                        {"name": show_dir.name, "file": f.name, "errorClass": type(exc).__name__},
+                    )
+                )
                 continue
         log.info("enforce.orphan_episode_moved", src=str(f), dst=str(dst))
         result.fixes.append(f"Moved orphan episode: {f.name} → {season_dir.name}/")
+        result.fix_reasons.append(
+            StepReason(
+                StepReasonCode.ENFORCE_ORPHAN_EPISODE_MOVED,
+                {"name": show_dir.name, "file": f.name, "folder": season_dir.name},
+            )
+        )
 
 
 def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
@@ -283,9 +322,13 @@ def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
                     log.warning("enforce_structure_torrent_dir_failed", name=subdir.name, exc_info=True, error=str(exc))
                     continue
             result.fixes.append(f"Removed empty torrent dir: {subdir.name}")
+            result.fix_reasons.append(
+                StepReason(StepReasonCode.ENFORCE_EMPTY_DIR_REMOVED, {"name": show_dir.name, "folder": subdir.name})
+            )
 
     if not (show_dir / "tvshow.nfo").exists():
         result.warnings.append("Missing tvshow.nfo")
+        result.reasons.append(StepReason(StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING, {"name": show_dir.name}))
 
     # Remove season posters for non-present seasons
     present_seasons = {d.name for d in show_dir.iterdir() if d.is_dir() and SEASON_DIR_RE.match(d.name)}
@@ -306,6 +349,9 @@ def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
                     log.warning("enforce_structure_orphan_poster_failed", name=f.name, exc_info=True, error=str(exc))
                     continue
             result.fixes.append(f"Removed orphan season poster: {f.name}")
+            result.fix_reasons.append(
+                StepReason(StepReasonCode.ENFORCE_ORPHAN_POSTER_REMOVED, {"name": show_dir.name, "file": f.name})
+            )
 
     if result.fixes:
         result.action = "repaired"

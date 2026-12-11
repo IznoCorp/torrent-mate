@@ -9,11 +9,14 @@ Lock is acquired at the CLI level, not here.
 
 import json
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus, current_run_uid
@@ -23,15 +26,17 @@ from personalscraper.models import StepReport
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
 from personalscraper.scraper.scraper import Scraper, ScrapeResult, verify_tvshow_scrape_drift
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.core.identity import MediaRef
+    from personalscraper.core.provenance_port import StagingProvenanceWriter
 
 log = get_logger("run")
 
@@ -357,10 +362,16 @@ def run_scrape(
 
     Returns:
         StepReport with success/skip/error counts and details.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
     """
     staging = config.paths.staging_dir
     movies_dir_name = folder_name(find_by_file_type(config, FileType.MOVIE))
     tvshows_dir_name = folder_name(find_by_file_type(config, FileType.TVSHOW))
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    assert_all_within_sandbox(config, staging, staging / movies_dir_name, staging / tvshows_dir_name)
 
     # Fast-skip: nothing to scrape and no structural repairs needed
     try:
@@ -419,73 +430,97 @@ def run_scrape(
 
     # Emit per-folder progress events
     for r in all_results:
-        item_name = r.media_path.name
-        event_bus.emit(ItemProgressed(step="scrape", item=item_name, status="started"))
-        if _is_enqueued(r):
-            # Every item that lands in the scrape-arbiter decision queue emits
-            # a single ``queued_for_decision`` event, whatever its action
-            # (``queued_for_decision`` for mid_band/ambiguous, or the additive
-            # ``skipped_low_confidence`` for below_threshold). The WS badge and
-            # the DESIGN §4 "emitted per enqueued item" contract both key on
-            # this status — a below_threshold item must surface it too (F16).
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="queued_for_decision",
-                    details={
-                        "trigger": r.decision_trigger or "",
-                        "confidence": r.match.confidence if r.match else 0.0,
-                        "candidates_count": len(r.decision_candidates or []),
-                    },
-                )
-            )
-        elif r.action in ("scraped", "artwork_recovered"):
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="matched",
-                    details={
-                        "action": r.action,
-                        "provider": r.match.source if r.match else "",
-                        "confidence": r.match.confidence if r.match else 0.0,
-                    },
-                )
-            )
-        elif r.action == "skipped_low_confidence":
-            # Not enqueued (defensive — after F11 every below_threshold item is
-            # enqueued): a genuine unmatched skip with no decision row.
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="skipped_low_confidence",
-                    details={
-                        "provider": r.match.source if r.match else "",
-                        "confidence": r.match.confidence if r.match else 0.0,
-                    },
-                )
-            )
-        elif r.action in ("skipped_already_done", "skipped_no_category"):
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="skipped",
-                    details={"action": r.action},
-                )
-            )
-        elif r.action == "error":
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="failed",
-                    details={"error": r.error or ""},
-                )
-            )
+        _emit_scrape_events(r, event_bus)
 
+    _write_decisions(all_results, config, dry_run)
+
+    # Convert to StepReport
+    return _build_scrape_report(all_results)
+
+
+def _emit_scrape_events(r: ScrapeResult, event_bus: EventBus) -> None:
+    """Emit one scraped folder's ``ItemProgressed`` events: ``started``, then its outcome.
+
+    Args:
+        r: The folder's scrape result.
+        event_bus: The bus the events go to.
+    """
+    item_name = r.media_path.name
+    event_bus.emit(ItemProgressed(step="scrape", item=item_name, status="started"))
+    if is_enqueued(r):
+        # Every item that lands in the scrape-arbiter decision queue emits
+        # a single ``queued_for_decision`` event, whatever its action
+        # (``queued_for_decision`` for mid_band/ambiguous, or the additive
+        # ``skipped_low_confidence`` for below_threshold). The WS badge and
+        # the DESIGN §4 "emitted per enqueued item" contract both key on
+        # this status — a below_threshold item must surface it too (F16).
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="queued_for_decision",
+                details={
+                    "trigger": r.decision_trigger or "",
+                    "confidence": r.match.confidence if r.match else 0.0,
+                    "candidates_count": len(r.decision_candidates or []),
+                },
+            )
+        )
+    elif r.action in ("scraped", "artwork_recovered"):
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="matched",
+                details={
+                    "action": r.action,
+                    "provider": r.match.source if r.match else "",
+                    "confidence": r.match.confidence if r.match else 0.0,
+                },
+            )
+        )
+    elif r.action == "skipped_low_confidence":
+        # Not enqueued (defensive — after F11 every below_threshold item is
+        # enqueued): a genuine unmatched skip with no decision row.
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="skipped_low_confidence",
+                details={
+                    "provider": r.match.source if r.match else "",
+                    "confidence": r.match.confidence if r.match else 0.0,
+                },
+            )
+        )
+    elif r.action in ("skipped_already_done", "skipped_no_category"):
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="skipped",
+                details={"action": r.action},
+            )
+        )
+    elif r.action == "error":
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="failed",
+                details={"error": r.error or ""},
+            )
+        )
+
+
+def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool) -> None:
+    """Write the scraped folders a decision must settle to the scrape-arbiter queue.
+
+    Args:
+        results: The scrape results, in scrape order.
+        config: Loaded config locating the library index and the acquire store.
+        dry_run: A preview writes nothing.
+    """
     # Enqueue ambiguous / mid-band / below-threshold items into the
     # scrape-arbiter decision queue so the operator can later resolve them
     # through the web UI (§5).  The DecisionWriter is fail-soft — a DB
@@ -520,13 +555,13 @@ def run_scrape(
         writer = DecisionWriter(db_path)
         # F2 (decisions-spine): mirror each 'awaiting' verdict onto the provenance spine
         # so the acquisition timeline shows the item needs resolution. ADVISORY — a fresh
-        # store (the scrape's prov_store is already closed above), path-keyed on
+        # store (apart from the scrape's own, which the batch has closed by now), path-keyed on
         # current_path, a no-op on an untracked manual item. Best-effort: a failure here
         # never affects the authoritative DecisionWriter.upsert.
         prov_resolution = _open_provenance_store(config)
         try:
-            for r in all_results:
-                if _is_enqueued(r):
+            for r in results:
+                if is_enqueued(r):
                     title, year = _parse_folder_name(r.media_path.name)
                     candidates_json = (
                         json.dumps([c.model_dump() for c in r.decision_candidates]) if r.decision_candidates else "[]"
@@ -553,11 +588,194 @@ def run_scrape(
             if prov_resolution is not None:
                 prov_resolution.close()
 
-    # Convert to StepReport
-    return _build_scrape_report(all_results)
+
+@dataclass
+class ScrapeContext:
+    """What ``scrape_item`` needs around the folder it scrapes.
+
+    Attributes:
+        scraper: The scrape orchestrator (its registry, resolvers and provenance
+            writer built by the caller, who also closes what it opened).
+        config: Loaded config naming the staging categories, the library index
+            and the acquire store.
+        event_bus: The bus the folder's ``ItemProgressed`` events go to.
+        dry_run: A preview: no decision is written.
+        provenance: The live provenance writer, which a forced scrape's rename is moved in
+            (:func:`scrape_item_forced`); ``None`` without an acquire store.
+    """
+
+    scraper: Scraper
+    config: Config
+    event_bus: EventBus
+    dry_run: bool = False
+    provenance: "StagingProvenanceWriter | None" = None
 
 
-def _is_enqueued(r: ScrapeResult) -> bool:
+@contextmanager
+def open_scrape_context(
+    settings: Settings,
+    config: Config,
+    dry_run: bool = False,
+    *,
+    event_bus: EventBus,
+    registry: "ProviderRegistry",
+) -> "Iterator[ScrapeContext]":
+    """Build the scraper :func:`scrape_item` runs in, as :func:`run_scrape` builds its own.
+
+    The same orchestrator: the registry, the followed series' and films' id resolvers, the live
+    provenance store (held open for the block, closed after) and the run's uid. Never
+    interactive: a tunnel has no terminal.
+
+    Args:
+        settings: Pipeline configuration with the thresholds.
+        config: Config for the staging, the classifier and the stores.
+        dry_run: A preview: no file written, no decision.
+        event_bus: The bus the scrape's events go to.
+        registry: The provider registry of the boundary.
+
+    Yields:
+        The scrape context, its provenance store open.
+    """
+    prov_store = _open_provenance_store(config)
+    try:
+        scraper = Scraper(
+            settings=settings,
+            patterns=PATTERNS,
+            dry_run=dry_run,
+            interactive=False,
+            config=config,
+            event_bus=event_bus,
+            registry=registry,
+            follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
+            follow_movie_resolver=_build_provenance_movie_resolver(config),
+            provenance=prov_store.provenance if prov_store is not None else None,
+            run_uid=current_run_uid(),
+        )
+        yield ScrapeContext(
+            scraper=scraper,
+            config=config,
+            event_bus=event_bus,
+            dry_run=dry_run,
+            provenance=prov_store.provenance if prov_store is not None else None,
+        )
+    finally:
+        if prov_store is not None:
+            prov_store.close()
+
+
+def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
+    """Scrape one staged medium: the scrape step's kernel for a tunnel.
+
+    Scrapes the folder through the orchestrator's per-folder kernel (the one
+    ``process_movies`` / ``process_tvshows`` loop over), then emits its
+    ``ItemProgressed`` events and writes its decision when it needs one —
+    what ``run_scrape`` does for every folder after its scrape.
+
+    Args:
+        path: The medium folder, directly under the movie or TV category.
+        ctx: The scraper, config and bus it runs in.
+
+    Returns:
+        The folder's scrape result.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+        ValueError: ``path`` is not a medium of the movie or TV category.
+    """
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_scrape's, so the kernel judges its folder.
+    assert_all_within_sandbox(ctx.config, path)
+    staging = ctx.config.paths.staging_dir
+    if path.parent == staging / folder_name(find_by_file_type(ctx.config, FileType.MOVIE)):
+        result = ctx.scraper.scrape_movie_folder(path)
+    elif path.parent == staging / folder_name(find_by_file_type(ctx.config, FileType.TVSHOW)):
+        result = ctx.scraper.scrape_tvshow_folder(path)
+    else:
+        raise ValueError(f"not a staged movie or TV medium: {path}")
+    _emit_scrape_events(result, ctx.event_bus)
+    _write_decisions([result], ctx.config, ctx.dry_run)
+    return result
+
+
+def scrape_item_forced(
+    path: Path, media_kind: str, provider: str, provider_id: int, ctx: ScrapeContext
+) -> ScrapeResult:
+    """Scrape one medium with the identity an operator chose: the tunnel path's resolve (K4b DESIGN § 2.10).
+
+    The same forced write as ``scrape-resolve`` (``scrape_movie_forced`` / ``scrape_tvshow_forced``:
+    folder and file renames, NFOs, artwork), with no match and no decision written — the decision is
+    already resolved. It runs on a staged medium as on a filed one's library folder (« Corriger »,
+    ruling O-11 A). The forced scrape does not move the provenance's ``current_path`` across its
+    rename as the automatic one does: it is moved here, fail-soft.
+
+    Args:
+        path: The medium's folder.
+        media_kind: ``movie`` or ``tvshow``.
+        provider: ``tmdb`` or ``tvdb`` (a film is TMDB's).
+        provider_id: The provider's id of the chosen medium.
+        ctx: The scraper, config and bus it runs in.
+
+    Returns:
+        The folder's scrape result; ``action`` ``error`` with its ``error`` when the provider failed.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked, mounted roots.
+            Nothing is touched.
+    """
+    assert_all_within_sandbox(ctx.config, path)
+    if media_kind == "movie":
+        result = ctx.scraper.scrape_movie_forced(path, provider_id)
+    else:
+        result = ctx.scraper.scrape_tvshow_forced(path, provider, provider_id)
+    if ctx.provenance is not None and result.action != "error" and result.media_path != path:
+        try:
+            ctx.provenance.move_path(str(path), str(result.media_path))
+        except Exception:  # advisory: the spine's path is caught up by its next scan
+            log.warning("scrape_forced_provenance_move_failed", path=str(path), exc_info=True)
+    _emit_scrape_events(result, ctx.event_bus)
+    return result
+
+
+def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) -> None:
+    """Record a scrape's clean match as a decision the engine settled: the tunnel path only (ruling O-3 A).
+
+    Only a match the scrape made now (``scraped`` with its match): a folder already scraped, or
+    restored from the index, was identified by no match of this run. The batch path never calls it
+    (:func:`_write_decisions` writes only what an operator must settle). Fail-soft, as the writer.
+
+    Args:
+        folder: The folder as it was scraped, before any rename (the decision's key).
+        result: The scrape's result.
+        db_path: ``library.db``.
+    """
+    from personalscraper.scraper.decision_candidate import DecisionCandidate
+    from personalscraper.scraper.decision_writer import DecisionWriter
+    from personalscraper.scraper.scraper import _parse_folder_name
+
+    match = result.match
+    if result.action != "scraped" or match is None:
+        return
+    try:
+        candidates = [
+            DecisionCandidate.model_validate(
+                {
+                    "provider": match.source,
+                    "provider_id": match.api_id,
+                    "title": match.api_title,
+                    "year": match.api_year,
+                    "score": match.confidence,
+                }
+            ).model_dump()
+        ]
+    except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
+        candidates = []
+    title, year = _parse_folder_name(folder.name)
+    DecisionWriter(db_path).record_engine_match(
+        folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
+    )
+
+
+def is_enqueued(r: ScrapeResult) -> bool:
     """Return ``True`` when *r* must be written to the scrape-arbiter queue.
 
     A result is enqueued iff a decision trigger was assigned (``below_threshold``
@@ -604,6 +822,7 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
     warnings: list[str] = []
     details: list[str] = []
     unmatched_paths: list[str] = []
+    reasons: list[StepReason] = []
     # Typed-payload accumulators (STEP_REPORT_CONTRACT: ScrapeDetails).
     payload = ScrapeDetails()
 
@@ -620,6 +839,17 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             if r.episodes_renamed > 0:
                 parts.append(f"{r.episodes_renamed} episodes")
             details.append(" | ".join(parts))
+            reasons.append(
+                StepReason(
+                    StepReasonCode.SCRAPE_SCRAPED,
+                    {
+                        "name": name,
+                        "nfo": int(r.nfo_written),
+                        "artwork": len(r.artwork_downloaded),
+                        "episodes": r.episodes_renamed,
+                    },
+                )
+            )
         elif r.action == "artwork_recovered":
             success += 1
             payload.scraped.append(name)
@@ -627,10 +857,16 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             if r.artwork_downloaded:
                 parts.append(f"{len(r.artwork_downloaded)} artwork")
             details.append(" | ".join(parts))
+            reasons.append(
+                StepReason(
+                    StepReasonCode.SCRAPE_ARTWORK_RECOVERED, {"name": name, "artwork": len(r.artwork_downloaded)}
+                )
+            )
         elif r.action == "repaired":
             success += 1
             payload.scraped.append(name)
             details.append(f"[repaired] {name}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_REPAIRED, {"name": name}))
         elif r.action == "skipped_low_confidence":
             # Counted as both skipped (for backward compat) and unmatched
             # (distinct observable counter for diagnosis).
@@ -638,22 +874,36 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             unmatched += 1
             payload.skipped_low_confidence.append(name)
             details.append(f"[unmatched] {name}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_UNMATCHED, {"name": name}))
             unmatched_paths.append(name)
         elif r.action == "queued_for_decision":
             details.append(f"[queued_for_decision] {name}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_QUEUED_FOR_DECISION, {"name": name}))
             unmatched_paths.append(name)
         elif r.action == "skipped_already_done":
             skipped += 1
             payload.existing_validated.append(name)
             details.append(f"[skipped] {name} ({r.action})")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_ALREADY_DONE, {"name": name}))
         elif r.action.startswith("skipped"):
             skipped += 1
             details.append(f"[skipped] {name} ({r.action})")
+            reasons.append(
+                StepReason(StepReasonCode.SCRAPE_NO_CATEGORY, {"name": name})
+                if r.action == "skipped_no_category"
+                else StepReason(StepReasonCode.SCRAPE_SKIPPED, {"name": name, "action": r.action})
+            )
         elif r.action == "error":
             errors += 1
             payload.failed.append((name, r.error or ""))
             details.append(f"[error] {name}: {r.error}")
             warnings.append(f"{name}: {r.error}")
+            failure: dict[str, ReasonParam] = {"name": name}
+            if error_class := getattr(r, "error_class", None):
+                failure["errorClass"] = error_class
+            reasons.append(StepReason(getattr(r, "code", None) or StepReasonCode.SCRAPE_FAILED, failure))
+        # A result's own warnings are no line of the report: their codes alone carry them there.
+        reasons.extend(StepReason(w.code, {"name": name, **w.params}) for w in getattr(r, "reasons", []))
 
     payload.unmatched_paths = list(unmatched_paths)
 
@@ -661,9 +911,9 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
     if unmatched:
         counts["unmatched"] = unmatched
     # Count all items enqueued for operator decision — the same predicate the
-    # enqueue loop uses (``_is_enqueued``): mid_band/ambiguous items plus the
+    # enqueue loop uses (``is_enqueued``): mid_band/ambiguous items plus the
     # additive below_threshold tier, excluding restored-from-DB items.
-    queued = sum(1 for r in results if _is_enqueued(r))
+    queued = sum(1 for r in results if is_enqueued(r))
     if queued:
         counts["queued_for_decision"] = queued
 
@@ -674,6 +924,7 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
         error_count=errors,
         warnings=warnings,
         details=details,
+        reasons=reasons,
         counts=counts,
         unmatched_paths=unmatched_paths,
         details_payload=payload,  # type: ignore[arg-type]  # coerced to dict via StepReport.__post_init__

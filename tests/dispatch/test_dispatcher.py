@@ -47,10 +47,11 @@ import pytest
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
+from tests._provider_ids import seed_entry, write_id_nfo
 
 
 @pytest.fixture(autouse=True)
@@ -359,6 +360,102 @@ class TestVerifyTransfer:
 class TestReplace:
     """Tests for _replace crash-safe replace logic."""
 
+    def test_replace_leftover_of_a_same_named_film_in_another_category_stays_apart(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A crash leftover of ``movies/X`` never reaches ``movies_animation/X`` on the same disk.
+
+        Regression (row 134, review 1): the replace's hidden names held only the
+        media name, so two same-named films of two categories on one disk shared
+        them; a replace rsynced on top of the other film's partial copy and
+        swapped its files in.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        disk = tmp_path / "disk"
+        live = disk / "movies" / "X (2024)"
+        animated = disk / "movies_animation" / "X (2024)"
+        animated.mkdir(parents=True)
+        (animated / "old.mkv").write_bytes(b"\x00" * 512)
+        leftover_new, leftover_old = replace_tmp_dirs(live)
+        leftover_new.mkdir(parents=True)
+        (leftover_new / "foreign.mkv").write_bytes(b"\x00" * 64)
+        leftover_old.mkdir()
+        (leftover_old / "only-copy.mkv").write_bytes(b"\x00" * 64)
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "new.mkv").write_bytes(b"\x00" * 1024)
+
+        def fake_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "new.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        with patch("personalscraper.dispatch._transfer.rsync", side_effect=fake_rsync):
+            result = d._replace(source, animated)
+
+        assert result is True
+        assert sorted(p.name for p in animated.iterdir()) == ["new.mkv"]
+        assert (leftover_new / "foreign.mkv").exists()
+        assert (leftover_old / "only-copy.mkv").exists()
+
+    def test_replace_stages_outside_the_library_section(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """The new copy and the old copy of a replace sit hidden, outside the category folder.
+
+        Regression (row 134, the sibling of row 131): the replace staged
+        ``<category>/<name>.new.tmp`` and parked the original as
+        ``<category>/<name>.old.tmp``, inside the folder a Plex section scans,
+        where its folder watcher indexes them as films. Neither may sit under the
+        category folder nor carry a visible name.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        category = tmp_path / "disk" / "movies"
+        dest = category / "Movie (2024)"
+        source.mkdir()
+        dest.mkdir(parents=True)
+        (source / "new.mkv").write_bytes(b"\x00" * 1024)
+        (dest / "old.mkv").write_bytes(b"\x00" * 512)
+        staged: list[Path] = []
+        renamed: list[tuple[Path, Path]] = []
+        real_rename = os.rename
+
+        def fake_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
+            staged.append(dst)
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "new.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        def spy_rename(src, dst):
+            renamed.append((Path(src), Path(dst)))
+            return real_rename(src, dst)
+
+        with patch("personalscraper.dispatch._transfer.rsync", side_effect=fake_rsync):
+            with patch("personalscraper.dispatch._movie.os.rename", side_effect=spy_rename):
+                result = d._replace(source, dest)
+
+        assert result is True
+        parked = [dst for src, dst in renamed if src == dest]
+        assert len(staged) == 1 and len(parked) == 1
+        for stage in (staged[0], parked[0]):
+            assert category not in stage.parents, f"{stage} sits inside the scanned category folder"
+            assert stage.name.startswith("."), f"{stage} is not a hidden name"
+            assert stage.parent == category.parent, "the stage must stay on the destination's volume"
+            assert not stage.exists()
+        assert (dest / "new.mkv").exists()
+        assert not (dest / "old.mkv").exists()
+
     def test_replace_rsync_failure_cleanup(
         self,
         test_config,
@@ -370,9 +467,9 @@ class TestReplace:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
 
         with patch("personalscraper.dispatch._transfer.rsync", return_value=False):
@@ -380,7 +477,7 @@ class TestReplace:
 
         assert result is False
         # tmp_new should have been cleaned up (or never created)
-        tmp_new = dest.parent / f"{dest.name}.new.tmp"
+        tmp_new, _ = replace_tmp_dirs(dest)
         assert not tmp_new.exists()
 
     def test_replace_atomic_swap_failure_restore(
@@ -394,9 +491,9 @@ class TestReplace:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (dest / "original.mkv").write_bytes(b"\x00" * 512)
 
         def fake_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
@@ -432,9 +529,9 @@ class TestReplace:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
         (dest / "old.mkv").write_bytes(b"\x00" * 512)
 
@@ -661,6 +758,42 @@ class TestMoveNew:
 
         assert result is True
         assert not tmp_dir.exists()
+
+    def test_move_new_leftover_of_a_same_named_item_in_another_category_survives(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """Dispatching ``movies_animation/X`` leaves the stage of ``movies/X`` alone.
+
+        Regression (row 134, review 1): the stage name held only the media name,
+        so a new item cleared, as its own orphan, the stage of a same-named item
+        of another category on the same disk.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        disk = tmp_path / "disk"
+        other = dispatch_tmp_dir(disk / "movies" / "X (2024)")
+        other.mkdir(parents=True)
+        (other / "partial.mkv").write_bytes(b"\x00" * 64)
+        dest = disk / "movies_animation" / "X (2024)"
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+
+        def mock_rsync(src, dst, **kwargs):
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "file.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        with patch.object(d, "_rsync", side_effect=mock_rsync), patch.object(d, "_verify_transfer", return_value=True):
+            result = d._move_new(source, dest)
+
+        assert result is True
+        assert sorted(p.name for p in dest.iterdir()) == ["file.mkv"]
+        assert (other / "partial.mkv").exists()
 
     def test_move_new_stages_outside_the_library_section(
         self,
@@ -1120,14 +1253,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1160,14 +1294,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, dry_run=True, event_bus=EventBus())
@@ -1200,14 +1335,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show (2024)",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1240,14 +1376,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show (2024)",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, dry_run=True, event_bus=EventBus())
@@ -1320,14 +1457,15 @@ class TestDispatchOutboxPublish:
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1367,14 +1505,15 @@ class TestDispatchOutboxPublish:
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show (2024)",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1520,17 +1659,17 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        dest = tmp_path / "disk" / "Films" / "Movie (2024)"
-        dest.mkdir(parents=True)
+        dest = write_id_nfo(tmp_path / "disk" / "Films" / "Movie (2024)")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk",
                 category="movies",
                 path=str(dest),
                 media_type="movie",
-            )
+            ),
         )
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
@@ -1550,14 +1689,15 @@ class TestResolveExistingOnFilesystem:
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         # Index points to old location that no longer exists.
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         # Item actually lives on disk_b.
@@ -1577,14 +1717,15 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         disk_a = DiskConfig(id="disk_a", path=tmp_path / "disk_a" / "medias", categories=["movies"])
@@ -1616,14 +1757,15 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         # Create a disk cfg pointing to nonexistent path.
@@ -1639,14 +1781,15 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         disk = DiskConfig(id="disk", path=tmp_path / "disk", categories=["movies"])

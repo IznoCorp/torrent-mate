@@ -1,0 +1,201 @@
+"""The ``trackers`` tag's bodies: the contract's ``Tracker`` and what it is made of (§ 18, NE-DOIT-PAS-1).
+
+An account the engine holds no reading of is ``figures: null``, never a zero; a field the contract
+requires is always served, ``null`` included.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from personalscraper.app.trackers.model import (
+    AccountFigures,
+    BrokenObligation,
+    CrossSeedSummary,
+    Disablement,
+    Tracker,
+)
+from personalscraper.http_v1.contract import ContractModel
+
+
+class TrackerFiguresModel(ContractModel):
+    """The contract's ``TrackerFigures``: an account's figures, as the tracker published them.
+
+    Attributes:
+        ratio: The account's ratio; ``None`` when none was published (C411 excepted: its site's formula
+            over its own totals), or it is infinite.
+        ratio_infinite: The tracker says the ratio is infinite.
+        downloaded_bytes: The account's Download volume.
+        uploaded_bytes: The account's Upload volume.
+        observed_at: When the engine read them (epoch seconds).
+    """
+
+    ratio: float | None
+    ratio_infinite: bool
+    downloaded_bytes: int
+    uploaded_bytes: int
+    observed_at: float
+
+    @classmethod
+    def from_figures(cls, figures: AccountFigures) -> TrackerFiguresModel:
+        """Map the engine's figures.
+
+        Args:
+            figures: The figures.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            ratio=figures.ratio,
+            ratio_infinite=figures.ratio_infinite,
+            downloaded_bytes=figures.downloaded_bytes,
+            uploaded_bytes=figures.uploaded_bytes,
+            observed_at=figures.observed_at,
+        )
+
+
+class TrackerDisabledModel(ContractModel):
+    """The contract's ``TrackerDisabled``: who switched a tracker off, and why.
+
+    Attributes:
+        by: The operator or a failure.
+        reason: The failure's kind; ``None`` for the operator.
+        message: The engine's sentence for the failure; ``None`` for the operator.
+        since: Since when it is off by failure (epoch seconds); ``None`` for the operator.
+    """
+
+    by: Literal["operator", "failure"]
+    reason: Literal["identifierRefused", "unreachable", "other", None]
+    message: str | None
+    since: float | None
+
+    @classmethod
+    def from_disablement(cls, disabled: Disablement) -> TrackerDisabledModel:
+        """Map the engine's disablement.
+
+        Args:
+            disabled: The disablement.
+
+        Returns:
+            The body.
+        """
+        return cls(by=disabled.by, reason=disabled.reason, message=disabled.message, since=disabled.since)
+
+
+class BrokenObligationModel(ContractModel):
+    """The contract's ``BrokenObligation``: an obligation broken whose torrent left the client.
+
+    Attributes:
+        info_hash: The torrent it was owed on.
+        title: The title the engine composes for it.
+        broken_at: When it was broken (epoch seconds).
+        seen: Whether the operator marked it seen; seen is not gone.
+    """
+
+    info_hash: str
+    title: str
+    broken_at: float
+    seen: bool
+
+    @classmethod
+    def from_broken(cls, broken: BrokenObligation) -> BrokenObligationModel:
+        """Map the engine's broken obligation.
+
+        Args:
+            broken: The obligation.
+
+        Returns:
+            The body.
+        """
+        return cls(info_hash=broken.info_hash, title=broken.title, broken_at=broken.broken_at, seen=broken.seen)
+
+
+class TrackerCrossSeedModel(ContractModel):
+    """The contract's ``TrackerCrossSeed``: one tracker's cross-seed at rest.
+
+    Attributes:
+        enabled: The tracker's own cross-seed switch.
+        accepts_uploads: The tracker's own « accepte les uploads » switch.
+        engine_enabled: The engine's cross-seed switch.
+        active: Pairs running on this tracker now.
+        failed: Pairs in error for a failure.
+        last_injected_at: The last injection (epoch seconds); ``None`` when none.
+    """
+
+    enabled: bool
+    accepts_uploads: bool
+    engine_enabled: bool
+    active: int
+    failed: int
+    last_injected_at: float | None
+
+    @classmethod
+    def from_summary(cls, summary: CrossSeedSummary) -> TrackerCrossSeedModel:
+        """Map the engine's summary.
+
+        Args:
+            summary: The summary.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            enabled=summary.enabled,
+            accepts_uploads=summary.accepts_uploads,
+            engine_enabled=summary.engine_enabled,
+            active=summary.active,
+            failed=summary.failed,
+            last_injected_at=summary.last_injected_at,
+        )
+
+
+class TrackerModel(ContractModel):
+    """The contract's ``Tracker``: one configured tracker as its own subject.
+
+    Attributes:
+        name: Its configured name.
+        figures: The account's latest figures; ``None`` when unknown.
+        trend: Where the ratio heads; ``None`` with too little history.
+        alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.
+        broken_obligations: Its broken obligations whose torrent left the client.
+        enabled: The tracker's ``enabled`` setting.
+        disabled: ``None`` while on; who switched it off and why otherwise.
+        cross_seed: Its cross-seed at rest.
+        reachable: Whether it answers.
+        unreachable_since: Since when it does not (epoch seconds).
+    """
+
+    name: str
+    figures: TrackerFiguresModel | None
+    trend: Literal["up", "stable", "down", None]
+    alert_threshold: float | None
+    broken_obligations: list[BrokenObligationModel]
+    enabled: bool
+    disabled: TrackerDisabledModel | None
+    cross_seed: TrackerCrossSeedModel
+    reachable: bool
+    unreachable_since: float | None
+
+    @classmethod
+    def from_tracker(cls, tracker: Tracker) -> TrackerModel:
+        """Map the read model's tracker.
+
+        Args:
+            tracker: The tracker.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            name=tracker.name,
+            figures=None if tracker.figures is None else TrackerFiguresModel.from_figures(tracker.figures),
+            trend=None if tracker.trend is None else tracker.trend.value,
+            alert_threshold=tracker.alert_threshold,
+            broken_obligations=[BrokenObligationModel.from_broken(one) for one in tracker.broken_obligations],
+            enabled=tracker.enabled,
+            disabled=None if tracker.disabled is None else TrackerDisabledModel.from_disablement(tracker.disabled),
+            cross_seed=TrackerCrossSeedModel.from_summary(tracker.cross_seed),
+            reachable=tracker.reachable,
+            unreachable_since=tracker.unreachable_since,
+        )

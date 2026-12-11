@@ -47,8 +47,16 @@ def _atomic_write_bytes(path: Path, payload: bytes, *, mode: int = 0o644) -> Non
             # default 0o644 path skips this so existing callers are byte-for-byte
             # unchanged (no extra syscall on macFUSE/NTFS targets).
             os.fchmod(fd, mode)
-        os.write(fd, payload)
+        # One call may take only part of the payload (a filling disk): the rest is
+        # written before the target is replaced, or the next call raises.
+        remaining = memoryview(payload)
+        while remaining:
+            remaining = remaining[os.write(fd, remaining) :]
         os.fsync(fd)
+    except BaseException:
+        # Nothing half-written stays beside the target.
+        tmp_path.unlink(missing_ok=True)
+        raise
     finally:
         os.close(fd)
 

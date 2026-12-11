@@ -40,7 +40,7 @@ class TestMigration010:
 
     def test_table_and_index_present(self, store: ConcreteAcquireStore) -> None:
         """A fresh store has the table and its current_path index."""
-        conn = store._ensure_open()  # noqa: SLF001 — test reaches the migrated schema
+        conn = store._ensure_open()  # test reaches the migrated schema
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "staging_provenance" in tables
         indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
@@ -136,6 +136,43 @@ class TestProvenanceCrud:
         assert store.provenance.by_path("/097-TEMP/Rel") is None
         row = store.provenance.by_path("/001-MOVIES/Rel")
         assert row is not None and row.info_hash == "mp"
+
+    def test_close_path_takes_the_open_rows_under_a_folder_out_of_every_folder(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """A removed folder's open rows keep their journey, in no folder; a sibling's and a landed one's stay."""
+        paths = {
+            "root": "/002-TVSHOWS/Show",
+            "nested": "/002-TVSHOWS/Show/Rel.S01E01",
+            "sibling": "/002-TVSHOWS/Show 2",
+            "landed": "/002-TVSHOWS/Show",
+        }
+        for name, path in paths.items():
+            if name == "landed":
+                continue
+            store.provenance.upsert_grab(
+                name, followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
+            )
+            store.provenance.set_ingest(name, ingest_path=path, ingested_at=2)
+        store.provenance.upsert_grab(
+            "landed", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
+        )
+        store.provenance.set_ingest("landed", ingest_path=paths["landed"], ingested_at=2)
+        store.provenance.set_dispatch("landed", dispatch_path="/Volumes/Disk/series/Show", dispatched_at=3)
+
+        store.provenance.close_path("/002-TVSHOWS/Show")
+
+        rows = {name: store.provenance.by_hash(name) for name in paths}
+        assert {name: row and row.current_path for name, row in rows.items()} == {
+            "root": None,
+            "nested": None,
+            "sibling": paths["sibling"],
+            "landed": paths["landed"],
+        }
+        closed = rows["nested"]
+        assert closed is not None
+        assert (closed.status, closed.grabbed_at, closed.ingest_path) == ("ingested", 1, paths["nested"])
+        assert store.provenance.hashes_under("/002-TVSHOWS/Show") == []
 
     def test_record_dispatch_by_path(self, store: ConcreteAcquireStore) -> None:
         """record_dispatch_by_path (path-keyed, for dispatch) records the destination."""
@@ -238,7 +275,7 @@ class TestMigration011ResolutionColumns:
 
     def test_resolution_columns_and_index_present(self, store: ConcreteAcquireStore) -> None:
         """A fresh store carries the resolution_* columns and their partial index."""
-        conn = store._ensure_open()  # noqa: SLF001 — test reaches the migrated schema
+        conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"resolution_state", "decision_id", "resolution_trigger", "resolution_at"} <= cols
         indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
@@ -246,7 +283,7 @@ class TestMigration011ResolutionColumns:
 
     def test_user_version_at_least_11(self, store: ConcreteAcquireStore) -> None:
         """Migration 011 (and any later) has been applied — user_version >= 11."""
-        conn = store._ensure_open()  # noqa: SLF001
+        conn = store._ensure_open()
         assert conn.execute("PRAGMA user_version").fetchone()[0] >= 11
 
 
@@ -287,7 +324,7 @@ class TestResolutionProjection:
             "/stage/manual-item", state="awaiting", resolved_at=1, decision_id=99, trigger="mid_band"
         )
         assert store.provenance.by_path("/stage/manual-item") is None
-        conn = store._ensure_open()  # noqa: SLF001
+        conn = store._ensure_open()
         assert conn.execute("SELECT COUNT(*) FROM staging_provenance").fetchone()[0] == 0
 
     def test_set_resolution_swallows_db_error(self) -> None:
@@ -329,10 +366,10 @@ class TestMigration012RunLinkage:
 
     def test_run_columns_present_and_version_12(self, store: ConcreteAcquireStore) -> None:
         """A fresh store carries the four *_run_uid columns and the latest user_version."""
-        conn = store._ensure_open()  # noqa: SLF001 — test reaches the migrated schema
+        conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 24  # latest chain: 024 followed original_title
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 36  # latest chain: 036 the audio codec issue
 
 
 class TestRunLinkage:

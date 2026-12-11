@@ -1,0 +1,62 @@
+{
+  "request": "GET /api/user/drafts/{id}",
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "success": true,
+    "data": {
+      "id": "<int:6>",
+      "name": "<str:51>",
+      "title": "<str:51>",
+      "description": "<str:498>",
+      "categoryId": 1,
+      "subcategoryId": 7,
+      "options": {
+        "1": [
+          2
+        ],
+        "6": 96,
+        "7": 124
+      },
+      "tmdbData": null,
+      "DROPPED_KEY8": null,
+      "rawgData": null,
+      "DROPPED_KEY10": null,
+      "DROPPED_KEY11": null,
+      "DROPPED_KEY12": null,
+      "templateId": null,
+      "uploaderNote": null,
+      "DROPPED_KEY15": null,
+      "torrentFile": {
+        "name": "<str:59>",
+        "data": {
+          "base64": 19240,
+          "torrent": {
+            "info_hash": "8ad4b51f41d2554d81ce144b05b56dbbe1604329",
+            "private": true,
+            "source": "C411",
+            "announce": true
+          }
+        }
+      },
+      "nfoFile": {
+        "name": "<str:55>",
+        "data": "<str:5820>"
+      },
+      "DROPPED_KEY18": false,
+      "createdAt": "2026-12-09T16:44:33.000Z",
+      "updatedAt": "2026-12-09T16:44:33.000Z",
+      "tpdbData": null,
+      "category": {
+        "id": "<int:1>",
+        "name": "<str:14>",
+        "DROPPED_KEY2": "<str:7>",
+        "DROPPED_KEY3": "<str:16>"
+      },
+      "subcategory": {
+        "id": "<int:1>",
+        "name": "<str:8>"
+      }
+    }
+  }
+}

@@ -13,11 +13,13 @@ moved bodies keep resolving ``self._store`` / ``self._orchestrator`` /
 from __future__ import annotations
 
 import time
+from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
-from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import GrabSucceeded
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE, SeedObligation
+from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -43,14 +45,24 @@ class GrabPassMixin(PassGatesMixin):
     # entry from its CliRunRecorder). None outside a recorded grab run.
     _grab_run_uid: str | None
 
-    def _process_item(self, item: WantedItem, now: int, *, cadence: Cadence) -> _ItemOutcome:
+    def _process_item(
+        self,
+        item: WantedItem,
+        now: int,
+        *,
+        cadence: Cadence,
+        release: str | None = None,
+        release_id: str | None = None,
+    ) -> _ItemOutcome:
         """Claim, grab and persist the result for ONE queued item.
 
         Extracted so :meth:`run` can wrap each item in error isolation
         (DESIGN §6.2) without an over-broad try around the whole loop body.
 
-        Before claiming, ONE gate runs (:meth:`_apply_cutoff_gate`): past the
-        cadence cutoff → abandon and return ``"abandoned"``, NO claim. There is
+        Before claiming, an episode of a season under recovery is absorbed into
+        its season row and returns ``"absorbed"`` (SR3), then ONE gate runs
+        (:meth:`_apply_cutoff_gate`): past the cadence cutoff → abandon and
+        return ``"abandoned"``, NO claim. There is
         deliberately NO cadence gate here (it belongs to the search pass) and NO
         attempts cap (``attempts`` counts cadence-paced searches; capping the
         grab pass on it would abandon a known-available item after one flaky
@@ -64,6 +76,11 @@ class GrabPassMixin(PassGatesMixin):
             cadence: Effective cadence policy for this item (resolved in
                 :meth:`run` — series override over the global default); only its
                 cutoff is consulted on this path.
+            release: The release a person named (K3 P9c, DESIGN O-14), or ``None`` for the
+                engine's own choice. Handed to :meth:`GrabOrchestrator.grab`; when it is no longer
+                offered the outcome is ``"gone"``, the row records ``chosen_release_gone`` and keeps
+                the status its recorded verdict claims — never a substitute.
+            release_id: The handle of the very release picked, beside *release*, handed on likewise.
 
         Returns:
             A one-word outcome tag mapped onto a :class:`RunSummary` counter by
@@ -75,8 +92,14 @@ class GrabPassMixin(PassGatesMixin):
             json.JSONDecodeError: On corrupt criteria/profile JSON (:meth:`run`
                 isolates it and abandons the row).
         """
-        assert item.id is not None  # noqa: S101 — ensured by the SELECTs in run()
+        assert item.id is not None  # ensured by the SELECTs in run()
         wanted_id = item.id
+
+        # SR3 — a season asked after this episode's search concluded governs it
+        # now: absorb the episode rather than grab it. Before the cutoff gate, so
+        # a covered row is absorbed rather than abandoned on its own clock.
+        if SeasonRecovery(self._store).absorb_if_covered(item, event_bus=self._event_bus, door="grab"):
+            return "absorbed"
 
         gate = self._apply_cutoff_gate(item, now, cadence=cadence)
         if gate != "proceed":
@@ -127,7 +150,13 @@ class GrabPassMixin(PassGatesMixin):
         # 'searching' row through the hook, immediately before its ``add()``.
         # A crash in the add→``mark_grabbed`` window then leaves an INTENT the
         # reconciliation can replay against the client, not an orphan torrent.
-        outcome = self._orchestrator.grab(
+        # ``release`` reaches the orchestrator only when a person named one: every other grab calls it as ever.
+        grab = self._orchestrator.grab
+        if release is not None:
+            grab = partial(grab, release=release)
+        if release_id is not None:
+            grab = partial(grab, release_id=release_id)
+        outcome = grab(
             current,
             profile,
             on_intent=lambda info_hash: self._record_grab_intent(wanted_id, info_hash),
@@ -154,7 +183,13 @@ class GrabPassMixin(PassGatesMixin):
         # the row already records. Calling that « récupération en échec » would
         # name the wrong thing.
         if outcome.disposition != "not_found":
-            self._store.wanted.record_grab_failure(wanted_id, outcome.reason or outcome.disposition, int(time.time()))
+            reason = outcome.reason or outcome.disposition
+            if release is not None and outcome.disposition == "retryable" and reason != CHOSEN_RELEASE_GONE:
+                # A person's pick that ended any other way (an outage, a dead swarm, an add failure) is still
+                # unmet: hold the row as for a gone release, the cause stays in the grab's own log and event.
+                log.warning("acquire.service.chosen_release_failed", wanted_id=wanted_id, reason=reason)
+                reason = CHOSEN_RELEASE_FAILED
+            self._store.wanted.record_grab_failure(wanted_id, reason, int(time.time()))
 
         if outcome.disposition == "terminal":
             # The orchestrator already emitted WantedAbandoned on this path, so
@@ -162,6 +197,8 @@ class GrabPassMixin(PassGatesMixin):
             # order as the search pass — a crash in between leaves a row the
             # stale sweep re-processes, never a status contradicting its verdict).
             self._store.wanted.record_search_outcome(wanted_id, outcome.reason or "terminal", None)
+            # A season row re-queues the episodes it absorbed first (review-930).
+            self._remint_before_abandon(current)
             self._store.wanted.set_status(wanted_id, "abandoned")
             return "abandoned"
         if outcome.disposition == "not_found":
@@ -171,7 +208,15 @@ class GrabPassMixin(PassGatesMixin):
             # conclude) rather than adding something else or freezing the row on
             # « À récupérer ».
             self._store.wanted.record_search_outcome(wanted_id, outcome.reason or "no_candidates", 0)
+            # This re-search concluded (found = 0), so the stored candidates are stale as the search
+            # pass would have cleared them: the release picker must never offer a set the grab found
+            # empty. After the verdict, before the status (the #320 order).
+            self._store.candidates.replace(wanted_id, [])
             self._store.wanted.set_status(wanted_id, "pending")
+            if release is not None:
+                # Nothing is offered at all, so what a person named is gone: hold the row, its verdict stands.
+                self._store.wanted.record_grab_failure(wanted_id, CHOSEN_RELEASE_GONE, int(time.time()))
+                return "gone"
             return "retried"
         # "retryable" — the grab's own search did NOT conclude (circuit, API
         # error, add failure). The SEARCH pass's verdict stands untouched:
@@ -190,7 +235,7 @@ class GrabPassMixin(PassGatesMixin):
             self._store.wanted.set_status(wanted_id, "available")
         else:
             self._store.wanted.set_status(wanted_id, "pending")
-        return "retried"
+        return "gone" if outcome.reason == CHOSEN_RELEASE_GONE else "retried"
 
     def _record_grab_intent(self, wanted_id: int, info_hash: str) -> None:
         """Reserve *info_hash* on the claimed row before the torrent is added (D2).
@@ -278,7 +323,7 @@ class GrabPassMixin(PassGatesMixin):
             sqlite3.OperationalError: If a persist loses the DB lock — the emit
                 is then skipped (no double-emit on the eventual re-grab).
         """
-        assert item.id is not None  # noqa: S101 — caller fetched it by id
+        assert item.id is not None  # caller fetched it by id
         info_hash = outcome.info_hash or ""
         if not info_hash:
             # A 'success' disposition with no hash is a contract violation upstream
@@ -327,7 +372,7 @@ class GrabPassMixin(PassGatesMixin):
         if info_hash and source_tracker:
             try:
                 self._record_seed_obligation(info_hash, source_tracker)
-            except Exception:  # noqa: BLE001 — fail-soft: obligation is advisory
+            except Exception:  # fail-soft: obligation is advisory
                 log.warning(
                     "acquire.service.obligation_write_failed",
                     wanted_id=item.id,
@@ -370,6 +415,14 @@ class GrabPassMixin(PassGatesMixin):
                 min_seed_time_s=economy.min_seed_time,
                 min_ratio=economy.min_ratio,
                 added_at=int(time.time()),
+                dispatched_path=None,
+            )
+        )
+        self._event_bus.emit(
+            SeedObligationRecorded(
+                info_hash=info_hash,
+                source_tracker=source_tracker,
+                min_seed_time_s=economy.min_seed_time,
                 dispatched_path=None,
             )
         )

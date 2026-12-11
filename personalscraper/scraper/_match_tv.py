@@ -64,6 +64,79 @@ def _tv_fallback_title_variants(title: str) -> list[str]:
     return variants
 
 
+#: A French elided article or pronoun left behind by a release name: the elision letter(s) as a
+#: whole word, then a vowel or ``h`` (the sounds an elision happens before). ``\b`` keeps it to a
+#: word start, so ``Aujourd Hui`` is untouched. ``s`` and ``t`` are left out on purpose: an English
+#: possessive (``Grey s Anatomy``) must not become ``Grey'Anatomy``.
+_FRENCH_ELISION_RE = re.compile(
+    r"\b(l|d|j|m|n|c|qu|jusqu|lorsqu|puisqu)\s+(?=[aeiouyhàâäéèêëîïôöùûüœ])",  # french-ok: vowel class
+    re.IGNORECASE,
+)
+
+
+def _restore_french_elisions(title: str) -> str | None:
+    """Put the apostrophe back into a French title that lost it.
+
+    A release name cannot carry an apostrophe (``L.Institut.S02E01``), so the folder title reaches
+    the matcher as ``L Institut``. TVDB's ``/search`` indexes ``L'Institut`` as one token and
+    returns nothing for the spaced form, while the same show is found by the apostrophe form.
+
+    Args:
+        title: Cleaned show title from the local folder.
+
+    Returns:
+        The title with its elisions restored (``L'Institut``), or ``None`` when there is nothing to
+        restore.
+    """
+    restored = _FRENCH_ELISION_RE.sub(lambda m: f"{m.group(1)}'", title)
+    return restored if restored != title else None
+
+
+def _exact_title_hits(results: list[SearchResult], title: str) -> list[SearchResult]:
+    """Keep the results one of whose titles or aliases IS ``title`` once normalised.
+
+    TVDB answers the restored-apostrophe query with a fuzzy list (26 rows for ``L'Institut``):
+    most rows are noise whose aliases merely resemble the title. Only a candidate that carries the
+    local title itself (title, original title or alias, compared through ``media_processor``,
+    which reads the apostrophe as a space) is evidence the restoration found the right show.
+
+    Args:
+        results: TVDB search results for the restored query.
+        title: The local (apostrophe-less) show title.
+
+    Returns:
+        The results with an exact normalised title or alias, in provider order.
+    """
+    wanted = media_processor(title)
+    return [r for r in results if wanted in {media_processor(t) for t in (r.title, r.original_title, *r.aliases) if t}]
+
+
+def _search_tvdb(tvdb_client: object, title: str, year: int | None) -> list[SearchResult]:
+    """Search TVDB for ``title``, merging the no-year candidates within the year window.
+
+    TVDB's year filter (like TMDB's) can exclude the correct show when its first-air year differs
+    by a year or two from a similarly-titled show's. When a year is present, the no-year
+    candidates within the fallback window are fetched and merged so the right show survives to
+    scoring. Same bug class as the movie path (fixed there first).
+
+    Args:
+        tvdb_client: TVDBClient instance.
+        title: Query title.
+        year: First air date year (None if not detected).
+
+    Returns:
+        The merged search results (empty when TVDB has none).
+    """
+    results: list[SearchResult] = tvdb_client.search_series(title, year)  # type: ignore[attr-defined]
+    if year is not None:
+        windowed = _filter_by_year_window(
+            tvdb_client.search_series(title, None),  # type: ignore[attr-defined]
+            year,
+        )
+        results = _merge_results(results, windowed)
+    return results
+
+
 def _candidate_has_any_season(
     tvdb_client: object,
     tvdb_id: int,
@@ -128,21 +201,23 @@ def match_tvshow_tvdb_detailed(
         Tuple of (best :class:`MatchResult` with source="tvdb" or None,
         top-5 :class:`DecisionCandidate` list).
     """
-    results = tvdb_client.search_series(title, year)  # type: ignore[attr-defined]
-    # Year-window merge: TVDB's year filter (like TMDB's) can exclude the correct
-    # show when its first-air year differs by a year or two from a similarly-titled
-    # show's. When a year is present, also fetch the no-year candidates within the
-    # fallback window and merge them so the right show survives to scoring. Same
-    # bug class as the movie path (fixed there first); TVDB previously had no
-    # no-year fallback at all, so this also closes that gap.
-    if year is not None:
-        windowed = _filter_by_year_window(
-            tvdb_client.search_series(title, None),  # type: ignore[attr-defined]
-            year,
-        )
-        results = _merge_results(results, windowed)
+    results = _search_tvdb(tvdb_client, title, year)
+    restored: str | None = None
     if not results:
-        log.info("show_no_tvdb_results", title=title, year=year)
+        # TVDB tokenises ``L'Institut`` as one word and finds nothing for ``L Institut``. Retry
+        # once with the elision apostrophes restored before declaring TVDB silent: a silent TVDB
+        # hands a TVDB-canonical show to the TMDB fallback and its episodes a tmdb-only NFO. The
+        # restored query returns TVDB's fuzzy list (26 rows for ``L'Institut``), so only a candidate
+        # whose own title or alias IS the local title is kept: a noise show must never be
+        # auto-accepted where TVDB used to be silent and TMDB answered.
+        restored = _restore_french_elisions(title)
+        if restored is not None:
+            retried = _exact_title_hits(_search_tvdb(tvdb_client, restored, year), title)
+            if retried:
+                results = retried
+                log.info("show_tvdb_elision_retry", title=title, query=restored, results=len(results))
+    if not results:
+        log.info("show_no_tvdb_results", title=title, year=year, elision_query=restored)
         return None, []
 
     # Build lookup for poster/overview enrichment (no extra API calls).
@@ -380,6 +455,7 @@ def match_tvshow_detailed(
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
+    on_tvdb_error: Callable[[], None] | None = None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
     """Detailed variant of :func:`match_tvshow` returning scored candidates.
 
@@ -400,6 +476,7 @@ def match_tvshow_detailed(
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
             disambiguation — see ``match_tvshow_tvdb``).
+        on_tvdb_error: Called when TVDB fails to answer, before the TMDB fallback.
 
     Returns:
         Tuple of (best :class:`MatchResult` or None, top-5
@@ -412,8 +489,11 @@ def match_tvshow_detailed(
     tvdb_candidates: list[DecisionCandidate] = []
     try:
         tvdb_match, tvdb_candidates = match_tvshow_tvdb_detailed(tvdb_client, title, year, local_seasons=local_seasons)
-    except Exception as e:  # noqa: BLE001 — TVDB adapter raises a mix of ApiError, CircuitOpenError, and requests exceptions; narrowing requires lazy imports
+    # TVDB adapter raises a mix of ApiError, CircuitOpenError, and requests exceptions; narrowing requires lazy imports
+    except Exception as e:
         log.warning("show_tvdb_fallback_tmdb", title=title, exc_info=True, error=str(e))
+        if on_tvdb_error is not None:
+            on_tvdb_error()
 
     if tvdb_match is not None:
         # TVDB found something — return it. We never let TMDB override
@@ -470,6 +550,7 @@ def match_tvshow(
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
+    on_tvdb_error: Callable[[], None] | None = None,
 ) -> MatchResult | None:
     """Match a TV show using TVDB. TMDB is consulted ONLY when TVDB is silent.
 
@@ -497,12 +578,15 @@ def match_tvshow(
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
             disambiguation — see ``match_tvshow_tvdb``).
+        on_tvdb_error: Called when TVDB fails to answer, before the TMDB fallback.
 
     Returns:
         TVDB MatchResult when TVDB found anything; otherwise the best TMDB
         MatchResult; otherwise ``None``.
     """
-    return match_tvshow_detailed(tvdb_client, tmdb_client, title, year, local_seasons=local_seasons)[0]
+    return match_tvshow_detailed(
+        tvdb_client, tmdb_client, title, year, local_seasons=local_seasons, on_tvdb_error=on_tvdb_error
+    )[0]
 
 
 def get_episode_titles(

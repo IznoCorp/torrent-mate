@@ -14,6 +14,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._shared import ScrapeResult
@@ -215,6 +216,52 @@ def _provider_season_numbers(show_data: dict[str, Any]) -> set[int]:
     }
 
 
+def _collision_warnings(collisions: list[tuple[Path, Path]], show_dir: Path) -> list[str]:
+    """Describe the episodes a rename skipped because their destination already exists.
+
+    The skipped file stays where it was, beside the episode that holds the name: only
+    a line in the scrape result tells the operator it is still there.
+
+    Args:
+        collisions: ``(source, destination)`` pair of each skipped rename.
+        show_dir: The show folder; the paths are shown relative to it.
+
+    Returns:
+        One line per skipped rename, then a closing line counting them; empty when none.
+    """
+    if not collisions:
+        return []
+    lines = [
+        f"Episode not renamed, destination already exists: "
+        f"{source.relative_to(show_dir).as_posix()} → {dest.relative_to(show_dir).as_posix()}"
+        for source, dest in collisions
+    ]
+    lines.append(f"{len(collisions)} episode(s) not renamed: destination already exists")
+    return lines
+
+
+def _collision_reasons(collisions: list[tuple[Path, Path]], show_dir: Path) -> list[StepReason]:
+    """Give the codes of :func:`_collision_warnings`' lines, one each.
+
+    Args:
+        collisions: ``(source, destination)`` pair of each skipped rename.
+        show_dir: The show folder; the paths are given relative to it.
+
+    Returns:
+        One reason per skipped rename, then one counting them; empty when none.
+    """
+    if not collisions:
+        return []
+    reasons = [
+        StepReason(
+            StepReasonCode.SCRAPE_EPISODE_EXISTS,
+            {"file": source.relative_to(show_dir).as_posix(), "destination": dest.relative_to(show_dir).as_posix()},
+        )
+        for source, dest in collisions
+    ]
+    return [*reasons, StepReason(StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED, {"count": len(collisions)})]
+
+
 class TvServiceMixin:
     """TV show scrape service methods.
 
@@ -224,24 +271,24 @@ class TvServiceMixin:
     ``registry.chain(Searchable | TvDetailsProvider | EpisodeFetcher)``.
     """
 
-    patterns: "NamingPatterns"
+    patterns: NamingPatterns
     dry_run: bool
-    _registry: "ProviderRegistry"
+    _registry: ProviderRegistry
     _scraper_language: str
     _scraper_fallback_language: str
     _tvdb_language: str
     _tvdb_fallback_language: str
-    _nfo: "NFOGenerator"
-    _artwork: "ArtworkDownloader"
-    config: "Config | None"
-    _classify_item: "Callable[..., str | None]"
-    _resolve_title: "Callable[..., str]"
-    _strip_trailing_year: "Callable[[str], str]"
-    _verify_existing_scrape: "Callable[..., tuple[bool, str]]"
-    _check_missing_tvshow_artwork: "Callable[..., list[str]]"
-    _repair_tvshow_dir: "Callable[..., bool]"
-    _generate_episode_nfos: "Callable[..., list[str]]"  # from TvServiceNfoMixin (Phase 27.2 extraction)
-    _write_confirmed_show: "Callable[..., ScrapeResult]"  # from TvServiceWriteMixin
+    _nfo: NFOGenerator
+    _artwork: ArtworkDownloader
+    config: Config | None
+    _classify_item: Callable[..., str | None]
+    _resolve_title: Callable[..., str]
+    _strip_trailing_year: Callable[[str], str]
+    _verify_existing_scrape: Callable[..., tuple[bool, str]]
+    _check_missing_tvshow_artwork: Callable[..., list[str]]
+    _repair_tvshow_dir: Callable[..., bool]
+    _generate_episode_nfos: Callable[..., list[str]]  # from TvServiceNfoMixin (Phase 27.2 extraction)
+    _write_confirmed_show: Callable[..., ScrapeResult]  # from TvServiceWriteMixin
 
     @staticmethod
     def _to_tvdb_language(language: str) -> str:
@@ -324,6 +371,7 @@ class TvServiceMixin:
                         nfo_path.unlink()
                     except OSError as exc:
                         result.error = f"Cannot delete drifted NFO: {exc}"
+                        result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
                         log.error("nfo_drift_delete_failed", path=str(nfo_path), error=str(exc))
                         return result
                 # Fall through to the full rescrape path below.
@@ -457,6 +505,7 @@ class TvServiceMixin:
             # last underlying exception detail carries into ``result.error``.
             detail = exc.last_exception if exc.last_exception is not None else exc
             result.error = f"Match failed: {detail}"
+            result.code, result.error_class = StepReasonCode.SCRAPE_MATCH_FAILED, type(detail).__name__
             result.action = "error"
             return None
 
@@ -556,10 +605,12 @@ class TvServiceMixin:
                 item_context=details_item_context,
                 source_filter=_is_source,
             )
-        except ProviderExhausted:
+        except ProviderExhausted as exc:
             # Every source-matching provider errored — run_chain already emitted
             # ProviderExhaustedEvent + logged ``registry_chain_exhausted``.
             result.error = f"Get details failed: all providers exhausted for {TvDetailsProvider.__name__}"
+            result.code = StepReasonCode.SCRAPE_DETAILS_FAILED
+            result.error_class = type(exc.last_exception or exc).__name__
             return None
 
         show_data: dict[str, Any] | None = fetched[0] if fetched is not None else None
@@ -568,6 +619,7 @@ class TvServiceMixin:
             # No provider matched ``match.source`` (all filtered out), or the
             # source provider returned no show data.
             result.error = f"Get details failed: no provider available for source={match.source!r}"
+            result.code = StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE
             log.error("show_details_no_provider", api_title=match.api_title, source=match.source)
             return None
 
@@ -768,6 +820,7 @@ class TvServiceMixin:
         show_dir: Path,
         show_data: dict[str, Any],
         episode_default_name: str,
+        reasons: list[StepReason] | None = None,
     ) -> tuple[int, list[str]]:
         """Match local video files to API episodes and organise into season dirs.
 
@@ -781,9 +834,12 @@ class TvServiceMixin:
             show_dir: Path to the TV show directory.
             show_data: Full show data dict (for NFO generation).
             episode_default_name: Fallback title prefix for unnamed episodes.
+            reasons: Receives the code of each warning, in order.
 
         Returns:
-            Tuple of (count of episodes renamed, list of NFO write failure warnings).
+            Tuple of (count of episodes renamed, warnings): the NFO write failures,
+            then one line per episode left in place because its destination already
+            exists and a closing line counting them.
         """
         # Pass the unmatched-episode policy through to ``match_episode_files``.
         # Default contract (``allow_synthetic_rename_on_unmatched=False``)
@@ -814,6 +870,10 @@ class TvServiceMixin:
         needed_seasons = sorted({info["season"] for info in matched.values()})
         ep_list = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
         create_season_dirs(show_dir, ep_list, self.patterns, self.dry_run)
-        total = rename_episodes(matched, show_dir, self.patterns, self.dry_run)
-        nfo_warnings = self._generate_episode_nfos(matched, show_dir, show_data)
-        return total, nfo_warnings
+        collisions: list[tuple[Path, Path]] = []
+        total = rename_episodes(matched, show_dir, self.patterns, self.dry_run, skipped=collisions)
+        reasons = [] if reasons is None else reasons
+        warnings = self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
+        warnings.extend(_collision_warnings(collisions, show_dir))
+        reasons.extend(_collision_reasons(collisions, show_dir))
+        return total, warnings

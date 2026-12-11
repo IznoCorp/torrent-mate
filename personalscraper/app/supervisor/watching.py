@@ -1,0 +1,417 @@
+"""The watcher's poll and boot reads, for the supervisor and ``personalscraper watch``.
+
+What one cycle reads (:func:`_poll`: tracker file, torrent listing, deferrals, rates) and what is
+resolved once at boot (:func:`_resolve_deferral_dirs`, :func:`_restore_last_successful_run`). Nothing
+here decides or triggers: the decision is :class:`~personalscraper.acquire.watcher.WatcherService`'s.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from personalscraper.acquire.events import DownloadRate
+from personalscraper.acquire.watcher import WatcherInput
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, in_sandbox, scoped, scoped_hashes, triage_skip_reason
+from personalscraper.ingest.deferral import classify_deferrals, deferral_probe_dirs
+from personalscraper.ingest.tracker import IngestTracker
+from personalscraper.lock import is_lock_held
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.watcher import WatcherState
+    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.conf.models.api_config import ClientScope
+    from personalscraper.conf.models.config import Config
+
+log = get_logger(__name__)
+
+
+def _restore_last_successful_run(store: AcquireStore | None, state: WatcherState) -> None:
+    """Restore ``last_successful_run_at`` from acquire.db into ``state`` in place.
+
+    Fail-soft: a store read error must never block daemon boot — the field
+    simply stays ``None`` and the safety-net pacing owns the first run.
+
+    Args:
+        store: The acquisition store, or ``None`` when acquire is absent.
+        state: The freshly constructed watcher state, mutated in place.
+    """
+    if store is not None:
+        try:
+            state.last_successful_run_at = store.watch.get_last_successful_run_at()
+        except Exception:
+            log.warning("watcher_state_restore_failed", exc_info=True)
+
+
+def _resolve_deferral_dirs(config: Config) -> tuple[list[Path], Path | None]:
+    """Resolve the transient-skip deferral probe dirs once for the daemon lifetime.
+
+    Fail-soft: deferral is an optimisation (fewer empty runs), never a boot
+    blocker — an unresolvable staging layout simply disables it.
+
+    Args:
+        config: The typed configuration.
+
+    Returns:
+        A ``(probe_dirs, ingest_dir)`` tuple.  ``ingest_dir`` is ``None`` (and
+        ``probe_dirs`` empty) when the staging layout cannot be resolved.
+    """
+    try:
+        deferral_dirs = deferral_probe_dirs(config)
+        return deferral_dirs, deferral_dirs[-1]
+    except Exception:
+        log.warning("watcher_deferral_dirs_unavailable", exc_info=True)
+        return [], None
+
+
+def _read_ingested_hashes(tracker_path: Path) -> frozenset[str] | None:
+    """Validate the ingest tracker file and return the ingested hash set.
+
+    ``IngestTracker.load()`` degrades to ``{}`` on any read/parse error.  A
+    degraded load would make the watcher treat the library as fresh — mass
+    cross-seed dispatch + run trigger.  This guard validates the raw JSON on
+    disk BEFORE calling ``load()`` and signals a cycle skip on any anomaly.
+
+    Args:
+        tracker_path: Path to ``ingested_torrents.json``.
+
+    Returns:
+        The frozenset of ingested info-hashes, or ``None`` when the file
+        exists but is unreadable / whitespace-only / invalid JSON / non-dict
+        — meaning the caller must skip this cycle.
+    """
+    if tracker_path.exists():
+        # (a) Read raw text.  OSError / UnicodeDecodeError → unreadable, skip.
+        try:
+            raw = tracker_path.read_text(encoding="utf-8")
+        except OSError:
+            log.warning("watcher_tracker_unreadable", path=str(tracker_path), cause="io_error")
+            return None
+        except UnicodeDecodeError:
+            log.warning("watcher_tracker_unreadable", path=str(tracker_path), cause="undecodable")
+            return None
+
+        # (b) Whitespace-only file (truncated write) — st_size > 0 but no
+        #     content.  load() would degrade to {} which means mass dispatch.
+        if raw.strip() == "":
+            try:
+                st_size = tracker_path.stat().st_size
+            except OSError:
+                st_size = 0
+            if st_size > 0:
+                log.warning("watcher_tracker_unreadable", path=str(tracker_path), cause="empty")
+                return None
+
+        # (c) Invalid JSON (corrupt content).  load() would degrade to {}.
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            log.warning("watcher_tracker_unreadable", path=str(tracker_path), cause="invalid_json")
+            return None
+
+        # (d) Non-dict JSON (e.g. a list).  load() would return the parsed
+        #     value and .keys() below would raise AttributeError → crash loop.
+        if not isinstance(parsed, dict):
+            log.warning("watcher_tracker_unreadable", path=str(tracker_path), cause="not_a_dict")
+            return None
+
+    # Safe to call load() — the file is either absent (fresh library) or a
+    # validated JSON dict.
+    tracker = IngestTracker(tracker_path=tracker_path)
+    ingested_data = tracker.load()
+    return frozenset(ingested_data.keys())
+
+
+def _poll_completed(torrent_client: TorrentLister, scope: ClientScope | None = None) -> list[TorrentItem] | None:
+    """List completed torrents, guarding against transient client errors.
+
+    W1: log, skip the cycle, never crash the daemon.
+
+    Args:
+        torrent_client: The active torrent client.
+        scope: The instance's scope in a shared client; ``None`` = the whole client.
+
+    Returns:
+        The completed torrents, or ``None`` when the client raised a
+        recoverable listing error — meaning the caller must skip this cycle.
+    """
+    try:
+        return scoped(torrent_client.get_completed(), scope)
+    except TORRENT_LISTING_ERRORS:
+        log.warning("watcher_poll_error", exc_info=True)
+        return None
+
+
+#: Torrent states that mean « this will NOT progress on its own »: paused, stopped,
+#: errored, or mid-move. They are deliberately excluded from the active-download count
+#: (product-intent §14.3 quiescence gate): a torrent paused by the operator, or broken
+#: because its data vanished, would otherwise hold the pipeline until the 24 h safety
+#: net — a wait with no cause the operator could see. Matched on a lowercase substring
+#: so both clients' vocabularies are covered (qBittorrent ``pausedDL`` / ``stoppedDL`` /
+#: ``missingFiles``, Transmission ``stopped``).
+_INERT_STATE_MARKERS: tuple[str, ...] = ("paused", "stopped", "error", "missingfiles", "moving")
+
+
+def _is_actively_downloading(item: TorrentItem) -> bool:
+    """Return True when *item* is a download still genuinely in progress.
+
+    The quiescence gate reads a COUNT of these: while it is non-zero the grace counter
+    cannot run, and any new one resets it (see ``WatcherService.evaluate`` branch 3).
+    So the predicate decides how long the pipeline waits — hence the three exclusions:
+
+    * a finished torrent (``progress >= 1``) is a seed, not a download;
+    * an inert one (paused / stopped / errored / moving) will never finish by itself;
+    * one whose download speed is a known ``0`` does not advance: a dead torrent (e.g.
+      ``stalledDL`` at 0 % with no source) would otherwise return IDLE on every cycle,
+      before the safety net is reached, and hold the pipeline back indefinitely.
+
+    A queued or checking torrent (``queuedDL``, ``checkingDL``, often ``metaDL``) reports a
+    speed of 0 and so does not count either: it is not advancing. A speed of ``None``
+    means the client did not report one (Transmission does not). That case keeps the
+    old count: anything unfinished and not inert counts, since it may still complete,
+    and the operator asked to wait for the batch to be over.
+
+    Args:
+        item: A torrent as reported by the client.
+
+    Returns:
+        True when the torrent is an in-progress download.
+    """
+    if item.progress >= 1.0:
+        return False
+    if item.download_speed == 0:
+        return False
+    state = (item.state or "").lower()
+    return not any(marker in state for marker in _INERT_STATE_MARKERS)
+
+
+def _poll_pending(
+    torrent_client: TorrentLister,
+    completed_hashes: frozenset[str],
+    scope: ClientScope | None = None,
+) -> list[TorrentItem] | None:
+    """List the torrents of the scope that are not complete, or None on a client error.
+
+    Reads the client's full hash set, subtracts what is already complete, and fetches only the
+    remainder. Mirrors :func:`_poll_completed`'s W1 guard: a listing error yields ``None`` and
+    the caller SKIPS the cycle rather than deciding blind — firing a pipeline run while the client
+    is unreachable would ignore the very gate the count over this list exists to enforce.
+
+    Args:
+        torrent_client: The active torrent client.
+        completed_hashes: Hashes already known complete this cycle.
+        scope: The instance's scope in a shared client; ``None`` = the whole client.
+
+    Returns:
+        The not-yet-complete torrents (empty when none), or None when the cycle must be skipped.
+    """
+    try:
+        pending = {h for h in scoped_hashes(torrent_client, scope) if h not in completed_hashes}
+        if not pending:
+            return []
+        return scoped(torrent_client.get_by_hashes(pending), scope)
+    except TORRENT_LISTING_ERRORS:
+        log.warning("watcher_active_downloads_poll_error", exc_info=True)
+        return None
+
+
+def _count_active_downloads(pending: list[TorrentItem], sandbox_categories: tuple[str, ...] = ()) -> int:
+    """Count the torrents of *pending* that are actively downloading.
+
+    Args:
+        pending: The not-yet-complete torrents of the scope.
+        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
+            client, subcategories included. Their downloads are not this instance's, so they
+            never hold its gate.
+
+    Returns:
+        The count of in-progress downloads.
+    """
+    return sum(1 for t in pending if not in_sandbox(t.category, sandbox_categories) and _is_actively_downloading(t))
+
+
+def _poll_active_downloads(
+    torrent_client: TorrentLister,
+    completed_hashes: frozenset[str],
+    scope: ClientScope | None = None,
+    sandbox_categories: tuple[str, ...] = (),
+) -> int | None:
+    """Count the torrents still actively downloading, or None on a client error.
+
+    Args:
+        torrent_client: The active torrent client.
+        completed_hashes: Hashes already known complete this cycle.
+        scope: The instance's scope in a shared client; ``None`` = the whole client.
+        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
+            client, subcategories included. Their downloads are not this instance's, so they
+            never hold its gate.
+
+    Returns:
+        The count of in-progress downloads, or None when the cycle must be skipped.
+    """
+    pending = _poll_pending(torrent_client, completed_hashes, scope)
+    if pending is None:
+        return None
+    return _count_active_downloads(pending, sandbox_categories)
+
+
+def _moving_entries(torrents: list[TorrentItem], sandbox_categories: tuple[str, ...] = ()) -> tuple[DownloadRate, ...]:
+    """The torrents moving bytes, as the entries of one ``DownloadRates`` event (K5 E10).
+
+    A rate the client does not serve (``None``) reads as ``0``: the event never guesses a figure.
+
+    Args:
+        torrents: The torrents the poll listed (completed and not), already scoped.
+        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
+            client; their torrents are not this instance's and are left out, as from the count.
+
+    Returns:
+        One entry per torrent with a non-zero download or upload rate, in the listing's order.
+    """
+    entries = []
+    for torrent in torrents:
+        download_rate = torrent.download_speed or 0
+        upload_rate = torrent.upload_speed or 0
+        if (download_rate or upload_rate) and not in_sandbox(torrent.category, sandbox_categories):
+            entries.append(DownloadRate(info_hash=torrent.hash, download_rate=download_rate, upload_rate=upload_rate))
+    return tuple(entries)
+
+
+def _poll_deferrals(
+    completed: list[TorrentItem],
+    exclude_hashes: frozenset[str],
+    config: Config,
+    deferral_dirs: list[Path],
+    deferral_ingest_dir: Path | None,
+    last_deferred: dict[str, str],
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Classify torrents ingest would re-skip this cycle (ratio / content / space).
+
+    Re-evaluated live every cycle — self-healing, nothing persisted, nothing
+    marked done.  Fail-soft: a probe error must never kill the daemon cycle.
+    Change-only logging: emit ``watcher_deferred_changed`` only when the set
+    differs from the previous cycle.
+
+    Args:
+        completed: Completed torrents from the poll.
+        exclude_hashes: Hashes to exclude from deferral (ingested ∪ triage-skipped).
+        config: The typed configuration (ratio / free-space thresholds).
+        deferral_dirs: Staging probe dirs.
+        deferral_ingest_dir: The ingest dir, or ``None`` when deferral is off.
+        last_deferred: The previous cycle's deferred snapshot.
+
+    Returns:
+        A ``(deferred, last_deferred)`` tuple: the current deferred mapping
+        (hash → reason) and the snapshot to carry into the next cycle.
+    """
+    deferred: dict[str, str] = {}
+    if deferral_ingest_dir is not None:
+        try:
+            deferred = classify_deferrals(
+                completed,
+                min_ratio=config.ingest.min_ratio,
+                ingest_dir=deferral_ingest_dir,
+                min_free_gb=config.thresholds.min_free_space_staging_gb,
+                staging_probe_dirs=deferral_dirs,
+                exclude_hashes=exclude_hashes,
+            )
+        except Exception:
+            log.warning("watcher_deferral_probe_failed", exc_info=True)
+            deferred = {}
+    if deferred != last_deferred:
+        log.info(
+            "watcher_deferred_changed",
+            count=len(deferred),
+            reasons={h[:12]: r for h, r in sorted(deferred.items())},
+        )
+        last_deferred = deferred
+    return deferred, last_deferred
+
+
+def _poll(
+    torrent_client: TorrentLister,
+    config: Config,
+    data_dir: Path,
+    deferral_dirs: list[Path],
+    deferral_ingest_dir: Path | None,
+    last_deferred: dict[str, str],
+) -> tuple[WatcherInput | None, dict[str, str]]:
+    """Gather one cycle's decision input: the data dir's files and the torrent client.
+
+    Chains the poll-phase units: tracker read (:func:`_read_ingested_hashes`),
+    torrent listing (:func:`_poll_completed`), hash-set derivation, deferral
+    classification (:func:`_poll_deferrals`), and finally the immutable
+    :class:`~personalscraper.acquire.watcher.WatcherInput` snapshot.
+
+    Args:
+        torrent_client: The active torrent client.
+        config: The typed configuration.
+        data_dir: The daemon data dir (holds the tracker, sentinel, lock).
+        deferral_dirs: Staging probe dirs.
+        deferral_ingest_dir: The ingest dir, or ``None`` when deferral is off.
+        last_deferred: The previous cycle's deferred snapshot.
+
+    Returns:
+        A ``(inp, last_deferred)`` tuple.  ``inp`` is ``None`` when the tracker
+        is unreadable or the torrent listing failed — the caller must skip the
+        cycle.  ``last_deferred`` is the snapshot to carry into the next cycle.
+    """
+    # 1. Fresh ingested set — re-read every cycle (spawned runs mutate
+    #    ingested_torrents.json).  A None result means skip the cycle.
+    ingested_hashes = _read_ingested_hashes(data_dir / "ingested_torrents.json")
+    if ingested_hashes is None:
+        return None, last_deferred
+
+    # 2. Completed torrents with error guard (W1).
+    scope = config.torrent.active_scope()
+    completed = _poll_completed(torrent_client, scope)
+    if completed is None:
+        return None, last_deferred
+
+    # 3. Hash sets for the decision engine.
+    completed_hashes = frozenset(t.hash for t in completed)
+
+    # 3a. Quiescence gate input (§14.3): how many downloads are still running. Same W1
+    #     guard as the completed listing — deciding on a blind count would defeat the
+    #     gate on the exact cycle the client hiccups.
+    sandbox_categories = config.torrent.active_sandbox_categories()
+    pending = _poll_pending(torrent_client, completed_hashes, scope)
+    if pending is None:
+        return None, last_deferred
+    downloading_count = _count_active_downloads(pending, sandbox_categories)
+    # 3a'. The same two listings give the rates (K5 E10): no client call is added for them.
+    download_rates = _moving_entries([*completed, *pending], sandbox_categories)
+
+    # The torrents the triage leaves alone: seed-pure unscoped; under a scope, what is
+    # not this instance's and its own seed-only ones (``triage_skip_reason``).
+    triage_skipped_hashes = frozenset(t.hash for t in completed if triage_skip_reason(t, scope) is not None)
+
+    # 3b. Transient-skip deferrals (live, self-healing, nothing persisted).
+    deferred, last_deferred = _poll_deferrals(
+        completed,
+        ingested_hashes | triage_skipped_hashes,
+        config,
+        deferral_dirs,
+        deferral_ingest_dir,
+        last_deferred,
+    )
+
+    # 4. Build input snapshot.
+    now = time.time()
+    inp = WatcherInput(
+        completed_hashes=completed_hashes,
+        ingested_hashes=ingested_hashes,
+        triage_skipped_hashes=triage_skipped_hashes,
+        sentinel_present=(data_dir / "watch.trigger").exists(),
+        pipeline_lock_held=is_lock_held(data_dir / "pipeline.lock"),
+        now=now,
+        deferred_hashes=frozenset(deferred),
+        downloading_count=downloading_count,
+        download_rates=download_rates,
+    )
+    return inp, last_deferred

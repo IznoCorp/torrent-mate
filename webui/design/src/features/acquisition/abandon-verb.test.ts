@@ -1,0 +1,145 @@
+// « Abandonner » says what became of the quarantine — done, held, refused, or failed — and throws nothing.
+//
+// WHAT MAKES THIS NON-VACUOUS. The confirming action is RUN the way the dialog runs it. Before the
+// repair a refusal escaped as an unhandled rejection (the runner's own hook catches it here), and a
+// quarantine only HELD by the outbox was announced as done, with the reads invalidated over it.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
+
+// THE RUNNER'S OWN PROCESS, typed by what is used of it: the app's types carry no Node.
+const runner = (globalThis as unknown as {
+  process: { on: (event: string, listener: (reason: unknown) => void) => void; off: (event: string, listener: (reason: unknown) => void) => void };
+}).process;
+
+const opened: DialogDescriptor[] = [];
+const said: string[] = [];
+const invalidated: unknown[] = [];
+let refusal: unknown = null;
+let answer: unknown;
+const addressed: string[] = [];
+
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol.for("test-held"),
+  send: async (method: string, address: string) => {
+    addressed.push(`${method} ${address}`);
+    if (refusal !== null) throw refusal;
+    return answer;
+  },
+  isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
+  sharedQueryClient: {
+    getQueriesData: () => [],
+    invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
+  },
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
+  toast: { show: ({ message }: { message: string }) => said.push(message) },
+}));
+// THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
+const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void verbs.set(name, act),
+}));
+// THE REAL ADDRESSING: the staged medium is read off the tapped act and the address built from it.
+vi.mock("../../lib/queue", async (original) => {
+  const real = await original<typeof import("../../lib/queue")>();
+  return { stagedMediaAddress: real.stagedMediaAddress, stagedMediumOf: real.stagedMediumOf };
+});
+
+/**
+ * Taps the act on a card, as the card's foot or its panel draws it.
+ *
+ * @param title The card's title, the verb's value.
+ * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
+ */
+function tap(title: string, carried?: string): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
+  verbs.get("journey-abandon")?.(title, { dataset } as unknown as HTMLElement);
+}
+
+await import("./abandon-verb");
+
+/**
+ * Taps « Abandonner » on a card and runs the action that confirms it, as the dialog's button does.
+ *
+ * @param title The card's title.
+ * @param carried The card's staged medium as its act carries it; by default its served id.
+ */
+async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
+  tap(title, carried);
+  opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
+  await new Promise((settle) => setTimeout(settle, 20));
+}
+
+describe("abandoning a tunnel error", () => {
+  const escaped: unknown[] = [];
+  const catchEscaped = (reason: unknown) => void escaped.push(reason);
+
+  beforeEach(() => {
+    addressed.length = 0;
+    opened.length = 0;
+    said.length = 0;
+    invalidated.length = 0;
+    escaped.length = 0;
+    refusal = null;
+    answer = { quarantine_path: "/q/Lucky" };
+    runner.on("unhandledRejection", catchEscaped);
+  });
+  afterEach(() => {
+    runner.off("unhandledRejection", catchEscaped);
+  });
+
+  it("quarantines by the staged medium its card serves, never by its title", async () => {
+    await confirm("Lucky");
+    expect(addressed).toEqual(["POST /api/v1/staging/media/staged-Lucky/discard"]);
+  });
+
+  it("says where the folder went when the layer accepts", async () => {
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Lucky", path: "/q/Lucky" })]);
+    expect(invalidated).toHaveLength(3);
+  });
+
+  it("says the refusal and lets nothing escape the act", async () => {
+    refusal = { status: 403, title: "a right this account does not hold", code: "auth.forbidden" };
+    await confirm("Lucky");
+    expect(escaped).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.refused", { title: "Lucky" })]);
+    expect(invalidated).toEqual([]);
+  });
+
+  it("says the quarantine is held, never done, when the outbox keeps it", async () => {
+    answer = Symbol.for("test-held");
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.held", { title: "Lucky" })]);
+    expect(invalidated).toEqual([]);
+  });
+
+  it("does not word a network error as a refusal", async () => {
+    refusal = new TypeError("network down");
+    await confirm("Lucky");
+    expect(escaped).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+  });
+
+  it("quarantines the tapped card's folder, whatever folder another card of its title names", async () => {
+    await confirm("Severance", "bbbbbbbbbbbbbbbb");
+    expect(addressed).toEqual(["POST /api/v1/staging/media/bbbbbbbbbbbbbbbb/discard"]);
+  });
+
+  it("sends nothing and says it failed for a card that served no staged medium", async () => {
+    await confirm("Lucky", "");
+    expect(addressed).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    expect(invalidated).toEqual([]);
+  });
+
+  it("sends nothing and says it failed for an act no card drew", async () => {
+    tap("Lucky");
+    opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(addressed).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+  });
+});

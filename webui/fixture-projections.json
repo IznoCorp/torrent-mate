@@ -1,0 +1,209 @@
+{
+  "$comment": "WHERE EACH CONVERTED FIXTURE FAMILY'S SEED LIVES, AND WHAT IT ANSWERS. No family is re-derived from the engine any more, so nothing here projects: a family declares the contract schema its seed `answers` (read by check-mock-seeds.py's schema arm) and the seed `file` it is written to (read by its schema and provenance arms).",
+  "$operations": {
+    "answers": "the contract schema this family's seed must validate against. A tiny expression: `Name` is `#/components/schemas/Name`, a lowercase name is a primitive type, `X[]` is a list of X, and `{X}` is a map whose values are X. It is declared PER FAMILY rather than read off the operation, because most operations compose several families into one envelope — the acquisition queue is five buckets and the media sheet is seven families — so validating a family against its operation's whole response schema would report a mismatch for every one of them.",
+    "file": "the seed file this family is written to, WITHOUT its extension. Declared rather than derived from the family's own name, because the family names are the ENGINE's — French in one case, abbreviated in several — while these files are new and are named in English, written out in full, on the day they are written. The `_REAL` suffix the engine uses for the calm scenario becomes the bare name here, and the dense one carries `-loaded`: the engine's suffix says which is the exception, and it is the other way round."
+  },
+  "families": {
+    "ACCOUNT": {
+      "answers": "Account",
+      "file": "account"
+    },
+    "CADENCE_CRON": {
+      "answers": "string",
+      "file": "grab-cadence"
+    },
+    "LIB_TOTAL": {
+      "answers": "integer",
+      "file": "library-total"
+    },
+    "LIBRARY": {
+      "answers": "LibraryItem[]",
+      "file": "library-items"
+    },
+    "RECENT": {
+      "answers": "LibraryRow[]",
+      "file": "recent"
+    },
+    "CATS": {
+      "answers": "LibraryCategory[]",
+      "file": "library-categories"
+    },
+    "INCOMPLETE": {
+      "answers": "IncompleteShow[]",
+      "file": "incomplete-shows"
+    },
+    "FOLLOWS": {
+      "answers": "Follow[]",
+      "file": "follows"
+    },
+    "SEARCH": {
+      "answers": "SearchResults",
+      "file": "search-results"
+    },
+    "SUGGESTIONS": {
+      "answers": "Suggestion[]",
+      "file": "suggestions"
+    },
+    "RELEASES": {
+      "answers": "Release[]",
+      "file": "releases"
+    },
+    "PIPELINE": {
+      "answers": "Pipeline",
+      "file": "pipeline"
+    },
+    "ERRORS": {
+      "answers": "CodeErrors",
+      "file": "errors"
+    },
+    "JOURNAL": {
+      "answers": "DeletionJournal",
+      "file": "deletion-journal"
+    },
+    "MAINT_ACTIONS": {
+      "answers": "MaintenanceAction[]",
+      "file": "maintenance-actions"
+    },
+    "SETTINGS": {
+      "answers": "SettingsTopic[]",
+      "file": "settings"
+    },
+    "SECRETS": {
+      "answers": "Secret[]",
+      "file": "secrets"
+    },
+    "PENDING_DECISIONS": {
+      "answers": "PendingDecision[]",
+      "file": "pending-decisions"
+    },
+    "DECISIONS_REGLEES": {
+      "answers": "SettledDecision[]",
+      "file": "settled-decisions"
+    },
+    "SHEETS_RAW": {
+      "answers": "{MediaSheet}",
+      "file": "media-sheets"
+    },
+    "SEASONS": {
+      "answers": "{Season[]}",
+      "file": "seasons"
+    },
+    "OWNED": {
+      "answers": "{{integer[]}}",
+      "file": "owned-episodes"
+    },
+    "SYNOPSIS": {
+      "answers": "{string}",
+      "file": "synopses"
+    },
+    "POSTERS": {
+      "answers": "{string}",
+      "file": "posters"
+    },
+    "POSTERS_HD": {
+      "answers": "{string}",
+      "file": "posters-high-definition"
+    },
+    "HERO_IMAGES": {
+      "answers": "{string}",
+      "file": "hero-images"
+    },
+    "CAST": {
+      "answers": "{string}",
+      "file": "cast-portraits"
+    },
+    "trailerIds": {
+      "answers": "{Trailer}",
+      "file": "trailers"
+    },
+    "openJourneySheet.steps": {
+      "answers": "JourneyStage[]",
+      "file": "journey-stages"
+    },
+    "TAKEABLE": {
+      "answers": "QueueCard[]",
+      "file": "takeable"
+    },
+    "BLOCKED": {
+      "answers": "QueueCard[]",
+      "file": "blocked"
+    },
+    "INFLIGHT": {
+      "answers": "QueueCard[]",
+      "file": "in-flight"
+    },
+    "STUCK": {
+      "answers": "QueueCard[]",
+      "file": "stuck-loaded"
+    },
+    "STUCK_REAL": {
+      "answers": "QueueCard[]",
+      "file": "stuck"
+    },
+    "MOVING": {
+      "answers": "QueueCard[]",
+      "file": "moving"
+    },
+    "SETTLED": {
+      "answers": "QueueCard[]",
+      "file": "settled-loaded"
+    },
+    "SETTLED_REAL": {
+      "answers": "QueueCard[]",
+      "file": "settled"
+    },
+    "SERVICES": {
+      "answers": "ServiceFact[]",
+      "file": "services"
+    },
+    "SCHEDULERS": {
+      "answers": "SchedulerFact[]",
+      "file": "schedulers"
+    },
+    "DISKS": {
+      "answers": "DiskFact[]",
+      "file": "disks"
+    },
+    "INDEX": {
+      "answers": "IndexFact[]",
+      "file": "index-health"
+    },
+    "DEPENDENCIES": {
+      "answers": "DependencyFact[]",
+      "file": "dependencies"
+    },
+    "PIPELINE_RUNS": {
+      "answers": "RunDetail[]",
+      "file": "pipeline-runs"
+    },
+    "TMP_ORPHANS": {
+      "answers": "TmpOrphan[]",
+      "file": "tmp-orphans"
+    },
+    "NON_MEDIA_DESTINATIONS": {
+      "answers": "StagingDestination[]",
+      "file": "staging-destinations"
+    },
+    "OBLIGATIONS": {
+      "answers": "Obligation[]",
+      "file": "obligations"
+    },
+    "DOWNLOADS": {
+      "answers": "Download[]",
+      "file": "downloads"
+    },
+    "TRACKERS": {
+      "answers": "Tracker[]",
+      "file": "trackers"
+    },
+    "RANKING_SAMPLES": {
+      "answers": "RankingSample[]",
+      "file": "ranking-samples"
+    },
+    "CONFIGURATION_FILES": {
+      "answers": "ConfigurationFileContent[]",
+      "file": "configuration-files"
+    }
+  }
+}

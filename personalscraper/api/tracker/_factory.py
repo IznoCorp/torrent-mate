@@ -9,18 +9,18 @@ from __future__ import annotations
 
 import importlib
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.api._activation import PROVIDER_CREDS
 from personalscraper.api.tracker._contracts import TorrentSearchable, TrackerConstructible
 from personalscraper.api.tracker._errors import TrackerConfigError, TrackerConfigIssue
-from personalscraper.api.tracker._registry import TrackerRegistry
+from personalscraper.api.tracker._registry import OutcomeCallback, TrackerRegistry
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.transport._policy import CircuitPolicy
-    from personalscraper.conf.models.api_config import RankingConfig, TrackerConfig
+    from personalscraper.conf.models.api_config import RankingConfig, TrackerConfig, TrackerProviderConfig
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
 
@@ -28,7 +28,9 @@ log = get_logger("api.tracker.factory")
 
 _TRACKER_CLASSES: dict[str, str] = {
     "c411": "personalscraper.api.tracker.c411:C411Client",
-    "tr4ker": "personalscraper.api.tracker.tr4ker:Tr4kerClient",
+    "draupnirr": "personalscraper.api.tracker.draupnirr:DraupnirrClient",
+    "v3x": "personalscraper.api.tracker.v3x:V3xClient",
+    "digitalcore": "personalscraper.api.tracker.digitalcore:DigitalCoreClient",
 }
 
 
@@ -47,6 +49,116 @@ def _resolve_tracker_class(name: str) -> type:
     return getattr(module, class_name)  # type: ignore[no-any-return]
 
 
+def _build_client(
+    name: str,
+    provider_cfg: TrackerProviderConfig,
+    *,
+    env: Mapping[str, str],
+    event_bus: EventBus,
+) -> tuple[TorrentSearchable | None, TrackerConfigIssue | None]:
+    """Build one tracker's client from its provider config and the env, or say why it cannot be built.
+
+    Ignores ``provider_cfg.enabled``: whether to build is the caller's decision.
+
+    Args:
+        name: Tracker name key (e.g. ``"c411"``).
+        provider_cfg: The tracker's ``tracker.providers`` entry.
+        env: Credential source.
+        event_bus: In-process event bus forwarded to the client's ``HttpTransport``.
+
+    Returns:
+        ``(client, None)`` when built, ``(None, issue)`` with the error-severity issue otherwise (missing
+        credentials, no client implementation, a client that is not searchable).
+    """
+    required = PROVIDER_CREDS.get(name, [])
+    missing = [k for k in required if not env.get(k)]
+    if missing:
+        return None, TrackerConfigIssue(
+            severity="error",
+            code="missing_credentials",
+            provider=name,
+            message=f"Tracker {name!r} enabled but missing: {', '.join(missing)}",
+        )
+
+    if name not in _TRACKER_CLASSES:
+        return None, TrackerConfigIssue(
+            severity="error",
+            code="unknown_provider",
+            provider=name,
+            message=f"Tracker {name!r} enabled but has no client implementation.",
+        )
+
+    client_cls = _resolve_tracker_class(name)
+    # Uniform construction contract (TrackerConstructible.from_env): every
+    # tracker builds itself from resolved env creds + its provider config.
+    # No provider-name literal, no cred-style branch — every current tracker
+    # (c411, v3x…) is api-key style and builds a single-key transport
+    # eagerly. The contract also covers a login-style tracker that would
+    # self-build its authed transport lazily and read extra options off
+    # provider_cfg; none is wired today.
+    client = cast("type[TrackerConstructible]", client_cls).from_env(
+        env=env,
+        event_bus=event_bus,
+        required=required,
+        provider_cfg=provider_cfg,
+    )
+
+    if not isinstance(client, TorrentSearchable):
+        return None, TrackerConfigIssue(
+            severity="error",
+            code="protocol_mismatch",
+            provider=name,
+            message=f"Built client for {name!r} does not satisfy TorrentSearchable.",
+        )
+    return client, None
+
+
+def build_tracker_client(
+    name: str,
+    tracker_config: TrackerConfig,
+    *,
+    event_bus: EventBus,
+    env: Mapping[str, str] | None = None,
+) -> TorrentSearchable:
+    """Build ONE fresh tracker client, whatever the config's ``enabled`` says (K5 health probe, activation).
+
+    The probe of a tracker the engine switched off for a failure, and the one made before the operator switches a
+    tracker on, both need a client the registry does not hold: a fresh one, with its own transport and breaker.
+
+    Args:
+        name: Tracker name key (e.g. ``"c411"``).
+        tracker_config: Parsed ``tracker.json5`` config.
+        event_bus: In-process event bus forwarded to the client's ``HttpTransport``.
+        env: Credential source. Defaults to ``os.environ``; injectable for tests.
+
+    Returns:
+        The built client.
+
+    Raises:
+        TrackerConfigError: The tracker is not in ``tracker.providers``, its credential is missing, it has no
+            client implementation, or its client is not searchable.
+    """
+    if env is None:
+        env = os.environ
+    provider_cfg = tracker_config.providers.get(name)
+    if provider_cfg is None:
+        raise TrackerConfigError(
+            [
+                TrackerConfigIssue(
+                    severity="error",
+                    code="unknown_provider",
+                    provider=name,
+                    message=f"Tracker {name!r} is not present in tracker.providers.",
+                )
+            ]
+        )
+    client, issue = _build_client(name, provider_cfg, env=env, event_bus=event_bus)
+    if client is None:
+        assert issue is not None  # noqa: S101 — _build_client returns an issue exactly when it builds nothing
+        raise TrackerConfigError([issue])
+    return client
+
+
 def build_tracker_registry(
     tracker_config: TrackerConfig,
     ranking: RankingConfig,
@@ -55,6 +167,8 @@ def build_tracker_registry(
     event_bus: EventBus,
     cb_policy: CircuitPolicy,
     env: Mapping[str, str] | None = None,
+    health: Callable[[str], bool] | None = None,
+    on_outcome: OutcomeCallback | None = None,
 ) -> TrackerRegistry:
     """Build a live TrackerRegistry from config, at parity with the metadata registry.
 
@@ -69,6 +183,12 @@ def build_tracker_registry(
             argument yet (unlike the metadata clients), so it is not threaded
             into the transports in this phase.
         env: Credential source. Defaults to ``os.environ``; injectable for tests.
+        health: Answers ``True`` for a tracker the engine switched off for a failure
+            (``TrackerHealth.disabled``, from ``tracker_health``); such a tracker is skipped like one with
+            ``enabled: false``, before its credentials are looked at; the registry is given the same callable and
+            asks it again at every search. ``None`` (the default) is today's path: nothing is skipped for a failure.
+        on_outcome: The registry's per-search outcome callback (``TrackerHealth.on_search_outcome``);
+            ``None`` records nothing.
 
     Returns:
         A populated :class:`TrackerRegistry`.
@@ -87,55 +207,15 @@ def build_tracker_registry(
         if not provider_cfg.enabled:
             continue
 
-        required = PROVIDER_CREDS.get(name, [])
-        missing = [k for k in required if not env.get(k)]
-        if missing:
-            issues.append(
-                TrackerConfigIssue(
-                    severity="error",
-                    code="missing_credentials",
-                    provider=name,
-                    message=f"Tracker {name!r} enabled but missing: {', '.join(missing)}",
-                )
-            )
+        if health is not None and health(name):
+            log.warning("tracker_disabled_by_failure", provider=name)
             continue
 
-        if name not in _TRACKER_CLASSES:
-            issues.append(
-                TrackerConfigIssue(
-                    severity="error",
-                    code="unknown_provider",
-                    provider=name,
-                    message=f"Tracker {name!r} enabled but has no client implementation.",
-                )
-            )
+        client, issue = _build_client(name, provider_cfg, env=env, event_bus=event_bus)
+        if issue is not None:
+            issues.append(issue)
             continue
-
-        client_cls = _resolve_tracker_class(name)
-        # Uniform construction contract (TrackerConstructible.from_env): every
-        # tracker builds itself from resolved env creds + its provider config.
-        # No provider-name literal, no cred-style branch — every current tracker
-        # (c411/tr4ker) is api-key style and builds a single-key transport
-        # eagerly. The contract also covers a login-style tracker that would
-        # self-build its authed transport lazily and read extra options off
-        # provider_cfg; none is wired today.
-        client = cast("type[TrackerConstructible]", client_cls).from_env(
-            env=env,
-            event_bus=event_bus,
-            required=required,
-            provider_cfg=provider_cfg,
-        )
-
-        if not isinstance(client, TorrentSearchable):
-            issues.append(
-                TrackerConfigIssue(
-                    severity="error",
-                    code="protocol_mismatch",
-                    provider=name,
-                    message=f"Built client for {name!r} does not satisfy TorrentSearchable.",
-                )
-            )
-            continue
+        assert client is not None  # noqa: S101 — _build_client returns an issue exactly when it builds nothing
 
         built[name] = client
 
@@ -183,7 +263,9 @@ def build_tracker_registry(
         priority=tracker_config.priority,
         ranking=ranking,
         priority_by_media_type=tracker_config.priority_by_media_type or None,
+        on_outcome=on_outcome,
+        health=health,
     )
 
 
-__all__ = ["build_tracker_registry"]
+__all__ = ["build_tracker_client", "build_tracker_registry"]

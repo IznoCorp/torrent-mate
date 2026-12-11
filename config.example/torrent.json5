@@ -2,6 +2,36 @@
   // PROVIDER_CREDS hardcoded in api/_activation.py:
   //   qbittorrent  → ["QBIT_USERNAME", "QBIT_PASSWORD"]
   //   transmission → ["TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"]
+  //
+  // scope (per client, optional, default null = the whole client): the part of a
+  // client shared with another instance that this instance owns. instance_tags name
+  // the instance ("seed-pure" and "seed-only" are refused there: they are added per
+  // torrent); v0_seed_pure (default true, deprecated) also tags every added torrent
+  // "seed-pure" so v0 prod skips it. The category's save path is set on the client.
+  //   qbittorrent: {
+  //     enabled: true, host: "localhost", port: 8080,
+  //     scope: {
+  //       category: "tm-preprod",
+  //       download_root: "/Volumes/Disk3/tm-preprod/downloads",
+  //       instance_tags: ["tm-preprod"],
+  //     },
+  //   },
+  //
+  // production_scope (per client, optional, default null): PRODUCTION's share of a client it shares with
+  // sandboxes: the whole client less their categories (and the subcategories of those). A torrent of a
+  // sandbox is never read, judged, tagged nor removed by prod; every other one is prod's, uncategorised
+  // and added by hand included. instance_tags (default ["tm-prod"]) mark what prod adds and takes;
+  // "seed-only" is read with them, "seed-pure" is not read. Refused in staging and dev, and beside
+  // scope or sandbox_categories. v1's processes refuse to start in prod on a client without it.
+  //   qbittorrent: { enabled: true, host: "localhost", port: 8080, production_scope: {
+  //     sandbox_categories: ["tm-preprod", "tm-dev"],
+  //     instance_tags: ["tm-prod"],
+  //   }},
+  //
+  // sandbox_categories (per client, optional, default []): on an UNSCOPED instance (v0 prod) only, the
+  // categories of the sandboxes sharing the client; it refuses to grab a hash held there and does not
+  // count their downloads in its watcher's quiescence gate. Refused on a scoped instance.
+  //   qbittorrent: { enabled: true, host: "localhost", port: 8080, sandbox_categories: ["tm-preprod", "tm-dev"] },
   torrent: {
     active: "qbittorrent",
     clients: {

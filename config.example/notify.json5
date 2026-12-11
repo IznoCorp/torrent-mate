@@ -1,9 +1,24 @@
 {
   // PROVIDER_CREDS hardcoded in api/_activation.py:
-  //   telegram     → ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
   //   healthchecks → ["HEALTHCHECK_URL"]
   notify: {
-    telegram: { enabled: false },
     healthchecks: { enabled: false },
+  },
+
+  // Public web push config (the PWA's Firebase web values and VAPID key). Every value here is
+  // PUBLIC: it ships in the web app's bundle, so none is a secret. The one secret of the push
+  // channel, the service-account file, stays in .env (FCM_SERVICE_ACCOUNT_FILE). Fill these in
+  // your own overlay; empty means the PWA cannot obtain a push token.
+  push: {
+    fcm: {
+      web: {
+        api_key: "",
+        auth_domain: "",
+        project_id: "",
+        messaging_sender_id: "",
+        app_id: "",
+        vapid_key: "",
+      },
+    },
   },
 }

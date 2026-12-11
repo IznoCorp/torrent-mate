@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+
 SortStatus = Literal["moved", "skipped", "error", "dry-run"]
 
 
@@ -46,6 +48,8 @@ class SortResult:
         episode: Detected episode number, if any.
         status: Result status — one of "moved", "skipped", "error", "dry-run".
         message: Error message or additional info.
+        code: Why the item was not moved, for the step report; ``None`` on a move or a preview.
+        error_class: The class of the exception behind an ``error``, never its message.
     """
 
     source: Path
@@ -57,6 +61,8 @@ class SortResult:
     episode: int | None
     status: SortStatus
     message: str | None
+    code: StepReasonCode | None = None
+    error_class: str | None = None
 
 
 @dataclass
@@ -96,6 +102,8 @@ class StepReport:
             instance from :mod:`personalscraper.reports` (``IngestDetails`` etc.) —
             ``__post_init__`` coerces it via :func:`dataclasses.asdict`. See
             ``personalscraper.reports.STEP_REPORT_CONTRACT``.
+        reasons: The same "why" as ``warnings`` and ``details``, as codes an
+            interface words (:class:`~personalscraper.reports.reasons.StepReason`).
     """
 
     name: str
@@ -110,6 +118,7 @@ class StepReport:
     renames: dict[str, str] = field(default_factory=dict)
     unmatched_paths: list[str] = field(default_factory=list)
     details_payload: dict[str, Any] | None = None
+    reasons: list[StepReason] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Coerce legacy shapes to round-trip-friendly types.
@@ -155,8 +164,8 @@ class StepReport:
 
         Integer counters (``success_count``, ``skip_count``, ``error_count``,
         and the ``counts`` dict values) are summed.  List fields (``details``,
-        ``warnings``, ``failed_items``, ``unmatched_paths``) are concatenated
-        with ``self`` first, then ``other``.  Dict fields (``renames``,
+        ``warnings``, ``failed_items``, ``unmatched_paths``, ``reasons``) are
+        concatenated with ``self`` first, then ``other``.  Dict fields (``renames``,
         ``details_payload``) are shallow-combined; ``other`` wins on key
         conflicts.  ``status`` keeps ``other``'s value when set, falling back to
         ``self``.
@@ -203,6 +212,7 @@ class StepReport:
             renames={**self.renames, **other.renames},
             unmatched_paths=self.unmatched_paths + other.unmatched_paths,
             details_payload=merged_payload,
+            reasons=self.reasons + other.reasons,
         )
 
 
@@ -211,7 +221,7 @@ class PipelineReport:
     """Aggregated report for a full pipeline run.
 
     Collects StepReports from each pipeline step and provides
-    summary methods for notifications and console display.
+    summary methods for the run's outcome and console display.
 
     Attributes:
         started_at: Pipeline start timestamp.
@@ -250,63 +260,3 @@ class PipelineReport:
             True if at least one step has error_count > 0.
         """
         return any(s.error_count > 0 for s in self.steps.values())
-
-    def to_html(self) -> str:
-        """Format report as Telegram HTML message.
-
-        Produces a compact, emoji-rich summary suitable for
-        Telegram's parse_mode="HTML" (supports b, i, code, a tags).
-
-        Returns:
-            HTML string suitable for Telegram's parse_mode="HTML".
-        """
-        # Step name → emoji mapping for visual identification (9 steps)
-        step_icons = {
-            "ingest": "\U0001f4e5",  # 📥
-            "sort": "\U0001f4c2",  # 📂
-            "clean": "\U0001f9f9",  # 🧹
-            "scrape": "\U0001f50d",  # 🔍
-            "cleanup": "\U0001f5d1",  # 🗑
-            "enforce": "\U0001f527",  # 🔧
-            "verify": "\u2705",  # ✅
-            "trailers": "\U0001f3ac",  # 🎬
-            "dispatch": "\U0001f4be",  # 💾
-        }
-
-        header_emoji = "\u2705" if not self.has_errors() else "\u274c"
-        lines = [f"\U0001f4ca <b>PersonalScraper \u2014 Rapport</b> {header_emoji}"]
-
-        for name, step in self.steps.items():
-            icon = step_icons.get(name, "\u2022")
-            parts = []
-            if step.success_count:
-                parts.append(f"{step.success_count} OK")
-            if step.skip_count:
-                parts.append(f"{step.skip_count} skip")
-            if step.error_count:
-                parts.append(f"{step.error_count} err")
-            summary = ", ".join(parts) if parts else "aucun item"
-
-            lines.append(f"{icon} <b>{name.capitalize()}</b>: {summary}")
-
-            # Include details (first 5 per step to avoid message bloat)
-            for detail in step.details[:5]:
-                lines.append(f"  \u2022 {detail}")
-            if len(step.details) > 5:
-                lines.append(f"  \u2026 +{len(step.details) - 5} autres")
-
-            # Show warnings inline
-            for warning in step.warnings[:3]:
-                lines.append(f"  \u26a0\ufe0f {warning}")
-
-        # Duration and timestamp footer
-        dur = self.duration()
-        minutes = int(dur.total_seconds()) // 60
-        seconds = int(dur.total_seconds()) % 60
-        dur_str = f"{minutes}min {seconds:02d}s" if minutes else f"{seconds}s"
-        lines.append(f"\u23f1\ufe0f Dur\u00e9e : {dur_str}")
-
-        if self.finished_at:
-            lines.append(f"\U0001f4c5 {self.finished_at.strftime('%Y-%m-%d %H:%M:%S')}")
-
-        return "\n".join(lines)

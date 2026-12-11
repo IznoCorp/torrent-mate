@@ -1,0 +1,160 @@
+"""K6 P15 — the cross-seed switches read again from the files, and the restart a save of them does not owe."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.configuration.restart import BootProcess, ConfigurationRestart, record_boot
+from personalscraper.app.configuration.switches import LiveSwitches
+from personalscraper.app.store.store import AppStore
+from personalscraper.conf.loader import load_config_dir
+from personalscraper.conf.models.config import Config
+
+
+@pytest.fixture
+def loaded(config_dir: Path) -> Config:
+    """The configuration a process booted with: the example's, its engine off and C411's switch off.
+
+    Args:
+        config_dir: The configuration directory.
+
+    Returns:
+        The configuration.
+    """
+    return load_config_dir(config_dir)
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """An ``app.db`` of the test's own.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Yields:
+        The store.
+    """
+    built = AppStore(tmp_path / "app.db")
+    try:
+        yield built
+    finally:
+        built.close()
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    """Change one text of a file, which holds it at least once.
+
+    Args:
+        path: The file.
+        old: The text.
+        new: What replaces its first occurrence.
+    """
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def _switches(config: Config) -> tuple[bool, bool]:
+    """Read the engine's switch and C411's.
+
+    Args:
+        config: A configuration.
+
+    Returns:
+        ``(cross_seed.enabled, c411's cross_seed)``.
+    """
+    return config.cross_seed.enabled, config.tracker.providers["c411"].cross_seed
+
+
+def test_a_switch_written_shows_at_the_next_read(config_dir: Path, loaded: Config) -> None:
+    """Both switches are the files'; every other setting stays as the process booted with it."""
+    live = LiveSwitches(config_dir, loaded)
+    assert _switches(live.read()) == (False, False)
+
+    _edit(config_dir / "watch_seed.json5", "enabled: false", "enabled: true")
+    _edit(config_dir / "tracker.json5", "cross_seed: false", "cross_seed: true")
+    _edit(config_dir / "tracker.json5", "max_total_results: 50", "max_total_results: 51")
+    read = live.read()
+
+    assert _switches(read) == (True, True)
+    assert read.tracker.max_total_results == 50
+
+
+def test_a_tracker_taken_out_of_the_files_reads_switched_off(config_dir: Path, loaded: Config) -> None:
+    """A process still holds it: nothing more runs towards it."""
+    provider = loaded.tracker.providers["c411"].model_copy(update={"cross_seed": True})
+    providers = {**loaded.tracker.providers, "c411": provider}
+    switched = loaded.model_copy(update={"tracker": loaded.tracker.model_copy(update={"providers": providers})})
+    live = LiveSwitches(config_dir, switched)
+
+    (config_dir / "tracker.json5").write_text("{ tracker: { providers: {}, priority: [] } }", encoding="utf-8")
+
+    assert live.read().tracker.providers["c411"].cross_seed is False
+
+
+def test_the_files_as_they_were_leave_what_was_loaded(config_dir: Path, loaded: Config) -> None:
+    """A configuration built apart from the files is not overwritten by files nobody changed."""
+    switched = loaded.model_copy(update={"cross_seed": loaded.cross_seed.model_copy(update={"enabled": True})})
+
+    assert LiveSwitches(config_dir, switched).read().cross_seed.enabled is True
+
+
+def test_a_refused_file_keeps_the_last_switches(config_dir: Path, loaded: Config) -> None:
+    """A file half written does not switch anything."""
+    live = LiveSwitches(config_dir, loaded)
+    _edit(config_dir / "watch_seed.json5", "enabled: false", "enabled: true")
+    assert live.read().cross_seed.enabled is True
+
+    (config_dir / "watch_seed.json5").write_text("{ cross_seed: ", encoding="utf-8")
+
+    assert live.read().cross_seed.enabled is True
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "new", "owed"),
+    [
+        ("watch_seed", "enabled: false", "enabled: true", False),
+        ("tracker", "cross_seed: false", "cross_seed: true", False),
+        ("watch_seed", "// max_searches_per_day: 250", "max_searches_per_day: 100", True),
+        ("watch_seed", "watch: {\n    enabled: false", "watch: {\n    enabled: true", True),
+        ("tracker", "max_total_results: 50", "max_total_results: 51", True),
+        ("tracker", "enabled: false", "enabled: true", True),
+        ("tracker", "accepts_uploads: false", "accepts_uploads: true", False),
+    ],
+)
+def test_only_the_switches_read_again_owe_no_restart(
+    config_dir: Path, tmp_path: Path, store: AppStore, name: str, old: str, new: str, owed: bool
+) -> None:
+    """A write of a switch asks no process to start again; any other key of the same file does."""
+    env_path = tmp_path / ".env"
+    record_boot(store.boots, BootProcess.WEB, config_dir=config_dir, env_path=env_path)
+    restart = ConfigurationRestart(config_dir, env_path=env_path, boots=store.boots)
+
+    _edit(config_dir / f"{name}.json5", old, new)
+
+    assert restart.owed() is owed
+
+
+def test_the_uploads_switch_written_shows_at_the_next_read(config_dir: Path, loaded: Config) -> None:
+    """``accepts_uploads`` is the files', like the cross-seed switch (K7 DESIGN § 2.10)."""
+    live = LiveSwitches(config_dir, loaded)
+    assert live.read().tracker.providers["c411"].accepts_uploads is False
+
+    _edit(config_dir / "tracker.json5", "accepts_uploads: false", "accepts_uploads: true")
+
+    assert live.read().tracker.providers["c411"].accepts_uploads is True
+
+
+def test_a_tracker_taken_out_of_the_files_accepts_no_upload(config_dir: Path, loaded: Config) -> None:
+    """A process still holds it: nothing is published there."""
+    provider = loaded.tracker.providers["c411"].model_copy(update={"accepts_uploads": True})
+    providers = {**loaded.tracker.providers, "c411": provider}
+    switched = loaded.model_copy(update={"tracker": loaded.tracker.model_copy(update={"providers": providers})})
+    live = LiveSwitches(config_dir, switched)
+
+    (config_dir / "tracker.json5").write_text("{ tracker: { providers: {}, priority: [] } }", encoding="utf-8")
+
+    assert live.read().tracker.providers["c411"].accepts_uploads is False

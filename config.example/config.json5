@@ -26,5 +26,7 @@
     "notify.json5",
     "watch_seed.json5",
     "web.json5",
+    "pipeline.json5",
+    "schedules.json5",
   ],
 }

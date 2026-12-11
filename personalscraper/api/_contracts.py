@@ -47,8 +47,9 @@ class ProviderName(str, Enum):
     QBITTORRENT = "qbittorrent"
     TRANSMISSION = "transmission"
     C411 = "c411"
-    TR4KER = "tr4ker"
-    TELEGRAM = "telegram"
+    DRAUPNIRR = "draupnirr"
+    V3X = "v3x"
+    DIGITALCORE = "digitalcore"
     HEALTHCHECKS = "healthchecks"
 
     def __str__(self) -> str:

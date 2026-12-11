@@ -88,7 +88,7 @@ class TestPartialOutageIsRetryable:
                 trackers_queried=2,
                 trackers_errored=1,
                 errored_names=["c411"],
-                queried_names=["c411", "tr4ker"],
+                queried_names=["c411", "draupnirr"],
                 errors={"c411": "api"},
             )
         )
@@ -107,7 +107,7 @@ class TestPartialOutageIsRetryable:
                 trackers_queried=2,
                 trackers_errored=0,
                 errored_names=[],
-                queried_names=["c411", "tr4ker"],
+                queried_names=["c411", "draupnirr"],
                 errors={},
             )
         )
@@ -125,9 +125,9 @@ class TestPartialOutageIsRetryable:
                 results=[],
                 trackers_queried=2,
                 trackers_errored=2,
-                errored_names=["c411", "tr4ker"],
-                queried_names=["c411", "tr4ker"],
-                errors={"c411": "api", "tr4ker": "api"},
+                errored_names=["c411", "draupnirr"],
+                queried_names=["c411", "draupnirr"],
+                errors={"c411": "api", "draupnirr": "api"},
             )
         )
 
@@ -165,7 +165,7 @@ class TestDegradedEpisodeReadsAsNotVerified:
         'unverified'. Adding ``trackers_degraded`` to that frozenset is what stops a
         rate-limited tracker from being displayed as « searched, nothing exists ».
         """
-        from personalscraper.web.acquisition.states import derive_episode_state
+        from personalscraper.app.acquisition.states import derive_episode_state
 
         state = derive_episode_state(
             owned=False,
@@ -213,7 +213,7 @@ class TestDegradedSearchDoesNotBurnAnAttempt:
                 trackers_queried=2,
                 trackers_errored=1,
                 errored_names=["c411"],
-                queried_names=["c411", "tr4ker"],
+                queried_names=["c411", "draupnirr"],
                 errors={"c411": "api"},
             )
         )

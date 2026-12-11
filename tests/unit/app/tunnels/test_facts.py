@@ -1,0 +1,292 @@
+"""Unit tests for the card's facts over the engine's stores (K4b P20): ``AcquireFacts`` and ``SharedTorrentClient``."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+import personalscraper.app.tunnels.facts as facts_module
+from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.tunnels.facts import AcquireFacts, ProvenanceGrabDates, SharedTorrentClient
+from personalscraper.app.tunnels.model import TunnelKind
+from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia
+from personalscraper.conf.models.config import Config
+from personalscraper.core import ApiError
+from personalscraper.core.identity import MediaRef
+
+_HASH = "d" * 40
+_OWNER = AccountId("account-owner")
+
+
+def _facts(config: Config) -> AcquireFacts:
+    """The facts over the test's ``acquire.db``.
+
+    Args:
+        config: The config.
+
+    Returns:
+        The facts, accounts named ``name of <id>``.
+    """
+    return AcquireFacts(
+        open_store=lambda: build_acquire_store(config.acquire),
+        name_of=lambda account: f"name of {account}",
+        owner=lambda: _OWNER,
+    )
+
+
+@contextmanager
+def _store(config: Config) -> Iterator[ConcreteAcquireStore]:
+    """Open the test's ``acquire.db``.
+
+    Args:
+        config: The config.
+
+    Yields:
+        The store, closed after.
+    """
+    store = build_acquire_store(config.acquire)
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+def _show(store: ConcreteAcquireStore) -> int:
+    """Follow a show.
+
+    Args:
+        store: The store.
+
+    Returns:
+        Its ``followed_series`` id.
+    """
+    return store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Breaking Bad", added_at=10))
+
+
+class TestAcquisition:
+    """``AcquireFacts.acquisition``: one wanted row as the card reads it."""
+
+    def test_an_episode_of_a_followed_show_carries_its_follow_and_its_requesters(self, test_config: Config) -> None:
+        """Titled by its follow, keyed as K3 keys it, its requesters named, its grab's time and release read back."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            store.requesters.upsert(
+                FollowRequester(
+                    followed_id=followed, account_id="account-a", via="request", floor=None, paused=False, since=11
+                )
+            )
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="episode",
+                    status="grabbed",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=1,
+                    episode=2,
+                    trigger="manual",
+                )
+            )
+            store.wanted.mark_grabbed(wanted, _HASH)
+            store.provenance.upsert_grab(
+                _HASH,
+                followed_id=followed,
+                media_ref=MediaRef(tvdb_id=81189),
+                kind="episode",
+                grabbed_at=30,
+                release_name="Breaking.Bad.S01E02.1080p",
+            )
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None
+        assert (acquisition.wanted_id, acquisition.title, acquisition.kind, acquisition.media_key) == (
+            wanted,
+            "Breaking Bad",
+            TunnelKind.EPISODE,
+            "tvdb:81189",
+        )
+        assert (acquisition.season, acquisition.episode, acquisition.status, acquisition.trigger) == (
+            1,
+            2,
+            "grabbed",
+            "manual",
+        )
+        assert (acquisition.grabbed_at, acquisition.release_name) == (30, "Breaking.Bad.S01E02.1080p")
+        assert acquisition.requesters == (
+            CardRequester(AccountId("account-a"), "name of account-a", RequesterVia.REQUEST),
+        )
+
+    def test_a_follow_nobody_asked_for_is_the_owner_s(self, test_config: Config) -> None:
+        """No requester through the model: the owner, asking as the follow's scope does (ruling 9)."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="season",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=1,
+                )
+            )
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.requesters == (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW),)
+        assert (acquisition.grabbed_at, acquisition.release_name) == (None, None)
+
+    def test_an_absent_row_is_none(self, test_config: Config) -> None:
+        """No such wanted row: ``None``."""
+        assert _facts(test_config).acquisition(999) is None
+
+    def test_the_open_acquisitions_leave_the_ended_rows_out(self, test_config: Config) -> None:
+        """Pending, searching, available and grabbed are on their way; a done row is not."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = {
+                status: store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="episode",
+                        status=status,  # type: ignore[arg-type]
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for number, status in enumerate(("pending", "available", "done"), start=1)
+            }
+
+        listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
+
+        assert listed == sorted([ids["pending"], ids["available"]])
+
+    def test_a_removed_follow_s_rows_are_left_out_save_the_one_holding_a_torrent(self, test_config: Config) -> None:
+        """The pause gate never takes a removed follow's rows again; a torrent already taken is still on its way."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = {
+                status: store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="episode",
+                        status=status,  # type: ignore[arg-type]
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for number, status in enumerate(("pending", "searching", "available", "grabbed"), start=1)
+            }
+            store.wanted.mark_grabbed(ids["grabbed"], _HASH)
+            store.follow.mark_removed(followed, now=30)
+
+        listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
+
+        assert listed == [ids["grabbed"]]
+
+
+class _Client:
+    """A torrent client holding one torrent, or failing."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        """Hold the failure, if any.
+
+        Args:
+            error: What every call raises; ``None`` answers.
+        """
+        self._error = error
+
+    def get_by_hashes(self, hashes: set[str]) -> list[Any]:
+        """Answer the held torrent among *hashes*.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            The torrent held, at half its download.
+
+        Raises:
+            Exception: The failure held.
+        """
+        if self._error is not None:
+            raise self._error
+        return [SimpleNamespace(hash=_HASH, progress=0.5)] if _HASH in hashes else []
+
+
+def _borrowing(monkeypatch: pytest.MonkeyPatch, client: object | None) -> None:
+    """Make the shared session lend *client*.
+
+    Args:
+        monkeypatch: The test's patcher.
+        client: The client lent, or ``None`` for none configured.
+    """
+
+    @contextmanager
+    def shared(torrent: object) -> Iterator[object | None]:
+        yield client
+
+    monkeypatch.setattr(facts_module, "shared_torrent_client", shared)
+
+
+class TestSharedTorrentClient:
+    """``SharedTorrentClient``: the verbs' ``TorrentHolder`` and the card's ``DownloadFacts``."""
+
+    def test_a_held_torrent_s_progress_is_read(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The torrent's own progress."""
+        _borrowing(monkeypatch, _Client())
+
+        assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5)
+
+    def test_a_torrent_not_held_is_none(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The client does not hold it: ``None``."""
+        _borrowing(monkeypatch, _Client())
+
+        assert SharedTorrentClient(test_config.torrent).download("e" * 40) is None
+
+    def test_a_client_that_does_not_answer_is_unreachable(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A transport failure is the ``ApiError`` the verbs read as ``unknown``; the download is ``None``."""
+        _borrowing(monkeypatch, _Client(ConnectionError("down")))
+        holder = SharedTorrentClient(test_config.torrent)
+
+        with pytest.raises(ApiError):
+            holder.get_by_hashes({_HASH})
+        assert holder.download(_HASH) is None
+
+    def test_no_client_configured_is_unreachable(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The session lends none: an ``ApiError``, never an empty answer taken for « not held »."""
+        _borrowing(monkeypatch, None)
+
+        with pytest.raises(ApiError):
+            SharedTorrentClient(test_config.torrent).get_by_hashes({_HASH})
+
+
+def test_a_grab_record_that_cannot_be_repointed_refuses_no_move() -> None:
+    """The folder has moved already: an ``acquire.db`` that does not open is logged, never raised."""
+
+    def unopenable() -> ConcreteAcquireStore:
+        raise OSError("acquire.db does not open")
+
+    ProvenanceGrabDates(unopenable).move_path("/staging/a", "/staging/b")
+
+
+def test_a_grab_record_that_cannot_be_closed_fails_no_removal() -> None:
+    """The folder is gone already: an ``acquire.db`` that does not open is logged, never raised."""
+
+    def unopenable() -> ConcreteAcquireStore:
+        raise OSError("acquire.db does not open")
+
+    ProvenanceGrabDates(unopenable).close_path("/staging/a")

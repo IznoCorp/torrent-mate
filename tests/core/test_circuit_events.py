@@ -64,7 +64,7 @@ def test_circuit_breaker_emits_closed_on_recovery() -> None:
     cb.record_failure(_server_error_exc())
     cb.record_failure(_server_error_exc())
     # Force HALF_OPEN by accessing state after manually setting opened_at to past.
-    cb._opened_at = time.monotonic() - 1.0  # noqa: SLF001
+    cb._opened_at = time.monotonic() - 1.0
     cb.cooldown_seconds = 0.0
     assert cb.can_proceed()  # auto-transition to HALF_OPEN
     cb.record_success()  # HALF_OPEN → CLOSED
@@ -210,7 +210,7 @@ def test_circuit_breaker_concurrent_state_reads_emit_single_half_opened(monkeypa
     from a ``ThreadPoolExecutor``. Pre-fix, two threads reading ``breaker.state``
     after the cooldown elapsed could both observe ``OPEN``, both write
     ``HALF_OPEN``, and both emit :class:`CircuitBreakerHalfOpened` — producing
-    duplicate Telegram alerts. The lock added in W3 collapses the race so
+    duplicate alerts. The lock added in W3 collapses the race so
     exactly one transition + one emit is observable.
 
     Args:

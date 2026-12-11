@@ -9,137 +9,109 @@ Registered against the shared Typer ``app`` (imported side-effect in cli.py).
 
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
 
 from personalscraper import cli_helpers
+from personalscraper.app.supervisor.acquisition_execution import grab_counts
+from personalscraper.app.supervisor.model import JobKind
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
     handle_cli_errors,
     per_step_boundary,
 )
 from personalscraper.cli_state import state
+from personalscraper.commands import acquisition_queue
 from personalscraper.commands._cli_run_row import cli_run_row
-from personalscraper.logger import get_logger
+from personalscraper.commands.acquisition_surroundings import reconcile_before_run as _reconcile_before_run
+from personalscraper.commands.acquisition_surroundings import reswitch_before_run as _reswitch_before_run
+from personalscraper.i18n import t
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from personalscraper.acquire.context import AcquireContext
-    from personalscraper.acquire.reconcile import ReconcileSummary
-    from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.tracker._base import TrackerResult
-    from personalscraper.conf.models.config import Config
-    from personalscraper.config import Settings
-    from personalscraper.core.event_bus import EventBus
-    from personalscraper.subscribers.acquire import AcquisitionTelegramSubscriber
-
-log = get_logger("cli.grab")
+    from personalscraper.conf.models.api_config import TrackerProviderConfig
 
 
-def _build_acq_telegram_subscriber(
-    config: "Config",
-    settings: "Settings",
-    event_bus: "EventBus",
-) -> "AcquisitionTelegramSubscriber | None":
-    """Build the acquisition Telegram subscriber for a grab run (D8).
-
-    Mirrors EXACTLY the gates of the ``run`` command's wiring
-    (``commands/pipeline.py``): construction is gated on
-    ``TelegramNotifier.is_configured(settings)``, and actual sends are gated
-    inside the subscriber by ``config.notify.acquire_notify_enabled``. Without
-    this wiring the D8 deliverable was unreachable from ``grab`` — the only
-    command whose reconcile pass emits ``DownloadCompleted``.
-
-    Args:
-        config: Loaded application config (``notify.acquire_notify_enabled``).
-        settings: Env-backed settings carrying the Telegram credentials.
-        event_bus: The app bus the subscriber self-registers on.
-
-    Returns:
-        The constructed subscriber (caller owns ``close()``), or ``None``
-        when Telegram is not configured.
-    """
-    from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415
-    from personalscraper.api.transport._http import HttpTransport  # noqa: PLC0415
-    from personalscraper.subscribers.acquire import AcquisitionTelegramSubscriber  # noqa: PLC0415
-
-    if not TelegramNotifier.is_configured(settings):
-        return None
-    tg_transport = HttpTransport(
-        TelegramNotifier.policy(settings.telegram_bot_token),
-        event_bus=event_bus,
-    )
-    tg_notifier = TelegramNotifier(tg_transport, settings.telegram_chat_id)
-    return AcquisitionTelegramSubscriber(
-        event_bus,
-        notifier=tg_notifier,
-        enabled=config.notify.acquire_notify_enabled,
-    )
-
-
-@command_with_telemetry("grab")
+@command_with_telemetry("grab", help=t("cli_acquisition.grab.help"))
 @handle_cli_errors
 def grab(
     ctx: typer.Context,
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
-        help="Search, filter, rank — print top candidate. No fetch or add.",
+        help=t("cli_acquisition.grab.dry_run_help"),
     ),
     limit: int | None = typer.Option(
         None,
         "--limit",
         "-n",
-        help="Maximum number of wanted items to process. Default: all pending.",
+        help=t("cli_acquisition.grab.limit_help"),
     ),
     followed_id: int | None = typer.Option(
         None,
         "--followed-id",
-        help="Restrict the run to one followed series' pending items (OBJ3 manual trigger).",
+        help=t("cli_acquisition.grab.followed_id_help"),
     ),
 ) -> None:
-    """Run the grab loop — search trackers and add top-ranked torrents."""
+    """Run the grab loop — search trackers and add top-ranked torrents.
+
+    While a supervisor's lease is live the pass is asked through the queue and followed instead
+    (:mod:`personalscraper.commands.acquisition_queue`); ``--dry-run`` always runs here.
+    """
     config = ctx.obj.config
     assert config is not None  # guaranteed by callback
     console = state["console"]
-    settings = cli_helpers.get_settings()
 
+    if not dry_run and acquisition_queue.supervised(config, console):
+        acquisition_queue.queue_pass(config, console, JobKind.GRAB, followed_id=followed_id, limit=limit)
+        return
+
+    settings = cli_helpers.get_settings()
     with (
         cli_run_row(config, "grab") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=not dry_run) as app_context,
     ):
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
-        # D8 — the reconcile pass below emits DownloadCompleted; without this
-        # subscriber the event had no Telegram consumer on the grab path (the
-        # pipeline command wires it, but never calls reconcile_wanted). Built
-        # INSIDE the try (pipeline.py pattern) so a construction failure still
-        # reaches the finally and closes the redis publisher.
-        acq_telegram_subscriber: "AcquisitionTelegramSubscriber | None" = None
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
-            acq_telegram_subscriber = _build_acq_telegram_subscriber(config, settings, app_context.event_bus)
             acquire = app_context.acquire
             if acquire is None:
-                console.print("[red]AcquireContext not available.[/red]")
+                msg = t("cli_acquisition.grab.no_context")
+                console.print("[red]" + msg + "[/red]")
                 raise typer.Exit(1)
 
             if dry_run:
-                _run_dry(acquire, console, limit=limit, followed_id=followed_id)
+                _run_dry(
+                    acquire, console, limit=limit, followed_id=followed_id, tracker_providers=config.tracker.providers
+                )
             else:
                 grab_core = acquire.grab
                 if grab_core is None:
-                    console.print(
-                        "[red]No torrent client configured — cannot run grab. Check config or use --dry-run.[/red]"
-                    )
+                    msg = t("cli_acquisition.grab.no_client")
+                    console.print("[red]" + msg + "[/red]")
                     raise typer.Exit(1)
 
                 # P0-B.3 — reconcile grabbed rows BEFORE searching: rows whose
                 # work the library owns close ``done``; rows whose torrent
                 # vanished from the client (and are unowned) requeue pending
                 # and re-enter this very run's queue.
-                reconcile = _reconcile_before_run(acquire, app_context.event_bus, console)
+                from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — only for a real grab
+
+                # K4b P10 — with the tunnels on, a vanished torrent closes its tunnel first and its
+                # hash is remembered as tried, so the requeued row seeks another release (O-5 A).
+                with VanishedTunnels.for_environment(config, app_context.event_bus) as vanished:
+                    reconcile = _reconcile_before_run(
+                        acquire,
+                        app_context.event_bus,
+                        console,
+                        scope=config.torrent.active_scope(),
+                        vanished=vanished,
+                    )
 
                 # reswitch #342 — AFTER reconcile (review ordering note): reconcile
                 # closes library-owned rows to ``done`` first, so reswitch only
@@ -148,145 +120,25 @@ def grab(
                 # the dead torrent is removed and the row requeued with the failed
                 # hash remembered, so the next search+grab picks a DIFFERENT
                 # release. A vanished torrent is left to reconcile.
-                _reswitch_before_run(acquire, app_context.event_bus, console)
+                _reswitch_before_run(acquire, app_context.event_bus, console, scope=config.torrent.active_scope())
 
                 summary = grab_core.service.run(limit=limit, followed_id=followed_id, run_uid=run_rec.run_uid)
-                console.print(
-                    f"[green]Grab complete:[/green] "
-                    f"{summary.grabbed} grabbed, "
-                    f"{summary.retried} retried, "
-                    f"{summary.abandoned} abandoned, "
-                    f"{summary.skipped} skipped."
+                counts = t(
+                    "cli_acquisition.grab.complete_counts",
+                    grabbed=summary.grabbed,
+                    retried=summary.retried,
+                    abandoned=summary.abandoned,
+                    absorbed=summary.absorbed,
+                    skipped=summary.skipped,
                 )
+                console.print("[green]" + t("cli_acquisition.grab.complete_label") + "[/green] " + counts)
                 # §5 « résultat chiffré »: persist the run's numbers on its
                 # pipeline_run row (self-owned for cron/CLI; the web runner's
                 # row when spawned by POST /followed/{id}/search).
-                run_rec.record_counts(
-                    {
-                        "grabbed": summary.grabbed,
-                        "retried": summary.retried,
-                        "abandoned": summary.abandoned,
-                        "skipped": summary.skipped,
-                        "closed_owned": reconcile.closed_owned,
-                        "requeued_missing": reconcile.requeued_missing,
-                        # A grab recovered out of the add→confirm crash window is
-                        # a real acquisition this run is responsible for. Without
-                        # it on the row, the recovery was computed, logged and
-                        # then dropped — invisible to the operator (§5 « résultat
-                        # chiffré »: a run states its numbers, all of them).
-                        "confirmed_grabbed": reconcile.confirmed_grabbed,
-                        # A season whose pack landed incomplete is a real state
-                        # change this run made: the season row went terminal and
-                        # its gaps were re-queued. Same reason as above — a
-                        # transition absent from the row is a transition nobody
-                        # can see happened.
-                        "fell_back_to_episodes": reconcile.fell_back_to_episodes,
-                    }
-                )
+                run_rec.record_counts(grab_counts(summary, reconcile))
         finally:
-            if acq_telegram_subscriber is not None:
-                acq_telegram_subscriber.close()
             if redis_publisher is not None:
                 redis_publisher.close()
-
-
-def _reconcile_before_run(acquire: AcquireContext, event_bus: "EventBus", console: Console) -> "ReconcileSummary":
-    """Run the B.3 reconciliation pass ahead of a real grab run (fail-soft).
-
-    Gathers the torrent client's live items once for every OPEN row carrying a
-    hash (``None`` on any client error — the vanished-torrent requeue, the
-    intent confirmation and the download-event emission are then skipped
-    rather than firing blind) and sweeps the open rows via
-    :func:`personalscraper.acquire.reconcile.reconcile_wanted`.
-
-    Args:
-        acquire: The live :class:`AcquireContext` (store + ownership + client).
-        event_bus: The app event bus (download events fire from the sweep).
-        console: Rich console for the operator summary line.
-
-    Returns:
-        The pass summary (zeroes when the store is unavailable or the sweep
-        failed — a reconciliation problem must never abort the grab run).
-    """
-    from personalscraper.acquire.reconcile import ReconcileSummary, reconcile_wanted  # noqa: PLC0415
-
-    store = acquire.store
-    if store is None:
-        return ReconcileSummary()
-
-    client_items: "dict[str, TorrentItem] | None" = None
-    torrent_client = acquire.torrent_client
-    if torrent_client is not None:
-        try:
-            # Probe EVERY open row carrying a hash, not just the grabbed ones:
-            # since D2 a 'searching' row can hold a pre-add intent, and a hash
-            # the client is never asked about would read as « vanished » — the
-            # sweep would requeue a row whose torrent is alive and downloading.
-            # Full items, not bare hashes: the sweep reads ``progress`` to emit
-            # the download lifecycle events (seed-caps D9).
-            in_flight = store.wanted.hashes_in_flight()
-            client_items = {t.hash.lower(): t for t in torrent_client.get_by_hashes(in_flight)}
-        except Exception as exc:  # noqa: BLE001 — fail-soft: skip the requeue half
-            log.warning("cli.grab.reconcile_client_unavailable", error=str(exc))
-            client_items = None
-
-    # D2 — a grab confirmed out of the add→confirm crash window never ran the
-    # grab-time obligation writer; record it now, from the torrent's own tracker
-    # tag. Absent authority (no store) → no recorder, the confirmation still runs.
-    authority = acquire.delete_authority
-    recorder = authority.record_grab_obligation if authority is not None else None
-    ownership = acquire.ownership
-
-    try:
-        summary = reconcile_wanted(store, ownership, client_items, event_bus=event_bus, record_obligation=recorder)
-    except Exception as exc:  # noqa: BLE001 — reconciliation must never abort the grab
-        log.warning("cli.grab.reconcile_failed", error=str(exc))
-        return ReconcileSummary()
-    if summary.closed_owned or summary.requeued_missing or summary.confirmed_grabbed:
-        console.print(
-            f"[cyan]Réconciliation:[/cyan] {summary.closed_owned} clos (en médiathèque), "
-            f"{summary.requeued_missing} remis en file (torrent disparu), "
-            f"{summary.confirmed_grabbed} confirmés (récupérés après interruption)."
-        )
-    # Its own line, and only when it happened — see the twin site in search.py.
-    if summary.fell_back_to_episodes:
-        console.print(
-            f"[cyan]Réconciliation:[/cyan] {summary.fell_back_to_episodes} "
-            "saison(s) repassée(s) en épisodes (pack incomplet)."
-        )
-    return summary
-
-
-def _reswitch_before_run(acquire: AcquireContext, event_bus: "EventBus", console: Console) -> None:
-    """Switch every dead-stalled grabbed release to another one before grabbing (reswitch #342).
-
-    A grabbed torrent whose swarm is dead / that broke / that is stuck past the
-    deadline is removed and its row requeued (the failed hash remembered) so the
-    next search+grab picks a DIFFERENT release. Requires the torrent client (only
-    built for a real run), so a dry-run / clientless config is a silent no-op.
-    Fail-soft: a reswitch error never aborts the grab.
-
-    Args:
-        acquire: The live :class:`AcquireContext` (store + client).
-        event_bus: The app event bus (a ``GrabReswitched`` is a visible trace).
-        console: Rich console for the operator line.
-    """
-    from personalscraper.acquire._reswitch import reswitch_stalled
-
-    store = acquire.store
-    torrent_client = acquire.torrent_client
-    if store is None or torrent_client is None:
-        return
-    try:
-        summary = reswitch_stalled(store, torrent_client, time.time(), event_bus=event_bus)
-    except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
-        log.warning("cli.grab.reswitch_failed", error=str(exc))
-        return
-    if summary.reswitched:
-        console.print(
-            f"[cyan]Bascule:[/cyan] {summary.reswitched} release(s) bloquée(s) remplacée(s) "
-            f"(sur {summary.checked} en cours)."
-        )
 
 
 def _run_dry(
@@ -295,6 +147,7 @@ def _run_dry(
     *,
     limit: int | None,
     followed_id: int | None = None,
+    tracker_providers: Mapping[str, TrackerProviderConfig] | None = None,
 ) -> None:
     """Dry-run: search + filter + dedup + rank, print top candidates. No add.
 
@@ -304,12 +157,16 @@ def _run_dry(
         limit: Max items to inspect.
         followed_id: When set, restrict the dry-run to one followed series'
             pending items (mirrors the real run's OBJ3 per-series scoping).
+        tracker_providers: The configured trackers (``config.tracker.providers``), whose
+            ``economy`` blocks give each tracker's ratio standing, as the real grab reads it
+            (F4). ``None`` or empty leaves every standing ``None``.
     """
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
 
     store = acquire.store
     if store is None:
-        console.print("[yellow]No acquire store — nothing to dry-run.[/yellow]")
+        msg = t("cli_acquisition.grab.dry_run_no_store")
+        console.print("[yellow]" + msg + "[/yellow]")
         return
 
     pending = store.wanted.list_pending()
@@ -319,15 +176,19 @@ def _run_dry(
         pending = pending[:limit]
 
     if not pending:
-        console.print("[yellow]No pending wanted items.[/yellow]")
+        msg = t("cli_acquisition.grab.dry_run_empty")
+        console.print("[yellow]" + msg + "[/yellow]")
         return
 
     from personalscraper.acquire.orchestrator import build_search_query, rank_candidates  # noqa: PLC0415
+    from personalscraper.acquire.standing import RatioStanding, tracker_economies  # noqa: PLC0415
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
 
+    standing = RatioStanding(store.ratio, tracker_economies(tracker_providers or {}))
     registry = acquire.tracker_registry
     for item in pending:
-        console.print(f"\n[bold]Item:[/bold] {item.media_ref} ({item.kind})")
+        item_line = f"{item.media_ref} ({item.kind})"
+        console.print("\n[bold]" + t("cli_acquisition.grab.item_label") + "[/bold] " + item_line)
         # A `season` row is TV too — it was classified as MOVIE here while the
         # orchestrator (orchestrator.py) says `in ("episode", "season")`. The
         # preview therefore hit the movie endpoint AND, once the year stopped
@@ -354,7 +215,7 @@ def _run_dry(
         queries = [build_search_query(item, title, year)]
         if original_title and original_title != title:
             queries.append(build_search_query(item, original_title, year))
-        results: "list[TrackerResult] | None" = None
+        results: list[TrackerResult] | None = None
         circuit_open = False
         for attempt_no, attempt_query in enumerate(queries):
             try:
@@ -362,14 +223,20 @@ def _run_dry(
             except CircuitOpenError:
                 # A dead tracker's OPEN circuit must not crash the preview (the
                 # real grab already catches this in the orchestrator).
-                console.print("  [yellow]Tracker circuit open — skipped this item.[/yellow]")
+                console.print("  [yellow]" + t("cli_acquisition.grab.circuit_open") + "[/yellow]")
                 circuit_open = True
                 break
-            label = "Search" if attempt_no == 0 else "Retry (original title)"
-            console.print(
-                f"  {label}: {len(outcome.results)} results "
-                f"({outcome.trackers_queried} queried, {outcome.trackers_errored} errored)"
+            label = (
+                t("cli_acquisition.grab.attempt_search") if attempt_no == 0 else t("cli_acquisition.grab.attempt_retry")
             )
+            attempt = t(
+                "cli_acquisition.grab.attempt_line",
+                label=label,
+                results=len(outcome.results),
+                queried=outcome.trackers_queried,
+                errored=outcome.trackers_errored,
+            )
+            console.print("  " + attempt)
             if not outcome.results:
                 continue
 
@@ -408,7 +275,7 @@ def _run_dry(
         if circuit_open:
             continue
         if not results:
-            console.print("  [yellow]No result matches the wanted item (title/episode/year).[/yellow]")
+            console.print("  [yellow]" + t("cli_acquisition.grab.no_match") + "[/yellow]")
             continue
 
         # Resolve the SAME effective profile the real grab uses (series
@@ -425,15 +292,31 @@ def _run_dry(
         # candidate — so the operator validated a decision the real run would
         # never make (a lower-seeder / wrong-variant release); the dry-run-first
         # rule needs the Top to be the actual ranked winner, rank[0].
-        representatives, ranked = rank_candidates(results, profile, item.media_ref, registry.ranking)
-        console.print(f"  After filter+dedup: {len(representatives)} candidates")
+        # The SAME standing the real grab's orchestrator reads (``RatioStanding`` over the
+        # same tracker economies): without it a criterion on ``tracker_ratio_state`` would
+        # score 0 here and the Top could differ.
+        representatives, ranked = rank_candidates(
+            results,
+            profile,
+            item.media_ref,
+            registry.ranking,
+            tracker_ratio_state_of=standing.of,
+        )
+        console.print("  " + t("cli_acquisition.grab.after_filter", candidates=len(representatives)))
         if not representatives:
-            console.print("  [yellow]All filtered.[/yellow]")
+            console.print("  [yellow]" + t("cli_acquisition.grab.all_filtered") + "[/yellow]")
             continue
         if not ranked:
             # Survivors exist but none meets min_seeders — the real grab returns
             # no_seeders (retryable), so there is no candidate to act on today.
-            console.print("  [yellow]No candidate meets the minimum seeders threshold.[/yellow]")
+            console.print("  [yellow]" + t("cli_acquisition.grab.no_seeders") + "[/yellow]")
             continue
         top, _score = ranked[0]
-        console.print(f"  [green]Top:[/green] [{top.provider}] {top.title} ({top.seeders} seeders, {top.resolution})")
+        top_line = t(
+            "cli_acquisition.grab.top_line",
+            provider=top.provider,
+            title=top.title,
+            seeders=top.seeders,
+            resolution=str(top.resolution),
+        )
+        console.print("  [green]" + t("cli_acquisition.grab.top_label") + "[/green] " + top_line)

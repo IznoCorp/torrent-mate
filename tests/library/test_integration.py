@@ -12,6 +12,7 @@ from personalscraper.indexer.scanner._modes._item_stage_types import (
     ISSUE_ACTORS_DIR,
     ISSUE_JUNK_FILES,
 )
+from tests.conftest import LoggedEvents
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -120,8 +121,8 @@ def mini_library(tmp_path: Path):
 class TestScanIntegration:
     """Integration test for library scanning (DB-backed API)."""
 
-    def test_scan_finds_all_items(self, mini_library) -> None:
-        """stage_library_items(conn, config) -> 2 movies + 1 TV show = 3 media_item rows."""
+    def test_scan_finds_all_items(self, mini_library, logged_events: LoggedEvents) -> None:
+        """stage_library_items(conn, config) -> 1 movie + 1 TV show = 2 rows; the NFO-less movie is skipped."""
         import sqlite3
 
         from personalscraper.indexer.db import apply_migrations
@@ -129,15 +130,19 @@ class TestScanIntegration:
 
         conn = sqlite3.connect(":memory:")
         apply_migrations(conn, MIGRATIONS_DIR)
-        stage_library_items(conn, mini_library["config"])
+        with logged_events() as events:
+            stage_library_items(conn, mini_library["config"])
 
         count = conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0]
-        assert count == 3
+        assert count == 2
 
         titles = {row[0] for row in conn.execute("SELECT title FROM media_item").fetchall()}
         assert "The Matrix" in titles
-        assert "Incomplete Movie" in titles
+        assert "Incomplete Movie" not in titles
         assert "Fallout" in titles
+        assert [
+            (e["media_dir"], e["reason"]) for e in events if e["event"] == "indexer.item.skipped_no_provider_id"
+        ] == [(str(mini_library["incomplete"]), "nfo_missing")]
 
     def test_scan_detects_issues(self, mini_library) -> None:
         """stage_library_items must persist item_issue rows for .actors and junk files."""
@@ -196,7 +201,7 @@ class TestScanIntegration:
 
         movie_count = conn.execute("SELECT COUNT(*) FROM media_item WHERE kind = 'movie'").fetchone()[0]
         show_count = conn.execute("SELECT COUNT(*) FROM media_item WHERE kind = 'show'").fetchone()[0]
-        assert movie_count == 2
+        assert movie_count == 1
         assert show_count == 1
 
 
@@ -305,9 +310,9 @@ class TestReportIntegration:
         analysis_result = analyze(conn)
         report = generate_report(analysis_result=analysis_result)
 
-        assert report.total_items == 3
+        assert report.total_items == 2
         # All items are on disk1
-        assert report.items_per_disk.get("disk1", 0) == 3
+        assert report.items_per_disk.get("disk1", 0) == 2
 
 
 class TestFullWorkflow:

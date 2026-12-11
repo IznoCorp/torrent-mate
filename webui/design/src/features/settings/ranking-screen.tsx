@@ -1,0 +1,236 @@
+// « Classement des releases » — the ranking editor, under the settings page.
+//
+// IT LISTS WHAT `ranking.json5` HOLDS, read through the file's own operation —
+// never a list of criteria written here: each criterion's field, its weight,
+// and either its score per value or its thresholds, in the file's order.
+//
+// A WEIGHT IS TYPED AND SAVED through the file's own write, the one every
+// setting rides, carrying the digest the read answered: a file that moved
+// under the editor takes nothing, and says so in the settings' own words.
+//
+// THE LIST IS WRITTEN WHOLE, so while the outbox holds a write of it the screen
+// stands on that one, not on the file's: composed over the file, the next save
+// would undo what was held, even after the screen was left.
+//
+// THE VERSION THE FIRST WEIGHT WAS TYPED ON is pinned with the settings' own
+// pins, so the save compares against it — a file that moved meanwhile is a
+// conflict even once read again — and a write this interface made over it
+// renews it like any other.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { useState, type ReactElement } from "react";
+import { Icon } from "../../ui/icon";
+import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
+import { useEngineDrawing } from "../../lib/engine-drawing";
+import { bridge, toast } from "../../lib/shell-doors";
+import { HELD, isRequestFailure, read, useHeldEdit } from "../../lib/query-client";
+import { refusalWords } from "../../lib/refusal";
+import type { Schemas } from "../../lib/contract-schemas";
+import {
+  actionButton, backAction, body, factDetail, factList, factName, factRow, factRowBody, loadError, loadErrorAction,
+  screen, screenBar, scrollport,
+} from "../../ui/variants";
+import { configurationStatusQuery, writeConfigurationFile } from "./queries";
+import { rankingCriterion, readAgainAction, weightInput } from "./variants";
+import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
+import { SETTINGS_STATE } from "./state";
+
+type Criterion = Schemas["RankingCriterion"];
+
+/** The key of the ranking file's content. */
+export const rankingFileKey = ["/api/v1/config/files/ranking.json5"];
+
+/**
+ * The ranking the file holds.
+ *
+ * @returns The query, its answer the file's criteria in order.
+ */
+function useRankingFile() {
+  return useQuery({
+    queryKey: rankingFileKey,
+    queryFn: async () => read<Schemas["ConfigurationFileContent"]>(rankingFileKey[0]),
+  });
+}
+
+/**
+ * What a criterion scores, in words: its score per value, or its thresholds.
+ *
+ * @param criterion The criterion.
+ * @param t The interface's words.
+ * @returns The line, in the file's order.
+ */
+function scoring(criterion: Criterion, t: (key: string, values: Record<string, unknown>) => string): string {
+  if (criterion.values) {
+    return Object.entries(criterion.values).map(([value, score]) => `${value} ${score}`).join(" · ");
+  }
+  return (criterion.thresholds ?? [])
+    .map((threshold) => t("screens.ranking.threshold", { at: threshold.at, score: threshold.score })).join(" · ");
+}
+
+/** The weights the operator typed, by criterion, as typed. */
+type TypedByCriterion = Record<string, string>;
+
+/**
+ * Whether a typed weight is one the file can hold: a number, nothing else.
+ *
+ * @param typed What was typed.
+ * @returns True when it reads as a finite number.
+ */
+function isWeight(typed: string): boolean {
+  return typed.trim() !== "" && Number.isFinite(Number(typed));
+}
+
+/**
+ * The file's values with the typed weights in place, every other key as read.
+ *
+ * @param values The file's values, as the read answered them.
+ * @param typed The typed weights.
+ * @returns What the save writes.
+ */
+function withTyped(values: Record<string, unknown>, typed: TypedByCriterion): Record<string, unknown> {
+  const ranking = values.ranking as { criteria?: Criterion[] } | undefined;
+  const criteria = (ranking?.criteria ?? []).map((criterion) =>
+    criterion.field in typed ? { ...criterion, weight: Number(typed[criterion.field]) } : criterion);
+  return { ...values, ranking: { ...ranking, criteria } };
+}
+
+/**
+ * The ranking editor's screen.
+ *
+ * @returns The screen, its criteria as the file holds them.
+ */
+export function RankingScreen(): ReactElement {
+  const { t } = useTranslation();
+  const { icons } = useEngineDrawing();
+  const { data: file, isPending, isError, error } = useRankingFile();
+  const client = useQueryClient();
+  const [typed, setTyped] = useState<TypedByCriterion>({});
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  // THE VERSION A SAVE WOULD CARRY: the one the weights were typed on, else the one read.
+  const over = (Object.keys(typed).length > 0 && file !== undefined ? SETTINGS_STATE.digests.get(file.name) : undefined)
+    ?? file?.digest ?? "";
+  const held = useHeldEdit(file?.name, "ranking.criteria", over) as Criterion[] | undefined;
+  const ranking = (file?.values as { ranking?: { criteria?: Criterion[] } } | undefined)?.ranking;
+  const values = file === undefined || held === undefined ? file?.values
+    : { ...file.values, ranking: { ...ranking, criteria: held } };
+  const criteria = held ?? ranking?.criteria ?? [];
+  const saveOpen = Object.keys(typed).length > 0 && Object.values(typed).every(isWeight) && !saving;
+  // A CRITERION IS NAMED IN WORDS; one nobody worded keeps its key.
+  const criterionName = (field: string) => t(`screens.ranking.criteria.${field}`, { defaultValue: field });
+  // THE PREVIEW SCORES WHAT IS TYPED, as far as it reads as a weight: a field
+  // half-typed keeps the file's own until it does.
+  const previewBlock = values === undefined ? undefined : withTyped(values,
+    Object.fromEntries(Object.entries(typed).filter(([, value]) => isWeight(value)))).ranking as RankingFileBlock;
+
+  // THE SAVE ASKS THE LAYER and draws what it answers. A write the outbox held
+  // has not landed, so it keeps the edits and says it waits; a conflict keeps
+  // them too — the operator's work is not thrown away on top of the surprise.
+  // A REFUSAL lets the button go and SAYS it, the edits kept: « Enregistrement… »
+  // never outlives the write it names.
+  const save = async () => {
+    if (file === undefined || values === undefined) return;
+    setSaving(true);
+    let answered: Awaited<ReturnType<typeof writeConfigurationFile>>;
+    try {
+      // ONE EDIT, THE LIST OF CRITERIA, under the key the settings serve it by.
+      answered = await writeConfigurationFile(
+        file.name,
+        { "ranking.criteria": (withTyped(values, typed).ranking as { criteria: Criterion[] }).criteria },
+        SETTINGS_STATE.digests.get(file.name) ?? file.digest,
+      );
+    } catch (failure) {
+      // A REFUSAL OF THE VALUES is said by its code; anything else by the screen's own words.
+      toast?.show({
+        message: isRequestFailure(failure) && (failure.status === 422 || failure.status === 404)
+          ? refusalWords(failure, "screens.ranking.saveRefused")
+          : t("screens.ranking.saveRefused"),
+      });
+      return;
+    } finally {
+      setSaving(false);
+    }
+    // A HELD WRITE IS SAID, as the save bar says it: it has not left.
+    if (answered === HELD) {
+      toast?.show({ message: t("panels.setting.heldToast", { files: file.name }) });
+      return;
+    }
+    if (answered === undefined) return;
+    if (answered.conflict) {
+      setConflict(true);
+      return;
+    }
+    // ONLY WHAT WAS SENT LEAVES: a weight retyped while the write was under way waits.
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([field, value]) => typed[field] !== value)));
+    await client.invalidateQueries({ queryKey: rankingFileKey });
+    await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
+    toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
+  };
+  // RE-READING after a conflict is the operator's decision, as in the settings.
+  const readAgain = () => {
+    setConflict(false);
+    setTyped({});
+    void client.invalidateQueries({ queryKey: rankingFileKey });
+  };
+  return (
+    <section className={screen({ open: true })} data-part="screen" data-open="" data-key="ranking"
+      aria-label={t("screens.ranking.title")}>
+      <div className={screenBar()} data-part="screen/bar">
+        <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
+          <Icon paths={icons.left} />
+          {t("screens.ranking.back")}
+        </button>
+      </div>
+      <div className={scrollport()} data-part="viewport">
+        <div className={body()} data-part="surface/body" data-region="screen-ranking/body">
+          <h1 className={factName()}>{t("screens.ranking.title")}</h1>
+          {/* THE READ IN FLIGHT, OR FAILED, IS SAID — never an empty list standing for either. */}
+          {isPending ? <Skeletons count={4} shape="card" /> : null}
+          {isError ? <SurfaceError subject={t("screens.ranking.errorSubject")} failure={error ?? undefined} /> : null}
+          {conflict ? (
+            <div className={loadError()} data-part="load-error">
+              <b>{t("screens.settings.conflictLead")}</b>
+              {t("screens.settings.conflictRest")}{" "}
+              <button className={`${loadErrorAction()} ${readAgainAction()}`} data-part="ranking/read-again" onClick={readAgain}>
+                {t("screens.ranking.conflictReload")}
+              </button>
+            </div>
+          ) : null}
+          {/* A SAVE STILL HELD IS SAID for as long as it waits, the screen entered again included. */}
+          {held !== undefined && file !== undefined ? (
+            <div data-part="ranking/held"><SurfaceError tone="info" part="notice">
+              {t("panels.setting.heldToast", { files: file.name })}
+            </SurfaceError></div>
+          ) : null}
+          <ol className={factList()} data-part="ranking/criteria">
+            {criteria.map((criterion) => (
+              <li key={criterion.field} className={`${factRow()} ${rankingCriterion()}`} data-part="ranking/criterion" data-field={criterion.field}>
+                <span className={factRowBody()}>
+                  <span className={factName()}>{criterionName(criterion.field)}</span>
+                  <span className={factDetail()} data-part="ranking/scoring">{scoring(criterion, t)}</span>
+                </span>
+                <input className={weightInput()} data-part="ranking/weight" type="number" inputMode="decimal"
+                  value={typed[criterion.field] ?? String(criterion.weight)}
+                  aria-label={t("screens.ranking.weightLabel", { field: criterionName(criterion.field) })}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    if (Object.keys(typed).length === 0 && file !== undefined) {
+                      SETTINGS_STATE.digests.set(file.name, file.digest);
+                    }
+                    setTyped((before) => ({ ...before, [criterion.field]: value }));
+                  }} />
+              </li>
+            ))}
+          </ol>
+          {criteria.length > 0 ? (
+            <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="ranking/save"
+              disabled={!saveOpen} onClick={() => void save()}>
+              {saving ? t("screens.ranking.saving") : t("screens.ranking.save")}
+            </button>
+          ) : null}
+          {previewBlock !== undefined && criteria.length > 0 ? <RankingPreview block={previewBlock} /> : null}
+        </div>
+      </div>
+    </section>
+  );
+}

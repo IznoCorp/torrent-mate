@@ -18,10 +18,11 @@ no filesystem walk, no ffprobe:
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.insights.models import (
     AnalysisResult,
@@ -36,8 +37,7 @@ from personalscraper.logger import get_logger
 
 log = get_logger("insights.analytics")
 
-# French language codes (ISO 639-2/T and /B variants)
-_FRENCH_CODES = frozenset({"fra", "fre"})
+_FRENCH = "fr"
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
     Returns:
         :class:`AnalysisResult` with aggregate health metrics.
     """
-    result = AnalysisResult(analyzed_at=datetime.now(tz=timezone.utc).isoformat())
+    result = AnalysisResult(analyzed_at=datetime.now(tz=UTC).isoformat())
 
     # --- total / kind breakdown -----------------------------------------------
     result.total_items = conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0]
@@ -254,7 +254,8 @@ def deduce_audio_profile(
     if not audio_tracks:
         return "vo"
 
-    languages = {t.get("language", "und") for t in audio_tracks}
+    # A file may write one language several ways ("fr", "fre", "fr-FR"): compared once folded.
+    languages = {language_code(t.get("language")) for t in audio_tracks}
 
     # Multi: 2+ different languages
     if len(languages) >= 2:
@@ -262,12 +263,11 @@ def deduce_audio_profile(
 
     # Single language
     lang = next(iter(languages))
-    if lang in _FRENCH_CODES:
+    if lang == _FRENCH:
         return "vf"
 
     # Check subtitles for VOSTFR
-    sub_languages = {s.get("language", "und") for s in subtitle_tracks}
-    if sub_languages & _FRENCH_CODES:
+    if _FRENCH in {language_code(s.get("language")) for s in subtitle_tracks}:
         return "vostfr"
 
     return "vo"
@@ -314,7 +314,7 @@ def analyze_from_index(
     Returns:
         :class:`LibraryAnalysisResult` populated from the index.
     """
-    start = datetime.now(tz=timezone.utc).isoformat()
+    start = datetime.now(tz=UTC).isoformat()
     conn.row_factory = sqlite3.Row
 
     item_query = """
@@ -528,5 +528,5 @@ def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -
         subtitle_tracks=subtitle_tracks,
         audio_profile=audio_profile,
         subtitle_languages=sorted({t.language for t in subtitle_tracks}),
-        analyzed_at=datetime.now(tz=timezone.utc).isoformat(),
+        analyzed_at=datetime.now(tz=UTC).isoformat(),
     )

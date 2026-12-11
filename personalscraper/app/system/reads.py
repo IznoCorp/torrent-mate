@@ -1,0 +1,963 @@
+"""The system and maintenance reads (K8 DESIGN § 2.5, § 2.6).
+
+Services, dependencies, errors, disks, index health, locks, journal and schedulers. Every answer is a code
+or a figure: the interface words it. The services and the dependencies are what the component watch
+(:mod:`personalscraper.app.system.components`) last stored: a read looks at nothing itself. With the engine
+down, what it watched is ``unknown`` — never reachable — and only what the web watches stands: the engine's
+own state, and the web's (P25 D-4).
+
+``library.db`` is read through the indexer's view and refused (``library.unavailable``) when it cannot
+be: zeros would pass for a healthy library. The locks answer without it, their holder then ``unknown``.
+
+The temporary entries a crash left are found by a walk of the staging and the disks, which takes up to
+half a minute on the NTFS mounts: it runs in a thread of its own, its result remembered for a minute,
+and the read answers ``pending`` until the first walk ends.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
+from personalscraper.app.library.listing import library_unavailable, open_reader
+from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, PM2_JOBS, cadence
+from personalscraper.app.store.component_repository import ComponentKind
+from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
+from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
+from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunTrigger
+from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, WEB, service_apps
+from personalscraper.app.system.events import ServiceState
+from personalscraper.app.tunnels.blocks import volume_of
+from personalscraper.conf.models.schedules import JobId
+from personalscraper.conf.staging import staging_path
+from personalscraper.core.sqlite import is_mounted
+from personalscraper.dispatch.crash_recovery import (
+    DISPATCH_TMP_PREFIX,
+    INGEST_TMP_PREFIX,
+    LEGACY_DISPATCH_TMP_PREFIX,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
+)
+from personalscraper.dispatch.disk_scanner import get_disk_status
+from personalscraper.indexer.destructive_journal import read_page
+from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
+from personalscraper.lock import is_lock_held
+from personalscraper.logger import get_logger
+from personalscraper.scheduler import next_fire
+
+if TYPE_CHECKING:
+    from personalscraper.app.store.schedule_repository import ScheduleState
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.conf.environment import Environment
+    from personalscraper.conf.models.config import Config
+    from personalscraper.conf.models.schedules import SchedulesConfig
+
+log = get_logger("app.system.reads")
+
+#: The services the web's own watch looks at: their rows stand with the engine down.
+_WEB_WATCHED: Final = frozenset({SUPERVISOR, WEB})
+
+#: The days the errors are counted over.
+ERROR_WINDOW_S: Final = 7 * 86400.0
+
+#: The code of a run one of whose steps failed.
+STEP_ERROR_CODE: Final = "step_error"
+
+#: The staging disk's id among the disks.
+STAGING_DISK_ID: Final = "staging"
+
+#: A scan still running after this long is late.
+SCAN_LATE_AFTER_S: Final = 3600.0
+
+#: A job whose boundary passed this long ago with no pass asked is late.
+JOB_LATE_AFTER_S: Final = 15 * 60.0
+
+#: The most rows a page of the journal holds when the caller names no number.
+DEFAULT_JOURNAL_PAGE: Final = 50
+
+#: The largest number SQLite binds.
+_SQLITE_MAX: Final = 2**63 - 1
+
+_GIB: Final = 1024**3
+
+#: The journal's actors, as the contract names them.
+_JOURNAL_ACTORS: Final = frozenset({"cli", "dispatch", "disk-clean", "maintenance", "preprod-purge", "web"})
+
+#: How long the walk's result is served before another is started.
+_SWEEP_MEMORY_S: Final = 60.0
+_MAX_ORPHANS: Final = 100
+_MAX_SCAN_DEPTH: Final = 2
+
+#: The names the crash recovery gives its temporary entries.
+_ORPHAN_PREFIXES: Final = (
+    DISPATCH_TMP_PREFIX,
+    LEGACY_DISPATCH_TMP_PREFIX,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
+    INGEST_TMP_PREFIX,
+)
+
+#: The command each acquisition job records, as its pass records it.
+_PASS_KINDS: Final = {JobId.FOLLOW_DETECT: JobKind.DETECT, JobId.SEARCH: JobKind.SEARCH, JobId.GRAB: JobKind.GRAB}
+
+#: The two jobs that record one command: each told by the scan mode it runs.
+_SCAN_MODES: Final = {JobId.INDEX_FULL: "full", JobId.INDEX_ENRICH: "enrich"}
+
+#: A scan's end as a run's outcome.
+_SCAN_OUTCOMES: Final = {
+    "ok": RunOutcome.SUCCESS,
+    "failed": RunOutcome.ERROR,
+    "aborted": RunOutcome.KILLED,
+    "running": RunOutcome.RUNNING,
+}
+
+
+class DiskState(StrEnum):
+    """Whether a disk still takes media."""
+
+    ROOM = "room"
+    NEARLY_FULL = "nearly_full"
+    OFFLINE = "offline"
+
+
+class IndexState(StrEnum):
+    """What a figure of the index's health says."""
+
+    NONE = "none"
+    TO_CLEAN = "to_clean"
+    SUCCEEDED = "succeeded"
+    LATE = "late"
+    FAILED = "failed"
+
+
+class LockHolder(StrEnum):
+    """What holds ``pipeline.lock``."""
+
+    PIPELINE = "pipeline"
+    RESCRAPE = "rescrape"
+    MAINTENANCE = "maintenance"
+    DECISION = "decision"
+    UNKNOWN = "unknown"
+
+
+class SweepStatus(StrEnum):
+    """Whether the walk for temporary entries has ended once."""
+
+    PENDING = "pending"
+    READY = "ready"
+
+
+class SchedulerState(StrEnum):
+    """Whether a scheduled job keeps its time."""
+
+    ON_TIME = "on_time"
+    LATE = "late"
+    OFFLINE = "offline"
+
+
+@dataclass(frozen=True)
+class ComponentFact:
+    """One service or dependency, as it was last seen.
+
+    Attributes:
+        id: Which one.
+        state: Whether it answers; unknown when nothing holds that.
+        since: Since when it is in that state; ``None`` when unknown.
+        checked_at: When it was last looked at; ``None`` before the first look.
+    """
+
+    id: str
+    state: ServiceState
+    since: float | None
+    checked_at: float | None
+
+
+@dataclass(frozen=True)
+class LatestError:
+    """The latest failed run.
+
+    Attributes:
+        at: When it started, epoch seconds.
+        run_uid: Its uid.
+        command: A maintenance run's command; ``None`` for a pipeline run.
+        step: The step that failed; ``None`` when no step did.
+        code: The failure's code; ``None`` when none is known.
+    """
+
+    at: float
+    run_uid: str
+    command: str | None
+    step: str | None
+    code: str | None
+
+
+@dataclass(frozen=True)
+class Errors:
+    """How many runs failed over the last seven days, out of how many.
+
+    Attributes:
+        total: The failed runs.
+        out_of: The runs, quiet passes included.
+        latest: The latest failed one; ``None`` when none failed.
+    """
+
+    total: int
+    out_of: int
+    latest: LatestError | None
+
+
+@dataclass(frozen=True)
+class DiskFact:
+    """One disk.
+
+    Attributes:
+        id: Its configured id; ``staging`` for the staging disk.
+        state: Offline, under its floor, or with room.
+        free_bytes: ``None`` when it cannot be read.
+        total_bytes: ``None`` when it cannot be read.
+    """
+
+    id: str
+    state: DiskState
+    free_bytes: int | None
+    total_bytes: int | None
+
+
+@dataclass(frozen=True)
+class IndexFact:
+    """One figure of the index's health.
+
+    Attributes:
+        id: Which figure.
+        count: The figure; ``None`` for the last scan.
+        state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a running scan.
+        parts: What the figure is made of.
+        at: When the last scan started, epoch seconds.
+        mode: The last scan's mode.
+    """
+
+    id: str
+    count: int | None = None
+    state: IndexState | None = None
+    parts: dict[str, int] | None = None
+    at: float | None = None
+    mode: str | None = None
+
+
+@dataclass(frozen=True)
+class LockState:
+    """``pipeline.lock``.
+
+    Attributes:
+        held: A live process holds it.
+        age_s: How long the file has stood; ``None`` without one.
+        stale: The file stands and its process is gone.
+        pid: The process it names.
+        holder: What holds it; ``None`` when it is free.
+        command: The maintenance command holding it.
+        run_uid: The run holding it.
+    """
+
+    held: bool = False
+    age_s: float | None = None
+    stale: bool = False
+    pid: int | None = None
+    holder: LockHolder | None = None
+    command: str | None = None
+    run_uid: str | None = None
+
+
+@dataclass(frozen=True)
+class Sentinels:
+    """The two pauses, each with its age.
+
+    Attributes:
+        pause: The pipeline is paused.
+        pause_age_s: Since how long.
+        watcher_paused: The automatic trigger is off.
+        watcher_paused_age_s: Since how long.
+    """
+
+    pause: bool
+    pause_age_s: float | None
+    watcher_paused: bool
+    watcher_paused_age_s: float | None
+
+
+@dataclass(frozen=True)
+class TmpOrphan:
+    """A temporary entry a crash left behind.
+
+    Attributes:
+        path: Where it is.
+        prefix: The marker of its name.
+        age_s: Its age when it was found.
+    """
+
+    path: str
+    prefix: str
+    age_s: float
+
+
+@dataclass(frozen=True)
+class TmpOrphanSweep:
+    """What the last walk found.
+
+    Attributes:
+        status: ``pending`` until a walk has ended.
+        age_s: Since how long it ended.
+        orphans: The entries; no answer while ``pending``.
+    """
+
+    status: SweepStatus
+    age_s: float | None = None
+    orphans: tuple[TmpOrphan, ...] = ()
+
+
+@dataclass(frozen=True)
+class Locks:
+    """What holds the pipeline, the two pauses, and the temporary entries left behind.
+
+    Attributes:
+        pipeline_lock: The lock.
+        sentinels: The pauses.
+        sweep: The walk's result.
+    """
+
+    pipeline_lock: LockState
+    sentinels: Sentinels
+    sweep: TmpOrphanSweep
+
+
+@dataclass(frozen=True)
+class JournalRow:
+    """One entry of the journal of deletions.
+
+    Attributes:
+        at: When, epoch seconds.
+        op: What was done, as a code.
+        path: To what.
+        title: The medium's title, when the index knows it.
+        actor: What did it, as a code, without the account that asked.
+        run_uid: The run it belongs to.
+    """
+
+    at: float
+    op: str
+    path: str
+    title: str | None
+    actor: str
+    run_uid: str | None
+
+
+@dataclass(frozen=True)
+class DeletionJournal:
+    """A page of the journal.
+
+    Attributes:
+        total: The rows of the whole journal.
+        rows: The page, newest first.
+    """
+
+    total: int
+    rows: tuple[JournalRow, ...]
+
+
+@dataclass(frozen=True)
+class SchedulerFact:
+    """One scheduled job.
+
+    Attributes:
+        id: The job.
+        enabled: Whether it is fired.
+        cron: Its cadence.
+        last_at: Its last pass, epoch seconds; ``None`` before any.
+        last_outcome: How it ended.
+        last_run_uid: Its run, when one is recorded.
+        next_at: Its next time; ``None`` when it is off.
+        state: On time, late, or the engine down.
+    """
+
+    id: str
+    enabled: bool
+    cron: str
+    last_at: float | None
+    last_outcome: RunOutcome | None
+    last_run_uid: str | None
+    next_at: float | None
+    state: SchedulerState
+
+
+def _journal_actor(stored: str) -> str:
+    """The code of a journal row's actor, without the account the engine stores after it.
+
+    Every writer of the application is one of the codes; any other value was written by hand on the
+    machine, and is a command-line act.
+
+    Args:
+        stored: The column's value (``dispatch``, ``web:<account>``…).
+
+    Returns:
+        The code.
+    """
+    code = stored.split(":", 1)[0]
+    return code if code in _JOURNAL_ACTORS else "cli"
+
+
+def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
+    """Collect the temporary entries under a directory, to a bounded depth.
+
+    Args:
+        root: The directory.
+        now: The epoch the ages are counted from.
+        found: Where they are collected, up to :data:`_MAX_ORPHANS`.
+        depth: How deep ``root`` is already.
+    """
+    if depth > _MAX_SCAN_DEPTH or len(found) >= _MAX_ORPHANS:
+        return
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if len(found) >= _MAX_ORPHANS:
+                    return
+                prefix = next((marker for marker in _ORPHAN_PREFIXES if entry.name.startswith(marker)), None)
+                if prefix is not None:
+                    try:
+                        age_s = round(now - entry.stat().st_mtime, 1)
+                    except OSError:
+                        age_s = 0.0
+                    found.append(TmpOrphan(path=entry.path, prefix=prefix, age_s=age_s))
+                if entry.is_dir():
+                    _walk(Path(entry.path), now, found, depth + 1)
+    except OSError:
+        log.debug("app.system.orphan_root_unreadable", path=str(root))
+
+
+def _walk_orphans(config: Config, now: float) -> tuple[TmpOrphan, ...]:
+    """Walk the staging, its categories and the mounted disks for temporary entries.
+
+    Args:
+        config: The configuration.
+        now: The epoch the ages are counted from.
+
+    Returns:
+        The entries, :data:`_MAX_ORPHANS` at most.
+    """
+    roots = [config.paths.staging_dir, *(staging_path(config, entry) for entry in config.staging_dirs)]
+    roots += [disk.path for disk in config.disks if is_mounted(disk.path)]
+    found: list[TmpOrphan] = []
+    for root in roots:
+        _walk(root, now, found, depth=0)
+    # A category is walked from the staging root and as a root of its own.
+    return tuple({orphan.path: orphan for orphan in found}.values())
+
+
+class _OrphanSweep:
+    """The walk for temporary entries, in a thread, with the memory of its last result."""
+
+    def __init__(self, config: Config, clock: Callable[[], float]) -> None:
+        """Hold what is walked; nothing runs until the first read.
+
+        Args:
+            config: The configuration.
+            clock: The epoch clock.
+        """
+        self._config = config
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._found: tuple[TmpOrphan, ...] = ()
+        self._ended_at: float | None = None
+        self._thread: threading.Thread | None = None
+
+    def state(self) -> TmpOrphanSweep:
+        """Answer what the last walk found, starting another when it is stale; never waits.
+
+        Returns:
+            ``pending`` before a walk has ended, else its result and its age.
+        """
+        now = self._clock()
+        with self._lock:
+            ended_at, found = self._ended_at, self._found
+            stale = ended_at is None or now - ended_at >= _SWEEP_MEMORY_S
+            if stale and (self._thread is None or not self._thread.is_alive()):
+                self._thread = threading.Thread(target=self._sweep, name="tmp-orphan-sweep", daemon=True)
+                self._thread.start()
+        if ended_at is None:
+            return TmpOrphanSweep(status=SweepStatus.PENDING)
+        return TmpOrphanSweep(status=SweepStatus.READY, age_s=now - ended_at, orphans=found)
+
+    def join(self) -> None:
+        """Wait for the walk in flight."""
+        if self._thread is not None:
+            self._thread.join()
+
+    def _sweep(self) -> None:
+        """Walk once; a walk that fails leaves what was known, and the next read tries again."""
+        try:
+            found = _walk_orphans(self._config, self._clock())
+        except Exception as exc:
+            log.warning("app.system.orphan_sweep_failed", error=type(exc).__name__, exc_info=True)
+            return
+        with self._lock:
+            self._found, self._ended_at = found, self._clock()
+
+
+def _sentinel(path: Path, now: float) -> tuple[bool, float | None]:
+    """Whether a pause file stands, and since how long.
+
+    Args:
+        path: The file.
+        now: The epoch.
+
+    Returns:
+        ``(present, age)``.
+    """
+    try:
+        return True, round(now - path.stat().st_mtime, 1)
+    except OSError:
+        return False, None
+
+
+def _disk(disk_id: str, path: Path, floor_bytes: float) -> DiskFact:
+    """Read a mounted disk's space against its floor.
+
+    Args:
+        disk_id: Its id.
+        path: Its root.
+        floor_bytes: The free space under which the engine files nothing on it.
+
+    Returns:
+        The fact; offline when its space cannot be read.
+    """
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError as exc:
+        log.warning("app.system.disk_unreadable", disk=disk_id, error=type(exc).__name__)
+        return DiskFact(disk_id, DiskState.OFFLINE, None, None)
+    state = DiskState.NEARLY_FULL if usage.free < floor_bytes else DiskState.ROOM
+    return DiskFact(disk_id, state, usage.free, usage.total)
+
+
+def _counted(fact_id: str, count: int, parts: dict[str, int] | None = None) -> IndexFact:
+    """A figure that is an anomaly when it is not zero.
+
+    Args:
+        fact_id: Which figure.
+        count: The figure.
+        parts: What it is made of.
+
+    Returns:
+        The fact.
+    """
+    return IndexFact(fact_id, count=count, state=IndexState.TO_CLEAN if count else IndexState.NONE, parts=parts)
+
+
+def _scan_state(scan: ScanRecord, now: float) -> IndexState | None:
+    """How the last scan ended, or that it has run too long.
+
+    Args:
+        scan: The scan.
+        now: The epoch.
+
+    Returns:
+        The state; ``None`` while it runs within its time.
+    """
+    if scan.status == "running":
+        return IndexState.LATE if now - scan.started_at > SCAN_LATE_AFTER_S else None
+    return IndexState.SUCCEEDED if scan.status == "ok" else IndexState.FAILED
+
+
+def _command_of_job(job: JobId) -> str:
+    """The command a job's passes are recorded under.
+
+    Args:
+        job: The job.
+
+    Returns:
+        The command.
+    """
+    return PASS_COMMANDS[_PASS_KINDS[job]] if job in PASS_JOBS else SCHEDULED_JOBS[job].command
+
+
+def _last_pass(
+    reader: LibraryReader, job: JobId, state: ScheduleState | None
+) -> tuple[float | None, RunOutcome | None, str | None]:
+    """When a job last ran, how it ended, and its run.
+
+    The two index jobs record the same command: the run the scheduler asked names itself. The last scan
+    of the job's mode stands instead, naming no run, when there is no such run or when the scan started
+    after it ended (a pass run by other hands since).
+
+    Args:
+        reader: The open index.
+        job: The job.
+        state: Where the scheduler stands with it.
+
+    Returns:
+        ``(at, outcome, run uid)``, all ``None`` before any pass.
+    """
+    mode = _SCAN_MODES.get(job)
+    if mode is None:
+        row = reader.last_run_of(_command_of_job(job))
+    else:
+        row = None if state is None or state.last_uid is None else reader.run(state.last_uid)
+        scan = reader.last_scan(mode)
+        if scan is not None and (row is None or (row.ended_at is not None and scan.started_at > row.ended_at)):
+            return scan.started_at, _SCAN_OUTCOMES.get(scan.status), None
+    if row is None:
+        return None, None, None
+    return row.started_at, outcome_of(row.outcome), row.run_uid
+
+
+def _late(cron: str, last_at: float | None, state: ScheduleState | None, now: float) -> bool:
+    """Whether the first boundary since the last pass asked or run is over fifteen minutes old.
+
+    A job never run and never watched has nothing to be late against.
+
+    Args:
+        cron: Its cadence.
+        last_at: Its last run.
+        state: Where the scheduler stands with it.
+        now: The epoch.
+
+    Returns:
+        Whether it is late.
+    """
+    asked_at = None if state is None else state.last_asked_at
+    since = max((at for at in (asked_at, last_at) if at is not None), default=None)
+    if since is None:
+        if state is None:
+            return False
+        since = state.last_boundary
+    return next_fire(cron, datetime.fromtimestamp(since)).timestamp() < now - JOB_LATE_AFTER_S
+
+
+class SystemReads:
+    """The reads of the system and maintenance pages over one environment's stores and machine."""
+
+    def __init__(
+        self,
+        config: Config,
+        store: AppStore,
+        *,
+        library_db: Path,
+        environment: Environment,
+        clock: Callable[[], float] = time.time,
+        schedules: Callable[[], SchedulesConfig] | None = None,
+    ) -> None:
+        """Hold what is read; nothing is opened and no thread runs yet.
+
+        Args:
+            config: The configuration (disks, floors, staging, data directory, schedules).
+            store: The environment's ``app.db``.
+            library_db: Path of ``library.db``.
+            environment: The environment, for its services and each job's default cadence.
+            clock: The epoch clock.
+            schedules: Reads the ``schedules`` configuration at each call, so a saved cadence shows
+                without a restart; ``config``'s own when not given.
+        """
+        self._config = config
+        self._store = store
+        self._library_db = library_db
+        self._index = LibraryIndex(library_db)
+        self._environment = environment
+        self._clock = clock
+        self._sweep = _OrphanSweep(config, clock)
+        self._schedules = schedules if schedules is not None else lambda: config.schedules
+
+    def _supervisor_up(self, now: float) -> bool:
+        """Whether the engine holds a live lease.
+
+        Args:
+            now: The epoch.
+
+        Returns:
+            ``False`` when its lease expired, was released or was never taken.
+        """
+        lease = self._store.lease.read()
+        return lease is not None and lease.live(now)
+
+    def services(self) -> tuple[ComponentFact, ...]:
+        """Read this site's services.
+
+        Returns:
+            One fact per service of the environment, in the contract's order.
+        """
+        return self._components(ComponentKind.SERVICE, tuple(service_apps(self._environment)))
+
+    def dependencies(self) -> tuple[ComponentFact, ...]:
+        """Read what the engine depends on.
+
+        Returns:
+            One fact per dependency, in the contract's order.
+        """
+        return self._components(ComponentKind.DEPENDENCY, DEPENDENCY_IDS)
+
+    def _components(self, kind: ComponentKind, ids: tuple[str, ...]) -> tuple[ComponentFact, ...]:
+        """Read what the watch last stored of some components.
+
+        With the engine down, only the rows the web's watch writes (the engine's lease, the web itself) say a state.
+
+        Args:
+            kind: Services or dependencies.
+            ids: Which ones, in order.
+
+        Returns:
+            One fact per id.
+        """
+        up = self._supervisor_up(self._clock())
+        facts: list[ComponentFact] = []
+        for component_id in ids:
+            row = self._store.components.get(kind, component_id)
+            if row is None:
+                facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None))
+            elif row.state is None or not (up or component_id in _WEB_WATCHED):
+                facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, row.checked_at))
+            else:
+                state = ServiceState(row.state.value)
+                facts.append(ComponentFact(component_id, state, row.since, row.checked_at))
+        return tuple(facts)
+
+    @contextmanager
+    def _reading(self) -> Iterator[LibraryReader]:
+        """Open a reader; any failure to read the index is the one refusal.
+
+        Yields:
+            The reader.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        with open_reader(self._index) as reader:
+            try:
+                yield reader
+            except sqlite3.Error as exc:
+                raise library_unavailable(IndexUnavailable(str(exc))) from exc
+
+    def errors(self) -> Errors:
+        """Count the runs that failed over the last seven days.
+
+        Returns:
+            The tally and the latest failure.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        with self._reading() as reader:
+            total, out_of, row = reader.runs_since(self._clock() - ERROR_WINDOW_S)
+        if row is None:
+            return Errors(total, out_of, None)
+        step = failed_step(row.steps)
+        code = None if step is None else STEP_ERROR_CODE
+        return Errors(total, out_of, LatestError(row.started_at, row.run_uid, command_of(row), step, code))
+
+    def disks(self) -> tuple[DiskFact, ...]:
+        """Read each storage disk, then the staging disk, against the floor the engine holds it to.
+
+        Returns:
+            One fact per disk.
+        """
+        floor = self._config.thresholds.min_free_space_disk_gb * _GIB
+        facts = [
+            _disk(disk.id, disk.path, floor)
+            if get_disk_status(disk).is_mounted
+            else DiskFact(disk.id, DiskState.OFFLINE, None, None)
+            for disk in self._config.disks
+        ]
+        staging = self._config.paths.staging_dir
+        # The staging may live on the system disk, which is always there; under an unmounted volume's
+        # name, the folder the engine creates again on the system disk is not that volume.
+        volume = volume_of(str(staging))
+        facts.append(
+            _disk(STAGING_DISK_ID, staging, self._config.thresholds.min_free_space_staging_gb * _GIB)
+            if volume is None or is_mounted(volume)
+            else DiskFact(STAGING_DISK_ID, DiskState.OFFLINE, None, None)
+        )
+        return tuple(facts)
+
+    def index_health(self) -> tuple[IndexFact, ...]:
+        """Count the index's health.
+
+        Returns:
+            The figures, in the contract's order; no ``last_scan`` before the first scan.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        with self._reading() as reader:
+            figures = reader.index_figures()
+            scan = reader.last_scan()
+        facts = [
+            IndexFact(
+                "items",
+                count=figures.items,
+                parts={"files": figures.files, "movies": figures.movies, "shows": figures.shows},
+            )
+        ]
+        if scan is not None:
+            state = _scan_state(scan, self._clock())
+            facts.append(IndexFact("last_scan", state=state, at=scan.started_at, mode=scan.mode))
+        facts += [
+            _counted("repair_queue", figures.repair_pending),
+            _counted("outbox", figures.outbox_pending),
+            _counted(
+                "nfo",
+                figures.nfo_invalid + figures.nfo_missing,
+                {"invalid": figures.nfo_invalid, "missing": figures.nfo_missing},
+            ),
+            _counted("soft_deleted", figures.soft_deleted),
+            _counted("unidentified", figures.unidentified),
+        ]
+        return tuple(facts)
+
+    def locks(self) -> Locks:
+        """Read ``pipeline.lock`` with its holder, the two pauses, and the walk's last result.
+
+        Returns:
+            The locks.
+        """
+        now = self._clock()
+        data_dir = self._config.paths.data_dir
+        pause, pause_age = _sentinel(data_dir / "pipeline.pause", now)
+        watcher, watcher_age = _sentinel(data_dir / "watcher.paused", now)
+        return Locks(
+            pipeline_lock=self._lock_state(data_dir / "pipeline.lock", now),
+            sentinels=Sentinels(pause, pause_age, watcher, watcher_age),
+            sweep=self._sweep.state(),
+        )
+
+    def join_sweep(self) -> None:
+        """Wait for the walk in flight."""
+        self._sweep.join()
+
+    def _lock_state(self, lock_file: Path, now: float) -> LockState:
+        """Read the lock file; a dry run takes none, so none is drawn.
+
+        Args:
+            lock_file: ``pipeline.lock``.
+            now: The epoch.
+
+        Returns:
+            The lock's state.
+        """
+        try:
+            age_s = round(now - lock_file.stat().st_mtime, 1)
+        except OSError:
+            return LockState()
+        held = is_lock_held(lock_file)
+        try:
+            pid: int | None = int(lock_file.read_text().strip())
+        except (OSError, ValueError):
+            pid = None
+        if not held:
+            # Released between the two reads: no file, no stale lock.
+            return LockState(age_s=age_s, stale=True, pid=pid) if lock_file.exists() else LockState()
+        holder, command, run_uid = self._holder(pid)
+        return LockState(held=True, age_s=age_s, pid=pid, holder=holder, command=command, run_uid=run_uid)
+
+    def _holder(self, pid: int | None) -> tuple[LockHolder, str | None, str | None]:
+        """Name what holds the lock: the pipeline lane's running request, else the running row of its pid.
+
+        Args:
+            pid: The process the lock names.
+
+        Returns:
+            ``(holder, maintenance command, run uid)``.
+        """
+        running = self._store.runs.running(Lane.PIPELINE)
+        if running:
+            request = running[0]
+            if request.kind is RunKind.MAINTENANCE:
+                job = request.asked_job
+                command = job.action if isinstance(job, MaintenanceJob) else None
+                return LockHolder.MAINTENANCE, command, request.uid
+            if request.kind is RunKind.RESCRAPE:
+                return LockHolder.RESCRAPE, None, request.uid
+            decided = request.trigger is RunTrigger.SCRAPE_RESOLVE
+            return LockHolder.DECISION if decided else LockHolder.PIPELINE, None, request.uid
+        row = None
+        if pid is not None:
+            try:
+                with self._index.reader() as reader:
+                    row = reader.running_run_of_pid(pid)
+            except (IndexUnavailable, sqlite3.Error) as exc:
+                log.warning("app.system.lock_holder_unread", error=type(exc).__name__)
+        if row is None:
+            return LockHolder.UNKNOWN, None, None
+        if row.kind == "maintenance":
+            return LockHolder.MAINTENANCE, row.command, row.run_uid
+        decided = row.trigger == RunTrigger.SCRAPE_RESOLVE
+        return LockHolder.DECISION if decided else LockHolder.PIPELINE, None, row.run_uid
+
+    def deletion_journal(self, *, limit: int = DEFAULT_JOURNAL_PAGE, offset: int = 0) -> DeletionJournal:
+        """Read one page of the journal of deletions, newest first.
+
+        Args:
+            limit: The most rows.
+            offset: How many to skip.
+
+        Returns:
+            The page and the journal's total.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        with self._reading() as reader:
+            total, entries = read_page(
+                self._library_db, limit=min(max(limit, 0), _SQLITE_MAX), offset=min(max(offset, 0), _SQLITE_MAX)
+            )
+            titles = reader.titles_of_paths({entry.path for entry in entries})
+        rows = tuple(
+            JournalRow(
+                at=entry.ts,
+                op=entry.op,
+                path=entry.path,
+                title=titles.get(entry.path),
+                actor=_journal_actor(entry.actor),
+                run_uid=entry.run_uid,
+            )
+            for entry in entries
+        )
+        return DeletionJournal(total, rows)
+
+    def schedulers(self) -> tuple[SchedulerFact, ...]:
+        """Read each scheduled job: its cadence, its last pass, its next time and whether it keeps it.
+
+        Returns:
+            One fact per job, in the catalogue's order.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        now = self._clock()
+        up = self._supervisor_up(now)
+        schedules = self._schedules()
+        states = {state.job: state for state in self._store.schedules.all()}
+        facts: list[SchedulerFact] = []
+        with self._reading() as reader:
+            for job in JOBS:
+                timing = cadence(job, self._environment, schedules)
+                # With the scheduler off, only PM2's own app fires a job.
+                fired = timing.enabled and (schedules.enabled or job in PM2_JOBS[self._environment])
+                state = states.get(job.value)
+                last_at, outcome, run_uid = _last_pass(reader, job, state)
+                next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if fired else None
+                if not up:
+                    standing = SchedulerState.OFFLINE
+                elif fired and _late(timing.cron, last_at, state, now):
+                    standing = SchedulerState.LATE
+                else:
+                    standing = SchedulerState.ON_TIME
+                facts.append(SchedulerFact(job.value, fired, timing.cron, last_at, outcome, run_uid, next_at, standing))
+        return tuple(facts)

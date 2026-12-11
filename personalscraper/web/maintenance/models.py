@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from personalscraper.web.maintenance.registry import MaintenanceAction
+from personalscraper.app.maintenance.registry import MaintenanceAction
 
 
 class DiskInfo(BaseModel):
@@ -101,13 +101,14 @@ class TmpOrphan(BaseModel):
     """A single temporary orphan entry found during a bounded filesystem sweep.
 
     Matched by the crash-recovery marker prefixes (``.tmp_dispatch_*``, its
-    legacy ``_tmp_dispatch_*`` form, ``.ingest_tmp_*``) and reported up to a
-    hard cap of 100 entries.
+    legacy ``_tmp_dispatch_*`` form, a film replace's ``.tmp_replace_new_*`` and
+    ``.tmp_replace_old_*``, ``.ingest_tmp_*``) and reported up to a hard cap of
+    100 entries.
 
     Attributes:
         path: Absolute or relative path to the orphan entry.
-        prefix: The matched prefix (``".tmp_dispatch_"``,
-            ``"_tmp_dispatch_"`` or ``".ingest_tmp_"``).
+        prefix: The matched prefix (``".tmp_dispatch_"``, ``"_tmp_dispatch_"``,
+            ``".tmp_replace_new_"``, ``".tmp_replace_old_"`` or ``".ingest_tmp_"``).
         age_s: Age of the orphan entry in seconds (``time.time() - mtime``).
     """
 

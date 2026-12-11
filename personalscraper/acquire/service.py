@@ -86,6 +86,7 @@ from personalscraper.acquire.desired import (
     cadence_from_json,
     effective_cadence,
 )
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -97,11 +98,14 @@ if TYPE_CHECKING:
 
 log = get_logger("acquire.service")
 
+#: The statuses of a wanted row still waiting for a release: a person's pick unmet on one holds it.
+_WAITING_STATUSES = ("pending", "searching")
+
 # Per-item outcome tag (maps onto a RunSummary counter in run()).
-_ItemOutcome = Literal["grabbed", "retried", "abandoned", "skipped"]
+_ItemOutcome = Literal["grabbed", "retried", "abandoned", "absorbed", "skipped", "gone"]
 
 # Per-item outcome tag of the SEARCH pass (maps onto a SearchRunSummary counter).
-_SearchItemOutcome = Literal["available", "waiting", "unverified", "abandoned", "skipped"]
+_SearchItemOutcome = Literal["available", "waiting", "unverified", "abandoned", "absorbed", "skipped"]
 
 # Verdict of the pre-claim gates. The cutoff gate
 # (:meth:`AcquisitionService._apply_cutoff_gate`) is shared by both passes; the
@@ -123,16 +127,23 @@ class RunSummary:
         abandoned: Items abandoned (orchestrator ``terminal``, the cadence
             cutoff aging the item out, OR a corrupt-criteria-JSON row isolated
             out of the batch — DESIGN §6.2).
+        absorbed: Episode items absorbed into the open season wanted covering
+            their season instead of being grabbed (SR3) — status ``'absorbed'``.
         skipped: Items not grabbed without a status change — the atomic claim was
             lost to a concurrent process, the row was already grabbed (hash-guard
             short-circuit), or a DB lock left it for the stale-searching sweep
             (DESIGN §6.2).
+        release_gone: Items whose NAMED release (K3 P9c, DESIGN O-14) was no longer offered at
+            grab time: nothing was added and ``chosen_release_gone`` is on the row. Always 0 when no
+            release was named.
     """
 
     grabbed: int = 0
     retried: int = 0
     abandoned: int = 0
     skipped: int = 0
+    absorbed: int = 0
+    release_gone: int = 0
 
 
 @dataclass(frozen=True)
@@ -154,6 +165,8 @@ class SearchRunSummary:
         abandoned: Items abandoned — a terminal verdict (broken passkey), the
             cadence cutoff aging the item out, or a corrupt-criteria-JSON row
             isolated out of the batch (DESIGN §6.2).
+        absorbed: Episode items absorbed into the open season wanted covering
+            their season instead of being searched (SR3) — status ``'absorbed'``.
         skipped: Items not searched without a status change — cadence-gated, the
             atomic claim lost to a concurrent process, or a DB lock left the row
             for the stale-searching sweep.
@@ -164,6 +177,7 @@ class SearchRunSummary:
     unverified: int = 0
     abandoned: int = 0
     skipped: int = 0
+    absorbed: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -187,6 +201,24 @@ class GrabCore:
 
     service: AcquisitionService
     orchestrator: GrabOrchestrator
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PassQueue:
+    """One pass's queue, with the follow map the pass reads its cadences from.
+
+    Built by :meth:`AcquisitionService._build_queue`, which loads the map first because the
+    pause gate needs it (DESIGN § 2.4): the callers never load it themselves.
+
+    Attributes:
+        items: The takeable rows, pause-gated, scoped and capped, in pass order.
+        follow_map: ``followed_id → FollowedSeries`` for the rows the gate considered.
+        paused: How many rows the pause gate dropped; the pass counts them ``skipped``.
+    """
+
+    items: list[WantedItem]
+    follow_map: dict[int, FollowedSeries]
+    paused: int
 
 
 class AcquisitionService(SearchPassMixin, GrabPassMixin):
@@ -240,7 +272,14 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         self._grab_run_uid: str | None = None
 
     def run(
-        self, *, limit: int | None = None, followed_id: int | None = None, run_uid: str | None = None
+        self,
+        *,
+        limit: int | None = None,
+        followed_id: int | None = None,
+        run_uid: str | None = None,
+        release: str | None = None,
+        wanted_id: int | None = None,
+        release_id: str | None = None,
     ) -> RunSummary:
         """Run the GRAB pass over the available + stale-searching queue.
 
@@ -270,28 +309,78 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             run_uid: The grab command's ``pipeline_run.run_uid`` (hex, from its
                 ``CliRunRecorder``), stamped onto each grabbed item's provenance row
                 (F3). ``None`` when grab runs with no run row.
+            release: The name of a release a person chose (K3 P9c, DESIGN O-14); needs
+                *followed_id*. Only the follow's available rows whose stored candidates carry that
+                name are grabbed, and only that release is taken: a row where it is no longer offered
+                adds nothing and records ``chosen_release_gone`` (counted in
+                :attr:`RunSummary.release_gone`) and is held. When no row's stored set carries the
+                name (the set was replaced since the choice), no row is asked and none is held (see
+                :meth:`_rows_of_release`). A picked row the pause gate or the scope refusal keeps from
+                being asked is held too (:meth:`_hold_unasked`). ``None`` (default) is the engine's
+                own choice, as ever, except that a held row (:data:`HOLD_REASONS`) is left alone until
+                a person's new pick for it is grabbed (see :meth:`_without_held`).
+            wanted_id: The row the person's pick was made on; needs *release*. That one row is asked,
+                when it is an available row of the follow, whatever its stored set now carries (a set
+                replaced since the choice: the release is then « gone » on that row, which is held);
+                otherwise no row is, and the row is held when it is still waiting
+                (:meth:`_bound_row`). ``None`` finds the rows by the name (:meth:`_rows_of_release`).
+            release_id: The handle of the very release picked on *wanted_id*'s row; needs *wanted_id*.
+                Only that release is taken, never another published under its name.
 
         Returns:
             A :class:`RunSummary` of outcome counts.
+
+        Raises:
+            ValueError: If *release* is named with no *followed_id*, *wanted_id* with no *release*, or
+                *release_id* with no *wanted_id*.
         """
+        if release is not None and followed_id is None:
+            raise ValueError("a named release is grabbed for one follow: it needs a followed_id")
+        if wanted_id is not None and release is None:
+            raise ValueError("a wanted row binds a named release: it needs a release")
+        if release_id is not None and wanted_id is None:
+            raise ValueError("a release handle names a release on one wanted row: it needs a wanted_id")
         self._grab_run_uid = run_uid  # F3: per-run grab-stage run stamp (see _persist_success)
         # O4/D5: re-assert global transfer caps at every run start — idempotent,
         # self-healing (a client restart that lost the limits gets them back here).
         self._orchestrator.apply_global_caps()
+        # A scoped instance whose category cannot receive adds skips the whole pass
+        # (one logged cause) rather than searching trackers for every item to refuse each.
+        if not self._orchestrator.scope_allows_grab():
+            if release is not None:
+                now = int(time.time())
+                self._hold_unasked(
+                    self._picked_rows(release, followed_id=followed_id, wanted_id=wanted_id, now=now), now
+                )
+            return RunSummary(grabbed=0, retried=0, abandoned=0, skipped=0)
         now = int(time.time())
-        queue = self._build_queue(
-            self._store.wanted.list_available(),
-            now=now,
-            limit=limit,
-            followed_id=followed_id,
-        )
+        picked: list[WantedItem] = []
+        keep: set[int] | None = None
+        held: frozenset[int] = frozenset()
+        if release is not None:
+            head = picked = self._picked_rows(release, followed_id=followed_id, wanted_id=wanted_id, now=now)
+            keep = {item.id for item in head if item.id is not None}
+        else:
+            held = self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
+            head = self._without_held(self._store.wanted.list_available(), held)
+        pass_queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id)
+        # The queue adds the follow's stale-'searching' rows after the head: a named run asks only the rows
+        # the release was chosen for, and an unnamed one leaves a held row alone, whichever list it came from.
+        queue, follow_map = pass_queue.items, pass_queue.follow_map
+        if keep is not None:
+            queue = [item for item in queue if item.id in keep]
+            asked = {item.id for item in queue}
+            self._hold_unasked([item for item in picked if item.id not in asked], now)
+        elif held:
+            queue = [item for item in queue if item.id not in held]
         global_cadence = cadence_from_config(self._config.acquire.cadence)
-        follow_map = self._load_follow_map(queue)
 
-        grabbed = retried = abandoned = skipped = 0
+        # A paused follow's rows were dropped by the queue: they count as skipped, untouched.
+        grabbed = retried = abandoned = absorbed = release_gone = 0
+        skipped = pass_queue.paused
 
         for item in queue:
-            assert item.id is not None  # noqa: S101 — ensured by the SELECTs above
+            assert item.id is not None  # ensured by the SELECTs above
             wanted_id = item.id
 
             cadence = self._cadence_for(item, follow_map, global_cadence)
@@ -302,7 +391,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             # errors (NOT a bare ``except Exception`` — a genuine programming bug
             # must still surface and crash loudly).
             try:
-                outcome_tag = self._process_item(item, now, cadence=cadence)
+                outcome_tag = self._process_item(item, now, cadence=cadence, release=release, release_id=release_id)
             except sqlite3.OperationalError as exc:
                 # DB lock (RETRYABLE, §6.2): leave the row for the stale-searching
                 # sweep to recover (do NOT abort the run). Count as skipped.
@@ -327,6 +416,10 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 retried += 1
             elif outcome_tag == "abandoned":
                 abandoned += 1
+            elif outcome_tag == "absorbed":
+                absorbed += 1
+            elif outcome_tag == "gone":
+                release_gone += 1
             else:  # "skipped"
                 skipped += 1
 
@@ -336,8 +429,123 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             retried=retried,
             abandoned=abandoned,
             skipped=skipped,
+            absorbed=absorbed,
+            release_gone=release_gone,
         )
-        return RunSummary(grabbed=grabbed, retried=retried, abandoned=abandoned, skipped=skipped)
+        return RunSummary(
+            grabbed=grabbed,
+            retried=retried,
+            abandoned=abandoned,
+            skipped=skipped,
+            absorbed=absorbed,
+            release_gone=release_gone,
+        )
+
+    def _without_held(self, queue: list[WantedItem], held: frozenset[int]) -> list[WantedItem]:
+        """Drop the rows held until a person chooses a release again.
+
+        A row whose person-named release was gone or failed carries a hold reason and waits (the
+        operator, DESIGN O-14: « c'est moi qui dois refaire ce choix, donc on attend »): a grab that
+        names no release, scheduled or not, never takes the engine's pick for it. Only a grab naming
+        a release asks it again, and only a person's pick that is grabbed clears the hold.
+
+        Args:
+            queue: The available rows.
+            held: The ids of the held rows (:data:`HOLD_REASONS`).
+
+        Returns:
+            *queue* without the held rows.
+        """
+        for item in queue:
+            if item.id in held:
+                log.info("acquire.service.grab_held_for_chosen_release", wanted_id=item.id)
+        return [item for item in queue if item.id not in held]
+
+    def _picked_rows(
+        self, release: str, *, followed_id: int | None, wanted_id: int | None, now: int
+    ) -> list[WantedItem]:
+        """Read the available rows a person's pick was made on.
+
+        Args:
+            release: The release name a person chose.
+            followed_id: The follow the pick is of.
+            wanted_id: The row the pick names; ``None`` finds the rows by the release's name.
+            now: The epoch a hold is stamped with.
+
+        Returns:
+            The bound row (:meth:`_bound_row`) or the rows carrying the name (:meth:`_rows_of_release`).
+        """
+        own = [item for item in self._store.wanted.list_available() if item.followed_id == followed_id]
+        if wanted_id is None:
+            return self._rows_of_release(own, release)
+        return self._bound_row(own, wanted_id, followed_id=followed_id, now=now)
+
+    def _hold_unasked(self, rows: list[WantedItem], now: int) -> None:
+        """Hold the rows of a person's pick that this pass does not ask.
+
+        A paused follow's rows leave the queue (O-3 A) and a scope refusal skips the whole pass: the row
+        keeps its status, but the pick is unmet, so it waits for the person as any unmet pick does
+        (DESIGN O-14) and the engine's own choice never stands in once the gate opens.
+
+        Args:
+            rows: The picked rows the pass does not ask.
+            now: The epoch the hold is stamped with.
+        """
+        for item in rows:
+            assert item.id is not None  # read from the store
+            log.warning("acquire.service.pick_held_unasked", wanted_id=item.id)
+            self._store.wanted.record_grab_failure(item.id, CHOSEN_RELEASE_FAILED, now)
+
+    def _bound_row(
+        self, queue: list[WantedItem], wanted_id: int, *, followed_id: int | None, now: int
+    ) -> list[WantedItem]:
+        """Keep the one row a person's pick was made on.
+
+        The pick was accepted on an available row; one that stopped being available before the pass ran
+        (a search put it back to waiting) leaves the pick unmet. While the row still waits it is held,
+        as for any other unmet pick (DESIGN O-14), so no later grab takes the engine's own choice.
+
+        Args:
+            queue: The follow's available rows.
+            wanted_id: The row the pick names.
+            followed_id: The follow the pick is of.
+            now: The epoch the hold is stamped with.
+
+        Returns:
+            That row alone; empty when it is not among them (logged): no other row stands in for it.
+        """
+        bound = [item for item in queue if item.id == wanted_id]
+        if not bound:
+            log.warning("acquire.service.release_row_unavailable", wanted_id=wanted_id, open_rows=len(queue))
+            row = self._store.wanted.get(wanted_id)
+            if row is not None and row.followed_id == followed_id and row.status in _WAITING_STATUSES:
+                self._store.wanted.record_grab_failure(wanted_id, CHOSEN_RELEASE_FAILED, now)
+        return bound
+
+    def _rows_of_release(self, queue: list[WantedItem], release: str) -> list[WantedItem]:
+        """Keep the rows a person's named release was chosen for.
+
+        A release belongs to the row whose stored candidates (the last concluded search's ranked
+        survivors) carry its name. When no row's set carries it (a set replaced since the choice),
+        nothing says which row it was: no row is asked and none is held, since a hold on a row no
+        person chose would stop its scheduled grabs. The pass logs it and the request ends 1.
+        A job that names the row (``wanted_id``) never comes here (:meth:`_bound_row`).
+
+        Args:
+            queue: The follow's available rows.
+            release: The release name a person chose.
+
+        Returns:
+            The rows that carry it; empty when none does.
+        """
+        owners = [
+            item
+            for item in queue
+            if item.id is not None and any(c.title == release for c in self._store.candidates.list_for(item.id))
+        ]
+        if not owners:
+            log.warning("acquire.service.release_unlocated", release=release, open_rows=len(queue))
+        return owners
 
     def run_search(self, *, limit: int | None = None, followed_id: int | None = None) -> SearchRunSummary:
         """Run the SEARCH pass over the pending + stale-searching queue.
@@ -385,16 +593,18 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             A :class:`SearchRunSummary` of outcome counts.
         """
         now = int(time.time())
-        queue = self._build_queue(
+        pass_queue = self._build_queue(
             self._store.wanted.list_pending(),
             now=now,
             limit=limit,
             followed_id=followed_id,
         )
+        queue, follow_map = pass_queue.items, pass_queue.follow_map
         global_cadence = cadence_from_config(self._config.acquire.cadence)
-        follow_map = self._load_follow_map(queue)
 
-        available = waiting = unverified = abandoned = skipped = 0
+        # A paused follow's rows were dropped by the queue: they count as skipped, untouched.
+        available = waiting = unverified = abandoned = absorbed = 0
+        skipped = pass_queue.paused
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
@@ -402,7 +612,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         season_probed: set[tuple[int, int]] = set()
 
         for item in queue:
-            assert item.id is not None  # noqa: S101 — ensured by the SELECTs above
+            assert item.id is not None  # ensured by the SELECTs above
             wanted_id = item.id
 
             cadence = self._cadence_for(item, follow_map, global_cadence)
@@ -438,6 +648,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 unverified += 1
             elif outcome_tag == "abandoned":
                 abandoned += 1
+            elif outcome_tag == "absorbed":
+                absorbed += 1
             else:  # "skipped"
                 skipped += 1
 
@@ -448,6 +660,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             unverified=unverified,
             abandoned=abandoned,
             skipped=skipped,
+            absorbed=absorbed,
         )
         return SearchRunSummary(
             available=available,
@@ -455,6 +668,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             unverified=unverified,
             abandoned=abandoned,
             skipped=skipped,
+            absorbed=absorbed,
         )
 
     # ------------------------------------------------------------------
@@ -468,16 +682,25 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         now: int,
         limit: int | None,
         followed_id: int | None,
-    ) -> list[WantedItem]:
-        """Return ``head`` + the stale-searching sweep as one pass queue.
+    ) -> _PassQueue:
+        """Return ``head`` + the stale-searching sweep as one pass queue, pause gate applied.
 
         Shared by :meth:`run` and :meth:`run_search` so both passes apply the
-        SAME ordering, de-duplication and scoping semantics. Only the head
+        SAME ordering, de-duplication, pause gate and scoping semantics. Only the head
         differs, and that difference IS the split: the search pass passes
         ``list_pending()`` (items whose availability is unknown), the grab pass
         passes ``list_available()`` (items a search already concluded takeable).
         Both then pick up the stale-'searching' rows, which belong to whichever
         pass runs next — a process killed mid-claim leaves no orphan.
+
+        The follow map is loaded HERE, first, because the pause gate needs it (DESIGN § 2.4,
+        O-3 A): a row whose follow is inactive — paused, or removed (the projection writes
+        ``active = 0`` for both) — is dropped from the queue, counted in
+        :attr:`_PassQueue.paused` and logged ``acquire.service.follow_paused_skip``. The row
+        itself is NOT written: it keeps its ``pending``/``available``/``searching`` status and
+        resumes with its follow. A row with no follow (``followed_id`` ``None``, or a follow
+        row that is gone) is untouched. The gate runs BEFORE ``limit``, so a capped pass
+        counts takeable rows only.
 
         Args:
             head: The pass's own queue (``list_pending`` or ``list_available``).
@@ -487,8 +710,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 Applied BEFORE ``limit`` so the cap counts the series' items.
 
         Returns:
-            The queued :class:`WantedItem` list (possibly empty), de-duplicated
-            by id, ``head`` rows first.
+            The :class:`_PassQueue`: the queued :class:`WantedItem` list (possibly empty),
+            de-duplicated by id, ``head`` rows first; the follow map of the rows that were
+            considered; the count of rows the pause gate dropped.
         """
         stale_threshold = now - _STALE_THRESHOLD_S
 
@@ -505,14 +729,28 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
 
         # Per-series scoping (OBJ3): keep only this series' items. The wanted
         # queue is small, so an in-memory filter avoids a bespoke scoped store
-        # query. Applied before the limit so `limit` caps the series, not the
-        # whole queue.
+        # query. Applied before the gate so a scoped run counts, and loads, only
+        # its own series (the filter commutes with the gate: the queue is the same
+        # whatever their order) and before the limit so `limit` caps the series.
         if followed_id is not None:
             queue = [item for item in queue if item.followed_id == followed_id]
 
+        # The pause gate (O-3 A), before the cap: a paused follow's row is neither searched nor
+        # grabbed and takes no slot of the `limit`.
+        follow_map = self._load_follow_map(queue)
+        takeable: list[WantedItem] = []
+        paused = 0
+        for item in queue:
+            fs = follow_map.get(item.followed_id) if item.followed_id is not None else None
+            if fs is not None and not fs.active:
+                log.info("acquire.service.follow_paused_skip", wanted_id=item.id, followed_id=item.followed_id)
+                paused += 1
+                continue
+            takeable.append(item)
+
         if limit is not None:
-            queue = queue[:limit]
-        return queue
+            takeable = takeable[:limit]
+        return _PassQueue(items=takeable, follow_map=follow_map, paused=paused)
 
     def _load_follow_map(self, queue: list[WantedItem]) -> dict[int, FollowedSeries]:
         """Load each queued item's followed series ONCE (DESIGN §7).
@@ -522,7 +760,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         than a store read.
 
         Args:
-            queue: The queue returned by :meth:`_build_queue`.
+            queue: The rows to look up the follows of (the pass's merged, scoped rows).
 
         Returns:
             A ``followed_id → FollowedSeries`` map (missing rows are absent).

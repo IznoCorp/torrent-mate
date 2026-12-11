@@ -1378,7 +1378,7 @@ export interface paths {
          *         A dict with:
          *         - **status**: Always ``"ok"`` if this handler is reachable.
          *         - **redis**: ``True`` if the configured Redis instance responds to PING.
-         *         - **db**: ``True`` if ``library.db`` exists at the configured data_dir path.
+         *         - **db**: ``True`` if the environment's library store exists at the configured data_dir path.
          */
         get: operations["health_api_health_get"];
         put?: never;
@@ -3331,7 +3331,7 @@ export interface components {
          *     Attributes:
          *         status: Always ``"ok"`` if the handler is reachable.
          *         redis: ``True`` if the configured Redis instance responds to PING.
-         *         db: ``True`` if ``library.db`` exists at the configured data_dir path.
+         *         db: ``True`` if the environment's library store exists at the configured data_dir path.
          */
         HealthResponse: {
             /** Db */
@@ -5317,13 +5317,14 @@ export interface components {
          * @description A single temporary orphan entry found during a bounded filesystem sweep.
          *
          *     Matched by the crash-recovery marker prefixes (``.tmp_dispatch_*``, its
-         *     legacy ``_tmp_dispatch_*`` form, ``.ingest_tmp_*``) and reported up to a
-         *     hard cap of 100 entries.
+         *     legacy ``_tmp_dispatch_*`` form, a film replace's ``.tmp_replace_new_*`` and
+         *     ``.tmp_replace_old_*``, ``.ingest_tmp_*``) and reported up to a hard cap of
+         *     100 entries.
          *
          *     Attributes:
          *         path: Absolute or relative path to the orphan entry.
-         *         prefix: The matched prefix (``".tmp_dispatch_"``,
-         *             ``"_tmp_dispatch_"`` or ``".ingest_tmp_"``).
+         *         prefix: The matched prefix (``".tmp_dispatch_"``, ``"_tmp_dispatch_"``,
+         *             ``".tmp_replace_new_"``, ``".tmp_replace_old_"`` or ``".ingest_tmp_"``).
          *         age_s: Age of the orphan entry in seconds (``time.time() - mtime``).
          */
         TmpOrphan: {

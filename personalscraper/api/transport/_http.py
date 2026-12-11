@@ -7,14 +7,18 @@ rate-limit/auth uniformly, and returns parsed responses based on response_format
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import requests
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.registry._events import ProviderCallCompleted
+from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.api.transport._policy import TransportPolicy
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.core.circuit import CircuitBreaker
@@ -31,6 +35,73 @@ _DEFAULT_MAX_BYTES = 10_485_760
 # Return type of the ``response_mapper`` threaded through ``_request_outer`` —
 # ``dict | str`` for the search path, ``bytes`` for the download path.
 _T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class FormAnswer:
+    """What came back from :meth:`HttpTransport.post_form_once`, unjudged.
+
+    Attributes:
+        status: The HTTP status, a refusal or a redirect included.
+        body: The body as text. It is the server's, so it may echo what was sent: left out of the
+            ``repr``.
+    """
+
+    status: int
+    body: str = field(repr=False)
+
+
+class NotSent(Exception):
+    """A one-shot request never left: the connection was never made."""
+
+
+class Unanswered(Exception):
+    """A one-shot request may have left, and no answer came back. The server may have taken it."""
+
+
+def _never_connected(exc: Exception) -> bool:
+    """Tell whether a failed request proves that nothing left.
+
+    Only a connect timeout and a refused or unresolved connection do. ``urllib3`` reports the three
+    as a :class:`ConnectTimeoutError` (its ``NewConnectionError`` is one), which ``requests`` hands
+    over either as ``ConnectTimeout`` or as the ``reason`` of a wrapped :class:`MaxRetryError`.
+
+    Args:
+        exc: What the request raised.
+
+    Returns:
+        True when the connection was never made.
+    """
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    if not isinstance(exc, requests.exceptions.ConnectionError) or not exc.args:
+        return False
+    cause = exc.args[0]
+    return isinstance(cause, MaxRetryError) and isinstance(cause.reason, ConnectTimeoutError)
+
+
+def _body_text(response: requests.Response) -> str:
+    """Read a streamed answer's whole body, as text, whatever its encodings claim.
+
+    The status is already held, so a body that cannot be decoded costs only the details: it is
+    empty when its ``Content-Encoding`` is not what it says, and read as UTF-8 with replacement
+    characters when its charset is unusable. A body the network cut short is another matter: that
+    error is left to the caller.
+
+    Args:
+        response: An answer whose body has not been read.
+
+    Returns:
+        The body as text, possibly empty.
+    """
+    try:
+        content = response.content
+    except requests.exceptions.ContentDecodingError:
+        return ""
+    try:
+        return response.text
+    except Exception:  # a codec the server names can raise what it likes; the bytes are all here
+        return content.decode("utf-8", errors="replace")
 
 
 class HttpTransport:
@@ -122,6 +193,41 @@ class HttpTransport:
             rate_limiter=self._rate_limiter,
             response_mapper=self._format_response,
             params=params,
+        )
+
+    def get_json_with_header_key(self, path: str, *, header: str, prefix: str = "") -> Any:
+        """Send a GET with the policy's API key in a header, and read the answer as JSON.
+
+        For an endpoint of the same provider that authenticates and answers differently from the
+        rest of its surface: the key leaves the query string for ``header``, and the body is JSON
+        whatever ``policy.response_format`` says. Circuit, rate limit, retry and error
+        classification are those of :meth:`get`. A redirect is not followed.
+
+        Args:
+            path: URL path appended to the base URL.
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+
+        Returns:
+            The decoded JSON body.
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
+            ValueError: The body of a 2xx answer is not JSON.
+            ApiError: If the server returns a non-2xx status.
+            CircuitOpenError: If the circuit is OPEN.
+        """
+        auth = self._policy.auth
+        if not isinstance(auth, ApiKeyAuth):
+            raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
+        return self._request_outer(
+            "GET",
+            path,
+            circuit=self._circuit,
+            rate_limiter=self._rate_limiter,
+            response_mapper=lambda resp: resp.json(),
+            override_url=f"{self._policy.base_url.rstrip('/')}{path}",  # no auth-param merge
+            headers=auth.header_form(header, prefix),
         )
 
     def post(self, path: str = "", data: dict[str, Any] | None = None) -> dict[str, Any] | str:
@@ -220,6 +326,168 @@ class HttpTransport:
             stream=True,
         )
 
+    def post_form_once(
+        self,
+        path: str,
+        fields: Mapping[str, str],
+        files: Mapping[str, tuple[str, bytes, str]],
+        *,
+        header: str,
+        prefix: str = "",
+        connect_s: float = 10.0,
+        read_s: float = 120.0,
+    ) -> FormAnswer:
+        """Send one multipart POST that is never sent again, whatever comes back.
+
+        For an act that cannot be undone: a second request could do it twice. It shares nothing
+        with :meth:`post` — no retry, no redirect, no circuit of the searches, no query parameter —
+        and the policy's API key travels in ``header``. No URL is logged.
+
+        Args:
+            path: URL path appended to the base URL.
+            fields: The form's text parts, by name.
+            files: The form's file parts: name to (file name, content, content type).
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+            connect_s: Seconds to make the connection.
+            read_s: Seconds to wait for the answer.
+
+        Returns:
+            The status and the body, whatever the status, and whether or not the body could be
+            decoded (:func:`_body_text`).
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
+            NotSent: The connection was never made: nothing left.
+            Unanswered: Anything else that gave no answer, a body cut short included: the server may
+                have taken the form.
+        """
+        return self._once(
+            self._session.post,
+            path,
+            event="api_form_post",
+            header=header,
+            prefix=prefix,
+            timeout=(connect_s, read_s),
+            data=dict(fields),
+            files=dict(files),
+        )
+
+    def json_once(
+        self,
+        method: str,
+        path: str,
+        body: Mapping[str, Any] | None = None,
+        *,
+        header: str,
+        prefix: str = "",
+        connect_s: float = 10.0,
+        read_s: float = 120.0,
+    ) -> FormAnswer:
+        """Send one write carrying JSON that is never sent again, whatever comes back.
+
+        :meth:`post_form_once`'s promises: no retry, no redirect, no circuit of the searches, no query
+        parameter, the key in ``header``, no URL in the log.
+
+        Args:
+            method: The HTTP method (``"POST"``, ``"DELETE"``…).
+            path: URL path appended to the base URL.
+            body: The JSON object sent, ``None`` for a request with no body.
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+            connect_s: Seconds to make the connection.
+            read_s: Seconds to wait for the answer.
+
+        Returns:
+            The status and the body, as :meth:`post_form_once` hands them back.
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
+            NotSent: The connection was never made: nothing left.
+            Unanswered: Anything else that gave no answer: the server may have taken it.
+        """
+        return self._once(
+            partial(self._session.request, method),
+            path,
+            event="api_json_once",
+            header=header,
+            prefix=prefix,
+            timeout=(connect_s, read_s),
+            json=None if body is None else dict(body),
+        )
+
+    def _once(
+        self,
+        send: Callable[..., requests.Response],
+        path: str,
+        *,
+        event: str,
+        header: str,
+        prefix: str,
+        timeout: tuple[float, float],
+        **content: Any,
+    ) -> FormAnswer:
+        """Make the one request of :meth:`post_form_once` and :meth:`json_once`.
+
+        Args:
+            send: The session's call, taking the URL and the keyword arguments.
+            path: URL path appended to the base URL.
+            event: The log event of the answer; ``_failed`` is appended to that of a silence.
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value.
+            timeout: Seconds to connect, then to read.
+            **content: What the request carries.
+
+        Returns:
+            The status and the body.
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`.
+            NotSent: The connection was never made.
+            Unanswered: Anything else that gave no answer.
+        """
+        auth = self._policy.auth
+        if not isinstance(auth, ApiKeyAuth):
+            raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
+        self._rate_limiter.acquire()
+
+        start = time.monotonic()
+        try:
+            # Streamed, so that the status is held before the body is read and decoded.
+            with send(
+                f"{self._policy.base_url.rstrip('/')}{path}",
+                headers=auth.header_form(header, prefix),
+                allow_redirects=False,
+                timeout=timeout,
+                stream=True,
+                **content,
+            ) as response:
+                answer = FormAnswer(status=response.status_code, body=_body_text(response))
+        except Exception as exc:
+            # Every exception, not only the library's: ``requests`` also raises bare ``ValueError``
+            # and ``UnicodeError`` once the form has left (a redirect's target).
+            outcome = NotSent if _never_connected(exc) else Unanswered
+            error = type(exc).__name__
+        else:
+            self._log.info(
+                event,
+                provider=self._policy.provider_name,
+                status=answer.status,
+                duration_ms=int((time.monotonic() - start) * 1000),
+            )
+            return answer
+
+        self._log.warning(
+            f"{event}_failed",
+            provider=self._policy.provider_name,
+            outcome=outcome.__name__,
+            error=error,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        # Raised outside the handler, so that no ``__context__`` keeps the original error: its text
+        # or its ``repr`` can hold the URL, or the header and its key.
+        raise outcome(f"{self._policy.provider_name}: {error}")
+
     # -- Context manager -----------------------------------------------------
 
     def close(self) -> None:
@@ -280,6 +548,7 @@ class HttpTransport:
         data: dict[str, Any] | None = None,
         override_url: str | None = None,
         stream: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> _T:
         """Wrap the tenacity retry loop with circuit breaker gating.
 
@@ -306,6 +575,7 @@ class HttpTransport:
             override_url: Verbatim URL bypassing path-join and auth-param
                 merge (download path, D9/D10).
             stream: Whether to stream the response body (download path, D5).
+            headers: Headers of this request only, on top of the session's.
 
         Returns:
             The value produced by ``response_mapper``.
@@ -334,6 +604,7 @@ class HttpTransport:
                 response_mapper=response_mapper,
                 override_url=override_url,
                 stream=stream,
+                headers=headers,
             )
 
         start = time.monotonic()
@@ -364,6 +635,7 @@ class HttpTransport:
         response_mapper: Callable[[requests.Response], _T],
         override_url: str | None = None,
         stream: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> _T:
         """Execute a single HTTP request and map the response.
 
@@ -386,6 +658,7 @@ class HttpTransport:
             response_mapper: Callable mapping the raw response to the result.
             override_url: Verbatim URL bypassing path-join + auth merge.
             stream: Whether to stream the response body.
+            headers: Headers of this request only, on top of the session's.
 
         Returns:
             The value produced by ``response_mapper``.
@@ -411,6 +684,9 @@ class HttpTransport:
             url,
             params=merged_params,
             json=data,
+            headers=headers,
+            # Per-request headers carry a credential: a redirect would take it to wherever it points.
+            allow_redirects=headers is None,
             timeout=self._policy.timeout_seconds,
             stream=stream,
         )

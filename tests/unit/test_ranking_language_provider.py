@@ -4,8 +4,8 @@ Two new categorical axes ship with the ranking editor:
 
   * ``language`` — the marker parsed off the release title (MULTI/VFF/VOSTFR),
     so the operator's « prefer Multi » preference is expressible; and
-  * ``provider`` — the tracker wire name (tr4ker/c411/c411), so a healthy-ratio
-    tracker (tr4ker ~5.17, freeleech) can be favoured over a poorer one (c411).
+  * ``provider`` — the tracker wire name (draupnirr/c411), so a healthy-ratio
+    tracker (freeleech, say) can be favoured over a poorer one (c411).
 
 Both are config-only on the engine side (``field`` is a free string; the engine
 does ``getattr(result, field)`` then a ``values`` lookup). These tests pin the
@@ -18,13 +18,13 @@ from pathlib import Path
 
 import json5
 
-from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import (
     RankingConfig,
     RankingCriterion,
     rank,
 )
+from personalscraper.core.units import ByteSize
 
 
 def _result(
@@ -82,26 +82,26 @@ class TestLanguageCriterion:
 class TestProviderCriterion:
     """A ``field: "provider"`` criterion favours the healthy-ratio tracker."""
 
-    def test_tr4ker_outscores_c411(self) -> None:
-        """tr4ker (15) beats c411 (5) on the provider axis alone."""
+    def test_draupnirr_outscores_c411(self) -> None:
+        """Draupnirr (15) beats c411 (5) on the provider axis alone."""
         cfg = RankingConfig(
-            criteria=[RankingCriterion(field="provider", weight=1, values={"tr4ker": 15, "c411": 5})],
+            criteria=[RankingCriterion(field="provider", weight=1, values={"draupnirr": 15, "c411": 5})],
             min_seeders=1,
         )
-        tr = _result(provider="tr4ker", tid="tr")
+        tr = _result(provider="draupnirr", tid="tr")
         c4 = _result(provider="c411", tid="c4")
         ranked = rank([c4, tr], cfg)
         assert ranked[0][0].tracker_id == "tr"
         assert ranked[0][1] == 15
         assert ranked[1][1] == 5
 
-    def test_tr4ker_freeleech_stacks_provider_and_bonus(self) -> None:
-        """A freeleech tr4ker release earns BOTH the provider score and the bonus."""
+    def test_draupnirr_freeleech_stacks_provider_and_bonus(self) -> None:
+        """A freeleech draupnirr release earns BOTH the provider score and the bonus."""
         cfg = RankingConfig(
-            criteria=[RankingCriterion(field="provider", weight=1, values={"tr4ker": 15})],
+            criteria=[RankingCriterion(field="provider", weight=1, values={"draupnirr": 15})],
             min_seeders=1,
         )
-        ((_, score),) = rank([_result(provider="tr4ker", is_freeleech=True)], cfg)
+        ((_, score),) = rank([_result(provider="draupnirr", is_freeleech=True)], cfg)
         assert score == 25  # 15 provider + 10 freeleech bonus
 
 
@@ -155,6 +155,6 @@ class TestTemplateCarriesNewCriteria:
         assert "language" in fields, "language criterion missing from template"
         assert fields["language"]["values"]["MULTI"] == 20
         assert "provider" in fields, "provider criterion missing from template"
-        assert fields["provider"]["values"]["tr4ker"] == 15
+        assert fields["provider"]["values"]["draupnirr"] == 15
         # The dead VFF/VFQ entries must be gone from the audio (codec) field.
         assert "VFF" not in fields["audio"]["values"]

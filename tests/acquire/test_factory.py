@@ -9,6 +9,7 @@ import pytest
 
 from personalscraper.acquire._ports import AcquireStore as AcquireStoreProtocol
 from personalscraper.acquire.store import ConcreteAcquireStore
+from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 
 
 class TestBuildAcquireContext:
@@ -149,6 +150,68 @@ class TestBuildAcquireContext:
         )
         assert ctx.tracker_registry is fake_registry
 
+    def test_forwards_the_health_hooks_to_build_tracker_registry(self) -> None:
+        """``health`` and ``on_outcome`` are handed to the tracker registry's factory as given (K5)."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        config = self._minimal_config()
+        health = MagicMock(return_value=False)
+        on_outcome = MagicMock()
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            build_acquire_context(
+                config,
+                MagicMock(),
+                event_bus=MagicMock(),
+                cb_policy=MagicMock(),
+                health=health,
+                on_outcome=on_outcome,
+            )
+
+        assert mock_build.call_args.kwargs["health"] is health
+        assert mock_build.call_args.kwargs["on_outcome"] is on_outcome
+
+    def test_forwards_no_health_hook_when_none_is_given(self) -> None:
+        """A caller with no tracker health builds the registry with the arguments it always had."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            build_acquire_context(self._minimal_config(), MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock())
+
+        assert "health" not in mock_build.call_args.kwargs
+        assert "on_outcome" not in mock_build.call_args.kwargs
+
+    def test_uses_the_store_it_is_given_for_the_context_and_its_services(self, tmp_path: Path) -> None:
+        """``store=`` is the one handle: the context holds it and the delete authority is built over it."""
+        from personalscraper.acquire._factory import build_acquire_context
+        from personalscraper.acquire.store import build_acquire_store
+
+        config = self._minimal_config(tmp_path)
+        given = build_acquire_store(config.acquire)
+
+        with (
+            patch("personalscraper.acquire._factory.build_tracker_registry", return_value=MagicMock()),
+            patch("personalscraper.acquire._factory.build_acquire_store") as built,
+        ):
+            ctx = build_acquire_context(config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock(), store=given)
+
+        assert ctx.store is given
+        built.assert_not_called()
+        assert ctx.delete_authority is not None and ctx.delete_authority._store is given
+
+    def test_builds_its_own_store_when_none_is_given(self, tmp_path: Path) -> None:
+        """No ``store=``: the store is built from ``config.acquire``, as before."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        config = self._minimal_config(tmp_path)
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry", return_value=MagicMock()):
+            ctx = build_acquire_context(config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock())
+
+        assert isinstance(ctx.store, ConcreteAcquireStore)
+
     def test_delete_authority_is_attached(self, tmp_path: Path) -> None:
         """build_acquire_context attaches a DeleteAuthority to the context."""
         from personalscraper.acquire._factory import build_acquire_context
@@ -197,7 +260,7 @@ class TestBuildAcquireContext:
         issue = TrackerConfigIssue(
             severity="error",
             code="missing_credentials",
-            provider="tr4ker",
+            provider="draupnirr",
             message="no key",
         )
         with patch(
@@ -227,7 +290,7 @@ class TestBuildAcquireContext:
 
         config = self._minimal_config(tmp_path)
         # Real ProviderConfig-shaped tracker providers: one with economy, one None.
-        config.tracker.providers = {"tr4ker": with_econ, "c411": without_econ}
+        config.tracker.providers = {"draupnirr": with_econ, "c411": without_econ}
         settings = MagicMock()
         event_bus = MagicMock()
         cb_policy = MagicMock()
@@ -238,5 +301,50 @@ class TestBuildAcquireContext:
 
         # Only the economy-bearing tracker is present; the value is the exact
         # TrackerEconomyConfig instance from the provider config.
-        assert ctx.delete_authority._economy == {"tr4ker": econ}
+        assert ctx.delete_authority._economy == {"draupnirr": econ}
         assert "c411" not in ctx.delete_authority._economy
+
+    def test_delete_authority_carries_the_active_client_scope(self, tmp_path: Path) -> None:
+        """A scoped active client reaches the DeleteAuthority, so record_dispatch reads only its category."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        config = self._minimal_config(tmp_path)
+        config.torrent = SCOPED_TORRENT_CONFIG
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            ctx = build_acquire_context(config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock())
+
+        assert ctx.delete_authority._scope == SCOPE
+
+    def test_grab_orchestrator_carries_the_configured_sandbox_categories(self, tmp_path: Path) -> None:
+        """An unscoped active client's sandbox categories reach the grab orchestrator, so prod refuses their hashes."""
+        from personalscraper.acquire._factory import build_acquire_context
+        from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
+
+        config = self._minimal_config(tmp_path)
+        config.torrent = TorrentConfig(
+            active="qbit", clients={"qbit": TorrentClientEntry(sandbox_categories=("tm-dev", "tm-preprod"))}
+        )
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            ctx = build_acquire_context(
+                config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock(), torrent_client=MagicMock()
+            )
+
+        assert ctx.grab is not None
+        assert ctx.grab.orchestrator._sandbox_categories == ("tm-dev", "tm-preprod")
+
+    def test_delete_authority_is_unscoped_without_a_client_scope(self, tmp_path: Path) -> None:
+        """No scope on the active client: the DeleteAuthority reads the whole client, as before."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        config = self._minimal_config(tmp_path)
+        config.torrent = UNSCOPED_TORRENT_CONFIG
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            ctx = build_acquire_context(config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock())
+
+        assert ctx.delete_authority._scope is None

@@ -101,7 +101,7 @@ def test_enrich_skips_pymediainfo_for_non_video_extensions(conn: sqlite3.Connect
 
     captured_wrappers: dict[str, object] = {}
 
-    def _fake_enrich_one_file(conn_arg, file_id, file_path, item_id, wrapper, nfo_artwork_cache=None):  # noqa: ANN001
+    def _fake_enrich_one_file(conn_arg, file_id, file_path, item_id, wrapper, nfo_artwork_cache=None):
         # Map back to filename for assertion clarity.
         for name, fid in file_ids.items():
             if fid == file_id:
@@ -209,6 +209,60 @@ def test_enrich_caches_nfo_artwork_per_directory(conn: sqlite3.Connection, tmp_p
     # Four files in the same directory → exactly one FS scan each.
     assert len(nfo_calls) == 1, f"Expected 1 NFO scan (cached), got {len(nfo_calls)}"
     assert len(artwork_calls) == 1, f"Expected 1 artwork scan (cached), got {len(artwork_calls)}"
+
+
+# ---------------------------------------------------------------------------
+# Stream rows of a file that changed
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("outcome", "mode", "widths", "stamped"),
+    [
+        pytest.param([], 0o644, [], True, id="nothing-extracted"),
+        pytest.param(RuntimeError("corrupt"), 0o644, [], True, id="corrupt-file"),
+        pytest.param(OSError("disk gone"), 0o644, [3840], False, id="disk-error-stays-pending"),
+        pytest.param(RuntimeError("not opened"), 0o000, [3840], False, id="refused-read-stays-pending"),
+    ],
+)
+def test_enrich_never_stamps_a_file_wearing_old_streams(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    outcome: list[MediaStreamRow] | Exception,
+    mode: int,
+    widths: list[int],
+    stamped: bool,
+) -> None:
+    """A changed file that yields no stream loses the replaced file's rows, or stays pending."""
+    mount = tmp_path / "TestDisk"
+    mount.mkdir()
+    (mount / "Movie.mkv").write_bytes(b"X" * 200)
+    (mount / "Movie.mkv").chmod(mode)
+    disk = _seed_disk(conn, str(mount))
+    file_id = _seed_file(conn, disk_id=disk.id, rel_path=".", filename="Movie.mkv", size=200)
+    conn.execute("UPDATE media_file SET enriched_at = NULL WHERE id = ?", (file_id,))
+    conn.execute("INSERT INTO media_stream (file_id, idx, kind, width) VALUES (?, 0, 'video', 3840)", (file_id,))
+
+    class _StubWrapper:
+        def extract_streams(self, path: Path) -> list[MediaStreamRow]:
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    with patch("personalscraper.indexer.scanner._modes.MediaInfoWrapper", return_value=_StubWrapper()):
+        _scan_disk_enrich(
+            conn,
+            disk,
+            budget_seconds=None,
+            started_at_monotonic=time.monotonic(),
+            budget_exhausted=[False],
+            scan_run_id=0,
+        )
+
+    rows = conn.execute("SELECT width FROM media_stream WHERE file_id = ?", (file_id,)).fetchall()
+    enriched_at = conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()[0]
+    assert [row[0] for row in rows] == widths
+    assert (enriched_at is not None) == stamped
 
 
 # ---------------------------------------------------------------------------

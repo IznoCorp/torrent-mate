@@ -8,15 +8,19 @@ Returns a list of SortResult for reporting and downstream pipeline steps.
 
 import os
 import shutil
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.file_type import detect_dir_type, detect_file_type
 from personalscraper.sorter.strategies import (
@@ -27,6 +31,16 @@ from personalscraper.sorter.strategies import (
 )
 
 log = get_logger("sorter")
+
+#: The message of a move its ``admit`` refused: the destination is not the one the caller holds.
+DESTINATION_REFUSED = "destination refused: not the folder held"
+
+#: The code of each triage reason a name is left alone for (``triage_skip_reason``).
+_TRIAGE_SKIP_CODES = {
+    "seed_pure": StepReasonCode.SORT_SEED_PURE,
+    "not_own": StepReasonCode.SORT_NOT_OWN,
+    "seed_only": StepReasonCode.SORT_SEED_ONLY,
+}
 
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
@@ -75,7 +89,7 @@ class Sorter:
         source_dir: Path,
         dest_root: Path | None = None,
         *,
-        skip_names: frozenset[str] = frozenset(),
+        skip_names: Mapping[str, str] = MappingProxyType({}),
         bus: EventBus,
     ) -> list[SortResult]:
         """Sort all items from source_dir into type subdirectories under dest_root.
@@ -88,7 +102,7 @@ class Sorter:
 
         F8 real lifecycle: an ``ItemProgressed(status="started")`` is emitted on
         *bus* for each item BEFORE that item's work runs (the ``sort_item`` move
-        or the seed-pure skip). The terminal ``ItemProgressed`` + report counters
+        or the triage skip). The terminal ``ItemProgressed`` + report counters
         are recorded by ``run_sort`` from the returned results.
 
         Args:
@@ -96,12 +110,14 @@ class Sorter:
             dest_root: Root directory for category subdirectories
                 ({movies_dir}/, {tvshows_dir}/, etc.). Defaults to source_dir
                 for backward compat.
-            skip_names: Item names to genuinely exclude from sorting (seed-pure
-                guard). Any direct child whose ``name`` is in this set is never
-                passed to ``sort_item`` — it is reported as a ``skipped``
-                SortResult (``message="seed_pure"``) and left untouched in the
-                source directory. Default empty frozenset = byte-identical
-                behavior for callers that do not opt into the guard.
+            skip_names: Item name -> triage skip reason (``seed_pure`` unscoped;
+                ``not_own`` or ``seed_only`` under a scope) for the names to
+                genuinely exclude from sorting (triage guard). Any direct child
+                whose ``name`` is a key is never passed to ``sort_item`` — it is
+                reported as a ``skipped`` SortResult carrying its reason as
+                ``message`` and left untouched in the source directory. Default
+                empty mapping = byte-identical behavior for callers that do not
+                opt into the guard.
             bus: Required in-process EventBus. Each processed item emits its
                 ``started`` event here before its work executes.
 
@@ -134,7 +150,8 @@ class Sorter:
             # never called, so the item is not moved — it is reported as a
             # skipped result and left in the source directory for seeding.
             if item.name in skip_names:
-                log.info("sort.seed_pure_skipped", name=item.name)
+                reason = skip_names[item.name]
+                log.info("sort.seed_pure_skipped", name=item.name, reason=reason)
                 results.append(
                     SortResult(
                         source=item,
@@ -145,7 +162,8 @@ class Sorter:
                         season=None,
                         episode=None,
                         status="skipped",
-                        message="seed_pure",
+                        message=reason,
+                        code=_TRIAGE_SKIP_CODES.get(reason),
                     )
                 )
                 continue
@@ -154,7 +172,7 @@ class Sorter:
 
         return results
 
-    def sort_item(self, item: Path, dest_root: Path) -> SortResult:
+    def sort_item(self, item: Path, dest_root: Path, *, admit: Callable[[Path], bool] | None = None) -> SortResult:
         """Sort a single file or directory.
 
         Detects type, determines destination via strategy, then moves
@@ -163,6 +181,9 @@ class Sorter:
         Args:
             item: Path to the file or directory to sort.
             dest_root: Root directory where category subdirectories live.
+            admit: Judges the destination the strategy chose, before anything moves: ``False``
+                refuses the move (``skipped``, :data:`DESTINATION_REFUSED`). A tunnel's sort passes
+                one, so the item lands only in the media folder whose lock it holds.
 
         Returns:
             SortResult with source, destination, type, and status.
@@ -173,7 +194,7 @@ class Sorter:
                 file_type = detect_dir_type(item)
             else:
                 file_type = detect_file_type(item)
-            return self._place_item(item, dest_root, file_type)
+            return self._place_item(item, dest_root, file_type, admit=admit)
         except Exception as exc:
             log.error("sort_item_error", source=str(item), exc_info=True, error=str(exc))
             return SortResult(
@@ -186,6 +207,8 @@ class Sorter:
                 episode=None,
                 status="error",
                 message=str(exc),
+                code=StepReasonCode.SORT_FAILED,
+                error_class=type(exc).__name__,
             )
 
     def reclass_item(self, item: Path, dest_root: Path, file_type: FileType) -> SortResult:
@@ -222,9 +245,13 @@ class Sorter:
                 episode=None,
                 status="error",
                 message=str(exc),
+                code=StepReasonCode.SORT_FAILED,
+                error_class=type(exc).__name__,
             )
 
-    def _place_item(self, item: Path, dest_root: Path, file_type: FileType) -> SortResult:
+    def _place_item(
+        self, item: Path, dest_root: Path, file_type: FileType, *, admit: Callable[[Path], bool] | None = None
+    ) -> SortResult:
         """Compute the destination for *file_type* and move *item* there.
 
         The shared core of :meth:`sort_item` (detected type) and :meth:`reclass_item`
@@ -235,9 +262,14 @@ class Sorter:
             item: The file or directory to place.
             dest_root: Root directory where category subdirectories live.
             file_type: The resolved media type deciding the destination category.
+            admit: Judges the final destination before anything moves; ``False`` refuses the move.
 
         Returns:
             A :class:`SortResult` (``moved`` / ``skipped`` / ``dry-run``).
+
+        Raises:
+            SandboxGuardError: In a sandbox, *item* or its destination is outside
+                the sandbox's marked, mounted roots. Nothing is moved or replaced.
         """
         # Get destination via strategy
         strategy = _get_strategy(file_type)
@@ -256,6 +288,22 @@ class Sorter:
             # Files, TV shows, and all other types go INTO the target dir
             dest_path = dest_dir / item.name
 
+        if admit is not None and not admit(dest_path):
+            # Judged on the strategy's own answer, after its fuzzy match of the existing folders.
+            log.warning("sort_item_destination_refused", source=str(item), dest=str(dest_path))
+            return SortResult(
+                source=item,
+                destination=dest_path,
+                media_type=file_type.value,
+                title=title,
+                year=year,
+                season=season,
+                episode=episode,
+                status="skipped",
+                message=DESTINATION_REFUSED,
+                code=StepReasonCode.SORT_DESTINATION_REFUSED,
+            )
+
         # Movie dirs replace existing; everything else skips
         is_movie_dir_replace = item.is_dir() and file_type == FileType.MOVIE and dest_path.exists()
         if dest_path.exists() and not is_movie_dir_replace:
@@ -270,6 +318,7 @@ class Sorter:
                 episode=episode,
                 status="skipped",
                 message="Already exists at destination",
+                code=StepReasonCode.SORT_ALREADY_EXISTS,
             )
 
         if self.dry_run:
@@ -287,6 +336,8 @@ class Sorter:
                 message=None,
             )
 
+        # Sandbox guard (a no-op in prod): a move or a replace stays inside the sandbox's own roots.
+        assert_all_within_sandbox(self.config, item, dest_path)
         dest_path.parent.mkdir(parents=True, exist_ok=True)
 
         if is_movie_dir_replace:

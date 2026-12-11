@@ -30,6 +30,7 @@ from xml.etree import ElementTree as ET
 from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.conf.ids import AUDIOBOOKS, NON_VIDEO_CATEGORY_IDS, TV_CATEGORY_IDS
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
+from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.indexer.repos import disk_repo, item_repo, tv_repo
 from personalscraper.indexer.scanner._modes._canonical import derive_canonical_provider
@@ -90,6 +91,9 @@ def build_item_row(
     artwork_json: str = "{}",
     ratings: list[dict[str, Any]] | None = None,
     scan_epoch: int | None = None,
+    overview: str | None = None,
+    poster_url: str | None = None,
+    date_provider_read: float | None = None,
 ) -> dict[str, Any]:
     """Build a ``media_item`` column dict from parsed NFO inputs.
 
@@ -123,6 +127,10 @@ def build_item_row(
             :func:`scan_and_stage_dir`. When *nfo_status* is ``"valid"``, this
             value is written to ``date_metadata_refreshed``; otherwise ``None``
             is written. Defaults to ``None`` (leaves the column ``NULL``).
+        overview: The NFO's ``<plot>``, or ``None``.
+        poster_url: The NFO's first poster thumb URL, or ``None``.
+        date_provider_read: The NFO file's mtime (epoch seconds), or ``None``
+            when no NFO was read.
 
     Returns:
         A dict keyed by the real post-migration-005 ``media_item`` columns,
@@ -176,6 +184,9 @@ def build_item_row(
         "date_metadata_refreshed": scan_epoch if nfo_status == "valid" else None,
         "is_locked": 0,
         "preferred_lang": "fr",
+        "overview": overview,
+        "poster_url": poster_url,
+        "date_provider_read": date_provider_read,
     }
 
 
@@ -222,10 +233,11 @@ def upsert_item_with_attrs(
     write_row["date_modified"] = stamp
 
     # The item already carrying this folder's dispatch_path owns it, whatever
-    # its stored title: matching on the title alone split a folder in two.
+    # its stored title, once no provider id has matched: matching on the title
+    # alone split a folder in two.
     dispatch_path = attrs.get(item_repo._ATTR_DISPATCH_PATH)
     owner_id = item_repo.find_id_by_dispatch_path(conn, dispatch_path) if dispatch_path else None
-    item_id = item_repo.upsert(conn, MediaItemRow(**write_row), existing_id=owner_id)
+    item_id = item_repo.upsert(conn, MediaItemRow(**write_row), existing_id=owner_id, dispatch_path=dispatch_path)
 
     # Persist flex attributes (dispatch path/disk/normalized-title, ...) so
     # consumers that INNER JOIN on them (trailers cross-disk index, dispatch
@@ -663,6 +675,59 @@ def _ensure_disk_row(conn: sqlite3.Connection, disk_cfg: DiskConfig, now_s: int)
 # ---------------------------------------------------------------------------
 
 
+def _nfo_facts(nfo_path: Path) -> dict[str, Any]:
+    """Read the overview, the poster URL and the provider-read date of an NFO.
+
+    ``overview`` is the root ``<plot>`` (``None`` when absent or blank);
+    ``poster_url`` is the first root ``<thumb aspect="poster">`` that names no
+    season (a show NFO may list season posters among its own); and
+    ``date_provider_read`` is the file's mtime — the scraper writes the NFO
+    when it reads the providers, so its mtime says when that data was read,
+    unlike the scan clock.
+
+    Args:
+        nfo_path: Path to an NFO already checked complete.
+
+    Returns:
+        Dict with keys ``overview``, ``poster_url`` and ``date_provider_read``;
+        each ``None`` when unreadable.
+    """
+    facts: dict[str, Any] = {"overview": None, "poster_url": None, "date_provider_read": None}
+    try:
+        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+        # Read after the parse: an unreadable NFO carries no provider-read date.
+        mtime = nfo_path.stat().st_mtime
+    except (ET.ParseError, OSError) as exc:
+        log.debug("indexer.item_stage.nfo_facts_unreadable", nfo=str(nfo_path), error=str(exc))
+        return facts
+    facts["date_provider_read"] = mtime
+    facts["overview"] = (root.findtext("plot") or "").strip() or None
+    for thumb in root.findall("thumb"):
+        url = (thumb.text or "").strip()
+        if thumb.get("aspect") == "poster" and thumb.get("season") is None and url:
+            facts["poster_url"] = url
+            break
+    return facts
+
+
+def idless_reason(nfo_status: NfoStatus) -> str:
+    """Name why a media directory gives no provider id.
+
+    Args:
+        nfo_status: The status :func:`_nfo_metadata_for_dir` returned for it.
+
+    Returns:
+        ``"nfo_missing"``, ``"nfo_incomplete"`` (unreadable, or no usable
+        ``<uniqueid>``) or ``"no_provider_id"`` (its ids name no TVDB, TMDB or
+        IMDB id).
+    """
+    if nfo_status == "missing":
+        return ISSUE_NFO_MISSING
+    if nfo_status == "invalid":
+        return ISSUE_NFO_INCOMPLETE
+    return "no_provider_id"
+
+
 def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple[dict[str, Any], NfoStatus]:
     """Resolve the NFO for a media dir and return its metadata + DB status.
 
@@ -677,9 +742,13 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
         title: Folder-name title (used to resolve the movie NFO filename).
         is_tvshow: Whether the directory is a TV show.
 
+    A valid NFO also yields the three facts the index keeps (:func:`_nfo_facts`):
+    ``overview``, ``poster_url`` and ``date_provider_read``; they are ``None``
+    when the NFO is missing or invalid.
+
     Returns:
-        Tuple of (NFO metadata dict from :func:`extract_nfo_metadata`,
-        ``media_item.nfo_status`` value).
+        Tuple of (NFO metadata dict from :func:`extract_nfo_metadata` plus the
+        three fact keys, ``media_item.nfo_status`` value).
     """
     nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{title}.nfo"
     blank: dict[str, Any] = {
@@ -688,10 +757,13 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
         "tvdb_id": None,
         "canonical_provider": None,
         "ratings": [],
+        "overview": None,
+        "poster_url": None,
+        "date_provider_read": None,
     }
     present = nfo_path.exists()
     valid = is_nfo_complete(nfo_path)
-    meta = extract_nfo_metadata(nfo_path) if valid else blank
+    meta = {**extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)} if valid else blank
 
     nfo_status: NfoStatus
     if not present:
@@ -710,7 +782,7 @@ def scan_and_stage_dir(
     category_id: str,
     kind: MediaItemKind,
     now_s: int | None = None,
-) -> int:
+) -> int | None:
     """Scan a single media directory and stage its full DB end-state.
 
     High-level port that folds ``scan_movie_dir`` / ``scan_tvshow_dir`` +
@@ -722,8 +794,10 @@ def scan_and_stage_dir(
        ``_ATTR_DISPATCH_*`` flex attributes (path = abs media dir,
        disk = ``disk_cfg.id``, norm_title = NFC-lower-stripped title — parity
        with scanner.py lines 699-708).
-    4. **Never drop** a NFO-less directory: it is still indexed via the
-       folder-name fallback and flagged (``nfo_missing`` /  ``nfo_incomplete``).
+    4. A NFO-less directory that an item already owns (or matches by title and
+       year) updates it and is flagged (``nfo_missing`` / ``nfo_incomplete``).
+       One that would **create** an item holding no provider id is skipped,
+       logged with its reason, and listed by ``library-idless``.
     5. For shows, scan + upsert seasons and episode stubs.
 
     :func:`_ensure_disk_row` is called first so FK-bearing writes have a disk row.
@@ -738,7 +812,8 @@ def scan_and_stage_dir(
             ``int(time.time())``.
 
     Returns:
-        PK of the inserted-or-updated ``media_item`` row.
+        PK of the inserted-or-updated ``media_item`` row, or ``None`` when the
+        directory is skipped for holding no provider id.
     """
     stamp = int(time.time()) if now_s is None else now_s
     is_tvshow = kind == "show"
@@ -777,6 +852,9 @@ def scan_and_stage_dir(
         artwork_json=artwork.model_dump_json(),
         ratings=meta["ratings"],
         scan_epoch=stamp,
+        overview=meta["overview"],
+        poster_url=meta["poster_url"],
+        date_provider_read=meta["date_provider_read"],
     )
 
     # Dispatch flex attributes. Normalization mirrors
@@ -788,7 +866,11 @@ def scan_and_stage_dir(
         item_repo._ATTR_DISPATCH_NORM_TITLE: norm_title,
     }
 
-    item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
+    try:
+        item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
+    except item_repo.MissingProviderIdError:
+        log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=idless_reason(nfo_status))
+        return None
 
     if is_tvshow:
         seasons = _scan_seasons(media_dir)
@@ -897,7 +979,7 @@ def stage_library_items(conn: sqlite3.Connection, config: Config, now_s: int | N
         log.info("item_stage_non_video_purged", removed=purged)
     staged = 0
     for disk_cfg in config.disks:
-        if not disk_cfg.path.exists():
+        if not is_mounted(disk_cfg.path):
             log.warning("item_stage_disk_not_mounted", disk=disk_cfg.id, path=str(disk_cfg.path))
             continue
         _ensure_disk_row(conn, disk_cfg, now_s)
@@ -907,8 +989,8 @@ def stage_library_items(conn: sqlite3.Connection, config: Config, now_s: int | N
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
                 try:
-                    scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s)
-                    staged += 1
+                    if scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s) is not None:
+                        staged += 1
                 except OSError as exc:
                     log.warning(
                         "item_stage_item_error",

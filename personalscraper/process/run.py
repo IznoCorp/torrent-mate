@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -23,6 +24,7 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.clean import CleanDetails
 from personalscraper.reports.cleanup import CleanupDetails
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -191,6 +193,10 @@ def run_clean(
 
     Returns:
         StepReport with combined reclean + dedup counts.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
     """
     from personalscraper.process.dedup import dedup_folders
     from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
@@ -199,6 +205,8 @@ def run_clean(
     staging = config.paths.staging_dir
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    assert_all_within_sandbox(config, staging, movies_dir, tvshows_dir)
 
     has_polluted = _has_polluted_folders(movies_dir) or _has_polluted_folders(tvshows_dir)
 
@@ -215,13 +223,17 @@ def run_clean(
         # failures are warnings (the no_archive_files verify check blocks the
         # item from dispatch) and do NOT count as reclean work.
         extract_report = extract_release_archives(category_dir, dry_run=dry_run)
-        strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run)
+        strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run, staging_dir=staging)
         extracted_total += extract_report.success_count
         stripped_total += strip_report.success_count
         extract_failed_total += extract_report.error_count
         clean_report.details.extend(extract_report.details)
         clean_report.details.extend(strip_report.details)
+        clean_report.error_count += strip_report.error_count
         clean_report.warnings.extend(extract_report.warnings)
+        clean_report.warnings.extend(strip_report.warnings)
+        clean_report.reasons.extend(extract_report.reasons)
+        clean_report.reasons.extend(strip_report.reasons)
 
         # Only run reclean if polluted folders exist
         if has_polluted:
@@ -231,6 +243,7 @@ def run_clean(
             clean_report.error_count += reclean_report.error_count
             clean_report.details.extend(reclean_report.details)
             clean_report.warnings.extend(reclean_report.warnings)
+            clean_report.reasons.extend(reclean_report.reasons)
             # Accumulate rename maps so run_process can revert unmatched recleans.
             clean_report.renames.update(reclean_report.renames)
 
@@ -239,9 +252,15 @@ def run_clean(
         if dedup_merged:
             clean_report.success_count += dedup_merged
             clean_report.details.append(f"Dedup: {dedup_merged} duplicates merged in {category_dir.name}")
+            clean_report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_DEDUPLICATED, {"name": category_dir.name, "count": dedup_merged})
+            )
         if dedup_failed:
             clean_report.error_count += dedup_failed
             clean_report.warnings.append(f"Dedup: {dedup_failed} merge(s) failed in {category_dir.name}")
+            clean_report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_DEDUP_FAILED, {"name": category_dir.name, "count": dedup_failed})
+            )
 
         if clean_report.error_count > 0:
             cat_status = "error"
@@ -270,6 +289,139 @@ def run_clean(
     return clean_report
 
 
+class CleanedItem(NamedTuple):
+    """What cleaning one medium folder did.
+
+    Attributes:
+        report: The clean's counters, details, warnings and rename.
+        folder: Where the medium lives afterwards (its clean name after a reclean).
+    """
+
+    report: StepReport
+    folder: Path
+
+
+def clean_item(
+    folder: Path,
+    config: Config,
+    *,
+    dry_run: bool = False,
+    event_bus: EventBus,
+) -> CleanedItem:
+    """Clean one medium folder: the clean step's kernel for a tunnel.
+
+    Extracts the release's archives and strips its sample clips (both act on the
+    folder they are given, nothing beside it), then re-cleans its name — the
+    polluted-name check is the folder's own, where the batch checks the whole
+    staging once. The dedup stays the batch's: it compares folders with each other.
+
+    Args:
+        folder: The medium folder, directly under its category directory.
+        config: Loaded Config; a reclean rename is propagated to its disks.
+        dry_run: If True, preview without modifying files.
+        event_bus: The bus the folder's ``started`` and terminal events go to.
+
+    Returns:
+        The clean's report and the folder's path afterwards.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+    """
+    from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
+    from personalscraper.process.reclean import reclean_folder
+    from personalscraper.sorter.cleaner import NameCleaner
+
+    assert_all_within_sandbox(config, folder)
+    event_bus.emit(ItemProgressed(step="clean", item=folder.name, status="started"))
+    report = StepReport(name="clean")
+
+    extract_report = extract_release_archives(folder, dry_run=dry_run)
+    strip_report = strip_sample_artifacts(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
+    report.details.extend(extract_report.details)
+    report.details.extend(strip_report.details)
+    report.error_count += strip_report.error_count
+    report.warnings.extend(extract_report.warnings)
+    report.warnings.extend(strip_report.warnings)
+    report.reasons.extend(extract_report.reasons)
+    report.reasons.extend(strip_report.reasons)
+
+    reclean = reclean_folder(folder, NameCleaner(), config, dry_run)
+    report.success_count += reclean.report.success_count
+    report.skip_count += reclean.report.skip_count
+    report.error_count += reclean.report.error_count
+    report.details.extend(reclean.report.details)
+    report.warnings.extend(reclean.report.warnings)
+    report.reasons.extend(reclean.report.reasons)
+    report.renames.update(reclean.report.renames)
+    report.details_payload = asdict(CleanDetails(renamed=dict(report.renames)))
+
+    if report.error_count > 0:
+        status = "error"
+    elif report.success_count > 0:
+        status = "cleaned"
+    else:
+        status = "skipped"
+    event_bus.emit(ItemProgressed(step="clean", item=folder.name, status=status))
+    log.info(
+        "process_clean_item_complete",
+        folder=folder.name,
+        recleaned=report.success_count,
+        extracted=extract_report.success_count,
+        sample_stripped=strip_report.success_count,
+        extract_failed=extract_report.error_count,
+    )
+    return CleanedItem(report, reclean.folder)
+
+
+def cleanup_item(
+    folder: Path,
+    *,
+    config: Config,
+    dry_run: bool = False,
+    event_bus: EventBus,
+) -> StepReport:
+    """Remove the empty directories under one folder: the cleanup step's kernel.
+
+    The folder itself is kept. ``run_cleanup`` calls it on each directory it
+    sweeps (the category directories, the ingest and « other » directories); a
+    tunnel calls it on its own medium's folder.
+
+    Args:
+        folder: The directory to sweep.
+        config: Loaded Config, for the sandbox guard.
+        dry_run: If True, preview without deleting.
+        event_bus: The bus the folder's ``started`` and terminal events go to.
+
+    Returns:
+        StepReport with ``success_count`` = directories removed and their
+        relative paths in ``details``.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+    """
+    from personalscraper.process.cleanup import cleanup_empty_dirs
+
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_cleanup's, so the kernel judges its folder.
+    assert_all_within_sandbox(config, folder)
+
+    event_bus.emit(ItemProgressed(step="cleanup", item=str(folder.name), status="started"))
+    report = cleanup_empty_dirs(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
+    # Emit "skipped" when no empty dirs were found in this folder, "removed" otherwise.
+    # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
+    terminal_status = "removed" if report.success_count > 0 else "skipped"
+    event_bus.emit(
+        ItemProgressed(
+            step="cleanup",
+            item=str(folder.name),
+            status=terminal_status,
+            details={"removed": report.success_count},
+        )
+    )
+    return report
+
+
 def run_cleanup(
     settings: Settings,
     config: Config,
@@ -289,12 +441,16 @@ def run_cleanup(
 
     Returns:
         StepReport with cleanup counts.
-    """
-    from personalscraper.process.cleanup import cleanup_empty_dirs
 
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+    """
     staging = config.paths.staging_dir
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    assert_all_within_sandbox(config, staging, movies_dir, tvshows_dir)
     # Artifact-prone dirs: layout debris (e.g. an empty legacy "TV SHOWS/"
     # folder) lands in the ingest dir and gets sorted to the "other" category,
     # where the web UI would present it as a blocked media. Sweeping empty
@@ -305,25 +461,16 @@ def run_cleanup(
     cleanup_report = StepReport(name="cleanup")
 
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
-        event_bus.emit(ItemProgressed(step="cleanup", item=str(category_dir.name), status="started"))
-        cat_report = cleanup_empty_dirs(category_dir, dry_run=dry_run)
+        cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus)
         cleanup_report.success_count += cat_report.success_count
+        cleanup_report.error_count += cat_report.error_count
+        cleanup_report.warnings.extend(cat_report.warnings)
         cleanup_report.details.extend(cat_report.details)
-        # Emit "skipped" when no empty dirs were found in this category, "removed" otherwise.
-        # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
-        terminal_status = "removed" if cat_report.success_count > 0 else "skipped"
-        event_bus.emit(
-            ItemProgressed(
-                step="cleanup",
-                item=str(category_dir.name),
-                status=terminal_status,
-                details={"removed": cat_report.success_count},
-            )
-        )
+        cleanup_report.reasons.extend(cat_report.reasons)
 
     # Typed details payload (STEP_REPORT_CONTRACT: CleanupDetails). ``removed``
     # is the set of removed empty-dir rel-paths (the per-category cleanup detail
-    # lines); ``cleanup_empty_dirs`` has no error terminal, so ``errors`` is empty.
+    # lines); a failed removal is in ``warnings``, with no (path, error) pair for ``errors``.
     cleanup_report.details_payload = asdict(CleanupDetails(removed=list(cleanup_report.details), errors=[]))
 
     log.info("process_cleanup_complete", removed=cleanup_report.success_count)
@@ -337,7 +484,7 @@ def run_process(
     interactive: bool = False,
     *,
     event_bus: EventBus,
-    registry: "ProviderRegistry",
+    registry: ProviderRegistry,
 ) -> tuple[StepReport, StepReport, StepReport]:
     """Run Phase 3: reclean + dedup + scrape + cleanup.
 
@@ -370,6 +517,7 @@ def run_process(
             name="clean",
             error_count=1,
             details=[f"Fatal: {type(exc).__name__}: {exc}"],
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
     try:
@@ -387,6 +535,7 @@ def run_process(
             name="scrape",
             error_count=1,
             details=[f"Fatal: {type(exc).__name__}: {exc}"],
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
     # Revert reclean renames for folders the scraper could not match so that
@@ -403,6 +552,7 @@ def run_process(
             name="cleanup",
             error_count=1,
             details=[f"Fatal: {type(exc).__name__}: {exc}"],
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
     return clean_report, scrape_report, cleanup_report

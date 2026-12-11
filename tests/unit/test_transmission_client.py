@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +16,7 @@ import transmission_rpc
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
 from personalscraper.api.torrent.transmission import (
     TransmissionClient,
     _torrent_item,
@@ -45,6 +47,7 @@ def _mock_torrent(
     added_date: datetime | int | None = 1712345678,
     files: list[MagicMock] | None = None,
     labels: list[str] | None = None,
+    seconds_seeding: int | None = None,
 ) -> MagicMock:
     """Build a MagicMock that mimics a transmission_rpc.Torrent object."""
     t = MagicMock(spec=transmission_rpc.Torrent)
@@ -57,6 +60,7 @@ def _mock_torrent(
     t.download_dir = download_dir
     t.added_date = added_date
     t.labels = labels
+    t.seconds_seeding = seconds_seeding
     if files is None:
         f = MagicMock()
         f.name = name
@@ -127,6 +131,51 @@ class TestTorrentItemMapping:
         assert hasattr(item, "ratio")
         assert isinstance(item.ratio, float)
         assert item.ratio == 2.5
+
+    def test_seconds_seeding_maps_to_seeding_time_s(self) -> None:
+        """Transmission ``secondsSeeding`` → ``seeding_time_s``; absent → None."""
+        assert _torrent_item(_mock_torrent(seconds_seeding=259200)).seeding_time_s == 259200
+        assert _torrent_item(_mock_torrent(seconds_seeding=None)).seeding_time_s is None
+        assert _torrent_item(_mock_torrent(seconds_seeding=-1)).seeding_time_s is None
+
+    def test_absent_seconds_seeding_field_maps_to_none(self) -> None:
+        """A real Torrent whose RPC reply lacks ``secondsSeeding`` maps to None, not KeyError."""
+        t = transmission_rpc.Torrent(
+            fields={
+                "id": 1,
+                "hashString": "abc123",
+                "name": "movie.mkv",
+                "totalSize": 1_000_000,
+                "percentDone": 1.0,
+                "status": 6,
+                "downloadDir": "",
+                "addedDate": 1712345678,
+                "rateUpload": 0,
+                "uploadRatio": 1.0,
+                "labels": [],
+                "error": 0,
+                "errorString": "",
+                "eta": -1,
+                "doneDate": 0,
+            }
+        )
+        assert _torrent_item(t).seeding_time_s is None
+
+    def test_get_completed_requests_seconds_seeding(self) -> None:
+        """``get_completed`` also asks for ``secondsSeeding``."""
+        client = TransmissionClient.__new__(TransmissionClient)
+        client._client = MagicMock()
+        client._client.get_torrents.return_value = []
+        client.get_completed()
+        assert "secondsSeeding" in client._client.get_torrents.call_args.kwargs["arguments"]
+
+    def test_get_by_hashes_requests_seconds_seeding(self) -> None:
+        """The RPC field list asks for ``secondsSeeding`` so the mapper has it."""
+        client = TransmissionClient.__new__(TransmissionClient)
+        client._client = MagicMock()
+        client._client.get_torrents.return_value = []
+        client.get_by_hashes({"abc123"})
+        assert "secondsSeeding" in client._client.get_torrents.call_args.kwargs["arguments"]
 
     def test_no_download_dir_yields_none_content_path(self) -> None:
         """Empty download_dir → content_path is None."""
@@ -329,3 +378,42 @@ class TestBuildClient:
         result = build_client("transmission", _entry(), _env())
         assert isinstance(result, TransmissionClient)
         mock_client_cls.assert_called_once_with(host="localhost", port=9091, username="user", password="pass")
+
+
+class TestNeutralErrors:
+    """Transmission's transport failures reach consumers as the family-neutral errors, as qBittorrent's do."""
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda c: c.get_completed(),
+            lambda c: c.get_all_hashes(),
+            lambda c: c.get_by_hashes({"abc123"}),
+        ],
+        ids=["get_completed", "get_all_hashes", "get_by_hashes"],
+    )
+    @pytest.mark.parametrize(
+        "error",
+        [transmission_rpc.TransmissionConnectError("refused"), transmission_rpc.TransmissionTimeoutError("timed out")],
+        ids=["connect", "timeout"],
+    )
+    def test_an_unreachable_daemon_raises_torrent_unreachable(self, call: Any, error: Exception) -> None:
+        """A refused connection or a timeout on a listing → ``TorrentUnreachableError``, no HTTP status."""
+        client = TransmissionClient.__new__(TransmissionClient)
+        client._client = MagicMock()
+        client._client.get_torrents.side_effect = error
+
+        with pytest.raises(TorrentUnreachableError) as raised:
+            call(client)
+        assert raised.value.http_status == 0
+        assert raised.value.__cause__ is error
+
+    def test_a_rejected_login_raises_torrent_auth(self) -> None:
+        """Transmission refusing the credentials on a listing → ``TorrentAuthError`` (401)."""
+        client = TransmissionClient.__new__(TransmissionClient)
+        client._client = MagicMock()
+        client._client.get_torrents.side_effect = transmission_rpc.TransmissionAuthError("bad login")
+
+        with pytest.raises(TorrentAuthError) as raised:
+            client.get_completed()
+        assert raised.value.http_status == 401

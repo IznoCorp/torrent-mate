@@ -4,55 +4,49 @@ from __future__ import annotations
 
 import json as _json
 from pathlib import Path
-from typing import Optional
 
 import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.core.event_bus import EventBus
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 _log = get_logger("library_backfill_ids")
 
 
-@app.command("library-index")
+@app.command("library-index", help=t("cli_library.scan.library_index_help"))
 @handle_cli_errors
 def library_index(
     ctx: typer.Context,
-    mode: str = typer.Option("full", "--mode", help="Scan mode: full, quick, incremental, or enrich"),
-    disk: Optional[str] = typer.Option(None, "--disk", help="Restrict scan to this disk label"),
-    budget: Optional[int] = typer.Option(None, "--budget", help="Budget in seconds"),
+    mode: str = typer.Option("full", "--mode", help=t("cli_library.scan.library_index_mode_help")),
+    disk: str | None = typer.Option(None, "--disk", help=t("cli_library.scan.disk_help")),
+    budget: int | None = typer.Option(None, "--budget", help=t("cli_library.scan.library_index_budget_help")),
     no_budget: bool = typer.Option(
         False,
         "--no-budget",
-        help=(
-            "Disable the wall-clock budget for this run (overrides --budget and config). "
-            "Use for manual full enrich passes that must drain every pending file."
-        ),
+        help=(t("cli_library.scan.library_index_no_budget_help")),
     ),
     backfill_streams: bool = typer.Option(
         False,
         "--backfill-streams",
-        help=(
-            "Enrich-only: target already-enriched files whose media_stream rows are "
-            "missing migration-004 columns (hdr_format / is_atmos / is_default / "
-            "forced / format) and UPDATE only those columns in place. Skips NFO / "
-            "artwork / linker work. Much faster than re-running the full enrich."
-        ),
+        help=(t("cli_library.scan.library_index_backfill_streams_help")),
     ),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Simulate scan without persisting any DB rows"),
-    wait_for_lock: int = typer.Option(0, "--wait-for-lock", help="Seconds to wait for the writer lock"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.json5 or config dir"),
+    dry_run: bool = typer.Option(False, "--dry-run", help=t("cli_library.scan.dry_run_help")),
+    wait_for_lock: int = typer.Option(
+        0, "--wait-for-lock", help=t("cli_library.scan.library_index_wait_for_lock_help")
+    ),
+    config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.scan.config_help")),
     confirm_bulk_change: bool = typer.Option(
         False,
         "--confirm-bulk-change",
-        help="Bypass bulk-restore freeze guard (use after --mode quick reports a high Merkle delta).",
+        help=t("cli_library.scan.library_index_confirm_bulk_change_help"),
     ),
     rebuild: bool = typer.Option(
         False,
         "--rebuild",
-        help="Quarantine corrupt DB and create a fresh one, then run full Stage-A scan.",
+        help=t("cli_library.scan.library_index_rebuild_help"),
     ),
 ) -> None:
     """Run a full or quick media indexer scan.
@@ -73,28 +67,28 @@ def library_index(
         personalscraper library-index --mode quick --confirm-bulk-change
         personalscraper library-index --rebuild
     """
-    from uuid import uuid4  # noqa: PLC0415
+    from contextlib import nullcontext  # noqa: PLC0415
 
     from personalscraper import cli_helpers  # noqa: PLC0415
-    from personalscraper.cli_helpers import _build_app_context  # noqa: PLC0415
-    from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415
-    from personalscraper.indexer.cli import library_index_command  # noqa: PLC0415
+    from personalscraper.app.composition import build_app_context  # noqa: PLC0415
+    from personalscraper.app.jobs import index as index_job  # noqa: PLC0415
+    from personalscraper.commands._cli_run_row import cli_run_row  # noqa: PLC0415
 
-    effective_config: Optional[Path] = config or (ctx.obj.config_override if ctx.obj else None)
+    effective_config: Path | None = config or (ctx.obj.config_override if ctx.obj else None)
 
     # Build the process-scoped AppContext at the launchd command boundary
     # (DESIGN §Architecture — boundary-only rule). Only ``event_bus`` flows
-    # into the orchestrator; ``library_index_command`` still loads its own
+    # into the job; ``library_index_command`` still loads its own
     # ``Config`` from ``config_path``.
     loaded_config = ctx.obj.config if ctx.obj is not None else None
     if loaded_config is not None:
         settings = cli_helpers.get_settings()
-        app_context = _build_app_context(loaded_config, settings)
-        event_bus = app_context.event_bus
+        event_bus = build_app_context(loaded_config, settings).event_bus
     else:
         # init-config path: ``ctx.obj.config`` was never populated. Fresh
         # unobserved bus keeps the required-bus contract local to this
         # CLI entry point.
+        settings = None
         event_bus = EventBus()
 
     # Record the scan as an observable pipeline_run row so the schedulers panel
@@ -102,42 +96,38 @@ def library_index(
     # « Jamais exécuté » (§1: les autos visibles au même endroit). Self-launched
     # (cron/CLI) → owns + finalizes the row; a no-op when no indexer DB is
     # configured (the recorder is fail-soft).
-    from contextlib import nullcontext  # noqa: PLC0415
-
-    from personalscraper.commands._cli_run_row import cli_run_row  # noqa: PLC0415
-
     run_cm = cli_run_row(loaded_config, "library-index") if loaded_config is not None else nullcontext()
 
-    # Bind a fresh ``run_id`` for the duration of the scan — every Event
-    # constructed downstream captures it as ``correlation_id``.
-    token = current_correlation_id.set(str(uuid4()))
-    try:
-        with run_cm:
-            rc = library_index_command(
-                mode=mode,
-                disk=disk,
-                budget_seconds=budget,
-                no_budget=no_budget,
-                backfill_streams=backfill_streams,
-                dry_run=dry_run,
-                wait_for_lock_seconds=wait_for_lock,
-                config_path=effective_config,
-                confirm_bulk_change=confirm_bulk_change,
-                rebuild=rebuild,
-                event_bus=event_bus,
-            )
-            if rc != 0:
-                raise typer.Exit(rc)
-    finally:
-        current_correlation_id.reset(token)
+    with run_cm as run_rec:
+        result = index_job.run(
+            loaded_config,
+            settings,
+            event_bus=event_bus,
+            row=run_rec,
+            mode=mode,
+            disk=disk,
+            budget=budget,
+            no_budget=no_budget,
+            backfill_streams=backfill_streams,
+            dry_run=dry_run,
+            wait_for_lock=wait_for_lock,
+            config_path=effective_config,
+            confirm_bulk_change=confirm_bulk_change,
+            rebuild=rebuild,
+        )
+        if result.code != 0:
+            raise typer.Exit(result.code)
 
 
-@app.command("library-init-canonical")
+@app.command(
+    "library-init-canonical",
+    help=t("cli_library.scan.library_init_canonical_command_help", bold="**", uniqueid="<uniqueid>", less_than="<"),
+)
 @handle_cli_errors
 def library_init_canonical(
     ctx: typer.Context,
-    dry_run: bool = typer.Option(False, "--dry-run", help="Report counts without writing to DB"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.json5 or config dir"),
+    dry_run: bool = typer.Option(False, "--dry-run", help=t("cli_library.scan.library_init_canonical_dry_run_help")),
+    config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.scan.config_help")),
 ) -> None:
     """Bootstrap ``canonical_provider`` and seed ``external_ids_json`` from NFO files.
 
@@ -178,7 +168,7 @@ def library_init_canonical(
     from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
     from personalscraper.indexer.scanner._modes.backfill_ids import init_canonical_from_nfo  # noqa: PLC0415
 
-    effective_config: Optional[Path] = config or (ctx.obj.config_override if ctx.obj else None)
+    effective_config: Path | None = config or (ctx.obj.config_override if ctx.obj else None)
 
     # Resolve config — reuse the standard loader used by other library commands.
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
@@ -187,7 +177,7 @@ def library_init_canonical(
     from pathlib import Path as _Path  # noqa: PLC0415
 
     if cfg.indexer.db_path is None:
-        typer.echo("indexer.db_path is not configured", err=True)
+        typer.echo(t("cli_library.scan.db_path_not_configured"), err=True)
         raise typer.Exit(code=1)
     db_path = _Path(cfg.indexer.db_path)  # narrow Any|Path|None → Path for open_db()
     migrations_dir = _migrations_pkg.__file__
@@ -264,13 +254,13 @@ def library_init_canonical(
     )
 
 
-@app.command("library-scan")
+@app.command("library-scan", help=t("cli_library.scan.library_scan_help"))
 @handle_cli_errors
 def library_scan(
     ctx: typer.Context,
-    disk: Optional[str] = typer.Option(None, "--disk", "-d", help="Restrict scan to this disk label"),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Simulate scan without persisting any DB rows"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.json5 or config dir"),
+    disk: str | None = typer.Option(None, "--disk", "-d", help=t("cli_library.scan.disk_help")),
+    dry_run: bool = typer.Option(False, "--dry-run", help=t("cli_library.scan.dry_run_help")),
+    config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.scan.config_help")),
 ) -> None:
     """Index the media library — visible alias of ``library-index --mode full``.
 
@@ -307,11 +297,12 @@ def library_scan(
     from uuid import uuid4  # noqa: PLC0415
 
     from personalscraper import cli_helpers  # noqa: PLC0415
-    from personalscraper.cli_helpers import _build_app_context  # noqa: PLC0415
+    from personalscraper.app.composition import build_app_context  # noqa: PLC0415
+    from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415
     from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415
     from personalscraper.indexer.cli import library_index_command  # noqa: PLC0415
 
-    effective_config: Optional[Path] = config or (ctx.obj.config_override if ctx.obj else None)
+    effective_config: Path | None = config or (ctx.obj.config_override if ctx.obj else None)
 
     # Build the process-scoped AppContext at the launchd command boundary
     # (DESIGN §Architecture — boundary-only rule), mirroring ``library-index``.
@@ -320,13 +311,16 @@ def library_scan(
     loaded_config = ctx.obj.config if ctx.obj is not None else None
     if loaded_config is not None:
         settings = cli_helpers.get_settings()
-        app_context = _build_app_context(loaded_config, settings)
+        app_context = build_app_context(loaded_config, settings)
         event_bus = app_context.event_bus
+        # A disk's breaker opening during the scan is pushed to the accounts that receive it (K5).
+        push_relay = attach_push_relay(loaded_config, settings, event_bus)
     else:
         # init-config path: ``ctx.obj.config`` was never populated. Fresh
         # unobserved bus keeps the required-bus contract local to this
         # CLI entry point.
         event_bus = EventBus()
+        push_relay = AttachedRelay(None)
 
     # Bind a fresh ``run_id`` for the duration of the scan — every Event
     # constructed downstream captures it as ``correlation_id``.
@@ -340,20 +334,23 @@ def library_scan(
             event_bus=event_bus,
         )
     finally:
+        push_relay.close()
         current_correlation_id.reset(token)
     if rc != 0:
         raise typer.Exit(rc)
 
 
-@app.command("library-backfill-ids")
+@app.command("library-backfill-ids", help=t("cli_library.scan.library_backfill_ids_help"))
 @handle_cli_errors
 def library_backfill_ids(
     ctx: typer.Context,
-    show: Optional[str] = typer.Option(None, "--show", help="Restrict pass to a single show title"),
-    ids_only: bool = typer.Option(False, "--ids-only", help="Only backfill provider IDs, skip ratings"),
-    ratings_only: bool = typer.Option(False, "--ratings-only", help="Only backfill ratings, skip provider IDs"),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Simulate without writing to DB"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.json5 or config dir"),
+    show: str | None = typer.Option(None, "--show", help=t("cli_library.scan.library_backfill_ids_show_help")),
+    ids_only: bool = typer.Option(False, "--ids-only", help=t("cli_library.scan.library_backfill_ids_ids_only_help")),
+    ratings_only: bool = typer.Option(
+        False, "--ratings-only", help=t("cli_library.scan.library_backfill_ids_ratings_only_help")
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help=t("cli_library.scan.library_backfill_ids_dry_run_help")),
+    config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.scan.config_help")),
 ) -> None:
     """Backfill missing cross-provider IDs and multi-source ratings on library items.
 
@@ -386,66 +383,29 @@ def library_backfill_ids(
         personalscraper library-backfill-ids --ids-only
         personalscraper library-backfill-ids --ratings-only
     """
-    import os as _os  # noqa: PLC0415
-
     from personalscraper import cli_helpers  # noqa: PLC0415
-    from personalscraper.cli_helpers import _build_app_context  # noqa: PLC0415
+    from personalscraper.app.jobs import backfill_ids as backfill_ids_job  # noqa: PLC0415
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
-    from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
-    from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
-    from personalscraper.indexer.scanner._modes.backfill_ids import run_backfill_ids  # noqa: PLC0415
 
-    effective_config: Optional[Path] = config or (ctx.obj.config_override if ctx.obj else None)
+    effective_config: Path | None = config or (ctx.obj.config_override if ctx.obj else None)
     cfg = ctx.obj.config if ctx.obj is not None else load_config(effective_config)
 
     if cfg.indexer.db_path is None:
-        typer.echo("indexer.db_path is not configured", err=True)
+        typer.echo(t("cli_library.scan.db_path_not_configured"), err=True)
         raise typer.Exit(code=1)
 
-    db_path = Path(cfg.indexer.db_path)
-    migrations_dir = _os.path.dirname(_migrations_pkg.__file__)
-
-    # Build AppContext at the CLI boundary to get the shared ProviderRegistry.
-    # The indexer driver (sub-phase 11.5) now consumes the registry directly —
-    # the four typed-client extractions (TMDB/TVDB/IMDb/RT) that previously
-    # lived here are gone, and the registry handles chain/fan_out semantics
-    # internally per DESIGN §6.
-    settings = cli_helpers.get_settings()
-    app_context = _build_app_context(cfg, settings)
-    registry = app_context.provider_registry if not dry_run else None
-
-    # Open DB in writer mode, apply migrations, then run the backfill pass.
-    conn = open_db(db_path, event_bus=app_context.event_bus)
-    apply_migrations(conn, Path(migrations_dir))
-
-    try:
-        stats = run_backfill_ids(
-            conn,
-            event_bus=app_context.event_bus,
-            registry=registry,
-            show_filter=show,
-            ids_only=ids_only,
-            ratings_only=ratings_only,
-            dry_run=dry_run,
-        )
-        if not dry_run:
-            conn.commit()
-    finally:
-        conn.close()
+    result = backfill_ids_job.run(
+        cfg,
+        cli_helpers.get_settings(),
+        event_bus=EventBus(),
+        row=None,
+        show=show,
+        ids_only=ids_only,
+        ratings_only=ratings_only,
+        dry_run=dry_run,
+    )
 
     # Use typer.echo (not console.print) — the JSON payload exceeds the default
     # Rich terminal width (~80 chars) and would be word-wrapped, breaking
     # downstream `jq` consumers and the regression test that re-parses it.
-    typer.echo(
-        _json.dumps(
-            {
-                "dry_run": dry_run,
-                "items_scanned": stats.items_scanned,
-                "items_updated": stats.items_updated,
-                "items_skipped": stats.items_skipped,
-                "items_failed": stats.items_failed,
-                "ids_added_count": stats.ids_added_count,
-                "ratings_added_count": stats.ratings_added_count,
-            }
-        )
-    )
+    typer.echo(_json.dumps({"dry_run": dry_run, **result.counts}))

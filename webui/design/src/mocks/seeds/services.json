@@ -1,0 +1,20 @@
+[
+  {
+    "id": "web",
+    "state": "reachable",
+    "since": 1786347360,
+    "checkedAt": 1786347600
+  },
+  {
+    "id": "supervisor",
+    "state": "reachable",
+    "since": 1786343100,
+    "checkedAt": 1786347600
+  },
+  {
+    "id": "autodeploy",
+    "state": "reachable",
+    "since": 1786343280,
+    "checkedAt": 1786347600
+  }
+]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.conf.models.web import WebConfig
@@ -25,6 +26,7 @@ class TestHealthRoute:
         assert "redis" in data
         assert "db" in data
 
+    @pytest.mark.real_redis
     def test_redis_false_when_port_closed(self, test_config, make_web_client) -> None:
         """A closed port on localhost → instant connection refusal → redis: false.
 
@@ -71,3 +73,30 @@ class TestHealthRoute:
 
         assert response.status_code == 200
         assert response.json()["db"] is True
+
+    def test_db_true_when_only_the_environment_store_exists(self, test_config, make_web_client, monkeypatch) -> None:
+        """Env ``staging`` with only ``library-staging.db`` on disk → db: true."""
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+        data_dir = test_config.paths.data_dir
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "library-staging.db").write_text("")
+
+        client = make_web_client(test_config)
+
+        response = client.get("/api/health")
+
+        assert response.status_code == 200
+        assert response.json()["db"] is True
+
+    def test_db_false_when_only_the_prod_store_exists_in_staging(
+        self, test_config, make_web_client, monkeypatch
+    ) -> None:
+        """Env ``staging`` never reads prod's ``library.db`` → db: false."""
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+        data_dir = test_config.paths.data_dir
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "library.db").write_text("")
+
+        client = make_web_client(test_config)
+
+        assert client.get("/api/health").json()["db"] is False

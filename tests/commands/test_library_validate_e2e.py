@@ -299,6 +299,70 @@ def test_validate_fix_apply_corrects_issue(tmp_path, test_config, monkeypatch) -
     assert len(captured) == 0, f"Expected 0 events, got: {[type(e).__name__ for e in captured]}"
 
 
+def _movie_with_an_empty_folder_and_an_unsafe_name(tmp_path, test_config):
+    """Seed one movie holding an empty sub-folder and a file whose name NTFS refuses.
+
+    Args:
+        tmp_path: The test's directory.
+        test_config: The base test configuration.
+
+    Returns:
+        The configuration, the library database, the empty folder and the unsafe file.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    (tmp_path / ".data").mkdir(exist_ok=True)
+    movie_dir = _seed_movie_fs(tmp_path / "drive_a" / "cat_movies", "RunUid (2023)")
+    empty_sub = movie_dir / "empty_extra"
+    empty_sub.mkdir()
+    unsafe = movie_dir / "Notes?.txt"
+    unsafe.write_text("notes")
+    return cfg, db_path, empty_sub, unsafe
+
+
+def _journal_rows(db_path: Path) -> list[tuple[str, str, str, str | None]]:
+    """Read the ``destructive_op`` rows as ``(op, path, actor, run_uid)``, sorted.
+
+    Args:
+        db_path: The library database the fixes journaled into.
+
+    Returns:
+        One tuple per journal row.
+    """
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return sorted(conn.execute("SELECT op, path, actor, run_uid FROM destructive_op").fetchall())
+    finally:
+        conn.close()
+
+
+def test_validate_fix_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -> None:
+    """A fix the runner launched journals its folder removal and its rename under the run's uid."""
+    cfg, db_path, empty_sub, unsafe = _movie_with_an_empty_folder_and_an_unsafe_name(tmp_path, test_config)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "validaterun")
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-validate", "--fix", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    assert _journal_rows(db_path) == [
+        ("delete", str(empty_sub), "maintenance", "validaterun"),
+        ("move", str(unsafe), "maintenance", "validaterun"),
+    ]
+
+
+def test_validate_fix_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkeypatch) -> None:
+    """A fix typed by hand has no run row: its journal rows name none rather than a phantom uid."""
+    cfg, db_path, _, _ = _movie_with_an_empty_folder_and_an_unsafe_name(tmp_path, test_config)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-validate", "--fix", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    assert [row[3] for row in _journal_rows(db_path)] == [None, None]
+
+
 # ── 3. Errors ──
 
 

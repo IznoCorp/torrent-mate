@@ -28,8 +28,6 @@ from .test_maintenance_panels import (
     _login,
 )
 
-NOW = int(time.time())
-
 WRITE_ACTION_ID = "library-repair"
 DESTRUCTIVE_ACTION_ID = "library-clean"
 RO_ACTION_ID = "library-status"
@@ -137,7 +135,7 @@ def _seed_running_maintenance(conn: sqlite3.Connection, *, pid: int | None = Non
         "INSERT INTO pipeline_run (run_uid, kind, command, trigger, dry_run, "
         "  options_json, started_at, outcome, pid) "
         "VALUES (?, 'maintenance', ?, 'web', 0, '{}', ?, 'running', ?)",
-        ("deadc0de1234", WRITE_ACTION_ID, float(NOW), pid),
+        ("deadc0de1234", WRITE_ACTION_ID, time.time(), pid),
     )
     conn.commit()
 
@@ -348,7 +346,7 @@ class TestActionRun:
             "  options_json, started_at, outcome, pid) "
             "VALUES ('feedbead5678', 'maintenance', 'scrape-resolve', 'web', 0, "
             "  '{\"decision_id\": 57}', ?, 'running', ?)",
-            (float(NOW), os.getpid()),
+            (time.time(), os.getpid()),
         )
         conn.commit()
         conn.close()
@@ -470,7 +468,7 @@ class TestActionRun:
             conn,
             command=DESTRUCTIVE_ACTION_ID,
             options_json=CANONICAL_CLEAN_EMPTY,
-            ended_at=float(NOW - 600),
+            ended_at=time.time() - 600,
         )
         conn.close()
 
@@ -504,7 +502,7 @@ class TestActionRun:
             conn,
             command=DESTRUCTIVE_ACTION_ID,
             options_json=CANONICAL_CLEAN_EMPTY,
-            ended_at=float(NOW - 1860),  # 31 min ago
+            ended_at=time.time() - 1860,  # 31 min ago
         )
         conn.close()
 
@@ -537,7 +535,7 @@ class TestActionRun:
             conn,
             command=DESTRUCTIVE_ACTION_ID,
             options_json=CANONICAL_CLEAN_ACTORS,
-            ended_at=float(NOW - 600),
+            ended_at=time.time() - 600,
         )
         conn.close()
 
@@ -657,7 +655,7 @@ class TestActionRun:
         """
         from personalscraper.web.routes.maintenance import _spawn_runner
 
-        with patch("personalscraper.web.maintenance.service.subprocess.Popen") as mock_popen:
+        with patch("personalscraper.app.maintenance.service.subprocess.Popen") as mock_popen:
             _spawn_runner("abc123def456abc123def456ab", WRITE_ACTION_ID, CANONICAL_BUDGET, dry_run=False)
 
         call_kwargs = mock_popen.call_args[1]
@@ -668,7 +666,7 @@ class TestActionRun:
         assert env["PERSONALSCRAPER_RUN_UID"] == "abc123def456abc123def456ab"
 
         # Also verify the dry_run=True path.
-        with patch("personalscraper.web.maintenance.service.subprocess.Popen") as mock_popen:
+        with patch("personalscraper.app.maintenance.service.subprocess.Popen") as mock_popen:
             _spawn_runner("xyz9876543210xyz9876543210", DESTRUCTIVE_ACTION_ID, CANONICAL_CLEAN_EMPTY, dry_run=True)
 
         call_kwargs = mock_popen.call_args[1]

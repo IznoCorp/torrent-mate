@@ -7,9 +7,10 @@ Output format is the contract for future auto-download integration.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from personalscraper.conf.models.preferences import LibraryPrefs
+from personalscraper.core.languages import language_code
 from personalscraper.insights.models import (
     PRIORITY_HIGH,
     PRIORITY_LOW,
@@ -124,7 +125,8 @@ def _evaluate_movie(
 
     # Subtitle check
     if prefs.subtitles.required_languages:
-        missing = set(prefs.subtitles.required_languages) - set(f.subtitle_languages)
+        held = {language_code(language) for language in f.subtitle_languages}
+        missing = {language for language in prefs.subtitles.required_languages if language_code(language) not in held}
         if missing:
             reasons.append(f"Missing required subtitles: {', '.join(sorted(missing))}")
             priority = _max_priority(priority, PRIORITY_LOW)
@@ -288,7 +290,7 @@ def generate_recommendations(
     total_savings = sum(r.estimated_savings_gb or 0 for r in recommendations)
 
     return LibraryRecommendationResult(
-        generated_at=datetime.now(tz=timezone.utc).isoformat(),
+        generated_at=datetime.now(tz=UTC).isoformat(),
         total_recommendations=len(recommendations),
         estimated_total_savings_gb=round(total_savings, 1),
         items=recommendations,

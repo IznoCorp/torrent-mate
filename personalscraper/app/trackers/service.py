@@ -1,0 +1,203 @@
+"""The trackers' acts for a signed-in actor (K5 DESIGN § 2.1; § 18, DOIT-13, NE-DOIT-PAS-1).
+
+Each method authorises its actor against its operation, then asks the read models or the removal
+under it; none calls a tracker.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager, closing
+from typing import TYPE_CHECKING
+
+from personalscraper.acquire.events import BrokenObligationSeen
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.trackers.removal import DownloadRemoval, client_unavailable
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
+    from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedOrigin, MediaCrossSeedRead
+    from personalscraper.app.trackers.model import BrokenObligation, Tracker
+    from personalscraper.app.trackers.obligations import Obligation, ObligationsRead
+    from personalscraper.app.trackers.removal import Removal, _RemovableTorrentClient
+    from personalscraper.app.trackers.roster import TrackerRoster
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.identity import MediaRef
+
+    #: Borrows the download client for a removal; yields ``None`` when none is configured.
+    type RemovalSession = Callable[[], AbstractContextManager[_RemovableTorrentClient | None]]
+
+__all__ = ["DownloadService", "TrackerService"]
+
+log = get_logger("app.trackers.service")
+
+
+class TrackerService:
+    """``readTrackers`` and ``markBrokenObligationSeen``."""
+
+    def __init__(self, roster: TrackerRoster, *, bus: EventBus, clock: Callable[[], float] = time.time) -> None:
+        """Wire the acts.
+
+        Args:
+            roster: Reads the configured trackers and marks their broken obligations.
+            bus: The process's bus, where an obligation newly marked seen is published.
+            clock: Unix epoch seconds now, which dates a seen mark.
+        """
+        self._roster = roster
+        self._bus = bus
+        self._clock = clock
+
+    @requires("readTrackers")
+    def read(self, actor: Actor) -> tuple[Tracker, ...]:
+        """Read every configured tracker.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+
+        Returns:
+            The trackers, in the configuration's order.
+        """
+        return self._roster.read()
+
+    @requires("markBrokenObligationSeen")
+    def mark_broken_obligation_seen(self, actor: Actor, tracker: str, info_hash: str) -> BrokenObligation:
+        """Mark one broken obligation of a tracker seen.
+
+        Args:
+            actor: Who asks; needs ``trackers.control``.
+            tracker: The tracker's configured name.
+            info_hash: The torrent the obligation was owed on.
+
+        Returns:
+            The broken obligation as it now reads, marked seen.
+
+        Raises:
+            AppNotFound: ``tracker.broken_obligation_not_found``.
+        """
+        found = self._roster.mark_seen(tracker, info_hash, int(self._clock()))
+        if found is None:
+            raise AppNotFound(
+                "That tracker has no broken obligation on that torrent.",
+                code=RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND,
+            )
+        broken, marked = found
+        if marked:
+            self._bus.emit(BrokenObligationSeen(info_hash=broken.info_hash, source_tracker=tracker))
+        return broken
+
+
+class DownloadService:
+    """``readDownloads``, ``readObligations``, ``readMediaCrossSeed`` and ``removeDownload``."""
+
+    def __init__(
+        self,
+        downloads: DownloadsRead,
+        obligations: ObligationsRead,
+        media_cross_seed: MediaCrossSeedRead,
+        *,
+        config: Config,
+        session: RemovalSession,
+        open_store: Callable[[], AcquireStore],
+        event_bus: EventBus,
+        library_db: Path,
+    ) -> None:
+        """Wire the acts.
+
+        Args:
+            downloads: Reads the client's entries.
+            obligations: Reads the seed obligations.
+            media_cross_seed: Reads the cross-seed of a medium's torrents.
+            config: The loaded configuration, which the removal guards the library by.
+            session: Borrows the download client for one removal.
+            open_store: Opens ``acquire.db`` for one removal; the store is closed after it.
+            event_bus: The bus the removal's events are emitted on.
+            library_db: Absolute path of ``library.db``, whose destructive journal records the deletions.
+        """
+        self._downloads = downloads
+        self._obligations = obligations
+        self._media_cross_seed = media_cross_seed
+        self._config = config
+        self._session = session
+        self._open_store = open_store
+        self._event_bus = event_bus
+        self._library_db = library_db
+
+    @requires("readDownloads")
+    def read(self, actor: Actor) -> Downloads:
+        """Read every entry of the download client.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+
+        Returns:
+            The entries, ``client_available`` false and none when no client answers.
+        """
+        return self._downloads.read()
+
+    @requires("readObligations")
+    def read_obligations(self, actor: Actor) -> tuple[Obligation, ...]:
+        """Read every seed obligation.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+
+        Returns:
+            The obligations, newest first.
+        """
+        return self._obligations.read()
+
+    @requires("readMediaCrossSeed")
+    def read_media_cross_seed(self, actor: Actor, ref: MediaRef) -> tuple[MediaCrossSeedOrigin, ...]:
+        """Read the cross-seed of a medium's torrents.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+            ref: The medium, by the id it is asked with.
+
+        Returns:
+            Its origin torrents in the client with their pairs; empty when it has none.
+
+        Raises:
+            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
+        """
+        origins = self._media_cross_seed.read(ref)
+        if origins is None:
+            raise client_unavailable()
+        return origins
+
+    @requires("removeDownload")
+    def remove(self, actor: Actor, info_hash: str, delete_files: bool) -> Removal:
+        """Remove an entry and its siblings from the download client.
+
+        Args:
+            actor: Who asks; needs ``trackers.control``.
+            info_hash: The entry's hash.
+            delete_files: Whether the files leave the disk with it.
+
+        Returns:
+            What the removal did.
+
+        Raises:
+            DownloadNotFound: ``download.not_found``, no entry of this instance holds that hash.
+            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
+        """
+        try:
+            with self._session() as client:
+                if client is None:
+                    raise client_unavailable()
+                with closing(self._open_store()) as store:
+                    removal = DownloadRemoval(self._config, client, store, self._event_bus, library_db=self._library_db)
+                    return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
+        except TORRENT_LISTING_ERRORS as exc:
+            # The type only: a connection error's text carries the client's URL.
+            log.warning("app.trackers.service.client_unavailable", error=type(exc).__name__)
+            raise client_unavailable() from None

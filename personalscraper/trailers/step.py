@@ -17,6 +17,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.reports.trailers import TrailersDetails
 
 if TYPE_CHECKING:
@@ -59,7 +60,7 @@ def run_trailers(
     skip_trailers: bool = False,
     *,
     event_bus: EventBus,
-    registry: "ProviderRegistry",
+    registry: ProviderRegistry,
 ) -> StepReport:
     """Run the trailers pipeline step for all staged media items.
 
@@ -215,7 +216,12 @@ def run_trailers(
                 details={"reason": "state_locked", "holder_pid": str(exc.holder_pid or "")},
             )
         )
-        return StepReport(name="trailers", error_count=1, status="error")
+        return StepReport(
+            name="trailers",
+            error_count=1,
+            status="error",
+            reasons=[StepReason(StepReasonCode.TRAILERS_STATE_LOCKED)],
+        )
 
     except OSError as exc:
         # Ops-transient filesystem error (disk full, read-only fs, NFS stale
@@ -242,9 +248,10 @@ def run_trailers(
             error_count=1,
             status="error",
             details=[f"state write failed: {exc.strerror}"],
+            reasons=[StepReason(StepReasonCode.TRAILERS_STATE_WRITE_FAILED, {"errorClass": type(exc).__name__})],
         )
 
-    except Exception as exc:  # noqa: BLE001 — last-resort guard so the pipeline can dispatch
+    except Exception as exc:  # last-resort guard so the pipeline can dispatch
         logger.exception(
             "trailers_step_crashed",
             error=str(exc),
@@ -258,4 +265,9 @@ def run_trailers(
                 details={"reason": "crashed", "error_type": type(exc).__name__},
             )
         )
-        return StepReport(name="trailers", error_count=1, status="error")
+        return StepReport(
+            name="trailers",
+            error_count=1,
+            status="error",
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
+        )

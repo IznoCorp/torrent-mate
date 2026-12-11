@@ -1,0 +1,761 @@
+"""The supervisor's domain: a request to run, the lease that authorises starting it — and the rules they carry.
+
+A :class:`RunRequest` is one asked run in the queue; its rules are methods, so no service holds an
+``if`` on its state: coalescing (:meth:`~RunRequest.joins`), the legal moves
+(:meth:`~RunRequest.wait`, :meth:`~RunRequest.admit`, :meth:`~RunRequest.record_worker`,
+:meth:`~RunRequest.back_to_queue`, :meth:`~RunRequest.settle`, :meth:`~RunRequest.abandon`) and
+staleness (:meth:`~RunRequest.stale`). A move the state machine does not allow raises
+:class:`RunRequestStateError`: a programming error of the caller, never an answer on the wire.
+
+The :class:`Lease` is the supervisor's authority to start a run: live until its expiry, claimable
+once it is not, or once its holder is gone from this machine (another machine's lease only lapses).
+
+Every timestamp is epoch ``time.time()``. The uid is typed (``RunUid``, in ``ids``).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from typing import Final
+
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.core.identity import ItemId
+
+#: Seconds between two heartbeats of a running worker.
+HEARTBEAT_INTERVAL_S: Final = 30.0
+
+#: A running request whose last heartbeat is older than this many seconds is stale (three heartbeats).
+STALE_AFTER_S: Final = 3 * HEARTBEAT_INTERVAL_S
+
+#: How long a claimed or renewed lease lives, in seconds.
+LEASE_TTL_S: Final = 60.0
+
+
+class RunKind(StrEnum):
+    """What a request asks for."""
+
+    PIPELINE = "pipeline"
+    RESCRAPE = "rescrape"
+    ACQUISITION = "acquisition"
+    TUNNEL = "tunnel"
+    #: A live write or destructive maintenance action.
+    MAINTENANCE = "maintenance"
+    #: A scheduled job, or a read-only or dry maintenance action.
+    JOB = "job"
+    #: One origin torrent offered to the other trackers.
+    CROSS_SEED = "cross_seed"
+
+    @property
+    def lane(self) -> Lane:
+        """The lane the supervisor admits this kind in.
+
+        Returns:
+            :attr:`Lane.ACQUISITION` for an acquisition pass, :attr:`Lane.TUNNEL` for a tunnel,
+            :attr:`Lane.JOBS` for a job, :attr:`Lane.CROSS_SEED` for a cross-seed,
+            :attr:`Lane.PIPELINE` for the rest.
+        """
+        if self is RunKind.ACQUISITION:
+            return Lane.ACQUISITION
+        if self is RunKind.TUNNEL:
+            return Lane.TUNNEL
+        if self is RunKind.JOB:
+            return Lane.JOBS
+        if self is RunKind.CROSS_SEED:
+            return Lane.CROSS_SEED
+        return Lane.PIPELINE
+
+
+class Lane(StrEnum):
+    """One queue the supervisor admits from (DESIGN O-5 A; K4b DESIGN § 2.3).
+
+    The pipeline lane holds the runs, the rescrapes and the maintenance writes, which take
+    ``pipeline.lock``: one at a time.
+    The acquisition lane holds the detect, prime, search and grab passes, which take none: one at a
+    time, beside the pipeline's, so a grab never waits behind a whole run, nor a run behind a grab.
+    The tunnel lane holds the tunnels, each under its own tunnel lock: up to
+    ``pipeline.tunnels.max_parallel`` at once, never beside a pipeline-lane request.
+    The jobs lane holds the scheduled jobs and the maintenance actions that write nothing, which take no
+    lock: two at once, at most one heavy job, never two identical ones.
+    The cross-seed lane holds the cross-seed checks, which take no lock: one at a time, beside every
+    other lane (K6 DESIGN § 2.5).
+    """
+
+    PIPELINE = "pipeline"
+    ACQUISITION = "acquisition"
+    TUNNEL = "tunnel"
+    JOBS = "jobs"
+    CROSS_SEED = "cross_seed"
+
+    @property
+    def kinds(self) -> tuple[RunKind, ...]:
+        """The request kinds admitted in this lane.
+
+        Returns:
+            Every :class:`RunKind` whose :attr:`~RunKind.lane` is this one.
+        """
+        return tuple(kind for kind in RunKind if kind.lane is self)
+
+
+class JobKind(StrEnum):
+    """What an acquisition request runs."""
+
+    DETECT = "detect"
+    PRIME = "prime"
+    SEARCH = "search"
+    GRAB = "grab"
+
+
+class TunnelAction(StrEnum):
+    """What a tunnel request asks of its tunnel."""
+
+    #: Climb from the tunnel's first rung (or the one it was left on).
+    START = "start"
+    #: Climb on from the rung its block was lifted on.
+    RESUME = "resume"
+    #: Climb back from the scrape.
+    RESCRAPE = "rescrape"
+
+
+@dataclass(frozen=True)
+class TunnelJob:
+    """What a tunnel request is asked to run: one tunnel, from where its action says.
+
+    Attributes:
+        action: Start, resume or rescrape.
+        tunnel_id: The tunnel (its opaque id, ``app.tunnels.model.TunnelId``).
+    """
+
+    action: TunnelAction
+    tunnel_id: str
+
+
+@dataclass(frozen=True)
+class MaintenanceJob:
+    """What a maintenance request, or a job request, is asked to run: one maintenance action.
+
+    Attributes:
+        action: The action's id in the maintenance catalogue.
+        dry_run: Preview the action without modifying anything.
+    """
+
+    action: str
+    dry_run: bool
+
+
+@dataclass(frozen=True)
+class ScheduledJob:
+    """What a job request is asked to run: one job of the schedule.
+
+    Attributes:
+        job: The job's id.
+    """
+
+    job: str
+
+
+class CrossSeedAct(StrEnum):
+    """What a cross-seed request does with its origin torrent."""
+
+    #: Look for it on the other trackers.
+    SEARCH = "search"
+    #: Publish it on one tracker.
+    UPLOAD = "upload"
+    #: Have one tracker keep it as a draft.
+    DRAFT = "draft"
+    #: Ask one tracker what became of a publication or a draft.
+    FOLLOW = "follow"
+
+
+#: The acts a person confirms, each sending the torrent to a tracker once at most.
+_PUBLISHING: Final = frozenset({CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT})
+
+
+@dataclass(frozen=True)
+class CrossSeedJob:
+    """What a cross-seed request is asked to run: one origin torrent, offered elsewhere.
+
+    Attributes:
+        info_hash: The origin's hash.
+        tracker: The one tracker asked; ``None`` for every tracker still due (a search only).
+        by_hand: Whether a person asks it.
+        act: Search, upload, draft or follow-up; a request stored without one is a search.
+        sheet_digest: The digest of the sheet the person read; an upload or a draft only.
+        asked_by: The account that confirmed it; an upload or a draft only.
+    """
+
+    info_hash: str
+    tracker: str | None
+    by_hand: bool
+    act: CrossSeedAct = CrossSeedAct.SEARCH
+    sheet_digest: str | None = None
+    asked_by: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a job no worker could run.
+
+        Raises:
+            ValueError: An upload or a draft without its tracker, digest or account; a follow-up
+                without its tracker.
+        """
+        if self.act in _PUBLISHING and None in (self.tracker, self.sheet_digest, self.asked_by):
+            raise ValueError(f"a {self.act} needs a tracker, the sheet's digest and the account")
+        if self.act is CrossSeedAct.FOLLOW and self.tracker is None:
+            raise ValueError("a follow-up needs a tracker")
+
+
+class RunTrigger(StrEnum):
+    """Who asked: the codes the ``run_request.trigger`` column and the events carry."""
+
+    COMPLETION = "completion"
+    SAFETY_NET = "safety_net"
+    MANUAL = "manual"
+    WEB = "web"
+    CLI = "cli"
+    SCRAPE_RESOLVE = "scrape-resolve"
+    #: Nobody asked: the consequence of another act (a reassign, a re-projection of the rights), asked as the system.
+    SYSTEM = "system"
+    #: A cadence came due.
+    SCHEDULE = "schedule"
+
+
+class RequestState(StrEnum):
+    """Where a request stands in its life."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SETTLED = "settled"
+
+
+class Settlement(StrEnum):
+    """How a request ended."""
+
+    SUCCESS = "success"
+    ERROR = "error"
+    KILLED = "killed"
+    INTERRUPTED = "interrupted"
+    ABANDONED = "abandoned"
+
+
+class WaitReason(StrEnum):
+    """Why a queued request is not running yet; ``supervisor_absent`` is derived at read time, never stored."""
+
+    BEHIND_RUN = "behind_run"
+    PIPELINE_LOCK_HELD = "pipeline_lock_held"
+    PAUSED = "paused"
+    WORKER_START_FAILED = "worker_start_failed"
+    #: The day's cross-seed searches are spent.
+    QUOTA_SPENT = "quota_spent"
+    SUPERVISOR_ABSENT = "supervisor_absent"
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    """What a pipeline run or an item rescrape is asked to do.
+
+    Attributes:
+        dry_run: Preview the run without modifying files.
+        skip_trailers: Skip the trailers step.
+        continue_on_trailer_error: Carry on when the trailers step fails.
+        no_post_maintenance: Skip the post-run maintenance.
+        item_id: The ``media_item`` row of a rescrape; ``None`` for a pipeline run.
+    """
+
+    dry_run: bool = False
+    skip_trailers: bool = False
+    continue_on_trailer_error: bool = False
+    no_post_maintenance: bool = False
+    item_id: ItemId | None = None
+
+
+@dataclass(frozen=True)
+class AcquisitionJob:
+    """What an acquisition request is asked to run: one pass of the acquisition engine, whole or for one follow.
+
+    A ``prime`` is the amorce of one follow: its detect, then its search, then its grab.
+
+    Attributes:
+        kind: The pass.
+        followed_id: The follow the pass is scoped to (its ``followed_series`` row); ``None`` for a whole pass
+            (the scheduled ones, DESIGN O-15 B).
+        limit: The most items the pass attempts; ``None`` for no cap. A search or a grab only.
+        release: The release name the grab is asked to take; ``None`` for the engine's own pick.
+            A grab of one follow only.
+        wanted_id: The ``wanted`` row the person's pick was made on, the one row the named release is asked
+            of; ``None`` finds it from the stored candidates. Beside a release only.
+        release_id: The handle of the very release picked on that row, so two releases published under one
+            name are two asks and only the one picked is taken. Beside a wanted row only.
+    """
+
+    kind: JobKind
+    followed_id: int | None = None
+    limit: int | None = None
+    release: str | None = None
+    wanted_id: int | None = None
+    release_id: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a job no pass can run.
+
+        Raises:
+            ValueError: A ``prime`` with no follow, a limit on a pass that takes none or below 1, a release
+                on anything but the grab of one follow, a wanted row with no release, a release handle with no
+                wanted row.
+        """
+        if self.kind is JobKind.PRIME and self.followed_id is None:
+            raise ValueError("a prime is the amorce of one follow: it needs a followed_id")
+        if self.limit is not None and (self.limit < 1 or self.kind not in (JobKind.SEARCH, JobKind.GRAB)):
+            raise ValueError(f"a limit is a positive cap on a search or a grab, not {self.limit} on a {self.kind}")
+        if self.release is not None and (self.kind is not JobKind.GRAB or self.followed_id is None):
+            raise ValueError("a release is asked of the grab of one follow")
+        if self.wanted_id is not None and self.release is None:
+            raise ValueError("a wanted row binds a named release: it needs a release")
+        if self.release_id is not None and self.wanted_id is None:
+            raise ValueError("a release handle names a release on one wanted row: it needs a wanted_id")
+
+
+#: What a request may be asked to do, by one kind or another.
+type Asked = RunOptions | AcquisitionJob | TunnelJob | MaintenanceJob | ScheduledJob | CrossSeedJob
+
+#: What each kind may carry.
+_CARRIES: Final[dict[RunKind, tuple[type[Asked], ...]]] = {
+    RunKind.PIPELINE: (RunOptions,),
+    RunKind.RESCRAPE: (RunOptions,),
+    RunKind.ACQUISITION: (AcquisitionJob,),
+    RunKind.TUNNEL: (TunnelJob,),
+    RunKind.MAINTENANCE: (MaintenanceJob,),
+    RunKind.JOB: (ScheduledJob, MaintenanceJob),
+    RunKind.CROSS_SEED: (CrossSeedJob,),
+}
+
+
+def _canonical(options: Asked) -> str:
+    """The canonical text of what a request asks: sorted keys, so two equal asks have equal text.
+
+    Args:
+        options: The run's flags, or the acquisition, tunnel, maintenance, scheduled or cross-seed job.
+
+    Returns:
+        Its JSON.
+    """
+    return json.dumps(asdict(options), sort_keys=True)
+
+
+class RunRequestStateError(Exception):
+    """A request was asked to make a move its state does not allow (a programming error, never a wire answer)."""
+
+
+@dataclass
+class RunRequest:
+    """One asked run in the queue; it carries the rules of its own life.
+
+    Attributes:
+        uid: Its key.
+        kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write, a job
+            or a cross-seed.
+        trigger: Who asked.
+        options_json: What was asked, canonical (sorted keys): two equal asks have equal text.
+        asked_by: The account that asked.
+        asked_at: When it was asked (epoch); the queue is FIFO on it.
+        state: Queued, running or settled.
+        admitted_at: When it was admitted (epoch), just before its worker is started; ``None`` while queued.
+        worker_pid: Its worker's process id; ``None`` while queued, and while running until the
+            started worker's pid is recorded.
+        heartbeat_at: The worker's last sign of life (epoch); ``None`` while queued.
+        settled_at: When it ended (epoch); ``None`` until settled.
+        settlement: How it ended; ``None`` until settled.
+        wait_reason: Why it waits, when it does; ``None`` otherwise.
+        read_state: The state the request was last read or saved in (not part of its identity): the
+            repository's compare-and-set writes only over a row still in that state.
+    """
+
+    uid: RunUid
+    kind: RunKind
+    trigger: RunTrigger
+    options_json: str
+    asked_by: AccountId
+    asked_at: float
+    state: RequestState = RequestState.QUEUED
+    admitted_at: float | None = None
+    worker_pid: int | None = None
+    heartbeat_at: float | None = None
+    settled_at: float | None = None
+    settlement: Settlement | None = None
+    wait_reason: WaitReason | None = None
+    read_state: RequestState = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        """Remember the state the request was built in (a stored row, or a new ask)."""
+        self.read_state = self.state
+
+    @classmethod
+    def ask(
+        cls,
+        kind: RunKind,
+        trigger: RunTrigger,
+        options: Asked,
+        asked_by: AccountId,
+        now: float,
+        uid: RunUid | None = None,
+    ) -> RunRequest:
+        """Make a new request, queued.
+
+        Args:
+            kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write,
+                a job or a cross-seed.
+            trigger: Who asks.
+            options: What the run is asked to do: an :class:`AcquisitionJob` for an acquisition pass,
+                a :class:`TunnelJob` for a tunnel, a :class:`MaintenanceJob` for a maintenance write,
+                a :class:`ScheduledJob` or a :class:`MaintenanceJob` for a job, a :class:`CrossSeedJob`
+                for a cross-seed, :class:`RunOptions` for the others.
+            asked_by: The account that asks.
+            now: The epoch of the ask.
+            uid: The request's key when the caller already minted one (it is kept); ``None`` for a new one.
+
+        Returns:
+            The queued request, under *uid* or a fresh uid.
+
+        Raises:
+            ValueError: If *options* is not the kind of options *kind* takes.
+        """
+        if type(options) not in _CARRIES[kind]:
+            raise ValueError(f"a {kind} request cannot carry {type(options).__name__}")
+        return cls(
+            uid=RunUid(uuid.uuid4().hex) if uid is None else uid,
+            kind=kind,
+            trigger=trigger,
+            options_json=_canonical(options),
+            asked_by=asked_by,
+            asked_at=now,
+        )
+
+    @property
+    def options(self) -> RunOptions:
+        """What a pipeline run or a rescrape was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is neither: an acquisition request carries a :attr:`job`, a
+                tunnel a :attr:`tunnel_job`, a maintenance write or a job an :attr:`asked_job`.
+        """
+        if self.kind not in (RunKind.PIPELINE, RunKind.RESCRAPE):
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries a job, not options")
+        data = json.loads(self.options_json)
+        if data["item_id"] is not None:
+            data["item_id"] = ItemId(data["item_id"])
+        return RunOptions(**data)
+
+    @property
+    def job(self) -> AcquisitionJob:
+        """What an acquisition pass was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is not an acquisition request.
+        """
+        if self.kind is not RunKind.ACQUISITION:
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries options, not a job")
+        data = json.loads(self.options_json)
+        return AcquisitionJob(kind=JobKind(data["kind"]), **{k: v for k, v in data.items() if k != "kind"})
+
+    @property
+    def tunnel_job(self) -> TunnelJob:
+        """What a tunnel request was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is not a tunnel request.
+        """
+        if self.kind is not RunKind.TUNNEL:
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no tunnel job")
+        data = json.loads(self.options_json)
+        return TunnelJob(action=TunnelAction(data["action"]), tunnel_id=str(data["tunnel_id"]))
+
+    @property
+    def asked_job(self) -> MaintenanceJob | ScheduledJob:
+        """What a maintenance write or a job was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is neither a maintenance request nor a job.
+        """
+        if self.kind not in (RunKind.MAINTENANCE, RunKind.JOB):
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no maintenance or job")
+        data = json.loads(self.options_json)
+        return ScheduledJob(**data) if "job" in data else MaintenanceJob(**data)
+
+    @property
+    def cross_seed_job(self) -> CrossSeedJob:
+        """What a cross-seed request was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is not a cross-seed request.
+        """
+        if self.kind is not RunKind.CROSS_SEED:
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no cross-seed job")
+        data = json.loads(self.options_json)
+        act = CrossSeedAct(data.pop("act", CrossSeedAct.SEARCH))
+        return CrossSeedJob(act=act, **data)
+
+    @property
+    def cross_seed_rank(self) -> int:
+        """Where a cross-seed request stands in its lane, the lowest first (K6 DESIGN § 2.5).
+
+        Returns:
+            0 for one asked by hand, an upload and a draft included, 1 for a completion's, 2 for the
+            schedule's and any other.
+
+        Raises:
+            RunRequestStateError: If this is not a cross-seed request.
+        """
+        job = self.cross_seed_job
+        if job.by_hand or job.act in _PUBLISHING:
+            return 0
+        return 1 if self.trigger is RunTrigger.COMPLETION else 2
+
+    def joins(self, other: RunRequest) -> bool:
+        """Whether this ask is answered by *other*, a request already in the queue.
+
+        A pipeline run sweeps the whole staging, so an ask equal in kind and options to a request
+        still queued joins it; a running one does not absorb it (new arrivals may have come). An
+        acquisition pass follows the same rule (a running pass has already read the queue it works
+        on), and so do a maintenance write and a job: another action, mode or job is another ask.
+        A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
+        queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
+        request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
+        a rescrape: a start or a resume may run past the scrape, so it is no duplicate of one. A
+        cross-seed search or follow-up joins a queued request of the same act, hash and tracker,
+        whoever asked either (:meth:`promote` keeps the higher rank); an ask for every tracker is not
+        an ask for one. An upload or a draft joins nothing: its asker's service refuses a second one.
+        Never a refusal: an ask that does not join is queued.
+
+        Args:
+            other: The request to join.
+
+        Returns:
+            ``True`` when *other* answers this ask.
+        """
+        if self.kind is not other.kind:
+            return False
+        if self.kind is RunKind.TUNNEL:
+            mine, theirs = self.tunnel_job, other.tunnel_job
+            return (
+                theirs.tunnel_id == mine.tunnel_id
+                and other.state in (RequestState.QUEUED, RequestState.RUNNING)
+                and (mine.action is not TunnelAction.RESCRAPE or theirs.action is TunnelAction.RESCRAPE)
+            )
+        if self.kind is RunKind.RESCRAPE:
+            item_id = self.options.item_id
+            return (
+                item_id is not None
+                and other.options.item_id == item_id
+                and other.state in (RequestState.QUEUED, RequestState.RUNNING)
+            )
+        if self.kind is RunKind.CROSS_SEED:
+            asked, queued = self.cross_seed_job, other.cross_seed_job
+            return (
+                asked.act not in _PUBLISHING
+                and other.state is RequestState.QUEUED
+                and (queued.act, queued.info_hash, queued.tracker) == (asked.act, asked.info_hash, asked.tracker)
+            )
+        return other.state is RequestState.QUEUED and other.options_json == self.options_json
+
+    def promote(self, asked: RunRequest) -> bool:
+        """Give a queued cross-seed request the rank of an ask that joins it, when that one is higher.
+
+        The one request left then runs as the higher of the two asks: a search a person asks is never
+        left behind the schedule's, nor loses its ``by_hand``.
+
+        Args:
+            asked: The ask that joins this request.
+
+        Returns:
+            ``True`` when this request took the ask's trigger and ``by_hand``.
+
+        Raises:
+            RunRequestStateError: If either is not a cross-seed request, or this one is not queued.
+        """
+        self._require(RequestState.QUEUED, "promote")
+        if asked.cross_seed_rank >= self.cross_seed_rank:
+            return False
+        self.trigger = asked.trigger
+        self.options_json = asked.options_json
+        return True
+
+    def wait(self, reason: WaitReason) -> None:
+        """Record why it still waits: it stays ``queued``.
+
+        Args:
+            reason: Why it waits; never ``supervisor_absent``, which is derived at read time.
+
+        Raises:
+            RunRequestStateError: If it is not queued.
+            ValueError: If *reason* is ``supervisor_absent``.
+        """
+        self._require(RequestState.QUEUED, "wait")
+        if reason is WaitReason.SUPERVISOR_ABSENT:
+            raise ValueError(f"{reason} is derived at read time, never recorded on request {self.uid}")
+        self.wait_reason = reason
+
+    def admit(self, pid: int | None, now: float) -> None:
+        """Start it: ``queued`` → ``running``, under its worker's process id.
+
+        The supervisor admits with no pid, saves, and only then starts the worker
+        (:meth:`record_worker` names it): a worker never runs on a request still queued.
+
+        Args:
+            pid: The worker's process id; ``None`` while the worker is not started yet.
+            now: The epoch of the admission; also its first heartbeat.
+
+        Raises:
+            RunRequestStateError: If it is not queued.
+        """
+        self._require(RequestState.QUEUED, "admit")
+        self.state = RequestState.RUNNING
+        self.worker_pid = pid
+        self.admitted_at = now
+        self.heartbeat_at = now
+        self.wait_reason = None
+
+    def record_worker(self, pid: int) -> None:
+        """Name the worker started for it, once the admission was saved.
+
+        Args:
+            pid: The worker's process id.
+
+        Raises:
+            RunRequestStateError: If it is not running.
+        """
+        self._require(RequestState.RUNNING, "record the worker of")
+        self.worker_pid = pid
+
+    def rescrape_instead(self) -> None:
+        """Turn a queued tunnel request into a rescrape of its tunnel: the rescrape asked over it runs in its place.
+
+        Raises:
+            RunRequestStateError: If it is not a tunnel request, or not queued (a running one may be
+                past the scrape: the rescrape is then a request of its own).
+        """
+        self._require(RequestState.QUEUED, "turn into a rescrape")
+        self.options_json = _canonical(TunnelJob(TunnelAction.RESCRAPE, self.tunnel_job.tunnel_id))
+
+    def back_to_queue(self, reason: WaitReason) -> None:
+        """Send it back: ``running`` → ``queued`` (its worker lost ``pipeline.lock``), waiting for *reason*.
+
+        Args:
+            reason: Why it waits.
+
+        Raises:
+            RunRequestStateError: If it is not running.
+        """
+        self._require(RequestState.RUNNING, "send back")
+        self.state = RequestState.QUEUED
+        self.worker_pid = None
+        self.admitted_at = None
+        self.heartbeat_at = None
+        self.wait_reason = reason
+
+    def settle(self, settlement: Settlement, now: float) -> None:
+        """End it: ``running`` → ``settled``.
+
+        Args:
+            settlement: How it ended.
+            now: The epoch it ended.
+
+        Raises:
+            RunRequestStateError: If it is not running.
+        """
+        self._require(RequestState.RUNNING, "settle")
+        self.state = RequestState.SETTLED
+        self.settlement = settlement
+        self.settled_at = now
+
+    def abandon(self, now: float) -> None:
+        """Give it up before any worker ran: ``queued`` → ``settled`` (``abandoned``), never admitted.
+
+        Args:
+            now: The epoch it was given up.
+
+        Raises:
+            RunRequestStateError: If it is not queued.
+        """
+        self._require(RequestState.QUEUED, "abandon")
+        self.state = RequestState.SETTLED
+        self.settlement = Settlement.ABANDONED
+        self.settled_at = now
+        self.wait_reason = None
+
+    def stale(self, now: float) -> bool:
+        """Whether it is running and its worker has not shown a sign of life for three heartbeats.
+
+        Args:
+            now: The epoch to judge at.
+
+        Returns:
+            ``True`` when it is running and its last heartbeat is older than ``STALE_AFTER_S``.
+        """
+        if self.state is not RequestState.RUNNING or self.heartbeat_at is None:
+            return False
+        return now - self.heartbeat_at > STALE_AFTER_S
+
+    def _require(self, state: RequestState, move: str) -> None:
+        """Refuse a move out of any state but *state*.
+
+        Args:
+            state: The one state the move starts from.
+            move: The move's name, for the message.
+
+        Raises:
+            RunRequestStateError: If the request is not in *state*.
+        """
+        if self.state is not state:
+            raise RunRequestStateError(f"cannot {move} request {self.uid}: it is {self.state}, not {state}")
+
+
+@dataclass(frozen=True)
+class Lease:
+    """The supervisor's authority to start a run: at most one exists.
+
+    Attributes:
+        holder_pid: The supervisor's process id.
+        holder_host: The machine it runs on.
+        taken_at: When it was first claimed (epoch).
+        renewed_at: When it was last renewed (epoch).
+        expires_at: When it lapses (epoch).
+    """
+
+    holder_pid: int
+    holder_host: str
+    taken_at: float
+    renewed_at: float
+    expires_at: float
+
+    def live(self, now: float) -> bool:
+        """Whether it still authorises its holder.
+
+        Args:
+            now: The epoch to judge at.
+
+        Returns:
+            ``True`` while *now* is before its expiry.
+        """
+        return self.expires_at > now
+
+    def claimable(self, now: float, pid_alive: Callable[[int], bool], this_host: str) -> bool:
+        """Whether another supervisor may take it over: it has lapsed, or its holder is gone from this machine.
+
+        A process id only means something on its own machine, so the dead-holder takeover (PM2
+        restarts the supervisor at once) applies to this machine's lease only; another host's
+        lease is claimable on expiry alone.
+
+        Args:
+            now: The epoch to judge at.
+            pid_alive: Whether a process id names a live process of this machine.
+            this_host: The host of the would-be claimer.
+
+        Returns:
+            ``True`` when it is not live, or it is this host's and its holder process no longer runs.
+        """
+        if not self.live(now):
+            return True
+        return self.holder_host == this_host and not pid_alive(self.holder_pid)

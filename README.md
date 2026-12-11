@@ -67,7 +67,7 @@ cd torrent-mate
 
 # 2. Python 3.12+ (géré via pyenv) + installation editable avec les extras dev
 pyenv local 3.12.4                     # ou toute version 3.12+
-pip install -e ".[dev]"
+uv sync --locked --extra dev           # .venv depuis uv.lock ; l'activer, ou préfixer les commandes par `uv run`
 
 # 3. Hooks git (une seule fois par clone — configure core.hooksPath)
 ./hooks/install.sh
@@ -76,7 +76,7 @@ pip install -e ".[dev]"
 torrentmate init-config
 
 # 5. Renseigner les secrets dans .env (clés API TMDB/TVDB, credentials qBittorrent,
-#    passkeys trackers, TELEGRAM_*, HEALTHCHECK_URL, WEB_JWT_SECRET, …)
+#    passkeys trackers, HEALTHCHECK_URL, WEB_JWT_SECRET, …)
 cp .env.example .env
 $EDITOR .env
 
@@ -120,7 +120,7 @@ Voir [INSTALLATION.md](INSTALLATION.md) pour les instructions détaillées (pré
 - **Watcher** — daemon PM2 qui déclenche le pipeline à chaque nouveau torrent terminé.
 - **Bandes-annonces** — découverte TMDB → YouTube, téléchargement yt-dlp, placement conforme Plex.
 - **TorrentMate (PWA)** — pilotage et observation temps réel du pipeline depuis le web, installable sur mobile et desktop.
-- **Health-check + notifications** — monitoring local horaire (PM2) et alertes Telegram.
+- **Health-check + notifications** — monitoring local horaire (PM2) et notifications push.
 
 ## Structure du projet
 
@@ -172,7 +172,7 @@ torrentmate grab --dry-run           # Prendre les items disponibles (prévisual
 # Interface web + supervision
 torrentmate web                      # Daemon TorrentMate (SPA + API + WebSocket)
 torrentmate web set-password         # Générer le hash scrypt + secret JWT
-torrentmate health-check             # Monitoring local (liveness + logs) → Telegram
+torrentmate health-check             # Monitoring local (liveness + logs) → push
 torrentmate info                     # Version, chemins config, état des disques
 
 # Configuration
@@ -232,7 +232,3 @@ Les disques de stockage sont montés en **NTFS via macFUSE + ntfs-3g** (Homebrew
 - **tenacity** — Retry avec backoff pour les appels API
 - **json5** — Fichiers de configuration avec commentaires
 - **xxhash** — Hashing rapide pour la détection de doublons
-
-## Licence
-
-MIT

@@ -8,8 +8,11 @@ and ``structural_match`` without any parsing mocks.
 
 from __future__ import annotations
 
+import dataclasses
+import itertools
 import logging
-from collections.abc import Iterator, Sequence
+import time
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -21,19 +24,36 @@ from personalscraper.acquire.cross_seed import CrossSeedResult, CrossSeedService
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
-from personalscraper.api._units import ByteSize
 from personalscraper.api.torrent._base import TorrentItem, TorrentSource
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import (
+    TorrentClientEntry,
+    TorrentConfig,
+    TrackerConfig,
+    TrackerEconomyConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.tags import SEED_PURE
+from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.core.units import ByteSize
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+from tests.fixtures.torrent_scope import (
+    OTHER_CATEGORY,
+    OTHER_CATEGORY_HASH,
+    PREPROD_HASH,
+    PROD_HASH,
+    PRODUCTION_TORRENT_CONFIG,
+    SCOPE,
+    SCOPED_TORRENT_CONFIG,
+    UNSCOPED_TORRENT_CONFIG,
+    torrent,
+)
 
 # ---------------------------------------------------------------------------
 # Bencode helpers — craft minimal valid .torrent bytes
@@ -73,6 +93,7 @@ def make_torrent_bytes(
     files: list[tuple[str, int]] | None = None,
     piece_length: int = 262144,
     meta_version: int | None = None,
+    source: str | None = None,
 ) -> bytes:
     """Craft a minimal valid ``.torrent`` file as bencoded bytes.
 
@@ -87,6 +108,7 @@ def make_torrent_bytes(
             ``length=1000`` entry.
         piece_length: ``info.piece length`` in bytes.
         meta_version: Optional ``info.meta version`` integer (v2 hybrid marker).
+        source: Optional ``info.source`` marker a private tracker adds: the same layout under another info-hash.
 
     Returns:
         Raw bencoded bytes suitable for ``TorrentSource.from_file``.
@@ -112,6 +134,8 @@ def make_torrent_bytes(
 
     if meta_version is not None:
         info_items.append((b"meta version", _bencode_int(meta_version)))
+    if source is not None:
+        info_items.append((b"source", _bencode_str(source.encode())))
 
     torrent = _bencode_dict_items(
         [
@@ -127,7 +151,7 @@ def make_torrent_bytes(
 # ---------------------------------------------------------------------------
 
 _TRACKER_C411 = "c411"
-_TRACKER_TR4KER = "tr4ker"
+_TRACKER_DRAUPNIRR = "draupnirr"
 
 _SOURCE_HASH = "abc123def4567890abc123def4567890abc123de"  # 40-char hex
 _CANDIDATE_HASH = "def456abc1237890def456abc1237890def456ab"
@@ -197,10 +221,10 @@ def make_config(
     if tracker_providers is None:
         tracker_providers = {
             _TRACKER_C411: _tracker_provider(),
-            _TRACKER_TR4KER: _tracker_provider(),
+            _TRACKER_DRAUPNIRR: _tracker_provider(),
         }
     if tracker_priority is None:
-        tracker_priority = [_TRACKER_C411, _TRACKER_TR4KER]
+        tracker_priority = [_TRACKER_C411, _TRACKER_DRAUPNIRR]
 
     return Config(
         paths=PathConfig(
@@ -256,11 +280,13 @@ class FakeTorrentClient:
         self._props: dict[str, dict[str, object]] = {}
         # Call records for assertions.
         self.injected: list[tuple[bytes, str, bool, bool]] = []  # (bytes, save_path, recheck, paused)
+        self.injected_scope: list[tuple[str | None, list[str]]] = []  # (category, tags) per injection
         self.injected_hashes: list[str] = []
         self.resumed: list[str] = []
         self.deleted: list[tuple[str, bool]] = []  # (hash, delete_files)
         self.tags_added: dict[str, set[str]] = {}  # hash -> set of tags
         self.tags_removed: dict[str, set[str]] = {}  # hash -> set of tags
+        self.by_hashes_calls: list[set[str]] = []  # hash sets ``get_by_hashes`` was asked for
 
     # -- Seeding helpers ------------------------------------------------------
 
@@ -286,6 +312,11 @@ class FakeTorrentClient:
         """Return all known hashes."""
         return {t.hash for t in self._completed}
 
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Record the request and return the known torrents of those hashes."""
+        self.by_hashes_calls.append(set(hashes))
+        return [t for t in self._completed if t.hash in hashes]
+
     # -- TorrentInjector ------------------------------------------------------
 
     def inject(
@@ -295,6 +326,8 @@ class FakeTorrentClient:
         save_path: str,
         recheck: bool = True,
         paused: bool = True,
+        category: str | None = None,
+        tags: Sequence[str] = (),
     ) -> str:
         """Record the injection and return the derived info-hash.
 
@@ -303,6 +336,8 @@ class FakeTorrentClient:
             save_path: Target save directory.
             recheck: Whether to recheck after add.
             paused: Whether to add in paused state.
+            category: Client category the torrent is filed under.
+            tags: Tags the torrent carries.
 
         Returns:
             The v1 info-hash of the injected torrent.
@@ -310,6 +345,7 @@ class FakeTorrentClient:
         info_hash = _derive_injected_hash(torrent_bytes)
         self.injected.append((torrent_bytes, save_path, recheck, paused))
         self.injected_hashes.append(info_hash)
+        self.injected_scope.append((category, list(tags)))
         # Add a completed entry so _verify_injection can find it.
         name = f"cross-seed-{info_hash[:8]}"
         injected_item = TorrentItem(
@@ -319,7 +355,8 @@ class FakeTorrentClient:
             progress=1.0,  # Immediately "verified" by default.
             state="pausedUP",
             save_path=save_path,
-            tags=[],
+            category=category,
+            tags=list(tags),
         )
         self._completed.append(injected_item)
         # Seed file list + properties for the injected hash so the next
@@ -370,7 +407,7 @@ class FakeTransport:
 
     def __init__(
         self,
-        provider_name: str = _TRACKER_TR4KER,
+        provider_name: str = _TRACKER_DRAUPNIRR,
         responses: dict[str, bytes] | None = None,
     ) -> None:
         """Initialise with named provider and response map.
@@ -413,7 +450,7 @@ class FakeTracker:
         """Initialise with provider name and optional transport.
 
         Args:
-            provider: Tracker provider name (e.g. ``"tr4ker"``).
+            provider: Tracker provider name (e.g. ``"draupnirr"``).
             transport: Transport instance exposed via ``_open_transport``.
             results: Pre-seeded search results returned by ``search()``.
         """
@@ -439,7 +476,7 @@ def make_registry(
     trackers: dict[str, FakeTracker],
     priority: list[str] | None = None,
     priority_by_media_type: dict[str, list[str]] | None = None,
-) -> "FakeRegistry":
+) -> FakeRegistry:
     """Build a fake :class:`TrackerRegistry` from :class:`FakeTracker` instances.
 
     Args:
@@ -521,16 +558,19 @@ class FakeRegistry:
         query: str,
         media_type: MediaType = MediaType.MOVIE,
         year: int | None = None,
+        *,
+        only: Collection[str] | None = None,
     ) -> SearchOutcome:
-        """Search every tracker in priority order and return a raw :class:`SearchOutcome`.
+        """Search every tracker, or the named ones, in priority order and return a raw :class:`SearchOutcome`.
 
         Args:
             query: Search query string.
             media_type: Media type filter.
             year: Optional release year.
+            only: Names of the only trackers that may be queried, ``None`` for all of them.
 
         Returns:
-            Merged :class:`SearchOutcome` with results from all configured trackers.
+            Merged :class:`SearchOutcome` with the results of the trackers queried.
         """
         self.last_media_type = media_type
         all_results: list[TrackerResult] = []
@@ -539,6 +579,8 @@ class FakeRegistry:
         errored_names: list[str] = []
         queried_names: list[str] = []
         for name in self._priority_for(str(media_type)):
+            if only is not None and name not in only:
+                continue
             tracker = self._trackers.get(name)
             if tracker is None:
                 continue
@@ -595,7 +637,7 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 # ---------------------------------------------------------------------------
-# Shared builder — CrossSeedService with two trackers (c411 origin, tr4ker target)
+# Shared builder — CrossSeedService with two trackers (c411 origin, draupnirr target)
 # ---------------------------------------------------------------------------
 
 
@@ -623,9 +665,9 @@ def _source_item(
 
 
 def _candidate_result(
-    provider: str = _TRACKER_TR4KER,
+    provider: str = _TRACKER_DRAUPNIRR,
     title: str = "Movie.2024.1080p.BluRay.x264-GROUP",
-    download_url: str = "https://tr4ker.example.com/dl/123",
+    download_url: str = "https://draupnirr.example.com/dl/123",
     info_hash: str | None = None,
     tracker_id: str = "456",
 ) -> TrackerResult:
@@ -646,6 +688,33 @@ def _candidate_result(
         download_url=download_url,
         info_hash=info_hash,
     )
+
+
+class FakeWallClock:
+    """The wall clock the search delay is read on: it moves only when the service sleeps."""
+
+    def __init__(self, sleep: Any = None) -> None:
+        """Start at the present instant, so the quota's day is today.
+
+        Args:
+            sleep: Told of every sleep (default: nobody).
+        """
+        self.now = time.time()
+        self._told = sleep
+
+    def __call__(self) -> float:
+        """Return the instant."""
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Move the clock forward by *seconds* without waiting.
+
+        Args:
+            seconds: The duration asked for.
+        """
+        self.now += seconds
+        if self._told is not None:
+            self._told(seconds)
 
 
 def _build_service(
@@ -678,6 +747,9 @@ def _build_service(
     if event_bus is None:
         event_bus = EventBus()
 
+    # No test burns real time on the search delay; one that asserts sleeps passes ``sleep=``.
+    wall_clock = FakeWallClock(sleep)
+
     return CrossSeedService(
         registry=fake_registry,  # type: ignore[arg-type]  # FakeRegistry, not TrackerRegistry
         lister=fake_client,
@@ -688,17 +760,471 @@ def _build_service(
         config=config,
         event_bus=event_bus,
         clock=clock if clock is not None else _time_module.monotonic,
-        # Default to a no-op sleep so sweep tests that don't inject their own
-        # fake sleep don't burn real wall-clock on ``min_delay_between_searches_s``
-        # (two sweep tests were spending 60s + 30s of real time.sleep). Tests
-        # that assert sleep behaviour still pass an explicit ``sleep=`` capture.
-        sleep=sleep if sleep is not None else (lambda _s: None),
+        sleep=wall_clock.sleep,
+        wall_clock=wall_clock,
     )
 
 
 # ===========================================================================
 # Tests: check()
 # ===========================================================================
+
+
+def _own_grab_tags(torrent_config: Any) -> list[str]:
+    """Return the tags of a torrent the instance grabbed, as its grab path tags it.
+
+    Args:
+        torrent_config: The ``config.torrent`` section of the instance.
+
+    Returns:
+        The provider tag alone unscoped; the provider and the scope's grab tags under a scope.
+    """
+    scope = torrent_config.active_scope()
+    return [_TRACKER_C411] if scope is None else [_TRACKER_C411, *scope.grab_tags]
+
+
+def _scoped_check_scenario(
+    tmp_path: Path,
+    store: ConcreteAcquireStore,
+    torrent_config: Any,
+    source_save_path: str | None = None,
+    source_tags: list[str] | None = None,
+) -> tuple[CrossSeedService, FakeTorrentClient, str]:
+    """Build a service whose source torrent matches one draupnirr candidate, under a given torrent config.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        store: Real acquire store.
+        torrent_config: The ``config.torrent`` section the service reads its scope from.
+        source_save_path: The source torrent's save directory (default: under the scope's download root,
+            where the injection will write).
+        source_tags: The source torrent's tags (default: a grab of this instance, ``_own_grab_tags``).
+
+    Returns:
+        The service, the fake client, and the info hash the candidate injects as.
+    """
+    source_files = [("Movie.2024.1080p.BluRay.x264-GROUP.mkv", 2_000_000_000)]
+    item = dataclasses.replace(
+        _source_item(tags=source_tags if source_tags is not None else _own_grab_tags(torrent_config)),
+        category=SCOPE.category,
+        save_path=source_save_path or str(SCOPE.download_root / "Movie.2024.1080p.BluRay.x264-GROUP"),
+    )
+    candidate_torrent = make_torrent_bytes(name=item.name, files=source_files, piece_length=262144)
+    fake_client = FakeTorrentClient(completed=[item])
+    fake_client.seed_files(_SOURCE_HASH, source_files)
+    fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
+    candidate_url = "https://draupnirr.example.com/dl/123"
+    transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
+    transport.seed(candidate_url, candidate_torrent)
+    registry = make_registry(
+        {
+            _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
+            _TRACKER_DRAUPNIRR: FakeTracker(
+                provider=_TRACKER_DRAUPNIRR,
+                transport=transport,
+                results=[_candidate_result(download_url=candidate_url)],
+            ),
+        },
+        priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
+    )
+    cfg = make_config(tmp_path).model_copy(update={"torrent": torrent_config})
+    svc = _build_service(cfg, store, fake_client, registry)
+    return svc, fake_client, _derive_injected_hash(candidate_torrent)
+
+
+class TestInjectionCarriesScope:
+    """A cross-seed injected under a client scope is filed in the scope's category with its tags."""
+
+    def test_scoped_inject_passes_category_and_cross_seed_tags(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """The injector is handed the scope's category, the instance tags, seed-only and the v0 seed-pure."""
+        svc, client, injected_hash = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG)
+        result = svc.check(_SOURCE_HASH)
+        assert result.injected == [injected_hash]
+        assert client.injected_scope == [(SCOPE.category, ["tm-preprod", SEED_ONLY, SEED_PURE])]
+        assert client.tags_added[injected_hash] == {"tm-preprod", SEED_ONLY, SEED_PURE}
+
+    def test_scoped_inject_without_v0_flag_carries_no_seed_pure(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """With v0_seed_pure off a scoped cross-seed carries the instance tags and seed-only, never seed-pure."""
+        scope = SCOPE.model_copy(update={"v0_seed_pure": False})
+        config = TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(scope=scope)})
+        svc, client, injected_hash = _scoped_check_scenario(tmp_path, store, config)
+        result = svc.check(_SOURCE_HASH)
+        assert result.injected == [injected_hash]
+        assert client.injected_scope == [(SCOPE.category, ["tm-preprod", SEED_ONLY])]
+        assert SEED_PURE not in client.tags_added[injected_hash]
+
+    def test_unscoped_inject_passes_no_category_and_no_tags(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Characterisation: without a scope the injection is today's, no category and no tags."""
+        svc, client, injected_hash = _scoped_check_scenario(tmp_path, store, UNSCOPED_TORRENT_CONFIG)
+        result = svc.check(_SOURCE_HASH)
+        assert result.injected == [injected_hash]
+        assert client.injected_scope == [(None, [])]
+
+    def test_verification_under_scope_reads_the_scoped_listing(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Under a scope a completed torrent outside the category does not verify the injection."""
+        svc, client, _ = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG)
+        real_inject = client.inject
+
+        def _inject_uncategorised(torrent_bytes: bytes, **kwargs: Any) -> str:
+            """Inject as the client would, but filed in no category."""
+            kwargs.pop("category", None)
+            return real_inject(torrent_bytes, **kwargs)
+
+        client.inject = _inject_uncategorised  # type: ignore[method-assign]
+        ticks = iter([0.0, 2.0, 130.0])
+        svc._clock = lambda: next(ticks)
+        result = svc.check(_SOURCE_HASH)
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["verify_timeout"]
+
+
+class TestScopedSourceSelection:
+    """Under a scope the cross-seed sources are the instance's own grabs, never its seed-only cross-seeds."""
+
+    def test_own_grab_carrying_seed_pure_is_cross_seeded(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """An own grab tagged seed-pure for v0 is a source: a scope does not read seed-pure."""
+        svc, _client, injected_hash = _scoped_check_scenario(
+            tmp_path, store, SCOPED_TORRENT_CONFIG, source_tags=[_TRACKER_C411, "tm-preprod", SEED_PURE]
+        )
+        result = svc.check(_SOURCE_HASH)
+        assert result.skip_reason is None
+        assert result.injected == [injected_hash]
+
+    def test_own_seed_only_cross_seed_is_skipped(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """An own seed-only torrent is a cross-seed already: skipped, nothing injected."""
+        svc, client, _ = _scoped_check_scenario(
+            tmp_path, store, SCOPED_TORRENT_CONFIG, source_tags=list(SCOPE.cross_seed_tags)
+        )
+        result = svc.check(_SOURCE_HASH)
+        assert result.skip_reason == "seed_only"
+        assert client.injected_scope == []
+
+    def test_category_torrent_without_instance_tag_is_skipped(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """A torrent of the category without the instance tag is not this instance's: skipped."""
+        svc, client, _ = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG, source_tags=[_TRACKER_C411])
+        result = svc.check(_SOURCE_HASH)
+        assert result.skip_reason == "not_own"
+        assert client.injected_scope == []
+
+    def test_sweep_checks_own_grabs_only(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The scoped sweep checks the own grab (seed-pure or not), not the seed-only nor the untagged one."""
+        svc, client, _ = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG)
+
+        def own(hash_: str, tags: list[str]) -> TorrentItem:
+            """Build a completed torrent of the scope's category."""
+            return dataclasses.replace(_source_item(info_hash=hash_, tags=tags), category=SCOPE.category)
+
+        client._completed = [
+            own("1" * 40, ["tm-preprod", SEED_PURE]),
+            own("2" * 40, list(SCOPE.cross_seed_tags)),
+            own("3" * 40, [_TRACKER_C411]),
+            own("4" * 40, ["tm-preprod"]),
+        ]
+        with patch.object(svc, "check", return_value=CrossSeedResult(skipped=True)) as check:
+            svc.sweep()
+        assert [c.args[0] for c in check.call_args_list] == ["1" * 40, "4" * 40]
+
+
+class TestScopedInjectionNeverTakesAnotherInstancesHash:
+    """Under a scope a candidate whose hash the client holds outside the category is refused untouched."""
+
+    def test_hash_held_in_another_category_is_refused_with_no_write(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """No inject, recheck, resume nor delete: the other instance's torrent stays as it is."""
+        svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG)
+        client.seed_item(torrent(candidate_hash, OTHER_CATEGORY))
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["shared_hash"]
+        assert client.injected == []
+        assert client.resumed == []
+        assert client.deleted == []
+
+    def test_hash_held_with_no_category_is_refused(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """An uncategorised torrent belongs to the other instance as well."""
+        svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG)
+        client.seed_item(torrent(candidate_hash, None))
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["shared_hash"]
+        assert client.injected == []
+
+    def test_free_hash_is_injected_as_before(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """A hash the client does not hold is injected, after one lookup of that hash."""
+        svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, SCOPED_TORRENT_CONFIG)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == [candidate_hash]
+        assert {candidate_hash} in client.by_hashes_calls
+
+    def test_unscoped_held_hash_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a scope too, a hash the client holds is left as it is: no inject, resume nor delete."""
+        svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, UNSCOPED_TORRENT_CONFIG)
+        client.seed_item(torrent(candidate_hash, OTHER_CATEGORY))
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["self_candidate"]
+        assert client.injected == []
+        assert client.resumed == []
+        assert client.deleted == []
+
+
+def _production_scenario(
+    tmp_path: Path,
+    store: ConcreteAcquireStore,
+    source_category: str | None = None,
+    source_tags: list[str] | None = None,
+) -> tuple[CrossSeedService, FakeTorrentClient, str]:
+    """Build :func:`_scoped_check_scenario` under production's scope, the source filed in *source_category*.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        store: Real acquire store.
+        source_category: The source's category; ``None`` = uncategorised, as a hand add.
+        source_tags: The source's tags (default: a grab of production).
+
+    Returns:
+        The service, the fake client, and the info hash the candidate injects as.
+    """
+    svc, client, injected_hash = _scoped_check_scenario(
+        tmp_path, store, PRODUCTION_TORRENT_CONFIG, source_tags=source_tags
+    )
+    client._completed = [dataclasses.replace(client._completed[0], category=source_category)]
+    return svc, client, injected_hash
+
+
+class TestProductionScope:
+    """Production cross-seeds what is outside the sandboxes, and tags its entries ``tm-prod`` and ``seed-only``."""
+
+    def test_a_hand_added_source_is_cross_seeded_with_production_tags(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """No category, ``tm-prod`` and ``seed-only``, never ``seed-pure``."""
+        svc, client, injected_hash = _production_scenario(tmp_path, store, source_tags=[_TRACKER_C411])
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == [injected_hash]
+        assert client.injected_scope == [(None, ["tm-prod", SEED_ONLY])]
+        assert client.tags_added[injected_hash] == {"tm-prod", SEED_ONLY}
+
+    @pytest.mark.parametrize("category", ["tm-preprod", "tm-dev"])
+    def test_a_sandbox_source_is_never_searched(
+        self, tmp_path: Path, store: ConcreteAcquireStore, category: str
+    ) -> None:
+        """Neither asked for by hash nor met by the sweep."""
+        svc, client, _ = _production_scenario(tmp_path, store, source_category=category)
+
+        result = svc.check(_SOURCE_HASH)
+        with patch.object(svc, "check") as check:
+            svc.sweep()
+
+        assert result.skip_reason == "not_found"
+        assert check.call_args_list == []
+        assert client.injected == []
+
+    def test_a_hash_a_sandbox_holds_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The preprod's torrent stays as it is."""
+        svc, client, candidate_hash = _production_scenario(tmp_path, store)
+        client.seed_item(torrent(candidate_hash, "tm-preprod"))
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["shared_hash"]
+        assert (client.injected, client.resumed, client.deleted) == ([], [], [])
+
+    def test_an_underivable_hash_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a hash nobody can see that a sandbox holds the torrent: nothing is sent."""
+        svc, client, _ = _production_scenario(tmp_path, store)
+
+        with patch("personalscraper.acquire.cross_seed._bencode_info_hash", side_effect=ValueError("no info")):
+            result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["hash_underivable"]
+        assert (client.injected, client.resumed, client.deleted) == ([], [], [])
+
+
+class TestADeletionReadsWhoseTheTorrentIs:
+    """A hash another instance adds between the lookup and the send is never removed."""
+
+    @pytest.mark.parametrize(
+        ("torrent_config", "holder_category"),
+        [(PRODUCTION_TORRENT_CONFIG, "tm-preprod"), (SCOPED_TORRENT_CONFIG, None)],
+        ids=["production-leaves-the-preprods", "the-preprod-leaves-productions"],
+    )
+    def test_a_duplicate_held_by_another_instance_is_left(
+        self,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        torrent_config: Any,
+        holder_category: str | None,
+    ) -> None:
+        """The client answers the send as a duplicate: the check times out, nothing is deleted."""
+        if torrent_config is PRODUCTION_TORRENT_CONFIG:
+            svc, client, candidate_hash = _production_scenario(tmp_path, store)
+        else:
+            svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, torrent_config)
+
+        def duplicate(torrent_bytes: bytes, **_: object) -> str:
+            client.seed_item(torrent(candidate_hash, holder_category))
+            return candidate_hash
+
+        client.inject = duplicate  # type: ignore[method-assign]
+        ticks = itertools.count(step=100)
+        svc._clock = lambda: next(ticks)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["verify_timeout"]
+        assert (client.deleted, client.resumed, client.tags_added) == ([], [], {})
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TRACKER_DRAUPNIRR)
+        assert pair is not None and pair.attempt_hash is None
+
+
+class _CategoryAwareClient(FakeTorrentClient):
+    """The fake client, defining categories like qBittorrent, counting the reads.
+
+    Attributes:
+        categories: Category name → save path.
+        category_reads: How many times the categories were read.
+    """
+
+    def __init__(self, categories: dict[str, str], completed: list[TorrentItem] | None = None) -> None:
+        """Hold the categories the client defines.
+
+        Args:
+            categories: Category name → save path.
+            completed: Pre-seeded completed torrents.
+        """
+        super().__init__(completed)
+        self.categories = categories
+        self.category_reads = 0
+
+    def get_categories(self) -> dict[str, str]:
+        """Count the read and return the categories."""
+        self.category_reads += 1
+        return dict(self.categories)
+
+
+def _category_aware(client: FakeTorrentClient, categories: dict[str, str]) -> _CategoryAwareClient:
+    """Return a category-defining twin of *client* holding the same state."""
+    twin = _CategoryAwareClient(categories)
+    twin.__dict__.update({k: v for k, v in client.__dict__.items() if k != "categories"})
+    return twin
+
+
+class TestScopedInjectionNeedsItsCategory:
+    """Under a scope the category must exist, filed under the scope's root, before an injection."""
+
+    def _scenario(
+        self,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        categories: dict[str, str],
+        torrent_config: Any,
+        source_save_path: str | None = None,
+    ) -> tuple[CrossSeedService, _CategoryAwareClient]:
+        """Build the scoped scenario over a client defining *categories*."""
+        svc, plain, _ = _scoped_check_scenario(tmp_path, store, torrent_config, source_save_path)
+        client = _category_aware(plain, categories)
+        svc._lister = client
+        svc._injector = client
+        svc._controller = client
+        svc._tagger = client
+        return svc, client
+
+    def test_missing_category_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The client defines no category of the scope: nothing is injected, rechecked nor deleted."""
+        svc, client = self._scenario(tmp_path, store, {"prod": "/srv/prod"}, SCOPED_TORRENT_CONFIG)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["category_missing"]
+        assert client.injected == []
+        assert client.resumed == []
+        assert client.deleted == []
+
+    def test_category_save_path_is_not_what_decides_the_destination(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """The injection sends an explicit save path, so the category's own save path says nothing."""
+        svc, client = self._scenario(tmp_path, store, {SCOPE.category: "/elsewhere/complete"}, SCOPED_TORRENT_CONFIG)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert len(result.injected) == 1
+
+    def test_source_save_path_outside_the_download_root_is_refused(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """The injection would write where the source lives: outside the scope's root, nothing is sent."""
+        svc, client = self._scenario(
+            tmp_path,
+            store,
+            {SCOPE.category: str(SCOPE.download_root / "complete")},
+            SCOPED_TORRENT_CONFIG,
+            source_save_path="/data/torrents/Movie.2024.1080p.BluRay.x264-GROUP",
+        )
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["save_path_outside_root"]
+        assert client.injected == []
+        assert client.resumed == []
+        assert client.deleted == []
+
+    def test_source_save_path_climbing_out_of_the_root_is_refused(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """The same normalisation as the grab check: ``..`` cannot climb out of the root."""
+        svc, client = self._scenario(
+            tmp_path,
+            store,
+            {SCOPE.category: str(SCOPE.download_root / "complete")},
+            SCOPED_TORRENT_CONFIG,
+            source_save_path=str(SCOPE.download_root / ".." / "prod"),
+        )
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["save_path_outside_root"]
+        assert client.injected == []
+
+    def test_category_under_the_download_root_is_injected(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The category exists under the scope's root: the injection goes through."""
+        save_path = str(SCOPE.download_root / "complete")
+        svc, client = self._scenario(tmp_path, store, {SCOPE.category: save_path}, SCOPED_TORRENT_CONFIG)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert len(result.injected) == 1
+        assert client.category_reads >= 1
+
+    def test_unscoped_inject_never_reads_the_categories(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a scope the injection is today's and the categories are not read."""
+        svc, client = self._scenario(tmp_path, store, {}, UNSCOPED_TORRENT_CONFIG)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert len(result.injected) == 1
+        assert client.category_reads == 0
 
 
 class TestCheckHappyPath:
@@ -726,13 +1252,13 @@ class TestCheckHappyPath:
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
         # Fake transport returning the matching .torrent bytes.
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         # Fake tracker returning one candidate.
         fake_torrent_tracker = FakeTracker(
-            provider=_TRACKER_TR4KER,
+            provider=_TRACKER_DRAUPNIRR,
             transport=fake_transport,
             results=[_candidate_result(download_url=candidate_url)],
         )
@@ -742,8 +1268,8 @@ class TestCheckHappyPath:
         )
 
         fake_registry = make_registry(
-            {_TRACKER_C411: fake_c411_tracker, _TRACKER_TR4KER: fake_torrent_tracker},
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            {_TRACKER_C411: fake_c411_tracker, _TRACKER_DRAUPNIRR: fake_torrent_tracker},
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         injected_events: list[CrossSeedInjected] = []
@@ -754,9 +1280,9 @@ class TestCheckHappyPath:
             tmp_path,
             tracker_providers={
                 _TRACKER_C411: _tracker_provider(),
-                _TRACKER_TR4KER: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
+                _TRACKER_DRAUPNIRR: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
             },
-            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         svc = _build_service(cfg, store, fake_client, fake_registry, event_bus=bus)
@@ -777,7 +1303,7 @@ class TestCheckHappyPath:
         # EventBus: exactly one CrossSeedInjected emitted with the right info_hash.
         assert len(injected_events) == 1
         assert injected_events[0].info_hash == injected_hash
-        assert injected_events[0].source_tracker == _TRACKER_TR4KER
+        assert injected_events[0].source_tracker == _TRACKER_DRAUPNIRR
         assert injected_events[0].source_hash == _SOURCE_HASH
         assert injected_events[0].save_path == item.save_path
 
@@ -790,13 +1316,13 @@ class TestCheckHappyPath:
         assert len(obligations) == 1
         ob = obligations[0]
         assert ob.info_hash == injected_hash
-        assert ob.source_tracker == _TRACKER_TR4KER  # Target tracker.
-        assert ob.min_seed_time_s == 86_400  # From tr4ker economy.
+        assert ob.source_tracker == _TRACKER_DRAUPNIRR  # Target tracker.
+        assert ob.min_seed_time_s == 86_400  # From draupnirr economy.
         assert ob.min_ratio == 1.5
         assert ob.dispatched_path == item.save_path
 
         # Search history recorded.
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is True
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is True
 
 
 class TestCheckRecheckFails:
@@ -841,20 +1367,20 @@ class TestCheckRecheckFails:
 
         fake_client.inject = _inject_no_complete  # type: ignore[method-assign]
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -889,14 +1415,14 @@ class TestCheckRecheckFails:
         # completed-check-failed from a still-running recheck).
         assert len(result.rejected) == 1
         _, rejected_tracker, rejected_reason = result.rejected[0]
-        assert rejected_tracker == _TRACKER_TR4KER
+        assert rejected_tracker == _TRACKER_DRAUPNIRR
         assert rejected_reason == "verify_timeout"
 
         # EventBus: a CrossSeedRejected with reason=verify_timeout was emitted.
         recheck_rejections = [e for e in rejected_events if e.reason == "verify_timeout"]
         assert len(recheck_rejections) == 1
         assert recheck_rejections[0].info_hash == injected_hash
-        assert recheck_rejections[0].tracker == _TRACKER_TR4KER
+        assert recheck_rejections[0].tracker == _TRACKER_DRAUPNIRR
         assert recheck_rejections[0].source_hash == _SOURCE_HASH
 
         # Delete called (delete_files=False).
@@ -933,20 +1459,20 @@ class TestCheckIdempotent:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path, exclude_recent_search_days=3)
@@ -975,7 +1501,7 @@ class TestCheckOriginExcluded:
         tmp_path: Path,
         store: ConcreteAcquireStore,
     ) -> None:
-        """Source from c411 → c411 candidates excluded, tr4ker candidate injected.
+        """Source from c411 → c411 candidates excluded, draupnirr candidate injected.
 
         The promised scenario from the phase-10 plan: the origin tracker has
         candidates (which must be excluded), AND an eligible other tracker has
@@ -991,7 +1517,7 @@ class TestCheckOriginExcluded:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        # Matching .torrent bytes for the tr4ker candidate.
+        # Matching .torrent bytes for the draupnirr candidate.
         candidate_torrent = make_torrent_bytes(
             name=item.name,
             files=source_files,
@@ -1003,11 +1529,11 @@ class TestCheckOriginExcluded:
         fake_c411_transport = FakeTransport(provider_name=_TRACKER_C411)
         c411_results = [_candidate_result(provider=_TRACKER_C411, download_url="https://c411.example.com/dl/1")]
 
-        # tr4ker (eligible) has a structurally-matching candidate → should be injected.
-        tr4ker_url = "https://tr4ker.example.com/dl/456"
-        fake_tr4ker_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
-        fake_tr4ker_transport.seed(tr4ker_url, candidate_torrent)
-        tr4ker_results = [_candidate_result(provider=_TRACKER_TR4KER, download_url=tr4ker_url)]
+        # draupnirr (eligible) has a structurally-matching candidate → should be injected.
+        draupnirr_url = "https://draupnirr.example.com/dl/456"
+        fake_draupnirr_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
+        fake_draupnirr_transport.seed(draupnirr_url, candidate_torrent)
+        draupnirr_results = [_candidate_result(provider=_TRACKER_DRAUPNIRR, download_url=draupnirr_url)]
 
         fake_registry = make_registry(
             {
@@ -1016,22 +1542,22 @@ class TestCheckOriginExcluded:
                     transport=fake_c411_transport,
                     results=c411_results,
                 ),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
-                    transport=fake_tr4ker_transport,
-                    results=tr4ker_results,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
+                    transport=fake_draupnirr_transport,
+                    results=draupnirr_results,
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(
             tmp_path,
             tracker_providers={
                 _TRACKER_C411: _tracker_provider(),
-                _TRACKER_TR4KER: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
+                _TRACKER_DRAUPNIRR: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
             },
-            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
         svc = _build_service(cfg, store, fake_client, fake_registry)
 
@@ -1039,7 +1565,7 @@ class TestCheckOriginExcluded:
         result = svc.check(_SOURCE_HASH)
 
         # -- Assert -----------------------------------------------------------
-        # tr4ker candidate was injected (origin c411 excluded → not iterated).
+        # draupnirr candidate was injected (origin c411 excluded → not iterated).
         assert result.injected == [injected_hash]
         assert result.rejected == []
         assert result.skipped is False
@@ -1048,12 +1574,12 @@ class TestCheckOriginExcluded:
         assert injected_hash in fake_client.resumed
         assert SEED_PURE in fake_client.tags_added.get(injected_hash, set())
 
-        # Search history recorded for tr4ker only (c411 is origin → excluded).
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is True
+        # Search history recorded for draupnirr only (c411 is origin → excluded).
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is True
         # c411 was never in remaining → no search recorded.
         obligations = store.seed.find_active_under(Path(item.save_path))
         assert len(obligations) == 1
-        assert obligations[0].source_tracker == _TRACKER_TR4KER
+        assert obligations[0].source_tracker == _TRACKER_DRAUPNIRR
 
 
 class TestCheckSeedPureSkipped:
@@ -1082,7 +1608,7 @@ class TestCheckSeedPureSkipped:
         assert result.skip_reason == "seed_pure"
         assert result.injected == []
         # No searches should have been triggered.
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is False
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is False
 
 
 class TestCheckV2HybridSkipped:
@@ -1139,29 +1665,29 @@ class TestCheckCrossSeedDisabledTracker:
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
         candidate_torrent = make_torrent_bytes(name=item.name, files=source_files)
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
-        fake_transport.seed("https://tr4ker.example.com/dl/123", candidate_torrent)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
+        fake_transport.seed("https://draupnirr.example.com/dl/123", candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
-                    results=[_candidate_result(download_url="https://tr4ker.example.com/dl/123")],
+                    results=[_candidate_result(download_url="https://draupnirr.example.com/dl/123")],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
-        # tr4ker has cross_seed=False — should be excluded.
+        # draupnirr has cross_seed=False — should be excluded.
         cfg = make_config(
             tmp_path,
             tracker_providers={
                 _TRACKER_C411: _tracker_provider(cross_seed=True),
-                _TRACKER_TR4KER: _tracker_provider(cross_seed=False),
+                _TRACKER_DRAUPNIRR: _tracker_provider(cross_seed=False),
             },
-            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
         svc = _build_service(cfg, store, fake_client, fake_registry)
 
@@ -1169,7 +1695,7 @@ class TestCheckCrossSeedDisabledTracker:
         result = svc.check(_SOURCE_HASH)
 
         # -- Assert -----------------------------------------------------------
-        # c411 is origin (excluded), tr4ker cross_seed=False (excluded) → no remaining.
+        # c411 is origin (excluded), draupnirr cross_seed=False (excluded) → no remaining.
         assert result.skipped is True
         assert result.injected == []
 
@@ -1211,18 +1737,18 @@ class TestSweepQuotaExhausted:
         # We need candidate torrents with matching names.
         candidate_bytes = [make_torrent_bytes(name=items[i].name, files=source_files) for i in range(3)]
 
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         for i, cb in enumerate(candidate_bytes):
-            fake_transport.seed(f"https://tr4ker.example.com/dl/{i}", cb)
+            fake_transport.seed(f"https://draupnirr.example.com/dl/{i}", cb)
 
         fake_torrent_tracker = FakeTracker(
-            provider=_TRACKER_TR4KER,
+            provider=_TRACKER_DRAUPNIRR,
             transport=fake_transport,
             results=[
                 _candidate_result(
-                    provider=_TRACKER_TR4KER,
+                    provider=_TRACKER_DRAUPNIRR,
                     title=items[i].name,
-                    download_url=f"https://tr4ker.example.com/dl/{i}",
+                    download_url=f"https://draupnirr.example.com/dl/{i}",
                 )
                 for i in range(3)
             ],
@@ -1231,9 +1757,9 @@ class TestSweepQuotaExhausted:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: fake_torrent_tracker,
+                _TRACKER_DRAUPNIRR: fake_torrent_tracker,
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path, max_searches_per_day=2)
@@ -1263,28 +1789,28 @@ class TestSweepExcludeRecent:
         source_files = [("Movie.2024.1080p.BluRay.x264-GROUP.mkv", 2_000_000_000)]
 
         item = _source_item()
-        # Pre-record a recent search for this source hash on tr4ker.
-        store.cross_seed.record_search(_SOURCE_HASH, _TRACKER_TR4KER)
+        # Pre-record a recent search for this source hash on draupnirr.
+        store.cross_seed.record_search(_SOURCE_HASH, _TRACKER_DRAUPNIRR)
 
         fake_client = FakeTorrentClient(completed=[item])
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        # tr4ker DOES have candidates, but search is excluded by recent history.
+        # draupnirr DOES have candidates, but search is excluded by recent history.
         candidate_torrent = make_torrent_bytes(name=item.name, files=source_files)
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
-        fake_transport.seed("https://tr4ker.example.com/dl/123", candidate_torrent)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
+        fake_transport.seed("https://draupnirr.example.com/dl/123", candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
-                    results=[_candidate_result(download_url="https://tr4ker.example.com/dl/123")],
+                    results=[_candidate_result(download_url="https://draupnirr.example.com/dl/123")],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path, max_searches_per_day=5, exclude_recent_search_days=3)
@@ -1295,7 +1821,7 @@ class TestSweepExcludeRecent:
 
         # -- Assert -----------------------------------------------------------
         # The item is eligible (not seed_pure), but check() skips it because
-        # tr4ker was recently searched → no tracker remaining → skipped.
+        # draupnirr was recently searched → no tracker remaining → skipped.
         # Sweep only counts quota for non-skipped checks.
         assert result.checked == 1  # check() was called.
         assert result.injected == 0  # But nothing injected (skipped inside check).
@@ -1331,18 +1857,18 @@ class TestSweepDelayRespected:
 
         candidate_bytes = [make_torrent_bytes(name=items[i].name, files=source_files) for i in range(3)]
 
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         for i, cb in enumerate(candidate_bytes):
-            fake_transport.seed(f"https://tr4ker.example.com/dl/{i}", cb)
+            fake_transport.seed(f"https://draupnirr.example.com/dl/{i}", cb)
 
         fake_torrent_tracker = FakeTracker(
-            provider=_TRACKER_TR4KER,
+            provider=_TRACKER_DRAUPNIRR,
             transport=fake_transport,
             results=[
                 _candidate_result(
-                    provider=_TRACKER_TR4KER,
+                    provider=_TRACKER_DRAUPNIRR,
                     title=items[i].name,
-                    download_url=f"https://tr4ker.example.com/dl/{i}",
+                    download_url=f"https://draupnirr.example.com/dl/{i}",
                 )
                 for i in range(3)
             ],
@@ -1351,9 +1877,9 @@ class TestSweepDelayRespected:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: fake_torrent_tracker,
+                _TRACKER_DRAUPNIRR: fake_torrent_tracker,
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         min_delay = 15
@@ -1420,20 +1946,20 @@ class TestPathFrameNormalization:
         )
         injected_hash = _derive_injected_hash(candidate_torrent)
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -1481,20 +2007,20 @@ class TestPathFrameNormalization:
         )
         injected_hash = _derive_injected_hash(candidate_torrent)
 
-        candidate_url = "https://tr4ker.example.com/dl/renamed"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/renamed"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -1537,20 +2063,20 @@ class TestPathFrameNormalization:
         )
         injected_hash = _derive_injected_hash(candidate_torrent)
 
-        candidate_url = "https://tr4ker.example.com/dl/flat"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/flat"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -1594,20 +2120,20 @@ class TestPathFrameNormalization:
         )
         injected_hash = _derive_injected_hash(candidate_torrent)
 
-        candidate_url = "https://tr4ker.example.com/dl/mixed"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/mixed"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -1650,8 +2176,8 @@ class TestCheckSelfCandidate:
         fake_client.seed_files(real_hash, source_files)
         fake_client.seed_properties(real_hash, {"piece_size": 262144})
 
-        candidate_url = "https://tr4ker.example.com/dl/self"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/self"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         rejected_events: list[CrossSeedRejected] = []
@@ -1661,13 +2187,13 @@ class TestCheckSelfCandidate:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -1681,7 +2207,7 @@ class TestCheckSelfCandidate:
         assert result.injected == []
         assert len(result.rejected) == 1
         _, rejected_tracker, rejected_reason = result.rejected[0]
-        assert rejected_tracker == _TRACKER_TR4KER
+        assert rejected_tracker == _TRACKER_DRAUPNIRR
         assert rejected_reason == "self_candidate"
         assert len(fake_client.injected) == 0
         assert len(fake_client.deleted) == 0
@@ -1713,9 +2239,9 @@ class TestOriginUnresolvedWarning:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(provider=_TRACKER_TR4KER, results=[]),
+                _TRACKER_DRAUPNIRR: FakeTracker(provider=_TRACKER_DRAUPNIRR, results=[]),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -1790,20 +2316,20 @@ class TestSelfDeleteAverted:
         )
 
         try:
-            candidate_url = "https://tr4ker.example.com/dl/self-bb"
-            fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+            candidate_url = "https://draupnirr.example.com/dl/self-bb"
+            fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
             fake_transport.seed(candidate_url, candidate_torrent)
 
             fake_registry = make_registry(
                 {
                     _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                    _TRACKER_TR4KER: FakeTracker(
-                        provider=_TRACKER_TR4KER,
+                    _TRACKER_DRAUPNIRR: FakeTracker(
+                        provider=_TRACKER_DRAUPNIRR,
                         transport=fake_transport,
                         results=[_candidate_result(download_url=candidate_url)],
                     ),
                 },
-                priority=[_TRACKER_C411, _TRACKER_TR4KER],
+                priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
             )
 
             cfg = make_config(tmp_path)
@@ -1872,18 +2398,18 @@ class TestSweepInjectErrorIsolation:
 
         candidate_bytes = [make_torrent_bytes(name=items[i].name, files=source_files) for i in range(3)]
 
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         for i, cb in enumerate(candidate_bytes):
-            fake_transport.seed(f"https://tr4ker.example.com/dl/{i}", cb)
+            fake_transport.seed(f"https://draupnirr.example.com/dl/{i}", cb)
 
         fake_torrent_tracker = FakeTracker(
-            provider=_TRACKER_TR4KER,
+            provider=_TRACKER_DRAUPNIRR,
             transport=fake_transport,
             results=[
                 _candidate_result(
-                    provider=_TRACKER_TR4KER,
+                    provider=_TRACKER_DRAUPNIRR,
                     title=items[i].name,
-                    download_url=f"https://tr4ker.example.com/dl/{i}",
+                    download_url=f"https://draupnirr.example.com/dl/{i}",
                 )
                 for i in range(3)
             ],
@@ -1892,9 +2418,9 @@ class TestSweepInjectErrorIsolation:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: fake_torrent_tracker,
+                _TRACKER_DRAUPNIRR: fake_torrent_tracker,
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         # Make inject fail on the second call (item index 1).
@@ -1963,20 +2489,20 @@ class TestObligationWriteFailure:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         injected_events: list[CrossSeedInjected] = []
@@ -2000,7 +2526,7 @@ class TestObligationWriteFailure:
         # Rejected with obligation_write_failed.
         assert len(result.rejected) == 1
         _, rejected_tracker, rejected_reason = result.rejected[0]
-        assert rejected_tracker == _TRACKER_TR4KER
+        assert rejected_tracker == _TRACKER_DRAUPNIRR
         assert rejected_reason == "obligation_write_failed"
 
         # Injection deleted (delete_files=False).
@@ -2042,20 +2568,20 @@ class TestResumeFailureKeepsObligation:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         injected_events: list[CrossSeedInjected] = []
@@ -2066,9 +2592,9 @@ class TestResumeFailureKeepsObligation:
             tmp_path,
             tracker_providers={
                 _TRACKER_C411: _tracker_provider(),
-                _TRACKER_TR4KER: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
+                _TRACKER_DRAUPNIRR: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
             },
-            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         # Override resume to raise.
@@ -2105,7 +2631,7 @@ class TestResumeFailureKeepsObligation:
         # CrossSeedInjected emitted.
         assert len(injected_events) == 1
         assert injected_events[0].info_hash == injected_hash
-        assert injected_events[0].source_tracker == _TRACKER_TR4KER
+        assert injected_events[0].source_tracker == _TRACKER_DRAUPNIRR
 
         # Obligation persisted.
         obligations = store.seed.find_active_under(Path(item.save_path))
@@ -2194,21 +2720,21 @@ class TestErroredTrackerNotRecorded:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        # tr4ker succeeds (has candidate), c411 errors.
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        # draupnirr succeeds (has candidate), c411 errors.
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
         # c411 errors → no candidates from it, errored_names = ["c411"].
         fake_registry.seed_errored({_TRACKER_C411})
@@ -2220,11 +2746,11 @@ class TestErroredTrackerNotRecorded:
         result = svc.check(_SOURCE_HASH)
 
         # -- Assert -----------------------------------------------------------
-        # Injection succeeded via tr4ker (the non-errored tracker).
+        # Injection succeeded via draupnirr (the non-errored tracker).
         assert len(result.injected) == 1
 
-        # tr4ker (succeeded) IS recorded in search history.
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is True
+        # draupnirr (succeeded) IS recorded in search history.
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is True
 
         # c411 (errored) is NOT recorded → retry possible next check.
         assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_C411, days=3) is False
@@ -2289,20 +2815,20 @@ class TestVerifyTimeoutConfig:
 
         fake_client.inject = _inject_no_complete  # type: ignore[method-assign]
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         # Use a non-default verify_timeout_s to prove the config value is read.
@@ -2366,8 +2892,8 @@ class TestCheckInjectApiError:
             files=source_files,
             piece_length=262144,
         )
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         # Override inject to raise ApiError.
@@ -2389,13 +2915,13 @@ class TestCheckInjectApiError:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         rejected_events: list[CrossSeedRejected] = []
@@ -2414,13 +2940,13 @@ class TestCheckInjectApiError:
         # Rejected with inject_failed.
         assert len(result.rejected) == 1
         _, rejected_tracker, rejected_reason = result.rejected[0]
-        assert rejected_tracker == _TRACKER_TR4KER
+        assert rejected_tracker == _TRACKER_DRAUPNIRR
         assert rejected_reason == "inject_failed"
 
         # CrossSeedRejected with reason=inject_failed emitted.
         inject_failures = [e for e in rejected_events if e.reason == "inject_failed"]
         assert len(inject_failures) == 1
-        assert inject_failures[0].tracker == _TRACKER_TR4KER
+        assert inject_failures[0].tracker == _TRACKER_DRAUPNIRR
         assert inject_failures[0].source_hash == _SOURCE_HASH
 
 
@@ -2446,8 +2972,8 @@ class TestCheckInjectValueError:
             files=source_files,
             piece_length=262144,
         )
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         # Override inject to raise ValueError (simulating hash_uncomputable in inject).
@@ -2465,13 +2991,13 @@ class TestCheckInjectValueError:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         rejected_events: list[CrossSeedRejected] = []
@@ -2488,12 +3014,12 @@ class TestCheckInjectValueError:
         assert result.injected == []
         assert len(result.rejected) == 1
         _, rejected_tracker, rejected_reason = result.rejected[0]
-        assert rejected_tracker == _TRACKER_TR4KER
+        assert rejected_tracker == _TRACKER_DRAUPNIRR
         assert rejected_reason == "inject_failed"
 
         inject_failures = [e for e in rejected_events if e.reason == "inject_failed"]
         assert len(inject_failures) == 1
-        assert inject_failures[0].tracker == _TRACKER_TR4KER
+        assert inject_failures[0].tracker == _TRACKER_DRAUPNIRR
         assert inject_failures[0].source_hash == _SOURCE_HASH
 
 
@@ -2518,9 +3044,9 @@ class TestCheckEmptyFileList:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(provider=_TRACKER_TR4KER, results=[]),
+                _TRACKER_DRAUPNIRR: FakeTracker(provider=_TRACKER_DRAUPNIRR, results=[]),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -2575,20 +3101,20 @@ class TestObligationWriteFailSelfHash:
 
         fake_client.inject = _inject_returns_source  # type: ignore[method-assign]
 
-        candidate_url = "https://tr4ker.example.com/dl/self-ob"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/self-ob"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -2639,12 +3165,12 @@ class TestTrackerAbsentFromRegistryNotRecorded:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        # Only c411 is registered — tr4ker is absent (client None in
+        # Only c411 is registered — draupnirr is absent (client None in
         # FakeRegistry).  c411 is origin (excluded from remaining),
-        # tr4ker is in remaining but not in queried_names.
+        # draupnirr is in remaining but not in queried_names.
         fake_registry = make_registry(
             {_TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[])},
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -2657,9 +3183,9 @@ class TestTrackerAbsentFromRegistryNotRecorded:
         # No candidates from any tracker → no injection.
         assert result.injected == []
 
-        # tr4ker was in remaining but NOT in queried_names → NOT recorded.
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is False, (
-            "tr4ker should NOT be recorded as searched — it was never queried (client None)"
+        # draupnirr was in remaining but NOT in queried_names → NOT recorded.
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is False, (
+            "draupnirr should NOT be recorded as searched — it was never queried (client None)"
         )
 
         # c411 is origin → excluded from remaining → never recorded either.
@@ -2680,11 +3206,10 @@ class TestSweepItemErrors:
         store: ConcreteAcquireStore,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """One item raises in sweep → item_errors=1, quota consumed, throttle holds.
+        """One item's search raises in sweep → item_errors=1, quota consumed, throttle holds.
 
-        The throttle-hole fix: per-item errors used to bypass quota+need_sleep,
-        allowing an unbounded fast-iterate error loop.  After the fix, even
-        errored items consume a daily quota slot and set the need_sleep flag.
+        ``check`` claims its quota unit and waits out the delay before it searches, so a search that
+        raises has been counted and the next torrent still waits: errors cannot fast-iterate.
         """
         # -- Arrange ----------------------------------------------------------
         source_files = [("Movie.2024.1080p.BluRay.x264-GROUP.mkv", 2_000_000_000)]
@@ -2701,18 +3226,18 @@ class TestSweepItemErrors:
 
         candidate_bytes = [make_torrent_bytes(name=items[i].name, files=source_files) for i in range(3)]
 
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         for i, cb in enumerate(candidate_bytes):
-            fake_transport.seed(f"https://tr4ker.example.com/dl/{i}", cb)
+            fake_transport.seed(f"https://draupnirr.example.com/dl/{i}", cb)
 
         fake_torrent_tracker = FakeTracker(
-            provider=_TRACKER_TR4KER,
+            provider=_TRACKER_DRAUPNIRR,
             transport=fake_transport,
             results=[
                 _candidate_result(
-                    provider=_TRACKER_TR4KER,
+                    provider=_TRACKER_DRAUPNIRR,
                     title=items[i].name,
-                    download_url=f"https://tr4ker.example.com/dl/{i}",
+                    download_url=f"https://draupnirr.example.com/dl/{i}",
                 )
                 for i in range(3)
             ],
@@ -2721,22 +3246,20 @@ class TestSweepItemErrors:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: fake_torrent_tracker,
+                _TRACKER_DRAUPNIRR: fake_torrent_tracker,
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
-        # Make check() raise on the second call (item index 1).
-        import personalscraper.acquire.cross_seed as cs_module
+        # Make the tracker search raise on its second call (item index 1).
+        search_calls = [0]
+        original_search = fake_registry.search_candidates
 
-        check_calls = [0]
-        original_check = cs_module.CrossSeedService.check
-
-        def _check_raises_on_nth(self: Any, info_hash: str) -> CrossSeedResult:
-            check_calls[0] += 1
-            if check_calls[0] == 2:
+        def _search_raises_on_nth(*args: Any, **kwargs: Any) -> SearchOutcome:
+            search_calls[0] += 1
+            if search_calls[0] == 2:
                 raise RuntimeError("simulated transient error")
-            return original_check(self, info_hash)
+            return original_search(*args, **kwargs)
 
         cfg = make_config(tmp_path, max_searches_per_day=10)
         sleep_log: list[float] = []
@@ -2744,7 +3267,7 @@ class TestSweepItemErrors:
 
         # -- Act --------------------------------------------------------------
         with (
-            patch.object(cs_module.CrossSeedService, "check", _check_raises_on_nth),
+            patch.object(fake_registry, "search_candidates", _search_raises_on_nth),
             caplog.at_level(logging.ERROR, logger="personalscraper.acquire.cross_seed"),
         ):
             result = svc.sweep()
@@ -2794,18 +3317,18 @@ class TestSweepItemErrors:
 
         candidate_bytes = [make_torrent_bytes(name=items[i].name, files=source_files) for i in range(2)]
 
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         for i, cb in enumerate(candidate_bytes):
-            fake_transport.seed(f"https://tr4ker.example.com/dl/{i}", cb)
+            fake_transport.seed(f"https://draupnirr.example.com/dl/{i}", cb)
 
         fake_torrent_tracker = FakeTracker(
-            provider=_TRACKER_TR4KER,
+            provider=_TRACKER_DRAUPNIRR,
             transport=fake_transport,
             results=[
                 _candidate_result(
-                    provider=_TRACKER_TR4KER,
+                    provider=_TRACKER_DRAUPNIRR,
                     title=items[i].name,
-                    download_url=f"https://tr4ker.example.com/dl/{i}",
+                    download_url=f"https://draupnirr.example.com/dl/{i}",
                 )
                 for i in range(2)
             ],
@@ -2814,9 +3337,9 @@ class TestSweepItemErrors:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: fake_torrent_tracker,
+                _TRACKER_DRAUPNIRR: fake_torrent_tracker,
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         # Make every check() call raise.
@@ -2881,10 +3404,10 @@ class TestCheckMediaTypeQueryableScope:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        # tr4ker has candidates (queryable for movies), "third" has candidates
+        # draupnirr has candidates (queryable for movies), "third" has candidates
         # too but is excluded from the movie priority override.
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         third_url = "https://third.example.com/dl/456"
@@ -2893,8 +3416,8 @@ class TestCheckMediaTypeQueryableScope:
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
@@ -2904,19 +3427,19 @@ class TestCheckMediaTypeQueryableScope:
                     results=[_candidate_result(provider="third", download_url=third_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER, "third"],
-            priority_by_media_type={"movie": [_TRACKER_C411, _TRACKER_TR4KER]},
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR, "third"],
+            priority_by_media_type={"movie": [_TRACKER_C411, _TRACKER_DRAUPNIRR]},
         )
 
         cfg = make_config(
             tmp_path,
             tracker_providers={
                 _TRACKER_C411: _tracker_provider(),
-                _TRACKER_TR4KER: _tracker_provider(),
+                _TRACKER_DRAUPNIRR: _tracker_provider(),
                 "third": _tracker_provider(),
             },
-            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER, "third"],
-            tracker_priority_by_media_type={"movie": [_TRACKER_C411, _TRACKER_TR4KER]},
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR, "third"],
+            tracker_priority_by_media_type={"movie": [_TRACKER_C411, _TRACKER_DRAUPNIRR]},
         )
         svc = _build_service(cfg, store, fake_client, fake_registry)
 
@@ -2925,7 +3448,7 @@ class TestCheckMediaTypeQueryableScope:
             first = svc.check(_SOURCE_HASH)
 
         # -- Assert: first check ----------------------------------------------
-        # Injection succeeded via tr4ker.
+        # Injection succeeded via draupnirr.
         assert len(first.injected) == 1
 
         # "third" was in eligible (enabled + cross_seed + not origin) but NOT
@@ -2935,8 +3458,8 @@ class TestCheckMediaTypeQueryableScope:
             "third should NOT be recorded — it was excluded from movie priority override"
         )
 
-        # tr4ker IS recorded as searched.
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is True
+        # draupnirr IS recorded as searched.
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is True
 
         # DEBUG log emitted for the dropped tracker.
         debug_messages = [r.message for r in caplog.records if r.levelno == logging.DEBUG]
@@ -2948,7 +3471,7 @@ class TestCheckMediaTypeQueryableScope:
         second = svc.check(_SOURCE_HASH)
 
         # -- Assert: second check ---------------------------------------------
-        # tr4ker was recently searched → excluded from remaining.
+        # draupnirr was recently searched → excluded from remaining.
         # third is not queryable for movies → excluded from remaining.
         # remaining empty → all_excluded_recent short-circuit fires.
         assert second.skipped is True, (
@@ -2980,21 +3503,21 @@ class TestCheckMediaTypeQueryableScope:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         # Default config: no priority_by_media_type override.
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
         cfg = make_config(tmp_path)
@@ -3038,14 +3561,14 @@ class TestCheckNotQueryableForMediaType:
         fake_client.seed_files(_SOURCE_HASH, source_files)
         fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
 
-        # tr4ker has candidates but is NOT in the movie priority override.
+        # draupnirr has candidates but is NOT in the movie priority override.
         candidate_torrent = make_torrent_bytes(
             name=item.name,
             files=source_files,
             piece_length=262144,
         )
-        candidate_url = "https://tr4ker.example.com/dl/123"
-        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
         fake_transport.seed(candidate_url, candidate_torrent)
 
         # "third" also has candidates but is NOT in the movie override.
@@ -3053,13 +3576,13 @@ class TestCheckNotQueryableForMediaType:
         fake_third_transport = FakeTransport(provider_name="third")
 
         # movie override = [c411] only.  c411 is the origin → excluded
-        # from eligible.  tr4ker + third are eligible but NOT queryable for
+        # from eligible.  draupnirr + third are eligible but NOT queryable for
         # movies → remaining becomes empty at the media-type filter step.
         fake_registry = make_registry(
             {
                 _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
-                _TRACKER_TR4KER: FakeTracker(
-                    provider=_TRACKER_TR4KER,
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
                     transport=fake_transport,
                     results=[_candidate_result(download_url=candidate_url)],
                 ),
@@ -3069,7 +3592,7 @@ class TestCheckNotQueryableForMediaType:
                     results=[_candidate_result(provider="third", download_url=third_url)],
                 ),
             },
-            priority=[_TRACKER_C411, _TRACKER_TR4KER, "third"],
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR, "third"],
             priority_by_media_type={"movie": [_TRACKER_C411]},
         )
 
@@ -3077,10 +3600,10 @@ class TestCheckNotQueryableForMediaType:
             tmp_path,
             tracker_providers={
                 _TRACKER_C411: _tracker_provider(),
-                _TRACKER_TR4KER: _tracker_provider(),
+                _TRACKER_DRAUPNIRR: _tracker_provider(),
                 "third": _tracker_provider(),
             },
-            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER, "third"],
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR, "third"],
             tracker_priority_by_media_type={"movie": [_TRACKER_C411]},
         )
         svc = _build_service(cfg, store, fake_client, fake_registry)
@@ -3104,7 +3627,7 @@ class TestCheckNotQueryableForMediaType:
         )
 
         # No search history recorded (trackers were dropped before search).
-        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_TR4KER, days=3) is False
+        assert store.cross_seed.was_searched_recently(_SOURCE_HASH, _TRACKER_DRAUPNIRR, days=3) is False
         assert store.cross_seed.was_searched_recently(_SOURCE_HASH, "third", days=3) is False
 
         # -- Act: second check ------------------------------------------------
@@ -3116,3 +3639,143 @@ class TestCheckNotQueryableForMediaType:
         assert second.skip_reason == "not_queryable_for_media_type", (
             f"Expected not_queryable_for_media_type on re-check, got: {second.skip_reason}"
         )
+
+
+# ===========================================================================
+# Client scope — the engine lists only the instance's own category
+# ===========================================================================
+
+
+def _shared_client_service(
+    tmp_path: Path, store: ConcreteAcquireStore, torrent_config: Any
+) -> tuple[CrossSeedService, list[str]]:
+    """Build a service over a client holding a prod, an other-category and a preprod torrent.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        store: Real acquire store.
+        torrent_config: The ``config.torrent`` section the service reads its scope from.
+
+    Returns:
+        The service and the list recording every hash ``check`` is called with.
+    """
+    client = FakeTorrentClient(
+        completed=[
+            torrent(PROD_HASH, None),
+            torrent(OTHER_CATEGORY_HASH, OTHER_CATEGORY),
+            torrent(PREPROD_HASH, "tm-preprod"),
+        ]
+    )
+    cfg = make_config(tmp_path).model_copy(update={"torrent": torrent_config})
+    svc = _build_service(cfg, store, client, make_registry({}, priority=[]))
+    checked: list[str] = []
+
+    def _record(info_hash: str) -> CrossSeedResult:
+        """Record the hash and answer an empty result."""
+        checked.append(info_hash)
+        return CrossSeedResult()
+
+    svc.check = _record  # type: ignore[method-assign]
+    return svc, checked
+
+
+class TestClientScope:
+    """The sweep and the source lookup see only the scope's category."""
+
+    def test_sweep_under_scope_checks_only_its_own_torrent(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Under a scope the sweep never searches for the other instance's torrent."""
+        svc, checked = _shared_client_service(tmp_path, store, SCOPED_TORRENT_CONFIG)
+        svc.sweep()
+        assert checked == [PREPROD_HASH]
+
+    def test_sweep_without_scope_checks_every_torrent(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Characterisation: no scope, the sweep checks every torrent as today."""
+        svc, checked = _shared_client_service(tmp_path, store, UNSCOPED_TORRENT_CONFIG)
+        svc.sweep()
+        assert sorted(checked) == sorted([PROD_HASH, OTHER_CATEGORY_HASH, PREPROD_HASH])
+
+    def test_sweep_without_scope_skips_a_seed_pure_torrent_and_checks_an_untagged_one(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Unscoped, the sweep leaves a ``seed-pure`` torrent alone and checks an untagged one."""
+        seed_pure_item = torrent(PROD_HASH, None)
+        seed_pure_item.tags = [SEED_PURE]
+        untagged_item = torrent(OTHER_CATEGORY_HASH, None)
+        untagged_item.tags = []
+        client = FakeTorrentClient(completed=[seed_pure_item, untagged_item])
+        cfg = make_config(tmp_path).model_copy(update={"torrent": UNSCOPED_TORRENT_CONFIG})
+        svc = _build_service(cfg, store, client, make_registry({}, priority=[]))
+        checked: list[str] = []
+
+        def _record(info_hash: str) -> CrossSeedResult:
+            """Record the hash and answer an empty result."""
+            checked.append(info_hash)
+            return CrossSeedResult()
+
+        svc.check = _record  # type: ignore[method-assign]
+        svc.sweep()
+        assert checked == [OTHER_CATEGORY_HASH]
+
+    def test_source_lookup_under_scope_ignores_the_other_instances_torrent(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Under a scope a foreign hash is not a source; an own one is."""
+        svc, _ = _shared_client_service(tmp_path, store, SCOPED_TORRENT_CONFIG)
+        assert svc._find_completed(PROD_HASH) is None
+        assert svc._find_completed(OTHER_CATEGORY_HASH) is None
+        assert svc._find_completed(PREPROD_HASH) is not None
+
+    def test_source_lookup_without_scope_finds_either_torrent(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Characterisation: no scope, both hashes are found."""
+        svc, _ = _shared_client_service(tmp_path, store, UNSCOPED_TORRENT_CONFIG)
+        assert svc._find_completed(PROD_HASH) is not None
+        assert svc._find_completed(OTHER_CATEGORY_HASH) is not None
+        assert svc._find_completed(PREPROD_HASH) is not None
+
+
+class TestCrossSeedObligationOrigin:
+    """K5: a verified injection's obligation names the torrent it was cross-seeded from."""
+
+    def test_obligation_carries_cross_seed_of(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The injected torrent's obligation row holds the origin's hash in ``cross_seed_of``."""
+        item = _source_item()
+        source_files = [("Movie.2024.1080p.BluRay.x264-GROUP.mkv", 2_000_000_000)]
+        candidate_torrent = make_torrent_bytes(name=item.name, files=source_files, piece_length=262144)
+        injected_hash = _derive_injected_hash(candidate_torrent)
+
+        fake_client = FakeTorrentClient(completed=[item])
+        fake_client.seed_files(_SOURCE_HASH, source_files)
+        fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
+        candidate_url = "https://draupnirr.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_DRAUPNIRR)
+        fake_transport.seed(candidate_url, candidate_torrent)
+        fake_registry = make_registry(
+            {
+                _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
+                _TRACKER_DRAUPNIRR: FakeTracker(
+                    provider=_TRACKER_DRAUPNIRR,
+                    transport=fake_transport,
+                    results=[_candidate_result(download_url=candidate_url)],
+                ),
+            },
+            priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
+        )
+        cfg = make_config(
+            tmp_path,
+            tracker_providers={
+                _TRACKER_C411: _tracker_provider(),
+                _TRACKER_DRAUPNIRR: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
+            },
+            tracker_priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
+        )
+
+        result = _build_service(cfg, store, fake_client, fake_registry, event_bus=EventBus()).check(_SOURCE_HASH)
+
+        assert result.injected == [injected_hash]
+        row = store._conn.execute(
+            "SELECT cross_seed_of FROM seed_obligation WHERE info_hash = ?", (injected_hash,)
+        ).fetchone()
+        assert row is not None
+        assert row[0] == _SOURCE_HASH

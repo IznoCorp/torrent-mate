@@ -1,0 +1,35 @@
+// A write made elsewhere moves the reads it changed, and those alone: the writes no earlier event named.
+import type { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import { announce } from "../lib/relay-events";
+import { installLiveUpdates } from "./live-updates";
+
+const asked: string[] = [];
+installLiveUpdates({
+  invalidateQueries: ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    asked.push(String(queryKey[0]));
+    return Promise.resolve();
+  },
+} as unknown as QueryClient);
+
+const LIBRARY = ["items", "categories", "incomplete", "membership"].map((one) => `/api/v1/library/${one}`);
+const JOURNAL = "/api/v1/maintenance/destructive-log";
+
+describe("what each of these events refreshes", () => {
+  it.each([
+    ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle"]],
+    ["SeriesUnfollowed",
+      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle"]],
+    ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
+    ["DecisionsChanged", ["/api/v1/decisions/"]],
+    ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],
+    ["LibraryItemsDeleted",
+      [...LIBRARY, "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
+    ["BrokenObligationSeen", ["/api/v1/trackers"]],
+    ["CrossSeedExclusionChanged", ["/api/v1/trackers", "/api/v1/acquisition/downloads", "/api/v1/media/cross-seed"]],
+  ])("%s", (type, addresses) => {
+    asked.length = 0;
+    announce({ id: `1-${type}`, type, data: {} });
+    expect([...new Set(asked)].sort()).toEqual([...addresses].sort());
+  });
+});

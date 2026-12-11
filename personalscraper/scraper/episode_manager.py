@@ -10,6 +10,7 @@ to organize episodes after metadata matching.
 """
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -474,6 +475,10 @@ def rename_episodes(
     show_dir: Path,
     patterns: NamingPatterns,
     dry_run: bool = False,
+    skipped: list[tuple[Path, Path]] | None = None,
+    on_sibling_deleted: Callable[[Path], None] | None = None,
+    on_moved: Callable[[Path, Path], None] | None = None,
+    doomed: list[Path] | None = None,
 ) -> int:
     """Rename matched episodes and their subtitles to standard format.
 
@@ -487,11 +492,20 @@ def rename_episodes(
         show_dir: Path to the TV show root directory.
         patterns: Naming patterns for episode filenames.
         dry_run: If True, log without renaming/moving files.
+        skipped: When given, receives a ``(source, destination)`` pair for every
+            episode left where it was because its destination already exists, so
+            the caller can report them; ``None`` keeps them in the log only.
+        on_sibling_deleted: Called with each stale sidecar once it is deleted.
+        on_moved: Called with ``(source, destination)`` once each video or subtitle is renamed.
+        doomed: When given, receives in a dry run each stale sidecar a real run would delete.
 
     Returns:
         Number of episodes successfully renamed.
     """
     renamed_count = 0
+    # A dry run moves nothing: the destinations already promised are what it holds taken, so it
+    # names for deletion the sidecars of the very files a real run would rename.
+    claimed: set[Path] = set()
 
     for video_path, info in matched.items():
         season = info["season"]
@@ -533,21 +547,26 @@ def rename_episodes(
         # duplicate source would silently destroy the episode that is there.
         # Both files stay (with the source's subtitles and sidecars) so the
         # operator decides; ``Path.rename`` would overwrite without a word.
-        if _destination_taken(video_path, dest):
+        if dest in claimed or _destination_taken(video_path, dest):
             log.warning("episode_rename_collision", source=str(video_path), dest=str(dest))
+            if skipped is not None:
+                skipped.append((video_path, dest))
             continue
 
+        claimed.add(dest)
         if dry_run:
             log.info("episode_would_rename", source=video_path.name, dest=str(dest))
         else:
             season_dir.mkdir(parents=True, exist_ok=True)
             video_path.rename(dest)
             log.info("episode_renamed", source=video_path.name, dest=dest.name)
+            if on_moved is not None:
+                on_moved(video_path, dest)
 
         renamed_count += 1
 
         # Rename associated subtitle files
-        _rename_subtitles(video_path, new_stem, season_dir, dry_run)
+        _rename_subtitles(video_path, new_stem, season_dir, dry_run, on_moved)
 
         # Cleanup orphan sibling .nfo and ``-thumb.jpg`` left behind by
         # the rename. ``_generate_episode_nfos`` writes the new NFO and
@@ -556,7 +575,7 @@ def rename_episodes(
         # confuse the drift validator and the verify checker (the
         # legacy NFO carries an empty ``<uniqueid>`` from before the
         # provider-ids fix).
-        _cleanup_orphan_episode_siblings(video_path, dry_run)
+        _cleanup_orphan_episode_siblings(video_path, dry_run, on_sibling_deleted, doomed)
 
     return renamed_count
 
@@ -584,7 +603,12 @@ def _destination_taken(source: Path, dest: Path) -> bool:
         return True
 
 
-def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> None:
+def _cleanup_orphan_episode_siblings(
+    old_video_path: Path,
+    dry_run: bool,
+    on_deleted: Callable[[Path], None] | None = None,
+    doomed: list[Path] | None = None,
+) -> None:
     """Delete the sibling .nfo and -thumb.jpg of a just-renamed video.
 
     The new video lives at a different stem after the rename, so the
@@ -597,6 +621,8 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
     Args:
         old_video_path: The source path of the rename (now non-existent).
         dry_run: When True, log the actions without unlinking.
+        on_deleted: Called with each sidecar once it is deleted.
+        doomed: When given, receives in a dry run each sidecar that would be deleted.
     """
     parent = old_video_path.parent
     old_stem = old_video_path.stem
@@ -609,6 +635,8 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
             continue
         if dry_run:
             log.info("episode_sibling_would_delete", path=str(candidate))
+            if doomed is not None:
+                doomed.append(candidate)
             continue
         try:
             candidate.unlink()
@@ -619,6 +647,9 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
                 path=str(candidate),
                 error=str(exc),
             )
+            continue
+        if on_deleted is not None:
+            on_deleted(candidate)
 
 
 def _rename_subtitles(
@@ -626,18 +657,21 @@ def _rename_subtitles(
     new_stem: str,
     dest_dir: Path,
     dry_run: bool,
+    on_moved: Callable[[Path, Path], None] | None = None,
 ) -> None:
     """Rename subtitle files associated with a video file.
 
     Looks for files with the same stem as the video file but with
     subtitle extensions (.srt, .sub, .vtt, etc.). Handles language
-    suffixes like .en.srt or .fra.srt.
+    suffixes like .en.srt or .fra.srt. A subtitle whose destination is another
+    existing file stays where it is, and the collision is logged.
 
     Args:
         video_path: Original video file path (to find sibling subtitles).
         new_stem: New base filename stem (without extension).
         dest_dir: Destination directory for renamed subtitles.
         dry_run: If True, log without renaming.
+        on_moved: Called with ``(source, destination)`` once each subtitle is renamed.
     """
     video_stem = video_path.stem
     parent = video_path.parent
@@ -664,8 +698,15 @@ def _rename_subtitles(
         if sub_file == dest:
             continue
 
+        # Never replace a subtitle already at the destination (``rename`` would, without a word).
+        if _destination_taken(sub_file, dest):
+            log.warning("subtitle_rename_collision", source=str(sub_file), dest=str(dest))
+            continue
+
         if dry_run:
             log.info("subtitle_would_rename", source=sub_file.name, dest=new_sub_name)
         else:
             sub_file.rename(dest)
             log.info("subtitle_renamed", source=sub_file.name, dest=new_sub_name)
+            if on_moved is not None:
+                on_moved(sub_file, dest)

@@ -10,34 +10,39 @@ from __future__ import annotations
 import os
 import shutil
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.api.torrent._base import scoped, scoped_hashes, tags_to_take, triage_skip_reason
 from personalscraper.api.torrent._errors import (
     TorrentAuthError,
     TorrentLockoutError,
     TorrentUnreachableError,
 )
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import SeedObligationChecker
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.media_types import FileType
 from personalscraper.core.provenance_port import StagingProvenanceWriter
-from personalscraper.core.tags import SEED_PURE
+from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.ingest import IngestDetails
+from personalscraper.reports.reasons import StepReason, StepReasonCode, staging_relative
 
 if TYPE_CHECKING:
     # Imported under TYPE_CHECKING to mirror AppContext and avoid a circular
     # import: the torrent client modules transitively reach back into config.
+    from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.conf.models.api_config import ClientScope
 
 log = get_logger("ingest")
 
@@ -165,7 +170,9 @@ def _verify_transfer(source: Path, dest: Path) -> bool:
     return _get_dir_size(source) == _get_dir_size(dest)
 
 
-def _sweep_ingest_orphans(ingest_dir: Path, *, dry_run: bool, recover_orphans: bool) -> int:
+def _sweep_ingest_orphans(
+    ingest_dir: Path, *, dry_run: bool, recover_orphans: bool, config: Config | None = None
+) -> int:
     """Sweep ``.ingest_tmp_*`` orphans via the single-owner crash-recovery sweep.
 
     Standalone ``personalscraper ingest`` (``recover_orphans=True``) owns its
@@ -177,6 +184,8 @@ def _sweep_ingest_orphans(ingest_dir: Path, *, dry_run: bool, recover_orphans: b
         ingest_dir: The ingest directory to sweep.
         dry_run: Whether the ingest step is a preview (sweep is SKIP-in-dry-run).
         recover_orphans: When False, boot already swept — do nothing.
+        config: Loaded configuration, naming the sandbox's roots for the sweep's guard
+            (required in a sandbox).
 
     Returns:
         Number of orphaned temp directories removed.
@@ -186,7 +195,7 @@ def _sweep_ingest_orphans(ingest_dir: Path, *, dry_run: bool, recover_orphans: b
     # Imported lazily to avoid a dispatch↔ingest import cycle at module load.
     from personalscraper.dispatch.crash_recovery import RootKind, SweepRoot, sweep_orphans
 
-    return sweep_orphans([SweepRoot(ingest_dir, RootKind.INGEST_DIR)], dry_run=dry_run)
+    return sweep_orphans([SweepRoot(ingest_dir, RootKind.INGEST_DIR)], dry_run=dry_run, config=config)
 
 
 def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) -> bool:
@@ -264,6 +273,396 @@ def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False
         return False
 
 
+@dataclass
+class IngestTally:
+    """The ingest step's report and its typed-payload accumulators, filled per torrent.
+
+    The batch keeps one tally across its loop; a tunnel's single ``ingest_one``
+    gets a fresh one. Skip reasons that are NOT "already present"
+    (ratio/seed-pure/insufficient-space) and the step-level torrent-client errors
+    are intentionally not represented in the lists — ``IngestDetails`` has no
+    field for them (honest under-representation, not a metric invented here).
+
+    Attributes:
+        report: The step report the counters, details and warnings go to.
+        copied: Names of the torrents transferred.
+        skipped_present: Names of the torrents skipped as already present.
+        failed: ``(name, reason)`` of the torrents that failed or had no content.
+        content_missing: How many torrents had no content on disk and no staging copy.
+    """
+
+    report: StepReport = field(default_factory=lambda: StepReport(name="ingest"))
+    copied: list[str] = field(default_factory=list)
+    skipped_present: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)
+    content_missing: int = 0
+
+
+@dataclass
+class IngestContext:
+    """What ``ingest_one`` needs around the torrent it ingests.
+
+    Attributes:
+        config: Loaded configuration.
+        client: The boot-wired torrent client.
+        tracker: The ingested-torrents tracker (file-locked writes, safe to share).
+        event_bus: The bus the per-torrent ``ItemProgressed`` events go to.
+        scope: The client scope the triage judges the torrent under.
+        ingest_dir: Resolved ingest directory the content is transferred into.
+        staging_dir: Resolved staging root, probed for an already-staged copy.
+        dry_run: Preview: transfer, provenance and tracker writes are skipped.
+        seed_checker: Optional seed-obligation checker for the copy-vs-move decision.
+        provenance: Optional advisory provenance writer.
+        tally: The report and accumulators the outcome is recorded in.
+        min_ratio: The ratio floor the torrent is deferred under; ``None`` reads
+            ``config.ingest.min_ratio``, the batch's. A tunnel passes its tracker's
+            own floor (K4b ruling O-15 A).
+    """
+
+    config: Config
+    client: QBitClient | TransmissionClient
+    tracker: IngestTracker
+    event_bus: EventBus
+    scope: ClientScope | None
+    ingest_dir: Path
+    staging_dir: Path
+    dry_run: bool = False
+    seed_checker: SeedObligationChecker | None = None
+    provenance: StagingProvenanceWriter | None = None
+    tally: IngestTally = field(default_factory=IngestTally)
+    min_ratio: float | None = None
+
+
+def _mark_taken(torrent: TorrentItem, ctx: IngestContext) -> None:
+    """Tag a torrent the ingest takes with production's instance tags, where it was added by hand.
+
+    Best-effort: a client that refuses the tag does not fail the ingest.
+
+    Args:
+        torrent: The torrent being taken.
+        ctx: The ingest context; a dry run writes nothing.
+    """
+    if ctx.dry_run:
+        return
+    tags = tags_to_take(torrent, ctx.scope)
+    if not tags:
+        return
+    try:
+        ctx.client.add_tags(torrent.hash, tags)
+    except Exception as exc:  # noqa: BLE001 — best-effort: the media is taken all the same
+        log.warning("ingest.instance_tag_failed", hash=torrent.hash, error=str(exc))
+
+
+def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
+    """Ingest one completed torrent: the ingest step's kernel.
+
+    Checks, in order: already ingested → ratio → triage skip → content
+    resolution → already present → disk space, then copies or moves the content
+    into the ingest directory and marks it in the tracker. Emits the torrent's
+    ``ItemProgressed`` events and records its counters, details and warnings in
+    ``ctx.tally`` exactly as the batch loop always did; ``run_ingest`` loops over
+    it, a tunnel calls it on its own release.
+
+    Args:
+        torrent: The completed torrent.
+        ctx: The client, tracker, paths and tally it runs in.
+
+    Returns:
+        What happened: transferred (with its destination), deferred (with its
+        :class:`DeferralReason`), skipped (with its reason) or failed.
+    """
+    tally = ctx.tally
+    report = tally.report
+    tracker = ctx.tracker
+    client = ctx.client
+    config = ctx.config
+    event_bus = ctx.event_bus
+    name = torrent.name
+    torrent_hash = torrent.hash
+
+    event_bus.emit(ItemProgressed(step="ingest", item=name, status="started"))
+
+    # Skip already ingested
+    if tracker.is_ingested(torrent_hash):
+        log.debug("already_ingested", name=name)
+        report.skip_count += 1
+        tally.skipped_present.append(name)
+        # Orphan-tracker safety net: when a prior ingest
+        # recorded a dest_path and that file/directory has
+        # since vanished without a successor on disk, the
+        # tracker is silently lying — a likely sign of a
+        # mid-pipeline failure. Surface it so the operator
+        # can remove the entry and re-ingest. Legacy
+        # entries without dest_path are skipped (the helper
+        # returns False on missing field).
+        entry = tracker.get_entry(torrent_hash)
+        if entry is not None and _is_orphan_tracker_entry(entry, ctx.ingest_dir):
+            dest_str = str(entry.get("dest_path", ""))
+            warning_msg = (
+                f"{name}: tracker says ingested but recorded dest_path '{dest_str}' no longer exists — orphan entry"
+            )
+            log.warning(
+                "ingest.orphan_tracker_entry",
+                hash=torrent_hash,
+                name=name,
+                dest_path=dest_str,
+            )
+            report.warnings.append(warning_msg)
+            report.reasons.append(
+                StepReason(
+                    StepReasonCode.INGEST_ORPHAN_ENTRY,
+                    {"name": name, "path": staging_relative(Path(dest_str), ctx.staging_dir)},
+                )
+            )
+        event_bus.emit(
+            ItemProgressed(step="ingest", item=name, status="skipped", details={"reason": "already_ingested"})
+        )
+        return IngestOutcome(OutcomeKind.SKIPPED, reason="already_ingested")
+
+    # Skip torrents that have not yet reached the minimum ratio threshold.
+    # config.ingest.min_ratio == 0.0 (default) disables this guard so
+    # existing deployments that don't configure a threshold are unaffected.
+    torrent_ratio = getattr(torrent, "ratio", None)
+    if torrent_ratio is None:
+        # Attribute absent: warn so operators can diagnose silent skips
+        # when min_ratio > 0.0 causes the torrent to fall through to the
+        # guard below (0.0 < min_ratio → skip with no other diagnostic).
+        log.warning(
+            "ingest.torrent_ratio_missing",
+            hash=torrent_hash,
+            name=name,
+        )
+        torrent_ratio = 0.0
+    min_ratio = ctx.min_ratio if ctx.min_ratio is not None else config.ingest.min_ratio
+    if min_ratio > 0.0 and torrent_ratio < min_ratio:
+        log.info(
+            "ingest.ratio_below_threshold",
+            name=name,
+            ratio=torrent_ratio,
+            min_ratio=min_ratio,
+        )
+        report.skip_count += 1
+        event_bus.emit(
+            ItemProgressed(
+                step="ingest",
+                item=name,
+                status="skipped",
+                details={"reason": "ratio_below_threshold"},
+            )
+        )
+        return IngestOutcome(
+            OutcomeKind.DEFERRED,
+            reason=DeferralReason.RATIO_BELOW_THRESHOLD,
+            details={"ratio": torrent_ratio, "min_ratio": min_ratio},
+        )
+
+    # Skip the torrents the triage leaves alone — unscoped, those
+    # tagged seed-pure (downloaded only for ratio seeding); under a
+    # scope, the torrents that are not this instance's and its own
+    # seed-only cross-seeds (``triage_skip_reason``). They must
+    # never enter the media library. This check is unconditional
+    # (no config gate). Check order: already-ingested → ratio →
+    # triage skip → content resolution.
+    skip_reason = triage_skip_reason(torrent, ctx.scope)
+    if skip_reason is not None:
+        log.info(
+            "ingest.seed_pure_skipped" if skip_reason == "seed_pure" else "ingest.triage_skipped",
+            name=name,
+            reason=skip_reason,
+            tags=getattr(torrent, "tags", None) or [],
+        )
+        report.skip_count += 1
+        event_bus.emit(
+            ItemProgressed(
+                step="ingest",
+                item=name,
+                status="skipped",
+                details={"reason": skip_reason},
+            )
+        )
+        return IngestOutcome(OutcomeKind.SKIPPED, reason=skip_reason)
+
+    # Resolve content path — if missing, check if already in staging
+    source = client.get_content_path(torrent)
+    if not source.exists():
+        # Check staging dirs for this content (already ingested pre-tracker).
+        _movies_dir = folder_name(find_by_file_type(config, FileType.MOVIE))
+        _tvshows_dir = folder_name(find_by_file_type(config, FileType.TVSHOW))
+        staging_dirs = [
+            ctx.staging_dir / _movies_dir,
+            ctx.staging_dir / _tvshows_dir,
+            ctx.ingest_dir,
+        ]
+        # Find the actual staging path so the orphan probe can
+        # validate it on subsequent runs.
+        staging_dest = next(
+            (d / source.name for d in staging_dirs if (d / source.name).exists()),
+            None,
+        )
+        if staging_dest is not None:
+            log.info("already_in_staging", name=name)
+            tracker.mark_ingested(
+                torrent_hash,
+                name,
+                "found_in_staging",
+                dest_path=str(staging_dest),
+            )
+            _mark_taken(torrent, ctx)
+            report.skip_count += 1
+            tally.skipped_present.append(name)
+            event_bus.emit(
+                ItemProgressed(
+                    step="ingest",
+                    item=name,
+                    status="skipped",
+                    details={"reason": "found_in_staging"},
+                )
+            )
+            return IngestOutcome(OutcomeKind.SKIPPED, reason="found_in_staging", dest=staging_dest)
+        else:
+            log.warning("content_missing", name=name, path=str(source))
+            tally.content_missing += 1
+            report.skip_count += 1
+            tally.failed.append((name, "content_missing"))
+            report.warnings.append(f"{name}: content path missing ({source})")
+            report.reasons.append(StepReason(StepReasonCode.INGEST_CONTENT_MISSING, {"name": name}))
+            event_bus.emit(
+                ItemProgressed(
+                    step="ingest",
+                    item=name,
+                    status="failed",
+                    details={"error": "content_missing"},
+                )
+            )
+            return IngestOutcome(
+                OutcomeKind.DEFERRED, reason=DeferralReason.CONTENT_MISSING, details={"path": str(source)}
+            )
+
+    # Destination in {ingest_dir}/ (sort picks up from here)
+    dest = ctx.ingest_dir / source.name
+    if dest.exists():
+        log.info("already_exists", name=name, dest=str(dest))
+        report.skip_count += 1
+        tally.skipped_present.append(name)
+        # Still mark as ingested to avoid re-checking
+        tracker.mark_ingested(torrent_hash, name, "skipped_exists", dest_path=str(dest))
+        _mark_taken(torrent, ctx)
+        event_bus.emit(ItemProgressed(step="ingest", item=name, status="skipped", details={"reason": "already_exists"}))
+        return IngestOutcome(OutcomeKind.SKIPPED, reason="already_exists", dest=dest)
+
+    # Check disk space
+    source_size = _get_dir_size(source)
+    min_free = config.thresholds.min_free_space_staging_gb
+    if not _check_disk_space(ctx.ingest_dir, source_size, min_free):
+        log.warning("insufficient_space", name=name, size_mb=source_size // (1024 * 1024))
+        report.skip_count += 1
+        report.warnings.append(f"{name}: insufficient disk space")
+        report.reasons.append(StepReason(StepReasonCode.INGEST_INSUFFICIENT_SPACE, {"name": name}))
+        event_bus.emit(
+            ItemProgressed(
+                step="ingest",
+                item=name,
+                status="skipped",
+                details={"reason": "insufficient_space"},
+            )
+        )
+        return IngestOutcome(
+            OutcomeKind.DEFERRED,
+            reason=DeferralReason.INSUFFICIENT_SPACE,
+            details={"size_bytes": source_size, "min_free_gb": min_free},
+        )
+
+    # Copy-vs-move — fail-safe toward COPY (§7, HnR). A live
+    # seeding torrent is copied (its payload keeps seeding). A
+    # torrent that is NOT seeding right now (paused, stopped, a
+    # transient client hiccup) but still carries an ACTIVE seed
+    # obligation is ALSO copied — moving it would destroy the
+    # download-dir payload and break a seed the tracker still
+    # expects (a hit-and-run). The origin of a running cross-seed
+    # counts as obligated: its entry seeds the same files. Only a
+    # torrent that is neither seeding nor obligated is moved (space
+    # reclaim).
+    owes_seed = ctx.seed_checker is not None and ctx.seed_checker.has_active_obligation(torrent_hash)
+    force_copy = getattr(config.ingest, "force_copy", False)
+    is_copy = force_copy or client.is_seeding(torrent) or owes_seed
+    action = "copied" if is_copy else "moved"
+    # A move purges the client's download root: judge both ends (a no-op in prod).
+    assert_all_within_sandbox(config, source, dest)
+    success = transfer_torrent(source, dest, copy=is_copy, dry_run=ctx.dry_run)
+
+    if success:
+        report.success_count += 1
+        tally.copied.append(name)
+        report.details.append(f"{name} → {action}")
+        done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
+        report.reasons.append(StepReason(done, {"name": name}))
+        # Provenance (advisory / best-effort): link this torrent's hash
+        # to its freshly-ingested staging folder so the scrape resolves
+        # identity deterministically (#30). No-op for an untracked
+        # (manual/direct) grab; a write error never fails the ingest.
+        if ctx.provenance is not None and not ctx.dry_run:
+            try:
+                ctx.provenance.set_ingest(
+                    torrent_hash,
+                    ingest_path=str(dest),
+                    ingested_at=int(time.time()),
+                    run_uid=current_run_uid(),  # F3: the ingesting run (None outside a run)
+                )
+            except Exception as exc:  # noqa: BLE001 — advisory: never fails ingest
+                log.warning("ingest_provenance_write_failed", name=name, error=str(exc))
+        event_bus.emit(
+            ItemProgressed(
+                step="ingest",
+                item=name,
+                status="copied",
+                details={"action": action, "dest": str(dest)},
+            )
+        )
+        if not ctx.dry_run:
+            tracker.mark_ingested(torrent_hash, name, action, dest_path=str(dest))
+            _mark_taken(torrent, ctx)
+            # A MOVE relocated the payload out of the download
+            # dir — the torrent can no longer seed. Leaving it
+            # registered in the client turns it into a
+            # missingFiles/error torrent (a dangling "en erreur"
+            # entry, cf. the downloads panel). Remove it from the
+            # client (files already moved, so delete_files=False).
+            # Fail-soft: a client error must not fail the ingest.
+            if not is_copy:
+                try:
+                    client.delete(torrent_hash, delete_files=False)
+                    log.info("ingest.torrent_removed_after_move", hash=torrent_hash, name=name)
+                except Exception as exc:  # noqa: BLE001 — client cleanup is best-effort
+                    log.warning(
+                        "ingest.torrent_remove_failed",
+                        hash=torrent_hash,
+                        name=name,
+                        error=str(exc),
+                    )
+                    report.warnings.append(f"{name} : déplacé mais non retiré du client torrent ({exc})")
+                    report.reasons.append(
+                        StepReason(
+                            StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
+                            {"name": name, "errorClass": type(exc).__name__},
+                        )
+                    )
+        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=dest, action=action)
+    else:
+        report.error_count += 1
+        tally.failed.append((name, "transfer_failed"))
+        report.details.append(f"{name}: transfer failed")
+        report.reasons.append(StepReason(StepReasonCode.INGEST_TRANSFER_FAILED, {"name": name}))
+        event_bus.emit(
+            ItemProgressed(
+                step="ingest",
+                item=name,
+                status="failed",
+                details={"error": "transfer failed"},
+            )
+        )
+        return IngestOutcome(OutcomeKind.FAILED, reason="transfer failed")
+
+
 def run_ingest(
     settings: Settings,
     *,
@@ -314,27 +713,26 @@ def run_ingest(
     Returns:
         StepReport with success/skip/error counts and details.
     """
-    report = StepReport(name="ingest")
-    # Typed-payload accumulators (STEP_REPORT_CONTRACT: IngestDetails). Populated
-    # alongside the report counters as each torrent is classified. Skip reasons
-    # that are NOT "already present" (ratio/seed-pure/insufficient-space) and the
-    # step-level qBittorrent errors are intentionally not represented — the
-    # dataclass has no field for them (honest under-representation, not a metric
-    # invented here).
-    _copied: list[str] = []
-    _skipped_present: list[str] = []
-    _failed: list[tuple[str, str]] = []
+    # The report and the typed-payload accumulators (STEP_REPORT_CONTRACT:
+    # IngestDetails), filled by ``ingest_one`` as each torrent is classified.
+    tally = IngestTally()
+    report = tally.report
+    _copied = tally.copied
+    _skipped_present = tally.skipped_present
+    _failed = tally.failed
 
     # Resolve ingest_dir + staging_dir up-front so both the orphan-tracker
     # probe and the per-torrent transfer path use the same paths.
     resolved_ingest_dir: Path = ingest_dir if ingest_dir is not None else staging_path(config, find_ingest_dir(config))
-    resolved_ingest_dir.mkdir(parents=True, exist_ok=True)
     resolved_staging_dir: Path = staging_dir if staging_dir is not None else config.paths.staging_dir
+    # Sandbox guard (a no-op in prod): nothing is created, swept or moved outside its roots.
+    assert_all_within_sandbox(config, resolved_ingest_dir, resolved_staging_dir)
+    resolved_ingest_dir.mkdir(parents=True, exist_ok=True)
 
     # Crash-recovery orphan sweep (single owner). Standalone ingest owns its
     # own sweep; inside a full pipeline run boot already swept
     # (``recover_orphans=False`` ⇒ no double-execution).
-    _sweep_ingest_orphans(resolved_ingest_dir, dry_run=dry_run, recover_orphans=recover_orphans)
+    _sweep_ingest_orphans(resolved_ingest_dir, dry_run=dry_run, recover_orphans=recover_orphans, config=config)
 
     # Torrent client is boot-wired into AppContext (DESIGN D3) and read here
     # rather than built inline. None when no torrent client is configured
@@ -347,12 +745,14 @@ def run_ingest(
         )
         report.error_count = 1
         report.details.append("No torrent client configured — set torrent.active in torrent.json5")
+        report.reasons.append(StepReason(StepReasonCode.INGEST_NO_TORRENT_CLIENT))
         return report
 
     try:
         try:
-            torrents = client.get_completed()
-            active_hashes = client.get_all_hashes()
+            scope = config.torrent.active_scope()
+            torrents = scoped(client.get_completed(), scope)
+            active_hashes = scoped_hashes(client, scope)
             log.info("torrents_found", completed=len(torrents), total=len(active_hashes))
 
             tracker = IngestTracker(config.paths.data_dir / "ingested_torrents.json")
@@ -360,268 +760,26 @@ def run_ingest(
             # Clean tracker of removed torrents
             tracker.cleanup(active_hashes)
 
-            content_missing_count = 0
+            ctx = IngestContext(
+                config=config,
+                client=client,
+                tracker=tracker,
+                event_bus=event_bus,
+                scope=scope,
+                ingest_dir=resolved_ingest_dir,
+                staging_dir=resolved_staging_dir,
+                dry_run=dry_run,
+                seed_checker=seed_checker,
+                provenance=provenance,
+                tally=tally,
+            )
             consecutive_errors = 0
             last_error_type = None
             for torrent in torrents:
                 name = torrent.name
-                torrent_hash = torrent.hash
-
-                event_bus.emit(ItemProgressed(step="ingest", item=name, status="started"))
 
                 try:
-                    # Skip already ingested
-                    if tracker.is_ingested(torrent_hash):
-                        log.debug("already_ingested", name=name)
-                        report.skip_count += 1
-                        _skipped_present.append(name)
-                        # Orphan-tracker safety net: when a prior ingest
-                        # recorded a dest_path and that file/directory has
-                        # since vanished without a successor on disk, the
-                        # tracker is silently lying — a likely sign of a
-                        # mid-pipeline failure. Surface it so the operator
-                        # can remove the entry and re-ingest. Legacy
-                        # entries without dest_path are skipped (the helper
-                        # returns False on missing field).
-                        entry = tracker.get_entry(torrent_hash)
-                        if entry is not None and _is_orphan_tracker_entry(entry, resolved_ingest_dir):
-                            dest_str = str(entry.get("dest_path", ""))
-                            warning_msg = (
-                                f"{name}: tracker says ingested but recorded "
-                                f"dest_path '{dest_str}' no longer exists — orphan entry"
-                            )
-                            log.warning(
-                                "ingest.orphan_tracker_entry",
-                                hash=torrent_hash,
-                                name=name,
-                                dest_path=dest_str,
-                            )
-                            report.warnings.append(warning_msg)
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest", item=name, status="skipped", details={"reason": "already_ingested"}
-                            )
-                        )
-                        continue
-
-                    # Skip torrents that have not yet reached the minimum ratio threshold.
-                    # config.ingest.min_ratio == 0.0 (default) disables this guard so
-                    # existing deployments that don't configure a threshold are unaffected.
-                    torrent_ratio = getattr(torrent, "ratio", None)
-                    if torrent_ratio is None:
-                        # Attribute absent: warn so operators can diagnose silent skips
-                        # when min_ratio > 0.0 causes the torrent to fall through to the
-                        # guard below (0.0 < min_ratio → skip with no other diagnostic).
-                        log.warning(
-                            "ingest.torrent_ratio_missing",
-                            hash=torrent_hash,
-                            name=name,
-                        )
-                        torrent_ratio = 0.0
-                    if config.ingest.min_ratio > 0.0 and torrent_ratio < config.ingest.min_ratio:
-                        log.info(
-                            "ingest.ratio_below_threshold",
-                            name=name,
-                            ratio=torrent_ratio,
-                            min_ratio=config.ingest.min_ratio,
-                        )
-                        report.skip_count += 1
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest",
-                                item=name,
-                                status="skipped",
-                                details={"reason": "ratio_below_threshold"},
-                            )
-                        )
-                        continue
-
-                    # Skip torrents tagged seed-pure — they were downloaded
-                    # only for ratio seeding and must never enter the media
-                    # library. This check is unconditional (no config gate).
-                    # Check order: already-ingested → ratio → seed-pure →
-                    # content resolution.
-                    # ``tags`` is read defensively (mirroring the ratio guard's
-                    # ``getattr(torrent, "ratio", None)``): a degenerate provider
-                    # response may omit the attribute, in which case the torrent
-                    # simply carries no tags and is never treated as seed-pure.
-                    torrent_tags = getattr(torrent, "tags", None) or []
-                    if SEED_PURE in torrent_tags:
-                        log.info(
-                            "ingest.seed_pure_skipped",
-                            name=name,
-                            tags=torrent_tags,
-                        )
-                        report.skip_count += 1
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest",
-                                item=name,
-                                status="skipped",
-                                details={"reason": "seed_pure"},
-                            )
-                        )
-                        continue
-
-                    # Resolve content path — if missing, check if already in staging
-                    source = client.get_content_path(torrent)
-                    if not source.exists():
-                        # Check staging dirs for this content (already ingested pre-tracker).
-                        _movies_dir = folder_name(find_by_file_type(config, FileType.MOVIE))
-                        _tvshows_dir = folder_name(find_by_file_type(config, FileType.TVSHOW))
-                        staging_dirs = [
-                            resolved_staging_dir / _movies_dir,
-                            resolved_staging_dir / _tvshows_dir,
-                            resolved_ingest_dir,
-                        ]
-                        # Find the actual staging path so the orphan probe can
-                        # validate it on subsequent runs.
-                        staging_dest = next(
-                            (d / source.name for d in staging_dirs if (d / source.name).exists()),
-                            None,
-                        )
-                        if staging_dest is not None:
-                            log.info("already_in_staging", name=name)
-                            tracker.mark_ingested(
-                                torrent_hash,
-                                name,
-                                "found_in_staging",
-                                dest_path=str(staging_dest),
-                            )
-                            report.skip_count += 1
-                            _skipped_present.append(name)
-                            event_bus.emit(
-                                ItemProgressed(
-                                    step="ingest",
-                                    item=name,
-                                    status="skipped",
-                                    details={"reason": "found_in_staging"},
-                                )
-                            )
-                        else:
-                            log.warning("content_missing", name=name, path=str(source))
-                            content_missing_count += 1
-                            report.skip_count += 1
-                            _failed.append((name, "content_missing"))
-                            report.warnings.append(f"{name}: content path missing ({source})")
-                            event_bus.emit(
-                                ItemProgressed(
-                                    step="ingest",
-                                    item=name,
-                                    status="failed",
-                                    details={"error": "content_missing"},
-                                )
-                            )
-                        continue
-
-                    # Destination in {ingest_dir}/ (sort picks up from here)
-                    dest = resolved_ingest_dir / source.name
-                    if dest.exists():
-                        log.info("already_exists", name=name, dest=str(dest))
-                        report.skip_count += 1
-                        _skipped_present.append(name)
-                        # Still mark as ingested to avoid re-checking
-                        tracker.mark_ingested(torrent_hash, name, "skipped_exists", dest_path=str(dest))
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest", item=name, status="skipped", details={"reason": "already_exists"}
-                            )
-                        )
-                        continue
-
-                    # Check disk space
-                    source_size = _get_dir_size(source)
-                    min_free = config.thresholds.min_free_space_staging_gb
-                    if not _check_disk_space(resolved_ingest_dir, source_size, min_free):
-                        log.warning("insufficient_space", name=name, size_mb=source_size // (1024 * 1024))
-                        report.skip_count += 1
-                        report.warnings.append(f"{name}: insufficient disk space")
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest",
-                                item=name,
-                                status="skipped",
-                                details={"reason": "insufficient_space"},
-                            )
-                        )
-                        continue
-
-                    # Copy-vs-move — fail-safe toward COPY (§7, HnR). A live
-                    # seeding torrent is copied (its payload keeps seeding). A
-                    # torrent that is NOT seeding right now (paused, stopped, a
-                    # transient client hiccup) but still carries an ACTIVE seed
-                    # obligation is ALSO copied — moving it would destroy the
-                    # download-dir payload and break a seed the tracker still
-                    # expects (a hit-and-run). Only a torrent that is neither
-                    # seeding nor obligated is moved (space reclaim).
-                    owes_seed = seed_checker is not None and seed_checker.has_active_obligation(torrent_hash)
-                    force_copy = getattr(config.ingest, "force_copy", False)
-                    is_copy = force_copy or client.is_seeding(torrent) or owes_seed
-                    action = "copied" if is_copy else "moved"
-                    success = transfer_torrent(source, dest, copy=is_copy, dry_run=dry_run)
-
-                    if success:
-                        report.success_count += 1
-                        _copied.append(name)
-                        report.details.append(f"{name} → {action}")
-                        # Provenance (advisory / best-effort): link this torrent's hash
-                        # to its freshly-ingested staging folder so the scrape resolves
-                        # identity deterministically (#30). No-op for an untracked
-                        # (manual/direct) grab; a write error never fails the ingest.
-                        if provenance is not None and not dry_run:
-                            try:
-                                provenance.set_ingest(
-                                    torrent_hash,
-                                    ingest_path=str(dest),
-                                    ingested_at=int(time.time()),
-                                    run_uid=current_run_uid(),  # F3: the ingesting run (None outside a run)
-                                )
-                            except Exception as exc:  # noqa: BLE001 — advisory: never fails ingest
-                                log.warning("ingest_provenance_write_failed", name=name, error=str(exc))
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest",
-                                item=name,
-                                status="copied",
-                                details={"action": action, "dest": str(dest)},
-                            )
-                        )
-                        if not dry_run:
-                            tracker.mark_ingested(torrent_hash, name, action, dest_path=str(dest))
-                            # A MOVE relocated the payload out of the download
-                            # dir — the torrent can no longer seed. Leaving it
-                            # registered in the client turns it into a
-                            # missingFiles/error torrent (a dangling "en erreur"
-                            # entry, cf. the downloads panel). Remove it from the
-                            # client (files already moved, so delete_files=False).
-                            # Fail-soft: a client error must not fail the ingest.
-                            if not is_copy:
-                                try:
-                                    client.delete(torrent_hash, delete_files=False)
-                                    log.info("ingest.torrent_removed_after_move", hash=torrent_hash, name=name)
-                                except Exception as exc:  # noqa: BLE001 — client cleanup is best-effort
-                                    log.warning(
-                                        "ingest.torrent_remove_failed",
-                                        hash=torrent_hash,
-                                        name=name,
-                                        error=str(exc),
-                                    )
-                                    report.warnings.append(
-                                        f"{name} : déplacé mais non retiré du client torrent ({exc})"
-                                    )
-                    else:
-                        report.error_count += 1
-                        _failed.append((name, "transfer_failed"))
-                        report.details.append(f"{name}: transfer failed")
-                        event_bus.emit(
-                            ItemProgressed(
-                                step="ingest",
-                                item=name,
-                                status="failed",
-                                details={"error": "transfer failed"},
-                            )
-                        )
-
+                    ingest_one(torrent, ctx)
                 except Exception as torrent_err:
                     # Isolate per-torrent failures so other torrents still process.
                     # OSError/PermissionError from filesystem operations are the most
@@ -635,6 +793,12 @@ def run_ingest(
                     report.error_count += 1
                     _failed.append((name, f"{type(torrent_err).__name__}: {torrent_err}"))
                     report.details.append(f"{name}: {type(torrent_err).__name__}: {torrent_err}")
+                    report.reasons.append(
+                        StepReason(
+                            StepReasonCode.INGEST_ITEM_FAILED,
+                            {"name": name, "errorClass": type(torrent_err).__name__},
+                        )
+                    )
                     event_bus.emit(
                         ItemProgressed(
                             step="ingest",
@@ -658,10 +822,16 @@ def run_ingest(
                             count=consecutive_errors,
                         )
                         report.details.append(f"Aborted: {consecutive_errors} consecutive {err_key} failures")
+                        report.reasons.append(
+                            StepReason(
+                                StepReasonCode.INGEST_ABORTED, {"count": consecutive_errors, "errorClass": err_key}
+                            )
+                        )
                         break
 
             # Escalate if ALL completed torrents had missing content paths
             # — likely means the source volume is unmounted
+            content_missing_count = tally.content_missing
             if content_missing_count and content_missing_count == len(torrents):
                 log.error(
                     "all_content_missing",
@@ -670,6 +840,9 @@ def run_ingest(
                 report.error_count += 1
                 report.details.append(
                     f"ALL {content_missing_count} torrents have missing content. Check: is the source volume mounted?"
+                )
+                report.reasons.append(
+                    StepReason(StepReasonCode.INGEST_ALL_CONTENT_MISSING, {"count": content_missing_count})
                 )
         finally:
             if hasattr(client, "logout"):
@@ -684,6 +857,7 @@ def run_ingest(
         log.exception("ingest_qbit_auth_lockout", error=str(e))
         report.error_count += 1
         report.details.append(f"qBittorrent auth lockout active: {e.message}")
+        report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_LOCKED_OUT))
     except TorrentAuthError as e:
         # Family-neutral auth rejection. http_status distinguishes the operator
         # remedy: 403 = IP-banned by the client's Web-UI ban list, 401 = wrong
@@ -695,15 +869,20 @@ def run_ingest(
             log.exception("ingest_qbit_login_failed", error=str(e))
         report.error_count += 1
         report.details.append(e.message)
+        report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_AUTH_REFUSED, {"status": e.http_status}))
     except TorrentUnreachableError as e:
         log.exception("ingest_qbit_unreachable", error=str(e))
         report.error_count += 1
         report.details.append(e.message)
-    except Exception as e:  # noqa: BLE001 — safety catch-all for tracker I/O and unexpected qbittorrentapi changes; preserves pipeline continuation on unknown failures
+        report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_UNREACHABLE))
+    # safety catch-all for tracker I/O and unexpected qbittorrentapi changes; preserves pipeline continuation on
+    # unknown failures
+    except Exception as e:
         # Safety catch-all for unexpected errors (e.g. tracker I/O, unexpected API changes)
         log.exception("ingest_unexpected_error", error=str(e), error_type=type(e).__name__)
         report.error_count += 1
         report.details.append(f"Ingest failed: {type(e).__name__}: {e}")
+        report.reasons.append(StepReason(StepReasonCode.INGEST_FAILED, {"errorClass": type(e).__name__}))
 
     # Typed details payload (STEP_REPORT_CONTRACT: IngestDetails), flattened to a
     # JSON-safe dict for envelope round-trip + standalone-CLI consistency.

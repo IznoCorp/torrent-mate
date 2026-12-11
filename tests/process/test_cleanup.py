@@ -1,8 +1,14 @@
 """Tests for process/cleanup.py — recursive empty directory removal."""
 
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
 import pytest
 
+from personalscraper.core.event_bus import EventBus
 from personalscraper.process.cleanup import cleanup_empty_dirs
+from personalscraper.process.run import run_cleanup
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
 @pytest.fixture
@@ -110,3 +116,17 @@ class TestCleanupEmptyDirs:
         """Non-existent directory returns empty report."""
         report = cleanup_empty_dirs(tmp_path / "nonexistent")
         assert report.success_count == 0
+
+
+def test_the_batch_cleanup_keeps_a_failed_removal(tmp_path: Path) -> None:
+    """``run_cleanup`` carries a directory it could not remove into the step's report."""
+    config = MagicMock()
+    config.staging_dirs = CANONICAL_STAGING_DIRS
+    config.paths.staging_dir = tmp_path
+    (tmp_path / "001-MOVIES" / "Empty").mkdir(parents=True)
+
+    with patch("pathlib.Path.rmdir", side_effect=PermissionError("denied")):
+        report = run_cleanup(MagicMock(), config, event_bus=EventBus())
+
+    assert report.error_count == 1
+    assert report.warnings == ["Failed to remove Empty: denied"]

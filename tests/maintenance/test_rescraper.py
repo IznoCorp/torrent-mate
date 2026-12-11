@@ -1877,6 +1877,100 @@ class TestRescrapeLibraryItemIdThreading:
         # item_id must have been forwarded — check keyword or positional
         assert _call_kwargs.kwargs.get("item_id") == 42 or (len(_call_kwargs.args) >= 5 and _call_kwargs.args[4] == 42)
 
+    def _conforming_movie(self, tmp_path: Path) -> Path:
+        """Create a movie folder the detectors find whole: video, complete NFO and poster.
+
+        Args:
+            tmp_path: pytest tmp_path fixture.
+
+        Returns:
+            Path to the prepared movie directory.
+        """
+        movie = tmp_path / "Movie (2024)"
+        movie.mkdir()
+        (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
+        (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">42</uniqueid></movie>')
+        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        return movie
+
+    def _run_item(
+        self, tmp_path: Path, movie: Path, *, only: str | None, item_id: int | None = 1
+    ) -> tuple[object, MagicMock]:
+        """Rescrape *movie* live as one targeted item, its NFO writer and TMDB mocked.
+
+        Args:
+            tmp_path: pytest tmp_path fixture.
+            movie: The movie folder the item resolves to.
+            only: The ``only`` filter forwarded to ``rescrape_library``.
+            item_id: The targeted item, or ``None`` for a library-wide run.
+
+        Returns:
+            The run's result and the mocked NFO generator instance.
+        """
+        from personalscraper.maintenance.rescraper import rescrape_library
+
+        tmdb = MagicMock()
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        with (
+            patch(
+                "personalscraper.maintenance.rescraper._collect_rescrape_candidates",
+                return_value=[(movie, "movie", "disk1", "movies", None)],
+            ),
+            patch("personalscraper.scraper.nfo_generator.NFOGenerator") as nfo_cls,
+            patch("personalscraper.scraper.artwork.ArtworkDownloader"),
+            patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
+        ):
+            result = rescrape_library(
+                self._config(tmp_path),
+                item_id=item_id,
+                only=only,
+                dry_run=False,
+                event_bus=EventBus(),
+                registry=_mock_registry(tmdb=tmdb, tvdb=MagicMock()),
+            )
+        return result, nfo_cls.return_value
+
+    def test_item_id_regenerates_a_conforming_nfo(self, tmp_path: Path) -> None:
+        """A targeted item is rescraped even when its folder already conforms.
+
+        The item-id path asks the providers again: the NFO is rewritten and the item
+        counted fixed. Before, the folder detectors found nothing to repair, the item
+        was dropped as « already OK » and the run reported success with total 0.
+        """
+        from personalscraper.maintenance.rescraper import ACTION_NFO_REGENERATED
+
+        result, nfo_gen = self._run_item(tmp_path, self._conforming_movie(tmp_path), only=None)
+
+        assert (result.fixed_count, result.skipped_count, result.error_count) == (1, 0, 0)
+        assert result.items[0].actions_taken == [ACTION_NFO_REGENERATED]
+        nfo_gen.write_nfo.assert_called_once()
+
+    def test_item_id_with_nothing_to_do_is_counted_skipped(self, tmp_path: Path) -> None:
+        """A targeted item the ``only`` filter leaves nothing to do is named, never dropped.
+
+        ``only="artwork"`` keeps the poster detector, and the poster is there: the item
+        is reported skipped as already conforming, so the run's total is never 0 for
+        the one item it was given.
+        """
+        from personalscraper.maintenance.rescraper import SKIP_ALREADY_OK
+
+        result, nfo_gen = self._run_item(tmp_path, self._conforming_movie(tmp_path), only="artwork")
+
+        assert (result.fixed_count, result.skipped_count, result.error_count) == (0, 1, 0)
+        assert result.items[0].actions_skipped == [SKIP_ALREADY_OK]
+        nfo_gen.write_nfo.assert_not_called()
+
+    def test_library_wide_run_skips_a_conforming_movie(self, tmp_path: Path) -> None:
+        """Without ``item_id`` a conforming folder is left alone, its NFO never rewritten.
+
+        Only the targeted path forces a rescrape; a library-wide run that forced every
+        folder would rewrite each conforming NFO.
+        """
+        result, nfo_gen = self._run_item(tmp_path, self._conforming_movie(tmp_path), only=None, item_id=None)
+
+        assert result.fixed_count == 0
+        nfo_gen.write_nfo.assert_not_called()
+
 
 class TestArtworkTruthfulness:
     """`artwork_downloaded` must reflect files actually written (2026-07-15).
@@ -2084,3 +2178,146 @@ def test_episodes_needing_nfo_leaves_specials_out(tmp_path: Path) -> None:
     regular.write_bytes(b"x")
 
     assert _episodes_needing_nfo(show) == [regular]
+
+
+def _tvdb_seasons(empty: frozenset[int] = frozenset()) -> MagicMock:
+    """Build a TVDB stub listing seasons 1 and 2, each with eight distinctly titled episodes.
+
+    Args:
+        empty: Seasons the stub answers with no episode at all (a season the provider
+            lists but whose retrieval brought nothing back).
+
+    Returns:
+        A ``MagicMock`` whose ``get_series_episodes(series_id, season)`` answers with
+        ``"S<season> title <n>"`` titles for episodes 1 to 8.
+    """
+    from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
+
+    tvdb = MagicMock()
+
+    def _season(_series_id: int, season: int) -> SeasonDetails:
+        """Answer one season request of the stub."""
+        episodes = (
+            []
+            if season in empty
+            else [EpisodeInfo(episode_number=e, title=f"S{season} title {e}") for e in range(1, 9)]
+        )
+        return SeasonDetails(provider="tvdb", tv_id="451177", season_number=season, episodes=episodes)
+
+    tvdb.get_series_episodes.side_effect = _season
+    return tvdb
+
+
+def _merged_show(tmp_path: Path) -> tuple[Path, Path, list[Path]]:
+    """Build the prod layout: ``Saison 02/`` with S02E01 plus a release subfolder with S01E01-E08.
+
+    Args:
+        tmp_path: Pytest temporary directory the show folder is created in.
+
+    Returns:
+        ``(show_dir, the real S02E01 file, the eight pack files)``.
+    """
+    show = tmp_path / "Show (2025)"
+    (show / "Saison 02").mkdir(parents=True)
+    real_s02e01 = show / "Saison 02" / "S02E01 - S2 title 1.mkv"
+    real_s02e01.write_text("the real S02E01")
+    pack = show / "Show.S01.MULTi.1080p.pack"
+    pack.mkdir()
+    pack_files = []
+    for e in range(1, 9):
+        f = pack / f"Show.S01E{e:02d}.MULTi.1080p.mkv"
+        f.write_text(f"pack episode {e}")
+        pack_files.append(f)
+    return show, real_s02e01, pack_files
+
+
+_TWO_SEASONS = {"name": "Show", "seasons": [{"season_number": 1}, {"season_number": 2}]}
+
+
+class TestRescrapeKeepsAMergedPacksSeason:
+    """The library rescrape never relabels a season pack merged beside another season."""
+
+    def test_pack_lands_in_season_one_and_season_two_survives(self, tmp_path: Path) -> None:
+        """Seasons requested = ``Saison NN/`` folders UNION the seasons of every video file below."""
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show, real_s02e01, _pack = _merged_show(tmp_path)
+
+        _rescrape_episodes(
+            show, _TWO_SEASONS, "tvdb", 451177, _mock_registry(tvdb=_tvdb_seasons()), NamingPatterns(), dry_run=False
+        )
+
+        assert sorted(p.name for p in (show / "Saison 01").iterdir()) == [
+            f"S01E{e:02d} - S1 title {e}.mkv" for e in range(1, 9)
+        ]
+        assert real_s02e01.read_text() == "the real S02E01"
+        assert [p.name for p in (show / "Saison 02").iterdir()] == ["S02E01 - S2 title 1.mkv"]
+
+    def test_a_provider_season_that_was_not_retrieved_is_never_remapped(self, tmp_path: Path) -> None:
+        """Season 1 is listed by the provider but came back empty: no S01 file is relabelled S02."""
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show, real_s02e01, _pack = _merged_show(tmp_path)
+
+        _rescrape_episodes(
+            show,
+            _TWO_SEASONS,
+            "tvdb",
+            451177,
+            _mock_registry(tvdb=_tvdb_seasons(empty=frozenset({1}))),
+            NamingPatterns(),
+            dry_run=False,
+        )
+
+        assert real_s02e01.read_text() == "the real S02E01"
+        assert [p.name for p in (show / "Saison 02").iterdir()] == ["S02E01 - S2 title 1.mkv"]
+
+    def test_episode_nfos_of_an_empty_provider_season_are_not_written_for_another_season(self, tmp_path: Path) -> None:
+        """The NFO repair does not give an S01 file the NFO of an S02 episode when season 1 came back empty."""
+        from personalscraper.maintenance.rescraper import _rescrape_episode_nfos
+
+        show = tmp_path / "Show (2025)"
+        show.mkdir()
+        season_one = show / "Show.S01E02.mkv"
+        season_two = show / "Show.S02E02.mkv"
+        season_one.write_bytes(b"x")
+        season_two.write_bytes(b"x")
+        actions: list[str] = []
+
+        _rescrape_episode_nfos(
+            [season_one, season_two],
+            show,
+            _TWO_SEASONS,
+            "tvdb",
+            451177,
+            _mock_registry(tvdb=_tvdb_seasons(empty=frozenset({1}))),
+            MagicMock(),
+            dry_run=True,
+            actions=actions,
+            errors=[],
+        )
+
+        assert actions == ["episode_nfo_regenerated: Show.S02E02.nfo"]
+
+
+class TestRescrapeRequestsOnlySeasonsTheProviderLists:
+    """A season only a loose file names, and the provider does not list, is never requested."""
+
+    def test_a_season_the_provider_does_not_list_is_not_requested(self, tmp_path: Path) -> None:
+        """An S17 label on a show whose catalogue is S01..S02 would otherwise be a failing request."""
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show, _real, _pack = _merged_show(tmp_path)
+        (show / "Show.S17.spin-off").mkdir()
+        (show / "Show.S17.spin-off" / "Show.S17E01.mkv").write_text("phantom season")
+        tvdb = _tvdb_seasons()
+
+        _rescrape_episodes(
+            show, _TWO_SEASONS, "tvdb", 451177, _mock_registry(tvdb=tvdb), NamingPatterns(), dry_run=True
+        )
+
+        requested = {call.args[1] for call in tvdb.get_series_episodes.call_args_list}
+        assert requested == {1, 2}

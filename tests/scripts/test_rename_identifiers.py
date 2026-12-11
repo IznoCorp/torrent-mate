@@ -18,20 +18,20 @@ import sys
 from pathlib import Path
 
 import pytest
+from _repo_paths import DESIGN
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "rename-identifiers.py"
 
 # Anything the tool parses as JavaScript goes through `scripts/source-spans.mjs`,
-# which requires `frontend/node_modules/typescript`. The `test` CI job installs
-# Python only — the frontend deps live in the `frontend` job — so these skip
-# there rather than failing, the same way the Makefile guards `check-frontend`
-# and `openapi` with `if [ -d frontend/node_modules ]`. The Python-language
+# which requires `webui/design/node_modules/typescript`. Without
+# that install these skip rather than fail, the same way the Makefile guards
+# the maquette targets with `if [ -d webui/design/node_modules ]`. The Python-language
 # tests below carry no such guard and run everywhere, on purpose: the parser
 # they exercise is Python's own tokeniser.
 needs_typescript = pytest.mark.skipif(
-    not (ROOT / "frontend" / "node_modules" / "typescript").is_dir(),
-    reason="frontend/node_modules/typescript absent (installed by the frontend CI job)",
+    not (DESIGN / "node_modules" / "typescript").is_dir(),
+    reason="webui/design/node_modules/typescript absent",
 )
 
 
@@ -466,6 +466,22 @@ def test_identifiers_move_but_strings_do_not(tmp_path: Path) -> None:
     body = source.read_text(encoding="utf-8")
     assert "const follow = 1;" in body
     assert '"un suivi lisible"' in body
+
+
+@needs_typescript
+def test_a_byte_order_mark_moves_no_offset(tmp_path: Path) -> None:
+    """A mark ahead of the source leaves every span where the caller counts it.
+
+    TypeScript 7's parser drops the mark from the text it reads, while the
+    caller keeps it: an offset taken on the shorter text lands one character
+    short, so the file must be parsed at its own length.
+    """
+    source = tree(tmp_path, "marked.ts", '\ufeffconst profil = "profil de tout"; // `profil`\n')
+
+    result = run(tmp_path, {"profil": "profile"})
+
+    assert result.returncode == 0, result.stderr
+    assert source.read_text(encoding="utf-8") == '\ufeffconst profile = "profil de tout"; // `profile`\n'
 
 
 @needs_typescript

@@ -1,0 +1,312 @@
+// Système's lines, composed from the facts the server answers.
+//
+// THE WIRE CARRIES CODES AND FIGURES (K8-G1, G2, G10), never a sentence: a name is
+// the interface's word for an id, a state its word for a code, and a second line is
+// built here from the figures and instants the fact holds. A figure the server does
+// not give is not drawn.
+import i18next from "i18next";
+
+import { momentOf } from "../../lib/clock";
+import { sizeOf, written } from "../../lib/byte-size";
+import { scheduleInWords } from "../../lib/setting-words";
+import type { Schemas } from "../../lib/contract-schemas";
+import type { FactRow } from "../../ui/fact-rows";
+import { factTone } from "./state-words";
+
+type ServiceFact = Schemas["ServiceFact"];
+type DependencyFact = Schemas["DependencyFact"];
+type DiskFact = Schemas["DiskFact"];
+type IndexFact = Schemas["IndexFact"];
+type SchedulerFact = Schemas["SchedulerFact"];
+
+/** Seconds in the units an age is said in. */
+const MINUTE = 60;
+const HOUR = 3600;
+const DAY = 86400;
+
+/** What an age is said with: the interface's own words, by count. */
+type SayAge = (key: string, options?: { count: number }) => string;
+
+/**
+ * One age, in the words the interface says it in.
+ *
+ * ROUNDED DOWN TO THE UNIT THAT MATTERS, never printed in seconds: the reader
+ * decides « is this normal » on the order of magnitude, and « il y a 295 834 s »
+ * makes that arithmetic theirs instead of the interface's.
+ *
+ * @param seconds How long ago, or null when the fact has no age.
+ * @param say The translator.
+ * @returns The age in words, or an empty string when there is none.
+ */
+export function ageInWords(seconds: number | null | undefined, say: SayAge): string {
+  if (seconds === null || seconds === undefined) return "";
+  if (seconds < MINUTE) return say("screens.system.ageNow");
+  if (seconds < HOUR) {
+    return say("screens.system.ageMinutes", { count: Math.floor(seconds / MINUTE) });
+  }
+  if (seconds < DAY) return say("screens.system.ageHours", { count: Math.floor(seconds / HOUR) });
+  return say("screens.system.ageDays", { count: Math.floor(seconds / DAY) });
+}
+
+/**
+ * Since when a component is as it is, or when it was last seen.
+ *
+ * @param fact The service or the dependency.
+ * @returns The line, or none when the server holds no instant for it.
+ */
+function componentLine(fact: ServiceFact | DependencyFact): string | undefined {
+  // WHAT WAS NOT LOOKED AT SAYS WHEN IT LAST WAS: « depuis » would claim a state
+  // nobody holds.
+  if (fact.state === "unknown") {
+    return fact.checkedAt === null
+      ? i18next.t("screens.system.unknownNever")
+      : i18next.t("screens.system.unknownSeen", { time: momentOf(fact.checkedAt) });
+  }
+  if (fact.since === null) return undefined;
+  const key = fact.state === "offline" ? "screens.system.downSince" : "screens.system.since";
+  return i18next.t(key, { time: momentOf(fact.since) });
+}
+
+/**
+ * One component's row: its name, its state in one word, since when.
+ *
+ * @param fact The component.
+ * @param label Its name in the interface.
+ * @returns The row.
+ */
+function componentRow(fact: ServiceFact | DependencyFact, label: string): FactRow {
+  return {
+    label,
+    value: i18next.t(`states.${fact.state}`),
+    tone: factTone(fact),
+    secondaryLine: componentLine(fact),
+  };
+}
+
+/**
+ * One service's row.
+ *
+ * @param fact The service.
+ * @returns The row.
+ */
+export const serviceRow = (fact: ServiceFact): FactRow =>
+  componentRow(fact, i18next.t(`screens.system.service.${fact.id}`));
+
+/**
+ * One dependency's row.
+ *
+ * @param fact The dependency.
+ * @returns The row.
+ */
+export const dependencyRow = (fact: DependencyFact): FactRow =>
+  componentRow(fact, i18next.t(`screens.system.dependency.${fact.id}`));
+
+/**
+ * A disk's name, the same wherever it is named: a configured disk as its
+ * configuration names it, the two volumes the pipeline works in by their words.
+ *
+ * @param id The disk's id.
+ * @returns The name.
+ */
+export const diskName = (id: string): string =>
+  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
+
+/**
+ * A command's words: a maintenance action's title, else a scheduled job's name,
+ * else the command's own word; the id only when none exists.
+ *
+ * @param id The command.
+ * @returns The words.
+ */
+export function commandName(id: string): string {
+  const own = i18next.t(`screens.system.command.${id}`, { defaultValue: id });
+  const job = i18next.t(`screens.system.job.${id}`, { defaultValue: own });
+  return i18next.t(`screens.maintenance.actions.${id}.title`, { defaultValue: job });
+}
+
+/**
+ * What a temporary entry is left of, from the prefix it was written with.
+ *
+ * @param prefix The prefix.
+ * @returns The words; the prefix itself when none exists.
+ */
+export const orphanKind = (prefix: string): string =>
+  i18next.t(`screens.system.orphanPrefix.${prefix}`, { defaultValue: prefix });
+
+/**
+ * One disk's row: its name, its state, and the room its figures say.
+ *
+ * @param fact The disk.
+ * @returns The row.
+ */
+export function diskRow(fact: DiskFact): FactRow {
+  let line: string | undefined;
+  if (fact.state === "offline") line = i18next.t("screens.system.diskUnmounted");
+  else if (fact.freeBytes !== null && fact.totalBytes !== null && fact.totalBytes > 0) {
+    line = i18next.t("screens.system.diskSpace", {
+      free: sizeOf(fact.freeBytes),
+      total: sizeOf(fact.totalBytes),
+      percent: Math.round(100 * (1 - fact.freeBytes / fact.totalBytes)),
+    });
+  }
+  return {
+    label: diskName(fact.id),
+    value: i18next.t(`states.${fact.state}`),
+    tone: factTone(fact),
+    secondaryLine: line,
+  };
+}
+
+/**
+ * A count with its words, the figure written in the interface's language.
+ *
+ * @param key The key, plural.
+ * @param count The count.
+ * @returns The phrase.
+ */
+const counted = (key: string, count: number): string =>
+  i18next.t(key, { count, figure: written(count, 0) });
+
+/**
+ * What an index figure's second line says.
+ *
+ * @param fact The figure.
+ * @returns The line, or none.
+ */
+function indexLine(fact: IndexFact): string | undefined {
+  if (fact.id === "last_scan") {
+    const said = [
+      fact.mode === null ? null : i18next.t(`screens.system.scanMode.${fact.mode}`, { defaultValue: fact.mode }),
+      fact.at === null ? null : momentOf(fact.at),
+    ].filter(Boolean).join(" · ");
+    return said || undefined;
+  }
+  const parts = Object.entries(fact.parts ?? {})
+    .map(([name, count]) => counted(`screens.system.indexPart.${name}`, count));
+  if (parts.length > 0) return parts.join(" · ");
+  if (fact.id === "items" || fact.count === null) return undefined;
+  return fact.count === 0
+    ? i18next.t(`screens.system.indexNothing.${fact.id}`)
+    : counted(`screens.system.indexSome.${fact.id}`, fact.count);
+}
+
+/** The figures whose « none » is said in the masculine. */
+const MASCULINE_FIGURES: ReadonlySet<IndexFact["id"]> = new Set(["soft_deleted", "unidentified"]);
+
+/**
+ * One row of the index's health: a quantity, or a state with what it counts.
+ *
+ * @param fact The figure.
+ * @returns The row.
+ */
+export function indexRow(fact: IndexFact): FactRow {
+  // « aucun fichier », « aucun titre »: the word agrees with what the row counts.
+  const context = MASCULINE_FIGURES.has(fact.id) ? "masculine" : undefined;
+  // THE LIBRARY'S SIZE IS A QUANTITY, not a state: it carries its figure.
+  const value = fact.id === "items"
+    ? counted("screens.system.indexTitles", fact.count ?? 0)
+    : fact.state === null
+      ? i18next.t("screens.run.outcome.running")
+      : i18next.t(`states.${fact.state}`, { context });
+  return {
+    label: i18next.t(`screens.system.indexFact.${fact.id}`),
+    value,
+    tone: factTone(fact) ?? "info",
+    secondaryLine: indexLine(fact),
+  };
+}
+
+/**
+ * When a job last ran, as its row says it.
+ *
+ * A LATE JOB SAYS HOW LONG AGO — the duration is the whole of what one needs —
+ * and an hourly job on time says the moment.
+ *
+ * @param fact The job.
+ * @param now The moment it is read at, in milliseconds.
+ * @returns The phrase.
+ */
+function lastPass(fact: SchedulerFact, now: number): string {
+  if (fact.lastAt === null) {
+    return i18next.t(fact.enabled ? "screens.system.noPassYet" : "screens.system.noPassOff");
+  }
+  const when = fact.state === "late"
+    ? ageInWords(Math.max(0, now / 1000 - fact.lastAt), i18next.t.bind(i18next) as SayAge)
+    : momentOf(fact.lastAt);
+  const key = fact.lastOutcome === "error" || fact.lastOutcome === "killed"
+    ? "screens.system.lastPassFailed"
+    : "screens.system.lastPass";
+  return i18next.t(key, { when });
+}
+
+/**
+ * One scheduled job's row: its name, its state, its cadence and its last pass.
+ *
+ * @param fact The job.
+ * @param now The moment a late job's age is read at, in milliseconds.
+ * @returns The row.
+ */
+export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): FactRow {
+  return {
+    label: i18next.t(`screens.system.job.${fact.id}`),
+    value: i18next.t(fact.enabled ? `states.${fact.state}` : "states.inactive"),
+    tone: fact.enabled ? factTone(fact) : "neutral",
+    secondaryLine: `${scheduleInWords(fact.cron)} · ${lastPass(fact, now)}`,
+  };
+}
+
+/**
+ * The errors' row: how many runs failed out of how many, and the latest one.
+ *
+ * @param errors The tally.
+ * @returns The one row, in a list.
+ */
+export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
+  const label = i18next.t("screens.system.errorsRaised");
+  const latest = errors.latest;
+  if (latest === null) {
+    return [{
+      label,
+      value: i18next.t("states.none"),
+      tone: "success",
+      secondaryLine: i18next.t("screens.system.errorsNone", { over: errors.outOf }),
+    }];
+  }
+  const step = latest.step === null ? "" : i18next.t(`screens.run.step.${latest.step}`, { defaultValue: "" });
+  const what = [
+    latest.command === null
+      ? null
+      : i18next.t("screens.system.runCommand", { command: commandName(latest.command) }),
+    // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named, as in the history.
+    step === "" ? null : i18next.t("screens.system.errorStep", { step }),
+    latest.code === null
+      ? null
+      : i18next.t(`screens.system.errorCode.${latest.code}`, { defaultValue: latest.code }),
+  ].filter(Boolean).join(", ");
+  return [{
+    label,
+    value: i18next.t("screens.system.errorsValue"),
+    tone: "alert",
+    secondaryLine: i18next.t("screens.system.errorsDetail", {
+      count: errors.total,
+      total: errors.total,
+      over: errors.outOf,
+      last: momentOf(latest.at),
+      what,
+    }),
+  }];
+}
+
+/**
+ * Who holds the pipeline's lock, as its row says it.
+ *
+ * @param lock The lock.
+ * @returns The line, or none for a free lock.
+ */
+export function lockHolderLine(lock: Schemas["LockState"]): string | undefined {
+  if (!lock.held || lock.holder === null) return undefined;
+  if (lock.holder === "maintenance" && lock.command !== null) {
+    return i18next.t("screens.system.lockHeldByCommand", { command: commandName(lock.command) });
+  }
+  return i18next.t(`screens.system.lockHolder.${lock.holder}`);
+}

@@ -1,0 +1,258 @@
+[
+  {
+    "id": "library-status",
+    "group": "query",
+    "risk": "ro",
+    "long": false,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-index",
+    "group": "scan",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-init-canonical",
+    "group": "scan",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-scan",
+    "group": "scan",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-backfill-ids",
+    "group": "scan",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-verify",
+    "group": "repair",
+    "risk": "write",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-repair",
+    "group": "repair",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-clean",
+    "group": "clean",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-validate",
+    "group": "clean",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-reconcile",
+    "group": "fix",
+    "risk": "ro",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-ghost-audit",
+    "group": "query",
+    "risk": "ro",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-relink",
+    "group": "fix",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-analyze",
+    "group": "analyze",
+    "risk": "ro",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-recommend",
+    "group": "analyze",
+    "risk": "ro",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-rescrape",
+    "group": "analyze",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-report",
+    "group": "analyze",
+    "risk": "ro",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-doctor",
+    "group": "query",
+    "risk": "ro",
+    "long": false,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-gc",
+    "group": "fix",
+    "risk": "write",
+    "long": false,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-fix-canonical-provider",
+    "group": "fix",
+    "risk": "write",
+    "long": false,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-fix-nfo",
+    "group": "fix",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-fix-orphan-files",
+    "group": "fix",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-fix-season-counts",
+    "group": "fix",
+    "risk": "write",
+    "long": false,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-dedup-titles",
+    "group": "fix",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-duplicates-by-id",
+    "group": "query",
+    "risk": "ro",
+    "long": false,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-catalogue-refresh",
+    "group": "fix",
+    "risk": "write",
+    "long": true,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "library-idless",
+    "group": "fix",
+    "risk": "write",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-keep-best-copy",
+    "group": "fix",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-remove-phantom-rows",
+    "group": "fix",
+    "risk": "destructive",
+    "long": false,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-merge-duplicate-items",
+    "group": "fix",
+    "risk": "destructive",
+    "long": false,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "library-retire-ghost-items",
+    "group": "fix",
+    "risk": "destructive",
+    "long": false,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
+    "id": "acquisition-follow-duplicates",
+    "group": "query",
+    "risk": "ro",
+    "long": false,
+    "dryRun": false,
+    "unavailable": null
+  },
+  {
+    "id": "acquisition-follows-reproject",
+    "group": "fix",
+    "risk": "write",
+    "long": false,
+    "dryRun": false,
+    "unavailable": null
+  }
+]

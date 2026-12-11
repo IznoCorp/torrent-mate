@@ -10,6 +10,7 @@ from uuid import UUID
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed, StepItemStatus
+from personalscraper.reports.reasons import StepReason
 
 if TYPE_CHECKING:
     from personalscraper.core.app_context import AppContext
@@ -33,12 +34,12 @@ class StepContext:
         extras: Mutable mapping for ad-hoc cross-step data.
     """
 
-    app: "AppContext"
+    app: AppContext
     run_id: UUID
     dry_run: bool
     interactive: bool
     verbose: bool
-    upstream: Mapping[str, "StepReport"]
+    upstream: Mapping[str, StepReport]
     extras: MutableMapping[str, Any]
 
 
@@ -53,7 +54,7 @@ class PipelineStep(Protocol):
 
     name: str
 
-    def __call__(self, ctx: StepContext) -> "StepReport | tuple[StepReport, Any]": ...  # noqa: D102
+    def __call__(self, ctx: StepContext) -> StepReport | tuple[StepReport, Any]: ...  # noqa: D102
 
 
 def is_pipeline_step(obj: Any) -> bool:
@@ -155,6 +156,7 @@ def record(
     detail: str | None = None,
     warning: str | None = None,
     event_details: Mapping[str, Any] | None = None,
+    reason: StepReason | None = None,
 ) -> None:
     """Record a per-item progress event and update the step report.
 
@@ -176,8 +178,8 @@ def record(
     source file:line evidence.
 
     Args:
-        report: Step report whose counters, details, and warnings are mutated
-            in-place.
+        report: Step report whose counters, details, warnings and reasons are
+            mutated in-place.
         bus: Required in-process EventBus.  The event is emitted immediately.
         step: Step identifier (``"sort"``, ``"dispatch"``, …).
         item: Per-item identifier (filename, IMDb id, torrent hash, …).
@@ -191,6 +193,8 @@ def record(
             the event's ``details`` at its empty-dict default.  This is the
             structured-payload channel; it never affects ``report`` counters or
             ``report.details``/``report.warnings``.
+        reason: Optional code of what happened, appended to ``report.reasons``
+            beside the text.
     """
     status_str = str(status)
     if event_details is not None:
@@ -210,6 +214,8 @@ def record(
         report.details.append(detail)
     if warning is not None:
         report.warnings.append(warning)
+    if reason is not None:
+        report.reasons.append(reason)
 
 
 __all__ = [

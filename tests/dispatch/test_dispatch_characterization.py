@@ -22,7 +22,7 @@ where applicable:
    shared journal call (DESIGN §6/§7 F1, plan phase-02); they flip loudly then.
    An *add-only* merge (no episode overwritten) stays non-journaled — the trace
    is for destructions only — so that case is deliberately not pinned here.
-4. **Orphan / tmp hygiene** — no ``.tmp_dispatch_*`` / ``_tmp_dispatch_*`` / ``.new.tmp`` /
+4. **Orphan / tmp hygiene** — no ``.tmp_dispatch_*`` / ``_tmp_dispatch_*`` / ``.tmp_replace_*`` / ``.new.tmp`` /
    ``.old.tmp`` / ``.merge_backup`` residue survives a successful dispatch, and
    the staging source folder is consumed.
 
@@ -56,6 +56,7 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.destructive_journal import list_recent
+from tests._provider_ids import seed_entry
 
 _GB = 1024**3
 
@@ -194,7 +195,7 @@ def _seed_index(db_path: Path, entry: IndexEntry) -> None:
     """
     index = MediaIndex(db_path, event_bus=EventBus())
     try:
-        index.add(entry)
+        seed_entry(index, entry)
     finally:
         index.close()
 
@@ -260,7 +261,7 @@ def _residue(disk_root: Path) -> list[Path]:
         disk_root: A storage disk root to scan recursively.
 
     Returns:
-        Paths of ``.tmp_dispatch_*``, ``_tmp_dispatch_*``, ``*.new.tmp``, ``*.old.tmp`` and
+        Paths of ``.tmp_dispatch_*``, ``_tmp_dispatch_*``, ``.tmp_replace_*``, ``*.new.tmp``, ``*.old.tmp`` and
         ``.merge_backup`` residue; empty when the disk is clean.
     """
     return [
@@ -268,6 +269,8 @@ def _residue(disk_root: Path) -> list[Path]:
         *disk_root.rglob(".tmp_dispatch_*"),
         *disk_root.rglob("*.new.tmp"),
         *disk_root.rglob("*.old.tmp"),
+        *disk_root.rglob(".tmp_replace_new_*"),
+        *disk_root.rglob(".tmp_replace_old_*"),
         *disk_root.rglob(".merge_backup"),
     ]
 
@@ -333,6 +336,62 @@ def test_dispatch_movie_new_media_pins_most_free_disk(
     assert not source.exists()
     # No temp residue anywhere on the winning disk.
     assert _residue(char_disks[1]) == []
+
+
+def test_dispatch_movie_never_picks_a_disk_whose_volume_is_not_mounted(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The most-free disk is skipped when only its folder exists on the system disk (B-687).
+
+    Disk2 reports the most free space (the system SSD's, in the real defect) but
+    its volume is not mounted: no mount point sits at or above its folder but
+    ``/``. Disk3, really mounted, must win and nothing may land in disk2's folder.
+
+    Design: docs/production/storage.md#mounted-means-a-mounted-volume
+    Contract: Dispatch never picks a disk whose volume is not mounted, even
+    when it reports the most free space; the mounted disk wins.
+
+    Args:
+        char_config: Dispatch-wired Config fixture.
+        char_db_path: Resolved indexer DB path shared with the dispatcher.
+        char_disks: Four fake disk roots.
+        tmp_path: Pytest temporary directory.
+        monkeypatch: Pytest monkeypatch fixture.
+        _rsync_available: Skips when rsync is missing.
+    """
+    _patch_disk_usage(
+        monkeypatch,
+        {
+            str(char_disks[0]): 100 * _GB,
+            str(char_disks[1]): 500 * _GB,
+            str(char_disks[2]): 200 * _GB,
+            str(char_disks[3]): 50 * _GB,
+        },
+    )
+    unmounted = str(char_disks[1])
+    monkeypatch.setattr(
+        "personalscraper.core.sqlite._fs_probe._is_mount_root",
+        lambda path: not (path == unmounted or unmounted.startswith(path.rstrip("/") + "/")) or path == "/",
+    )
+
+    name = "Oppenheimer (2023)"
+    source = _make_media_dir(tmp_path / "staging_src", name, {"Oppenheimer.mkv": b"\x00" * 4096})
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = dispatch_movie(dispatcher, source, CID.MOVIES)
+    finally:
+        index.close()
+
+    assert result.disk == "disk3"
+    movies_folder = char_config.category(CID.MOVIES).folder_name
+    assert not (char_disks[1] / movies_folder / name).exists()
 
 
 # ---------------------------------------------------------------------------
