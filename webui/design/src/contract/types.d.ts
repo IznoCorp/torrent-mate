@@ -2310,8 +2310,10 @@ export interface components {
             steps: components["schemas"]["PipelineStep"][];
             /** @description the newest settled run; null before any run (row 106) */
             last: components["schemas"]["PipelineRunSummary"] | null;
-            /** @description whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13). Not in the seed: it is store state, not a fixture */
+            /** @description whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13) — and from `watcherConfigured`: false under the configuration's off, whatever that field says. Not in the seed: it is store state, not a fixture */
             watcherEnabled?: boolean;
+            /** @description whether the server's configuration lets the automatic trigger run at all. False, the trigger is off and no lever turns it on (`setWatcher` moves only its own field): the interface says why and offers no control. Not in the seed: store state, as `watcherEnabled` is */
+            watcherConfigured?: boolean;
             /** @description whether the automatic trigger is ON but its process does not answer — a TECHNICAL fault, told apart from a person turning it off (`watcherEnabled` false). Not in the seed: store state, as `watcherEnabled` is */
             watcherDown?: boolean;
             /** @description what the pipeline is doing RIGHT NOW. The layer projects it from the one field its verbs move; the backend answers it on the same read (`StatusResponse.state`). Not in the seed — store state, as `watcherEnabled` is */
@@ -2774,7 +2776,7 @@ export interface components {
         Sentinels: {
             pause: boolean;
             pauseAgeS: number | null;
-            /** @description the automatic trigger is off. The SAME fact `Pipeline.watcherEnabled` answers, inverted — one field, two readers (§13) */
+            /** @description the automatic trigger is off by its lever. The SAME fact `Pipeline.watcherEnabled` answers, inverted — one field, two readers (§13) — while `Pipeline.watcherConfigured` holds */
             watcherPaused: boolean;
             watcherPausedAgeS: number | null;
         };

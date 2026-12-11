@@ -43,6 +43,7 @@ from personalscraper.app.tunnels.events import PipelineStateChanged
 from personalscraper.app.tunnels.model import Rung
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
+from personalscraper.conf.models.watch_seed import WatchConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -101,6 +102,19 @@ def _services(client: TestClient) -> AppServices:
         Its services.
     """
     return client.app.state.services  # type: ignore[attr-defined,no-any-return]
+
+
+@pytest.fixture
+def test_config(test_config: Config) -> Config:
+    """The synthetic config with ``watch.enabled`` on: the trigger these tests read is the lever's alone.
+
+    Args:
+        test_config: The synthetic config, whose watcher is off by default.
+
+    Returns:
+        A copy with the watcher on.
+    """
+    return test_config.model_copy(update={"watch": WatchConfig(enabled=True)})
 
 
 @pytest.fixture

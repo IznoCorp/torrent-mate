@@ -814,6 +814,7 @@ def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> P
         open_index=LibraryIndex(index_db).reader,
         index_path=index_db,
         bus=event_bus,
+        watch_enabled=config.watch.enabled,
     )
 
 

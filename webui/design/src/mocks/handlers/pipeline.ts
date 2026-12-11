@@ -279,7 +279,9 @@ export function pipelineRoutes(): MockRoute[] {
       return {
         ...state.pipeline,
         state: state.pipelineState,
-        watcherEnabled: state.watcherEnabled,
+        // THE CONFIGURATION'S OFF WINS over the lever, as the supervisor reads them.
+        watcherEnabled: state.watcherConfigured && state.watcherEnabled,
+        watcherConfigured: state.watcherConfigured,
         watcherDown: state.watcherDown,
       };
     }),
@@ -327,7 +329,7 @@ export function pipelineRoutes(): MockRoute[] {
         state.watcherPausedSince = enabled ? null : scenario().now;
       }
       state.watcherEnabled = enabled;
-      return { watcherEnabled: state.watcherEnabled };
+      return { watcherEnabled: state.watcherConfigured && state.watcherEnabled };
     }),
     route("readPipelineHistory", GET, "/pipeline/history", (request: MockRequest) => {
       const state = mockState();
