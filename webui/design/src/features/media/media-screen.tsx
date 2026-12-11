@@ -34,7 +34,7 @@ import { MediaDetails } from "./media-details";
 import { MediaLibraryFacts } from "./media-library-facts";
 import type { Follow, MediaSheetFields } from "./sheet-fields";
 import { bridge } from "../../lib/shell-doors";
-import { followedAs } from "../../lib/titles";
+import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 
 /**
@@ -121,9 +121,12 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS, the one its follow
   // sheet reads (NE-DOIT-PAS-1, § 13); a medium nobody follows keeps the figures
   // its seasons read crosses.
-  // THE ONE READING of « is it followed » (`followedAs`, B-676): the header, the
+  // THE ONE READING of « is it followed » (`followOf`, B-676): the header, the
   // « Informations » row and the delete dialog all ask it.
-  const followedTitle = followedAs(follows.map((one) => one.title), title) ?? null;
+  // BY IDENTITY FIRST, then by title (row 409, D10): a filed show is titled after its
+  // folder, its follow after the provider, and the address names the id both carry.
+  const follow = followOf(follows, title, { [provider]: id, ...(sheet?.ids ?? {}) });
+  const followedTitle = follow?.title ?? null;
   const completenessRead = useFollowCompleteness(followedTitle);
   const sorted = (followedTitle !== null && completenessRead.data !== undefined
     ? completenessHeld(completenessRead.data)
@@ -181,6 +184,8 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
   // assertion wearing a destructive button, so the actions read the same flag.
   const identified = ownershipKnown;
   const followed = followedTitle !== null;
+  // WHERE THE FOLLOW STANDS, the fact Suivis reads: a paused follow is « en pause » (D12).
+  const standing = followStanding(follow);
   // AND THE FOLLOW IT FINDS IS THE ONE THE SEASON ACT ADDRESSES (B-382). A sheet
   // opened under « Silo (2023) » is followed by « Silo »: the act addressed to
   // the sheet's own key asked about a follow that does not exist, and the
@@ -310,6 +315,7 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
             isFilm={isFilm}
             owns={owns}
             followed={followed}
+            standing={standing}
             followTitle={followTitle}
             seasons={sorted}
             owned={catalogue?.owned}
@@ -328,7 +334,7 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
               S1, § 13): found here by the medium's provider ids. */}
           <DecisionBlock subject={{ title, ids: prov }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}
