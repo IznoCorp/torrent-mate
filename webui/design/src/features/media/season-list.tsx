@@ -7,7 +7,18 @@ import { Disclosure } from "../../ui/disclosure";
 import { today } from "../../lib/clock";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import { actionButton, chip, factsPanel } from "../../ui/variants";
-import { seasonGrabSpacing, seasonGrabTaken, upcomingMark, episodeCell, episodeSet, missingList, noInfo, noInfoPlace, seasonFraction, seasonListPlace } from "./variants";
+import {
+  seasonGrabSpacing,
+  seasonGrabTaken,
+  upcomingMark,
+  episodeCell,
+  episodeSet,
+  missingList,
+  noInfo,
+  noInfoPlace,
+  seasonFraction,
+  seasonListPlace,
+} from "./variants";
 import { EpisodeLegend } from "./episode-legend";
 import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
@@ -20,7 +31,11 @@ import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
-import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
+import type {
+  CatalogSeason,
+  MediaSheetFields,
+  SeasonRow,
+} from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
 
 // The follows' cache key — the one read the season's take asks who requested.
@@ -103,10 +118,14 @@ export function SeasonList({
   // Acquisition).
   const rights = useRights();
   const follow = followed
-    // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's
-    // requesters are the same in each.
-    ? client.getQueriesData<{ title: string; requesters?: { id: string }[] }[]>({ queryKey: FOLLOWS_KEY })
-      .flatMap(([, answer]) => answer ?? []).find((one) => one.title === followTitle) ?? { requesters: [] }
+    ? // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's
+      // requesters are the same in each.
+      (client
+        .getQueriesData<{ title: string; requesters?: { id: string }[] }[]>({
+          queryKey: FOLLOWS_KEY,
+        })
+        .flatMap(([, answer]) => answer ?? [])
+        .find((one) => one.title === followTitle) ?? { requesters: [] })
     : undefined;
   const takeOffered = seasonTakeOffered(follow, rights);
   const eps = sheet?.episodes ?? {};
@@ -114,165 +133,196 @@ export function SeasonList({
   // sheet's. With ownership still out the rows are drawn from what has landed —
   // hiding them would wait for one answer by withholding another the reader
   // already has.
-  const rows: SeasonRow[] = owns || !ownershipKnown
-    ? seasons.map(([number, aired, own]) => ({ n: number, aired, own }))
-    : catalog.map((season) => ({
-        n: season.number,
-        // What AIRED, from the seasons read — never the catalogue's total (B-380).
-        aired: seasons.find(([number]) => number === season.number)?.[1] ?? null,
-        own: 0,
-        air: season.airDate,
-      }));
+  const rows: SeasonRow[] =
+    owns || !ownershipKnown
+      ? seasons.map(([number, aired, own]) => ({ n: number, aired, own }))
+      : catalog.map((season) => ({
+          n: season.number,
+          // What AIRED, from the seasons read — never the catalogue's total (B-380).
+          aired:
+            seasons.find(([number]) => number === season.number)?.[1] ?? null,
+          own: 0,
+          air: season.airDate,
+        }));
   if (!rows.length) return null;
   // THE STATES THE LIST DRAWS, gathered as it is built, so the legend above it
   // names those and no other.
   const present = new Set<string>();
   const drawn = rows.map((row) => {
-        const list = eps[String(row.n)] ?? null;
-        // THE OWNED NUMBERS ARE AN ANSWER ABOUT OWNERSHIP, so they wait for
-        // ownership to be known — and reading them one line lower than the
-        // three lines that already waited is what left « Manquants : 1–16 »
-        // and sixteen `to_grab` cells one tap under « Saison 8 inconnu ».
-        // Everything below derives from `held`: the count, the missing list and
-        // the matrix all empty themselves through this one term, and the body
-        // falls back to « Épisodes non détaillés pour cette saison », which
-        // asserts nothing.
-        const held = ownershipKnown && owns ? ownedSeason(owned, row.n) : null;
-        /* The count is DERIVED from the owned numbers when they are known;
+    const list = eps[String(row.n)] ?? null;
+    // THE OWNED NUMBERS ARE AN ANSWER ABOUT OWNERSHIP, so they wait for
+    // ownership to be known — and reading them one line lower than the
+    // three lines that already waited is what left « Manquants : 1–16 »
+    // and sixteen `to_grab` cells one tap under « Saison 8 inconnu ».
+    // Everything below derives from `held`: the count, the missing list and
+    // the matrix all empty themselves through this one term, and the body
+    // falls back to « Épisodes non détaillés pour cette saison », which
+    // asserts nothing.
+    const held = ownershipKnown && owns ? ownedSeason(owned, row.n) : null;
+    /* The count is DERIVED from the owned numbers when they are known;
            a total that does not say where the holes are is no longer
            trusted. */
-        const nbOwn = held
-          ? [...held].filter((element) => !row.aired || element <= row.aired)
-              .length
-          : row.own;
-        const complete = owns && row.aired != null && nbOwn >= row.aired;
-        const missing = row.aired != null ? row.aired - nbOwn : null;
-        // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
-        // owned numbers carry no date. A season that has not aired yet is not
-        // missing — nothing of it can be held — so it is offered no act; one
-        // that has STARTED airing keeps it, because the comparison is on the
-        // season's date and not on every episode's.
-        const seasonAirDate = row.air ?? catalog.find((season) => season.number === row.n)?.airDate;
-        const seasonUpcoming = seasonAirDate != null && seasonAirDate > TODAY;
-        // ANNOUNCED EPISODES ARE INFORMATION, never a shortfall. A season that aired
-        // nothing says only the date, and nothing when its row already prints it.
-        const ahead = announcedAfter(list, TODAY);
-        const upcomingNote = !ahead.length || (row.aired === 0 && !owns && row.air) ? null
-          : row.aired === 0 ? t("screens.media.upcomingFrom", { date: dateLabel(ahead[0]) })
-            : t("screens.media.upcomingEpisodes", { count: ahead.length, date: dateLabel(ahead[0]) });
-        /* With no known total, reason up to the highest owned episode: a
+    const nbOwn = held
+      ? [...held].filter((element) => !row.aired || element <= row.aired).length
+      : row.own;
+    /* WITH WHAT AIRED UNKNOWN, THE PROVIDER'S COUNT DECIDES FULLNESS (row 409, D9):
+           a filed show whose library row has no catalogue yet reads « 18/? », and as
+           « incomplete because unknown » every season offered its take — a press
+           would grab a season already filed. Holding every episode the provider
+           counts is holding the season. */
+    const listed =
+      catalog.find((season) => season.number === row.n)?.episodes ?? null;
+    const complete =
+      owns &&
+      (row.aired != null
+        ? nbOwn >= row.aired
+        : listed != null && nbOwn >= listed);
+    const missing = row.aired != null ? row.aired - nbOwn : null;
+    // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
+    // owned numbers carry no date. A season that has not aired yet is not
+    // missing — nothing of it can be held — so it is offered no act; one
+    // that has STARTED airing keeps it, because the comparison is on the
+    // season's date and not on every episode's.
+    const seasonAirDate =
+      row.air ?? catalog.find((season) => season.number === row.n)?.airDate;
+    const seasonUpcoming = seasonAirDate != null && seasonAirDate > TODAY;
+    // ANNOUNCED EPISODES ARE INFORMATION, never a shortfall. A season that aired
+    // nothing says only the date, and nothing when its row already prints it.
+    const ahead = announcedAfter(list, TODAY);
+    const upcomingNote =
+      !ahead.length || (row.aired === 0 && !owns && row.air)
+        ? null
+        : row.aired === 0
+          ? t("screens.media.upcomingFrom", { date: dateLabel(ahead[0]) })
+          : t("screens.media.upcomingEpisodes", {
+              count: ahead.length,
+              date: dateLabel(ahead[0]),
+            });
+    /* With no known total, reason up to the highest owned episode: a
            hole BELOW that maximum is a genuine gap, above it nothing is
            known. */
-        const bound =
-          row.aired === 0
-            ? 0
-            : held && held.size
-              ? (row.aired ?? Math.max(...held))
-              : row.aired || 0;
-        const missingNums =
-          owns && held && row.aired
-            ? Array.from(
-                { length: row.aired },
-                (ignored, index) => index + 1,
-              ).filter((from) => !held.has(from))
-            : [];
-        const body = list ? (
-          <div className={`${factsPanel()} ${noInfoPlace()}`} data-part="panel">
-            {list.map((episode) => {
-              const upcoming = episode.airDate && episode.airDate > TODAY;
-              /* State comes from the LIST of owned numbers. A « number <=
+    const bound =
+      row.aired === 0
+        ? 0
+        : held && held.size
+          ? (row.aired ?? Math.max(...held))
+          : row.aired || 0;
+    const missingNums =
+      owns && held && row.aired
+        ? Array.from(
+            { length: row.aired },
+            (ignored, index) => index + 1,
+          ).filter((from) => !held.has(from))
+        : [];
+    const body = list ? (
+      <div className={`${factsPanel()} ${noInfoPlace()}`} data-part="panel">
+        {list.map((episode) => {
+          const upcoming = episode.airDate && episode.airDate > TODAY;
+          /* State comes from the LIST of owned numbers. A « number <=
                  owned count » threshold assumes the hole is always at the
                  end of the season: false for 35 series in this library. */
-              const episodeState = upcoming
-                ? "announced"
-                : !owns || !held
-                  ? "unverified"
-                  : held.has(episode.number)
-                    ? "in_library"
-                    : "to_grab";
-              present.add(episodeState);
-              return <EpisodeRow episode={episode} state={episodeState} key={episode.number} />;
-            })}
-          </div>
-        ) : bound && held ? (
-          /* No episode titles, but the numbers are known: the matrix still
+          const episodeState = upcoming
+            ? "announced"
+            : !owns || !held
+              ? "unverified"
+              : held.has(episode.number)
+                ? "in_library"
+                : "to_grab";
+          present.add(episodeState);
+          return (
+            <EpisodeRow
+              episode={episode}
+              state={episodeState}
+              key={episode.number}
+            />
+          );
+        })}
+      </div>
+    ) : bound && held ? (
+      /* No episode titles, but the numbers are known: the matrix still
              answers « which ones are missing ». When the aired total is
              unknown, go no further than the highest owned episode — beyond
              it nothing is known, and it says so. */
-          <>
-            <div
-              className={episodeSet()}
-              data-part="episode/set"
-            >
-              {Array.from({ length: bound }, (ignored, index) => {
-                const number = index + 1;
-                const episodeState = held.has(number)
-                  ? "in_library"
-                  : "to_grab";
-                present.add(episodeState);
-                return (
-                  <span
-                    className={episodeCell({ state: episodeState })}
-                    data-part="episode"
-                    data-state={episodeState}
-                    data-in-library={episodeState === "in_library" || undefined}
-                    key={number}
-                    aria-label={t("screens.media.episodeAria", {
-                      n: number,
-                      // french-ok: the INTERPOLATION placeholder, named by
-                      // `episodeAria` in fr.json — renaming this half alone
-                      // leaves « Épisode 3 — {{etat}} » in the aria-label.
-                      etat: episodeStateLabel(episodeState),
-                    })}
-                  >
-                    {String(number).padStart(2, "0")}
-                  </span>
-                );
-              })}
-            </div>
-            {row.aired == null ? (
-              <NoInfo>{t("screens.media.beyondEpisode", { n: bound })}</NoInfo>
-            ) : (
-              ""
-            )}
-          </>
-        ) : row.aired === 0 || row.aired === null ? (
-          // A SEASON WITH NOTHING AIRED IS THE SEASONS READ'S OWN ANSWER, and
-          // that read has landed: a skeleton over it would be waiting for a
-          // thing already known — the same defect with its sign turned round.
-          // It precedes the sheet's flight deliberately.
-          <NoInfo>{t("screens.media.seasonAnnounced")}</NoInfo>
-        ) : sheetInFlight ? (
-          <p className={`${noInfo()} ${noInfoPlace()}`}><SkeletonLine width="half" /></p>
+      <>
+        <div className={episodeSet()} data-part="episode/set">
+          {Array.from({ length: bound }, (ignored, index) => {
+            const number = index + 1;
+            const episodeState = held.has(number) ? "in_library" : "to_grab";
+            present.add(episodeState);
+            return (
+              <span
+                className={episodeCell({ state: episodeState })}
+                data-part="episode"
+                data-state={episodeState}
+                data-in-library={episodeState === "in_library" || undefined}
+                key={number}
+                aria-label={t("screens.media.episodeAria", {
+                  n: number,
+                  // french-ok: the INTERPOLATION placeholder, named by
+                  // `episodeAria` in fr.json — renaming this half alone
+                  // leaves « Épisode 3 — {{etat}} » in the aria-label.
+                  etat: episodeStateLabel(episodeState),
+                })}
+              >
+                {String(number).padStart(2, "0")}
+              </span>
+            );
+          })}
+        </div>
+        {row.aired == null ? (
+          <NoInfo>{t("screens.media.beyondEpisode", { n: bound })}</NoInfo>
         ) : (
-          <NoInfo>{t("screens.media.episodesNotDetailed")}</NoInfo>
-        );
-        return (
-          <Disclosure kind="season" data-part="season" key={row.n}
-            open={ownershipKnown && !(complete || !owns)} summary={<>
-              {/* The blanks between these children are NOT decoration: the
+          ""
+        )}
+      </>
+    ) : row.aired === 0 || row.aired === null ? (
+      // A SEASON WITH NOTHING AIRED IS THE SEASONS READ'S OWN ANSWER, and
+      // that read has landed: a skeleton over it would be waiting for a
+      // thing already known — the same defect with its sign turned round.
+      // It precedes the sheet's flight deliberately.
+      <NoInfo>{t("screens.media.seasonAnnounced")}</NoInfo>
+    ) : sheetInFlight ? (
+      <p className={`${noInfo()} ${noInfoPlace()}`}>
+        <SkeletonLine width="half" />
+      </p>
+    ) : (
+      <NoInfo>{t("screens.media.episodesNotDetailed")}</NoInfo>
+    );
+    return (
+      <Disclosure
+        kind="season"
+        data-part="season"
+        key={row.n}
+        open={ownershipKnown && !(complete || !owns)}
+        summary={
+          <>
+            {/* The blanks between these children are NOT decoration: the
                   legacy template carried a line break at each of them, and a
                   reader of `summary.textContent` — the rule that derives the
                   season number from it, an assistive technology reading the
                   row — would otherwise see « Saison 33/13 ». `summary` is a
                   flex container, so a whitespace-only node draws nothing. */}
-              {t("common.season")} {row.n}{" "}
-              <span className={seasonFraction()}>
-                {/* THE FRACTION IS OWNERSHIP, and a fraction is an assertion:
+            {t("common.season")} {row.n}{" "}
+            <span className={seasonFraction()}>
+              {/* THE FRACTION IS OWNERSHIP, and a fraction is an assertion:
                     « 0/13 » about a medium whose `owned` has not arrived says
                     the reader holds none of it. The season's own total is the
                     seasons read's and is drawn either way. */}
-                {row.aired === 0
-                  ? t("screens.media.seasonUpcoming")
-                  : !ownershipKnown
-                    ? (sheetInFlight
-                        ? <SkeletonLine width="short" />
-                        : t(failed ? "screens.media.unread" : "screens.media.unknown"))
-                    : owns
-                      ? `${nbOwn}/${row.aired ?? "?"}`
-                      : `${row.aired ?? "?"} ${t("screens.media.episodesShort")}`}
-              </span>{" "}
-              {/* DOIT-4's VISIBLE HALF, and it is the only thing this lot
+              {row.aired === 0 ? (
+                t("screens.media.seasonUpcoming")
+              ) : !ownershipKnown ? (
+                sheetInFlight ? (
+                  <SkeletonLine width="short" />
+                ) : (
+                  t(failed ? "screens.media.unread" : "screens.media.unknown")
+                )
+              ) : owns ? (
+                `${nbOwn}/${row.aired ?? "?"}`
+              ) : (
+                `${row.aired ?? "?"} ${t("screens.media.episodesShort")}`
+              )}
+            </span>{" "}
+            {/* DOIT-4's VISIBLE HALF, and it is the only thing this lot
                   draws. An ask that arrived while the pipeline was running is
                   queued — never refused — and the clause's word is VISIBLY.
                   The verb already says it in a message; a message is gone in
@@ -282,63 +332,82 @@ export function SeasonList({
 
                   IT SITS BEFORE THE SHORTFALL, because it is the newer fact and
                   the one that explains why the shortfall has not moved. */}
-              {waiting.includes(row.n) ? (
-                <span className={chip({ tone: "info" })} data-part="season/queued" data-tone="info">
-                  {t("screens.media.seasonWaitingOnPipeline")}
-                </span>
-              ) : asked.has(row.n) ? (
-                /* « DEMANDÉE » IN THE ROW'S HEAD, where the follow panel draws it:
+            {waiting.includes(row.n) ? (
+              <span
+                className={chip({ tone: "info" })}
+                data-part="season/queued"
+                data-tone="info"
+              >
+                {t("screens.media.seasonWaitingOnPipeline")}
+              </span>
+            ) : asked.has(row.n) ? (
+              /* « DEMANDÉE » IN THE ROW'S HEAD, where the follow panel draws it:
                    a folded season still says it is asked for. One mark
                    at a time, « En file » first (DECIDED 4). */
-                <SeasonRequested title={followTitle} season={row.n} automatic={asked.get(row.n) === true} />
-              ) : (
-                ""
-              )}{" "}
-              {ownershipKnown && owns && missing != null && missing > 0 ? (
-                <span className={chip({ tone: "warning" })} data-part="season/missing" data-tone="warning">
-                  {missing}{" "}
-                  {missing > 1
-                    ? t("common.missingPlural")
-                    : t("common.missing")}
-                </span>
-              ) : (
-                ""
-              )}{" "}
-              {upcomingNote
-                ? <span className={upcomingMark()} data-part="season/upcoming">{upcomingNote}</span>
-                : ""}{" "}
-              {!owns && row.air ? (
-                <span
-                  // ITS OWN NAME, and TEXT: a date is when something comes out,
-                  // the same kind of fact as « à venir », and not a shortfall —
-                  // a rule counting « missing chips » read seven of them on a
-                  // sheet missing nothing.
-                  className={upcomingMark()} data-part="season/aired-on"
-                >
-                  {dateLabel(row.air)}
-                </span>
-              ) : (
-                ""
-              )}{" "}
-              {/* WHAT IS HELD BEYOND THE CATALOGUE (§ 1.10), the panel's own line;
-                  ownership first: a count of what one holds waits for it. */}
-              <SeasonOffCatalogue count={ownershipKnown && owns ? offCatalogue[String(row.n)] : 0} />
-            </>}>
-            {missingNums.length ? (
-              <p className={missingList()} data-part="season/missing-list">
-                {t("screens.media.missingList", {
-                  // french-ok: the INTERPOLATION placeholder, named by
-                  // `missingList` in fr.json — renaming this half alone
-                  // leaves « Manquants : {{liste}} » on screen.
-                  liste: episodeRanges(missingNums),
-                })}
-              </p>
+              <SeasonRequested
+                title={followTitle}
+                season={row.n}
+                automatic={asked.get(row.n) === true}
+              />
             ) : (
               ""
-            )}
-            {body}
-            <SeasonUnknown title={followTitle} season={row.n} />
-            {/* THE SAME ACTION THE FOLLOW PANEL OFFERS, on the surface that
+            )}{" "}
+            {ownershipKnown && owns && missing != null && missing > 0 ? (
+              <span
+                className={chip({ tone: "warning" })}
+                data-part="season/missing"
+                data-tone="warning"
+              >
+                {missing}{" "}
+                {missing > 1 ? t("common.missingPlural") : t("common.missing")}
+              </span>
+            ) : (
+              ""
+            )}{" "}
+            {upcomingNote ? (
+              <span className={upcomingMark()} data-part="season/upcoming">
+                {upcomingNote}
+              </span>
+            ) : (
+              ""
+            )}{" "}
+            {!owns && row.air ? (
+              <span
+                // ITS OWN NAME, and TEXT: a date is when something comes out,
+                // the same kind of fact as « à venir », and not a shortfall —
+                // a rule counting « missing chips » read seven of them on a
+                // sheet missing nothing.
+                className={upcomingMark()}
+                data-part="season/aired-on"
+              >
+                {dateLabel(row.air)}
+              </span>
+            ) : (
+              ""
+            )}{" "}
+            {/* WHAT IS HELD BEYOND THE CATALOGUE (§ 1.10), the panel's own line;
+                  ownership first: a count of what one holds waits for it. */}
+            <SeasonOffCatalogue
+              count={ownershipKnown && owns ? offCatalogue[String(row.n)] : 0}
+            />
+          </>
+        }
+      >
+        {missingNums.length ? (
+          <p className={missingList()} data-part="season/missing-list">
+            {t("screens.media.missingList", {
+              // french-ok: the INTERPOLATION placeholder, named by
+              // `missingList` in fr.json — renaming this half alone
+              // leaves « Manquants : {{liste}} » on screen.
+              liste: episodeRanges(missingNums),
+            })}
+          </p>
+        ) : (
+          ""
+        )}
+        {body}
+        <SeasonUnknown title={followTitle} season={row.n} />
+        {/* THE SAME ACTION THE FOLLOW PANEL OFFERS, on the surface that
                 draws the same hole. The queued pastille was deliberately put on
                 BOTH season surfaces; an offer drawn on only one of them makes
                 the other a place where the operator can see what is missing and
@@ -360,25 +429,30 @@ export function SeasonList({
                 measurement of geometry can see a button. Having a sheet does not
                 make a medium one of the reader's. The behaviour is shared —
                 `askForSeason` — so the two surfaces cannot drift apart. */}
-            {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
+        {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. */}
-            {asked.has(row.n) ? null : (owns || followed) && takeOffered && !complete && !seasonUpcoming ? (
-              <button
-                type="button"
-                className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
-                data-part="season/grab"
-                data-grab-season={`${followTitle}|${row.n}`}
-                aria-busy={askedInFlight.has(`${followTitle}|${row.n}`) || undefined}
-                onClick={() => {
-                  void askForSeason(client, followTitle, row.n);
-                }}
-              >
-                {t("panels.follow.grabSeason", { season: row.n })}
-              </button>
-            ) : null}
-          </Disclosure>
-        );
-      });
+        {asked.has(row.n) ? null : (owns || followed) &&
+          takeOffered &&
+          !complete &&
+          !seasonUpcoming ? (
+          <button
+            type="button"
+            className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
+            data-part="season/grab"
+            data-grab-season={`${followTitle}|${row.n}`}
+            aria-busy={
+              askedInFlight.has(`${followTitle}|${row.n}`) || undefined
+            }
+            onClick={() => {
+              void askForSeason(client, followTitle, row.n);
+            }}
+          >
+            {t("panels.follow.grabSeason", { season: row.n })}
+          </button>
+        ) : null}
+      </Disclosure>
+    );
+  });
   return (
     <div className={seasonListPlace()}>
       <EpisodeLegend present={present} />
