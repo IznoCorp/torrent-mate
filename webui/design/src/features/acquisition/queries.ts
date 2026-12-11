@@ -16,7 +16,7 @@ import { outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
-import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
+import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 
 /**
  * The suggestions the discover deck draws, as a query definition.
@@ -249,7 +249,7 @@ export function useGrabNextSearch() {
 export function useTriggerOff(): TriggerOff | null {
   const rights = useRights();
   const { data } = useQuery({
-    queryKey: ["/api/v1/pipeline/status"],
+    queryKey: PIPELINE_STATUS_KEY,
     queryFn: async () => read<PipelineStatus>("/api/v1/pipeline/status"),
     enabled: rights.holds("system.view"),
   });
@@ -463,7 +463,12 @@ export function acquisitionBadge(): number {
   // account cannot open is a number it cannot explain.
   const rights = heldRights();
   if (!rights.holds("acquisition.todo.view")) return 0;
-  return queue ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length : 0;
+  // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
+  const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
+  return queue
+    ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
+      + triggerHolds(queue, off).length
+    : 0;
 }
 
 /**
@@ -477,4 +482,6 @@ export function acquisitionBadge(): number {
 export function useAcquisitionBadgeReads(): void {
   const scenario = useUiState().scen === "loaded" ? "loaded" : "";
   useAcquisitionQueue(scenario);
+  // AND THE TRIGGER'S STATUS: its hold is one card the badge counts.
+  useTriggerOff();
 }

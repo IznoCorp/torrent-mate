@@ -1385,7 +1385,7 @@
       "inflight": "In flight",
       "triggerWaiting": "Waiting for automatic processing",
       "triggerWaitingReason": {
-        "configuration": "Downloaded: it waits for the automatic processing of downloads, turned off by the server's configuration. It is turned back on there.",
+        "configuration": "Downloaded: it waits for the automatic processing of downloads, stopped by the configuration. It is turned back on from the configuration.",
         "person": "Downloaded: it waits for the automatic processing of downloads, which was turned off. It is turned back on in System."
       },
       "followFoot": "Follow",
@@ -1479,9 +1479,6 @@
       },
       "todoEmptyTitle": "Nothing is blocked.",
       "todoEmptyBody": "What is moving is in “In progress”.",
-      "todoEmptyTriggerOffTitle": "No card to handle.",
-      "todoEmptyTriggerOffBody_one": "{{count}} finished download waits in “In progress” for automatic processing, which is off.",
-      "todoEmptyTriggerOffBody_other": "{{count}} finished downloads wait in “In progress” for automatic processing, which is off.",
       "todoResolve": "To resolve",
       "todoTunnelError": "A step does not go through",
       "todoSetAside": "Set aside",
@@ -1550,6 +1547,21 @@
         "cause": "{{tracker}} is not answering: the acquisitions that go through it wait.",
         "causeSince": "{{tracker}} has not answered since {{time}}: the acquisitions that go through it wait.",
         "lift": "They resume on their own once it answers, and this card leaves."
+      },
+      "triggerHold": {
+        "title": "Automatic processing off",
+        "waiting_one": "{{count}} finished download waiting",
+        "waiting_other": "{{count}} finished downloads waiting",
+        "cause": {
+          "configuration": "Stopped by the configuration: it is turned back on from the configuration, not from here.",
+          "person": "The automatic processing of downloads was turned off: it is turned back on in System."
+        },
+        "lift": {
+          "configuration": "The finished downloads go on by themselves once it is back on, and this card leaves.",
+          "person": "The finished downloads go on by themselves once it is turned back on, and this card leaves."
+        },
+        "chip": "waiting",
+        "door": "See in System"
       }
     },
     "accountPage": {

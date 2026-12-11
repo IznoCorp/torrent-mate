@@ -27,7 +27,10 @@ export function PipelinePanel(): ReactElement {
   const { t } = useTranslation();
   return (
     <div className={headedGroup()} data-part="pipeline-panel">
-      <h2 className={sectionHeading()} data-part="heading">{t("screens.system.pipeline")}</h2>
+      {/* THE DOOR OF « À TRAITER »'s TRIGGER HOLD lands here, where a person turns it back on (row 403). */}
+      <h2 className={sectionHeading()} data-part="heading" data-section="pipeline" tabIndex={-1}>
+        {t("screens.system.pipeline")}
+      </h2>
       <div className={guidance()} data-part="guidance">
         {t("screens.system.pipelineGuidance")}
       </div>

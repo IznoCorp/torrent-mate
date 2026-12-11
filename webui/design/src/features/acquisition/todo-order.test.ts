@@ -72,7 +72,7 @@ describe("the search typed in the zone", () => {
 // ONE CARD PER TRACKER THAT DOES NOT ANSWER (ruling A of 2026-12-10): an external
 // cause the engine lifts, between the ratio's card (400) and the disk's (200) in time.
 const outage: TrackerOutage = { tracker: "c411", since: 250, waiting: 3 };
-const named = (items: TodoItem[]) => items.map((item) => (item.card ? item.card.title : item.outage.tracker));
+const named = (items: TodoItem[]) => items.map((item) => (item.card ? item.card.title : item.outage?.tracker));
 
 describe("a tracker's outage among the cards", () => {
   it("orders with the external causes by urgency, and by since when it does not answer", () => {
