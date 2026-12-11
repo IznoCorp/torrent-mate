@@ -1420,6 +1420,8 @@
       "emptyNoFollowsBodyBefore": "The ",
       "emptyNoFollowsBodyPlus": "+",
       "emptyNoFollowsBodyAfter": " at the bottom right adds a movie or a series.",
+      "emptyAllPaused": "Every follow is paused.",
+      "emptyAllPausedBody": " They are folded below, under “Paused”: none is searched until it is resumed.",
       "swipePause": "Pause",
       "swipeStopSearching": "Stop searching",
       "swipeRemove": "Remove",

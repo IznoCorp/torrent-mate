@@ -202,6 +202,15 @@ export function FollowsTab(): ReactElement {
     content = (
       <div className={sectionClass()} data-part="section"><Skeletons count={5} shape="card" /></div>
     );
+  } else if (term === "" && follows.length > 0 && paused.length === follows.length) {
+    // EVERY FOLLOW IS PAUSED: the list is empty, the fold below is not — never
+    // « Aucun suivi. » above « En pause 1 » (row 410, D13).
+    content = (
+      <Markup
+        className={emptyNote()} data-part="empty-state"
+        html={emptyNoteMarkup(t("screens.acquisition.emptyAllPaused"), t("screens.acquisition.emptyAllPausedBody"))}
+      />
+    );
   } else if (visible.length === 0) {
     content = (
       <Markup
