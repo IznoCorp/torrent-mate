@@ -50,6 +50,29 @@ log = get_logger("api.torrent.qbittorrent")
 _LOCKOUT_FILE = Path.home() / ".cache" / "personalscraper" / "qbit_auth_lockout"
 _LOCKOUT_DURATION_SECONDS = 3600
 
+# The categories of the dev and preprod sandboxes that share prod's qBittorrent (their
+# ``torrent.clients.qbittorrent.scope``). Prod (v0) has no scope of its own, so its listings
+# leave these out: a sandbox's download must not hold prod's quiescence gate, nor its
+# completions enter prod's work set or ingest. A qBittorrent subcategory (``tm-dev/x``) is
+# the sandbox's too.
+_SANDBOX_CATEGORIES: tuple[str, ...] = ("tm-dev", "tm-preprod")
+
+
+def _is_sandbox(torrent: qbittorrentapi.TorrentDictionary) -> bool:
+    """Tell whether *torrent* belongs to a sandbox sharing the client.
+
+    Args:
+        torrent: A raw qBittorrent torrent record.
+
+    Returns:
+        True when its category is a sandbox's or a subcategory of one.
+    """
+    category = getattr(torrent, "category", None)
+    if not isinstance(category, str) or not category:
+        return False
+    return any(category == s or category.startswith(s + "/") for s in _SANDBOX_CATEGORIES)
+
+
 # The narrow set of qbittorrentapi exceptions that ``add`` / ``inject`` translate
 # to a uniform ApiError (via ``_map_qbit_api_error``). A bare
 # ``APIConnectionError`` / generic ``APIError`` is deliberately EXCLUDED so it
@@ -120,10 +143,10 @@ class QBitClient(
     # -- Protocol: queries ---------------------------------------------------
 
     def get_completed(self) -> list[TorrentItem]:
-        """List all completed torrents.
+        """List all completed torrents, the sandboxes' left out.
 
         Returns:
-            TorrentItem list for torrents with progress == 1.0.
+            TorrentItem list for torrents with progress == 1.0, none of a sandbox category.
 
         Raises:
             TorrentAuthError: qBittorrent rejected the session (401/403).
@@ -133,13 +156,13 @@ class QBitClient(
             raw = self._client.torrents_info(status_filter="completed")
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_completed", exc)
-        return [_torrent_item(t) for t in raw]
+        return [_torrent_item(t) for t in raw if not _is_sandbox(t)]
 
     def get_all_hashes(self) -> set[str]:
-        """Return the set of all torrent info hashes in qBittorrent.
+        """Return the set of all torrent info hashes in qBittorrent, the sandboxes' left out.
 
         Returns:
-            Set of torrent hash strings (any state).
+            Set of torrent hash strings (any state), none of a sandbox category.
 
         Raises:
             TorrentAuthError: qBittorrent rejected the session (401/403).
@@ -149,7 +172,7 @@ class QBitClient(
             raw = self._client.torrents_info()
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_all_hashes", exc)
-        return {t.hash for t in raw}
+        return {t.hash for t in raw if not _is_sandbox(t)}
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the :class:`TorrentItem` records for a specific hash set.
@@ -163,11 +186,13 @@ class QBitClient(
 
         Returns:
             The matching torrents as :class:`TorrentItem` records (order and
-            completeness follow whatever qBittorrent returns for the filter).
+            completeness follow whatever qBittorrent returns for the filter),
+            none of a sandbox category.
         """
         if not hashes:
             return []
-        return [_torrent_item(t) for t in self._client.torrents_info(torrent_hashes=list(hashes))]
+        raw = self._client.torrents_info(torrent_hashes=list(hashes))
+        return [_torrent_item(t) for t in raw if not _is_sandbox(t)]
 
     def is_seeding(self, torrent: TorrentItem) -> bool:
         """Check if a torrent is actively seeding.
