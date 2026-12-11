@@ -34,6 +34,8 @@ wrong acts on a reader who cannot tell what it does:
      pipeline section, in any of its states, contains « serveur ».
   7. THE BOUND'S ROW IS SET AS ITS NEIGHBOUR IS: its name in the size and
      weight of the processing's row, its value at the same end.
+  8. OFF BY THE CONFIGURATION, NO LEVER MOVES IT. The processing's row says
+     « inactif » and the configuration's reason, and no trigger control is drawn.
 
 R181 — §13, NO ANSWER THAT IS NOT HELD. Under the `loading` phase the bound, the
 lock and the trigger carry no printed value: not a zero, not a default, not
@@ -63,6 +65,7 @@ PAUSED = "levers-paused"
 QUEUED = "levers-queued"
 TRIGGER_OFF = "levers-trigger-off"
 TRIGGER_DOWN = "levers-trigger-down"
+TRIGGER_CONFIG_OFF = "levers-trigger-config-off"
 LOADING = "levers-loading"
 
 # THE CONTROLS, by the `data-part` each carries.
@@ -318,7 +321,7 @@ async def main():
                           bool(name) and name.split(" ")[0] in ACT_VERBS, f"{name!r}")
 
         # R178 6 — NOTHING ON THE SECTION SPEAKS BACKEND.
-        for state in (IDLE, RUNNING, PAUSED, QUEUED, TRIGGER_OFF):
+        for state in (IDLE, RUNNING, PAUSED, QUEUED, TRIGGER_OFF, TRIGGER_CONFIG_OFF):
             await drive(journal, page, state)
             panel = await page.evaluate(PANEL_TEXT) or ""
             journal.check(f"on {state}, no text of the pipeline section says « {BACKEND_WORD} »",
@@ -338,6 +341,18 @@ async def main():
         looks = [await page.evaluate(ROW_LOOK, part) for part in (BOUND, WATCHER_STATE)]
         journal.check("the bound's row is set as the processing's row is", looks[0] == looks[1],
                       f"bound {looks[0]}, processing {looks[1]}")
+
+        # R178 8 — OFF BY THE CONFIGURATION, NO LEVER MOVES IT: the row says it is off and
+        # why, and no control is offered that would press on nothing (DOIT-7).
+        await drive(journal, page, TRIGGER_CONFIG_OFF)
+        said = await page.evaluate(STATE_WORD, WATCHER_STATE)
+        row = await page.evaluate(TEXT, WATCHER_STATE) or ""
+        journal.check(f"on {TRIGGER_CONFIG_OFF}, the processing's row says « {STATES['inactive']} »",
+                      said == STATES["inactive"], f"{said!r}")
+        journal.check(f"on {TRIGGER_CONFIG_OFF}, the row says the configuration turned it off",
+                      SENTENCES["automaticTriggerConfigOff"] in row, f"{row!r}")
+        journal.check(f"on {TRIGGER_CONFIG_OFF}, no trigger control is drawn",
+                      not await page.evaluate(PRESENT, WATCHER), f"{await page.evaluate(TEXT, WATCHER)!r}")
 
         await drive(journal, page, TRIGGER_OFF)
         said = await page.evaluate(SAID)

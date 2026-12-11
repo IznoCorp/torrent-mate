@@ -191,6 +191,10 @@ class TestReadPipeline:
         assert all(set(step) == {"name"} for step in body["steps"])
         assert "last" in body and body["last"] is None
 
+    def test_the_status_says_the_configuration_lets_the_trigger_run(self, v1_client: Callable[..., TestClient]) -> None:
+        """``watch.enabled`` on: ``watcherConfigured`` is on the wire, true, so the screen offers the lever."""
+        assert v1_client(rights=_VIEW).get("/pipeline/status").json()["watcherConfigured"] is True
+
     def test_with_no_live_lease_the_trigger_is_down(self, v1_client: Callable[..., TestClient]) -> None:
         """The trigger on but no supervisor holding its lease: ``watcherDown``, a fault told from « off »."""
         assert v1_client(rights=_VIEW).get("/pipeline/status").json()["watcherDown"] is True
