@@ -26,4 +26,4 @@ if not _explicit_env_file:
 elif _os.path.isfile(_explicit_env_file):
     _load_dotenv(_explicit_env_file, override=False)
 
-__version__ = "0.98.223"
+__version__ = "0.98.222"
