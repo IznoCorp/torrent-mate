@@ -154,7 +154,8 @@ def deferral_block(
     - ``content_missing`` with the content's volume ABSENT → ``content_missing``: the path and the
       volume. The volume present (or the system disk) with the files gone is a vanished medium,
       not a cause to wait on: no block here (the ingest kernel closes its tunnel, ``files_absent``).
-    - ``insufficient_space`` → the same reason: the content's size and the floor the staging keeps.
+    - ``insufficient_space`` → the same reason: the content's size and the floor the staging keeps,
+      and the room a clone takes (``required_bytes``) when the deferral named it.
 
     Args:
         reason: The deferral's :class:`~personalscraper.ingest.outcome.DeferralReason`.
@@ -180,11 +181,13 @@ def deferral_block(
             return None
         return RungBlocked(BlockReason.CONTENT_MISSING, {"path": str(path), "volume": volume}, message)
     if reason == DeferralReason.INSUFFICIENT_SPACE:
-        return RungBlocked(
-            BlockReason.INSUFFICIENT_SPACE,
-            {"size_bytes": _number(named.get("size_bytes")), "min_free_gb": _number(named.get("min_free_gb"))},
-            message,
-        )
+        space: BlockDetails = {
+            "size_bytes": _number(named.get("size_bytes")),
+            "min_free_gb": _number(named.get("min_free_gb")),
+        }
+        if "required_bytes" in named:  # a clone, which takes less room than its size
+            space["required_bytes"] = _number(named.get("required_bytes"))
+        return RungBlocked(BlockReason.INSUFFICIENT_SPACE, space, message)
     return None
 
 

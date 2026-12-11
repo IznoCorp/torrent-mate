@@ -420,6 +420,16 @@ def test_the_staging_room_resumes_only_the_needs_it_holds(store: AppStore, watch
     assert _state(store, "space-2") is TunnelState.BLOCKED
 
 
+def test_a_clone_blocked_on_the_floor_resumes_once_the_floor_is_free(store: AppStore, watch: LiftWatch) -> None:
+    """A 162 GB clone takes no room: 21 GiB free over a 20 GB floor resumes it, its size notwithstanding."""
+    details: BlockDetails = {"size_bytes": 162 * 10**9, "min_free_gb": 20, "required_bytes": 0}
+    _blocked(store, "clone-1", BlockReason.INSUFFICIENT_SPACE, details)
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=21 * _GIB, disk_free_gb={}, category_disks={})
+
+    assert watch.tick(probes, _NOW) == ["clone-1"]
+
+
 def test_the_staging_room_goes_to_the_longest_blocked_first(store: AppStore, watch: LiftWatch) -> None:
     """Room for one: space-2, blocked earlier though stored after space-1, takes it."""
     details: BlockDetails = {"size_bytes": 10 * _GIB, "min_free_gb": 5}

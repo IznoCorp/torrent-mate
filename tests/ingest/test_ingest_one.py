@@ -223,7 +223,11 @@ def test_no_room_on_the_ingest_disk_is_deferred_and_not_marked(tmp_path: Path) -
     source = _source(tmp_path, "Big (2024)")
     ctx = _context(tmp_path, config, _client({"Big (2024)": source}))
 
-    with patch("personalscraper.ingest.ingest._check_disk_space", return_value=False):
+    # A real copy (another volume): a same-volume clone would name the room it takes as well.
+    with (
+        patch("personalscraper.ingest.ingest._check_disk_space", return_value=False),
+        patch("personalscraper.ingest.ingest._clones_in_place", return_value=False),
+    ):
         outcome = ingest_one(_torrent("Big (2024)", "hash_big"), ctx)
 
     assert outcome.kind is OutcomeKind.DEFERRED
@@ -253,6 +257,22 @@ def test_a_clone_on_the_same_volume_needs_only_the_floor(tmp_path: Path, clones:
         outcome = ingest_one(_torrent("The Rookie S01", "hash_rookie"), ctx)
 
     assert outcome.kind is kind
+
+
+def test_a_clone_deferred_on_the_floor_names_the_room_it_takes(tmp_path: Path) -> None:
+    """Below the floor a clone is deferred, naming that it takes no room (the space lift reads it)."""
+    config = _config(tmp_path)
+    source = _source(tmp_path, "The Rookie S01")
+    ctx = _context(tmp_path, config, _client({"The Rookie S01": source}))
+
+    with (
+        patch("personalscraper.ingest.ingest._check_disk_space", return_value=False),
+        patch("personalscraper.ingest.ingest._clones_in_place", return_value=True),
+    ):
+        outcome = ingest_one(_torrent("The Rookie S01", "hash_rookie"), ctx)
+
+    assert outcome.reason is DeferralReason.INSUFFICIENT_SPACE
+    assert outcome.details == {"size_bytes": 64, "min_free_gb": 0, "required_bytes": 0}
 
 
 def test_a_failed_transfer_is_failed_and_not_marked(tmp_path: Path) -> None:

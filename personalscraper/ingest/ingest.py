@@ -221,6 +221,53 @@ def _load_clonefile() -> Callable[[bytes, bytes, int], int] | None:
 _CLONEFILE = _load_clonefile()
 
 
+class _StatFs(ctypes.Structure):
+    """macOS ``struct statfs`` (64-bit inodes), read for its ``f_fstypename``."""
+
+    _fields_ = [  # noqa: RUF012 — ctypes reads the class attribute
+        ("f_bsize", ctypes.c_uint32),
+        ("f_iosize", ctypes.c_int32),
+        ("f_blocks", ctypes.c_uint64),
+        ("f_bfree", ctypes.c_uint64),
+        ("f_bavail", ctypes.c_uint64),
+        ("f_files", ctypes.c_uint64),
+        ("f_ffree", ctypes.c_uint64),
+        ("f_fsid", ctypes.c_int32 * 2),
+        ("f_owner", ctypes.c_uint32),
+        ("f_type", ctypes.c_uint32),
+        ("f_flags", ctypes.c_uint32),
+        ("f_fssubtype", ctypes.c_uint32),
+        ("f_fstypename", ctypes.c_char * 16),
+        ("f_mntonname", ctypes.c_char * 1024),
+        ("f_mntfromname", ctypes.c_char * 1024),
+        ("f_flags_ext", ctypes.c_uint32),
+        ("f_reserved", ctypes.c_uint32 * 7),
+    ]
+
+
+def _fs_type(path: Path) -> str | None:
+    """Name the filesystem ``path`` is on (``apfs``, ``hfs``, ``msdos``…), read with macOS ``statfs(2)``.
+
+    Args:
+        path: An existing path on the volume.
+
+    Returns:
+        The filesystem's type name, or ``None`` off macOS or when ``statfs`` fails.
+    """
+    if sys.platform != "darwin":
+        return None
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        statfs = libc["statfs$INODE64"]  # Intel: the 64-bit-inode variant; on Apple silicon statfs is that variant
+    except AttributeError:
+        statfs = libc.statfs
+    buf = _StatFs()
+    if statfs(os.fsencode(path), ctypes.byref(buf)) != 0:
+        return None
+    name: bytes = buf.f_fstypename
+    return name.decode(errors="replace")
+
+
 def _clone_file(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
     """Clone one file copy-on-write (APFS): the clone shares the source's blocks.
 
@@ -253,7 +300,8 @@ def _clone_or_copy(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> 
     """
     try:
         _clone_file(src, dst)
-    except OSError:
+    except OSError as exc:
+        log.warning("clone_fallback", src=str(src), dst=str(dst), reason=str(exc))
         return shutil.copy2(src, dst)
     return dst
 
@@ -270,14 +318,15 @@ def _clones_in_place(source: Path, dest_dir: Path) -> bool:
         dest_dir: Directory the copy lands in.
 
     Returns:
-        True when ``clonefile`` exists and both paths are on the same volume.
+        True when ``clonefile`` exists and both paths are on the same APFS volume.
     """
     if _CLONEFILE is None:
         return False
     try:
-        return os.stat(source).st_dev == os.stat(dest_dir).st_dev
+        same_volume = os.stat(source).st_dev == os.stat(dest_dir).st_dev
     except OSError:
         return False
+    return same_volume and _fs_type(dest_dir) == "apfs"
 
 
 def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) -> bool:
@@ -653,11 +702,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                 details={"reason": "insufficient_space"},
             )
         )
-        return IngestOutcome(
-            OutcomeKind.DEFERRED,
-            reason=DeferralReason.INSUFFICIENT_SPACE,
-            details={"size_bytes": source_size, "min_free_gb": min_free},
-        )
+        details: dict[str, object] = {"size_bytes": source_size, "min_free_gb": min_free}
+        if required != source_size:
+            details["required_bytes"] = required  # a clone: the space lift charges this, not the size
+        return IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.INSUFFICIENT_SPACE, details=details)
 
     # Copy-vs-move — fail-safe toward COPY (§7, HnR). A live
     # seeding torrent is copied (its payload keeps seeding). A
