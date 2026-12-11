@@ -23,6 +23,7 @@ from personalscraper.lock import (
     acquire_tunnel_lock,
     any_tunnel_active,
     dispatch_disk_lock,
+    is_dispatch_disk_lock_held,
     release_tunnel_lock,
     release_tunnel_locks_of,
     scrape_locks_dir_for,
@@ -243,3 +244,21 @@ def test_a_free_disk_is_taken_without_a_wait_line(tmp_path: Path, logged_events:
         pass
 
     assert [e for e in events if e["event"] == "dispatch.disk_lock_waiting"] == []
+
+
+def test_a_disk_is_being_filed_onto_while_its_lock_is_held(tmp_path: Path) -> None:
+    """The probe answers held under the disk's lock and free once it is released."""
+    with dispatch_disk_lock("disk1", tmp_path):
+        assert is_dispatch_disk_lock_held("disk1", tmp_path)
+    assert not is_dispatch_disk_lock_held("disk1", tmp_path)
+    assert not is_dispatch_disk_lock_held("disk2", tmp_path)
+
+
+def test_a_sidecar_left_by_a_crashed_holder_holds_nothing(tmp_path: Path) -> None:
+    """A crash leaves its sidecar: whatever pid it names, dead or reused by a live process, the lock is free."""
+    disk_locks = tmp_path / "locks" / "disk"
+    disk_locks.mkdir(parents=True)
+    (disk_locks / "disk1.lock").write_text("")
+    for pid in (_DEAD_PID, str(os.getpid())):
+        (disk_locks / "disk1.lock.json").write_text(f'{{"pid": {pid}, "started_at": 0, "hostname": "h"}}')
+        assert not is_dispatch_disk_lock_held("disk1", tmp_path)

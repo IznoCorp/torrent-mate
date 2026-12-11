@@ -2785,6 +2785,10 @@ export interface components {
             path: string;
             prefix: string;
             ageS: number;
+            /** @description the disk it lies on, by its configured id; `staging` for the staging */
+            disk: string;
+            /** @description the medium it was made for: what the screen names, never the local path */
+            name: string;
         };
         /** @description The bounded background sweep for temporary entries. `pending` until it has finished: the entries are not an answer before then (§13). */
         TmpOrphanSweep: {

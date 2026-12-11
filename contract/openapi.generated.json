@@ -8340,11 +8340,19 @@
       },
       "TmpOrphan": {
         "additionalProperties": false,
-        "description": "A temporary entry a crash left behind (the contract's ``TmpOrphan``).\n\nAttributes:\n    path: Where it is.\n    prefix: The marker of its name.\n    age_s: Its age when it was found.",
+        "description": "A temporary entry a crash left behind (the contract's ``TmpOrphan``).\n\nAttributes:\n    path: Where it is.\n    prefix: The marker of its name.\n    age_s: Its age when it was found.\n    disk: The disk it lies on, by its configured id; ``staging`` for the staging.\n    name: The medium it was made for.",
         "properties": {
           "ageS": {
             "title": "Ages",
             "type": "number"
+          },
+          "disk": {
+            "title": "Disk",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
           },
           "path": {
             "title": "Path",
@@ -8358,7 +8366,9 @@
         "required": [
           "path",
           "prefix",
-          "ageS"
+          "ageS",
+          "disk",
+          "name"
         ],
         "title": "TmpOrphan",
         "type": "object"

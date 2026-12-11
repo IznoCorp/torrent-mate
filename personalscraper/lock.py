@@ -46,6 +46,7 @@ it runs nothing. Its own claims of the lock meanwhile find it held for it. A pro
 parent removes no lock but its own: orphaned, it must not remove the next holder's.
 """
 
+import fcntl
 import hashlib
 import math
 import os
@@ -724,6 +725,35 @@ def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
     except OSError:
         return False
     return is_tunnel_lock_held(Path(held), tunnel_locks_dir)
+
+
+def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
+    """Return ``True`` when a process holds the dispatch lock of one disk (non-blocking probe).
+
+    The kernel's flock on ``<data_dir>/locks/disk/<disk_id>.lock`` is the truth, never the pid its
+    sidecar names: a holder killed outright leaves its sidecar, whose pid a live process may take
+    again, while the kernel released its flock. A shared flock is tried without waiting and given
+    back at once; a holder that meets it in that instant waits as for any other (``dispatch_disk_lock``).
+
+    Args:
+        disk_id: The configured id of the disk.
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``True`` while that disk is being filed onto.
+    """
+    try:
+        fd = os.open(data_dir / "locks" / _DISK_LOCKS_SUBDIR / f"{disk_id}.lock", os.O_RDONLY)
+    except OSError:
+        # No lock file: no dispatch ever took this disk's lock.
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)  # closing the descriptor gives back the shared flock it took
+    return False
 
 
 @contextmanager

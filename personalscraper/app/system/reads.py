@@ -48,11 +48,12 @@ from personalscraper.dispatch.crash_recovery import (
     LEGACY_DISPATCH_TMP_PREFIX,
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
+    stage_medium_name,
 )
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import read_page
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import is_dispatch_disk_lock_held, is_lock_held
 from personalscraper.logger import get_logger
 from personalscraper.scheduler import next_fire
 
@@ -107,6 +108,9 @@ _ORPHAN_PREFIXES: Final = (
     REPLACE_OLD_PREFIX,
     INGEST_TMP_PREFIX,
 )
+
+#: The entries a dispatch writes on a disk while it files: in use while that disk is being filed onto.
+_DISPATCH_STAGES: Final = (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX)
 
 #: The command each acquisition job records, as its pass records it.
 _PASS_KINDS: Final = {JobId.FOLLOW_DETECT: JobKind.DETECT, JobId.SEARCH: JobKind.SEARCH, JobId.GRAB: JobKind.GRAB}
@@ -303,11 +307,15 @@ class TmpOrphan:
         path: Where it is.
         prefix: The marker of its name.
         age_s: Its age when it was found.
+        disk: The disk it lies on, by its configured id; ``staging`` for the staging.
+        name: The medium it was made for.
     """
 
     path: str
     prefix: str
     age_s: float
+    disk: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -415,11 +423,12 @@ def _journal_actor(stored: str) -> str:
     return code if code in _JOURNAL_ACTORS else "cli"
 
 
-def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
+def _walk(root: Path, disk: str, now: float, found: list[TmpOrphan], depth: int) -> None:
     """Collect the temporary entries under a directory, to a bounded depth.
 
     Args:
         root: The directory.
+        disk: The id of the disk it is on.
         now: The epoch the ages are counted from.
         found: Where they are collected, up to :data:`_MAX_ORPHANS`.
         depth: How deep ``root`` is already.
@@ -437,44 +446,95 @@ def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
                         age_s = round(now - entry.stat().st_mtime, 1)
                     except OSError:
                         age_s = 0.0
-                    found.append(TmpOrphan(path=entry.path, prefix=prefix, age_s=age_s))
+                    name = stage_medium_name(entry.name, prefix)
+                    found.append(TmpOrphan(path=entry.path, prefix=prefix, age_s=age_s, disk=disk, name=name))
                 if entry.is_dir():
-                    _walk(Path(entry.path), now, found, depth + 1)
+                    _walk(Path(entry.path), disk, now, found, depth + 1)
     except OSError:
         log.debug("app.system.orphan_root_unreadable", path=str(root))
 
 
-def _walk_orphans(config: Config, now: float) -> tuple[TmpOrphan, ...]:
-    """Walk the staging, its categories and the mounted disks for temporary entries.
+def _disks_filed_onto(config: Config) -> set[str]:
+    """Name the disks a tunnel is filing onto, under their dispatch lock.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        Their ids.
+    """
+    return {disk.id for disk in config.disks if is_dispatch_disk_lock_held(disk.id, config.paths.data_dir)}
+
+
+def _left_behind(orphan: TmpOrphan, filed_onto: set[str], batch_since: float | None) -> bool:
+    """Whether an entry is a crash's leftover rather than the copy a live dispatch is writing.
+
+    Args:
+        orphan: The entry.
+        filed_onto: The disks a tunnel held during the walk.
+        batch_since: When the pipeline run holding ``pipeline.lock`` took it; ``None`` when none does.
+
+    Returns:
+        ``False`` for a dispatch stage on a disk a tunnel files onto, one gone since (filed into
+        place), or one written since the running pipeline run took the lock.
+    """
+    if orphan.prefix not in _DISPATCH_STAGES or orphan.disk == STAGING_DISK_ID:
+        return True
+    if orphan.disk in filed_onto:
+        return False
+    try:
+        stat = os.stat(orphan.path)
+    except OSError:
+        return False
+    # The batch takes no disk lock: what it wrote is what changed since it took the pipeline.
+    return batch_since is None or max(stat.st_mtime, stat.st_ctime) < batch_since
+
+
+def _walk_orphans(config: Config, now: float, batch_since: float | None = None) -> tuple[TmpOrphan, ...]:
+    """Walk the staging, its categories and the mounted disks for the temporary entries a crash left.
+
+    A dispatch's stage being written is the live copy, not a leftover: one on a disk a tunnel holds
+    the dispatch lock of, read before the walk and after it so a dispatch ending meanwhile counts;
+    one gone by the walk's end, filed into place; or one written since the running pipeline run
+    took ``pipeline.lock``.
 
     Args:
         config: The configuration.
         now: The epoch the ages are counted from.
+        batch_since: When the pipeline run holding ``pipeline.lock`` took it, read before the walk;
+            ``None`` when no pipeline run holds it (a maintenance command writes no stage).
 
     Returns:
         The entries, :data:`_MAX_ORPHANS` at most.
     """
-    roots = [config.paths.staging_dir, *(staging_path(config, entry) for entry in config.staging_dirs)]
-    roots += [disk.path for disk in config.disks if is_mounted(disk.path)]
+    filed_onto = _disks_filed_onto(config)
+    staging = [config.paths.staging_dir, *(staging_path(config, entry) for entry in config.staging_dirs)]
+    roots = [(STAGING_DISK_ID, root) for root in staging]
+    roots += [(disk.id, disk.path) for disk in config.disks if is_mounted(disk.path)]
     found: list[TmpOrphan] = []
-    for root in roots:
-        _walk(root, now, found, depth=0)
+    for disk_id, root in roots:
+        _walk(root, disk_id, now, found, depth=0)
+    filed_onto |= _disks_filed_onto(config)
     # A category is walked from the staging root and as a root of its own.
-    return tuple({orphan.path: orphan for orphan in found}.values())
+    entries = {orphan.path: orphan for orphan in found}.values()
+    return tuple(orphan for orphan in entries if _left_behind(orphan, filed_onto, batch_since))
 
 
 class _OrphanSweep:
     """The walk for temporary entries, in a thread, with the memory of its last result."""
 
-    def __init__(self, config: Config, clock: Callable[[], float]) -> None:
+    def __init__(self, config: Config, clock: Callable[[], float], batch_since: Callable[[], float | None]) -> None:
         """Hold what is walked; nothing runs until the first read.
 
         Args:
             config: The configuration.
             clock: The epoch clock.
+            batch_since: When the pipeline run holding ``pipeline.lock`` took it; ``None`` when none does.
+                Read by the caller's thread when a walk starts, never by the walk's: it reads the stores.
         """
         self._config = config
         self._clock = clock
+        self._batch_since = batch_since
         self._lock = threading.Lock()
         self._found: tuple[TmpOrphan, ...] = ()
         self._ended_at: float | None = None
@@ -491,7 +551,8 @@ class _OrphanSweep:
             ended_at, found = self._ended_at, self._found
             stale = ended_at is None or now - ended_at >= _SWEEP_MEMORY_S
             if stale and (self._thread is None or not self._thread.is_alive()):
-                self._thread = threading.Thread(target=self._sweep, name="tmp-orphan-sweep", daemon=True)
+                since = self._batch_since()
+                self._thread = threading.Thread(target=self._sweep, args=(since,), name="tmp-orphan-sweep", daemon=True)
                 self._thread.start()
         if ended_at is None:
             return TmpOrphanSweep(status=SweepStatus.PENDING)
@@ -502,10 +563,14 @@ class _OrphanSweep:
         if self._thread is not None:
             self._thread.join()
 
-    def _sweep(self) -> None:
-        """Walk once; a walk that fails leaves what was known, and the next read tries again."""
+    def _sweep(self, batch_since: float | None) -> None:
+        """Walk once; a walk that fails leaves what was known, and the next read tries again.
+
+        Args:
+            batch_since: When the pipeline run holding ``pipeline.lock`` took it; ``None`` when none does.
+        """
         try:
-            found = _walk_orphans(self._config, self._clock())
+            found = _walk_orphans(self._config, self._clock(), batch_since)
         except Exception as exc:
             log.warning("app.system.orphan_sweep_failed", error=type(exc).__name__, exc_info=True)
             return
@@ -673,7 +738,7 @@ class SystemReads:
         self._index = LibraryIndex(library_db)
         self._environment = environment
         self._clock = clock
-        self._sweep = _OrphanSweep(config, clock)
+        self._sweep = _OrphanSweep(config, clock, self._batch_since)
         self._schedules = schedules if schedules is not None else lambda: config.schedules
 
     def _supervisor_up(self, now: float) -> bool:
@@ -865,6 +930,23 @@ class SystemReads:
             return LockState(age_s=age_s, stale=True, pid=pid) if lock_file.exists() else LockState()
         holder, command, run_uid = self._holder(pid)
         return LockState(held=True, age_s=age_s, pid=pid, holder=holder, command=command, run_uid=run_uid)
+
+    def _batch_since(self) -> float | None:
+        """When the pipeline run holding ``pipeline.lock`` took it: the dispatch stages it writes are newer.
+
+        Returns:
+            The lock file's modification time while a pipeline run or an identification resume holds
+            it; ``None`` when it is free or held by what files nothing (a maintenance command, a rescrape).
+        """
+        lock_file = self._config.paths.data_dir / "pipeline.lock"
+        if not is_lock_held(lock_file):
+            return None
+        try:
+            pid, taken_at = int(lock_file.read_text().strip()), lock_file.stat().st_mtime
+        except (OSError, ValueError):
+            return None
+        holder, _, _ = self._holder(pid)
+        return taken_at if holder in (LockHolder.PIPELINE, LockHolder.DECISION) else None
 
     def _holder(self, pid: int | None) -> tuple[LockHolder, str | None, str | None]:
         """Name what holds the lock: the pipeline lane's running request, else the running row of its pid.
