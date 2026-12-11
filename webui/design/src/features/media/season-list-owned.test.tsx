@@ -60,4 +60,9 @@ describe("SeasonList's season take on an owned show whose aired count is unknown
   it("still offers it for a season holding fewer", async () => {
     expect(await offeredTakes(EIGHTEEN.slice(0, 10))).toEqual(["The Rookie Le Flic de Los Angeles|8"]); // french-ok: a media title
   });
+
+  // AN EPISODE THE CATALOGUE DOES NOT LIST FILLS NO HOLE: 1–17 and 19 of 18 listed lacks the 18th.
+  it("still offers it when a held number lies past the provider's count", async () => {
+    expect(await offeredTakes([...EIGHTEEN.slice(0, 17), 19])).toEqual(["The Rookie Le Flic de Los Angeles|8"]); // french-ok: a media title
+  });
 });
