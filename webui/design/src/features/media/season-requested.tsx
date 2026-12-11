@@ -3,7 +3,7 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { chip } from "../../ui/variants";
-import { upcomingMark } from "./variants";
+import { seasonLeadMark, upcomingMark } from "./variants";
 import type { SeasonRecovery } from "./asked-seasons";
 
 /**
@@ -18,6 +18,9 @@ import type { SeasonRecovery } from "./asked-seasons";
  * A SEASON NOBODY ASKED FOR — a tunnel of a pack added by hand — says it is on its
  * way, never « Demandée » (row 414, D20).
  *
+ * ONE MARK, LEADING THE COUNT (row 420): the chip and its rung are one group the row
+ * draws before its fraction, or on a line of its own where the row is narrow.
+ *
  * @param props.title The medium.
  * @param props.season The season, 1-based.
  * @param props.recovery Who launched it, and the rung its card stands on.
@@ -28,7 +31,7 @@ export function SeasonRequested({ title, season, recovery }: {
 }): ReactElement {
   const { t } = useTranslation();
   return (
-    <>
+    <span className={seasonLeadMark()} data-before-count>
       <span className={chip({ tone: "info" })} data-tone="info" data-part="season/asked" data-asked-season={`${title}|${season}`}>
         {t(!recovery.asked
           ? "screens.media.seasonOnItsWay"
@@ -40,6 +43,6 @@ export function SeasonRequested({ title, season, recovery }: {
           <span className={upcomingMark()} data-part="season/standing">{t(`surfaces.ladder.rungs.${recovery.rung}`)}</span>
         </>
       )}
-    </>
+    </span>
   );
 }
