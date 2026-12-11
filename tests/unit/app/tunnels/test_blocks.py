@@ -353,6 +353,22 @@ def test_a_space_deferral_blocks_insufficient_space(config: Config, monkeypatch:
     assert block.details == {"size_bytes": 4_000_000_000, "min_free_gb": 50}
 
 
+def test_a_clone_space_deferral_carries_the_room_it_takes(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A same-volume clone deferred on the floor: the block keeps the room it takes, for the space lift."""
+    _deferred(
+        monkeypatch,
+        IngestOutcome(
+            OutcomeKind.DEFERRED,
+            reason=DeferralReason.INSUFFICIENT_SPACE,
+            details={"size_bytes": 162_000_000_000, "min_free_gb": 20, "required_bytes": 0},
+        ),
+    )
+
+    block = _block(lambda: _kernels(config, _client()).ingest(_tunnel(), None))
+
+    assert block.details == {"size_bytes": 162_000_000_000, "min_free_gb": 20, "required_bytes": 0}
+
+
 def test_a_deferral_block_is_still_a_refusal_naming_its_cause(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A block is a refusal of the rung: its message names the deferral's cause."""
     _deferred(monkeypatch, IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.INSUFFICIENT_SPACE))
