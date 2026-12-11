@@ -13,6 +13,7 @@ const TRACKERS = "/api/v1/trackers";
 const ACCOUNT = "/api/v1/auth/me";
 const PIPELINE = "/api/v1/pipeline/status";
 const LOCKS = "/api/v1/maintenance/locks";
+const HISTORY = "/api/v1/pipeline/history";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -38,12 +39,16 @@ function refreshedBy(type: string): string[] {
 }
 
 describe("the tunnels' events", () => {
-  it.each(["TunnelQueued", "TunnelAdmitted", "TunnelProgressed", "TunnelBlocked", "TunnelClosed", "TunnelDone"])(
+  it.each(["TunnelQueued", "TunnelAdmitted", "TunnelBlocked", "TunnelClosed", "TunnelDone"])(
     "%s moves the queue, the staging area and the journeys",
     (type) => {
       expect(refreshedBy(type)).toEqual([JOURNEYS, QUEUE, STAGING].sort());
     },
   );
+
+  it("TunnelProgressed moves them too, and the history whose running line says the rung (row 414 D22)", () => {
+    expect(refreshedBy("TunnelProgressed")).toEqual([HISTORY, JOURNEYS, QUEUE, STAGING].sort());
+  });
 
   it("TunnelResumed moves them too, and where the lifted cause was said", () => {
     expect(refreshedBy("TunnelResumed")).toEqual([DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());

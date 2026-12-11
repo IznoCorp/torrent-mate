@@ -75,6 +75,14 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "« Reprendre » stays offered over an idle pipeline",
   },
   {
+    types: ["TunnelProgressed"],
+    keys: [HISTORY_KEY],
+    because:
+      "a tunnel climbing is a running line of the history that says the rung "
+      + "it is on (row 414 D22): admitted it appears, settled it is replaced by "
+      + "its passage, and between the two only its rung moves",
+  },
+  {
     types: ["TunnelResumed"],
     keys: [DEPENDENCIES_KEY],
     because:
