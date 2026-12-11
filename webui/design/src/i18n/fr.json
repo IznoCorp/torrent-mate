@@ -699,6 +699,7 @@
       "ratingSource": "sur TMDB",
       "trailer": "Bande-annonce",
       "noTrailer": "Aucune bande-annonce fournie par le provider.",
+      "trailerFiled": "Bande-annonce rangée dans la médiathèque.",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis inconnu — le provider n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",

@@ -40,9 +40,9 @@ export type MediaSheetFields = {
   owned?: boolean | null;
 };
 
-// The slice of the simulated world this screen reads: the follow list, and
-// only its titles.
-export type Follow = { title: string };
+// The slice of a served follow this screen reads: its title, the provider ids it is
+// matched by, and its status, which says whether it is paused.
+export type Follow = { title: string; ids?: Record<string, number | string> | null; status?: string };
 
 // One row of the season list: an owned-seasons row (`[n, aired, own]` from
 // `seasonsOf`) and a catalogue row (`{ n, ep, air }` from the sheet) are

@@ -11,6 +11,7 @@ import { SeasonList } from "./season-list";
 import type { CatalogSeason, MediaSheetFields } from "./sheet-fields";
 import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
+import { STANDING_CHIP, type FollowStanding } from "./follow-of";
 import { baseTitle } from "../../lib/titles";
 
 export function MediaLibraryFacts({
@@ -20,6 +21,7 @@ export function MediaLibraryFacts({
   ownershipKnown,
   inFlight,
   followed,
+  standing,
   followTitle,
   seasons,
   owned,
@@ -50,6 +52,8 @@ export function MediaLibraryFacts({
    */
   ownershipKnown: boolean;
   followed: boolean;
+  /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
+  standing: FollowStanding;
   /** The title the season act addresses — see `SeasonList`. */
   followTitle: string;
   seasons: [number, number | null, number][];
@@ -132,10 +136,10 @@ export function MediaLibraryFacts({
             </div>
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.follow")}</span>
-              {/* THE APP'S ONE ON/OFF PAIR, « actif / inactif », as Système says it. */}
+              {/* THE APP'S ONE ON/OFF PAIR, « actif / inactif », as Système says it —
+                  and « en pause » for a paused follow, as Suivis says it (D12). */}
               <span>
-                <Chip tone={followed ? "success" : "neutral"}
-                  label={followed ? t("states.active") : t("states.inactive")} />
+                <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />
               </span>
             </div>
             {catalog.length ? (

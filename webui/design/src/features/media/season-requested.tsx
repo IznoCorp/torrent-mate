@@ -3,24 +3,38 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { chip } from "../../ui/variants";
+import { upcomingMark } from "./variants";
+import type { SeasonRecovery } from "./asked-seasons";
 
 /**
  * The mark of a season whose whole recovery is live: the info chip, the same
  * the release picker's refusal wears. An automatic recovery says « auto »
  * INSIDE the one chip (Q19; DECIDED 4: never a second chip on the row).
  *
+ * AND WHERE IT STANDS, beside the chip as text (row 409, D2): eight season packs
+ * downloaded and seeding read « Demandée · auto » while « En cours » said
+ * « arrivé ». The rung word is the ladder's own, the one the follow panel says.
+ *
  * @param props.title The medium.
  * @param props.season The season, 1-based.
- * @param props.automatic Whether the engine launched it.
- * @returns The chip.
+ * @param props.recovery Who launched it, and the rung its card stands on.
+ * @returns The chip, and the rung once past the ask.
  */
-export function SeasonRequested({ title, season, automatic }: {
-  title: string; season: number; automatic: boolean;
+export function SeasonRequested({ title, season, recovery }: {
+  title: string; season: number; recovery: SeasonRecovery;
 }): ReactElement {
   const { t } = useTranslation();
   return (
-    <span className={chip({ tone: "info" })} data-tone="info" data-part="season/asked" data-asked-season={`${title}|${season}`}>
-      {t(automatic ? "screens.media.seasonRequestedAutomatic" : "screens.media.seasonRequested")}
-    </span>
+    <>
+      <span className={chip({ tone: "info" })} data-tone="info" data-part="season/asked" data-asked-season={`${title}|${season}`}>
+        {t(recovery.automatic ? "screens.media.seasonRequestedAutomatic" : "screens.media.seasonRequested")}
+      </span>
+      {recovery.rung === null ? null : (
+        <>
+          {" "}
+          <span className={upcomingMark()} data-part="season/standing">{t(`surfaces.ladder.rungs.${recovery.rung}`)}</span>
+        </>
+      )}
+    </>
   );
 }

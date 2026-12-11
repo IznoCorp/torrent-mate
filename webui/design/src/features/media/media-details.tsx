@@ -11,6 +11,7 @@ import { actionButton, factKey, factsPanel, keyValueRow, sectionHeading, sheetAc
 import { dateLabel } from "./format";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
+import { STANDING_CHIP, type FollowStanding } from "./follow-of";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
 export function MediaDetails({
@@ -18,6 +19,7 @@ export function MediaDetails({
   isFilm,
   owns,
   followed,
+  standing,
   prov,
   inFlight,
   identified,
@@ -28,6 +30,8 @@ export function MediaDetails({
   isFilm: boolean | null;
   owns: boolean;
   followed: boolean;
+  /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
+  standing: FollowStanding;
   prov: Record<string, string | number>;
   /** Whether the sheet's read is still out — identifiers not yet known are a skeleton row, never an absence. */
   inFlight: boolean;
@@ -65,11 +69,9 @@ export function MediaDetails({
                 had a stricter test of its own (the exact title, or the title cut at
                 « ( »), so a follow recorded under its year read « actif » in the
                 header and « inactif » here. The APP'S ONE ON/OFF PAIR, « actif /
-                inactif », in its chip. */}
+                inactif », in its chip — and « en pause » for a paused follow (D12). */}
             <span>
-              {followed
-                ? <Chip tone="success" label={t("states.active")} />
-                : <Chip tone="neutral" label={t("states.inactive")} />}
+              <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />
             </span>
           </div>
           {inFlight && Object.keys(prov).length === 0 ? (

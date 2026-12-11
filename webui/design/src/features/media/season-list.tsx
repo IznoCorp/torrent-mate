@@ -145,7 +145,17 @@ export function SeasonList({
           ? [...held].filter((element) => !row.aired || element <= row.aired)
               .length
           : row.own;
-        const complete = owns && row.aired != null && nbOwn >= row.aired;
+        /* WITH WHAT AIRED UNKNOWN, THE PROVIDER'S COUNT DECIDES FULLNESS (row 409, D9):
+           a filed show whose library row has no catalogue yet reads « 18/? », and as
+           « incomplete because unknown » every season offered its take — a press
+           would grab a season already filed. Holding every episode the provider
+           counts is holding the season — counting only the numbers it lists: an
+           episode past its count fills no hole (1–17 and 19 of 18 lacks the 18th).
+           With no owned numbers, the bare total is all there is to compare.
+        */
+        const listed = catalog.find((season) => season.number === row.n)?.episodes ?? null;
+        const ownListed = held && listed != null ? [...held].filter((element) => element <= listed).length : row.own;
+        const complete = owns && (row.aired != null ? nbOwn >= row.aired : listed != null && ownListed >= listed);
         const missing = row.aired != null ? row.aired - nbOwn : null;
         // WHEN THE SEASON AIRS, read from the catalogue for an owned row too: the
         // owned numbers carry no date. A season that has not aired yet is not
@@ -290,7 +300,7 @@ export function SeasonList({
                 /* « DEMANDÉE » IN THE ROW'S HEAD, where the follow panel draws it:
                    a folded season still says it is asked for. One mark
                    at a time, « En file » first (DECIDED 4). */
-                <SeasonRequested title={followTitle} season={row.n} automatic={asked.get(row.n) === true} />
+                <SeasonRequested title={followTitle} season={row.n} recovery={asked.get(row.n)!} />
               ) : (
                 ""
               )}{" "}
