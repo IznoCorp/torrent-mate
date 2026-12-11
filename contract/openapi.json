@@ -10433,9 +10433,10 @@
           "identity_pending",
           "plex_match",
           "step_error",
-          "queued"
+          "queued",
+          "medium_held"
         ],
-        "description": "WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null)."
+        "description": "WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419)."
       },
       "Problem": {
         "type": "object",

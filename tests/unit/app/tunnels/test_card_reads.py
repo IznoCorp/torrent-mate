@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.read_model import (
     Stage,
     StagedFolder,
     StageState,
+    StageWait,
     TrackerDown,
     TrackerOutage,
     media_id_for,
@@ -409,6 +410,36 @@ def test_a_tunnel_blocked_library_full_blocks_the_shelving(
         assert stage.details == {"size": 4_000_000_000}
     assert _rung(shelved.steps, LadderRung.SORTED).state is StageState.DONE
     assert _rung(card.ladder, LadderRung.VERIFIED).state is StageState.PENDING
+
+
+def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """Row 419 (D21): ingested, refused at the sort by the lock a sibling's filing holds — « arrivé » says it waits.
+
+    A tunnel the lock port says no wait for keeps running on « arrivé », with no reason.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_tunnel("t-sibling", rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST)))
+    repository.save(
+        _tunnel("t-other", info_hash="b" * 40, rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST))
+    )
+    reads = CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        medium_waits=lambda tunnel_id: tunnel_id == "t-sibling",
+    )
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+    waiting = _rung(cards[TunnelId("t-sibling")].ladder, LadderRung.ARRIVED)
+    moving = _rung(cards[TunnelId("t-other")].ladder, LadderRung.ARRIVED)
+
+    assert (waiting.state, waiting.reason, waiting.resumes) == (StageState.WAITING, StageWait.MEDIUM_HELD, None)
+    assert (moving.state, moving.reason) == (StageState.NOW, None)
 
 
 def test_a_lifted_block_is_in_its_rungs_blocks(

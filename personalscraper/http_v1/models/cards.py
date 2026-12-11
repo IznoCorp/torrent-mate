@@ -37,7 +37,8 @@ from personalscraper.logger import get_logger
 
 log = get_logger("http_v1.models.cards")
 
-#: The contract's ``BlockReason``: the engine's eleven, and ``queued`` (a rung waiting behind a bound).
+#: The contract's ``BlockReason``: the engine's eleven, ``queued`` (a rung waiting behind a bound) and
+#: ``medium_held`` (a rung waiting for the media folder a sibling tunnel files, ``StageWait``).
 _BlockReason = Literal[
     "ratio_below_threshold",
     "insufficient_space",
@@ -51,6 +52,7 @@ _BlockReason = Literal[
     "plex_match",
     "step_error",
     "queued",
+    "medium_held",
 ]
 
 #: ``JourneyStage.resumes``, with the ``null`` the contract lists among its members.

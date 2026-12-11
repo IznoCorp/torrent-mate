@@ -2922,7 +2922,8 @@
                   "identity_pending",
                   "plex_match",
                   "step_error",
-                  "queued"
+                  "queued",
+                  "medium_held"
                 ],
                 "type": "string"
               },
@@ -3441,7 +3442,8 @@
               "identity_pending",
               "plex_match",
               "step_error",
-              "queued"
+              "queued",
+              "medium_held"
             ],
             "title": "Reason",
             "type": "string"
