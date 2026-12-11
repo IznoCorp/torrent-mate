@@ -88,6 +88,7 @@ class Pipeline(ContractModel):
         steps: The nine engine steps.
         last: The newest settled run; ``None`` before any.
         watcher_enabled: Whether the automatic trigger is on.
+        watcher_configured: Whether the configuration lets it run; off, no lever turns it on.
         watcher_down: Whether it is on while no supervisor holds a live lease.
         state: What the pipeline does right now, over every lane.
     """
@@ -95,6 +96,7 @@ class Pipeline(ContractModel):
     steps: list[PipelineStep]
     last: PipelineRunSummary | None
     watcher_enabled: bool | None = None
+    watcher_configured: bool | None = None
     watcher_down: bool | None = None
     state: PipelineStateWire | None = None
 

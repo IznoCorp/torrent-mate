@@ -130,6 +130,15 @@ export function systemStates(): NamedState[] {
       },
     ],
     [
+      "levers-trigger-config-off",
+      "Leviers — déclenchement automatique coupé par la configuration du serveur",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setWatcherConfigured(false);
+        applyState({ page: "sys", phase: "ready", fault: false });
+      },
+    ],
+    [
       "levers-trigger-down",
       "Leviers — déclenchement automatique en panne (activé, mais son processus ne répond pas)",
       () => {

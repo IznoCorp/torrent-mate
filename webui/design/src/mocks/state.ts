@@ -188,6 +188,8 @@ export type MockState = {
   watcherEnabled: boolean;
   /** The automatic trigger is ON but its process does not answer: a fault nobody chose, a dial. */
   watcherDown: boolean;
+  /** The server's configuration lets the trigger run at all; false, it is off whatever its lever says, a dial. */
+  watcherConfigured: boolean;
   /** When the pipeline took its lock, or null while it is idle. */
   pipelineSince: string | null;
   /** The maintenance command asked and holding the lock, when one is. */
@@ -344,6 +346,7 @@ const seeded = (): MockState => ({
   searchRuns: {},
   watcherEnabled: true,
   watcherDown: false,
+  watcherConfigured: true,
   pipelineSince: null,
   maintenanceCommand: null,
   pausedSince: null,
@@ -404,6 +407,7 @@ export type MockDials = {
   setLockStale: (stale: boolean) => void;
   setWatcherEnabled: (enabled: boolean) => void;
   setWatcherDown: (down: boolean) => void;
+  setWatcherConfigured: (configured: boolean) => void;
   setAcquisitionQueueEmpty: (empty: boolean) => void;
   setHistoryEmpty: (empty: boolean) => void;
   setHistoryDegraded: (degraded: boolean) => void;
@@ -440,6 +444,7 @@ export const mockDials: MockDials = {
     held.watcherPausedSince = enabled ? null : scenario().now;
   },
   setWatcherDown: (down: boolean) => { mockState().watcherDown = down; },
+  setWatcherConfigured: (configured: boolean) => { mockState().watcherConfigured = configured; },
   setAcquisitionQueueEmpty: (empty: boolean) => {
     // WHAT A VEILLE THAT FINDS NOTHING LOOKS LIKE. The three figures are
     // derived from the acquisition queue, so an empty queue is the zero case —

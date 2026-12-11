@@ -99,6 +99,7 @@ def read_pipeline(
         steps=[PipelineStep(name=name) for name in view.steps],
         last=_summary(view),
         watcher_enabled=view.watcher_enabled,
+        watcher_configured=view.watcher_configured,
         watcher_down=view.watcher_down,
         state=view.state,
     )

@@ -64,6 +64,9 @@ export function Levers(): ReactElement {
   const idle = !running && !paused && !queued;
   // THE AUTOMATIC TRIGGER IS WATCHING only when it is on AND its process answers.
   const watching = pipeline.watcherEnabled === true && pipeline.watcherDown !== true;
+  // OFF BY THE CONFIGURATION, NO LEVER MOVES IT: the row says so, and no control
+  // is offered that would press on nothing.
+  const configOff = pipeline.watcherConfigured === false;
 
   return (
     <div className={section()} data-part="levers" data-region="system/levers">
@@ -122,12 +125,14 @@ export function Levers(): ReactElement {
           tone: watching ? "success" : pipeline.watcherEnabled ? "alert" : "warning",
           secondaryLine: watching
             ? undefined
-            : pipeline.watcherEnabled
-              ? t("screens.system.automaticTriggerDown")
-              : ageInWords(locks.sentinels.watcherPausedAgeS, t),
+            : configOff
+              ? t("screens.system.automaticTriggerConfigOff")
+              : pipeline.watcherEnabled
+                ? t("screens.system.automaticTriggerDown")
+                : ageInWords(locks.sentinels.watcherPausedAgeS, t),
         }]} />
       </ol>
-      {control ? <button
+      {control && !configOff ? <button
         className={actionButton({ kind: "cardFoot" })}
         data-part="levers/watcher"
         data-watcher={pipeline.watcherEnabled ? TURN_OFF : TURN_ON}

@@ -17,9 +17,10 @@ With tunnels the pipeline is N workers, not one run, and the levers act on all o
   lever's, not the machine's: it blocks its tunnel ``step_error`` on the rung it was on, resumable by
   ``requeueJourney``; a request still queued has no worker and stays queued. The pause is left as it
   stands, so a kill under a pause admits nothing behind it;
-- the **automatic trigger** is the ``watcher.paused`` sentinel the supervisor's watcher half reads:
-  off, no arrival and no completion run is asked on its own; ``watcherDown`` tells a trigger ON whose
-  supervisor holds no live lease (a technical fault) from a person turning it off.
+- the **automatic trigger** is ``watch.enabled`` and the ``watcher.paused`` sentinel, as the supervisor's
+  watcher half reads them: off by either, no arrival and no completion run is asked on its own; the
+  sentinel is the lever, the configuration is not (``watcherConfigured`` tells it apart); ``watcherDown``
+  tells a trigger ON whose supervisor holds no live lease (a technical fault) from a person turning it off.
 
 The pause, the resume and the kill each publish ``PipelineStateChanged`` with the state they leave,
 so another screen's pipeline status moves with them.
@@ -92,6 +93,7 @@ class PipelineView:
         steps: The nine engine steps' codes, in their order; the interface words them (D-L08-5).
         state: What the pipeline does right now.
         watcher_enabled: Whether the automatic trigger is on.
+        watcher_configured: Whether the configuration lets it run (``watch.enabled``); off, no lever turns it on.
         watcher_down: Whether it is on while no supervisor holds a live lease.
         last: The newest settled pipeline run, or ``None`` before any.
     """
@@ -99,6 +101,7 @@ class PipelineView:
     steps: tuple[str, ...]
     state: PipelineState
     watcher_enabled: bool
+    watcher_configured: bool
     watcher_down: bool
     last: PipelineRunRecord | None
 
@@ -114,6 +117,7 @@ class PipelineLevers:
         open_index: Callable[[], AbstractContextManager[LibraryReader]],
         index_path: Path | None,
         bus: EventBus,
+        watch_enabled: bool,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the levers; nothing is opened until the first call.
@@ -124,6 +128,7 @@ class PipelineLevers:
             open_index: Opens a reader over ``library.db``.
             index_path: ``library.db``'s path; absent, no run has ever been recorded.
             bus: The process's bus, where a lever's new state is published.
+            watch_enabled: ``watch.enabled``: off, the supervisor opens no arrival, whatever the sentinel says.
             clock: The epoch clock.
         """
         self._store = store
@@ -131,6 +136,7 @@ class PipelineLevers:
         self._open_index = open_index
         self._index_path = index_path
         self._bus = bus
+        self._watch_enabled = watch_enabled
         self._clock = clock
 
     @requires("readPipeline")
@@ -148,12 +154,13 @@ class PipelineLevers:
         """
         with self._store.snapshot():
             lease = self._store.lease.read()
-        watcher_enabled = not (self._data_dir / WATCHER_PAUSED_SENTINEL).exists()
+        watcher_enabled = self._trigger_on()
         lease_live = lease is not None and lease.live(self._clock())
         return PipelineView(
             steps=_STEPS,
             state=self._state(),
             watcher_enabled=watcher_enabled,
+            watcher_configured=self._watch_enabled,
             watcher_down=watcher_enabled and not lease_live,
             last=self._last_run(),
         )
@@ -234,17 +241,26 @@ class PipelineLevers:
             Whether it is now on.
         """
         sentinel = self._data_dir / WATCHER_PAUSED_SENTINEL
-        was_enabled = not sentinel.exists()
+        was_enabled = self._trigger_on()
         if enabled:
             sentinel.unlink(missing_ok=True)
         else:
             self._data_dir.mkdir(parents=True, exist_ok=True)
             sentinel.touch()
         log.info("app.levers.watcher_set", account_id=actor.account_id, enabled=enabled)
-        now_enabled = not sentinel.exists()
+        now_enabled = self._trigger_on()
         if now_enabled != was_enabled:
             self._announce(self._state())
         return now_enabled
+
+    def _trigger_on(self) -> bool:
+        """Whether the automatic trigger runs: the configuration lets it AND nobody paused it.
+
+        Returns:
+            ``False`` under ``watch.enabled`` false whatever the sentinel says, as the supervisor's watcher
+            half reads it; else whether ``watcher.paused`` is absent.
+        """
+        return self._watch_enabled and not (self._data_dir / WATCHER_PAUSED_SENTINEL).exists()
 
     def _announce(self, state: PipelineState) -> PipelineState:
         """Publish the state a lever leaves the pipeline in.

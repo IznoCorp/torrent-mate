@@ -4553,7 +4553,7 @@
       },
       "Pipeline": {
         "additionalProperties": false,
-        "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run; ``None`` before any.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
+        "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run; ``None`` before any.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_configured: Whether the configuration lets it run; off, no lever turns it on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
         "properties": {
           "last": {
             "anyOf": [
@@ -4589,6 +4589,17 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "watcherConfigured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watcherconfigured"
           },
           "watcherDown": {
             "anyOf": [

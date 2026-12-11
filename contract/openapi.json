@@ -9456,7 +9456,11 @@
           },
           "watcherEnabled": {
             "type": "boolean",
-            "description": "whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13). Not in the seed: it is store state, not a fixture"
+            "description": "whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13) — and from `watcherConfigured`: false under the configuration's off, whatever that field says. Not in the seed: it is store state, not a fixture"
+          },
+          "watcherConfigured": {
+            "type": "boolean",
+            "description": "whether the server's configuration lets the automatic trigger run at all. False, the trigger is off and no lever turns it on (`setWatcher` moves only its own field): the interface says why and offers no control. Not in the seed: store state, as `watcherEnabled` is"
           },
           "watcherDown": {
             "type": "boolean",
@@ -11009,7 +11013,7 @@
           },
           "watcherPaused": {
             "type": "boolean",
-            "description": "the automatic trigger is off. The SAME fact `Pipeline.watcherEnabled` answers, inverted — one field, two readers (§13)"
+            "description": "the automatic trigger is off by its lever. The SAME fact `Pipeline.watcherEnabled` answers, inverted — one field, two readers (§13) — while `Pipeline.watcherConfigured` holds"
           },
           "watcherPausedAgeS": {
             "type": [
