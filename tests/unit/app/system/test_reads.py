@@ -34,6 +34,7 @@ from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.lock import dispatch_disk_lock
 from tests.unit.app.schedulers.test_jobs import _pm2_crons
 
 _GIB = 1024**3
@@ -624,6 +625,43 @@ def test_the_orphan_sweep_answers_pending_first_then_what_it_found(
     assert system.locks().sweep.status == "ready"
     system.join_sweep()
     assert len(walked) == 2
+
+
+def test_a_stage_a_live_dispatch_writes_is_no_leftover(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dispatch stage on a disk a tunnel files onto, or while the batch holds the pipeline, is in use."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    first, second, _ = config.disks
+    for disk in (first, second):
+        Path(disk.path).mkdir(parents=True, exist_ok=True)
+        (Path(disk.path) / ".tmp_dispatch_6_series_Rookie").mkdir()
+
+    with dispatch_disk_lock(first.id, config.paths.data_dir):
+        found = reads._walk_orphans(config, clock.now)
+    assert [orphan.path for orphan in found] == [str(Path(second.path) / ".tmp_dispatch_6_series_Rookie")]
+
+    _hold(config, os.getpid())
+    assert reads._walk_orphans(config, clock.now) == ()
+
+
+def test_an_entry_names_its_disk_and_its_medium(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is drawn of an entry is its disk and the medium it was made for, never its local path."""
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    disk = config.disks[0]
+    Path(disk.path).mkdir(parents=True, exist_ok=True)
+    (Path(disk.path) / ".tmp_dispatch_6_series_The Rookie (2018)").mkdir()
+    (config.paths.staging_dir / "cat_x").mkdir(parents=True, exist_ok=True)
+    (config.paths.staging_dir / "cat_x" / ".ingest_tmp_Silo").mkdir()
+
+    found = reads._walk_orphans(config, clock.now)
+
+    assert sorted((orphan.disk, orphan.name) for orphan in found) == [
+        (disk.id, "The Rookie (2018)"),
+        ("staging", "Silo"),
+    ]
 
 
 # --- the journal of deletions -------------------------------------------------

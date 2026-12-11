@@ -48,11 +48,12 @@ from personalscraper.dispatch.crash_recovery import (
     LEGACY_DISPATCH_TMP_PREFIX,
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
+    stage_medium_name,
 )
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import read_page
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import is_dispatch_disk_lock_held, is_lock_held
 from personalscraper.logger import get_logger
 from personalscraper.scheduler import next_fire
 
@@ -107,6 +108,9 @@ _ORPHAN_PREFIXES: Final = (
     REPLACE_OLD_PREFIX,
     INGEST_TMP_PREFIX,
 )
+
+#: The entries a dispatch writes on a disk while it files: in use while that disk is being filed onto.
+_DISPATCH_STAGES: Final = (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX)
 
 #: The command each acquisition job records, as its pass records it.
 _PASS_KINDS: Final = {JobId.FOLLOW_DETECT: JobKind.DETECT, JobId.SEARCH: JobKind.SEARCH, JobId.GRAB: JobKind.GRAB}
@@ -303,11 +307,15 @@ class TmpOrphan:
         path: Where it is.
         prefix: The marker of its name.
         age_s: Its age when it was found.
+        disk: The disk it lies on, by its configured id; ``staging`` for the staging.
+        name: The medium it was made for.
     """
 
     path: str
     prefix: str
     age_s: float
+    disk: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -415,11 +423,12 @@ def _journal_actor(stored: str) -> str:
     return code if code in _JOURNAL_ACTORS else "cli"
 
 
-def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
+def _walk(root: Path, disk: str, now: float, found: list[TmpOrphan], depth: int) -> None:
     """Collect the temporary entries under a directory, to a bounded depth.
 
     Args:
         root: The directory.
+        disk: The id of the disk it is on.
         now: The epoch the ages are counted from.
         found: Where they are collected, up to :data:`_MAX_ORPHANS`.
         depth: How deep ``root`` is already.
@@ -437,15 +446,19 @@ def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
                         age_s = round(now - entry.stat().st_mtime, 1)
                     except OSError:
                         age_s = 0.0
-                    found.append(TmpOrphan(path=entry.path, prefix=prefix, age_s=age_s))
+                    name = stage_medium_name(entry.name, prefix)
+                    found.append(TmpOrphan(path=entry.path, prefix=prefix, age_s=age_s, disk=disk, name=name))
                 if entry.is_dir():
-                    _walk(Path(entry.path), now, found, depth + 1)
+                    _walk(Path(entry.path), disk, now, found, depth + 1)
     except OSError:
         log.debug("app.system.orphan_root_unreadable", path=str(root))
 
 
 def _walk_orphans(config: Config, now: float) -> tuple[TmpOrphan, ...]:
-    """Walk the staging, its categories and the mounted disks for temporary entries.
+    """Walk the staging, its categories and the mounted disks for the temporary entries a crash left.
+
+    A dispatch's stage on a disk being filed onto — under its disk lock (a tunnel), or under
+    ``pipeline.lock`` (the batch, which takes no disk lock) — is the live copy, not a leftover.
 
     Args:
         config: The configuration.
@@ -454,13 +467,18 @@ def _walk_orphans(config: Config, now: float) -> tuple[TmpOrphan, ...]:
     Returns:
         The entries, :data:`_MAX_ORPHANS` at most.
     """
-    roots = [config.paths.staging_dir, *(staging_path(config, entry) for entry in config.staging_dirs)]
-    roots += [disk.path for disk in config.disks if is_mounted(disk.path)]
+    staging = [config.paths.staging_dir, *(staging_path(config, entry) for entry in config.staging_dirs)]
+    roots = [(STAGING_DISK_ID, root) for root in staging]
+    roots += [(disk.id, disk.path) for disk in config.disks if is_mounted(disk.path)]
     found: list[TmpOrphan] = []
-    for root in roots:
-        _walk(root, now, found, depth=0)
+    for disk_id, root in roots:
+        _walk(root, disk_id, now, found, depth=0)
+    data_dir = config.paths.data_dir
+    batch = is_lock_held(data_dir / "pipeline.lock")
+    filing = {disk.id for disk in config.disks if batch or is_dispatch_disk_lock_held(disk.id, data_dir)}
     # A category is walked from the staging root and as a root of its own.
-    return tuple({orphan.path: orphan for orphan in found}.values())
+    entries = {orphan.path: orphan for orphan in found}.values()
+    return tuple(orphan for orphan in entries if not (orphan.prefix in _DISPATCH_STAGES and orphan.disk in filing))
 
 
 class _OrphanSweep:

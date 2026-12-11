@@ -658,6 +658,21 @@ class TestWatcherHalf:
         assert queued[0].options == RunOptions()
         assert queued[0].asked_by == _ADMIN.account_id
 
+    def test_a_poke_is_recorded_as_the_command_line_that_wrote_it(
+        self, store: AppStore, watching: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """``manual`` is the ``watch.trigger`` sentinel ``watch-now`` wrote: a command-line ask, not a hand one."""
+        watcher = FakeWatcherHalf()
+        watcher.inputs = [_input(sentinel=True)]
+        supervisor = _supervisor(
+            store, watching, launcher, clock, watcher=watcher, watcher_service=_ScriptedWatcherService(_fire("manual"))
+        )
+        supervisor.tick_admission()
+        supervisor.tick_watcher()
+
+        (queued,) = store.runs.queued()
+        assert queued.trigger is RunTrigger.CLI
+
     def test_fire_run_twice_is_one_request_joined(
         self,
         store: AppStore,

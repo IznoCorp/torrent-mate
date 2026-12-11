@@ -47,6 +47,7 @@ parent removes no lock but its own: orphaned, it must not remove the next holder
 """
 
 import hashlib
+import json
 import math
 import os
 import signal
@@ -724,6 +725,37 @@ def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
     except OSError:
         return False
     return is_tunnel_lock_held(Path(held), tunnel_locks_dir)
+
+
+def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
+    """Return ``True`` when a live process holds the dispatch lock of one disk (read-only probe).
+
+    Reads the holder pid the lock's sidecar names (:func:`dispatch_disk_lock` writes it once it holds
+    the flock and removes it before it releases), never taking the lock: a sidecar a crashed holder
+    left names a dead pid, read as free.
+
+    Args:
+        disk_id: The configured id of the disk.
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``True`` while that disk is being filed onto.
+    """
+    sidecar = data_dir / "locks" / _DISK_LOCKS_SUBDIR / f"{disk_id}.lock.json"
+    try:
+        pid = int(json.loads(sidecar.read_text())["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # Alive, owned by another user: held, as for ``pipeline.lock``.
+        return True
+    return True
 
 
 @contextmanager

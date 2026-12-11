@@ -1370,8 +1370,11 @@ class Supervisor:
         Returns:
             ``True`` when the ask was taken (queued or joined); ``False`` when it was refused.
         """
+        # ``manual`` is the ``watch.trigger`` sentinel, which only ``watch-now`` writes, however long
+        # before: a command-line ask, recorded as one rather than as a hand request (row 411).
+        poke = reason == RunTrigger.MANUAL.value
         try:
-            trigger = RunTrigger(reason)
+            trigger = RunTrigger.CLI if poke else RunTrigger(reason)
         except ValueError:
             log.error("supervisor.watcher_reason_unknown", reason=reason)
             return False
@@ -1382,6 +1385,6 @@ class Supervisor:
             return False
         log.info("supervisor.watcher_asked", uid=asked.uid, trigger=trigger, joined=asked.joined)
         # Only an operator poke (``watch-now``) eats the sentinel, as the watch daemon always did.
-        if trigger is RunTrigger.MANUAL:
+        if poke:
             (self._config.paths.data_dir / "watch.trigger").unlink(missing_ok=True)
         return True

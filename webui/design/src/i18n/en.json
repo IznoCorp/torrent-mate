@@ -1002,6 +1002,7 @@
       "orphansNone": "none",
       "orphansFound_one": "one entry was left behind",
       "orphansFound_other": "{{count}} entries were left behind",
+      "orphanLine": "{{kind}} · on {{disk}}",
       "toLocksRepair": "Removing what a crash left behind is done from Maintenance. ",
       "ageNow": "just now",
       "ageMinutes_one": "a minute ago",

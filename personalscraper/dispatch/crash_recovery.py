@@ -152,6 +152,27 @@ def _stage_name(prefix: str, dest: Path) -> str:
     return f"{prefix}{len(category)}_{category}_{dest.name}"
 
 
+def stage_medium_name(entry_name: str, prefix: str) -> str:
+    """Read back the media name a temporary entry was named after: the inverse of :func:`_stage_name`.
+
+    A stage beside the categories (``<prefix><len>_<category>_<name>``) drops its length-prefixed
+    category; any other entry (``<prefix><name>``) only its prefix.
+
+    Args:
+        entry_name: The entry's directory name.
+        prefix: The marker it starts with.
+
+    Returns:
+        The media name.
+    """
+    rest = entry_name[len(prefix) :]
+    if prefix in (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX):
+        length, sep, tail = rest.partition("_")
+        if sep and length.isdigit() and tail[int(length) : int(length) + 1] == "_":
+            return tail[int(length) + 1 :]
+    return rest
+
+
 def dispatch_tmp_dir(dest: Path) -> Path:
     """Return the staging directory a dispatch move writes before its rename.
 
@@ -393,5 +414,6 @@ __all__ = [
     "SweepRoot",
     "dispatch_tmp_dir",
     "replace_tmp_dirs",
+    "stage_medium_name",
     "sweep_orphans",
 ]

@@ -1002,6 +1002,7 @@
       "orphansNone": "aucune",
       "orphansFound_one": "une entrée est restée",
       "orphansFound_other": "{{count}} entrées sont restées",
+      "orphanLine": "{{kind}} · sur {{disk}}",
       "toLocksRepair": "Retirer ce qu'un plantage a laissé se fait depuis Maintenance. ",
       "ageNow": "à l'instant",
       "ageMinutes_one": "il y a une minute",

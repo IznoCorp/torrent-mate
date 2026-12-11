@@ -18,7 +18,7 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Skeletons } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList, section } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
-import { ageInWords, lockHolderLine, orphanKind } from "./compose";
+import { ageInWords, diskName, lockHolderLine, orphanKind } from "./compose";
 import type { ReactElement } from "react";
 
 /**
@@ -95,11 +95,14 @@ export function LocksBlock(): ReactElement {
                 tone: locks.sweep.orphans.length === 0 ? "success" : "warning",
               }]}
             />
+            {/* AN ENTRY IS NAMED BY ITS MEDIUM AND ITS DISK: the local path is the machine's, never drawn. */}
             <FactRows
               rows={locks.sweep.orphans.map((orphan) => ({
-                label: orphan.path,
+                label: orphan.name,
                 value: ageInWords(orphan.ageS, t),
-                secondaryLine: orphanKind(orphan.prefix),
+                secondaryLine: t("screens.system.orphanLine", {
+                  kind: orphanKind(orphan.prefix), disk: diskName(orphan.disk),
+                }),
                 part: "locks/orphan",
               }))}
             />
