@@ -699,6 +699,7 @@
       "ratingSource": "on TMDB",
       "trailer": "Trailer",
       "noTrailer": "No trailer supplied by the provider.",
+      "trailerFiled": "Trailer filed in the library.",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis unknown — the provider does not supply one.",
       "castHeadingFilm": "Direction and cast",

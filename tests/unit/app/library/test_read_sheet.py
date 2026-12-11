@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -321,3 +322,24 @@ def test_a_show_read_at_tvdb_without_a_tmdb_id_asks_tmdb_nothing(world: World) -
 
     assert (sheet.trailer_key, sheet.rating) == (None, None)
     assert world.tmdb.calls == []
+
+
+def test_a_held_show_says_the_trailer_its_folder_holds(world: World, tmp_path: Path) -> None:
+    """Row 409, D17: no provider trailer, but the engine filed one in ``Trailers/``: the sheet says it is filed.
+
+    The engine finds a show's trailer at TMDB in a fallback language the sheet's own read
+    does not ask, and files it; the sheet then said « no trailer from the provider » over
+    a folder holding it.
+    """
+    world.index.mount(1, tmp_path / "disk1")
+    show = world.index.item("Outer Range", kind="show", tvdb="391101")
+    world.index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
+    trailers = tmp_path / "disk1" / "series" / "Outer Range (2022)" / "Trailers"
+    trailers.mkdir(parents=True)
+    (trailers / "Outer Range (2022).mp4").write_bytes(b"trailer")
+    details = _show_details()
+    world.tvdb.shows["391101"] = MediaDetails(**{**details.__dict__, "external_ids": {}})
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    assert (sheet.trailer_key, sheet.trailer_filed) == (None, True)

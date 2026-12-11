@@ -40,6 +40,7 @@ from personalscraper.app.library.facts import (
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.core.artwork_naming import artwork_inventory
+from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
@@ -101,6 +102,33 @@ def _folder_poster(mount_path: str, folder: str) -> LocalPoster | None:
         return None
     media_type, _ = mimetypes.guess_type(poster.name)
     return LocalPoster(content=content, media_type=media_type or "application/octet-stream")
+
+
+def _folder_trailer(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> bool:
+    """Whether one of a medium's media folders holds a trailer file, by the placement rule.
+
+    The folder is resolved inside its disk (:func:`resolve_media_folder`); the trailer is
+    the one :func:`media_completeness` reads, the sole owner of the on-disk trailer rule.
+
+    Args:
+        mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        True when a folder holds one; False when none does or none can be read.
+    """
+    media_type: MediaType = "tvshow" if kind == "show" else "movie"
+    for mount_path, folder in mounted:
+        resolved = resolve_media_folder(mount_path, folder)
+        if resolved is None:
+            continue
+        try:
+            if media_completeness(resolved[1], media_type).has_trailer:
+                return True
+        except (OSError, RuntimeError):
+            # A disk gone between the index and the read says nothing: the next folder may.
+            continue
+    return False
 
 
 def _sheet_ids(
@@ -206,7 +234,8 @@ class MediaSheets:
         """
         with open_reader(self._index) as reader:
             holders, folders = held_of(reader, ref)
-        live = [row for row in holders if row.item_id in folders]
+            live = [row for row in holders if row.item_id in folders]
+            mounted = reader.mounted_media_folders(live[0].item_id) if live else []
         held = live[0] if live else None
         provider, provider_id = self._provider_for(ref, held)
         answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else None)
@@ -222,6 +251,7 @@ class MediaSheets:
         poster_url = provider_poster or (held.poster_url if held is not None else None)
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
+        trailer_key = trailer_key_of(details)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
@@ -234,7 +264,7 @@ class MediaSheets:
             creator=answer.creator,
             cast=cast_of(details),
             cast_portraits=cast_portraits_of(details),
-            trailer_key=trailer_key_of(details),
+            trailer_key=trailer_key,
             trailer_name=details.trailer_name,
             trailer_language=details.trailer_language,
             ids=ids,
@@ -248,6 +278,10 @@ class MediaSheets:
             poster_high_definition_url=provider_poster,
             hero_url=hero_of(details),
             metadata_refreshed_at=datetime.fromtimestamp(refreshed).date() if refreshed is not None else None,
+            # THE TRAILER THE ENGINE FILED (row 409, D17): it searches TMDB in fallback
+            # languages this read does not ask, so « no trailer from the provider » was
+            # said over a folder holding one. Read on disk only when the provider gave none.
+            trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
         )
 
     @requires("readMediaPoster")

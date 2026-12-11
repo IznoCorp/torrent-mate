@@ -10236,6 +10236,10 @@
             ],
             "description": "when this medium's metadata was last read from the providers, as an ISO date. NULL when it has never been read in this session, which is what the sheet's « Métadonnées rafraîchies » row shows its constant for. The row printed a FIXED date as a fact before this field existed, which is NE-DOIT-PAS-1 in one line."
           },
+          "trailerFiled": {
+            "type": "boolean",
+            "description": "whether the medium's library folder holds a trailer file while no provider trailer is served (`trailerVideo` null): the engine finds a trailer where the sheet's provider read does not look, in another language, and files it. The sheet then says the trailer is in the library rather than that the provider gives none."
+          },
           "title": {
             "type": "string",
             "description": "the title the sheet is filed under"

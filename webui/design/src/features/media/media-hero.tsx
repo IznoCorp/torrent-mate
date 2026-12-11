@@ -176,7 +176,10 @@ export function MediaHero({
         // read that never reached it. « Aucune bande-annonce fournie par le
         // provider » is an answer; after a failure the honest word is that
         // nobody knows.
-        <NoInfo>{t(failed ? "screens.media.trailerUnread" : "screens.media.noTrailer")}</NoInfo>
+        // AND THE TRAILER THE ENGINE FILED IS NOT « NONE » (row 409, D17): it searches in
+        // languages the sheet's provider read does not ask, and files what it finds.
+        <NoInfo>{t(failed ? "screens.media.trailerUnread"
+          : sheet?.trailerFiled === true ? "screens.media.trailerFiled" : "screens.media.noTrailer")}</NoInfo>
       )}
     </>
   );

@@ -165,6 +165,8 @@ class MediaSheet(ContractModel):
         poster_high_definition: The poster at gallery definition, or ``None``.
         hero: The wide visual's URL, or ``None``.
         metadata_refreshed_at: The date the library last read the provider data, or ``None``.
+        trailer_filed: Whether the library folder holds a trailer while no provider trailer
+            is served; unassigned when it holds none.
     """
 
     title: str
@@ -190,6 +192,7 @@ class MediaSheet(ContractModel):
     poster_high_definition: str | None = None
     hero: str | None = None
     metadata_refreshed_at: date | None = None
+    trailer_filed: bool = False
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts, local_poster_url: str) -> MediaSheet:
@@ -223,6 +226,10 @@ class MediaSheet(ContractModel):
             show_block["seasons"] = [SeasonSummaryModel.from_fact(season) for season in facts.seasons]
         if facts.tmdb_television_id is not None:
             show_block["tmdb_television_id"] = facts.tmdb_television_id
+        # ASSIGNED ONLY WHEN TRUE: the route drops unassigned properties, and a sheet
+        # whose folder holds no trailer says nothing of one.
+        if facts.trailer_filed:
+            show_block["trailer_filed"] = True
         return cls(
             title=facts.title,
             kind=facts.kind,

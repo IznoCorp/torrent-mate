@@ -253,6 +253,8 @@ class MediaSheetFacts:
         hero_url: The provider's wide visual (backdrop) URL, or ``None``.
         metadata_refreshed_at: The local date the library last read the provider data (the
             NFO's write), or ``None`` when the library holds none.
+        trailer_filed: Whether the library folder holds a trailer file while the provider
+            answered none — the engine found it where the sheet's read does not look.
     """
 
     title: str
@@ -280,6 +282,7 @@ class MediaSheetFacts:
     poster_high_definition_url: str | None
     hero_url: str | None
     metadata_refreshed_at: date | None
+    trailer_filed: bool = False
 
 
 @dataclass(frozen=True)
