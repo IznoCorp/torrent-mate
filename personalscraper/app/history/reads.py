@@ -22,6 +22,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.history.passages import TUNNEL_COMMAND
 from personalscraper.app.library.listing import library_unavailable, open_reader
 from personalscraper.app.schedulers.jobs import JOBS
@@ -384,7 +385,8 @@ class RunHistory:
             The run; ``None`` when no run has that uid.
 
         Raises:
-            AppUnavailable: ``library.unavailable`` when the history cannot be read.
+            AppUnavailable: ``library.unavailable`` when the history cannot be read, ``library.db`` or,
+                for a run it holds no row of, ``app.db``.
         """
         with open_reader(self._index) as reader:
             try:
@@ -392,7 +394,12 @@ class RunHistory:
             except sqlite3.Error as exc:
                 raise library_unavailable(IndexUnavailable(str(exc))) from exc
         if row is None:
-            row = next((line for line in self._running() if line.run_uid == run_uid), None)
+            try:
+                climbing = self._running()
+            except Exception as exc:  # ``app.db`` unread: the run may be climbing, so never « not found »
+                log.error("app.history.running_unreadable", exc_info=True)
+                raise AppUnavailable("The run history cannot be read.", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
+            row = next((line for line in climbing if line.run_uid == run_uid), None)
         if row is None:
             return None
         return RunDetail(

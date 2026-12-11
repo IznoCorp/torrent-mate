@@ -345,3 +345,24 @@ def test_a_running_tunnel_heads_the_newest_page_on_its_rung_and_is_read_alone(db
     detail = history.run("live")
     assert detail is not None
     assert (detail.outcome, detail.subject) == ("running", "A Show")
+
+
+def test_an_unreadable_app_db_still_lists_the_rows_and_refuses_one_run_it_would_have_held(db_path: Path) -> None:
+    """``app.db`` unread: the page lists ``library.db``'s rows said degraded; one run not there is refused."""
+    _row(db_path, "a", started_at=1000.0)
+
+    def unreadable() -> tuple[RunRow, ...]:
+        """An ``app.db`` another process holds.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+    history = RunHistory(db_path, running=unreadable)
+
+    page = history.page()
+    assert ([run.run_uid for run in page.runs], page.total, page.degraded) == (["a"], 1, True)
+    assert history.run("a") is not None
+    with pytest.raises(AppUnavailable):
+        history.run("live")
