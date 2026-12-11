@@ -7,12 +7,16 @@ The lock is managed by the CLI caller, not by this module.
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import os
 import shutil
+import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from personalscraper.api.torrent._base import scoped, scoped_hashes, tags_to_take, triage_skip_reason
 from personalscraper.api.torrent._errors import (
@@ -198,6 +202,133 @@ def _sweep_ingest_orphans(
     return sweep_orphans([SweepRoot(ingest_dir, RootKind.INGEST_DIR)], dry_run=dry_run, config=config)
 
 
+def _load_clonefile() -> Callable[[bytes, bytes, int], int] | None:
+    """Return macOS ``clonefile(2)`` from libc, or ``None`` where it does not exist.
+
+    Returns:
+        The C function, typed, or ``None`` off macOS or when libc lacks it.
+    """
+    if sys.platform != "darwin":
+        return None
+    clonefile = getattr(ctypes.CDLL(None, use_errno=True), "clonefile", None)
+    if clonefile is None:
+        return None
+    clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+    clonefile.restype = ctypes.c_int
+    return cast("Callable[[bytes, bytes, int], int]", clonefile)
+
+
+_CLONEFILE = _load_clonefile()
+
+
+class _StatFs(ctypes.Structure):
+    """macOS ``struct statfs`` (64-bit inodes), read for its ``f_fstypename``."""
+
+    _fields_ = [  # noqa: RUF012 — ctypes reads the class attribute
+        ("f_bsize", ctypes.c_uint32),
+        ("f_iosize", ctypes.c_int32),
+        ("f_blocks", ctypes.c_uint64),
+        ("f_bfree", ctypes.c_uint64),
+        ("f_bavail", ctypes.c_uint64),
+        ("f_files", ctypes.c_uint64),
+        ("f_ffree", ctypes.c_uint64),
+        ("f_fsid", ctypes.c_int32 * 2),
+        ("f_owner", ctypes.c_uint32),
+        ("f_type", ctypes.c_uint32),
+        ("f_flags", ctypes.c_uint32),
+        ("f_fssubtype", ctypes.c_uint32),
+        ("f_fstypename", ctypes.c_char * 16),
+        ("f_mntonname", ctypes.c_char * 1024),
+        ("f_mntfromname", ctypes.c_char * 1024),
+        ("f_flags_ext", ctypes.c_uint32),
+        ("f_reserved", ctypes.c_uint32 * 7),
+    ]
+
+
+def _fs_type(path: Path) -> str | None:
+    """Name the filesystem ``path`` is on (``apfs``, ``hfs``, ``msdos``…), read with macOS ``statfs(2)``.
+
+    Args:
+        path: An existing path on the volume.
+
+    Returns:
+        The filesystem's type name, or ``None`` off macOS or when ``statfs`` fails.
+    """
+    if sys.platform != "darwin":
+        return None
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        statfs = libc["statfs$INODE64"]  # Intel: the 64-bit-inode variant; on Apple silicon statfs is that variant
+    except AttributeError:
+        statfs = libc.statfs
+    buf = _StatFs()
+    if statfs(os.fsencode(path), ctypes.byref(buf)) != 0:
+        return None
+    name: bytes = buf.f_fstypename
+    return name.decode(errors="replace")
+
+
+def _clone_file(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+    """Clone one file copy-on-write (APFS): the clone shares the source's blocks.
+
+    Args:
+        src: File to clone.
+        dst: Path of the clone, which must not exist.
+
+    Raises:
+        OSError: ``clonefile`` is unavailable, or it failed (another volume, a
+            filesystem without clones, …).
+    """
+    if _CLONEFILE is None:
+        raise OSError(errno.ENOTSUP, "clonefile unavailable", str(src))
+    if _CLONEFILE(os.fsencode(src), os.fsencode(dst), 0) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(src))
+
+
+def _clone_or_copy(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> str | os.PathLike[str]:
+    """Clone a file, falling back to a real copy when the clone fails.
+
+    The ``copy_function`` of ``shutil.copytree`` on the clone path.
+
+    Args:
+        src: File to clone or copy.
+        dst: Destination path.
+
+    Returns:
+        The destination, as ``shutil.copy2`` does.
+    """
+    try:
+        _clone_file(src, dst)
+    except OSError as exc:
+        log.warning("clone_fallback", src=str(src), dst=str(dst), reason=str(exc))
+        return shutil.copy2(src, dst)
+    return dst
+
+
+def _clones_in_place(source: Path, dest_dir: Path) -> bool:
+    """Tell whether a copy of ``source`` into ``dest_dir`` is a clone.
+
+    A seeding torrent's payload copied to staging on the same APFS volume costs
+    no free space when it is cloned: a 162 GB season pack copied for real would
+    fill the SSD it shares with prod's downloads.
+
+    Args:
+        source: Content to copy.
+        dest_dir: Directory the copy lands in.
+
+    Returns:
+        True when ``clonefile`` exists and both paths are on the same APFS volume.
+    """
+    if _CLONEFILE is None:
+        return False
+    try:
+        same_volume = os.stat(source).st_dev == os.stat(dest_dir).st_dev
+    except OSError:
+        return False
+    return same_volume and _fs_type(dest_dir) == "apfs"
+
+
 def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) -> bool:
     """Check if staging disk has enough free space.
 
@@ -218,7 +349,9 @@ def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False
     """Transfer a torrent's content to staging via atomic copy or move.
 
     For copy (seeding torrents): copies to a .ingest_tmp_ directory first,
-    verifies size, then renames atomically. For move (stopped torrents):
+    verifies size, then renames atomically. On the same APFS volume each file
+    is cloned rather than copied, falling back to a real copy when the clone
+    fails. For move (stopped torrents):
     uses shutil.move which is an atomic rename on the same filesystem.
 
     Args:
@@ -240,11 +373,12 @@ def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False
         if copy:
             # Atomic copy: write to temp dir, verify, then rename
             tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
+            tmp_dest.parent.mkdir(parents=True, exist_ok=True)
+            copy_file = _clone_or_copy if _clones_in_place(source, tmp_dest.parent) else shutil.copy2
             if source.is_dir():
-                shutil.copytree(source, tmp_dest)
+                shutil.copytree(source, tmp_dest, copy_function=copy_file)
             else:
-                tmp_dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, tmp_dest)
+                copy_file(source, tmp_dest)
 
             # Verify size before committing
             if not _verify_transfer(source, tmp_dest):
@@ -553,7 +687,9 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     # Check disk space
     source_size = _get_dir_size(source)
     min_free = config.thresholds.min_free_space_staging_gb
-    if not _check_disk_space(ctx.ingest_dir, source_size, min_free):
+    # A clone (or a move) on the same volume takes no free space; only the floor applies.
+    required = 0 if _clones_in_place(source, ctx.ingest_dir) else source_size
+    if not _check_disk_space(ctx.ingest_dir, required, min_free):
         log.warning("insufficient_space", name=name, size_mb=source_size // (1024 * 1024))
         report.skip_count += 1
         report.warnings.append(f"{name}: insufficient disk space")
@@ -566,11 +702,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                 details={"reason": "insufficient_space"},
             )
         )
-        return IngestOutcome(
-            OutcomeKind.DEFERRED,
-            reason=DeferralReason.INSUFFICIENT_SPACE,
-            details={"size_bytes": source_size, "min_free_gb": min_free},
-        )
+        details: dict[str, object] = {"size_bytes": source_size, "min_free_gb": min_free}
+        if required != source_size:
+            details["required_bytes"] = required  # a clone: the space lift charges this, not the size
+        return IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.INSUFFICIENT_SPACE, details=details)
 
     # Copy-vs-move — fail-safe toward COPY (§7, HnR). A live
     # seeding torrent is copied (its payload keeps seeding). A

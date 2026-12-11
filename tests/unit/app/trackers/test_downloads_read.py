@@ -403,9 +403,11 @@ def test_the_global_floor_is_never_served_as_a_trackers_minimum(
 
 
 def test_the_other_deferral_causes_name_no_tracker(
-    config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path
+    config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``content_missing`` and ``insufficient_space`` carry no tracker and no floor."""
+    # A content ingest would clone on the same volume takes no room: copy it from another volume.
+    monkeypatch.setattr("personalscraper.ingest.deferral._clones_in_place", lambda *_a: False)
     path = _content(tmp_path, "big.mkv")
     client = FakeClient(
         [

@@ -412,14 +412,17 @@ def _by_room(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
     for tunnel in sorted(tunnels, key=lambda t: t.blocked_since or 0):
         details = tunnel.block_details
         if tunnel.block_reason is BlockReason.INSUFFICIENT_SPACE:
-            size = _number(details.get("size_bytes"))
+            # A clone on the staging's volume takes ``required_bytes`` (0), not the content's size.
+            need = _number(details.get("required_bytes"))
+            if need is None:
+                need = _number(details.get("size_bytes"))
             floor = (
                 reading.min_free_staging_gb
                 if reading.min_free_staging_gb is not None
                 else _number(details.get("min_free_gb"))
             )
-            if size is not None and floor is not None and staging_left - size >= floor * _GIB:
-                staging_left -= int(size)
+            if need is not None and floor is not None and staging_left - need >= floor * _GIB:
+                staging_left -= int(need)
                 lifted.append(tunnel)
             continue
         disk = _library_disk(details, reading, disks_left)

@@ -6,7 +6,10 @@ already ingested, copy (seeding), move (done), disk space check, verify
 fail, dry run, and multiple torrents.
 """
 
+import errno
 import logging
+import shutil
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -17,6 +20,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.ingest import ingest
 from personalscraper.ingest.ingest import (
     _check_disk_space,
     _get_dir_size,
@@ -236,6 +240,112 @@ class TestTransferTorrent:
         assert result is True
         assert src.exists()
         assert dest.exists()
+
+    @staticmethod
+    def _season(tmp_path: Path) -> Path:
+        """Build a two-file season pack: one file at the root, one in a subfolder.
+
+        Args:
+            tmp_path: Root of the test tree.
+
+        Returns:
+            The season pack's directory.
+        """
+        src = tmp_path / "The Rookie S01"
+        (src / "Extras").mkdir(parents=True)
+        (src / "e01.mkv").write_bytes(b"\x01" * 1024)
+        (src / "Extras" / "bonus.mkv").write_bytes(b"\x02" * 512)
+        return src
+
+    def test_copy_clones_each_file_on_the_same_volume(self, tmp_path: Path) -> None:
+        """On the same APFS volume a seeding torrent is cloned file by file, not copied."""
+        src = self._season(tmp_path)
+        dest = tmp_path / "staging" / "The Rookie S01"
+        cloned: list[str] = []
+
+        def clone(s: Path, d: Path) -> None:
+            cloned.append(Path(s).name)
+            shutil.copy2(s, d)
+
+        with (
+            patch("personalscraper.ingest.ingest._clones_in_place", return_value=True),
+            patch("personalscraper.ingest.ingest._clone_file", side_effect=clone),
+        ):
+            assert transfer_torrent(src, dest, copy=True) is True
+
+        assert sorted(cloned) == ["bonus.mkv", "e01.mkv"]
+        assert (dest / "e01.mkv").read_bytes() == b"\x01" * 1024
+        assert (dest / "Extras" / "bonus.mkv").read_bytes() == b"\x02" * 512
+        assert (src / "e01.mkv").exists()
+
+    def test_copy_falls_back_to_a_real_copy_when_the_clone_fails(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A clone that fails still copies every file, and each fallback is logged with its reason."""
+        src = self._season(tmp_path)
+        dest = tmp_path / "staging" / "The Rookie S01"
+
+        with (
+            patch("personalscraper.ingest.ingest._clones_in_place", return_value=True),
+            patch("personalscraper.ingest.ingest._clone_file", side_effect=OSError(errno.ENOTSUP, "no clone")),
+            caplog.at_level(logging.WARNING, logger="ingest"),
+        ):
+            assert transfer_torrent(src, dest, copy=True) is True
+
+        assert (dest / "e01.mkv").read_bytes() == b"\x01" * 1024
+        assert (dest / "Extras" / "bonus.mkv").read_bytes() == b"\x02" * 512
+        fallbacks = [
+            r.msg for r in caplog.records if isinstance(r.msg, dict) and r.msg.get("event") == "clone_fallback"
+        ]
+        assert len(fallbacks) == 2
+        assert all("no clone" in str(msg.get("reason")) for msg in fallbacks)
+
+    def test_copy_across_volumes_never_clones(self, tmp_path: Path) -> None:
+        """Source and staging on different volumes: a real copy, no clone attempted."""
+        src = self._season(tmp_path)
+        dest = tmp_path / "staging" / "The Rookie S01"
+
+        with (
+            patch("personalscraper.ingest.ingest._clones_in_place", return_value=False),
+            patch("personalscraper.ingest.ingest._clone_file") as clone,
+        ):
+            assert transfer_torrent(src, dest, copy=True) is True
+
+        clone.assert_not_called()
+        assert (dest / "e01.mkv").read_bytes() == b"\x01" * 1024
+
+    @pytest.mark.parametrize(("fs_type", "clones"), [("apfs", True), ("hfs", False), (None, False)])
+    def test_only_an_apfs_volume_clones(self, tmp_path: Path, fs_type: str | None, clones: bool) -> None:
+        """Same volume is not enough: only APFS clones, any other filesystem is charged and copied."""
+        src = self._season(tmp_path)
+
+        with (
+            patch("personalscraper.ingest.ingest._CLONEFILE", object()),
+            patch("personalscraper.ingest.ingest._fs_type", return_value=fs_type),
+        ):
+            assert ingest._clones_in_place(src, tmp_path) is clones
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="statfs(2) is read on macOS only")
+    def test_this_macs_tmp_path_reads_as_apfs(self, tmp_path: Path) -> None:
+        """``statfs`` names the filesystem: this Mac's ``tmp_path`` is on APFS."""
+        assert ingest._fs_type(tmp_path) == "apfs"
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="clonefile(2) is macOS only")
+    def test_copy_really_clones_on_apfs(self, tmp_path: Path) -> None:
+        """On this Mac's APFS ``tmp_path`` the real ``clonefile`` runs and the clone matches."""
+        src = self._season(tmp_path)
+        dest = tmp_path / "staging" / "The Rookie S01"
+
+        with (
+            patch("personalscraper.ingest.ingest._clone_file", wraps=ingest._clone_file) as clone,
+            patch("personalscraper.ingest.ingest.shutil.copy2", wraps=shutil.copy2) as fallback,
+        ):
+            assert transfer_torrent(src, dest, copy=True) is True
+
+        assert clone.call_count == 2
+        fallback.assert_not_called()  # every clone succeeded: no real copy was made
+        assert (dest / "e01.mkv").read_bytes() == b"\x01" * 1024
+        assert (dest / "Extras" / "bonus.mkv").read_bytes() == b"\x02" * 512
 
 
 # ---------------------------------------------------------------------------
