@@ -187,7 +187,7 @@ function SeasonDetails({
             withdrawn: the surface pressed says what the ask did. ONE MARK AT A
             TIME (DECIDED 4): « En file » while the ask waits, then « Demandée ». */}
         {askedOnce && !waiting.includes(num) ? (
-          <SeasonRequested title={follow.title} season={num} automatic={recovery === true} />
+          <SeasonRequested title={follow.title} season={num} recovery={recovery} />
         ) : null}{" "}
         {/* A shortfall is an episode that AIRED and is not held — never one
             of a medium nobody holds, nor of a count nobody knows. */}

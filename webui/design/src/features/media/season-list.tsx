@@ -344,11 +344,7 @@ export function SeasonList({
               /* « DEMANDÉE » IN THE ROW'S HEAD, where the follow panel draws it:
                    a folded season still says it is asked for. One mark
                    at a time, « En file » first (DECIDED 4). */
-              <SeasonRequested
-                title={followTitle}
-                season={row.n}
-                automatic={asked.get(row.n) === true}
-              />
+              <SeasonRequested title={followTitle} season={row.n} recovery={asked.get(row.n)!} />
             ) : (
               ""
             )}{" "}
