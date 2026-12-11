@@ -1152,6 +1152,7 @@
       },
       "lockHeldByCommand": "tenu par la commande « {{command}} »",
       "runStopped": "arrêté à l'étape « {{step}} »",
+      "runSeason": "saison {{season}}",
       "job": {
         "index-full": "Analyse complète de l'index",
         "index-enrich": "Enrichissement de l'index",

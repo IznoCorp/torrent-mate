@@ -12,6 +12,9 @@ only when it ends that wait blocked.
 The line is computed once, when the request is seen settled, and kept in its mark until ``library.db``
 takes it: what a later request does to the tunnel changes nothing of it. A request given up from outside
 the supervisor, or one the supervisor stopped before recording, is computed at a later tick.
+
+A request still climbing has no row: :func:`running_passages` reads it from ``app.db`` as a running line,
+on the rung it is on, for the history to list beside the rows (row 414 D22).
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.model import RequestState, RunRequest, Settlement
+from personalscraper.app.supervisor.model import Lane, RequestState, RunKind, RunRequest, Settlement
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -32,6 +35,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
+from personalscraper.indexer.library_view import PipelineStepRecord, RunRow
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -50,6 +54,12 @@ _MARKS_DIR: Final = "passage_marks"
 
 #: The error of a block ``killPipeline`` asked: the rung was stopped, it did not fail.
 _KILLED_ERROR: Final = "killed"
+
+#: The kind a passage's row is, as ``insert_settled`` writes it.
+_PIPELINE_KIND: Final = "pipeline"
+
+#: The status of the rung a running line is on, and the outcome of that line.
+_RUNNING: Final = "running"
 
 
 def mark_passage_start(data_dir: Path, uid: RunUid, stays: int) -> None:
@@ -226,9 +236,62 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
         "outcome": "killed" if tunnel.state is TunnelState.CLOSED else _outcome(request.settlement, steps),
         "steps": steps,
         "command": TUNNEL_COMMAND,
-        "options_json": json.dumps({"subject": _title(config, tunnel)}, ensure_ascii=False),
+        "options_json": _options(config, tunnel),
         "error": error,
     }
+
+
+def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
+    """The tunnel requests climbing now, each as a running line on the rung its tunnel is on.
+
+    Nothing of them is in ``library.db`` until they settle: the history lists these beside its rows,
+    so a tunnel running is never a pipeline said busy with nothing named (row 414 D22).
+
+    Args:
+        config: Loaded configuration (``acquire.db`` titles a follow's medium).
+        store: The environment's ``app.db``.
+
+    Returns:
+        One line per running tunnel request, its uid the request's, started when it was last admitted.
+    """
+    lines: list[RunRow] = []
+    for request in store.runs.running(Lane.TUNNEL):
+        if request.kind is not RunKind.TUNNEL:
+            continue
+        tunnel = store.tunnels.get(TunnelId(request.tunnel_job.tunnel_id))
+        if tunnel is None:
+            continue
+        stay = tunnel.rungs[-1] if tunnel.rungs and tunnel.rungs[-1].left_at is None else None
+        steps = () if stay is None else (PipelineStepRecord(stay.rung.value, _RUNNING, started_at=stay.entered_at),)
+        lines.append(
+            RunRow(
+                run_uid=request.uid,
+                trigger=request.trigger.value,
+                dry_run=False,
+                started_at=request.admitted_at or request.asked_at,
+                ended_at=None,
+                outcome=_RUNNING,
+                kind=_PIPELINE_KIND,
+                command=TUNNEL_COMMAND,
+                options_json=_options(config, tunnel),
+                steps=steps,
+            )
+        )
+    return tuple(lines)
+
+
+def _options(config: Config, tunnel: Tunnel) -> str:
+    """The options a passage's line is written with: what tells it from a sibling of the same medium.
+
+    Args:
+        config: Loaded configuration.
+        tunnel: The tunnel.
+
+    Returns:
+        Its title, the season it carries and its release's name, as JSON.
+    """
+    options = {"subject": _title(config, tunnel), "season": tunnel.season, "release": tunnel.release_name}
+    return json.dumps(options, ensure_ascii=False)
 
 
 def _stays_of(tunnel: Tunnel, before: int, admitted_at: float | None) -> list[RungEntry]:

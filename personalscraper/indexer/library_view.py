@@ -1072,6 +1072,7 @@ class LibraryReader:
         """Read one page of the history and how many runs it is a page of, in one statement.
 
         A successful run of a quiet command is in neither; a quiet run that failed, or still runs, is in both.
+        A run is placed by its start, a tunnel's passage by its filing.
 
         Args:
             kind: ``pipeline`` or ``maintenance``; ``None`` keeps both.
@@ -1085,13 +1086,16 @@ class LibraryReader:
         """
         quiet = sorted(quiet_commands)
         way = "ASC" if ascending else "DESC"
+        # A tunnel's passage is dated by its filing: its row is written settled, and two seasons of one
+        # show opened together are filed one after the other (row 414 D22).
+        at = "COALESCE(CASE WHEN command = 'tunnel' THEN ended_at END, started_at)"
         # The count joins the page, so a page past the end still answers the total.
         rows = self._conn.execute(
-            f"WITH listed AS (SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE (? IS NULL OR kind = ?)"
+            f"WITH listed AS (SELECT {_RUN_COLUMNS}, {at} AS listed_at FROM pipeline_run WHERE (? IS NULL OR kind = ?)"
             f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({', '.join('?' for _ in quiet)})))"
             " SELECT counted.total, page.* FROM (SELECT COUNT(*) AS total FROM listed) counted"
-            f" LEFT JOIN (SELECT * FROM listed ORDER BY started_at {way}, id {way} LIMIT ? OFFSET ?) page ON 1"
-            f" ORDER BY page.started_at {way}, page.id {way}",
+            f" LEFT JOIN (SELECT * FROM listed ORDER BY listed_at {way}, id {way} LIMIT ? OFFSET ?) page ON 1"
+            f" ORDER BY page.listed_at {way}, page.id {way}",
             (kind, kind, *quiet, limit, offset),
         ).fetchall()
         return tuple(_run_row(row) for row in rows if row["id"] is not None), int(rows[0]["total"])

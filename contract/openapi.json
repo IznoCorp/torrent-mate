@@ -10759,7 +10759,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "description": "how long it lasted; one medium's passage lasts the time spent on its rungs, never the wait between them on a sibling's medium lock"
           },
           "kind": {
             "type": "string",
@@ -10799,6 +10800,20 @@
               "null"
             ],
             "description": "for one medium's passage, its title; null otherwise"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "for one medium's passage, the season its release carries; null otherwise"
+          },
+          "release": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for one medium's passage, its release's name; null otherwise"
           }
         },
         "required": [
