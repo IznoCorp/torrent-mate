@@ -1420,6 +1420,8 @@
       "emptyNoFollowsBodyBefore": "Le ",
       "emptyNoFollowsBodyPlus": "+",
       "emptyNoFollowsBodyAfter": " en bas à droite ajoute un film ou une série.",
+      "emptyPill": "Aucun suivi dans « {{pill}} ».",
+      "emptyPillBody": " « {{all}} » lève le filtre et montre les autres suivis.",
       "emptyAllPaused": "Tous les suivis sont en pause.",
       "emptyAllPausedBody": " Ils sont repliés plus bas, sous « En pause » : aucun n'est cherché tant qu'il n'est pas repris.",
       "swipePause": "Pause",
