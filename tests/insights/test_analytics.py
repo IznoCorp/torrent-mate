@@ -23,6 +23,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.insights.analytics import AnalysisResult, analyze, deduce_audio_profile
 
@@ -181,6 +183,13 @@ class TestDeduceAudioProfile:
             {"language": "jpn", "is_default": False},
         ]
         assert deduce_audio_profile(tracks, []) == "multi"
+
+    @pytest.mark.parametrize("tag", ["fr", "fre", "fra", "fr-FR", "fr-CA"])
+    def test_every_spelling_of_french_is_french(self, tag: str) -> None:
+        """French is read whichever way the file writes it, and two spellings are one language."""
+        assert deduce_audio_profile([{"language": tag}], []) == "vf"
+        assert deduce_audio_profile([{"language": tag}, {"language": "fra"}], []) == "vf"
+        assert deduce_audio_profile([{"language": "eng"}], [{"language": tag}]) == "vostfr"
 
     def test_vf_fre_iso639_2b(self) -> None:
         """ISO 639-2/B 'fre' should be recognized as French (VF)."""

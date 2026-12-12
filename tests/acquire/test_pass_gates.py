@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -16,6 +15,7 @@ import pytest
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import SeasonFellBackToEpisodes
+from personalscraper.acquire.orchestrator import SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -278,9 +278,7 @@ def test_season_fallback_not_triggered_for_episode(store: ConcreteAcquireStore) 
     event_bus = MagicMock()
 
     orchestrator = MagicMock()
-    orchestrator.search.return_value = SimpleNamespace(
-        outcome="no_candidates", disposition="not_found", found=0, chosen=None, raw_results=()
-    )
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
     svc = AcquisitionService(
         store=store,  # type: ignore[arg-type]
         orchestrator=orchestrator,
@@ -323,9 +321,7 @@ def test_an_episode_past_cutoff_keeps_being_searched(store: ConcreteAcquireStore
     config = MagicMock()
     config.acquire = AcquireConfig()
     orchestrator = MagicMock()
-    orchestrator.search.return_value = SimpleNamespace(
-        outcome="no_candidates", disposition="not_found", found=0, chosen=None, raw_results=()
-    )
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
     svc = AcquisitionService(
         store=store,  # type: ignore[arg-type]
         orchestrator=orchestrator,

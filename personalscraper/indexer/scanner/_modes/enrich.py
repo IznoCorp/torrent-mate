@@ -300,7 +300,8 @@ def _enrich_one_file(
     1. **Stream extraction** — if *wrapper* is not ``None`` and the file is large
        enough, call :meth:`~personalscraper.indexer.mediainfo.MediaInfoWrapper.extract_streams`
        and INSERT the resulting :class:`~personalscraper.indexer.schema.MediaStreamRow` objects
-       into ``media_stream``, replacing any existing rows for this ``file_id``.
+       into ``media_stream``, replacing any existing rows for this ``file_id``. A file
+       nothing can be extracted from keeps no row.
     2. **NFO presence check** — inspect the parent directory for ``.nfo`` files and
        update ``media_item.nfo_status`` when *item_id* is not ``None``.
     3. **Artwork inventory** — scan the parent directory for known artwork filenames
@@ -327,6 +328,9 @@ def _enrich_one_file(
             folder holds 1 video + 3-10 sidecars and the FS scans for those
             checks are identical for every file. ``None`` disables caching
             (legacy behaviour, used by callers that do not see batches).
+
+    Raises:
+        OSError: The file could not be read; ``enriched_at`` is left as it was.
     """
     now_s = int(time.time())
     # Resolve the directory whose NFO + artwork describe the owning item.
@@ -340,14 +344,26 @@ def _enrich_one_file(
     if wrapper is not None:
         try:
             stream_rows: list[MediaStreamRow] = wrapper.extract_streams(file_path)
+        except OSError:
+            # The disk did not answer, which says nothing of the file: the caller logs
+            # it and leaves the file pending, its rows untouched, for the next pass.
+            raise
         except Exception:  # noqa: BLE001
-            # Corrupt / unreadable file — skip stream extraction but still update
-            # enriched_at so we do not re-attempt on every future enrich run.
+            # Corrupt file — no stream is known, but still update enriched_at so we
+            # do not re-attempt on every future enrich run.
             stream_rows = []
 
+        if not stream_rows:
+            from personalscraper.indexer import fingerprint as _fp  # noqa: PLC0415
+
+            # libmediainfo raises the same error for a corrupt file and for bytes the disk
+            # refused: reading the head and the tail tells them apart, by an OSError.
+            _fp.oshash(file_path)
+
+        # The rows held so far may describe the file this one replaced: they go even
+        # when nothing was extracted, so a stamped file never wears another's streams.
+        conn.execute("DELETE FROM media_stream WHERE file_id = ?", (file_id,))
         if stream_rows:
-            # Delete stale stream rows before re-inserting to keep the table clean.
-            conn.execute("DELETE FROM media_stream WHERE file_id = ?", (file_id,))
             # Use a global 0-based index (enumerate) rather than the per-kind index
             # from MediaStreamRow.idx, which may collide across track types when the
             # UNIQUE(file_id, idx) constraint is file-scoped.

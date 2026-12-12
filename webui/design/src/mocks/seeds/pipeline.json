@@ -1,0 +1,133 @@
+{
+  "steps": [
+    {
+      "name": "ingest"
+    },
+    {
+      "name": "sort"
+    },
+    {
+      "name": "clean"
+    },
+    {
+      "name": "scrape"
+    },
+    {
+      "name": "cleanup"
+    },
+    {
+      "name": "enforce"
+    },
+    {
+      "name": "verify"
+    },
+    {
+      "name": "trailers"
+    },
+    {
+      "name": "dispatch"
+    }
+  ],
+  "last": {
+    "uid": "2b598104",
+    "when": 1786684102.285,
+    "duration": 104.095,
+    "trigger": "completion",
+    "outcome": "success",
+    "facts": [
+      {
+        "name": "ingest",
+        "status": "success",
+        "successCount": 3,
+        "skipCount": 79,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "sort",
+        "status": "success",
+        "successCount": 3,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "clean",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "scrape",
+        "status": "success",
+        "successCount": 2,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "cleanup",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "enforce",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 2,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "verify",
+        "status": "success",
+        "successCount": 1,
+        "skipCount": 1,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      },
+      {
+        "name": "trailers",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": {
+          "downloaded": 0,
+          "already_present": 0,
+          "already_present_on_disk": 0,
+          "no_trailer": 0,
+          "bot_detected": 0,
+          "http_error": 0,
+          "ytdlp_error": 0,
+          "skipped_by_state": 0,
+          "skipped_by_filter": 0,
+          "circuit_open": 0,
+          "error": 0
+        }
+      },
+      {
+        "name": "dispatch",
+        "status": "success",
+        "successCount": 1,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
+      }
+    ]
+  }
+}

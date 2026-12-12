@@ -7,12 +7,14 @@ error handling, output schema, and BDD closure-of-loop.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+from personalscraper.indexer.destructive_journal import list_recent
 from tests.commands._e2e_helpers import (
     make_synthetic_db,
     run_cli,
@@ -64,7 +66,7 @@ def _set_dispatch_path(conn: sqlite3.Connection, item_id: int, path: str) -> Non
     conn.commit()
 
 
-def _run_fix_nfo(args: list[str], db_path: Path) -> "Any":  # noqa: F821
+def _run_fix_nfo(args: list[str], db_path: Path) -> Any:
     """Run library-fix-nfo with --db pointing at the synthetic DB.
 
     --format json is always passed so the emit() helper produces
@@ -482,11 +484,11 @@ def test_fix_nfo_output_schema_all_keys_present(tmp_path: Path, test_config) -> 
     assert data["errors"] == []
 
 
-# ── 8. Closure-of-loop — BDD unchanged ───────────────────────────────────────────
+# ── 8. Closure-of-loop — only the journal written ─────────────────────────────
 
 
 def test_fix_nfo_does_not_mutate_db(tmp_path: Path, test_config) -> None:
-    """The fix command does not touch the indexer DB."""
+    """The fix command writes nothing in the indexer DB but its destructive-journal row."""
     db_path = make_synthetic_db(tmp_path)
 
     show_dir = tmp_path / "ShowB"
@@ -499,13 +501,61 @@ def test_fix_nfo_does_not_mutate_db(tmp_path: Path, test_config) -> None:
     _set_dispatch_path(conn, item_id, str(show_dir))
     conn.close()
 
-    before_hash = _db_sha256(db_path)
+    before = _db_content_but_journal(db_path)
+    assert list_recent(db_path) == []
 
     result = _run_fix_nfo(["--apply"], db_path)
     assert result.exit_code == 0, result.output
 
-    after_hash = _db_sha256(db_path)
-    assert before_hash == after_hash, "DB was mutated by library-fix-nfo"
+    assert _db_content_but_journal(db_path) == before, "DB was mutated by library-fix-nfo"
+    assert [(r["op"], r["path"]) for r in list_recent(db_path)] == [("metadata-refresh", str(show_dir / "tvshow.nfo"))]
+
+
+def _show_with_trailing_nfo_and_old_backup(tmp_path: Path) -> tuple[Path, Path]:
+    """Index one show whose NFO has trailing URLs and which already holds a ``.bak``.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The migrated library database and the show's folder.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    show_dir = tmp_path / "ShowRun"
+    show_dir.mkdir()
+    (show_dir / "tvshow.nfo").write_text(_trailing_url_tvshow_nfo("Show Run"))
+    (show_dir / "tvshow.nfo.bak").write_text("an older backup")
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    item_id = _insert_media_item(conn, title="Show Run")
+    _set_dispatch_path(conn, item_id, str(show_dir))
+    conn.close()
+    return db_path, show_dir
+
+
+def test_fix_nfo_apply_journals_the_runs_uid(tmp_path: Path, test_config, monkeypatch) -> None:
+    """A fix the runner launched journals its replaced backup and its cut NFO under the run's uid."""
+    db_path, show_dir = _show_with_trailing_nfo_and_old_backup(tmp_path)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "fixnforun")
+
+    result = _run_fix_nfo(["--apply"], db_path)
+
+    assert result.exit_code == 0, result.output
+    assert sorted((r["path"], r["actor"], r["run_uid"]) for r in list_recent(db_path)) == [
+        (str(show_dir / "tvshow.nfo"), "maintenance", "fixnforun"),
+        (str(show_dir / "tvshow.nfo.bak"), "maintenance", "fixnforun"),
+    ]
+
+
+def test_fix_nfo_apply_outside_a_run_journals_no_uid(tmp_path: Path, test_config, monkeypatch) -> None:
+    """A fix typed by hand has no run row: its journal rows name none rather than a phantom uid."""
+    db_path, _ = _show_with_trailing_nfo_and_old_backup(tmp_path)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+    result = _run_fix_nfo(["--apply"], db_path)
+
+    assert result.exit_code == 0, result.output
+    assert [r["run_uid"] for r in list_recent(db_path)] == [None, None]
 
 
 # ── 9. Events ──
@@ -614,11 +664,18 @@ def test_fix_nfo_nfo_unreadable_counted(tmp_path: Path, test_config, monkeypatch
     assert data["nfo_resolved"] == 1
 
 
-def _db_sha256(db_path: Path) -> str:
-    """Return SHA-256 hex digest of the DB file."""
-    import hashlib
-
-    return hashlib.sha256(db_path.read_bytes()).hexdigest()
+def _db_content_but_journal(db_path: Path) -> list[str]:
+    """Return the SQL dump of the DB, schema included, without the destructive journal's rows."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return [
+            line
+            for line in conn.iterdump()
+            # The journal's rows, and its AUTOINCREMENT counter in sqlite_sequence.
+            if not (line.startswith("INSERT INTO") and "destructive_op" in line)
+        ]
+    finally:
+        conn.close()
 
 
 # ── 11. Outcome ↔ FixNfoStats ↔ to_cli_json coupling regression test ───────────
@@ -685,18 +742,18 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
     test_config,
     monkeypatch,
 ) -> None:
-    """OSError during the truncation write → truncate_failed + .bak unlinked + loop continues.
+    """A disk that fills during the truncation write → truncate_failed, the NFO whole, the loop continues.
 
-    Pins the C2 regression: prior to the wrapper an OSError on
-    ``nfo_path.write_bytes(truncated)`` aborted the entire scan loop
-    mid-pass, losing all accumulated stats and orphaning the .bak.
+    The write takes a few bytes, then fails: the NFO keeps its content, the now useless .bak is
+    unlinked, nothing else is left in the folder, and the next show is still processed.
     """
     db_path = make_synthetic_db(tmp_path)
 
     # Two shows: first one's write_bytes throws, second one must still be processed.
     show_a = tmp_path / "ShowTruncateFail"
     show_a.mkdir()
-    (show_a / "tvshow.nfo").write_text(_trailing_url_tvshow_nfo("Trunc Fail"))
+    original = _trailing_url_tvshow_nfo("Trunc Fail")
+    (show_a / "tvshow.nfo").write_text(original)
 
     show_b = tmp_path / "ShowAfterFail"
     show_b.mkdir()
@@ -712,10 +769,24 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
 
     def _selective_failing_write_bytes(self: Path, data: bytes) -> int:
         if "ShowTruncateFail" in str(self) and self.suffix == ".nfo":
+            _real_write_bytes(self, data[:5])
             raise OSError("Disk full — truncate failed")
         return _real_write_bytes(self, data)
 
+    _real_os_write = os.write
+    failing_fds: set[int] = set()
+
+    def _selective_failing_os_write(fd: int, data: bytes) -> int:
+        if fd in failing_fds:
+            failing_fds.discard(fd)  # the next file opened may get the same number
+            raise OSError("Disk full — truncate failed")
+        if b"Trunc Fail" in bytes(data):
+            failing_fds.add(fd)
+            return _real_os_write(fd, bytes(data[:5]))
+        return _real_os_write(fd, data)
+
     monkeypatch.setattr(Path, "write_bytes", _selective_failing_write_bytes)
+    monkeypatch.setattr(os, "write", _selective_failing_os_write)
 
     result = _run_fix_nfo(["--apply"], db_path)
     assert result.exit_code == 0, result.output
@@ -728,3 +799,5 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
 
     # .bak from the failing show should be removed (orphan cleanup).
     assert not (show_a / "tvshow.nfo.bak").exists(), "orphan .bak must be cleaned"
+    assert (show_a / "tvshow.nfo").read_text() == original, "the NFO must keep its content"
+    assert [entry.name for entry in show_a.iterdir()] == ["tvshow.nfo"], "no temporary file may stay"

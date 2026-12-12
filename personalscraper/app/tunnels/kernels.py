@@ -1,0 +1,1184 @@
+"""The engine's rung kernels: each rung of a tunnel, run by the engine's step on its one medium (K4b DESIGN § 2.7).
+
+:func:`open_engine_kernels` opens the per-step boundary the CLI steps run in (the boot-wired torrent
+client, the provider registry, the acquire lobe, the event bus streamed to the web UI's live feed)
+and yields the kernel of every rung over it, closing the boundary after. The Plex rung's
+(:class:`~personalscraper.app.tunnels.plex.PlexMatchRung`) is there only with a ``PLEX_TOKEN``: without
+one there is no server to check, and the tunnel is done at its filing. Each other kernel
+is the one-medium cut of its batch step — ``ingest_one``, ``sort_one``, ``clean_item``,
+``scrape_item``, ``cleanup_item``, ``run_enforce(item=)``, ``verify_one``, the trailers step on the
+one medium, ``dispatch_one`` under the destination disk's lock — and returns where the medium is
+after it.
+
+A step that ran and did not pass raises :class:`RungRefused`, which the runner turns into the
+``step_error`` block. One that did not pass for an external cause raises :class:`RungBlocked`, its
+cause classified (P9, DESIGN § 2.5): an ingest deferral (the ratio under the tracker's own floor,
+else the global one — O-15 A; the content's volume absent; the staging full), the torrent client
+not answering, every metadata provider of the scrape's chain unreachable, a dispatch with no disk
+that has the room (``library_full``). A scrape that files a decision blocks on it (``identity_pending``,
+lifted by the decision's resolve), and one whose folder an operator's decision resolved scrapes it with
+the identity chosen (DESIGN § 2.10). Handed the records of what is in place, the dispatch files by
+the last chosen wins (DESIGN § 2.8): the rule bound to the tunnel's release is handed to the
+engine's dispatch, each unit it filed is recorded with the tunnel's choice date, and a medium a
+later choice outranks raises :class:`~personalscraper.app.tunnels.steps.RungSuperseded`. The engine
+is reached only here: the rung runner (:mod:`personalscraper.app.tunnels.steps`) sees the kernels as
+a port.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field, replace
+from functools import cache, partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
+
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.tunnels.blocks import (
+    RungBlocked,
+    RungOwned,
+    RungRefused,
+    RungVanished,
+    deferral_block,
+    ratio_threshold,
+)
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    EpisodeOwner,
+    FiledRelease,
+    FiledReleases,
+    FilingPrecedence,
+    FilingUnit,
+    ReleasePrecedence,
+    Rung,
+    Tunnel,
+    TunnelKind,
+    TunnelState,
+)
+from personalscraper.app.tunnels.steps import RungSuperseded
+from personalscraper.core.sqlite import is_mounted
+from personalscraper.ingest.outcome import DeferralReason
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.api.metadata.registry import AttemptOutcome, ProviderRegistry
+    from personalscraper.api.torrent.qbittorrent import QBitClient
+    from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.app.tunnels.decisions import DecisionRecords
+    from personalscraper.app.tunnels.steps import RungKernel, RungKernels
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.provenance_port import StagingProvenanceWriter
+    from personalscraper.dispatch._types import DispatchResult
+    from personalscraper.ingest.outcome import IngestOutcome
+    from personalscraper.scraper.scraper import ScrapeResult
+
+__all__ = [
+    "EngineKernels",
+    "FilingRecords",
+    "RungBlocked",
+    "RungOwned",
+    "RungRefused",
+    "RungVanished",
+    "open_engine_kernels",
+]
+
+log = get_logger("app.tunnels.kernels")
+
+#: The states of a tunnel that has ended: it shares no folder any more.
+_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
+
+#: The dispatch actions that filed the medium.
+_FILED: Final = frozenset({"moved", "replaced", "merged"})
+
+#: The dispatch action of a medium a later choice outranks (DESIGN § 2.8).
+_SUPERSEDED: Final = "superseded"
+
+#: The verify statuses a medium is dispatched on.
+_DISPATCHABLE: Final = frozenset({"valid", "fixed"})
+
+
+class FilingRecords(FiledReleases, Protocol):
+    """The records of what is in place, read by the filing precedence and written per filed unit."""
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Record the release a tunnel filed for a unit, in place of the one recorded before.
+
+        Args:
+            release: The record.
+        """
+        ...
+
+
+@runtime_checkable
+class FolderTunnels(Protocol):
+    """Where the tunnels that share a staged folder are read (``TunnelRepository``)."""
+
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a staged folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class _TrailerCandidate:
+    """The one medium the trailers step is restricted to, in the shape its ``verified`` list reads.
+
+    Attributes:
+        path: The medium folder.
+        status: A status the step keeps.
+    """
+
+    path: Path
+    status: str = "success"
+
+
+@dataclass(frozen=True)
+class _PlacedKernel:
+    """A rung's kernel with the placement it can tell before it moves anything (a ``PlacedKernel``).
+
+    Attributes:
+        run: The kernel.
+        place: Says, moving nothing, which media folder the kernel will put the medium in.
+        confined: Runs the kernel, moving the medium into the folder given only.
+    """
+
+    run: RungKernel
+    place: Callable[[Tunnel, Path | None], Path | None]
+    confined: Callable[[Tunnel, Path | None, Path], Path | None]
+
+    def __call__(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Run the kernel.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            What the kernel returns.
+        """
+        return self.run(tunnel, medium)
+
+    def placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Say where the kernel will put the medium.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            The media folder, or ``None`` when it cannot say.
+        """
+        return self.place(tunnel, medium)
+
+    def run_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Run the kernel, moving the medium into *folder* only.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+            folder: The media folder held.
+
+        Returns:
+            What the kernel returns.
+        """
+        return self.confined(tunnel, medium, folder)
+
+
+@dataclass(frozen=True)
+class EngineKernels:
+    """The engine's services a tunnel's rungs run over, and one kernel per rung.
+
+    Attributes:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: The boundary's bus, every step's events on it.
+        registry: The provider registry (scrape, trailers).
+        torrent_client: The boot-wired torrent client; ``None`` when none is configured.
+        acquire: The acquire lobe (provenance, delete authority, ownership); ``None`` without one.
+        filings: The records of what is in place (the tunnel store); ``None`` files every medium as
+            the batch does, recording nothing.
+        mounted: Whether a volume is mounted (``is_mounted``): a content missing on an absent
+            volume waits for it, on a present one it is gone.
+    """
+
+    config: Config
+    settings: Settings
+    event_bus: EventBus
+    registry: ProviderRegistry
+    torrent_client: QBitClient | TransmissionClient | None
+    acquire: AcquireContext | None
+    filings: FilingRecords | None = None
+    mounted: Callable[[str], bool] = field(default=is_mounted)
+
+    @property
+    def _provenance(self) -> StagingProvenanceWriter | None:
+        """The acquire store's advisory provenance writer, when there is one."""
+        return getattr(getattr(self.acquire, "store", None), "provenance", None)
+
+    def by_rung(self) -> dict[Rung, RungKernel]:
+        """The kernel of each rung the engine runs.
+
+        Returns:
+            Every rung's kernel; the Plex rung's only with a ``PLEX_TOKEN``, else the runner passes
+            that rung by.
+        """
+        kernels: dict[Rung, RungKernel] = {
+            Rung.INGEST: self.ingest,
+            Rung.SORT: _PlacedKernel(self.sort, self.sort_placement, self.sort_into),
+            Rung.CLEAN: self.clean,
+            Rung.SCRAPE: self.scrape,
+            Rung.CLEANUP: self.cleanup,
+            Rung.ENFORCE: self.enforce,
+            Rung.VERIFY: self.verify,
+            Rung.TRAILERS: self.trailers,
+            Rung.DISPATCH: self.dispatch,
+        }
+        if self.settings.plex_token:
+            from personalscraper.api.plex import PlexClient  # noqa: PLC0415
+            from personalscraper.app.tunnels.plex import PlexMatchRung  # noqa: PLC0415
+
+            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(self.settings.plex_url, self.settings.plex_token))
+        return kernels
+
+    def ingest(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Ingest the tunnel's own torrent into the staging.
+
+        Args:
+            tunnel: The tunnel; its ``info_hash`` names the torrent.
+            medium: Where the medium is, when an earlier execution put it there.
+
+        Returns:
+            Where the content landed (or the staged copy found); ``None`` for a folder dropped by
+            hand, or a torrent already ingested by an execution that left its medium in place.
+
+        Raises:
+            RungBlocked: The client does not answer (``client_unreachable``), or the ingest was
+                deferred on a cause that can lift (its ratio, its content's absent volume, the
+                staging's room).
+            RungVanished: The torrent left the client (``torrent_removed``), or its files left a
+                volume still mounted (``files_absent``).
+            RungOwned: The torrent left the client and the library owns the medium.
+            RungRefused: No client, the torrent not completed in the client, or its ingest
+                deferred on no such cause, skipped or failed.
+            SandboxGuardError: In a sandbox, the ingest directory is outside its marked, mounted
+                roots; nothing is created. A no-op in prod.
+        """
+        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
+        from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
+        from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
+        from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
+        from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
+        from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
+
+        if tunnel.info_hash is None:
+            return None
+        if self.torrent_client is None:
+            raise RungRefused("no torrent client configured")
+        scope = self.config.torrent.active_scope()
+        try:
+            completed = self.torrent_client.get_completed()
+        except TorrentUnreachableError as exc:
+            raise self._client_unreachable(exc) from exc
+        torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
+        if torrent is None:
+            self._raise_removed(self.torrent_client, tunnel)
+            raise RungRefused(f"torrent {tunnel.info_hash} is not completed in the client")
+        # The ratio floor is the torrent's tracker's own, else the global one (ruling O-15 A).
+        tracker, threshold = ratio_threshold(
+            getattr(torrent, "tags", None) or (),
+            tracker_economies(self.config.tracker.providers),
+            self.config.ingest.min_ratio,
+        )
+        ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
+        assert_within_sandbox(self.config, ingest_dir)
+        ingest_dir.mkdir(parents=True, exist_ok=True)
+        context = IngestContext(
+            config=self.config,
+            client=self.torrent_client,
+            tracker=IngestTracker(self.config.paths.data_dir / "ingested_torrents.json"),
+            event_bus=self.event_bus,
+            scope=scope,
+            ingest_dir=ingest_dir,
+            staging_dir=self.config.paths.staging_dir,
+            seed_checker=getattr(self.acquire, "delete_authority", None),
+            provenance=self._provenance,
+            min_ratio=threshold,
+        )
+        try:
+            outcome = ingest_one(torrent, context)
+        except TorrentUnreachableError as exc:
+            raise self._client_unreachable(exc) from exc
+        if outcome.dest is not None and outcome.kind in (OutcomeKind.TRANSFERRED, OutcomeKind.SKIPPED):
+            return outcome.dest
+        if outcome.kind is OutcomeKind.SKIPPED and outcome.reason == "already_ingested" and medium is not None:
+            return None
+        if outcome.kind is OutcomeKind.DEFERRED:
+            self._raise_deferral(outcome, tracker)
+        raise RungRefused(f"ingest {outcome.kind}: {outcome.reason}")
+
+    def _client_unreachable(self, error: Exception) -> RungBlocked:
+        """The block of a torrent client that did not answer.
+
+        Args:
+            error: What the client raised.
+
+        Returns:
+            The ``client_unreachable`` block, naming the active client.
+        """
+        return RungBlocked(
+            BlockReason.CLIENT_UNREACHABLE, {"client": self.config.torrent.active}, f"client unreachable: {error}"
+        )
+
+    def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
+        """Close on a torrent the client holds nowhere, whatever its category: it was removed.
+
+        A medium the library owns by its provider ids ends the tunnel ``done`` instead, with no
+        closure (DESIGN § 2.6), whichever of the acquisition's sweeps closed its wanted row first.
+
+        Args:
+            client: The torrent client.
+            tunnel: The tunnel; its ``info_hash`` names the torrent.
+
+        Raises:
+            RungOwned: The torrent is gone and the library owns the medium.
+            RungVanished: ``torrent_removed``.
+            RungBlocked: The client does not answer (``client_unreachable``).
+        """
+        from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
+
+        info_hash = tunnel.info_hash
+        try:
+            held = client.get_by_hashes({info_hash} if info_hash is not None else set())
+        except TorrentUnreachableError as exc:
+            raise self._client_unreachable(exc) from exc
+        if any(item.hash == info_hash for item in held):
+            return
+        if self._owned(tunnel):
+            raise RungOwned(f"torrent {info_hash} is gone and the library owns its medium")
+        raise RungVanished(
+            ClosureReason.TORRENT_REMOVED, f"torrent {info_hash} is not completed in the client: it was removed"
+        )
+
+    def _owned(self, tunnel: Tunnel) -> bool:
+        """Whether the library owns the medium of the tunnel's acquisition, by its provider ids.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            :func:`~personalscraper.app.tunnels.closures.library_owns` over the acquire lobe.
+        """
+        from personalscraper.app.tunnels.closures import library_owns  # noqa: PLC0415
+
+        return library_owns(self.acquire, tunnel)
+
+    def _raise_deferral(self, outcome: IngestOutcome, tracker: str | None) -> None:
+        """Raise the block an ingest deferral waits on, or the closure of content gone for good.
+
+        Args:
+            outcome: The deferred outcome.
+            tracker: The torrent's tracker, when the ratio floor was its own.
+
+        Raises:
+            RungBlocked: The deferral's block (:func:`~personalscraper.app.tunnels.blocks.deferral_block`).
+            RungVanished: ``files_absent``: the content is missing from a volume still mounted, or from
+                the system disk.
+        """
+        block = deferral_block(outcome.reason, outcome.details, tracker=tracker, mounted=self.mounted)
+        if block is not None:
+            raise block
+        if outcome.reason == DeferralReason.CONTENT_MISSING:
+            raise RungVanished(ClosureReason.FILES_ABSENT, f"ingest deferred: {outcome.reason}, its volume present")
+
+    def sort(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Sort the medium out of the ingest directory into its category.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            Its media folder under its category; ``None`` for a medium not in the ingest directory
+            (dropped in its category by hand, or found already staged).
+
+        Raises:
+            RungRefused: No medium, or its sort failed.
+        """
+        return self._sort(tunnel, medium, None)
+
+    def sort_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Sort the medium into *folder* only: a real destination elsewhere moves nothing.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+            folder: The media folder whose lock the execution holds.
+
+        Returns:
+            *folder*, the medium in it; ``None`` for a medium not in the ingest directory.
+
+        Raises:
+            PlacementChanged: The sorter's strategy now files the medium into another folder.
+            RungRefused: No medium, or its sort failed.
+        """
+        return self._sort(tunnel, medium, folder)
+
+    def _sort(self, tunnel: Tunnel, medium: Path | None, folder: Path | None) -> Path | None:
+        """Sort the medium out of the ingest directory, into *folder* only when one is given.
+
+        What the medium carries is read from the names of its files before they move, and told to the
+        tunnel once they have: the media folder it lands in may be shared with other releases, and
+        its own filing is the only other time its episodes are known (DESIGN § 2.8).
+
+        Args:
+            tunnel: The tunnel, which learns what its release carries.
+            medium: Where the medium is.
+            folder: The only media folder the move may file into; ``None`` for any.
+
+        Returns:
+            Its media folder under its category; ``None`` for a medium not in the ingest directory.
+
+        Raises:
+            PlacementChanged: *folder* given, and the real destination's media folder is another.
+            RungRefused: No medium, or its sort failed.
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
+        from personalscraper.sorter.run import media_root_for, sort_one  # noqa: PLC0415
+        from personalscraper.sorter.sorter import DESTINATION_REFUSED  # noqa: PLC0415
+
+        medium = _required(medium)
+        if medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
+            return None
+        staging_dir = self.config.paths.staging_dir
+
+        def admit(destination: Path) -> bool:
+            """Whether the real move files into the folder held.
+
+            Args:
+                destination: Where the sorter is about to move the medium.
+
+            Returns:
+                True when its media folder is *folder* (or no folder is held).
+            """
+            return folder is None or media_root_for(destination, staging_dir) == folder
+
+        carried = _carried_by(medium)
+        result = sort_one(medium, self.config, event_bus=self.event_bus, provenance=self._provenance, admit=admit)
+        if result.status == "skipped" and result.message == DESTINATION_REFUSED:
+            raise PlacementChanged(media_root_for(result.destination, staging_dir))
+        if result.status != "moved":
+            raise RungRefused(f"sort {result.status}: {result.message or result.source.name}")
+        _learn_sorted(tunnel, carried)
+        return media_root_for(result.destination, staging_dir)
+
+    def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Say which media folder the sort will file the medium into, moving nothing (the sorter's dry run).
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            Its media folder under its category; ``None`` for a medium the sort will not move (none,
+            or not in the ingest directory) or one it would skip or fail.
+        """
+        from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
+        from personalscraper.sorter.cleaner import NameCleaner  # noqa: PLC0415
+        from personalscraper.sorter.run import media_root_for  # noqa: PLC0415
+        from personalscraper.sorter.sorter import Sorter  # noqa: PLC0415
+
+        if medium is None or medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
+            return None
+        staging_dir = self.config.paths.staging_dir
+        planned = Sorter(config=self.config, cleaner=NameCleaner(), dry_run=True).sort_item(medium, staging_dir)
+        if planned.status != "dry-run":
+            return None
+        return media_root_for(planned.destination, staging_dir)
+
+    def clean(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Clean the medium's folder: its archives extracted, its samples stripped, its name re-cleaned.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            The folder after a reclean renamed it.
+
+        Raises:
+            RungRefused: No medium, or its clean failed.
+        """
+        from personalscraper.process.run import clean_item  # noqa: PLC0415
+
+        cleaned = clean_item(_required(medium), self.config, event_bus=self.event_bus)
+        if cleaned.report.error_count:
+            raise RungRefused(f"clean failed: {'; '.join(cleaned.report.warnings) or cleaned.folder.name}")
+        return cleaned.folder
+
+    def scrape(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Scrape the medium, its decision written when it needs one, and name the tunnel's medium.
+
+        The folder's decision rules the scrape (DESIGN § 2.10): resolved by an operator, the folder is
+        scraped with the identity chosen (``scrape_item_forced``), never matched again; else it is
+        matched, and a match the scrape cannot settle alone files its decision and blocks the tunnel
+        ``identity_pending``, which the decision's resolve lifts. A clean match is recorded as a
+        decision the engine settled (ruling O-3 A: on the tunnel path only). A filed medium's
+        correction (ruling O-11 A) scrapes its library folder in place, with the identity chosen only,
+        and keeps the folder it renamed as the one filed.
+
+        A scrape that passes sets ``tunnel.media_key`` from the NFO it left (:func:`_media_key`),
+        the same for a decision settled before this run, and moves the folder's decision with the
+        folder it renamed; the runner saves the tunnel with the rung. A scrape that does not pass
+        leaves the tunnel as it was.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            The folder after the scrape renamed it.
+
+        Raises:
+            RungBlocked: The scrape failed with every provider of a chain unreachable
+                (``provider_unreachable``, the first of them named), or the medium awaits a decision
+                (``identity_pending``, by hand).
+            RungRefused: No medium, or its scrape failed otherwise.
+        """
+        from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
+        from personalscraper.scraper.run import (  # noqa: PLC0415
+            is_enqueued,
+            open_scrape_context,
+            scrape_item,
+            scrape_item_forced,
+        )
+
+        folder = _required(medium)
+        records = self._decisions()
+        chosen = records.operator_choice(folder) if records is not None else None
+        if tunnel.filed and chosen is None:
+            raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")
+        # The scraper turns an exhausted chain into a failed result: the registry's event, on the
+        # boundary's bus, still says whether every provider of it failed to answer.
+        exhausted: list[ProviderExhaustedEvent] = []
+        token = self.event_bus.subscribe(ProviderExhaustedEvent, exhausted.append)
+        try:
+            with open_scrape_context(
+                self.settings, self.config, event_bus=self.event_bus, registry=self.registry
+            ) as context:
+                if chosen is not None:
+                    result = scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
+                else:
+                    result = scrape_item(folder, context)
+        finally:
+            self.event_bus.unsubscribe(token)
+        if result.action == "error":
+            unanswered = next(
+                (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
+                None,
+            )
+            if unanswered is not None:
+                raise RungBlocked(
+                    BlockReason.PROVIDER_UNREACHABLE,
+                    {"provider": str(unanswered.attempted[0].provider)},
+                    f"scrape failed: {result.error}",
+                )
+            raise RungRefused(f"scrape failed: {result.error}")
+        if is_enqueued(result):
+            raise RungBlocked(
+                BlockReason.IDENTITY_PENDING,
+                {"trigger": result.decision_trigger},
+                f"scrape awaits a decision: {result.decision_trigger}",
+            )
+        if chosen is None:
+            self._record_engine_match(folder, result)
+        self._follow(folder, result.media_path)
+        if tunnel.filed:
+            tunnel.filed_path = str(result.media_path)
+            self._refresh_index(folder, result.media_path)
+        tunnel.media_key = _media_key(result.media_type, result.media_path)
+        return result.media_path
+
+    def _decisions(self) -> DecisionRecords | None:
+        """The decisions of ``library.db``, which the scrape reads.
+
+        Returns:
+            Them; ``None`` when no library database is configured.
+        """
+        from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415 — the service loads here
+
+        db_path = self._library_db()
+        return DecisionRecords(db_path) if db_path is not None else None
+
+    def _library_db(self) -> Path | None:
+        """``library.db``, where the decisions are read and written.
+
+        Returns:
+            Its path; ``None`` when none is configured or it does not exist (no write creates it).
+        """
+        db_path = self.config.indexer.db_path
+        return db_path if isinstance(db_path, Path) and db_path.exists() else None
+
+    def _record_engine_match(self, folder: Path, result: ScrapeResult) -> None:
+        """Record the scrape's clean match as a decision the engine settled (ruling O-3 A).
+
+        Only a match the scrape made now (:func:`~personalscraper.scraper.run.record_engine_decision`);
+        nothing without a library index.
+
+        Args:
+            folder: The folder as it was scraped (the decisions' key, a pending one settled).
+            result: The scrape's result.
+        """
+        from personalscraper.scraper.run import record_engine_decision  # noqa: PLC0415 — the engine loads here
+
+        db_path = self._library_db()
+        if db_path is not None:
+            record_engine_decision(folder, result, db_path)
+
+    def _refresh_index(self, folder: Path, scraped: Path) -> None:
+        """Tell the index what a filed medium's in-place scrape changed: its folder renamed, its files rewritten.
+
+        The dispatch's maintenance never runs for a correction (it climbs no rung of the staging), so
+        the scoped refresh of the dispatch's toolbox runs on the folder: the new path rescanned, the
+        old one retired. Fail-soft: the next scan of the disk catches up.
+
+        Args:
+            folder: The library folder before the scrape.
+            scraped: The folder after it.
+        """
+        from personalscraper.dispatch.post_maintenance import run_scoped_refresh  # noqa: PLC0415 — idem
+
+        disk = next(
+            (
+                disk
+                for disk in self.config.disks
+                if scraped.is_relative_to(disk.path) or folder.is_relative_to(disk.path)
+            ),
+            None,
+        )
+        if disk is None:
+            log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
+            return
+        paths = list(dict.fromkeys((scraped, folder)))
+        try:
+            run_scoped_refresh(self.config, disk.id, paths)
+        except Exception:  # the disk's next scan catches the index up
+            log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
+
+    def _follow(self, folder: Path, renamed: Path) -> None:
+        """Move the folder's decision with the folder its scrape renamed.
+
+        Args:
+            folder: The folder before the scrape.
+            renamed: The folder after it.
+        """
+        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
+
+        db_path = self._library_db()
+        if db_path is not None and renamed != folder:
+            DecisionWriter(db_path).follow(folder, renamed)
+
+    def cleanup(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Remove the empty directories under the medium's folder.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            ``None``: the folder stays where it is.
+        """
+        from personalscraper.process.run import cleanup_item  # noqa: PLC0415
+
+        cleanup_item(_required(medium), config=self.config, event_bus=self.event_bus)
+        return None
+
+    def enforce(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Enforce the medium's structure: names sanitized below its folder, structure and coherence.
+
+        The folder's own name is left alone (``run_enforce(item=)``): the scrape gave it its
+        canonical name, and the medium keeps the path the next rungs read.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            ``None``: the folder stays where it is.
+
+        Raises:
+            RungRefused: No medium, or the enforce failed on it.
+        """
+        from personalscraper.enforce.run import run_enforce  # noqa: PLC0415
+
+        report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=_required(medium))
+        if report.error_count:
+            raise RungRefused(f"enforce failed: {'; '.join(report.warnings) or report.error_count}")
+        return None
+
+    def verify(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Verify the medium, fixing what can be fixed.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        A fix that renamed the folder moves its decision with it, as the scrape's rename does.
+
+        Returns:
+            The folder after a fix renamed it.
+
+        Raises:
+            RungRefused: No medium, or it is blocked.
+        """
+        from personalscraper.verify.run import verify_one  # noqa: PLC0415
+
+        folder = _required(medium)
+        result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
+        if result.status not in _DISPATCHABLE:
+            raise RungRefused(f"verify {result.status}: {'; '.join(result.errors)}")
+        self._follow(folder, result.media_path)
+        return result.media_path
+
+    def trailers(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Fetch the medium's trailer, the trailers step restricted to it; never blocks.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            ``None``: the folder stays where it is.
+        """
+        from personalscraper.trailers.step import run_trailers  # noqa: PLC0415
+
+        run_trailers(
+            self.config,
+            self.config.paths.staging_dir,
+            [_TrailerCandidate(_required(medium))],
+            event_bus=self.event_bus,
+            registry=self.registry,
+        )
+        return None
+
+    def dispatch(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """File the medium on its disk, under the disk's dispatch lock, then what the batch runs after.
+
+        The medium is verified again, without fixes, for its category: a dispatch files only what
+        verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
+        After the filing: the records of what it placed, the post-dispatch maintenance and the
+        reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
+        logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
+
+        The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
+        reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
+        after never runs this rung again.
+
+        With the records of what is in place, and a tunnel that knows its medium and its choice
+        date, the last chosen wins (DESIGN § 2.8): the dispatch is handed the rule bound to the
+        tunnel's release, and each unit it filed — the film, or each episode — is recorded.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            ``None``: the staging path stays the tunnel's last.
+
+        Raises:
+            RungBlocked: No disk it may file on has the room (``library_full``).
+            RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
+            RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
+        """
+        from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
+        from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
+        from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
+        from personalscraper.pipeline_steps import resolve_dispatch_authority  # noqa: PLC0415
+        from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
+            build_post_dispatch_reconcile_subscriber,
+        )
+        from personalscraper.verify.run import verify_one  # noqa: PLC0415
+
+        verified = verify_one(_required(medium), self.settings, self.config, fix=False, event_bus=self.event_bus)
+        if verified.status not in _DISPATCHABLE:
+            raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.errors)}")
+        precedence = self._precedence_for(tunnel, verified.media_type)
+        reconcile = build_post_dispatch_reconcile_subscriber(self.event_bus, self.acquire)
+        try:
+            result = dispatch_one(
+                verified,
+                self.settings,
+                self.config,
+                event_bus=self.event_bus,
+                disk_lock=True,
+                precedence=precedence,
+                **resolve_dispatch_authority(self),
+            )
+            if result.action == _SUPERSEDED and result.winner is not None:
+                raise RungSuperseded(result.winner)
+            if result.action not in _FILED:
+                _raise_lack_of_room(result, verified.category)
+                raise RungRefused(f"dispatch {result.action}: {result.reason}")
+            if result.destination is not None:
+                # The dispatch's template announced it already; said again for whatever filed without it, and
+                # so that a folder the runner could not save then is saved before what follows.
+                announce_filing_complete(result.destination)
+                tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
+            # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
+            # when it raises, never a block. No kill interrupts it either: the moves announce it at their
+            # commit, and this says it again for whatever filed without one of them.
+            announce_filed()
+            try:
+                maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
+                if reconcile is not None:
+                    reconcile.settle()
+            except Exception:  # the batch's next maintenance and reconcile catch up
+                log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
+        finally:
+            if reconcile is not None:
+                reconcile.close()
+        return None
+
+    def _precedence_for(self, tunnel: Tunnel, media_type: str) -> ReleasePrecedence | None:
+        """The last chosen wins, bound to the tunnel's release, when it can be judged.
+
+        The rule records the tunnel's filing when the dispatch hands it the result, still under
+        the disk's lock.
+
+        Args:
+            tunnel: The tunnel.
+            media_type: The medium's type, as the verify read it.
+
+        Returns:
+            The bound rule; ``None`` without the records, or for a tunnel whose medium or choice date
+            is not known (it files as the batch does).
+        """
+        if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
+            return None
+        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
+        bound = replace(bound, brought=brought, otherwise=otherwise)
+        return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
+
+    def _owners_in_folder(self, tunnel: Tunnel) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:
+        """Name who owns each episode of the folder the tunnel files, when other tunnels share it.
+
+        Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN
+        § 2.3): whichever reaches the dispatch files the whole folder. An episode belongs to the open
+        tunnel on the folder whose release name covers it, or else whose sort read it from its files
+        (``carried``: a season pack, a name without ``SxxExx``), the last chosen when several do. An
+        episode no one covers belongs to the oldest of the filing tunnel and the tunnels that cover
+        none (sorted before the sort learned what a pack carries): the safe side, which never
+        replaces a newer copy in place.
+
+        Args:
+            tunnel: The tunnel that files; its choice date is known.
+
+        Returns:
+            Each episode a name covers with its owner, and the owner of every other episode; the
+            filing tunnel's own when the records cannot say who shares the folder.
+        """
+        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+        assert tunnel.chosen_at is not None  # a precedence is only bound for a dated tunnel
+        own = EpisodeOwner(tunnel, tunnel.chosen_at)
+        if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
+            return {}, own
+        open_here = self.filings.on_staging_path(tunnel.staging_path)
+        sharing = {other.id: other for other in open_here if other.state not in _ENDED} | {tunnel.id: tunnel}
+        brought: dict[tuple[int, int], EpisodeOwner] = {}
+        candidates = [own]
+        for other in sharing.values():
+            if other.chosen_at is None:
+                continue
+            covered = covered_episodes(other.release_name or "") or other.carried
+            if not covered and other is not tunnel:
+                candidates.append(EpisodeOwner(other, other.chosen_at))
+            for key in covered:
+                if key not in brought or brought[key].chosen_at < other.chosen_at:
+                    brought[key] = EpisodeOwner(other, other.chosen_at)
+        return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
+
+    def _record_filed_soft(
+        self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: object
+    ) -> None:
+        """Record the tunnel's filing, logged and never raised when it fails.
+
+        Args:
+            tunnel: The tunnel.
+            precedence: The rule its dispatch was handed.
+            media_type: The medium's type, as the verify read it.
+            result: The filed dispatch's result.
+        """
+        try:
+            self._record_filing(tunnel, precedence, media_type, cast("DispatchResult", result))
+        except Exception:  # the medium is filed: an unrecorded unit reads « older than anything »
+            log.error("tunnel.filed_record_failed", tunnel_id=tunnel.id, exc_info=True)
+
+    def _record_filing(
+        self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: DispatchResult
+    ) -> None:
+        """Record the release the tunnel filed for each unit it placed (ruling O-2 A).
+
+        Args:
+            tunnel: The tunnel.
+            precedence: The rule its dispatch was handed (its medium and choice date).
+            media_type: The medium's type, as the verify read it.
+            result: The dispatch's result.
+        """
+        assert self.filings is not None  # a precedence is only bound over the records
+        if media_type == "movie":
+            units = [FilingUnit(precedence.media_key)]
+        else:
+            units = [FilingUnit(precedence.media_key, season, episode) for season, episode in result.episodes_filed]
+        filed_at = int(time.time())
+        for unit in units:
+            # An episode another tunnel's release owns is recorded with that release (the folder is shared).
+            owner = precedence.owner_of(unit.season, unit.episode) or EpisodeOwner(tunnel, precedence.chosen_at)
+            release_name = owner.tunnel.release_name or result.source.name
+            self.filings.record_filed(
+                FiledRelease(unit, owner.tunnel.id, owner.tunnel.info_hash, release_name, owner.chosen_at, filed_at)
+            )
+        _learn_carried(tunnel, media_type, result)
+        log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
+
+
+def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> None:
+    """Tell the tunnel what its release carried, from what its filing placed and left (DESIGN § 2.2).
+
+    A tunnel that was sorted knows it already (:func:`_learn_sorted`); one found past its sort, or a
+    direct add the arrival read no name of, knows it from the filing: the episodes it filed plus
+    those it left to a later choice. What the tunnel already holds is kept.
+
+    Args:
+        tunnel: The tunnel, which the climb saves once the rung has passed.
+        media_type: The medium's type, as the verify read it.
+        result: The dispatch's result.
+    """
+    if media_type == "movie":
+        tunnel.kind = tunnel.kind or TunnelKind.MOVIE
+        return
+    _learn_kind(tunnel, {*result.episodes_filed, *result.kept_newer})
+
+
+def _learn_sorted(tunnel: Tunnel, carried: tuple[tuple[int, int], ...]) -> None:
+    """Tell the tunnel the episodes its medium carried when it was sorted, kept on it (DESIGN § 2.8).
+
+    Args:
+        tunnel: The tunnel, which the climb saves once the rung has passed.
+        carried: The ``(season, episode)`` pairs the file names of its medium cover; none for a film.
+    """
+    if not carried:
+        return
+    tunnel.carried = carried
+    _learn_kind(tunnel, set(carried))
+
+
+def _learn_kind(tunnel: Tunnel, carried: set[tuple[int, int]]) -> None:
+    """Set what an episodic release is, from the episodes it carries: its kind, season and episode.
+
+    Nothing sets a tunnel's ``kind``, ``season`` and ``episode`` when it is opened (a direct add has no
+    wanted row, and the arrival reads no release name). What the tunnel already holds is kept.
+
+    Args:
+        tunnel: The tunnel.
+        carried: The ``(season, episode)`` pairs it carries.
+    """
+    seasons = {season for season, _ in carried}
+    if len(seasons) != 1:  # nothing carried, or a pack over several seasons: no season to name
+        return
+    (season,) = seasons
+    if tunnel.kind is None:
+        tunnel.kind = TunnelKind.SEASON if len(carried) > 1 else TunnelKind.EPISODE
+    if tunnel.season is None:
+        tunnel.season = season
+    if tunnel.episode is None and tunnel.kind is TunnelKind.EPISODE and len(carried) == 1:
+        tunnel.episode = next(iter(carried))[1]
+
+
+def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
+    """Read the episodes a medium carries from the names of its files, by the ``SxxExx`` marker the filing reads.
+
+    The bare ``NxM`` fallback is left out: at the sort the medium may be a film, whose ``1920x1080`` is no episode.
+
+    Args:
+        medium: The medium: a release folder, or a lone file.
+
+    Returns:
+        The ``(season, episode)`` pairs, sorted; none for a film, or a medium that cannot be read.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+    try:
+        names = [medium.name] if medium.is_file() else [path.name for path in medium.rglob("*") if path.is_file()]
+    except OSError:
+        return ()
+    return tuple(sorted({key for name in names for key in covered_episodes(name, marked_only=True)}))
+
+
+def _media_key(media_type: str, folder: Path) -> str | None:
+    """Name a scraped medium as K3 keys it (``AcquisitionKey``), from the ids of its NFO.
+
+    The NFO, not the search match: it holds every id, so a show keys by TVDB whichever provider
+    matched it, and a medium scraped before (or settled by a decision) keys the same.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``, as the scrape read it.
+        folder: The medium's folder, after the scrape.
+
+    Returns:
+        The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
+    """
+    from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
+
+    ref = media_ref_from_nfo(media_type, folder)
+    if ref is None:
+        return None
+    wire = AcquisitionKey.of(ref, "movie" if media_type == "movie" else "show").wire
+    try:
+        # What the card reads parse back: a hand-written id no provider can hold names nothing.
+        AcquisitionKey.parse(wire)
+    except AppBadRequest:
+        log.warning("tunnel.media_key_unreadable", key=wire, folder=str(folder))
+        return None
+    return wire
+
+
+def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
+    """Raise ``library_full`` for a dispatch skipped because no disk it may file on has the room.
+
+    Args:
+        result: The dispatch's result, not filed.
+        category: The medium's category.
+
+    Raises:
+        RungBlocked: The result names the room it needed (``DispatchResult.needed_gb``).
+    """
+    if result.needed_gb is None:
+        return
+    raise RungBlocked(
+        BlockReason.LIBRARY_FULL,
+        {
+            "size_gb": result.item_size_gb,
+            "needed_gb": result.needed_gb,
+            "disk": result.needed_disk,
+            "category": category,
+        },
+        f"dispatch {result.action}: {result.reason}",
+    )
+
+
+def _unanswered(outcome: AttemptOutcome) -> bool:
+    """Say whether a provider's failed attempt got no response at all.
+
+    Its circuit open, or a ``network`` attempt whose exception is a transport failure (a refused
+    connection, a timeout, a name not resolved). An error the provider answered with — an
+    ``ApiError`` carrying its HTTP status, a body that does not parse — is never one: a probe would
+    see the same answer, so the scrape is refused, not blocked on a cause to wait out.
+
+    Args:
+        outcome: One attempt of an exhausted chain.
+
+    Returns:
+        Whether the provider did not answer.
+    """
+    if outcome.reason == "circuit_open":
+        return True
+    return outcome.reason == "network" and outcome.detail in _no_response_names()
+
+
+@cache
+def _no_response_names() -> frozenset[str]:
+    """The class names of the transport failures that mean no response came.
+
+    A chain's ``network`` attempt records its exception's class name (``AttemptOutcome.detail``):
+    these are the names of ``requests``' connection errors and timeouts, the builtin
+    ``ConnectionError`` and ``TimeoutError``, the resolver's ``gaierror``, and of every subclass.
+
+    Returns:
+        The names.
+    """
+    import socket  # noqa: PLC0415
+
+    import requests  # noqa: PLC0415
+
+    roots: list[type[BaseException]] = [
+        requests.ConnectionError,
+        requests.Timeout,
+        ConnectionError,
+        TimeoutError,
+        socket.gaierror,
+    ]
+    names: set[str] = set()
+    while roots:
+        root = roots.pop()
+        names.add(root.__name__)
+        roots.extend(root.__subclasses__())
+    return frozenset(names)
+
+
+def _required(medium: Path | None) -> Path:
+    """The medium a rung past the ingest runs on.
+
+    Args:
+        medium: Where the medium is, if known.
+
+    Returns:
+        The medium.
+
+    Raises:
+        RungRefused: The tunnel has no medium in the staging yet.
+    """
+    if medium is None:
+        raise RungRefused("the tunnel has no medium in the staging")
+    return medium
+
+
+@contextmanager
+def open_engine_kernels(
+    config: Config, settings: Settings, *, filings: FilingRecords | None = None
+) -> Iterator[RungKernels]:
+    """Open the engine's kernels over the CLI's per-step boundary, and close it after.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        filings: The records of what is in place, which the dispatch files by; ``None`` files as the
+            batch does.
+
+    Yields:
+        The kernel of each rung the engine runs.
+    """
+    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — loads only for a tunnel
+    from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer loads only here
+
+    with (
+        per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
+        # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
+        closing(attach_push_relay(config, settings, app.event_bus, torrent_client=app.torrent_client)),
+    ):
+        kernels = EngineKernels(
+            config=app.config,
+            settings=app.settings,
+            event_bus=app.event_bus,
+            registry=app.provider_registry,
+            torrent_client=app.torrent_client,
+            acquire=app.acquire,
+            filings=filings,
+        )
+        log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
+        yield kernels.by_rung()

@@ -29,9 +29,12 @@ class VerifyItemDone(Event):
         item: Media folder basename (e.g. ``"Inception (2010)"``).
         status: Outcome — ``"valid"``, ``"fixed"``, or ``"blocked"``.
         errors: List of blocking error messages (empty when status is
-            ``"valid"`` or ``"fixed"``).
+            ``"valid"`` or ``"fixed"``), free text kept for v0.
         checks_passed: Number of individual quality checks that passed.
         checks_total: Total number of individual quality checks run.
+        error_codes: The stable code of each blocking error (E9), in the order of
+            ``errors``: the failed check's name, or ``verify_error`` when the
+            verification itself raised.
     """
 
     item: str
@@ -39,6 +42,7 @@ class VerifyItemDone(Event):
     errors: list[str] = field(default_factory=list)
     checks_passed: int = 0
     checks_total: int = 0
+    error_codes: list[str] = field(default_factory=list)
 
 
 __all__ = ["VerifyItemDone"]

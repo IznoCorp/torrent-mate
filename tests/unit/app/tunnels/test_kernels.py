@@ -1,0 +1,1165 @@
+"""Tests for the engine's rung kernels — each rung run by the engine's step on one medium (K4b P7).
+
+Each kernel is checked on a staging under ``tmp_path``: the engine's one-medium step is run for
+real where it needs no network, no torrent daemon and no provider (sort, clean, cleanup, verify),
+and faked at its module where it does (ingest, scrape, enforce, trailers, dispatch). A step that
+ran and did not pass raises :class:`RungRefused`, which the rung runner blocks ``step_error`` on.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
+from personalscraper.app.tunnels.model import (
+    FiledRelease,
+    FilingUnit,
+    ReleasePrecedence,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelKind,
+)
+from personalscraper.app.tunnels.plex import PlexMatchRung
+from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch._types import DispatchResult
+from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
+from personalscraper.models import StepReport
+from personalscraper.scraper.scraper import ScrapeResult
+from personalscraper.verify.verifier import VerifyResult
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+#: The tunnel's own torrent.
+_HASH = "a" * 40
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    """A config whose staging is under ``tmp_path``.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The config.
+    """
+    return Config.model_validate(
+        {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(tmp_path / "staging"),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [{"id": "disk_a", "path": str(tmp_path / "disk_a"), "categories": ["movies"]}],
+            "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
+        }
+    )
+
+
+@pytest.fixture
+def store_for_runs(tmp_path: Path, config: Config) -> Iterator[tuple[AppStore, Path]]:
+    """An ``app.db`` on ``tmp_path`` and the config's data directory, for the rung runner.
+
+    Args:
+        tmp_path: The test's directory.
+        config: The test's config.
+
+    Yields:
+        The store and the data directory.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store, config.paths.data_dir
+    finally:
+        app_store.close()
+
+
+def _kernels(config: Config, client: object | None = None) -> EngineKernels:
+    """The engine's kernels over *config*, a mock registry and no acquire lobe.
+
+    Args:
+        config: The test's config.
+        client: The torrent client, if any.
+
+    Returns:
+        The kernels.
+    """
+    return EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=client,  # type: ignore[arg-type]  # a fake listing completed torrents
+        acquire=None,
+    )
+
+
+def _tunnel(info_hash: str | None = _HASH) -> Tunnel:
+    """A tunnel on its own release.
+
+    Args:
+        info_hash: Its torrent; ``None`` for a folder dropped by hand.
+
+    Returns:
+        The tunnel.
+    """
+    return Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash=info_hash)
+
+
+def _folder(config: Config, category: str, name: str) -> Path:
+    """Stage one folder holding a video.
+
+    Args:
+        config: The test's config.
+        category: Its category folder.
+        name: Its name.
+
+    Returns:
+        The folder.
+    """
+    folder = config.paths.staging_dir / category / name
+    folder.mkdir(parents=True)
+    (folder / f"{name}.mkv").write_bytes(b"\x00" * 1024)
+    return folder
+
+
+def _client(*hashes: str) -> MagicMock:
+    """A torrent client whose completed torrents carry *hashes*.
+
+    Args:
+        *hashes: The completed torrents' hashes.
+
+    Returns:
+        The client.
+    """
+    client = MagicMock()
+    client.get_completed.return_value = [
+        SimpleNamespace(hash=h, name=f"release-{h[:4]}", category=None) for h in hashes
+    ]
+    return client
+
+
+def test_every_rung_but_plex_has_a_kernel(config: Config) -> None:
+    """Without a Plex token there is no server to check: every rung but Plex's has a kernel."""
+    assert set(_kernels(config).by_rung()) == set(Rung) - {Rung.PLEX}
+
+
+# ---------------------------------------------------------------------------
+# ingest
+# ---------------------------------------------------------------------------
+
+
+def test_a_folder_dropped_by_hand_passes_the_ingest(config: Config) -> None:
+    """No torrent: the folder is the medium already."""
+    assert _kernels(config).ingest(_tunnel(info_hash=None), None) is None
+
+
+def test_the_ingest_is_refused_without_a_torrent_client(config: Config) -> None:
+    """A tunnel's torrent cannot be ingested with no client configured."""
+    with pytest.raises(RungRefused, match="no torrent client"):
+        _kernels(config).ingest(_tunnel(), None)
+
+
+def test_the_ingest_is_refused_when_the_torrent_is_not_completed(config: Config) -> None:
+    """The tunnel's torrent missing from the client's completed ones refuses the ingest."""
+    with pytest.raises(RungRefused, match="not completed"):
+        _kernels(config, _client("b" * 40)).ingest(_tunnel(), None)
+
+
+def test_the_ingest_runs_on_the_tunnels_own_torrent(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of the completed torrents, the tunnel's alone is ingested; the kernel returns where it landed."""
+    landed = config.paths.staging_dir / "097-TEMP" / "release-aaaa"
+    ingested: list[str] = []
+
+    def _ingest_one(torrent: Any, ctx: Any) -> IngestOutcome:
+        ingested.append(torrent.hash)
+        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=landed, action="copied")
+
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _ingest_one)
+
+    assert _kernels(config, _client("b" * 40, _HASH)).ingest(_tunnel(), None) == landed
+    assert ingested == [_HASH]
+
+
+def test_a_deferred_ingest_is_refused_with_its_cause(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A deferral is not a pass: the refusal names its cause."""
+    deferred = IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.INSUFFICIENT_SPACE)
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", lambda torrent, ctx: deferred)
+
+    with pytest.raises(RungRefused, match="insufficient_space"):
+        _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
+
+
+def test_a_torrent_ingested_before_the_interruption_keeps_its_medium(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An execution resumed on the ingest finds its torrent ingested: the medium stays where it was."""
+    skipped = IngestOutcome(OutcomeKind.SKIPPED, reason="already_ingested")
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", lambda torrent, ctx: skipped)
+    medium = _folder(config, "097-TEMP", "release-aaaa")
+
+    assert _kernels(config, _client(_HASH)).ingest(_tunnel(), medium) is None
+
+
+# ---------------------------------------------------------------------------
+# sort, clean, cleanup — the engine's steps run for real
+# ---------------------------------------------------------------------------
+
+
+def test_the_sort_files_the_ingested_medium_under_its_category(config: Config) -> None:
+    """The medium leaves the ingest directory for its category's folder."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+
+    sorted_to = _kernels(config).sort(_tunnel(), medium)
+
+    assert sorted_to is not None
+    assert sorted_to.parent == config.paths.staging_dir / "001-MOVIES"
+    assert sorted_to.is_dir()
+    assert not medium.exists()
+
+
+def test_the_sort_says_where_it_files_the_medium_before_it_moves_it(config: Config) -> None:
+    """The placement is the folder the sort then files into, and it moves nothing (P7 review, 1)."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    kernels = _kernels(config)
+    sort = kernels.by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    placed = sort.placement(_tunnel(), medium)
+
+    assert medium.is_dir(), "the placement moved the medium"
+    assert placed is not None
+    assert sort(_tunnel(), medium) == placed
+
+
+def _episode(config: Config, name: str) -> Path:
+    """Put one episode FILE in the ingest directory, as a single-file release lands there.
+
+    Args:
+        config: The test's config.
+        name: Its file name.
+
+    Returns:
+        The file.
+    """
+    ingest = config.paths.staging_dir / "097-TEMP"
+    ingest.mkdir(parents=True, exist_ok=True)
+    episode = ingest / name
+    episode.write_bytes(b"\x00" * 1024)
+    return episode
+
+
+def test_an_episode_is_placed_in_its_show_s_folder_and_filed_there(config: Config) -> None:
+    """An episode file is placed in its show's folder (not the file), moving nothing, then filed there (P7, 1)."""
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Silo"
+    show.mkdir(parents=True)
+    (show / "Silo.S01E01.1080p.WEB.mkv").write_bytes(b"\x00" * 1024)
+    episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    placed = sort.placement(_tunnel(), episode)
+
+    assert placed == show
+    assert episode.is_file(), "the placement moved the episode"
+    assert sort.run_into(_tunnel(), episode, show) == show
+    assert (show / episode.name).is_file()
+
+
+def test_the_sort_tells_the_tunnel_the_episodes_its_season_pack_carries(config: Config) -> None:
+    """A pack's name covers no episode: the names of its files, read before they move, say what it carries (K4b)."""
+    pack = _folder(config, "097-TEMP", "Silo.S01.1080p.WEB")
+    (pack / "Silo.S01E01.mkv").write_bytes(b"\x00" * 1024)
+    (pack / "Silo.S01E02.mkv").write_bytes(b"\x00" * 1024)
+    (pack / "Silo.S01E02.fr.srt").write_bytes(b"\x00")
+    (pack / "sample.mkv").write_bytes(b"\x00")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, pack) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (
+        ((1, 1), (1, 2)),
+        TunnelKind.SEASON,
+        1,
+        None,
+    )
+
+
+def test_the_sort_of_a_film_tells_the_tunnel_nothing_it_carries(config: Config) -> None:
+    """A film's files cover no episode: nothing is learned."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, medium) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
+def test_the_sort_of_a_film_whose_files_name_a_resolution_tells_the_tunnel_nothing(config: Config) -> None:
+    """``1920x1080`` is no season and episode: only the ``SxxExx`` marker the filing accepts is read at the sort."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.BluRay")
+    (medium / "Inception.2010.1920x1080.mkv").write_bytes(b"\x00" * 1024)
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, medium) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == ((), None, None, None)
+
+
+def _pack(config: Config, *names: str) -> Path:
+    """Put a season pack in the ingest directory, holding one file per name.
+
+    Args:
+        config: The test's config.
+        *names: The files' names.
+
+    Returns:
+        The release folder.
+    """
+    pack = config.paths.staging_dir / "097-TEMP" / "Silo.S01.1080p.WEB"
+    pack.mkdir(parents=True)
+    for name in names:
+        (pack / name).write_bytes(b"\x00" * 1024)
+    return pack
+
+
+def test_the_sort_into_a_held_folder_tells_the_tunnel_what_its_pack_carries(config: Config) -> None:
+    """The placed path, the one a sibling joining a shared folder takes, learns as the plain sort does."""
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Silo"
+    show.mkdir(parents=True)
+    pack = _pack(config, "Silo.S01E01.mkv", "Silo.S01E02.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+    tunnel = _tunnel()
+
+    assert sort.run_into(tunnel, pack, show) == show
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == (((1, 1), (1, 2)), TunnelKind.SEASON, 1)
+
+
+def test_a_sort_into_another_folder_than_the_one_held_tells_the_tunnel_nothing(config: Config) -> None:
+    """The sorter now files the pack elsewhere: nothing moved, nothing learned."""
+    held = config.paths.staging_dir / "002-TVSHOWS" / "Elsewhere"
+    held.mkdir(parents=True)
+    pack = _pack(config, "Silo.S01E01.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+    tunnel = _tunnel()
+
+    with pytest.raises(PlacementChanged):
+        sort.run_into(tunnel, pack, held)
+
+    assert pack.is_dir()
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
+def test_a_sort_the_sorter_fails_tells_the_tunnel_nothing(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sort that does not move the medium refuses the rung, and the tunnel learns nothing from it."""
+    pack = _pack(config, "Silo.S01E01.mkv")
+    failed = SimpleNamespace(status="failed", message="disk full", source=pack, destination=None)
+    monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
+    tunnel = _tunnel()
+
+    with pytest.raises(RungRefused):
+        _kernels(config).sort(tunnel, pack)
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
+def test_the_sort_of_a_lone_episode_file_tells_the_tunnel_its_episode(config: Config) -> None:
+    """A single-file release carries the episode its own name covers."""
+    episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, episode) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (
+        ((1, 2),),
+        TunnelKind.EPISODE,
+        1,
+        2,
+    )
+
+
+def test_the_sort_of_a_two_season_pack_keeps_its_episodes_and_names_no_season(config: Config) -> None:
+    """A pack over two seasons carries both, and has no one season or kind to be given."""
+    pack = _pack(config, "Silo.S01E01.mkv", "Silo.S02E01.mkv")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, pack) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (((1, 1), (2, 1)), None, None, None)
+
+
+def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
+    config: Config, store_for_runs: tuple[AppStore, Path]
+) -> None:
+    """The show folder held by a first tunnel: the second's real sort is refused LOCKED, its episode unmoved."""
+    from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+    from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+
+    store, data_dir = store_for_runs
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Silo"
+    show.mkdir(parents=True)
+    (show / "Silo.S01E01.1080p.WEB.mkv").write_bytes(b"\x00" * 1024)
+    episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
+    store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=1, updated_at=1, staging_path=str(episode)))
+    context = TunnelRunContext(
+        tunnels=store.tunnels,
+        kernels={Rung.SORT: _kernels(config).by_rung()[Rung.SORT]},
+        data_dir=data_dir,
+        event_bus=EventBus(),
+    )
+    held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    assert held is not None
+    try:
+        assert run_tunnel(TunnelId("tunnel-b"), context) is TunnelRunOutcome.LOCKED
+    finally:
+        release_tunnel_lock(held)
+
+    assert episode.is_file()
+    assert not (show / episode.name).exists()
+
+
+def test_a_real_destination_other_than_the_folder_held_moves_nothing(config: Config) -> None:
+    """The fuzzy match now names another folder than the one locked: refused, the episode unmoved (P8 review, 8)."""
+    from personalscraper.app.tunnels.steps import PlacementChanged
+
+    episode = _episode(config, "The.Expanse.S01E01.1080p.WEB.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+    locked = sort.placement(_tunnel(), episode)
+    assert locked is not None
+    # Another tunnel files The Expanse (2015) meanwhile: the real sort's fuzzy match now picks that folder.
+    other = config.paths.staging_dir / "002-TVSHOWS" / "The Expanse (2015)"
+    other.mkdir(parents=True)
+    assert sort.placement(_tunnel(), episode) == other, "the race needs the fuzzy match to pick the new folder"
+
+    with pytest.raises(PlacementChanged) as refused:
+        sort.run_into(_tunnel(), episode, locked)
+
+    assert refused.value.folder == other
+    assert episode.is_file()
+    assert list(other.iterdir()) == []
+
+
+def test_a_medium_the_sort_does_not_move_has_no_placement(config: Config) -> None:
+    """Already in its category, or none: the sort will not move it, so there is no folder to lock first."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    assert sort.placement(_tunnel(), medium) is None
+    assert sort.placement(_tunnel(), None) is None
+
+
+def test_a_medium_already_in_its_category_passes_the_sort(config: Config) -> None:
+    """A folder dropped in its category by hand is not sorted again."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+
+    assert _kernels(config).sort(_tunnel(), medium) is None
+    assert medium.is_dir()
+
+
+def test_the_sort_is_refused_on_a_medium_it_cannot_place(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sort that does not move the medium refuses the rung."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    failed = MagicMock(status="error", message="disk read failed", source=medium)
+    monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
+
+    with pytest.raises(RungRefused, match="sort error: disk read failed"):
+        _kernels(config).sort(_tunnel(), medium)
+
+
+def test_the_clean_keeps_a_clean_named_medium_where_it_is(config: Config) -> None:
+    """A folder with a clean name and nothing to extract is left where it is."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+
+    assert _kernels(config).clean(_tunnel(), medium) == medium
+
+
+def test_the_cleanup_removes_the_empty_directories_under_the_medium(config: Config) -> None:
+    """The empty directories under the medium go; the medium stays."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    (medium / "Sample").mkdir()
+
+    assert _kernels(config).cleanup(_tunnel(), medium) is None
+    assert not (medium / "Sample").exists()
+    assert medium.is_dir()
+
+
+def test_a_rung_past_the_ingest_is_refused_with_no_medium(config: Config) -> None:
+    """A tunnel with no medium in the staging cannot climb past the ingest."""
+    with pytest.raises(RungRefused, match="no medium"):
+        _kernels(config).clean(_tunnel(), None)
+
+
+# ---------------------------------------------------------------------------
+# scrape
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _scrape_context(*args: object, **kwargs: object) -> Iterator[MagicMock]:
+    """Stand in for ``open_scrape_context``: no store, no provider.
+
+    Args:
+        *args: Ignored.
+        **kwargs: Ignored.
+
+    Yields:
+        A scrape context.
+    """
+    yield MagicMock()
+
+
+def _scraped(monkeypatch: pytest.MonkeyPatch, result: ScrapeResult) -> None:
+    """Make the scrape kernel's step return *result*.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        result: What ``scrape_item`` returns.
+    """
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", lambda path, ctx: result)
+
+
+def test_the_scrape_returns_the_renamed_medium(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A scrape that renamed the folder hands the next rungs its new path."""
+    medium = _folder(config, "001-MOVIES", "Inception 2010")
+    renamed = medium.with_name("Inception (2010)")
+    _scraped(monkeypatch, ScrapeResult(media_path=renamed, media_type="movie", action="scraped"))
+
+    assert _kernels(config).scrape(_tunnel(), medium) == renamed
+
+
+def test_a_failed_scrape_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A scrape error refuses the rung with the error."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="error", error="TMDB down"))
+
+    with pytest.raises(RungRefused, match="TMDB down"):
+        _kernels(config).scrape(_tunnel(), medium)
+
+
+def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A medium whose identity a decision must settle does not climb past the scrape."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    awaiting = ScrapeResult(
+        media_path=medium, media_type="movie", action="queued_for_decision", decision_trigger="ambiguous"
+    )
+    _scraped(monkeypatch, awaiting)
+
+    with pytest.raises(RungRefused, match="awaits a decision: ambiguous"):
+        _kernels(config).scrape(_tunnel(), medium)
+
+
+@pytest.mark.parametrize(
+    ("category", "media_type", "nfo_name", "ids", "expected"),
+    [
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"tvdb": "290", "tmdb": "438631"}, "tmdb:438631"),
+        ("002-TVSHOWS", "tvshow", "tvshow.nfo", {"tmdb": "125988", "tvdb": "403245"}, "tvdb:403245"),
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"imdb": "tt1160419"}, "imdb:tt1160419"),
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"imdb": "not-an-id"}, None),
+        ("001-MOVIES", "movie", None, {}, None),
+    ],
+    ids=["film-by-tmdb", "show-by-tvdb", "imdb-alone", "no-key-from-a-malformed-id", "no-nfo"],
+)
+def test_the_scrape_names_the_tunnel_s_medium_from_the_nfo_it_left(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    category: str,
+    media_type: str,
+    nfo_name: str | None,
+    ids: dict[str, str],
+    expected: str | None,
+) -> None:
+    """The tunnel's key is the wire form of the NFO's ids, a film's and a show's read by their own rule.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        category: The medium's category folder.
+        media_type: The scrape's media type.
+        nfo_name: The NFO the scrape leaves, if any.
+        ids: Its ids by provider.
+        expected: The tunnel's key.
+    """
+    medium = _folder(config, category, "Dune (2021)")
+    if nfo_name is not None:
+        rows = "".join(f'<uniqueid type="{provider}">{value}</uniqueid>' for provider, value in ids.items())
+        (medium / nfo_name).write_text(f"<nfo>{rows}</nfo>")
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type=media_type, action="skipped_already_done"))
+    tunnel = _tunnel()
+
+    _kernels(config).scrape(tunnel, medium)
+
+    assert tunnel.media_key == expected
+
+
+def test_a_scrape_awaiting_a_decision_leaves_the_tunnel_unidentified(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An identity a decision has yet to settle is no identity: whatever NFO is there names nothing."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    (medium / "Dune (2021).nfo").write_text('<movie><uniqueid type="tmdb">438631</uniqueid></movie>')
+    awaiting = ScrapeResult(
+        media_path=medium, media_type="movie", action="queued_for_decision", decision_trigger="ambiguous"
+    )
+    _scraped(monkeypatch, awaiting)
+    tunnel = _tunnel()
+
+    with pytest.raises(RungRefused):
+        _kernels(config).scrape(tunnel, medium)
+
+    assert tunnel.media_key is None
+
+
+# ---------------------------------------------------------------------------
+# enforce, verify, trailers
+# ---------------------------------------------------------------------------
+
+
+def test_the_enforce_runs_on_the_medium_alone(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The enforce is handed the medium as its one item."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    items: list[Path | None] = []
+
+    def _run_enforce(settings: Settings, cfg: Config, *, event_bus: EventBus, item: Path | None) -> StepReport:
+        items.append(item)
+        return StepReport(name="enforce")
+
+    monkeypatch.setattr("personalscraper.enforce.run.run_enforce", _run_enforce)
+
+    assert _kernels(config).enforce(_tunnel(), medium) is None
+    assert items == [medium]
+
+
+def test_a_failed_enforce_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An enforce that failed on the medium refuses the rung."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    failed = StepReport(name="enforce", error_count=1, warnings=["rename refused"])
+    monkeypatch.setattr("personalscraper.enforce.run.run_enforce", lambda *args, **kwargs: failed)
+
+    with pytest.raises(RungRefused, match="rename refused"):
+        _kernels(config).enforce(_tunnel(), medium)
+
+
+def test_a_blocked_medium_is_refused_at_the_verify(config: Config) -> None:
+    """An unscraped movie (no NFO) does not verify: the rung is refused with its errors."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+
+    with pytest.raises(RungRefused, match="verify blocked"):
+        _kernels(config).verify(_tunnel(), medium)
+
+
+def test_the_trailers_step_is_restricted_to_the_medium(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The trailers step is handed the medium alone, as the one item it keeps."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    handed: list[list[Any]] = []
+
+    def _run_trailers(cfg: Config, staging_dir: Path, verified: list[Any], **kwargs: object) -> StepReport:
+        handed.append(verified)
+        return StepReport(name="trailers")
+
+    monkeypatch.setattr("personalscraper.trailers.step.run_trailers", _run_trailers)
+
+    assert _kernels(config).trailers(_tunnel(), medium) is None
+    assert [(item.path, item.status) for item in handed[0]] == [(medium, "success")]
+
+
+# ---------------------------------------------------------------------------
+# dispatch
+# ---------------------------------------------------------------------------
+
+
+class _Dispatched:
+    """What the dispatch kernel's fakes saw."""
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self.verified_fix: list[bool] = []
+        self.disk_lock: list[bool] = []
+        self.maintained: list[list[DispatchResult]] = []
+
+
+def _dispatching(
+    monkeypatch: pytest.MonkeyPatch, medium: Path, *, status: str = "valid", action: str = "moved"
+) -> _Dispatched:
+    """Fake the verify, the dispatch and the post-dispatch maintenance the dispatch kernel runs.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        medium: The medium.
+        status: The verify status at dispatch.
+        action: The dispatch's action.
+
+    Returns:
+        What the fakes saw.
+    """
+    seen = _Dispatched()
+
+    def _verify_one(path: Path, settings: Settings, cfg: Config, *, fix: bool, event_bus: EventBus) -> VerifyResult:
+        seen.verified_fix.append(fix)
+        return VerifyResult(media_path=path, media_type="movie", category="movies", status=status)
+
+    def _dispatch_one(verified: VerifyResult, *args: object, disk_lock: bool, **kwargs: object) -> DispatchResult:
+        seen.disk_lock.append(disk_lock)
+        return DispatchResult(source=verified.media_path, action=action, disk="disk_a", reason="disk full")
+
+    def _maintain(cfg: Config, results: list[DispatchResult], **kwargs: object) -> None:
+        seen.maintained.append(results)
+
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", _verify_one)
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", _dispatch_one)
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", _maintain)
+    return seen
+
+
+def test_the_dispatch_files_the_medium_under_its_disk_lock(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The medium is verified again without fixes, filed under its disk's lock, then maintained after."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium)
+
+    assert _kernels(config).dispatch(_tunnel(), medium) is None
+    assert seen.verified_fix == [False]
+    assert seen.disk_lock == [True]
+    assert [[r.action for r in results] for results in seen.maintained] == [["moved"]]
+
+
+def test_a_medium_that_no_longer_verifies_is_not_dispatched(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A medium blocked at the moment it would be filed is refused before any dispatch."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium, status="blocked")
+
+    with pytest.raises(RungRefused, match="verify blocked at dispatch"):
+        _kernels(config).dispatch(_tunnel(), medium)
+    assert seen.disk_lock == []
+
+
+def test_a_skipped_dispatch_is_refused_with_its_reason(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dispatch that filed nothing refuses the rung, and nothing is maintained after."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium, action="skipped")
+
+    with pytest.raises(RungRefused, match="dispatch skipped: disk full"):
+        _kernels(config).dispatch(_tunnel(), medium)
+    assert seen.maintained == []
+
+
+def test_a_filed_medium_passes_the_dispatch_when_its_maintenance_raises(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Filed, then the maintenance after raises: the rung still passes, so no resume re-dispatches it."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium)
+
+    def _maintain(cfg: Config, results: list[DispatchResult], **kwargs: object) -> None:
+        raise OSError("the library index is unreachable")
+
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", _maintain)
+
+    assert _kernels(config).dispatch(_tunnel(), medium) is None
+    assert seen.disk_lock == [True]
+
+
+class _Filings:
+    """The records of what is in place, in memory: read by the precedence, written per filed unit."""
+
+    def __init__(self, *records: FiledRelease) -> None:
+        """Hold *records*.
+
+        Args:
+            *records: The releases in place.
+        """
+        self.by_unit = {record.unit: record for record in records}
+        self.recorded: list[FiledRelease] = []
+
+    def filed(self, unit: FilingUnit) -> FiledRelease | None:
+        """Read the release in place for a unit.
+
+        Args:
+            unit: The film or episode.
+
+        Returns:
+            Its record, or ``None``.
+        """
+        return self.by_unit.get(unit)
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Record a filing.
+
+        Args:
+            release: The record.
+        """
+        self.recorded.append(release)
+        self.by_unit[release.unit] = release
+
+
+def _filing(
+    monkeypatch: pytest.MonkeyPatch, result: DispatchResult, *, media_type: str = "movie"
+) -> tuple[list[object], _Dispatched]:
+    """Fake the dispatch kernel's steps, the dispatch answering *result*, its precedence kept.
+
+    A filed result is handed to the precedence, as the real dispatch hands it under the disk lock.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        result: What the dispatch answers.
+        media_type: The medium's type as the verify reads it.
+
+    Returns:
+        The precedences the dispatch was handed, and what the other fakes saw.
+    """
+    seen = _dispatching(monkeypatch, result.source)
+    handed: list[object] = []
+
+    def _verify_one(path: Path, settings: Settings, cfg: Config, *, fix: bool, event_bus: EventBus) -> VerifyResult:
+        return VerifyResult(media_path=path, media_type=media_type, category="movies", status="valid")
+
+    def _dispatch_one(
+        verified: VerifyResult, *args: object, precedence: object = None, **kwargs: object
+    ) -> DispatchResult:
+        handed.append(precedence)
+        if isinstance(precedence, ReleasePrecedence) and result.action in {"moved", "replaced", "merged"}:
+            precedence.filed(result)  # as the dispatch does, under the disk lock
+        return result
+
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", _verify_one)
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", _dispatch_one)
+    return handed, seen
+
+
+def _chosen(**fields: object) -> Tunnel:
+    """A tunnel identified, its release chosen at 100.
+
+    Args:
+        **fields: The fields that differ.
+
+    Returns:
+        The tunnel.
+    """
+    values: dict[str, object] = {
+        "id": TunnelId("tunnel-1"),
+        "created_at": 900,
+        "updated_at": 900,
+        "info_hash": _HASH,
+        "media_key": "movie:tmdb:438631",
+        "release_name": "Dune.2021.1080p",
+        "chosen_at": 100,
+    }
+    values.update(fields)
+    return Tunnel(**values)  # type: ignore[arg-type]
+
+
+def test_the_dispatch_hands_the_rule_bound_to_the_tunnels_release_and_records_the_film(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dispatch gets the rule bound to the tunnel's key and choice date; the film filed is recorded."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filings = _Filings(
+        FiledRelease(FilingUnit("show:tvdb:1", 1, 1), TunnelId("t-other"), None, "Other.S01E01", 200, 210)
+    )
+    handed, _ = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
+    kernels = replace(_kernels(config), filings=filings)
+
+    assert kernels.dispatch(_chosen(), medium) is None
+
+    (precedence,) = handed
+    assert isinstance(precedence, ReleasePrecedence)
+    assert (precedence.media_key, precedence.chosen_at) == ("movie:tmdb:438631", 100)
+    assert [
+        (record.unit, record.tunnel_id, record.info_hash, record.release_name, record.chosen_at)
+        for record in filings.recorded
+    ] == [(FilingUnit("movie:tmdb:438631"), TunnelId("tunnel-1"), _HASH, "Dune.2021.1080p", 100)]
+
+
+def test_a_pack_records_every_episode_it_filed_and_none_it_left(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A show's filing is recorded per episode filed; the episode a later choice holds keeps its record."""
+    medium = _folder(config, "001-MOVIES", "Silo (2023)")
+    result = DispatchResult(
+        source=medium, action="merged", disk="disk_a", episodes_filed=((1, 1), (1, 3)), kept_newer=((1, 2),)
+    )
+    filings = _Filings()
+    _filing(monkeypatch, result, media_type="tvshow")
+    tunnel = _chosen(media_key="show:tvdb:403245", release_name="Silo.S01.1080p")
+
+    replace(_kernels(config), filings=filings).dispatch(tunnel, medium)
+
+    assert [record.unit for record in filings.recorded] == [
+        FilingUnit("show:tvdb:403245", 1, 1),
+        FilingUnit("show:tvdb:403245", 1, 3),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("media_type", "result", "expected"),
+    [
+        pytest.param(
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 2), (1, 3)), kept_newer=((1, 1),)),
+            (TunnelKind.SEASON, 1, None),
+            id="pack-that-left-an-episode-to-a-later-choice",
+        ),
+        pytest.param(
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((2, 4),)),
+            (TunnelKind.EPISODE, 2, 4),
+            id="episode",
+        ),
+        pytest.param(
+            "movie", DispatchResult(source=Path("Dune"), action="replaced"), (TunnelKind.MOVIE, None, None), id="film"
+        ),
+    ],
+)
+def test_the_filing_tells_the_tunnel_what_its_release_carried(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    media_type: str,
+    result: DispatchResult,
+    expected: tuple[TunnelKind, int | None, int | None],
+) -> None:
+    """A tunnel opened with no kind (a direct add) learns it from its filing: the card's « rangé » reads it (BK4)."""
+    medium = _folder(config, "001-MOVIES", "Silo (2023)")
+    _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
+    tunnel = _chosen(media_key="show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631")
+    assert (tunnel.kind, tunnel.season, tunnel.episode) == (None, None, None)
+
+    replace(_kernels(config), filings=_Filings()).dispatch(tunnel, medium)
+
+    assert (tunnel.kind, tunnel.season, tunnel.episode) == expected
+
+
+@pytest.mark.parametrize(
+    ("held", "media_type", "result", "expected"),
+    [
+        pytest.param(
+            {"kind": TunnelKind.SEASON, "season": 7},
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 5),)),
+            (TunnelKind.SEASON, 7, None),
+            id="a-season-held-is-kept-over-one-episode-filed",
+        ),
+        pytest.param(
+            {"kind": TunnelKind.EPISODE, "season": 3, "episode": 9},
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 5),)),
+            (TunnelKind.EPISODE, 3, 9),
+            id="an-episode-held-is-kept",
+        ),
+        pytest.param(
+            {"kind": TunnelKind.EPISODE},
+            "movie",
+            DispatchResult(source=Path("Dune"), action="replaced"),
+            (TunnelKind.EPISODE, None, None),
+            id="a-kind-held-is-kept-for-a-film",
+        ),
+        pytest.param(
+            {},
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 1),), kept_newer=((2, 1),)),
+            (None, None, None),
+            id="a-pack-over-several-seasons-names-none",
+        ),
+    ],
+)
+def test_the_filing_keeps_what_the_tunnel_holds_and_names_no_season_over_several(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    held: dict[str, object],
+    media_type: str,
+    result: DispatchResult,
+    expected: tuple[TunnelKind | None, int | None, int | None],
+) -> None:
+    """A kind, season or episode the tunnel already holds is kept; a filing over several seasons leaves it intact."""
+    medium = _folder(config, "001-MOVIES", "Silo (2023)")
+    _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
+    key = "show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631"
+    tunnel = _chosen(media_key=key, **held)
+
+    with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):
+        replace(_kernels(config), filings=_Filings()).dispatch(tunnel, medium)
+
+    assert (tunnel.kind, tunnel.season, tunnel.episode) == expected
+    # A learning that raised would be swallowed as an unrecorded filing: it must not have run into an error.
+    assert [record for record in caplog.records if record.name == "app.tunnels.kernels"] == []
+
+
+def test_a_superseded_dispatch_ends_the_rung_with_its_winner_and_records_nothing(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later choice holds the place: the rung is superseded by its winner, nothing recorded, nothing maintained."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filings = _Filings()
+    _, seen = _filing(monkeypatch, DispatchResult(source=medium, action="superseded", winner="Dune.2021.2160p.WEB"))
+
+    with pytest.raises(RungSuperseded) as superseded:
+        replace(_kernels(config), filings=filings).dispatch(_chosen(), medium)
+
+    assert superseded.value.winner == "Dune.2021.2160p.WEB"
+    assert filings.recorded == []
+    assert seen.maintained == []
+
+
+class _FailingFilings(_Filings):
+    """Records that cannot be written: ``app.db`` busy or its disk full."""
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Refuse the write.
+
+        Args:
+            release: The record.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+
+def test_a_filed_medium_passes_the_dispatch_when_its_record_cannot_be_written(
+    config: Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Filed, then the record write fails: the rung passes, the failure logged, the maintenance still runs."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    _, seen = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
+
+    with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):
+        assert replace(_kernels(config), filings=_FailingFilings()).dispatch(_chosen(), medium) is None
+
+    assert [
+        dict(record.msg)["event"]
+        for record in caplog.records
+        if record.name == "app.tunnels.kernels" and isinstance(record.msg, dict)
+    ] == ["tunnel.filed_record_failed"]
+    assert [[result.action for result in results] for results in seen.maintained] == [["replaced"]]
+
+
+@pytest.mark.parametrize(
+    ("tunnel", "with_filings"),
+    [(_chosen(), False), (_chosen(media_key=None), True), (_chosen(chosen_at=None), True)],
+    ids=["no-records", "not-identified", "no-choice-date"],
+)
+def test_without_its_records_key_or_date_the_dispatch_files_as_today(
+    config: Config, monkeypatch: pytest.MonkeyPatch, tunnel: Tunnel, with_filings: bool
+) -> None:
+    """No records, or a tunnel with no key or no choice date: no precedence handed, nothing recorded.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        tunnel: The tunnel.
+        with_filings: Whether the kernels hold the records.
+    """
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filings = _Filings()
+    handed, _ = _filing(monkeypatch, DispatchResult(source=medium, action="moved", disk="disk_a"))
+    kernels = replace(_kernels(config), filings=filings if with_filings else None)
+
+    kernels.dispatch(tunnel, medium)
+
+    assert handed == [None]
+    assert filings.recorded == []
+
+
+# ---------------------------------------------------------------------------
+# open_engine_kernels
+# ---------------------------------------------------------------------------
+
+
+def test_the_kernels_open_over_the_step_boundary_and_close_with_it(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The boundary is opened with the torrent client and the live feed, and closed once the block ends."""
+    opened: list[dict[str, object]] = []
+    closed: list[bool] = []
+    app = SimpleNamespace(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        provider_registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+    )
+
+    @contextmanager
+    def _boundary(cfg: Config, settings: Settings, **kwargs: object) -> Iterator[SimpleNamespace]:
+        opened.append(kwargs)
+        yield app
+        closed.append(True)
+
+    monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
+
+    with open_engine_kernels(config, Settings()) as kernels:
+        assert set(kernels) == set(Rung) - {Rung.PLEX}
+        assert closed == []
+
+    assert opened == [{"build_torrent_client": True, "stream_events": True}]
+    assert closed == [True]
+
+
+def test_with_a_plex_token_the_plex_rung_has_a_kernel(config: Config) -> None:
+    """With a server to check, every rung has a kernel, the last one Plex's."""
+    kernels = replace(_kernels(config), settings=Settings(plex_token="token"))
+
+    assert set(kernels.by_rung()) == set(Rung)
+    assert isinstance(kernels.by_rung()[Rung.PLEX], PlexMatchRung)
+
+
+def test_the_dispatch_keeps_the_folder_it_filed_into(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Plex check reads the filed folder: the dispatch keeps it on the tunnel."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filed = config.paths.staging_dir.parent / "disk_a" / "movies" / "Dune (2021)"
+    _filing(monkeypatch, DispatchResult(source=medium, destination=filed, action="moved", disk="disk_a"))
+    tunnel = _chosen()
+
+    _kernels(config).dispatch(tunnel, medium)
+
+    assert tunnel.filed_path == str(filed)
+
+
+def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tunnel worker's bus carries the push relay (K5), closed with the kernels."""
+    client = MagicMock()
+    app = SimpleNamespace(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        provider_registry=MagicMock(),
+        torrent_client=client,
+        acquire=None,
+    )
+    attached: list[object] = []
+    handle = MagicMock()
+    monkeypatch.setattr(
+        "personalscraper.app.notifications.wiring.attach_push_relay",
+        lambda config, settings, bus, **kw: attached.append((bus, kw["torrent_client"])) or handle,
+    )
+
+    @contextmanager
+    def _boundary(cfg: Config, settings: Settings, **kwargs: object) -> Iterator[SimpleNamespace]:
+        yield app
+
+    monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
+
+    with open_engine_kernels(config, Settings()):
+        assert attached == [(app.event_bus, client)]
+        handle.close.assert_not_called()
+
+    handle.close.assert_called_once_with()

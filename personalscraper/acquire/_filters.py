@@ -173,7 +173,7 @@ def _passes_video_category(result: TrackerResult) -> bool:
     The tracker's category is authoritative metadata — unlike a title heuristic,
     it cannot be fooled by an artist prefix or a "Motion Picture" token. It is
     the field that would have caught the Spider-Man soundtrack: the album was
-    tagged Audio (c411 ``3010``, tr4ker ``3000``) while the title guard scored
+    tagged Audio (``3010`` on c411, ``3000`` elsewhere) while the title guard scored
     96/100 against the wanted film and the resolution filter failed open.
 
     Provider-agnostic: the rule keys on the Newznab class shared by every
@@ -354,13 +354,13 @@ def apply_hard_filters(
 
 
 def filter_to_episode(
-    results: "list[TrackerResult]",
+    results: list[TrackerResult],
     season: int,
     episode: int,
     *,
-    titles: "Sequence[str | None] | None" = None,
-    year_window: "tuple[int, int] | None" = None,
-) -> "list[TrackerResult]":
+    titles: Sequence[str | None] | None = None,
+    year_window: tuple[int, int] | None = None,
+) -> list[TrackerResult]:
     """Keep only results whose title carries the exact ``SxxEyy`` token.
 
     A title-based query (``"{title} SxxEyy"``) returns fuzzy matches — other
@@ -471,8 +471,8 @@ def filter_to_season(
     season: int,
     *,
     expected_count: int | None = None,
-    titles: "Sequence[str | None] | None" = None,
-    year_window: "tuple[int, int] | None" = None,
+    titles: Sequence[str | None] | None = None,
+    year_window: tuple[int, int] | None = None,
 ) -> list[TrackerResult]:
     """Keep only WHOLE-season packs targeting the given *season*.
 
@@ -657,10 +657,10 @@ _EXTRA_WORDS_SIMILARITY_THRESHOLD = 50
 
 
 def filter_to_movie(
-    results: "list[TrackerResult]",
-    titles: "Sequence[str | None]",
+    results: list[TrackerResult],
+    titles: Sequence[str | None],
     year: int | None,
-) -> "list[TrackerResult]":
+) -> list[TrackerResult]:
     """Keep only releases matching the wanted MOVIE's identity (titles + year, #28).
 
     A title query (``"{title} {year}"``) returns fuzzy matches — a bare title
@@ -782,7 +782,7 @@ def _title_words(title: str) -> list[str]:
     return [_NUMBER_WORDS.get(word) or _DIGIT_ORDINAL.sub(r"\1", word) for word in words]
 
 
-def _words_cover(words: "Sequence[str]", other: "Sequence[str]") -> bool:
+def _words_cover(words: Sequence[str], other: Sequence[str]) -> bool:
     """Tell whether every word of *words* is a word of *other*, joined words aside.
 
     A release name glues an elided or abbreviated word to the next one, or
@@ -846,7 +846,7 @@ def _titles_match(release_title: str, wanted_title: str) -> bool:
     )
 
 
-def season_year_window(aired: "Iterable[AiredEpisodeRow]", season: int) -> "tuple[int, int] | None":
+def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[int, int] | None:
     """Return the years a release of *season* may carry, from the aired catalog.
 
     The low bound is the show's FIRST air year, not the season's: release names
@@ -877,7 +877,7 @@ def season_year_window(aired: "Iterable[AiredEpisodeRow]", season: int) -> "tupl
 
 
 def _year_outside_window(
-    parsed_year: int | None, year_window: "tuple[int, int] | None", known_titles: "Sequence[str]"
+    parsed_year: int | None, year_window: tuple[int, int] | None, known_titles: Sequence[str]
 ) -> bool:
     """Tell whether a release's year refutes the wanted season.
 
@@ -902,7 +902,7 @@ def _year_outside_window(
     return not (first - 1 <= parsed_year <= last + 1)
 
 
-def _parse_release_identity(release_title: str) -> "tuple[str, int | None]":
+def _parse_release_identity(release_title: str) -> tuple[str, int | None]:
     """Parse a release name into ``(title, year)`` via guessit (fail-soft).
 
     Returns ``(raw_title, None)`` on any guessit failure so a parse error never

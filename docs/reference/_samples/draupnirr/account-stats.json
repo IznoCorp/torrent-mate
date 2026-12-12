@@ -1,0 +1,46 @@
+{
+  "name": "DROPPED",
+  "source_tag": "DROPPED",
+  "site_url": "DROPPED",
+  "class": "membre",
+  "credits": 5510.12,
+  "invites": "DROPPED",
+  "freeleech_until": null,
+  "freeleech_global": "DROPPED",
+  "uploaded": 6361921339,
+  "downloaded": 0,
+  "bonus_upload": 107374182400,
+  "buffer": "DROPPED",
+  "ratio": null,
+  "seedtime_seconds": 3425551,
+  "seedtime_cumulative_seconds": "DROPPED",
+  "uploads_count": 0,
+  "hnr_count": 0,
+  "badges": [
+    {
+      "slug": "DROPPED",
+      "name": "DROPPED",
+      "awarded_at": "DROPPED"
+    },
+    {
+      "slug": "DROPPED",
+      "name": "DROPPED",
+      "awarded_at": "DROPPED"
+    },
+    {
+      "slug": "DROPPED",
+      "name": "DROPPED",
+      "awarded_at": "DROPPED"
+    },
+    {
+      "slug": "DROPPED",
+      "name": "DROPPED",
+      "awarded_at": "DROPPED"
+    },
+    {
+      "slug": "DROPPED",
+      "name": "DROPPED",
+      "awarded_at": "DROPPED"
+    }
+  ]
+}

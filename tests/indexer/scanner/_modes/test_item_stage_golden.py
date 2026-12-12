@@ -74,31 +74,11 @@ _DISPATCH_PATH_MARKER = "/Disk1/medias"
 # filesystem), (3) applies migrations to an in-memory DB, (4) calls the legacy
 # scan entrypoint ``scan(config, conn, event_bus=EventBus())``, and (5) prints
 # ``repr(_snapshot_db(conn))``. Paste that repr here verbatim.
+#
+# One departure from the legacy output: it also held "Incomplete Movie", a folder
+# with no NFO. The index no longer creates a row holding no provider id, so that
+# entry is removed by hand; the legacy scanner would still emit it.
 _FROZEN_LEGACY_BASELINE: list[dict[str, Any]] = [
-    {
-        "title": "Incomplete Movie",
-        "title_sort": "Incomplete Movie",
-        "original_title": None,
-        "kind": "movie",
-        "year": None,
-        "category_id": "movies",
-        "external_ids_json": "{}",
-        "ratings_json": None,
-        "canonical_provider": None,
-        "nfo_status": "missing",
-        "artwork_json": (
-            '{"poster":false,"fanart":false,"landscape":false,"banner":false,'
-            '"clearlogo":false,"clearart":false,"discart":false,"characterart":false}'
-        ),
-        "preferred_lang": "fr",
-        "issue_types": ["bad_dir_naming"],
-        "seasons": [],
-        "dispatch_attrs": {
-            "dispatch_path": "/tmp/claude-501/tmp6_hf8f3i/Disk1/medias/films/Incomplete Movie",
-            "dispatch_disk": "disk1",
-            "dispatch_normalized_title": "incomplete movie",
-        },
-    },
     {
         "title": "The Matrix",
         "title_sort": "The Matrix",
@@ -414,8 +394,8 @@ def test_full_mode_db_equals_frozen_legacy_baseline(tmp_path: Path) -> None:
     result = _canonicalize_dispatch_path(_snapshot_db(conn_new))
     conn_new.close()
 
-    assert baseline, "Baseline must not be empty — fixture has 3 media dirs"
-    assert len(baseline) == 3, f"Expected 3 frozen baseline rows, got {len(baseline)}"
+    assert baseline, "Baseline must not be empty — fixture has 2 media dirs holding an id"
+    assert len(baseline) == 2, f"Expected 2 frozen baseline rows, got {len(baseline)}"
     assert len(result) == len(baseline), f"media_item count mismatch: baseline={len(baseline)} result={len(result)}"
 
     # The new path is a documented SUPERSET of the legacy issue set: DESIGN §4.3

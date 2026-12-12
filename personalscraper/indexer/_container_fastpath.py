@@ -9,7 +9,7 @@ faster.
 Currently supported:
 
 - **Matroska / WebM** (``.mkv`` / ``.webm``) via the :mod:`enzyme` library.
-  Reads codec, language, channels, dimensions, and the default / forced
+  Reads codec, language, title, channels, dimensions, and the default / forced
   flags from the EBML header.
 
 Deliberately not supported:
@@ -128,7 +128,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
     Reads only the EBML header (typically 64 KB-1 MB), so it returns
     ~10× faster than ``pymediainfo.MediaInfo.parse`` on the same file.
 
-    The returned rows carry codec / language / channels / dimensions /
+    The returned rows carry codec / language / title / channels / dimensions /
     duration / default / forced; ``hdr_format`` / ``is_atmos`` are
     intentionally left ``None`` because enzyme does not expose them
     (call :func:`needs_pymediainfo_fallback` to decide whether to
@@ -187,6 +187,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
                 is_default=bool(getattr(track, "default", False)),
                 forced=None,
                 format=None,
+                title=getattr(track, "name", None) or None,
             )
         )
         video_idx += 1
@@ -210,6 +211,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
                 is_default=bool(getattr(track, "default", False)),
                 forced=None,
                 format=None,
+                title=getattr(track, "name", None) or None,
             )
         )
         audio_idx += 1
@@ -233,6 +235,7 @@ def extract_via_enzyme(path: Path) -> list[MediaStreamRow] | None:
                 is_default=bool(getattr(track, "default", False)),
                 forced=bool(getattr(track, "forced", False)),
                 format=_normalise_subtitle_codec(track.codec_id),
+                title=getattr(track, "name", None) or None,
             )
         )
         subtitle_idx += 1
@@ -284,6 +287,7 @@ def merge_hdr_atmos(
                 is_default=row.is_default if row.is_default is not None else rich.is_default,
                 forced=row.forced if row.forced is not None else rich.forced,
                 format=row.format if row.format is not None else rich.format,
+                title=row.title or rich.title,
             )
         )
     return merged

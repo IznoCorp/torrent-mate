@@ -66,6 +66,16 @@ _LANGUAGE_PRIORITY: tuple[str, ...] = (
 )
 
 
+#: Where a release's name stops being the medium's title: a year, a season or a resolution.
+_FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
+
+
+def after_title(title: str) -> str:
+    """Return a release's name from where the medium's title stops, the whole of it when unmarked."""
+    first = _FIRST_MARKER.search(title)
+    return title[first.start() :] if first else title
+
+
 def parse_title_quality(title: str) -> dict[str, str | None]:
     """Extract quality fields from a release title.
 

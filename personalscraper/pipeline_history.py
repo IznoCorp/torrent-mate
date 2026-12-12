@@ -5,7 +5,10 @@ run with per-step timing data stored as a JSON array in ``steps_json``.
 
 The writer is **fail-soft**: every method wraps its DB work in a try/except,
 logs a warning on failure, and never raises.  A history-write error must
-never abort the pipeline.
+never abort the pipeline.  It never creates an empty DB itself: a missing file is brought to the
+current schema once per process through
+:func:`~personalscraper.indexer.db.ensure_library_schema` (under the indexer's lock), and a store
+that cannot be ensured is the named ``pipeline_history.library_db_unavailable`` error, logged once.
 
 Each method opens a short-lived ``sqlite3`` connection (open → write →
 commit → close), matching the indexer's connection conventions (WAL pragmas
@@ -39,17 +42,60 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from dataclasses import asdict
 from pathlib import Path
 
+from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.indexer.db import IndexerLockError, ensure_library_schema
+from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
+from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
 log = get_logger("pipeline_history")
 
-#: Max per-step reason strings persisted into ``steps_json`` (§8). A run with
+#: Max per-step reason strings, and reason codes, persisted into ``steps_json`` (§8). A run with
 #: thousands of per-item warnings would otherwise bloat the row; the raw log
 #: tail (``output_tail``) keeps the exhaustive detail.
 _MAX_PERSISTED_REASONS = 20
+
+
+#: Close a ``running`` row now.
+_CLOSE_NOW_SQL = "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+
+#: Close a ``running`` row at its last sign of life: the latest end of its steps, else its start
+#: (``json_each`` refuses a malformed text, hence the ``CASE``).
+_CLOSE_AT_LAST_SIGN_SQL = (
+    "UPDATE pipeline_run SET ended_at = MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at'))"
+    " FROM json_each(CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at)),"
+    " outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+)
+
+#: Library DB paths this process failed to ensure: reported once, then every write skips silently.
+_UNENSURABLE: set[Path] = set()
+
+
+def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
+    """Shape the reason codes of a step for ``steps_json``, saying what the cap cut.
+
+    Args:
+        reasons: The step's reasons, in the order it gave them.
+
+    Returns:
+        One ``{code, params}`` object per reason, those that say a problem first,
+        :data:`_MAX_PERSISTED_REASONS` at most; past it, the last one is ``step.more`` counting
+        the reasons left out.
+    """
+    reasons = sorted(reasons, key=lambda reason: reason.code not in PROBLEM_CODES)
+    if len(reasons) > _MAX_PERSISTED_REASONS:
+        kept = _MAX_PERSISTED_REASONS - 1
+        reasons = [*reasons[:kept], StepReason(StepReasonCode.MORE, {"count": len(reasons) - kept})]
+    return [asdict(reason) for reason in reasons]
+
+
+class _DbMissing(Exception):
+    """The run-history DB file does not exist: a named condition, never a file created empty."""
 
 
 class PipelineRunWriter:
@@ -70,6 +116,42 @@ class PipelineRunWriter:
             db_path: Path to the indexer SQLite database.
         """
         self._db_path = db_path
+
+    def _connect(self) -> sqlite3.Connection:
+        """Open the existing DB for writing — never create it.
+
+        A missing file is first brought to the current schema, once per process, by
+        :func:`~personalscraper.indexer.db.ensure_library_schema` under the indexer's lock: a
+        plain ``sqlite3.connect`` would create an EMPTY file that every write then fails on. A
+        store that cannot be ensured is logged ONCE as ``pipeline_history.library_db_unavailable``
+        and refused silently afterwards; a lock timeout is not memoised (that write is skipped and logged,
+        the next one tries again). A store already at head is a no-op.
+
+        Returns:
+            An open connection, with the newer-schema guard and the PRAGMAs applied.
+
+        Raises:
+            _DbMissing: The DB file does not exist and could not be ensured.
+            sqlite3.Error: The DB cannot be opened.
+        """
+        if not self._db_path.exists():
+            if self._db_path in _UNENSURABLE:
+                raise _DbMissing(str(self._db_path))
+            try:
+                ensure_library_schema(self._db_path)
+            except Exception as exc:
+                # A lock timeout is transient (a scan holds the lock): skip this write, retry on the next.
+                if not isinstance(exc, IndexerLockError):
+                    _UNENSURABLE.add(self._db_path)
+                log.error(
+                    "pipeline_history.library_db_unavailable", db_path=str(self._db_path), error=str(exc), exc_info=True
+                )
+                raise _DbMissing(str(self._db_path)) from exc
+        # mode=rw: SQLite itself refuses to create the file if it vanishes between the check and here.
+        conn = sqlite3.connect(f"{self._db_path.resolve().as_uri()}?mode=rw", uri=True, isolation_level=None)
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        apply_pragmas(conn)
+        return conn
 
     # ------------------------------------------------------------------
     # Public API
@@ -111,8 +193,7 @@ class PipelineRunWriter:
         dry_run_int = 1 if dry_run else 0
         verb = "INSERT OR IGNORE INTO" if if_absent else "INSERT INTO"
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            apply_pragmas(conn)
+            conn = self._connect()
             conn.execute(
                 f"{verb} pipeline_run "
                 "(run_uid, trigger, dry_run, started_at, outcome, steps_json, pid, "
@@ -121,6 +202,8 @@ class PipelineRunWriter:
                 (run_uid, trigger, dry_run_int, started_at, pid, kind, command, options_json),
             )
             conn.commit()
+        except _DbMissing:
+            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
         except Exception:
             log.warning(
                 "pipeline_history.insert_failed",
@@ -132,6 +215,59 @@ class PipelineRunWriter:
                 command=command,
                 exc_info=True,
             )
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def insert_settled(
+        self,
+        run_uid: str,
+        *,
+        trigger: str,
+        started_at: float,
+        ended_at: float,
+        outcome: str,
+        steps: list[dict[str, object]],
+        command: str,
+        options_json: str,
+        error: str | None = None,
+    ) -> bool:
+        """Insert a pipeline run already ended, in one statement: no reader ever sees it ``running``.
+
+        A row already there under *run_uid* stands. Fail-soft — never raises.
+
+        Args:
+            run_uid: Unique run identifier.
+            trigger: How the run was triggered.
+            started_at: When it started, epoch seconds.
+            ended_at: When it ended, epoch seconds.
+            outcome: Final outcome (``'success'``, ``'error'``, or ``'killed'``).
+            steps: Its ``steps_json`` entries, in order.
+            command: The command it is recorded under.
+            options_json: What it says it was asked.
+            error: The error message when ``outcome`` is ``'error'``.
+
+        Returns:
+            Whether the statement committed, a row already there included; ``False`` when it was refused.
+        """
+        try:
+            conn = self._connect()
+            conn.execute(
+                "INSERT OR IGNORE INTO pipeline_run "
+                "(run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, error, "
+                "kind, command, options_json) "
+                "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 'pipeline', ?, ?)",
+                (run_uid, trigger, started_at, ended_at, outcome, json.dumps(steps), error, command, options_json),
+            )
+            conn.commit()
+            return True
+        except _DbMissing:
+            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+        except Exception:
+            log.warning("pipeline_history.insert_settled_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
         finally:
             try:
                 conn.close()
@@ -152,13 +288,14 @@ class PipelineRunWriter:
             pid: OS process ID to store in the row.
         """
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            apply_pragmas(conn)
+            conn = self._connect()
             conn.execute(
                 "UPDATE pipeline_run SET pid = ? WHERE run_uid = ?",
                 (pid, run_uid),
             )
             conn.commit()
+        except _DbMissing:
+            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
         except Exception:
             log.warning(
                 "pipeline_history.update_pid_failed",
@@ -186,6 +323,7 @@ class PipelineRunWriter:
         unmatched_count: int | None = None,
         counts: dict[str, int] | None = None,
         reasons: list[str] | None = None,
+        reason_codes: list[StepReason] | None = None,
     ) -> None:
         """Append a step timing record to the row's ``steps_json`` array.
 
@@ -226,6 +364,9 @@ class PipelineRunWriter:
                 operator sees the "why" after the live WS stream is gone (§8);
                 without this the reasons died with the process and history
                 showed bare counts. ``None``/empty omits the key.
+            reason_codes: The step's :class:`~personalscraper.reports.reasons.StepReason`
+                list, stored beside ``reasons`` under its own key and capped the
+                same, the cut said by ``step.more``. ``None``/empty omits the key.
         """
         entry: dict[str, object] = {
             "name": step_name,
@@ -250,9 +391,10 @@ class PipelineRunWriter:
             # bloat steps_json; the operator needs the representative reasons,
             # not every line (the raw log tail keeps the full detail).
             entry["reasons"] = list(reasons[:_MAX_PERSISTED_REASONS])
+        if reason_codes:
+            entry["reason_codes"] = _capped_reason_codes(reason_codes)
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            apply_pragmas(conn)
+            conn = self._connect()
             row = conn.execute(
                 "SELECT steps_json FROM pipeline_run WHERE run_uid = ?",
                 (run_uid,),
@@ -280,6 +422,8 @@ class PipelineRunWriter:
                 (json.dumps(steps), run_uid),
             )
             conn.commit()
+        except _DbMissing:
+            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
         except Exception:
             log.warning(
                 "pipeline_history.update_step_failed",
@@ -314,13 +458,14 @@ class PipelineRunWriter:
         """
         ended_at = time.time()
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            apply_pragmas(conn)
+            conn = self._connect()
             conn.execute(
                 "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ? WHERE run_uid = ?",
                 (ended_at, outcome, error, output_tail, run_uid),
             )
             conn.commit()
+        except _DbMissing:
+            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
         except Exception:
             log.warning(
                 "pipeline_history.finalize_failed",
@@ -333,3 +478,84 @@ class PipelineRunWriter:
                 conn.close()
             except Exception:
                 pass
+
+    def close_abandoned(self, run_uid: str, outcome: str, *, at_last_sign: bool = False) -> bool:
+        """Close the row of a run whose process died before finalizing it.
+
+        Only a row still ``running`` is written: what the process recorded itself stands. A store
+        that does not exist holds no row, so none is created. Fail-soft — never raises.
+
+        Args:
+            run_uid: Unique run identifier.
+            outcome: Final outcome (``'success'``, ``'error'``, or ``'killed'``).
+            at_last_sign: End it at its last sign of life — the latest end of its steps, else its
+                start — instead of now: a row found long after its process died would otherwise
+                read a run of days.
+
+        Returns:
+            ``True`` when this call closed the row.
+        """
+        if not self._db_path.exists():
+            return False
+        params: tuple[object, ...]
+        if at_last_sign:
+            statement, params = _CLOSE_AT_LAST_SIGN_SQL, (outcome, run_uid)
+        else:
+            statement, params = _CLOSE_NOW_SQL, (time.time(), outcome, run_uid)
+        try:
+            conn = self._connect()
+            closed = conn.execute(statement, params).rowcount
+            conn.commit()
+            return closed > 0
+        except _DbMissing:
+            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+        except Exception:
+            log.warning("pipeline_history.close_abandoned_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def running_runs(self) -> list[tuple[str, int | None]]:
+        """Read every row still ``running`` with its process id — a read that raises, as :meth:`outcome`.
+
+        Returns:
+            ``(run_uid, pid)`` per row; none when the store does not exist.
+
+        Raises:
+            IndexUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
+        """
+        if not self._db_path.exists():
+            return []
+        try:
+            with LibraryIndex(self._db_path).reader() as reader:
+                return reader.running_runs()
+        except sqlite3.Error as exc:
+            raise IndexUnavailable(str(exc)) from exc
+
+    def outcome(self, run_uid: str) -> str | None:
+        """Read the outcome of one run's row — a read of this writer that raises, as :meth:`running_runs`.
+
+        A supervisor settling a silent worker must tell « no row » from « unreadable now »: a
+        locked or broken store is retried, never taken for a missing row, so this read is not
+        fail-soft. It goes through the library's read view (``mode=ro`` and ``query_only``): it
+        can neither write nor create the store, and a store that does not exist holds no row.
+
+        Args:
+            run_uid: Unique run identifier.
+
+        Returns:
+            The row's ``outcome`` (``'running'`` while unfinished); ``None`` when no row has that uid.
+
+        Raises:
+            IndexUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
+        """
+        if not self._db_path.exists():
+            return None
+        try:
+            with LibraryIndex(self._db_path).reader() as reader:
+                return reader.run_outcome(run_uid)
+        except sqlite3.Error as exc:
+            raise IndexUnavailable(str(exc)) from exc

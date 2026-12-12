@@ -1,0 +1,26 @@
+[
+  {
+    "id": "Disk1",
+    "state": "room",
+    "freeBytes": 1800000000000,
+    "totalBytes": 15000000000000
+  },
+  {
+    "id": "Disk2",
+    "state": "nearly_full",
+    "freeBytes": 335000000000,
+    "totalBytes": 4100000000000
+  },
+  {
+    "id": "Disk3",
+    "state": "room",
+    "freeBytes": 906000000000,
+    "totalBytes": 4100000000000
+  },
+  {
+    "id": "Disk4",
+    "state": "room",
+    "freeBytes": 730000000000,
+    "totalBytes": 3100000000000
+  }
+]

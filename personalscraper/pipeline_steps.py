@@ -42,7 +42,7 @@ class DispatchAuthorityKW(TypedDict, total=False):
     recorder: SeedObligationRecorder
 
 
-def resolve_dispatch_authority(app: Any) -> DispatchAuthorityKW:  # noqa: ANN401
+def resolve_dispatch_authority(app: Any) -> DispatchAuthorityKW:
     """Resolve the delete permit + seed-obligation recorder for a dispatch call.
 
     Single owner of the acquire→dispatch injection so BOTH the full-run
@@ -422,7 +422,7 @@ class LegacyCallableStep:
         self.name = name
         self._fn = fn
 
-    def __call__(self, ctx: StepContext) -> Any:  # noqa: ANN401
+    def __call__(self, ctx: StepContext) -> Any:
         """Execute the legacy step, unpacking context to positional args.
 
         Args:
@@ -514,11 +514,9 @@ class StepSpecError(Exception):
     """Raised at import when :data:`STEP_SPECS` disagrees with its sources of truth.
 
     The spec list is validated against the step registry (:data:`DEFAULT_STEPS`)
-    and the typed report contract (:data:`STEP_REPORT_CONTRACT`). Agreement with
-    the web stage catalog (``STEP_TO_STAGE``) is enforced at test tier — the
-    engine must never import ``personalscraper.web`` (layering rule, DESIGN §9).
-    A drift — a typo'd step name, a wrong payload type, a spec/registry mismatch
-    — fails loud at module load rather than at the first pipeline run.
+    and the typed report contract (:data:`STEP_REPORT_CONTRACT`). A drift — a
+    typo'd step name, a wrong payload type, a spec/registry mismatch — fails loud
+    at module load rather than at the first pipeline run.
     """
 
 
@@ -554,12 +552,11 @@ class StepSpec:
     ``Pipeline.run()`` iterates :data:`STEP_SPECS` and drives each step purely
     from its spec — no per-step branching in the orchestrator. Adding a
     hypothetical step touches ONLY three seams: its adapter class, one entry
-    here, and its ``reports/*Details`` dataclass (the operator-owned web stage
-    catalog gains the matching key separately).
+    here, and its ``reports/*Details`` dataclass.
 
     Attributes:
-        name: Step identifier; must be a key of :data:`DEFAULT_STEPS`, of
-            :data:`STEP_REPORT_CONTRACT`, and of the web stage catalog.
+        name: Step identifier; must be a key of :data:`DEFAULT_STEPS` and of
+            :data:`STEP_REPORT_CONTRACT`.
         adapter: The default adapter instance bound to this step (identical to
             ``DEFAULT_STEPS[name]``; per-run overrides are resolved separately
             by :func:`apply_step_overrides`).
@@ -633,10 +630,6 @@ def _validate_step_specs(
     Checks: no duplicate names; the spec order/set equals the step registry;
     every spec name is in the typed report contract; the declared
     ``payload_type`` matches the contract; the ``adapter`` is the registry's.
-
-    Agreement with the web stage catalog (``STEP_TO_STAGE``) is enforced at
-    test tier, not at import time — the engine must never import
-    ``personalscraper.web`` (layering rule, DESIGN §9).
 
     Args:
         specs: The ordered spec list (normally :data:`STEP_SPECS`).

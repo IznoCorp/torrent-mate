@@ -30,11 +30,10 @@ import json
 import pathlib
 import re
 import sys
+from _repo_paths import DESIGN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DESIGN = ROOT / "frontend" / "maquette" / "design"
 THEME = DESIGN / "src" / "styles" / "theme.css"
-PRODUCTION_ENTRY = ROOT / "frontend" / "src" / "styles" / "globals.css"
 
 # The directories the maquette's scan may name. `engine`, `i18n` and `styles`
 # are absent on purpose — see the reason written at the `@source` block itself.
@@ -205,20 +204,7 @@ def main() -> int:
             "false candidate is a NAME that can collide."
         )
 
-    # Hold 3 — production still refuses to scan the maquette. The other end.
-    holds += 1
-    if PRODUCTION_ENTRY.exists():
-        production = _CSS_COMMENT.sub(" ", PRODUCTION_ENTRY.read_text(encoding="utf-8"))
-        if '@source not "../../maquette"' not in production:
-            failures.append(
-                f"  {PRODUCTION_ENTRY.relative_to(ROOT)} no longer excludes the "
-                "maquette from its own scan. The confinement has two ends and "
-                "this is the one that leaked."
-            )
-    else:
-        failures.append(f"  {PRODUCTION_ENTRY} not found — the other end of the confinement cannot be read")
-
-    # Hold 4 — no undeclared collision between a utility and a worn class name.
+    # Hold 3 — no undeclared collision between a utility and a worn class name.
     holds += 1
     utilities = generated_utilities()
     if utilities is None:
@@ -250,7 +236,7 @@ def main() -> int:
             "DECLARED_COLLISIONS with its reason, or rename it."
         )
 
-    # Hold 5 — every declared token actually reaches the built stylesheet.
+    # Hold 4 — every declared token actually reaches the built stylesheet.
     #
     # A plain `@theme` block is TREE-SHAKEN: Tailwind emits only the tokens its
     # own utilities reference, and hand-written CSS spending them through
@@ -281,7 +267,7 @@ def main() -> int:
                 "for as long as anything outside a component reads a token."
             )
 
-    # Hold 6 — no class name is split across a string concatenation.
+    # Hold 5 — no class name is split across a string concatenation.
     #
     # Tailwind's scanner reads CANDIDATES out of raw text. A class broken over
     # `"…" + "…"` exists in no single literal, so it is never generated — and

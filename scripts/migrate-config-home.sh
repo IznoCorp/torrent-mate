@@ -11,7 +11,7 @@ CANONICAL="$HOME/.torrentmate/config"
 CANONICAL_PARENT="$HOME/.torrentmate"
 OLD_CONFIG="$HOME/dev/PersonalScraper/config"
 ECOSYSTEM_JS="$HOME/dev/PersonalScraper/ecosystem.config.js"
-DATA_ROOT="/Users/izno/dev/PersonalScraper/.data"
+DATA_ROOT="$HOME/dev/PersonalScraper/.data"
 
 say() { printf "${GREEN}[migrate-config-home]${NC} %s\n" "$*"; }
 warn() { printf "${YELLOW}[migrate-config-home] WARN${NC} %s\n" "$*" >&2; }
@@ -184,8 +184,8 @@ say "  Copied $(find "$CANONICAL" -type f | wc -l | tr -d ' ') files"
 # ── Step 3: git init + initial commit ──
 say "Step 3/6: Initializing local git repo..."
 git -C "$CANONICAL" init
-git -C "$CANONICAL" config user.email "izno@iznoserver"
-git -C "$CANONICAL" config user.name "IznoServer Config"
+git -C "$CANONICAL" config user.email "$(id -un)@$(hostname -s | tr '[:upper:]' '[:lower:]')"
+git -C "$CANONICAL" config user.name "$(hostname -s) Config"
 # M9c: seed .gitignore so .backups/ churn is never versioned.
 echo ".backups/" > "$CANONICAL/.gitignore"
 git -C "$CANONICAL" add -A
@@ -211,8 +211,8 @@ say "  Updated $ECOSYSTEM_JS"
 say "Step 5/6: Smoke test..."
 
 # Use the prod venv binary if it exists; fall back to dev python3 -m
-if [ -x "/Users/izno/deploy/torrentmate-venv/bin/personalscraper" ]; then
-  SMOKE_PYTHON="/Users/izno/deploy/torrentmate-venv/bin/python"
+if [ -x "$HOME/deploy/torrentmate-venv/bin/personalscraper" ]; then
+  SMOKE_PYTHON="$HOME/deploy/torrentmate-venv/bin/python"
 else
   SMOKE_PYTHON="python3"
 fi

@@ -18,6 +18,7 @@ import requests
 
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_episode_nfo_usable, read_episode_nfo_roots
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.nfo_generator import NFOGenerator
 
 if TYPE_CHECKING:
@@ -25,6 +26,23 @@ if TYPE_CHECKING:
     from personalscraper.scraper.artwork import ArtworkDownloader
 
 log = get_logger("scraper")
+
+
+def _episode_nfo_failed(season: int, episode: int, error: Exception) -> StepReason:
+    """Give the code of an episode NFO that could not be written.
+
+    Args:
+        season: Season number.
+        episode: Episode number (a season pack's first).
+        error: What the write raised; only its class is kept.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(
+        StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
+        {"season": season, "episode": episode, "errorClass": type(error).__name__},
+    )
 
 
 class TvServiceNfoMixin:
@@ -35,10 +53,10 @@ class TvServiceNfoMixin:
     alongside the other mixins via multiple inheritance.
     """
 
-    patterns: "NamingPatterns"
+    patterns: NamingPatterns
     dry_run: bool
-    _nfo: "NFOGenerator"
-    _artwork: "ArtworkDownloader"
+    _nfo: NFOGenerator
+    _artwork: ArtworkDownloader
 
     def _augment_episode_nfo_with_xref(self, nfo_path: Path, info: dict[str, Any]) -> None:
         """Append missing xref ``<uniqueid>`` rows to an existing episode NFO.
@@ -81,6 +99,7 @@ class TvServiceNfoMixin:
         matched: dict[Path, dict[str, Any]],
         show_dir: Path,
         show_data: dict[str, Any],
+        reasons: list[StepReason] | None = None,
     ) -> list[str]:
         """Generate NFO files and download episode thumbnails.
 
@@ -92,11 +111,13 @@ class TvServiceNfoMixin:
             matched: Dict from match_episode_files().
             show_dir: Path to the TV show directory.
             show_data: Full TMDB show details.
+            reasons: Receives the code of each warning, in order.
 
         Returns:
             List of warning strings for any episode NFO write failures.
         """
         warnings: list[str] = []
+        reasons = [] if reasons is None else reasons
         show_title = show_data.get("name", "")
         mpaa = NFOGenerator._extract_fr_rating(show_data, tv=True)
         networks = show_data.get("networks", [])
@@ -118,7 +139,13 @@ class TvServiceNfoMixin:
             # Season packs get a Kodi multi-episode NFO (one <episodedetails>
             # per covered episode) named to the SxxE01-Eyy range.
             if info.get("is_season_pack"):
-                warnings.extend(self._generate_season_pack_nfo(video_path, info, show_dir, show_title, mpaa, studio))
+                pack_reasons: list[StepReason] = []
+                warnings.extend(
+                    self._generate_season_pack_nfo(
+                        video_path, info, show_dir, show_title, mpaa, studio, reasons=pack_reasons
+                    )
+                )
+                reasons.extend(pack_reasons)
                 continue
 
             season_dir_name = self.patterns.format("season_dir", Season=season)
@@ -194,6 +221,7 @@ class TvServiceNfoMixin:
             except Exception as e:
                 log.warning("episode_nfo_failed", season=season, episode=episode, error=str(e), exc_info=True)
                 warnings.append(f"episode_nfo_failed: season={season} episode={episode} reason={e}")
+                reasons.append(_episode_nfo_failed(season, episode, e))
 
             # Download episode thumbnail
             self._download_episode_thumb(still_path, thumb_path, season, episode)
@@ -208,6 +236,7 @@ class TvServiceNfoMixin:
         show_title: str,
         mpaa: str,
         studio: str,
+        reasons: list[StepReason] | None = None,
     ) -> list[str]:
         """Write a single valid ``<episodedetails>`` NFO for a whole-season file.
 
@@ -226,11 +255,13 @@ class TvServiceNfoMixin:
             show_title: Series title for the NFO ``showtitle``.
             mpaa: Content rating string.
             studio: Studio/network name.
+            reasons: Receives the code of each warning, in order.
 
         Returns:
             Warning strings for any NFO write failure (empty on success).
         """
         warnings: list[str] = []
+        reasons = [] if reasons is None else reasons
         season = info["season"]
         ep_start = info["episode"]
         ep_end = info["episode_end"]
@@ -273,9 +304,10 @@ class TvServiceNfoMixin:
             if not self.dry_run:
                 nfo_path.parent.mkdir(parents=True, exist_ok=True)
                 self._nfo.write_nfo(xml, nfo_path)
-        except Exception as e:  # noqa: BLE001 - fail-soft
+        except Exception as e:  # fail-soft
             log.warning("episode_nfo_failed", season=season, episode=ep_start, error=str(e), exc_info=True)
             warnings.append(f"episode_nfo_failed: season={season} episode={ep_start} reason={e}")
+            reasons.append(_episode_nfo_failed(season, ep_start, e))
 
         thumb_name = self.patterns.format(
             "episode_thumb_range",

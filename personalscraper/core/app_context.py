@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
@@ -65,14 +66,20 @@ class AppContext:
             (filled by RP3). Built unconditionally at boot by the composition
             root; ``None`` only in legacy test fixtures that construct
             ``AppContext`` directly without the boundary.
+        tracker_health: The record of every tracker's health (K5), built over ``acquire.db`` and wired into the
+            tracker registry (the factory skips a tracker it holds disabled; the registry reports each
+            search's outcome to it). A process that hears of calls on its bus subscribes it with
+            :func:`~personalscraper.app.composition.attach_tracker_health`. ``None`` only in legacy test fixtures
+            that construct ``AppContext`` directly.
     """
 
     config: Config
     settings: Settings
     event_bus: EventBus
     provider_registry: ProviderRegistry
-    torrent_client: "QBitClient | TransmissionClient | None" = None
-    acquire: "AcquireContext | None" = None  # RP5c — acquisition lobe handle
+    torrent_client: QBitClient | TransmissionClient | None = None
+    acquire: AcquireContext | None = None  # RP5c — acquisition lobe handle
+    tracker_health: TrackerHealth | None = None  # K5 — tracker health record
 
 
 __all__ = ["AppContext"]

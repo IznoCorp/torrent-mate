@@ -29,8 +29,9 @@ once per dispatched film, because the Movie agent does not read the ``.plexmatch
 hint (« L'Odyssée », 2026-12-12) and nothing else compares Plex's guid with the
 folder's id right after a dispatch.
 
-Import direction: maintenance leaf — may import api/ and indexer/; only the Plex
-subscriber imports it (lazily, from the thread that already talks to Plex).
+Import direction: maintenance leaf — may import api/ and indexer/; the CLI,
+:func:`check_folder`'s caller (a tunnel's Plex check) and the Plex subscriber import
+it (lazily, from the thread that already talks to Plex).
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from personalscraper.api.plex import PlexClient, PlexItem
+from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
 
@@ -79,6 +81,8 @@ STATE_NO_IDS = "no_ids"
 STATE_PLEX_ERROR = "plex_error"
 STATE_NO_CANDIDATE = "no_candidate"
 STATE_AMBIGUOUS = "ambiguous"
+#: A sandbox (preprod, dev) shares prod's Plex server: it re-matches no item outside its own roots.
+STATE_OUTSIDE_SANDBOX = "outside_sandbox"
 
 #: Post-dispatch alignment: how often, how far apart, Plex is asked for the
 #: dispatched folder's item. The refresh is asynchronous — Plex scans the folder
@@ -284,6 +288,44 @@ def run_plex_guard(
     return result
 
 
+def check_folder(
+    client: PlexClient,
+    *,
+    folder: Path,
+    kind: str,
+    title: str,
+    original_title: str | None,
+    external_ids: ExternalIds,
+) -> PlexGuardFinding:
+    """Compare Plex's match on one dispatched folder with the identity given, writing nothing.
+
+    The guard's own comparison, for a caller that holds the folder and its identity without the
+    indexer (a tunnel's Plex check). A misaligned item is reported ``misaligned`` as read, no
+    candidate searched: the caller acts on none, and a failed search must not hide what was read.
+
+    Args:
+        client: Plex client.
+        folder: The media folder, as Plex would index it.
+        kind: ``"movie"`` or ``"show"``.
+        title: The title held, which a right guid's displayed title is compared with.
+        original_title: Its original title, when known.
+        external_ids: The provider ids held; the family's canonical one is compared.
+
+    Returns:
+        The finding, its ``item_id`` ``0`` (no indexer item). Never raises: a Plex failure is
+        ``plex_error``.
+    """
+    target = _Target(
+        item_id=0,
+        title=title,
+        kind=kind,
+        dispatch_path=folder,
+        external_ids_json=external_ids.model_dump_json(),
+        original_title=original_title,
+    )
+    return _check_target(client, target, {}, set(), set(), repair=False, resolve=False)
+
+
 def _collect_targets(connection: sqlite3.Connection | None, item_ids: list[int] | None) -> list[_Target]:
     """Build the guard's target list from the indexer DB.
 
@@ -370,7 +412,7 @@ def _canonical_ids(target: _Target) -> tuple[str, str] | None:
             error=type(exc).__name__,
         )
         return None
-    raw_id = getattr(getattr(ids, provider), "series_id")
+    raw_id = getattr(ids, provider).series_id
     if not isinstance(raw_id, str) or raw_id.strip().lower() in _PLACEHOLDER_IDS:
         return None
     return provider, raw_id.strip()
@@ -448,6 +490,7 @@ def _check_target(
     failed_sections: set[str],
     listed_sections: set[str],
     repair: bool,
+    resolve: bool = True,
 ) -> PlexGuardFinding:
     """Produce one item's verdict.
 
@@ -469,6 +512,8 @@ def _check_target(
         listed_sections: Sweep-level set of sections whose listing succeeded
             (their items already live in *path_index*).
         repair: Whether a misaligned item may be re-matched.
+        resolve: Whether a misaligned item's candidates are searched; ``False`` reports it
+            ``misaligned`` as read.
 
     Returns:
         The finding. Never raises.
@@ -528,6 +573,10 @@ def _check_target(
                 base.title_suspect = True
         return base
 
+    if not resolve:
+        base.state = STATE_MISALIGNED
+        return base
+
     # Misaligned: resolve the canonical id to Plex's own candidate. Dry-run
     # reports; repair applies — and only an EXACT resolution (exactly ONE
     # candidate) is ever acted on, because applying the first of several
@@ -541,6 +590,10 @@ def _check_target(
     candidate = candidates[0]
     if not repair:
         base.state = STATE_MISALIGNED
+        return base
+    if not under_own_root(target.dispatch_path):
+        log.warning("plex_guard_outside_sandbox", item_id=target.item_id, path=str(target.dispatch_path))
+        base.state = STATE_OUTSIDE_SANDBOX
         return base
     if not client.match(item.rating_key, candidate):
         return base

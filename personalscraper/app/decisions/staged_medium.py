@@ -1,0 +1,127 @@
+"""The staged medium a decision names: the ``mediaId`` its folder's card serves (row 126).
+
+The contract's ``PendingDecision.mediaId`` and ``SettledDecision.mediaId`` are « the same id its
+folder's card serves in ``QueueCard.mediaId``, derived the same way »: « Ce n'est pas un média » and
+« Corriger » opened from a decision address that id, never the folder's name, which names nothing
+the server knows. So the id is read here from the very rule the staging read cards by
+(:func:`~personalscraper.app.tunnels.read_model.staged_card_journeys`), over the same tunnels and the
+same staging listing — a decision and its card cannot disagree — and is ``None`` where no card names
+the decision's folder: it left the staging, was filed, or was moved aside as no medium.
+
+A decision also names its JOURNEY (row 141): while the staging lists its folder, the journey its
+folder's card serves (``None`` for a card no tunnel carries, and where no card names the folder);
+once the folder left, the latest tunnel opened on its path — the one that filed the medium — and
+``None`` where no tunnel was ever opened there. The journey sheet opened from a
+decision, or from a medium no card serves, reads its ladder by it.
+
+The v1 route serving decisions (K4b P19, row 97) reads both through :meth:`DecisionMedia.places`, one
+call for the whole list, so the tunnels and the staging are read once per answer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from os import PathLike
+from pathlib import PurePosixPath
+
+from personalscraper.app.tunnels.model import Tunnel
+from personalscraper.app.tunnels.read_model import StagedFolderFacts, staged_card_journeys, staging_media_id
+from personalscraper.app.tunnels.repository import TunnelRepository
+
+__all__ = ["DecisionMedia", "DecisionPlaces"]
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionPlaces:
+    """What each decision's folder is, by folder as given.
+
+    Attributes:
+        media_ids: The ``mediaId`` the folder's staging card names, or ``None`` where no card does.
+        journey_ids: The latest tunnel opened on the folder's path, or ``None`` where none was.
+    """
+
+    media_ids: dict[str, str | None]
+    journey_ids: dict[str, str | None]
+
+
+class DecisionMedia:
+    """Reads the staged medium each decision's folder is, as the staging read's cards name it."""
+
+    def __init__(
+        self,
+        tunnels: TunnelRepository,
+        folders: StagedFolderFacts,
+        *,
+        staging_root: str | PathLike[str],
+    ) -> None:
+        """Bind the read to the store and the staging the cards are read from.
+
+        Args:
+            tunnels: The tunnel rows, and the standing reclassifications.
+            folders: The staging's folders.
+            staging_root: The staging root a ``mediaId`` is relative to.
+        """
+        self._tunnels = tunnels
+        self._folders = folders
+        self._staging_root = PurePosixPath(staging_root)
+
+    def media_ids(self, staging_paths: Iterable[str]) -> dict[str, str | None]:
+        """Read the staged medium of each decision's folder.
+
+        Args:
+            staging_paths: The decisions' folders (``scrape_decision.staging_path``), absolute under
+                the staging root or relative to it, NFC or NFD.
+
+        Returns:
+            By folder as given, the ``mediaId`` its card names, or ``None`` where no staging card
+            names that folder.
+        """
+        return self.places(staging_paths).media_ids
+
+    def places(self, staging_paths: Iterable[str]) -> DecisionPlaces:
+        """Read the staged medium and the journey of each decision's folder, the tunnels read once.
+
+        Args:
+            staging_paths: The decisions' folders (``scrape_decision.staging_path``), absolute under
+                the staging root or relative to it, NFC or NFD.
+
+        Returns:
+            By folder as given, the ``mediaId`` its card names and its journey: the card's while
+            the staging lists the folder, else the latest tunnel opened on its path.
+        """
+        tunnels = self._tunnels.listed()
+        staged = {staging_media_id(folder.path, self._staging_root) for folder in self._folders.staged_folders()}
+        named = staged_card_journeys(tunnels, staged, self._tunnels.reclassifications(), self._staging_root)
+        latest = self._latest_on_path(tunnels)
+        media_ids: dict[str, str | None] = {}
+        journey_ids: dict[str, str | None] = {}
+        for path in staging_paths:
+            media_id = staging_media_id(path, self._staging_root)
+            media_ids[path] = media_id if media_id in named else None
+            # A STAGED FOLDER'S JOURNEY IS ITS CARD'S (review of torrent-mate#997, finding 1): a folder
+            # staged again at a filed medium's old name is another medium, and names no filed tunnel.
+            if media_id in staged:
+                journey_ids[path] = named.get(media_id)
+            else:
+                journey_ids[path] = latest.get(media_id)
+        return DecisionPlaces(media_ids=media_ids, journey_ids=journey_ids)
+
+    def _latest_on_path(self, tunnels: Sequence[Tunnel]) -> dict[str, str]:
+        """The latest tunnel opened on each path, filed or not: the journey of a decision whose folder left.
+
+        The path is keyed as a ``mediaId`` is, so an absolute or relative, NFC or NFD path names one
+        folder. A path a later tunnel was opened on is that tunnel's: an older one's journey is
+        another release's.
+
+        Args:
+            tunnels: Every tunnel, the oldest opened first.
+
+        Returns:
+            By the path's ``mediaId``, the id of the latest tunnel opened on it.
+        """
+        return {
+            staging_media_id(tunnel.staging_path, self._staging_root): tunnel.id
+            for tunnel in tunnels
+            if tunnel.staging_path is not None
+        }

@@ -1,0 +1,276 @@
+"""``readTrackers``: one :class:`~personalscraper.app.trackers.model.Tracker` per configured tracker (K5 DESIGN § 2).
+
+``markBrokenObligationSeen`` is here too (DESIGN § 2.3): « broken » is the read's own derivation, so the
+mark is given to exactly the rows the roster lists.
+
+A configured tracker with no client (no base URL in the engine) cannot be switched on and is not
+listed (O-17 A). Every figure is the tracker's own latest reading, or UNKNOWN (NE-DOIT-PAS-1): the
+read makes no tracker call, one client listing, and reads ``acquire.db``. The cross-seed's counts are
+over the pairs the downloads read answers (:class:`~personalscraper.app.trackers.pairs.PairsRead`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from personalscraper.app.trackers.entries import ClientEntries, ClientSession, read_client
+from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS
+from personalscraper.app.trackers.media import composed_title, wanted_by_hash
+from personalscraper.app.trackers.model import (
+    TREND_SPAN_SECONDS,
+    AccountFigures,
+    BrokenObligation,
+    CrossSeedSummary,
+    Disablement,
+    Tracker,
+    Trend,
+)
+from personalscraper.app.trackers.pairs import CROSS_SEED_FAILURES
+from personalscraper.conf.models.api_config import alert_threshold_of
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import ObligationRecord
+    from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead
+    from personalscraper.conf.models.api_config import TrackerProviderConfig
+    from personalscraper.conf.models.config import Config
+
+__all__ = ["TrackerRoster"]
+
+
+class TrackerRoster:
+    """The configured trackers with a client, each with what the engine knows of it."""
+
+    def __init__(
+        self,
+        config: Config,
+        open_store: Callable[[], AcquireStore],
+        session: ClientSession,
+        *,
+        pairs: PairsRead,
+        switches: Callable[[], Config],
+    ) -> None:
+        """Wire the read.
+
+        Args:
+            config: The loaded configuration: trackers and torrent scope.
+            open_store: Opens ``acquire.db`` for one read; the store is closed after it.
+            session: Borrows the download client for one listing.
+            pairs: Reads the origins' cross-seed.
+            switches: The configuration with its cross-seed and upload switches as they are now.
+        """
+        self._config = config
+        self._open_store = open_store
+        self._session = session
+        self._pairs = pairs
+        self._switches = switches
+
+    def read(self) -> tuple[Tracker, ...]:
+        """Read every configured tracker with a client, in the configuration's order.
+
+        With the client down, no pair is counted, and a broken obligation is listed only when the
+        sweep had already seen its torrent gone: nothing is guessed.
+
+        Returns:
+            The trackers.
+        """
+        client = read_client(self._config.torrent, self._session)
+        switches = self._switches()
+        providers = self._config.tracker.providers
+        with closing(self._open_store()) as store:
+            broken = _broken_records(store, client)
+            origins = {} if client is None else self._pairs.read(switches, store, client.entries)
+            pairs = [pair for origin in origins.values() for pair in origin.pairs]
+            return tuple(
+                self._tracker(
+                    store,
+                    name,
+                    provider,
+                    broken.get(name, []),
+                    switches,
+                    [pair for pair in pairs if pair.tracker == name],
+                )
+                for name, provider in providers.items()
+                if name in TRACKER_BASE_URLS
+            )
+
+    def mark_seen(self, tracker: str, info_hash: str, seen_at: int) -> tuple[BrokenObligation, bool] | None:
+        """Mark a tracker's broken obligation on a torrent seen: seen is not gone, it stays listed.
+
+        Args:
+            tracker: The tracker the obligation is owed to.
+            info_hash: The torrent it was owed on, in any letter case.
+            seen_at: Unix epoch seconds; a row already seen keeps its first date.
+
+        Returns:
+            The broken obligation as it now reads, and whether this call is the one that marked it; ``None``
+            when the roster lists no broken obligation of that tracker on that torrent.
+        """
+        if tracker not in self._config.tracker.providers or tracker not in TRACKER_BASE_URLS:
+            return None
+        client = read_client(self._config.torrent, self._session)
+        asked = info_hash.lower()
+        with closing(self._open_store()) as store:
+            rows = [
+                record
+                for record in _broken_records(store, client).get(tracker, [])
+                if record.obligation.info_hash.lower() == asked
+            ]
+            if not rows:
+                return None
+            # The store matches the hash as it was written, which the asked one may not spell.
+            marked = sum(
+                store.seed.mark_breach_seen(written, tracker, seen_at)
+                for written in {record.obligation.info_hash for record in rows}
+            )
+            (broken,) = _broken_obligations(store, rows)
+        return replace(broken, seen=True), marked > 0
+
+    def _tracker(
+        self,
+        store: AcquireStore,
+        name: str,
+        provider: TrackerProviderConfig,
+        broken: Sequence[ObligationRecord],
+        switches: Config,
+        pairs: Sequence[CrossSeedPairView],
+    ) -> Tracker:
+        """Build one tracker.
+
+        Args:
+            store: The open store.
+            name: Its configured name.
+            provider: Its configuration block.
+            broken: Its broken obligations.
+            switches: The configuration with its cross-seed switches as they are now.
+            pairs: The pairs of the client's origins towards it.
+
+        Returns:
+            The tracker.
+        """
+        latest = store.tracker_observations.latest(name)
+        figures = None
+        trend = None
+        if latest is not None:
+            figures = AccountFigures(
+                ratio=latest.ratio,
+                ratio_infinite=latest.ratio_infinite,
+                downloaded_bytes=latest.downloaded_bytes,
+                uploaded_bytes=latest.uploaded_bytes,
+                observed_at=latest.observed_at,
+            )
+            older = store.tracker_observations.newest_before(name, latest.observed_at - TREND_SPAN_SECONDS)
+            trend = Trend.of(latest, older)
+
+        health = store.tracker_health.get(name)
+        disabled = None
+        if health is not None and health.disabled_reason is not None:
+            disabled = Disablement(
+                by="failure",
+                reason=health.disabled_reason,
+                message=health.disabled_message,
+                since=health.disabled_since,
+            )
+        elif not provider.enabled:
+            disabled = Disablement(by="operator", reason=None, message=None, since=None)
+
+        return Tracker(
+            name=name,
+            figures=figures,
+            trend=trend,
+            alert_threshold=alert_threshold_of(provider),
+            broken_obligations=_broken_obligations(store, broken),
+            enabled=provider.enabled,
+            disabled=disabled,
+            cross_seed=CrossSeedSummary(
+                enabled=switches.tracker.providers[name].cross_seed,
+                accepts_uploads=switches.tracker.providers[name].accepts_uploads,
+                engine_enabled=switches.cross_seed.enabled,
+                active=sum(1 for pair in pairs if pair.state == "active"),
+                failed=sum(1 for pair in pairs if pair.state == "error" and pair.reason in CROSS_SEED_FAILURES),
+                last_injected_at=_last_injection(store, name),
+            ),
+            reachable=health is None or health.reachable,
+            unreachable_since=None if health is None else health.unreachable_since,
+        )
+
+
+def _last_injection(store: AcquireStore, tracker: str) -> float | None:
+    """Read when something was last injected onto a tracker.
+
+    Every stored pair counts, whether its origin is still in the client or not: it is history.
+
+    Args:
+        store: The open store.
+        tracker: The tracker.
+
+    Returns:
+        Unix epoch seconds of the latest injection among its running and stopped pairs, ``None`` when
+        none ever happened.
+    """
+    dates = [
+        pair.at
+        for pair in store.cross_seed_pairs.of_tracker(tracker)
+        # A pair stopped while it was only being attempted holds no candidate, or the reason it failed for.
+        if pair.at is not None
+        and (pair.state == "active" or (pair.state == "stopped" and pair.candidate is not None and pair.reason is None))
+    ]
+    return max(dates, default=None)
+
+
+def _broken_records(store: AcquireStore, client: ClientEntries | None) -> dict[str, list[ObligationRecord]]:
+    """Read the breached obligations whose torrent left the client, by tracker.
+
+    Args:
+        store: The open store.
+        client: The client's listing; ``None`` falls back to the sweep's own record of the absence.
+
+    Returns:
+        Tracker name → its broken rows, newest first.
+    """
+    broken: dict[str, list[ObligationRecord]] = {}
+    for record in store.seed.list_records():
+        obligation = record.obligation
+        if obligation.breached_at is None:
+            continue
+        if client is not None:
+            gone = obligation.info_hash.lower() not in client.held
+        else:
+            gone = obligation.absent_since is not None or obligation.released_at is not None
+        if gone:
+            broken.setdefault(obligation.source_tracker, []).append(record)
+    return broken
+
+
+def _broken_obligations(store: AcquireStore, records: Sequence[ObligationRecord]) -> tuple[BrokenObligation, ...]:
+    """Compose a tracker's broken obligations, one per torrent.
+
+    Several rows of one torrent are one broken obligation: dated by the latest breach, seen only
+    when every row of it was seen (``mark_breach_seen`` marks them together).
+
+    Args:
+        store: The open store.
+        records: The tracker's broken rows.
+
+    Returns:
+        The broken obligations, in the rows' order.
+    """
+    by_hash: dict[str, list[ObligationRecord]] = {}
+    for record in records:
+        by_hash.setdefault(record.obligation.info_hash.lower(), []).append(record)
+    wanted = wanted_by_hash(store, by_hash)
+    result = []
+    for info_hash, rows in by_hash.items():
+        path = next((row.obligation.dispatched_path for row in rows if row.obligation.dispatched_path), None)
+        result.append(
+            BrokenObligation(
+                info_hash=info_hash,
+                title=composed_title(store, wanted.get(info_hash), path) or info_hash,
+                broken_at=max(row.obligation.breached_at or 0 for row in rows),
+                seen=all(row.breach_seen_at is not None for row in rows),
+            )
+        )
+    return tuple(result)

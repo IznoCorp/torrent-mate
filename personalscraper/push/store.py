@@ -1,15 +1,20 @@
 """Push subscriptions — one FCM registration token per browser per device, owned by one account.
 
 The subscriptions live in the environment's ``app`` store (Q2, 2026-10-01: one file per
-environment — ``app-dev.db``, ``app-staging.db``, ``app.db``); that store does not exist
-yet, so this module ships the table's DDL for K0's baseline and an implementation over a
-connection it is GIVEN. Nothing here opens a file. The foreign key to the accounts table
-lands with K1; until then ``account_id`` is K1's account key as text.
+environment — ``app-dev.db``, ``app-staging.db``, ``app.db``); the table is created by the
+``app`` store's baseline migration (``app/store/migrations/001_baseline.sql``), and this
+module is an implementation over a connection it is GIVEN. Nothing here opens a file.
+``account_id`` is a foreign key to the accounts table (``003_push_account_fk.sql``): deleting
+an account deletes its subscriptions.
 
 Rules the store keeps:
 
 - **one browser, one owner** — a token is UNIQUE; presented by another account, it moves to
   that account (the browser was signed into another account) and is un-revoked;
+- **a device is its session's** — registered with the session that sent the token, it is revoked
+  as ``signed_out`` when that session ends (``025_push_subscription_session.sql``);
+- **a dead token stays dead** — one revoked as ``token_dead`` is refused when presented again
+  (:class:`DeadTokenError`): FCM never delivers to it, and a browser's SDK may still hand it back;
 - **the client re-sends its token at every start** (Firebase's monthly refresh, and iOS
   reading the permission as ``default`` after a reload): ``upsert`` refreshes ``refreshed_at``;
 - **a revoked subscription is never sent to**; ``revoke_stale`` retires those not refreshed
@@ -23,10 +28,12 @@ keeps it out of its ``repr``.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal, Protocol, get_args
+from typing import Literal, Protocol, get_args
 
 from personalscraper.api.notify.fcm import PushOutcome, PushResult
+from personalscraper.core.sqlite import serialised
 
 PushPlatform = Literal["android", "ios", "desktop", "unknown"]
 RevokeReason = Literal["token_dead", "unregistered", "signed_out", "stale"]
@@ -38,13 +45,17 @@ STALE_AFTER_SECONDS = 270 * 86_400
 _FAILURES = frozenset({PushOutcome.REJECTED, PushOutcome.UNREACHABLE})
 
 
+class DeadTokenError(Exception):
+    """A token FCM declared dead was presented again (the message carries no token)."""
+
+
 @dataclass(frozen=True)
 class PushSubscription:
     """One subscription row.
 
     Attributes:
         id: Row id.
-        account_id: K1's account key.
+        account_id: Foreign key to ``account.id``; deleting the account deletes the row.
         token: The FCM registration token — kept out of ``repr``.
         platform: ``android`` / ``ios`` / ``desktop`` / ``unknown``.
         user_agent: The browser's user agent, as the client sent it.
@@ -75,9 +86,20 @@ class PushSubscriptionStore(Protocol):
     """Where an environment's push subscriptions are kept."""
 
     def upsert(
-        self, *, account_id: str, token: str, platform: PushPlatform, user_agent: str | None, now: float
+        self,
+        *,
+        account_id: str,
+        token: str,
+        platform: PushPlatform,
+        user_agent: str | None,
+        now: float,
+        session_id: int | None = None,
     ) -> PushSubscription:
-        """Creates a subscription, or refreshes it, moving it to the presenting account and un-revoking it."""
+        """Creates a subscription, or refreshes it, moving it to the presenting account and session.
+
+        It is un-revoked, unless the session it is presented under has ended. Raises
+        :class:`DeadTokenError` for a token revoked as ``token_dead``, which stays as it was.
+        """
         ...
 
     def live_for(self, account_id: str) -> list[PushSubscription]:
@@ -86,6 +108,10 @@ class PushSubscriptionStore(Protocol):
 
     def revoke(self, token: str, *, reason: RevokeReason, now: float) -> None:
         """Stops sending to a token (a no-op when unknown or already revoked)."""
+        ...
+
+    def unregister(self, *, account_id: str, token: str, now: float) -> bool:
+        """Revokes an account's own live token; False when the account holds no such one."""
         ...
 
     def record(self, token: str, result: PushResult, *, now: float) -> None:
@@ -104,50 +130,18 @@ _COLUMNS = (
 
 
 class SqlitePushSubscriptionStore:
-    """:class:`PushSubscriptionStore` over a ``sqlite3.Connection`` it is given.
+    """:class:`PushSubscriptionStore` over a ``sqlite3.Connection`` it is given."""
 
-    Attributes:
-        DDL: The table and its index, for K0's ``app`` baseline.
-    """
-
-    DDL: ClassVar[str] = """
-CREATE TABLE IF NOT EXISTS push_subscription (
-    id              INTEGER PRIMARY KEY,
-    account_id      TEXT    NOT NULL,
-    token           TEXT    NOT NULL UNIQUE,
-    platform        TEXT    NOT NULL CHECK (platform IN ('android', 'ios', 'desktop', 'unknown')),
-    user_agent      TEXT,
-    created_at      REAL    NOT NULL,
-    refreshed_at    REAL    NOT NULL,
-    last_sent_at    REAL,
-    last_outcome    TEXT,
-    failure_count   INTEGER NOT NULL DEFAULT 0,
-    revoked_at      REAL,
-    revoked_reason  TEXT CHECK (revoked_reason IN ('token_dead', 'unregistered', 'signed_out', 'stale'))
-);
-CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(account_id) WHERE revoked_at IS NULL;
-"""
-
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, *, lock: threading.RLock | None = None) -> None:
         """Wraps a connection; creates nothing.
 
         Args:
             conn: An open connection to the environment's ``app`` store (``:memory:`` in tests).
+            lock: The lock every user of ``conn`` holds around it (the store's); a lock of
+                its own when ``conn`` is this store's alone.
         """
         self._conn = conn
-
-    @classmethod
-    def install(cls, conn: sqlite3.Connection) -> SqlitePushSubscriptionStore:
-        """Creates the table when absent and returns the store — tests and K0's baseline.
-
-        Args:
-            conn: The connection.
-
-        Returns:
-            The store over it.
-        """
-        conn.executescript(cls.DDL)
-        return cls(conn)
+        self._lock = lock if lock is not None else threading.RLock()
 
     def _one(self, token: str) -> PushSubscription:
         """Reads one subscription by token.
@@ -166,12 +160,22 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
             raise LookupError("no push subscription for that token")
         return PushSubscription(*row)
 
+    @serialised
     def upsert(
-        self, *, account_id: str, token: str, platform: PushPlatform, user_agent: str | None, now: float
+        self,
+        *,
+        account_id: str,
+        token: str,
+        platform: PushPlatform,
+        user_agent: str | None,
+        now: float,
+        session_id: int | None = None,
     ) -> PushSubscription:
-        """Creates a subscription, or refreshes it, moving it to the presenting account and un-revoking it.
+        """Creates a subscription, or refreshes it, moving it to the presenting account and session.
 
-        A subscription revoked or moved to another account starts its failure count afresh.
+        A subscription revoked or moved to another account starts its failure count afresh. It is
+        un-revoked, unless the session has ended meanwhile (a sign-out in flight): it is then stored
+        revoked as ``signed_out``, read in the same statement as the write.
 
         Args:
             account_id: The account presenting the token.
@@ -179,20 +183,29 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
             platform: The device's platform.
             user_agent: The browser's user agent.
             now: Epoch seconds.
+            session_id: The session the token was sent under; None ties it to none.
 
         Returns:
             The subscription as stored.
 
         Raises:
             ValueError: An unknown platform.
+            DeadTokenError: The token was revoked as ``token_dead``; nothing is written.
         """
         if platform not in get_args(PushPlatform):
             raise ValueError(f"unknown push platform {platform!r}")
         with self._conn:
-            self._conn.execute(
+            cursor = self._conn.execute(
                 """
-                INSERT INTO push_subscription (account_id, token, platform, user_agent, created_at, refreshed_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO push_subscription (
+                    account_id, token, platform, user_agent, created_at, refreshed_at, session_id,
+                    revoked_at, revoked_reason
+                )
+                VALUES (
+                    ?, ?, ?, ?, ?, ?, ?,
+                    (SELECT revoked_at FROM session WHERE id = ?),
+                    (SELECT 'signed_out' FROM session WHERE id = ? AND revoked_at IS NOT NULL)
+                )
                 ON CONFLICT(token) DO UPDATE SET
                     failure_count = CASE
                         WHEN push_subscription.revoked_at IS NOT NULL
@@ -202,13 +215,18 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
                     platform = excluded.platform,
                     user_agent = excluded.user_agent,
                     refreshed_at = excluded.refreshed_at,
-                    revoked_at = NULL,
-                    revoked_reason = NULL
+                    session_id = excluded.session_id,
+                    revoked_at = excluded.revoked_at,
+                    revoked_reason = excluded.revoked_reason
+                WHERE push_subscription.revoked_reason IS NOT 'token_dead'
                 """,
-                (account_id, token, platform, user_agent, now, now),
+                (account_id, token, platform, user_agent, now, now, session_id, session_id, session_id),
             )
+        if cursor.rowcount == 0:
+            raise DeadTokenError("FCM declared this token dead")
         return self._one(token)
 
+    @serialised
     def live_for(self, account_id: str) -> list[PushSubscription]:
         """Returns the account's subscriptions that are not revoked, oldest first.
 
@@ -224,6 +242,7 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
         ).fetchall()
         return [PushSubscription(*row) for row in rows]
 
+    @serialised
     def revoke(self, token: str, *, reason: RevokeReason, now: float) -> None:
         """Stops sending to a token; a no-op when unknown or already revoked (the first reason stays).
 
@@ -239,6 +258,30 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
                 (now, reason, token),
             )
 
+    @serialised
+    def unregister(self, *, account_id: str, token: str, now: float) -> bool:
+        """Revokes, as ``unregistered``, a live token the account holds.
+
+        The ownership is part of the write: a token that moved to another account in the meantime
+        is left alone.
+
+        Args:
+            account_id: The account asking.
+            token: The registration token.
+            now: Epoch seconds.
+
+        Returns:
+            True when it was revoked; False when the account holds no such live token.
+        """
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE push_subscription SET revoked_at = ?, revoked_reason = 'unregistered' "
+                "WHERE token = ? AND account_id = ? AND revoked_at IS NULL",
+                (now, token, account_id),
+            )
+        return cursor.rowcount > 0
+
+    @serialised
     def record(self, token: str, result: PushResult, *, now: float) -> None:
         """Records one send's outcome.
 
@@ -264,6 +307,7 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
                 (now, result.outcome.value, token),
             )
 
+    @serialised
     def revoke_stale(self, *, not_refreshed_since: float, now: float) -> int:
         """Revokes every live subscription not refreshed since a moment, as ``stale``.
 
@@ -285,6 +329,7 @@ CREATE INDEX IF NOT EXISTS push_subscription_account ON push_subscription(accoun
 
 __all__ = [
     "STALE_AFTER_SECONDS",
+    "DeadTokenError",
     "PushPlatform",
     "PushSubscription",
     "PushSubscriptionStore",

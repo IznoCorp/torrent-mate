@@ -32,6 +32,7 @@ Examples:
 
 from __future__ import annotations
 
+import os
 import re as _re
 import typing
 import xml.etree.ElementTree as _ET
@@ -44,8 +45,16 @@ import typer
 from personalscraper._fs_utils import is_apple_double
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
+from personalscraper.commands.library._trial import emit_with_trial, would_rewrite
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
+from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.i18n import t
+from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
+from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.io_utils import _atomic_write_bytes
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
@@ -65,6 +74,7 @@ _Outcome = Literal[
     "skipped_apple_double",
     "backup_failed",
     "truncate_failed",
+    "preprod_refused",
     "nfo_unreadable",
     "ambiguous_nfo",
 ]
@@ -92,6 +102,7 @@ class FixNfoStats(CliFixStatsMixin):
     skipped_apple_double: int = 0
     backup_failed: int = 0
     truncate_failed: int = 0
+    preprod_refused: int = 0
     nfo_unreadable: int = 0
     ambiguous_nfo: int = 0
 
@@ -197,13 +208,15 @@ def _resolve_nfo_path(dispatch_path: str, kind: str) -> tuple[Path | None, Liter
     return nfo_files[0], "ok"
 
 
-@app.command("library-fix-nfo")
+@app.command(
+    "library-fix-nfo", help=t("cli_library.fix_nfo.command_help", tvshow_close="</tvshow>", movie_close="</movie>")
+)
 @handle_cli_errors
 def library_fix_nfo(
     ctx: typer.Context,
-    apply: bool = typer.Option(False, "--apply", help="Apply fixes (default: dry-run preview)."),
-    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.json5 or config dir."),
-    db: Path | None = typer.Option(None, "--db", help="Path to library.db (overrides config)."),
+    apply: bool = typer.Option(False, "--apply", help=t("cli_library.fix_nfo.apply_help")),
+    config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.fix_nfo.config_help")),
+    db: Path | None = typer.Option(None, "--db", help=t("cli_library.fix_nfo.db_help")),
 ) -> None:
     """Repair NFO files broken by trailing content after root XML close tag.
 
@@ -214,7 +227,9 @@ def library_fix_nfo(
     media-domain URLs (typically redundant TVDB series-page links from legacy
     scrapers), the command truncates the file after the root close tag.
 
-    Dry-run by default — use ``--apply`` to mutate files.
+    Dry-run by default — use ``--apply`` to mutate files. Every rewrite is journaled under the run
+    named by ``PERSONALSCRAPER_RUN_UID`` when the maintenance runner launched the command, under none
+    otherwise.
     """
     import sqlite3 as _sqlite3  # noqa: PLC0415
 
@@ -227,12 +242,13 @@ def library_fix_nfo(
     elif cfg.indexer.db_path is not None:
         db_path = Path(cfg.indexer.db_path)
     else:
-        typer.echo("indexer.db_path is not configured", err=True)
+        typer.echo(t("cli_library.fix_nfo.db_path_not_configured"), err=True)
         raise typer.Exit(code=1)
 
     from personalscraper.indexer.db import _apply_pragmas as _db_apply_pragmas  # noqa: PLC0415
 
     conn = _sqlite3.connect(str(db_path))
+    refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
     _db_apply_pragmas(conn)
     conn.row_factory = _sqlite3.Row
     try:
@@ -246,6 +262,17 @@ def library_fix_nfo(
         conn.close()
 
     stats = FixNfoStats(items_scanned=len(rows))
+    # The maintenance runner names its run here (v0's and the v1 worker's alike); a fix typed by
+    # hand has no run row, so its journal rows name none rather than a phantom uid.
+    run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID") or None
+    trial: list[str] = []
+    # The command reads the index's folders, not the disks: an absent disk would only look like absent NFOs.
+    folders = [Path(row["dispatch_path"]) for row in rows]
+    unread = [
+        Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED)
+        for disk in cfg.disks
+        if not is_mounted(disk.path) and any(folder.is_relative_to(disk.path) for folder in folders)
+    ]
 
     log.info("nfo_fix_scan_started", items_count=len(rows))
 
@@ -254,6 +281,18 @@ def library_fix_nfo(
         kind: str = row["kind"]
         title: str = row["title"]
         dispatch_path: str = row["dispatch_path"]
+
+        # A folder that is there but cannot be listed would pass for one without an NFO.
+        try:
+            with os.scandir(dispatch_path):
+                pass
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError as exc:
+            stats.inc("nfo_unreadable")
+            unread.append(Unread(dispatch_path, UnreadReason.FOLDER))
+            log.warning("nfo_fix_folder_unreadable", item_id=item_id, title=title, error=str(exc))
+            continue
 
         nfo_path, reason = _resolve_nfo_path(dispatch_path, kind)
         if nfo_path is None:
@@ -276,13 +315,14 @@ def library_fix_nfo(
         # Fast path: already well-formed.  NFO files are local and trusted —
         # the XXE risk from xml.etree.ElementTree does not apply.
         try:
-            _ET.parse(str(nfo_path))  # noqa: S314
+            _ET.parse(str(nfo_path))
             stats.inc("already_ok")
             continue
         except _ET.ParseError:
             pass
         except OSError:
             stats.inc("nfo_unreadable")
+            unread.append(Unread(str(nfo_path), UnreadReason.NFO))
             log.warning(
                 "nfo_fix_read_failed",
                 item_id=item_id,
@@ -296,6 +336,7 @@ def library_fix_nfo(
             data = nfo_path.read_bytes()
         except OSError:
             stats.inc("nfo_unreadable")
+            unread.append(Unread(str(nfo_path), UnreadReason.NFO))
             log.warning(
                 "nfo_fix_read_bytes_failed",
                 item_id=item_id,
@@ -341,7 +382,7 @@ def library_fix_nfo(
             truncated += b"\n"
         # Post-truncation re-parse — local trusted NFO, XXE not applicable.
         try:
-            _ET.fromstring(truncated)  # noqa: S314
+            _ET.fromstring(truncated)
         except _ET.ParseError as exc:
             stats.inc("still_malformed")
             log.warning(
@@ -354,9 +395,17 @@ def library_fix_nfo(
             continue
 
         bytes_trimmed = len(data) - cutoff
+        bak_path = nfo_path.with_suffix(nfo_path.suffix + ".bak")
 
         if apply:
-            bak_path = nfo_path.with_suffix(nfo_path.suffix + ".bak")
+            # Sandbox guard (a no-op in prod): the NFO and its backup stay inside the sandbox's roots.
+            try:
+                assert_within_sandbox(cfg, nfo_path)
+            except SandboxGuardError as exc:
+                stats.inc("preprod_refused")
+                log.error("nfo_fix_preprod_refused", item_id=item_id, nfo=str(nfo_path), error=str(exc))
+                continue
+            bak_replaced = bak_path.exists()
             try:
                 bak_path.write_bytes(data)
             except OSError:
@@ -369,14 +418,24 @@ def library_fix_nfo(
                     bak=str(bak_path),
                 )
                 continue
+            if bak_replaced:
+                record_destruction(
+                    db_path,
+                    op=OP_METADATA_REFRESH,
+                    path=bak_path,
+                    actor="maintenance",
+                    detail="library-fix-nfo: previous NFO backup replaced",
+                    run_uid=run_uid,
+                )
 
             try:
-                nfo_path.write_bytes(truncated)
+                # Atomic: a write that fails on the way (a full disk) leaves the NFO
+                # whole, so the .bak holds nothing more than it and can go.
+                _atomic_write_bytes(nfo_path, truncated)
             except OSError as exc:
-                # Truncation write failed AFTER backup succeeded — without
-                # the wrapper an OSError here would abort the entire loop
-                # mid-pass, losing every accumulated stat and leaving the
-                # .bak as an orphan. Count it, clean the orphan, continue.
+                # Without the wrapper an OSError here would abort the entire loop
+                # mid-pass, losing every accumulated stat and leaving the .bak as
+                # an orphan. Count it, clean the orphan, continue.
                 stats.inc("truncate_failed")
                 log.warning(
                     "nfo_fix_truncate_failed",
@@ -397,6 +456,14 @@ def library_fix_nfo(
                         error_type=type(unlink_exc).__name__,
                     )
                 continue
+            record_destruction(
+                db_path,
+                op=OP_METADATA_REFRESH,
+                path=nfo_path,
+                actor="maintenance",
+                detail="library-fix-nfo: trailing content cut from the NFO",
+                run_uid=run_uid,
+            )
             log.info(
                 "nfo_fix_truncate",
                 item_id=item_id,
@@ -405,8 +472,11 @@ def library_fix_nfo(
                 bytes_trimmed=bytes_trimmed,
             )
 
+        if not apply:
+            trial.extend(would_rewrite(one) for one in (nfo_path, bak_path) if one.exists())
         stats.inc("fixed")
 
     log.info("nfo_fix_done", stats=stats.to_log_dict())
 
-    emit(stats.snapshot().to_cli_json(apply=apply))
+    nothing = t("cli_library.trial.nothing_rewritten")
+    emit_with_trial(stats.snapshot().to_cli_json(apply=apply), trial, nothing=nothing, unread=[] if apply else unread)

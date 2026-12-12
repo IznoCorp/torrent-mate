@@ -990,7 +990,7 @@ class TestEnqueueCoherenceFixes:
         """F10/F17 — a restored_from_db item is NOT enqueued even if it carried candidates.
 
         Movie service now clears decision_candidates/decision_trigger on a
-        successful restore; the shared ``_is_enqueued`` predicate excludes it.
+        successful restore; the shared ``is_enqueued`` predicate excludes it.
         """
         import sqlite3
 

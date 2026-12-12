@@ -19,6 +19,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import run_dispatch
 from tests._media_files import write_placeholder_media
+from tests._provider_ids import write_id_nfo
 
 # Minimum video size (bytes) to pass the verify "sample" size check (100 MB).
 _MIN_VIDEO_BYTES = 100 * 1024 * 1024 + 1
@@ -119,6 +120,7 @@ def test_dispatch_replaces_existing_movie(
     # Seed an "old" small file to be replaced.
     old_file = existing_movie_dir / "old_small_file.mkv"
     old_file.write_bytes(b"x" * 5)
+    write_id_nfo(existing_movie_dir, provider_id="54321")  # the staging movie's TMDB id
 
     # Ensure data_dir exists for indexer state.
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)

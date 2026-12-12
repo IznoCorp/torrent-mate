@@ -2,7 +2,7 @@
 
 Contract: the operator's words of 2026-09-29 17:36 and his rulings Q5 and Q6 of the same evening
 (`docs/features/maquette-conformity/rulings-2026-09-29.md` §§ Q5, Q6), read against the conformity
-reading's § A.3 (`/Users/izno/dev/review-archive/conformity-80/REPORT.md`). Verbatim:
+reading's § A.3 (`~/dev/review-archive/conformity-80/REPORT.md`). Verbatim:
 
 - 17:36: « Lors d'une récupération d'une saison entière sur une série suivit, on doit pouvoir voir qu'une
   récupération de saison à été lancé et est en cours, et on doit s'assuré qu'aucun téléchargement d'épisode de la

@@ -9,6 +9,7 @@ because the path row was never deleted.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 from unittest.mock import patch
@@ -87,6 +88,19 @@ def test_reconcile_path_missing_finds_phantom_path(tmp_path, test_config) -> Non
         f"Expected >= 1 phantom path, got path_missing_count={data['path_missing_count']}: {data}"
     )
     assert data["total_findings"] >= 1
+
+
+def test_reconcile_readable_format_lists_the_phantom_path_sample(tmp_path, test_config) -> None:
+    """The default (readable) output prints the sampled ids of a finding: they are numbers."""
+    db_path = make_synthetic_db(tmp_path)
+    _, path_id = _seed_db_with_phantom_path(db_path, tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-reconcile", "--scope", "path_missing"])
+
+    assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+    assert f"  {path_id}" in re.sub(r"\x1b\[[0-9;]*m", "", result.output).splitlines()
 
 
 def test_reconcile_scope_filter_limits_detection(tmp_path, test_config) -> None:
