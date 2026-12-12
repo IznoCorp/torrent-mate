@@ -36,7 +36,10 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
 RUNGS = WORDS["surfaces"]["ladder"]["rungs"]
 ORDER = [stage["rung"] for stage in json.loads((SOURCE / "mocks/seeds/journey-stages.json").read_text(encoding="utf-8"))]
-PAST_IDENTIFIED = {RUNGS[rung] for rung in ORDER[ORDER.index("identified") + 1:]}
+# THE CHIP names the rung the card stands on in the present while it is not finished, in the past once
+# it is (operator, 2026-12-12, ruling A of row 415): either tense is a rung past « identifié ».
+IN_PROGRESS = WORDS["surfaces"]["ladder"]["rungsInProgress"]
+PAST_IDENTIFIED = {words[rung] for rung in ORDER[ORDER.index("identified") + 1:] for words in (RUNGS, IN_PROGRESS)}
 BY_OPERATOR = WORDS["surfaces"]["decision"]["byOperator"].split("{{")[0]
 
 # The pick waits out its undo window before it is sent (`lib/queue.ts`).

@@ -2334,6 +2334,16 @@
         "shelved": "rangé",
         "verified": "vérifié dans Plex"
       },
+      "rungsInProgress": {
+        "requested": "demande",
+        "searched": "recherche",
+        "grabbed": "attrape",
+        "downloading": "téléchargement",
+        "arrived": "arrive",
+        "identified": "identification",
+        "shelved": "rangement",
+        "verified": "vérification dans Plex"
+      },
       "steps": {
         "sorted": "trié",
         "enriched": "enrichi",

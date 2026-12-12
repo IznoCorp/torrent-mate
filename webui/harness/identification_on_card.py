@@ -10,8 +10,9 @@ WHAT IS READ, on « En cours » (`acq-card-rungs`), for the card the layer lays 
   1. the medium's own journey read (`/api/v1/acquisition/journeys/{journeyId}`, by the
      key its card serves — K4b-G1) holds
      the rung « identifié » in the state `now`;
-  2. its card's chip names that rung, in the running tone — never done, never
-     blocked;
+  2. its card's chip names that rung, in the present tense (« identification »,
+     the rung is running; « identifié » is for a finished one — operator, 2026-12-12,
+     ruling A of row 415), in the running tone — never done, never blocked;
   3. its journey sheet draws the same rung running, with the running rung's
      words (« en cours depuis … »);
   4. nothing asks a global activity: no call to `/api/v1/decisions/activity`, and
@@ -27,6 +28,8 @@ from playwright.async_api import async_playwright
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
 IDENTIFIED = WORDS["surfaces"]["ladder"]["rungs"]["identified"]
+# THE CHIP names the rung running in the present; the sheet's row keeps the past-tense name.
+IDENTIFYING = WORDS["surfaces"]["ladder"]["rungsInProgress"]["identified"]
 SUBJECT = "Furious"
 SHIPPED = [path for path in SOURCE.rglob("*") if path.suffix in {".ts", ".tsx"}
            and "node_modules" not in path.parts]
@@ -80,8 +83,8 @@ async def main():
         rung = next((stage for stage in seen["stages"] or [] if stage["rung"] == "identified"), None)
         journal.check("its own journey holds « identifié » running", rung is not None and rung["state"] == "now",
                       str(rung))
-        journal.check("its card's chip names « identifié », in the running tone",
-                      any(chip["label"] == IDENTIFIED and chip["tone"] == "info" for chip in seen["chips"]),
+        journal.check("its card's chip names « identification », in the running tone",
+                      any(chip["label"] == IDENTIFYING and chip["tone"] == "info" for chip in seen["chips"]),
                       str(seen["chips"]))
 
         await page.evaluate("(subject) => window.__panel.produce('journey', subject)", SUBJECT)

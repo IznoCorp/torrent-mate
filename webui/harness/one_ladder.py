@@ -48,6 +48,12 @@ carrying no match to confirm joins neither list.
    it, took it or downloaded it: on its card the four rungs before « arrivé »
    are not passed.
 
+THE CHIP'S TENSE (operator, 2026-12-12, ruling A of row 415): the card's chip names the current
+rung in the PRESENT while it has not run yet or is running (« 5 sur 8 · arrive », « 7 sur 8 ·
+rangement ») and in the PAST once it is done (« arrivé », « rangé »). A rung waiting, stopped or
+set aside keeps its past-tense name. The journey sheet names every rung, whichever its state, so
+it keeps the past-tense list.
+
 THE CURRENT RUNG, RE-READ OUT LOUD: it was the first cell not passed. A rung
 the row never lived now precedes the passed ones, so the current rung is the one
 in motion, waiting or stopped, else the one after the last passed — on the card
@@ -170,8 +176,23 @@ async def go(page, journal, state):
 
 
 def rung_name(key):
-    """The name a rung is drawn under."""
+    """The name a rung is drawn under on the journey sheet (always the past tense)."""
     return LADDER["rungs"].get(key, key)
+
+
+def chip_name(key, state):
+    """The name a card's chip draws a rung under, by the rung's state.
+
+    Args:
+        key: The rung's key.
+        state: The rung's state on the card or the sheet.
+
+    Returns:
+        The present-tense name of a rung to run or running, the past-tense one of any other.
+    """
+    if state in ("now", PENDING):
+        return LADDER["rungsInProgress"].get(key, key)
+    return rung_name(key)
 
 
 def step_name(key):
@@ -204,7 +225,7 @@ async def main():
                 "{{position}}", str(position + 1)).replace("{{count}}", str(len(RUNGS)))
             journal.check(
                 f"« {card['title']} » names its current rung whole, after its figure",
-                named(card["rung"]) == rung_name(RUNGS[position]) and card["rungWhole"]
+                named(card["rung"]) == chip_name(RUNGS[position], card["states"][position]) and card["rungWhole"]
                 and card["figure"] == expected_figure,
                 f"figure={card['figure']!r} rung={card['rung']!r} whole={card['rungWhole']}")
         reached = {RUNGS[card["current"]] for card in cards}
@@ -227,7 +248,13 @@ async def main():
             # The sheet's pips: passed, not reached (neutral), or where it stands.
             sheet_states = ["done" if row["done"] else PENDING if row["tone"] == "neutral" else "now"
                             for row in ladder_rows]
-            current = ladder_rows[current_of(sheet_states)]["name"] if ladder_rows else None
+            # The sheet names the rung in the past; the card's chip tenses it by its state.
+            sheet_at = current_of(sheet_states) if ladder_rows else None
+            # The sheet's pips tell passed, to come or "now" for every other state, so the tense is the
+            # card's own state: what is compared is WHICH rung each names.
+            current = (chip_name(next((key for key in RUNGS if rung_name(key) == ladder_rows[sheet_at]["name"]), ""),
+                                 card["states"][card["current"]])
+                       if ladder_rows else None)
             journal.check(
                 f"« {card['title']} »: the sheet's current rung is the card's",
                 current is not None and current == named(card["rung"]),
@@ -291,7 +318,7 @@ async def main():
             len(blocked) == len(BLOCKED_ROWS) and bool(blocked) and all(
                 len(card["states"]) == len(RUNGS)
                 and card["states"][RUNGS.index("identified")] == "blocked"
-                and card["rung"] == rung_name("identified")
+                and card["rung"] == chip_name("identified", "blocked")
                 and card["reason"] for card in blocked),
             str([(card["title"], card["rung"], bool(card["reason"])) for card in blocked]))
 
