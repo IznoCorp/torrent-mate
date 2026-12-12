@@ -100,8 +100,9 @@ _TITLE_SQL: Final[str] = (
 )
 
 _COLUMNS: Final[str] = (
-    f"m.id, m.kind, {_TITLE_SQL} AS title, m.title_sort, m.original_title, m.year, m.category_id, m.overview,"
-    " m.external_ids_json, m.canonical_provider, m.poster_url, m.artwork_json, m.date_created, m.date_provider_read"
+    f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title, m.year,"
+    " m.category_id, m.overview, m.external_ids_json, m.canonical_provider, m.poster_url, m.artwork_json,"
+    " m.date_created, m.date_provider_read"
 )
 
 # The sort title as :class:`IndexItem` reads it: the title when the sort title is empty.
@@ -176,7 +177,7 @@ class IndexItem:
     Attributes:
         item_id: ``media_item.id``.
         kind: ``"movie"`` or ``"show"``.
-        title: The stored title.
+        title: The title every screen says: the NFO's, else the stored one.
         title_sort: The sort title (French articles stripped).
         original_title: The original-language title, or ``None``.
         year: The year, or ``None``.
@@ -188,6 +189,8 @@ class IndexItem:
         has_local_poster: Whether the artwork inventory saw a poster file in the folder.
         date_created: When the row entered the index, epoch seconds.
         date_provider_read: When the provider data was last read (the NFO's mtime), or ``None``.
+        stored_title: The stored title (the folder's spelling, without what the filesystem refuses),
+            which the search matches beside ``title``; ``None`` when the caller built no row from the index.
     """
 
     item_id: ItemId
@@ -204,6 +207,7 @@ class IndexItem:
     has_local_poster: bool
     date_created: int
     date_provider_read: float | None
+    stored_title: str | None = None
 
     @property
     def local_poster(self) -> bool:
@@ -564,6 +568,7 @@ def _to_item(raw: sqlite3.Row) -> IndexItem:
         has_local_poster=_has_poster(raw["artwork_json"]),
         date_created=raw["date_created"],
         date_provider_read=float(read) if read is not None else None,
+        stored_title=raw["stored_title"],
     )
 
 
@@ -729,7 +734,7 @@ def french_key(title: str) -> tuple[str, str]:
 
 
 def matches(item: IndexItem, query: str) -> bool:
-    """Whether an item's title or original title contains the question, ignoring accents and case.
+    """Whether an item's title, stored title or original title contains the question, ignoring accents and case.
 
     Args:
         item: The item.
@@ -741,7 +746,9 @@ def matches(item: IndexItem, query: str) -> bool:
     wanted = fold(query.strip())
     if not wanted:
         return True
-    return wanted in fold(item.title) or (item.original_title is not None and wanted in fold(item.original_title))
+    return any(
+        text is not None and wanted in fold(text) for text in (item.title, item.stored_title, item.original_title)
+    )
 
 
 def _tm_fold(text: str | None) -> str | None:
@@ -841,8 +848,8 @@ class LibraryReader:
 
         Args:
             categories: The leaf categories to keep; empty keeps every one.
-            query: The search text, matched in the title and the original title ignoring
-                accents and case; ``None`` or blank matches every row.
+            query: The search text, matched in the displayed title, the stored (folder) title and the
+                original title ignoring accents and case; ``None`` or blank matches every row.
             order: The order.
             reversed_: Whether to read it the other way round.
             page: The page, zero based; a page past the end is empty.
@@ -864,10 +871,10 @@ class LibraryReader:
         wanted = fold(query.strip()) if query is not None else ""
         if wanted:
             clauses.append(
-                f"(instr(tm_fold({_TITLE_SQL}), ?) > 0"
+                f"(instr(tm_fold({_TITLE_SQL}), ?) > 0 OR instr(tm_fold(m.title), ?) > 0"
                 " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0))"
             )
-            params.extend((wanted, wanted))
+            params.extend((wanted, wanted, wanted))
         selected = " AND ".join(clauses) or "1"
         down, up = ("ASC", "DESC") if reversed_ else ("DESC", "ASC")
         recent = f"m.date_created {down}, m.id {down}"

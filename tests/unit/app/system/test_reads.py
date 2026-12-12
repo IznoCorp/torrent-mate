@@ -956,6 +956,24 @@ def test_a_job_first_met_after_its_last_pass_is_not_late_for_the_boundaries_befo
     assert (fact.last_at, fact.last_run_uid, fact.state) == (last_scan, None, "on_time")
 
 
+def test_a_boundary_the_scheduler_skipped_is_no_lateness_for_a_job_never_asked(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Row 413 (review, doubt 2): the scheduler writes a boundary it chose to skip as passed, asking nothing.
+
+    Follow-detect last ran five days ago and the scheduler wrote today's 03:00 as handled (« scheduler.missed »,
+    never asked): it owes nothing until tomorrow's boundary, so the job reads on time, not late.
+    """
+    _supervisor_up(store, clock)
+    five_days_ago = datetime(2026, 3, 13, 3, 0).timestamp()
+    _run_row(config, "detect", five_days_ago, command="follow-detect")
+    store.schedules.save(ScheduleState("follow-detect", datetime(2026, 3, 18, 3, 0).timestamp()))
+
+    fact = _facts(_reads(config, store, clock))["follow-detect"]
+
+    assert (fact.last_at, fact.last_run_uid, fact.state) == (five_days_ago, "detect", "on_time")
+
+
 def test_a_pass_asked_since_the_boundary_is_on_time(config: Config, store: AppStore, clock: _Clock) -> None:
     """Asked and still waiting: not late, whatever the last run says."""
     _supervisor_up(store, clock)
