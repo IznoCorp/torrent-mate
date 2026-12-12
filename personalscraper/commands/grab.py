@@ -360,6 +360,14 @@ def _run_dry(
         year_window: "tuple[int, int] | None" = None
         if item.followed_id is not None and item.season is not None and item.kind in ("episode", "season"):
             year_window = season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
+        # Resolve the SAME effective profile the real grab uses (series
+        # quality_profile_json overlaid with item criteria) and pass the
+        # media_ref for TMDB-identity parity — otherwise the preview's Top can
+        # diverge from the real run for a series with a custom profile
+        # (exclude_3d=False, min_resolution, required_audio).
+        from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415
+
+        profile = resolve_effective_profile(store, item)
         queries = [build_search_query(item, title, year)]
         if original_title and original_title != title:
             queries.append(build_search_query(item, original_title, year))
@@ -418,22 +426,20 @@ def _run_dry(
 
                 narrowed = filter_to_movie(narrowed, [title, original_title], year)
             if narrowed:
-                results = narrowed
-                break
+                # Mirror the real grab's retry: a first query whose releases all
+                # fail the hard filters (a same-title book) still retries in the
+                # original language, and its takeable releases win.
+                takeable = bool(rank_candidates(narrowed, profile, item.media_ref, registry.ranking)[0])
+                if results is None or takeable:
+                    results = narrowed
+                if takeable:
+                    break
         if circuit_open:
             continue
         if not results:
             console.print("  [yellow]No result matches the wanted item (title/episode/year).[/yellow]")
             continue
 
-        # Resolve the SAME effective profile the real grab uses (series
-        # quality_profile_json overlaid with item criteria) and pass the
-        # media_ref for TMDB-identity parity — otherwise the preview's Top can
-        # diverge from the real run for a series with a custom profile
-        # (exclude_3d=False, min_resolution, required_audio).
-        from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415
-
-        profile = resolve_effective_profile(store, item)
         # F4: run the SAME hard-filter → dedup → rank tail the real grab runs
         # (rank_candidates), with the SAME ranking source (config.ranking, held
         # by the registry). The old preview printed dedup[0] — the UNRANKED first

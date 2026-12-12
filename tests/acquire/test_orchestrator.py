@@ -29,6 +29,7 @@ call_counts), never assert-no-exception.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from typing import Literal
 from unittest.mock import MagicMock, patch
 
@@ -1461,16 +1462,22 @@ class TestOriginalTitleRetryQuery:
 
     def test_movie_junk_only_fr_query_retries_and_finds(self) -> None:
         """FR query returns junk (identity-filtered), EN query has the film → available."""
-        junk = _make_result(title="Avant.DAller.Dormir.Steven.Watson.FR.EPUB-NOTAG", info_hash="junk1234")
+        # The novel, as the tracker files it (Newznab class 7, books): the
+        # identity guard reads « DAller » as « d'aller » since 2026-12-12, so it is
+        # the hard filters that drop it, and the retry must still run.
+        junk = replace(
+            _make_result(title="Avant.DAller.Dormir.Steven.Watson.FR.EPUB-NOTAG", info_hash="junk1234"),
+            category="7010",
+        )
         right = _make_result(title=self.RELEASE, info_hash="f3e2e414")
-        registry = self._registry({"Avant d'aller dormir 2014": [junk], "Before I Go to Sleep 2014": [right]})
+        registry = self._registry({"Avant daller dormir 2014": [junk], "Before I Go to Sleep 2014": [right]})
         item = WantedItem(
             media_ref=MediaRef(tmdb_id=204922), kind="movie", status="searching", enqueued_at=0, followed_id=34
         )
 
         verdict = self._orchestrator(registry).search(item, QualityProfile())
 
-        assert self._queries(registry) == ["Avant d'aller dormir 2014", "Before I Go to Sleep 2014"]
+        assert self._queries(registry) == ["Avant daller dormir 2014", "Before I Go to Sleep 2014"]
         assert verdict.disposition == "available"
         assert verdict.found == 1
 
