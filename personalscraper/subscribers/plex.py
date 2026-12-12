@@ -18,6 +18,8 @@ the work to a thread).
 from __future__ import annotations
 
 import threading
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.event_bus import EventBus, SubscriptionToken
@@ -29,6 +31,12 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
 
 log = get_logger(__name__)
+
+#: How long ``close()`` waits, in total, for the in-flight alignments. The
+#: threads are daemons — a process that exits right after the dispatch would kill
+#: them mid-poll — so the owner's ``close()`` is the moment they are waited for.
+#: Bounded: a Plex that never answers must not hold the pipeline's end.
+_CLOSE_JOIN_SECONDS = 90.0
 
 
 class PlexSubscriber:
@@ -47,13 +55,18 @@ class PlexSubscriber:
         """
         self._bus = bus
         self._client = client
+        self._threads: list[threading.Thread] = []
         self._tokens: list[SubscriptionToken] = [bus.subscribe(ItemDispatched, self._on_item_dispatched)]
 
     def close(self) -> None:
-        """Unsubscribe every stored token. Idempotent."""
+        """Unsubscribe every stored token, then wait (bounded) for the work in flight. Idempotent."""
         for token in self._tokens:
             self._bus.unsubscribe(token)
         self._tokens.clear()
+        deadline = time.monotonic() + _CLOSE_JOIN_SECONDS
+        for thread in list(self._threads):
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        self._threads.clear()
 
     def _on_item_dispatched(self, event: ItemDispatched) -> None:
         """Schedule a refresh of the dispatched folder (never blocks, never raises).
@@ -69,12 +82,15 @@ class PlexSubscriber:
         if target is None:
             log.debug("plex.skipped_no_target_path", item=event.item, action=event.action)
             return
-        threading.Thread(
+        thread = threading.Thread(
             target=self._refresh,
             args=(target,),
             name="plex-refresh",
             daemon=True,
-        ).start()
+        )
+        self._threads = [alive for alive in self._threads if alive.is_alive()]
+        self._threads.append(thread)
+        thread.start()
 
     def _refresh(self, target: object) -> None:
         """Call the client and swallow EVERYTHING (thread body — nothing may escape).
@@ -93,7 +109,12 @@ class PlexSubscriber:
             target: The dispatched folder (typed loosely — the client owns it).
         """
         try:
-            self._client.refresh(target)  # type: ignore[arg-type]  # Path, kept loose for the thread seam
+            if self._client.refresh(target):  # type: ignore[arg-type]  # Path, kept loose for the thread seam
+                # The Movie agent ignores the folder's .plexmatch tmdbid and may match another
+                # film of the same title and year: compare Plex's guid with the folder's id.
+                from personalscraper.maintenance.plex_guard import align_dispatched_movie  # noqa: PLC0415
+
+                align_dispatched_movie(self._client, Path(str(target)))
         except Exception as exc:  # noqa: BLE001 — fail-soft: a dispatch is never failed by its notifier
             log.warning("plex.refresh_failed", path=str(target), error=type(exc).__name__)
 
