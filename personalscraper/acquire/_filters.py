@@ -726,14 +726,26 @@ def filter_to_movie(
 _LIGATURES = str.maketrans({"\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss"})
 
 _ROMAN_NUMERALS = "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split()
+# The number words cover the same range as the Roman numerals, one to twenty
+# (« Ocean's Eleven » is released as ``Oceans.11``).
+_ENGLISH_NUMBERS = (
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen"
+    " eighteen nineteen twenty"
+).split()
+_FRENCH_NUMBERS = (
+    "un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dixsept dixhuit"
+    " dixneuf vingt"
+).split()
+#: « Dix-sept » splits into two words at the hyphen: they are joined back first.
+_FRENCH_TEENS = re.compile(r"\bdix (sept|huit|neuf)\b")
 
 #: A number written as a word or a Roman numeral, read as its digits, so a
 #: sequel matches whichever way the release writes it (« Rocky II » /
 #: ``Rocky.2``, « Part One » / ``Part.1``, « Deuxième partie » / ``Partie.2``).
 _NUMBER_WORDS: dict[str, str] = {
     **{numeral: str(value) for value, numeral in enumerate(_ROMAN_NUMERALS, start=1)},
-    **{word: str(value) for value, word in enumerate("one two three four five six seven eight nine ten".split(), 1)},
-    **{word: str(value) for value, word in enumerate("un deux trois quatre cinq six sept huit neuf dix".split(), 1)},
+    **{word: str(value) for value, word in enumerate(_ENGLISH_NUMBERS, start=1)},
+    **{word: str(value) for value, word in enumerate(_FRENCH_NUMBERS, start=1)},
     **{word: "1" for word in ("first", "premier", "premiere")},
     **{word: "2" for word in ("second", "seconde", "deuxieme")},
     **{word: "3" for word in ("third", "troisieme")},
@@ -766,7 +778,7 @@ def _title_words(title: str) -> list[str]:
 
     folded = unicodedata.normalize("NFKD", title.replace("$", "s").translate(_LIGATURES))
     folded = "".join(c for c in folded if not unicodedata.combining(c))
-    words = str(utils.default_process(folded)).split()
+    words = _FRENCH_TEENS.sub(r"dix\1", str(utils.default_process(folded))).split()
     return [_NUMBER_WORDS.get(word) or _DIGIT_ORDINAL.sub(r"\1", word) for word in words]
 
 
