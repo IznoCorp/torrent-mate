@@ -24,13 +24,13 @@ What these tests pin, through the subscriber the dispatch really wires:
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from structlog.testing import capture_logs
 
 import personalscraper.subscribers.plex as plex_subscriber_module
 from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
@@ -158,32 +158,43 @@ def _dispatch(client: _FakePlex, folder: Path) -> None:
     subscriber.close()
 
 
-def _events(logs: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
-    """The captured log entries of one event name."""
-    return [entry for entry in logs if entry["event"] == name]
+def _events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]:
+    """The structlog event dicts of one event name, read from caplog.
+
+    The project bridges structlog to stdlib logging, and ``personalscraper.logger``
+    caches each module's logger on first use: ``structlog.testing.capture_logs``
+    swaps the processors of the CONFIGURATION, so it misses a logger another test
+    already used in the same worker. caplog reads the stdlib record, whatever the
+    order of the suite.
+    """
+    return [record.msg for record in caplog.records if isinstance(record.msg, dict) and record.msg.get("event") == name]
 
 
-def test_a_wrongly_matched_film_is_rematched_to_the_folders_tmdb_id(tmp_path: Path) -> None:
+def test_a_wrongly_matched_film_is_rematched_to_the_folders_tmdb_id(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """Plex holds another film's guid after the refresh: the folder's id is applied."""
     folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE])
 
-    with capture_logs() as logs:
+    with caplog.at_level(logging.INFO):
         _dispatch(client, folder)
 
     assert client.matched == [("217163", _CANDIDATE)]
-    assert [entry["state"] for entry in _events(logs, "plex.match_aligned")] == ["repaired"]
+    assert [entry["state"] for entry in _events(caplog, "plex.match_aligned")] == ["repaired"]
 
 
-def test_a_correctly_matched_film_is_judged_aligned_and_never_written(tmp_path: Path) -> None:
+def test_a_correctly_matched_film_is_judged_aligned_and_never_written(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The right guid is already there: the film is read, judged aligned, and no match is asked or sent."""
     folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
     client = _FakePlex(folder, _RIGHT_ITEM_GUIDS, [_CANDIDATE])
 
-    with capture_logs() as logs:
+    with caplog.at_level(logging.INFO):
         _dispatch(client, folder)
 
-    aligned = _events(logs, "plex.match_aligned")
+    aligned = _events(caplog, "plex.match_aligned")
     assert len(aligned) == 1
     assert aligned[0]["state"] == "aligned"
     assert aligned[0]["tmdb_id"] == _EXPECTED_TMDB
@@ -193,34 +204,36 @@ def test_a_correctly_matched_film_is_judged_aligned_and_never_written(tmp_path: 
     assert client.matched == []
 
 
-def test_two_candidates_are_never_guessed_and_are_logged(tmp_path: Path) -> None:
+def test_two_candidates_are_never_guessed_and_are_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Two candidates for the id: no PUT, and a warning names the folder and the id."""
     folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
     other = PlexMatchCandidate("plex://movie/69bde5ccc8191f11d8e079b5", "The Odyssey, a toy story", 2026)
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE, other])
 
-    with capture_logs() as logs:
+    with caplog.at_level(logging.INFO):
         _dispatch(client, folder)
 
     assert client.matched == []
-    warnings = _events(logs, "plex.match_not_aligned")
+    warnings = _events(caplog, "plex.match_not_aligned")
     assert len(warnings) == 1
-    assert warnings[0]["log_level"] == "warning"
+    assert warnings[0]["level"] == "warning"
     assert warnings[0]["path"] == str(folder)
     assert warnings[0]["tmdb_id"] == _EXPECTED_TMDB
     assert warnings[0]["state"] == "ambiguous"
 
 
-def test_an_id_plex_resolves_to_nothing_is_never_guessed_and_is_logged(tmp_path: Path) -> None:
+def test_an_id_plex_resolves_to_nothing_is_never_guessed_and_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """No candidate for the id: no PUT, and a warning with the ``no_candidate`` state."""
     folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [])
 
-    with capture_logs() as logs:
+    with caplog.at_level(logging.INFO):
         _dispatch(client, folder)
 
     assert client.matched == []
-    warnings = _events(logs, "plex.match_not_aligned")
+    warnings = _events(caplog, "plex.match_not_aligned")
     assert [(entry["path"], entry["tmdb_id"], entry["state"]) for entry in warnings] == [
         (str(folder), _EXPECTED_TMDB, STATE_NO_CANDIDATE)
     ]
@@ -266,20 +279,20 @@ def test_the_poll_reads_until_the_film_is_listed_and_sleeps_between_reads(tmp_pa
     assert client.matched == [("217163", _CANDIDATE)]
 
 
-def test_the_poll_is_bounded_and_ends_in_a_not_found_warning(tmp_path: Path) -> None:
+def test_the_poll_is_bounded_and_ends_in_a_not_found_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """A film Plex never lists: exactly ``attempts`` reads, ``attempts - 1`` sleeps, one warning."""
     folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE], listed_from_read=10_000)
     sleeps: list[float] = []
 
-    with capture_logs() as logs:
+    with caplog.at_level(logging.INFO):
         state = align_dispatched_movie(client, folder, attempts=4, delay=2.0, sleep=sleeps.append)  # type: ignore[arg-type]
 
     assert state == STATE_NOT_FOUND
     assert client.listing_reads == 4
     assert sleeps == [2.0, 2.0, 2.0]
     assert client.matched == []
-    warnings = _events(logs, "plex.match_not_aligned")
+    warnings = _events(caplog, "plex.match_not_aligned")
     assert [(entry["path"], entry["tmdb_id"], entry["state"]) for entry in warnings] == [
         (str(folder), _EXPECTED_TMDB, STATE_NOT_FOUND)
     ]
@@ -304,7 +317,7 @@ def test_close_waits_for_an_alignment_still_running(tmp_path: Path, monkeypatch:
 
 
 def test_close_gives_up_within_its_budget_and_names_the_unfinished_alignment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A Plex that never answers: ``close()`` waits its budget, returns, and logs the folder and the id."""
     monkeypatch.setattr(plex_subscriber_module, "_CLOSE_JOIN_SECONDS", 0.4)
@@ -312,7 +325,7 @@ def test_close_gives_up_within_its_budget_and_names_the_unfinished_alignment(
     gate = threading.Event()
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE], gate=gate)
     try:
-        with capture_logs() as logs:
+        with caplog.at_level(logging.INFO):
             started = time.monotonic()
             _dispatch(client, folder)
             elapsed = time.monotonic() - started
@@ -324,6 +337,6 @@ def test_close_gives_up_within_its_budget_and_names_the_unfinished_alignment(
                 thread.join(timeout=10)
 
     assert 0.35 <= elapsed < 5.0
-    unfinished = _events(logs, "plex.match_alignment_unfinished")
+    unfinished = _events(caplog, "plex.match_alignment_unfinished")
     assert [(entry["path"], entry["tmdb_id"]) for entry in unfinished] == [(str(folder), _EXPECTED_TMDB)]
     assert matched_at_close == []
