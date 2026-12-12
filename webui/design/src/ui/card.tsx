@@ -12,6 +12,7 @@
 // card's descriptor exists to refuse. The parts compose each shape from the same
 // blocks, and every block names itself with its `data-part`.
 import { createElement, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
+import { Breakable, RELEASE_SEPARATORS } from "./breakable";
 import { Icon } from "./icon";
 import {
   card,
@@ -110,9 +111,15 @@ export function CardBody({ as = "button", ...attributes }: Attributes & { as?: "
   return part(as, cardBody(), "card/body", attributes);
 }
 
-/** The title. */
-export function CardTitle(attributes: Attributes): ReactElement {
-  return part("span", cardTitle(), "card/title", attributes);
+/**
+ * The title. A title given as text breaks after each of its release separators, never inside a word.
+ *
+ * @param attributes The title's attributes; its text is its children.
+ * @returns The title's element.
+ */
+export function CardTitle({ children, ...attributes }: Attributes): ReactElement {
+  const text = typeof children === "string" ? <Breakable text={children} at={RELEASE_SEPARATORS} /> : children;
+  return part("span", cardTitle(), "card/title", { ...attributes, children: text });
 }
 
 /** The sub-line. */

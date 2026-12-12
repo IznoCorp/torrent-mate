@@ -9,6 +9,7 @@
 // MARKUP, NOT ELEMENTS, for the tile's reason (`ui/tile.ts`): the lists that hold
 // these rows compose them as strings, and the windowed one compares each row's
 // string to decide whether to redraw it.
+import { breakableMarkup } from "./breakable";
 import { escapeMarkup } from "./markup";
 import { posterArtworkMarkup, type Artwork } from "./poster";
 import { attributesMarkup, type MarkupAttributes } from "./tile";
@@ -90,6 +91,6 @@ export function selectionRowMarkup({
   return `<button class="${selectionRow()}" data-part="selection/row"${attributesMarkup(attributes)}>
         <span class="${selectionCheck({ within: "row" })}" data-part="selection/check">${check}</span>
         <span class="poster ${posterFrame()}" data-part="card/poster">${posterArtworkMarkup(artwork)}</span>
-        <span class="${selectionRowText()}"><span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(title)}">${escapeMarkup(title)}</span><span class="${cardSubtitle()}" data-part="card/subtitle">${escapeMarkup(subtitle)}</span></span>
+        <span class="${selectionRowText()}"><span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(title)}">${breakableMarkup(title)}</span><span class="${cardSubtitle()}" data-part="card/subtitle">${escapeMarkup(subtitle)}</span></span>
       </button>`;
 }
