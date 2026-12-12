@@ -424,9 +424,8 @@ def test_tracker_auth_error_terminal_no_add_call() -> None:
 
     assert outcome.disposition == "terminal"
     assert outcome.reason == "tracker_auth"
-    abandoned = [e for e in spy.events if isinstance(e, WantedAbandoned)]
-    assert len(abandoned) == 1
-    assert abandoned[0].reason == "tracker_auth"
+    # The request is kept (operator, 2026-12-12): no WantedAbandoned.
+    assert not [e for e in spy.events if isinstance(e, WantedAbandoned)]
     # add() must NOT have been reached after an auth failure on resolve.
     assert torrent_client is not None
     torrent_client.add.assert_not_called()
@@ -524,7 +523,7 @@ def test_a_broken_tracker_still_states_its_verdict_when_nothing_resolves() -> No
     assert outcome.reason == "tracker_auth"
     assert torrent_client is not None
     torrent_client.add.assert_not_called()
-    assert [e for e in spy.events if isinstance(e, WantedAbandoned)]
+    assert not [e for e in spy.events if isinstance(e, WantedAbandoned)]
     # The alert must name the tracker that ACTUALLY refused, not the ranked
     # top — sending the operator to fix a healthy tracker's credentials is
     # worse than saying nothing.

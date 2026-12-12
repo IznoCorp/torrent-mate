@@ -784,6 +784,43 @@ describe("AcquisitionPage", () => {
     );
   });
 
+  it("invalidates acqKeys.all once for a burst of SeriesFollowed events", () => {
+    // Prod, 2026-12-12: a replayed burst invalidated the whole acquisition
+    // namespace once PER EVENT, each invalidation a fresh request for every
+    // acquisition query — the storm behind « signal timed out » on Suivis.
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateQueriesSpy = vi
+      .spyOn(qc, "invalidateQueries")
+      .mockResolvedValue(undefined);
+
+    useEventStreamContextMock.mockReturnValue({
+      events: Array.from({ length: 50 }, (_, i) => ({
+        type: "SeriesFollowed",
+        id: `${String(i + 1)}-0`,
+        data: {},
+      })),
+    });
+    mockAllEmpty();
+
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={qc}>
+          <AcquisitionPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    const namespaceCalls = invalidateQueriesSpy.mock.calls.filter(
+      (call) =>
+        JSON.stringify(
+          (call[0] as { queryKey?: unknown } | undefined)?.queryKey,
+        ) === JSON.stringify(["acquisition"]),
+    );
+    expect(namespaceCalls).toHaveLength(1);
+  });
+
   // ── Tablist keyboard navigation: replace vs push ────────────────────────
 
   it("ArrowRight REPLACES the URL (keyboard nav), click PUSHES", () => {

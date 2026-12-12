@@ -139,8 +139,8 @@ def test_grab_emits_tracker_auth_failed_on_401() -> None:
     Mutation-proof: deleting the ``self._event_bus.emit(TrackerAuthFailed(...))``
     production line makes this test FAIL (no auth events on the bus).
 
-    The auth branch emits BOTH ``TrackerAuthFailed`` AND (via ``_terminal``)
-    ``WantedAbandoned`` — this test filters by ``isinstance(e, TrackerAuthFailed)``.
+    The auth branch emits ``TrackerAuthFailed`` alone: the request is kept
+    (operator, 2026-12-12), so ``_terminal`` emits no ``WantedAbandoned``.
     """
     orchestrator, spy, torrent_client = _make_orchestrator_with_spy()
 
@@ -148,7 +148,7 @@ def test_grab_emits_tracker_auth_failed_on_401() -> None:
         mock_resolve.side_effect = TrackerAuthError(provider=TOP_PROVIDER, http_status=401, message="unauthorized")
         outcome = orchestrator.grab(_make_wanted(), QualityProfile())
 
-    # Disposition: terminal abandon, reason 'tracker_auth'.
+    # Disposition: terminal, reason 'tracker_auth'.
     assert outcome.disposition == "terminal"
     assert outcome.reason == "tracker_auth"
 
@@ -159,9 +159,8 @@ def test_grab_emits_tracker_auth_failed_on_401() -> None:
     assert auth_events[0].http_status == 401
     assert auth_events[0].media_ref == EXPECTED_MEDIA_REF
 
-    # WantedAbandoned is also emitted by _terminal — that is by-design and
-    # must not interfere: add() was never called.
-    assert [e for e in spy.events if isinstance(e, WantedAbandoned)]
+    # No WantedAbandoned (the request is kept), and add() was never called.
+    assert not [e for e in spy.events if isinstance(e, WantedAbandoned)]
     torrent_client.add.assert_not_called()
 
 

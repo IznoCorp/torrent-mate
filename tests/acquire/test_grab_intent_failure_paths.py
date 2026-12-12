@@ -158,7 +158,7 @@ class TestFailedGrabReleasesTheIntent:
         [
             (GrabOutcome(disposition="retryable", reason="add_failed"), "available"),
             (GrabOutcome(disposition="not_found", reason="no_candidates", found=0), "pending"),
-            (GrabOutcome(disposition="terminal", reason="tracker_auth"), "abandoned"),
+            (GrabOutcome(disposition="terminal", reason="tracker_auth"), "pending"),
         ],
         ids=["retryable", "not_found", "terminal"],
     )
@@ -210,16 +210,16 @@ class TestTheRowStaysReachableAfterAFailedAdd:
         assert calls_after_first_pass == 1
         assert orchestrator.grab.call_count == 2, "a transient add failure must stay retryable"
 
-    def test_the_cutoff_still_ages_the_row_out(self, store: ConcreteAcquireStore) -> None:
-        """A row whose add keeps failing is abandoned past the cutoff, not frozen.
+    def test_a_row_past_the_cutoff_is_requeued_not_frozen(self, store: ConcreteAcquireStore) -> None:
+        """A row whose add keeps failing goes back to the queue past the cutoff, not frozen.
 
         Follows the real sequence into the absorbing state: the failed add left
         the hash on an 'available' row, and the NEXT pass claimed it (→
         'searching') then short-circuited on the hash guard. From there the
         pre-claim gate returned ``"skipped"`` — ``reclaim_stale_searching``
-        refuses a hash-carrying row — and it returned it BEFORE the cutoff
-        check, so the 30-day age-out could never fire. The row outlived its
-        cutoff indefinitely, counted only as an anonymous ``skipped``.
+        refuses a hash-carrying row — and the row stayed frozen in 'searching',
+        counted only as an anonymous ``skipped``. Past the cutoff it is never
+        abandoned (operator, 2026-12-12): it must be back in the queue.
         """
         rowid = _available_row(store)
         service = _service(
@@ -242,7 +242,9 @@ class TestTheRowStaysReachableAfterAFailedAdd:
 
         row = store.wanted.get(rowid)
         assert row is not None
-        assert row.status == "abandoned", "the cutoff must remain reachable"
+        # Its last verdict was 'available', so the failed add puts it back in
+        # the grab queue for the next tick.
+        assert row.status == "available", "the row must be back in the queue, neither frozen nor abandoned"
 
     def test_no_zombie_when_the_torrent_client_is_unreachable(self, store: ConcreteAcquireStore) -> None:
         """The recovery must not depend on the client that just failed the add.

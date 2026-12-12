@@ -830,9 +830,16 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
     # we normalize to None ("unknown") so a genuine 0 ("dead swarm") stays
     # distinct — the auto-reswitch (reswitch #342) treats 0 as a switch signal
     # but never a mere "unknown".
+    # Until a tracker has answered, ``tracker`` (the last working tracker) is ""
+    # and qBittorrent falls back to the connected-seed count, 0 on a torrent added
+    # seconds ago: that 0 is no swarm count, so it is unknown too. Read as a dead
+    # swarm, it made the grab pass delete a torrent it had just added.
     num_complete_raw = getattr(t, "num_complete", None)
+    no_working_tracker = getattr(t, "tracker", None) == ""
     swarm_seeds: int | None = (
-        int(num_complete_raw) if isinstance(num_complete_raw, (int, float)) and num_complete_raw >= 0 else None
+        int(num_complete_raw)
+        if isinstance(num_complete_raw, (int, float)) and num_complete_raw >= 0 and not no_working_tracker
+        else None
     )
     # eta: seconds to completion; qBit serves 8640000 as « infinity/unknown »
     # and can serve negatives — both are honest None (maquette A2: « 12 min
