@@ -84,9 +84,6 @@ class PlexOutcome(StrEnum):
     TRASH_KEPT = "trash_kept"
     """Its section rescanned, the scan ended and the bundles cleaned, its trash kept on
     purpose (see :class:`TrashKept`): the medium leaves Plex at a later emptied trash."""
-    SKIPPED_SANDBOX = "skipped_sandbox"
-    """In a sandbox (every environment but prod), Plex is never told: its bundle clean is
-    a server-wide purge no sandbox guard bounds (operator ruling Q7 A)."""
 
 
 class KeptReason(StrEnum):
@@ -126,6 +123,8 @@ class PlexSteps:
         trash_emptied: The section's trash emptying was accepted.
         bundles_cleaned: The request's one bundle clean was accepted.
         trash_kept: Why the trash was not asked to empty, ``None`` when it was asked.
+        bundles_skipped: The bundle clean was not asked, on purpose: a sandbox shares prod's
+            Plex server and the clean purges the whole server.
     """
 
     section: str | None
@@ -134,6 +133,7 @@ class PlexSteps:
     trash_emptied: bool
     bundles_cleaned: bool
     trash_kept: TrashKept | None = None
+    bundles_skipped: bool = False
 
     @property
     def outcome(self) -> PlexOutcome:
@@ -143,7 +143,7 @@ class PlexSteps:
             ``REFRESHED`` when every step succeeded; ``TRASH_KEPT`` when every step asked
             succeeded and the trash was kept on purpose; else ``FAILED``.
         """
-        asked = self.refreshed and self.scan_ended and self.bundles_cleaned
+        asked = self.refreshed and self.scan_ended and (self.bundles_cleaned or self.bundles_skipped)
         if asked and self.trash_kept is not None:
             return PlexOutcome.TRASH_KEPT
         return PlexOutcome.REFRESHED if asked and self.trash_emptied else PlexOutcome.FAILED
@@ -343,6 +343,7 @@ def follow_up_plex(
     *,
     removed: Collection[Path] = (),
     disk_unmounted: bool = False,
+    clean_bundles: bool = True,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[Path, PlexSteps]:
@@ -359,6 +360,8 @@ def follow_up_plex(
         deleted: The folders the request deleted.
         removed: The parent folders the request's deletions removed (emptied by them).
         disk_unmounted: Whether a disk the index knows is not mounted.
+        clean_bundles: Whether to clean the server's bundles; a sandbox does not, as the clean
+            purges the whole server, prod's sections included.
         sleep: Pauses for a number of seconds (tests inject a fake).
         clock: Monotonic seconds (tests inject a fake).
 
@@ -388,7 +391,8 @@ def follow_up_plex(
             log.warning("app.library.delete_plex_trash_kept", section=section_key, reason=kept.value)
         emptied = plex.empty_trash(section_key) if kept is None else False
         done[section_key] = (refreshed, scan_ended, emptied, kept)
-    bundles_cleaned = plex.clean_bundles() if any(key is not None for key in by_section) else False
+    sectioned = any(key is not None for key in by_section)
+    bundles_cleaned = plex.clean_bundles() if clean_bundles and sectioned else False
     steps: dict[Path, PlexSteps] = {}
     for section_key, folders in by_section.items():
         refreshed, scan_ended, trash_emptied, kept = done[section_key]
@@ -399,6 +403,7 @@ def follow_up_plex(
             trash_emptied=trash_emptied,
             bundles_cleaned=bundles_cleaned and section_key is not None,
             trash_kept=kept,
+            bundles_skipped=not clean_bundles and section_key is not None,
         )
         for folder in folders:
             steps[folder] = section_steps

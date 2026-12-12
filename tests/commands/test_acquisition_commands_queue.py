@@ -41,6 +41,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.i18n import t, t_code
 from personalscraper.pipeline_history import PipelineRunWriter
+from tests._doubles.ceiling import make_read_only
 
 runner = CliRunner()
 
@@ -359,7 +360,7 @@ class TestLiveLeaseAsks:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The read-only clone refuses the system actor, as it does for ``run``."""
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         result = runner.invoke(app, ["grab"])
 
         assert result.exit_code == 1, result.output

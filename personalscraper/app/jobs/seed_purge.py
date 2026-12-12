@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict, purge_preprod_downloads
 from personalscraper.api.torrent import TorrentClientError
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
-from personalscraper.conf.environment import Environment, StoreName, current_environment, store_path
+from personalscraper.conf.environment import Environment, StoreName, current_environment, is_sandboxed, store_path
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.i18n import t
@@ -35,13 +35,14 @@ def environment_refusal() -> str | None:
     """Why this environment may not purge, if it may not.
 
     Returns:
-        The refusal in words outside ``staging``, else ``None``.
+        The refusal in words in prod, else ``None``: every sandbox (the preprod, dev) purges
+        its own torrents, prod never.
     """
     env = current_environment()
-    if env is Environment.STAGING:
+    if is_sandboxed(env):
         return None
-    log.error("seed_purge_not_staging", env=env.value)
-    return t("cli_acquisition.seed.purge.not_staging", env=env.value)
+    log.error("seed_purge_not_sandbox", env=env.value)
+    return t("cli_acquisition.seed.purge.not_sandbox", env=env.value)
 
 
 def _purge_journal(library_db: Path) -> Callable[[Path], None]:
@@ -85,7 +86,7 @@ def run(
 ) -> JobResult:
     """Delete the preprod's torrents whose seed obligation is met, keep every other.
 
-    Refused outside ``staging`` before the client is built.
+    Refused in prod before the client is built.
 
     Args:
         config: Loaded configuration.
@@ -101,7 +102,7 @@ def run(
         on_report: Told every decision, then how many were purged and kept.
 
     Returns:
-        Code 0 with the purged and kept figures; 2 with none outside ``staging``, without the
+        Code 0 with the purged and kept figures; 2 with none in prod, without the
         journal's database, or when the client scope is refused; 1 with none when no torrent
         client or acquire store is configured, or the client cannot list its torrents.
     """

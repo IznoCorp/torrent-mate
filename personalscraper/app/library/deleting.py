@@ -810,9 +810,8 @@ class LibraryDeletion:
     def _told_plex(self, done: Sequence[_Deleted]) -> DeletionReport:
         """Tell Plex of every deleted folder at once, and fold its steps into each medium's report.
 
-        In a sandbox (every environment but prod) Plex is never told
-        (``PlexOutcome.SKIPPED_SANDBOX``): the bundle clean purges the whole server,
-        outside the sandbox guard's roots.
+        A sandbox (every environment but prod) tells its own sections, on the Plex server it
+        shares with prod, but never cleans the bundles: that clean purges the whole server.
 
         Called once every deletion of the request is done, so a refresh path is never a
         parent a later deletion removed.
@@ -825,32 +824,30 @@ class LibraryDeletion:
         """
         deleted = [folder for one in done for folder in one.folders]
         removed = {parent for one in done for parent in one.removed}
-        sandboxed = is_sandboxed()
         steps = (
             follow_up_plex(
                 self._plex,
                 deleted,
                 removed=removed,
                 disk_unmounted=self._disk_unmounted(),
+                clean_bundles=not is_sandboxed(),
                 sleep=self._sleep,
                 clock=self._monotonic,
             )
-            if self._plex is not None and deleted and not sandboxed
+            if self._plex is not None and deleted
             else {}
         )
         media: list[MediaDeletion] = []
         for one in done:
             report = one.deletion
-            if one.folders and sandboxed:
-                report = replace(report, plex=PlexOutcome.SKIPPED_SANDBOX)
-            elif one.folders and self._plex is None:
+            if one.folders and self._plex is None:
                 report = replace(report, plex=PlexOutcome.NOT_CONFIGURED)
             elif one.folders:
                 # The worst of its folders' sections speaks for the medium.
                 mine = [steps[folder] for folder in one.folders]
                 chosen = min(mine, key=lambda step: _PLEX_SEVERITY.index(step.outcome))
                 report = replace(report, plex=chosen.outcome, plex_steps=chosen)
-            # The outcome is not on the wire: the log is where a sandbox proves Plex was left alone.
+            # The outcome is not on the wire: the log is where it is read.
             log.info("app.library.delete_plex", item_id=one.item_id, outcome=report.plex.value)
             media.append(report)
         return DeletionReport(deleted=sum(1 for one in media if one.deleted), media=tuple(media))

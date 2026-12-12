@@ -544,69 +544,53 @@ def test_an_index_write_failure_is_reported_and_the_request_goes_on(
     assert ("refresh", str(shelf.root / "films")) in shelf.plex.calls
 
 
-def test_under_staging_plex_is_never_told(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Preprod deletes inside its roots, and never asks Plex (its bundle clean is server-wide): reported skipped."""
+def _sandboxed(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str) -> None:
+    """Run the shelf's deletion as a sandbox whose one marked, mounted root is the shelf.
+
+    Args:
+        shelf: The shelf whose service is re-configured.
+        monkeypatch: The pytest monkeypatch fixture.
+        environment: ``staging`` or ``dev``.
+    """
     from personalscraper.conf import sandbox_guard
     from personalscraper.conf.environment import Environment
 
-    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
     monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
-    (shelf.root / sandbox_guard.root_marker(Environment.STAGING)).write_bytes(b"")
+    (shelf.root / sandbox_guard.root_marker(Environment(environment))).write_bytes(b"")
     shelf.deletion._config = SimpleNamespace(  # type: ignore[assignment]
         disks=[SimpleNamespace(path=shelf.root)],
         paths=SimpleNamespace(staging_dir=shelf.root),
         torrent=SimpleNamespace(clients={}),
     )
+
+
+@pytest.mark.parametrize("environment", ["staging", "dev"])
+def test_a_sandbox_tells_its_own_plex_sections_and_never_cleans_the_bundles(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    """The preprod and dev delete inside their roots and tell Plex; the server-wide bundle clean is never asked."""
+    _sandboxed(shelf, monkeypatch, environment)
     _, folder = shelf.movie("Movie (2020)", "11")
 
     report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
 
     assert not folder.exists()
     assert shelf.rows() == []
-    assert shelf.plex.calls == []
     assert report.deleted == 1
-    assert (report.media[0].plex, report.media[0].plex_steps) == (PlexOutcome.SKIPPED_SANDBOX, None)
-
-
-def test_under_dev_plex_is_never_told(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The dev sandbox deletes inside its roots and never asks prod's Plex: reported skipped."""
-    from personalscraper.conf import sandbox_guard
-
-    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
-    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
-    (shelf.root / ".tm-dev-root").write_bytes(b"")
-    shelf.deletion._config = SimpleNamespace(  # type: ignore[assignment]
-        disks=[SimpleNamespace(path=shelf.root)],
-        paths=SimpleNamespace(staging_dir=shelf.root),
-        torrent=SimpleNamespace(clients={}),
-    )
-    _, folder = shelf.movie("Movie (2020)", "11")
-
-    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
-
-    assert not folder.exists()
-    assert shelf.plex.calls == []
-    assert report.deleted == 1
-    assert (report.media[0].plex, report.media[0].plex_steps) == (PlexOutcome.SKIPPED_SANDBOX, None)
+    assert [call for call, _ in shelf.plex.calls] == ["refresh", "scan_state", "empty_trash"]
+    assert report.media[0].plex is PlexOutcome.REFRESHED
+    assert report.media[0].plex_steps is not None and report.media[0].plex_steps.bundles_skipped
 
 
 def test_a_sandboxed_delete_logs_its_plex_outcome(
     shelf: Shelf, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The Plex outcome of each deleted medium reaches the log, ``skipped_sandbox`` in a sandbox.
+    """The Plex outcome of each deleted medium reaches the log, in a sandbox too.
 
-    It is not on the wire: the log is where an operator proves Plex was left alone.
+    It is not on the wire: the log is where an operator reads it.
     """
-    from personalscraper.conf import sandbox_guard
-
-    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
-    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
-    (shelf.root / ".tm-dev-root").write_bytes(b"")
-    shelf.deletion._config = SimpleNamespace(  # type: ignore[assignment]
-        disks=[SimpleNamespace(path=shelf.root)],
-        paths=SimpleNamespace(staging_dir=shelf.root),
-        torrent=SimpleNamespace(clients={}),
-    )
+    _sandboxed(shelf, monkeypatch, "dev")
     item_id, _ = shelf.movie("Movie (2020)", "11")
     caplog.set_level(logging.INFO)
 
@@ -619,7 +603,7 @@ def test_a_sandboxed_delete_logs_its_plex_outcome(
         and isinstance(record.msg, dict)
         and record.msg.get("event") == "app.library.delete_plex"
     ]
-    assert [(line["item_id"], line["outcome"]) for line in lines] == [(item_id, "skipped_sandbox")]
+    assert [(line["item_id"], line["outcome"]) for line in lines] == [(item_id, "refreshed")]
 
 
 def test_in_prod_plex_is_told(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:

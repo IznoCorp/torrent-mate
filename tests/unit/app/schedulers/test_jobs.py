@@ -111,18 +111,17 @@ def test_the_four_jobs_new_to_preprod_run_half_an_hour_after_prod(job: JobId, pr
     assert JOBS[job].default(Environment.STAGING) == Cadence(enabled=True, cron=preprod)
 
 
-def test_the_purge_is_on_in_preprod_alone() -> None:
-    """``seed purge`` is refused outside ``staging``: off elsewhere."""
+def test_the_purge_is_on_in_every_sandbox_and_off_in_prod() -> None:
+    """``seed purge`` is refused in prod: on in the preprod and dev, off in prod."""
     enabled = {environment for environment in Environment if JOBS[JobId.SEED_PURGE].default(environment).enabled}
-    assert enabled == {Environment.STAGING}
+    assert enabled == {Environment.STAGING, Environment.DEV}
 
 
-def test_dev_runs_none_by_itself() -> None:
-    """Every job is off on dev and still has a cadence, so switching it on is enough."""
+def test_dev_runs_every_job_as_the_preprod_does() -> None:
+    """Dev is on by default like the preprod, at the preprod's times."""
     for job, spec in JOBS.items():
-        default = spec.default(Environment.DEV)
-        assert default.enabled is False, job
-        assert next_fire(default.cron, datetime(2026, 1, 1))
+        assert spec.default(Environment.DEV) == spec.default(Environment.STAGING), job
+        assert next_fire(spec.default(Environment.DEV).cron, datetime(2026, 1, 1))
 
 
 def test_every_default_cron_is_valid() -> None:

@@ -22,9 +22,9 @@ import personalscraper.app.tunnels.staging as staging_module
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor, RoleKind
-from personalscraper.app.accounts.ceiling import WRITE_RIGHTS, InstanceCeiling
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore

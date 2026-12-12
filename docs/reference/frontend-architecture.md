@@ -927,7 +927,7 @@ how an account signs in is its sign-in kind (`owner | plex | local`), not a righ
 rights-less Plex user is a Default-only account, admitted read-only on the library by
 construction, not a distinct mechanism; the Acquisition section absent for an account holding
 neither `acquisition.request` nor `.see.others`; the staging ceiling generalised to a per-instance
-list of forbidden writes (preprod). **No blocking note remains; all seven of the first drawing's
+list of forbidden writes (preprod; empty in every environment since 2026-12-12). **No blocking note remains; all seven of the first drawing's
 open questions, plus L17's OPEN 1, are ruled** (`docs/features/maquette-l18/DESIGN.md` § 7.2). The
 backend's share is `docs/reference/backend-demands-architecture.md` § 2–3.
 

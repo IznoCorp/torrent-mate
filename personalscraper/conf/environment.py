@@ -67,8 +67,8 @@ def is_sandboxed(env: Environment | None = None) -> bool:
     """Tell whether an environment is a sandbox, held off prod's folders and data.
 
     Every environment but prod is one: its writes stay inside its own marked roots
-    (``conf/sandbox_guard.py``), it publishes on a stream key of its own and never
-    tells prod's Plex.
+    (``conf/sandbox_guard.py``), it publishes on a stream key of its own and tells only its
+    own Plex sections, never cleaning the server's bundles.
 
     Args:
         env: The environment; ``None`` reads ``PERSONALSCRAPER_ENV``.

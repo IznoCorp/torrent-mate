@@ -25,8 +25,8 @@ from tests.unit.app.library.world import World
 __all__ = ["shelf"]
 
 _NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
-#: The preprod's ceiling: deletion is forbidden to every account, Admin included.
-_PREPROD_CEILING = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
+#: A ceiling forbidding deletion to every account, Admin included.
+_NO_DELETE_CEILING = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
 
 
 def _ordinary(*rights: Right) -> Actor:
@@ -70,7 +70,7 @@ def test_a_reader_without_library_read_is_refused_before_the_index_opens(world: 
     assert refused.value.params == {"rights": [Right.LIBRARY_READ.value]}
 
 
-def test_the_system_under_the_preprod_ceiling_never_deletes(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_system_under_a_no_delete_ceiling_never_deletes(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
     """``instance.forbidden_write``: ``pipeline.lock`` is not taken and the folder stays."""
     _, folder = shelf.movie("Movie (2020)", "11")
     locked: list[Path] = []
@@ -82,7 +82,7 @@ def test_the_system_under_the_preprod_ceiling_never_deletes(shelf: Shelf, monkey
         return real_acquire(lock_file, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(library_service, "acquire_pipeline_lock", recording_acquire)
-    system = Actor.system(_PREPROD_CEILING, account_id="owner", name="Owner")
+    system = Actor.system(_NO_DELETE_CEILING, account_id="owner", name="Owner")
 
     with pytest.raises(AppForbidden) as refused:
         shelf.deletion.delete_media(system, [MediaRef(tmdb_id=11)])

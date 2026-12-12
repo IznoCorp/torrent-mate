@@ -6,7 +6,7 @@ Sub-commands:
 - ``seed list``               — list all completed torrents tagged ``seed-pure``.
 - ``seed sweep``              — one obligation sweep: stamp ``satisfied_at`` / ``released_at``
   (``--silent``: telling nobody, with no supervisor running).
-- ``seed purge``              — the preprod's nightly purge of its met torrents (``staging`` only).
+- ``seed purge``              — a sandbox's nightly purge of its met torrents (preprod and dev, never prod).
 
 Registered as a Typer sub-group (``seed_app = typer.Typer(...)`` mounted via
 ``_root_app.add_typer``). Sub-commands use ``@seed_app.command("name")``
@@ -372,9 +372,9 @@ def seed_purge(
         seed_purge_job.DEFAULT_MAX_PURGED, "--max", min=1, help=t("cli_acquisition.seed.purge.max_help")
     ),
 ) -> None:
-    """Run the preprod's purge: delete its torrents whose seed obligation is met, keep every other.
+    """Run a sandbox's purge: delete its torrents whose seed obligation is met, keep every other.
 
-    Refused outside ``staging`` before the client is built. Prints one line per
+    Refused in prod before the client is built. Prints one line per
     decision (verdict code, info hash, name), then a summary.
 
     Args:
@@ -383,7 +383,7 @@ def seed_purge(
         max_purged: The most torrents this run deletes.
 
     Raises:
-        typer.Exit: Exit code 2 outside ``staging``, when ``library-staging.db`` (the
+        typer.Exit: Exit code 2 in prod, when the sandbox's library store (the
             journal) is absent, or when the client scope is refused; 1 when no
             torrent client or acquire store is configured, or the client cannot
             list its torrents.

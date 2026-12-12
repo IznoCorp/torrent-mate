@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from personalscraper.api.plex import PlexClient, PlexItem
+from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.indexer.external_ids import ExternalIds
 from personalscraper.logger import get_logger
 
@@ -72,6 +73,8 @@ STATE_NO_IDS = "no_ids"
 STATE_PLEX_ERROR = "plex_error"
 STATE_NO_CANDIDATE = "no_candidate"
 STATE_AMBIGUOUS = "ambiguous"
+#: A sandbox (preprod, dev) shares prod's Plex server: it re-matches no item outside its own roots.
+STATE_OUTSIDE_SANDBOX = "outside_sandbox"
 
 
 def _norm_path(path: str) -> str:
@@ -565,6 +568,10 @@ def _check_target(
     candidate = candidates[0]
     if not repair:
         base.state = STATE_MISALIGNED
+        return base
+    if not under_own_root(target.dispatch_path):
+        log.warning("plex_guard_outside_sandbox", item_id=target.item_id, path=str(target.dispatch_path))
+        base.state = STATE_OUTSIDE_SANDBOX
         return base
     if not client.match(item.rating_key, candidate):
         return base

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from tests._doubles.ceiling import make_read_only
 
 #: A desktop Firefox on macOS, as the browser sends it.
 _FIREFOX_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.5; rv:131.0) Gecko/20100101 Firefox/131.0"
@@ -165,7 +166,7 @@ class TestReadOwnSessions:
     ) -> None:
         """A read: the read-only instance answers it."""
         client = v1_client(role="household")
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         assert client.get("/auth/sessions").status_code == 200
 
 
@@ -246,10 +247,10 @@ class TestRevokeOwnSession:
     def test_refused_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A write: 403 ``instance.read_only`` under ``WEB_ROLE=staging``; the session stays live."""
+        """A write: 403 ``instance.read_only`` on a read-only instance; the session stays live."""
         client = v1_client(role="household")
         elsewhere = _services(client).sessions.open(_caller_id(client), user_agent=_FIREFOX_MAC)
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
 
         response = client.delete(f"/auth/sessions/{_session_id(client, elsewhere)}")
 

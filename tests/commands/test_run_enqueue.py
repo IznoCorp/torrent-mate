@@ -38,6 +38,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.i18n import t, t_code
 from personalscraper.pipeline_history import PipelineRunWriter
+from tests._doubles.ceiling import make_read_only
 
 runner = CliRunner()
 
@@ -473,7 +474,7 @@ class TestRefused:
     ) -> None:
         """The read-only ceiling refuses the system actor: the refusal text, exit 1, nothing stored."""
         monkeypatch.setenv(_UID_ENV, "refused-uid")
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         result = runner.invoke(app, ["run"])
 
         assert result.exit_code == 1, result.output

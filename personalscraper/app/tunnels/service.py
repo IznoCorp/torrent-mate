@@ -79,6 +79,8 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
+from personalscraper.conf.environment import is_sandboxed
+from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 
@@ -882,10 +884,14 @@ class TunnelService:
 
         Raises:
             PlexCorrectionRefused: Another identity than the held one (before Plex is asked), no
-                item to correct, Plex unreachable, not exactly one candidate (``candidates[0]`` is
-                never taken on faith), or the match refused.
+                item to correct (in a sandbox, none under its own roots: it shares prod's Plex
+                server), Plex unreachable, not exactly one candidate (``candidates[0]`` is never
+                taken on faith), or the match refused.
         """
         self._require_held(tunnel, correction)
+        if is_sandboxed() and (tunnel.filed_path is None or not under_own_root(Path(tunnel.filed_path))):
+            log.warning("app.tunnels.plex_correction_outside_sandbox", tunnel_id=tunnel.id)
+            raise PlexCorrectionRefused("no_match")
         if self._plex is None:
             raise PlexCorrectionRefused("plex_unreachable")
         rating_key = self._item_to_correct(self._plex, tunnel)

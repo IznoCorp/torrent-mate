@@ -42,8 +42,8 @@ from personalscraper.indexer.db import ensure_library_schema
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[4] / "config.example"
 
 _NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
-#: The preprod's ceiling: ``library.delete`` alone.
-_PREPROD = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
+#: A ceiling forbidding ``library.delete`` alone.
+_NO_DELETE = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
 #: The read-only clone's ceiling.
 _READ_ONLY = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
 
@@ -272,15 +272,15 @@ class TestTheRight:
 
         assert maintenance.refusal(reader, "library-gc", dry_run=True) is RefusalCode.RIGHT_MISSING
 
-    def test_on_preprod_a_destructive_real_run_is_refused_and_its_dry_run_passes(
+    def test_under_a_no_delete_ceiling_a_real_destructive_run_is_refused_its_dry_run_passes(
         self, maintenance: _Maintenance
     ) -> None:
         """The instance forbids the deletion, not the preview."""
-        preprod = _actor(Right.PIPELINE_CONTROL, Right.LIBRARY_DELETE, ceiling=_PREPROD)
+        bound = _actor(Right.PIPELINE_CONTROL, Right.LIBRARY_DELETE, ceiling=_NO_DELETE)
         maintenance.dry_run_ended("library-clean", ago=60)
 
-        assert maintenance.refusal(preprod, "library-clean", dry_run=False) is RefusalCode.INSTANCE_FORBIDDEN_WRITE
-        assert maintenance.runs.run(preprod, "library-clean", dry_run=True).state == "queued"
+        assert maintenance.refusal(bound, "library-clean", dry_run=False) is RefusalCode.INSTANCE_FORBIDDEN_WRITE
+        assert maintenance.runs.run(bound, "library-clean", dry_run=True).state == "queued"
 
     def test_without_the_delete_right_a_destructive_real_run_is_refused(self, maintenance: _Maintenance) -> None:
         """Its dry run asks nothing more than the pipeline right."""
@@ -496,11 +496,11 @@ class TestTheList:
 
         assert maintenance.unavailable(clone) == dict.fromkeys(CATALOGUE, RefusalCode.INSTANCE_FORBIDDEN_WRITE)
 
-    def test_on_preprod_every_action_still_runs_in_some_mode(self, maintenance: _Maintenance) -> None:
+    def test_under_a_no_delete_ceiling_every_action_runs_in_some_mode(self, maintenance: _Maintenance) -> None:
         """A destructive action keeps its dry run there."""
-        preprod = _actor(Right.PIPELINE_CONTROL, Right.SYSTEM_VIEW, ceiling=_PREPROD)
+        bound = _actor(Right.PIPELINE_CONTROL, Right.SYSTEM_VIEW, ceiling=_NO_DELETE)
 
-        assert maintenance.unavailable(preprod) == {}
+        assert maintenance.unavailable(bound) == {}
 
     def test_reading_it_asks_the_system_view(self, maintenance: _Maintenance) -> None:
         """``right.missing``."""

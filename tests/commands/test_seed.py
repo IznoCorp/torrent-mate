@@ -472,11 +472,10 @@ def _fake_context(client="fake"):
     )
 
 
-@pytest.mark.parametrize("env", ["prod", "dev"])
-def test_seed_purge_outside_staging_exits_2_before_any_client(monkeypatch, env):
-    """Outside ``staging`` the command exits 2 with a message and never builds the client."""
+def test_seed_purge_in_prod_exits_2_before_any_client(monkeypatch):
+    """In prod the command exits 2 with a message and never builds the client."""
     with patch("personalscraper.commands.seed.purge_preprod_downloads") as purge:
-        result, boundary = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch, env=env)
+        result, boundary = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch, env="prod")
     assert result.exit_code == 2, result.output
     assert result.output.strip()
     boundary.assert_not_called()

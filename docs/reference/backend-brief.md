@@ -333,7 +333,7 @@ staging may write nothing. tm-design (:8712) serves the maquette alone, on mocks
   is named `staging` (ruled 2026-10-01); `staging_dir` stays the name of the pipeline's space.
 - 09-27 orientation: « une vraie staging séparée du back-end de prod ».
 - The forbidden writes are a per-instance list served by `readAccount` (L18 N): production empty, preprod
-  `library.delete`, a read-only instance every write right.
+  `library.delete`, a read-only instance every write right. SUPERSEDED 2026-12-12 (below): every list is empty.
 
 **Decided** (§ 5 Q1, Q13):
 
@@ -347,9 +347,16 @@ staging may write nothing. tm-design (:8712) serves the maquette alone, on mocks
   - outside Plex's production libraries — a dedicated Plex preprod library is the operator's affair;
   - FCM on a dedicated preprod channel; one `app.db` per environment, so a preprod Plex sign-in gives prod no token
     (§ 5 Q16);
-  - its forbidden writes are the library deletion alone; cross-seed and upload are off by its overlay; the read-only
+  - it forbids no write since 2026-12-12 (below; the library-deletion ban is lifted); cross-seed and upload are
+    settings of its overlay, off today; the read-only
     :8711 instance is retired and its port and host are taken by preprod, with its own PM2 apps (web, supervisor,
     its crons, offset from prod's).
+- **Every environment at 100%** (the operator, 2026-12-12: « On peut faire fonctionner tout les environnements à
+  100% afin que tout puisse y tester ! »). The preprod and dev are isolated (their own stores, disks, staging and
+  download roots, qBittorrent category, Redis stream, Plex sections, supervisor), so every action runs there: delete,
+  add, pipelines, the seed purge (dev too). Nothing is forbidden by environment; the isolation guards (the data-dir
+  marker, the mount-point guard, the client scope) keep each sandbox inside its own, and a sandbox never runs Plex's
+  server-wide bundle clean nor re-matches a Plex item outside its own roots. Prod's own protections are unchanged.
 - **The torrent client: B, else A** (« Ok, B sinon A »).
   - **B — a second qBittorrent, dedicated to preprod.** Prod's client sees nothing of preprod and prod changes
     nothing. B holds only if EVERY active tracker accepts two clients on one account and one IP: C411 today

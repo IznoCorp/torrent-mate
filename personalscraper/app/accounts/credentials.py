@@ -13,9 +13,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Final
 
+from personalscraper.app.accounts import ceiling as instance_ceiling
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID, Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.accounts.ceiling import InstanceCeiling, current_ceiling
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import Account, PlexLink, SignInKind, is_email
 from personalscraper.app.accounts.passwords import hash_password, policy_refusal, verify_password
@@ -104,7 +105,7 @@ class CredentialService:
         clock: Callable[[], float] = time.time,
         limiter: SlidingWindowRateLimiter | None = None,
         password_limiter: SlidingWindowRateLimiter | None = None,
-        ceiling: Callable[[], InstanceCeiling] = current_ceiling,
+        ceiling: Callable[[], InstanceCeiling] | None = None,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -117,7 +118,8 @@ class CredentialService:
             password_limiter: The limiter of wrong current passwords on a password
                 change, keyed by account; ``None`` builds this service's own, apart from
                 the door's so neither spends the other's budget.
-            ceiling: Reads the instance ceiling, at each call of :meth:`system_actor`.
+            ceiling: Reads the instance ceiling, at each call of :meth:`system_actor`. ``None`` reads
+                :func:`~personalscraper.app.accounts.ceiling.current_ceiling` at each call.
         """
         self._ceiling = ceiling
         self._store = store
@@ -125,6 +127,14 @@ class CredentialService:
         self._clock = clock
         self._limiter = limiter if limiter is not None else SlidingWindowRateLimiter()
         self._password_limiter = password_limiter if password_limiter is not None else SlidingWindowRateLimiter()
+
+    def _read_ceiling(self) -> InstanceCeiling:
+        """Read the instance ceiling now.
+
+        Returns:
+            The injected reader's ceiling, else :func:`~personalscraper.app.accounts.ceiling.current_ceiling`'s.
+        """
+        return self._ceiling() if self._ceiling is not None else instance_ceiling.current_ceiling()
 
     def sign_in_with_password(
         self, email: str, password: str, *, client_key: str, user_agent: str | None
@@ -244,7 +254,7 @@ class CredentialService:
         Returns:
             An Admin actor under the current ceiling.
         """
-        ceiling = self._ceiling()
+        ceiling = self._read_ceiling()
         accounts = self._store.accounts
         try:
             owner_id = self.owner_account_id()

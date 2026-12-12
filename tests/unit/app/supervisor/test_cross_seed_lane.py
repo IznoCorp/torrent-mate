@@ -17,8 +17,9 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.accounts.ceiling import WRITE_RIGHTS, InstanceCeiling
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import WRITE_RIGHTS
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid

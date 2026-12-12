@@ -632,10 +632,10 @@ class TestDeleteLibraryItems:
         assert (response.json()["code"], response.json()["params"]) == ("right.missing", {"rights": ["library.delete"]})
         assert asked == []
 
-    def test_the_preprod_ceiling_refuses_it_even_to_an_admin(
+    def test_a_ceiling_forbidding_it_refuses_it_even_to_an_admin(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]]
     ) -> None:
-        """Preprod forbids ``library.delete``: 403, the Admin's ask too, nothing deleted."""
+        """An instance ceiling forbidding ``library.delete``: 403, the Admin's ask too, nothing deleted."""
         ceiling = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
 
         response = _delete(v1_client(role="admin", ceiling=ceiling), [{"provider": "tmdb", "providerId": "949"}])
@@ -644,17 +644,17 @@ class TestDeleteLibraryItems:
         assert response.json()["code"] == "instance.forbidden_write"
         assert asked == []
 
-    def test_the_preprod_environment_refuses_it_through_the_instance_ceiling(
+    def test_the_preprod_environment_lets_an_admin_delete(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Under ``PERSONALSCRAPER_ENV=staging``, no ceiling injected: ``current_ceiling()`` forbids it, 403."""
+        """Under ``PERSONALSCRAPER_ENV=staging``, no ceiling injected: the preprod deletes in its own library, 200."""
         monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
 
         response = _delete(v1_client(role="admin"), [{"provider": "tmdb", "providerId": "949"}])
 
-        assert response.status_code == 403
-        assert response.json()["code"] == "instance.forbidden_write"
-        assert asked == []
+        assert response.status_code == 200
+        assert [one["outcome"] for one in response.json()["media"]] == ["deleted"]
+        assert asked != []
 
 
 class TestPosterOfARow:

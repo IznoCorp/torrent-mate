@@ -16,6 +16,7 @@ from personalscraper.app.accounts.events import PlexSessionOpened
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from tests._doubles.ceiling import make_read_only
 
 
 @pytest.fixture(autouse=True)
@@ -130,7 +131,7 @@ class TestReadNotices:
     ) -> None:
         """A read: the read-only instance answers it."""
         client = v1_client(role="household")
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         assert client.get("/notices").status_code == 200
 
 
@@ -204,12 +205,12 @@ class TestMarkNoticesRead:
     def test_refused_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A write: 403 ``instance.read_only`` under ``WEB_ROLE=staging``; the notice stays unread."""
+        """A write: 403 ``instance.read_only`` on a read-only instance; the notice stays unread."""
         client = v1_client(role="household")
         notices = _services(client).app_store.notices
         caller = _caller_id(client)
         notice = notices.insert_notice(caller, "account.sign_in.device", {}, now=10.0)
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
 
         response = client.post("/notices/read", json={"upTo": notice})
 

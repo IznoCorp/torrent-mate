@@ -37,8 +37,8 @@ from personalscraper.indexer.db import ensure_library_schema
 _VIEW = frozenset({Right.SYSTEM_VIEW})
 _PILOT = frozenset({Right.PIPELINE_CONTROL})
 _PILOT_AND_DELETE = frozenset({Right.PIPELINE_CONTROL, Right.LIBRARY_DELETE})
-#: The preprod's ceiling: ``library.delete`` alone.
-_PREPROD = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
+#: A ceiling forbidding ``library.delete`` alone.
+_NO_DELETE = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
 
 
 def _services(client: TestClient) -> AppServices:
@@ -262,11 +262,11 @@ class TestRefusals:
 
         assert refused == (409, "maintenance.dry_run_first")
 
-    def test_a_destructive_run_on_preprod(
+    def test_a_destructive_run_under_a_ceiling_forbidding_delete(
         self, v1_client: Callable[..., TestClient], test_config: Config, library: Path
     ) -> None:
         """403 ``instance.forbidden_write``, whatever its dry run said; the dry run itself passes."""
-        client = v1_client(rights=_PILOT_AND_DELETE, ceiling=_PREPROD)
+        client = v1_client(rights=_PILOT_AND_DELETE, ceiling=_NO_DELETE)
         _previewed(test_config, "library-clean")
 
         assert self._refused(client, "library-clean", dry_run=False) == (403, "instance.forbidden_write")

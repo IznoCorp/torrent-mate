@@ -17,9 +17,9 @@ import pytest
 
 from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
 from personalscraper.app.accounts.actor import Actor, RoleKind
-from personalscraper.app.accounts.ceiling import WRITE_RIGHTS, InstanceCeiling
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
@@ -557,6 +557,38 @@ def test_correcting_the_match_sends_one_match_then_the_check_passes(world: _Worl
     assert world.plex.matched == [("42", _CANDIDATE.guid)]
     assert world.tunnel().state is TunnelState.QUEUED
     assert world.run() is TunnelRunOutcome.DONE
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
+
+
+@pytest.mark.parametrize("environment", ["staging", "dev"])
+def test_a_sandbox_never_corrects_an_item_outside_its_own_roots(
+    world: _World, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    """A sandbox shares prod's Plex server: a folder under none of its marked roots is never re-matched."""
+    _blocked_on_a_mismatch(world)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+
+    with pytest.raises(PlexCorrectionRefused) as refused:
+        world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
+
+    assert refused.value.reason == "no_match"
+    assert world.plex.searched == []
+    assert world.plex.matched == []
+
+
+def test_a_sandbox_corrects_an_item_under_its_own_root(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under its own marked, mounted root, the sandbox re-matches its own item."""
+    from personalscraper.conf import sandbox_guard
+    from personalscraper.conf.environment import Environment
+
+    _blocked_on_a_mismatch(world)
+    disk = world.folder.parent.parent
+    (disk / sandbox_guard.root_marker(Environment.DEV)).write_bytes(b"")
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+
+    world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
+
     assert world.plex.matched == [("42", _CANDIDATE.guid)]
 
 
