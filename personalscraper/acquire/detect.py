@@ -27,9 +27,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.airing import poll_catalog
-from personalscraper.acquire.cadence import is_past_cutoff
-from personalscraper.acquire.desired import cadence_from_config, cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.logger import get_logger
@@ -105,7 +103,7 @@ class DetectSummary:
         skipped_owned: Items skipped because the library owns them (includes
             retired films).
         skipped_dup: Items skipped because a live wanted row already exists.
-        resurrected: Wrongfully-abandoned episode rows re-opened to pending.
+        resurrected: Abandoned film, episode or season rows of an active follow re-opened to pending.
         closed_owned: Grabbed rows closed ``done`` by the pre-pass reconcile.
     """
 
@@ -454,6 +452,45 @@ class DetectService:
             except Exception as exc:  # noqa: BLE001 — cache is best-effort enrichment
                 log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
 
+    def _abandoned_to_reopen(
+        self,
+        existing: WantedItem | None,
+        *,
+        followed_id: int,
+        kind: WantedKind,
+        season: int | None,
+        episode: int | None,
+    ) -> WantedItem | None:
+        """Return the ``abandoned`` row of a request to reopen, or ``None``.
+
+        A request with no OPEN row but an abandoned one was dropped without the
+        operator's word (2026-12-12: only pausing or removing a follow stops a
+        request), so its abandoned row is reopened. The status-agnostic
+        ``existing`` lookup returns the OLDEST row, which can be an older closed
+        one (an episode ``absorbed`` by a season that later fell back): the
+        abandoned row is looked up on its own.
+
+        Args:
+            existing: The status-agnostic dedup lookup's row, or ``None``.
+            followed_id: The follow's rowid.
+            kind: ``"movie"``, ``"episode"`` or ``"season"``.
+            season: Season number, or ``None``.
+            episode: Episode number, or ``None``.
+
+        Returns:
+            The abandoned row to reopen, or ``None`` when there is none or the
+            request already has an open row.
+        """
+        if existing is None:
+            return None
+        wanted = self._store.wanted
+        open_statuses = tuple(sorted(OPEN_WANTED_STATUSES))
+        live = wanted.find(followed_id=followed_id, kind=kind, season=season, episode=episode, statuses=open_statuses)
+        if live is not None:
+            return None
+        row = wanted.find(followed_id=followed_id, kind=kind, season=season, episode=episode, statuses=("abandoned",))
+        return row if row is not None and row.id is not None else None
+
     def _detect_movie(
         self, mf: "FollowedSeries", actions: list[DetectAction], counts: "_MutableCounts", *, dry_run: bool, now: int
     ) -> None:
@@ -509,7 +546,17 @@ class DetectService:
             return
 
         # Dedup: one live wanted row per movie follow (NULL season/episode).
-        if self._store.wanted.find(followed_id=mf.id, kind="movie", season=None, episode=None) is not None:
+        existing = self._store.wanted.find(followed_id=mf.id, kind="movie", season=None, episode=None)
+        # A followed film is wanted until it is acquired (§5): a row the cadence
+        # cutoff abandoned (typically followed while only CAMs existed) is
+        # reopened with a fresh clock, never left to skip the film for life.
+        reopen = self._abandoned_to_reopen(existing, followed_id=mf.id, kind="movie", season=None, episode=None)
+        if reopen is not None and reopen.id is not None and (dry_run or self._store.wanted.resurrect(reopen.id, now)):
+            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.RESURRECTED))
+            counts.resurrected += 1
+            log.info("acquire.detect.resurrected", series=mf.title, kind="movie", dry_run=dry_run)
+            return
+        if existing is not None:
             actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
             counts.skipped_dup += 1
             return
@@ -554,18 +601,19 @@ class DetectService:
             return
 
         # Dedup against the wanted queue — with the B.4 exception: an
-        # ``abandoned`` aired-but-unowned episode still within its cadence cutoff
-        # was abandoned wrongfully and is resurrected to pending.
+        # ``abandoned`` aired-but-unowned episode of an active follow is
+        # resurrected to pending whatever its age (operator, 2026-12-12: only
+        # pausing or removing the follow stops a request).
         existing = self._store.wanted.find(followed_id=fs.id, kind="episode", season=ep.season, episode=ep.episode)
         if existing is not None:
-            resurrectable = False
-            if existing.status == "abandoned" and existing.id is not None:
-                cadence = effective_cadence(
-                    cadence_from_json(fs.cadence_json) if fs.cadence_json is not None else None,
-                    cadence_from_config(self._config.acquire.cadence),
-                )
-                resurrectable = not is_past_cutoff(cadence, now=now, enqueued_at=existing.enqueued_at)
-            if resurrectable and (dry_run or self._store.wanted.resurrect(existing.id, now)):  # type: ignore[arg-type]
+            reopen = self._abandoned_to_reopen(
+                existing, followed_id=fs.id, kind="episode", season=ep.season, episode=ep.episode
+            )
+            if (
+                reopen is not None
+                and reopen.id is not None
+                and (dry_run or self._store.wanted.resurrect(reopen.id, now))
+            ):
                 actions.append(
                     DetectAction(
                         "episode",
@@ -688,13 +736,30 @@ class DetectService:
             if owned > total / 2:
                 continue
 
-            # (d) Dedup: one live season wanted per follow+season.
+            # (d) Dedup: one live season wanted per follow+season. An abandoned
+            # one is reopened (operator, 2026-12-12: only pausing or removing
+            # the follow stops a request).
             existing = self._store.wanted.find(
                 followed_id=followed_id,
                 kind="season",
                 season=season_num,
                 episode=None,
             )
+            reopen = self._abandoned_to_reopen(
+                existing, followed_id=followed_id, kind="season", season=season_num, episode=None
+            )
+            if (
+                reopen is not None
+                and reopen.id is not None
+                and (dry_run or self._store.wanted.resurrect(reopen.id, now))
+            ):
+                fs_title = next((s.title for s in by_ref.values() if s.id == followed_id), "")
+                actions.append(
+                    DetectAction("season", fs_title, season_num, None, str(last_air), None, DetectOutcome.RESURRECTED)
+                )
+                counts.resurrected += 1
+                log.info("acquire.detect.resurrected", series=fs_title, season=season_num, kind="season")
+                continue
             if existing is not None:
                 continue
 

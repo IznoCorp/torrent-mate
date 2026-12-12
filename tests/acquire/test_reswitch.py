@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +20,7 @@ from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent.qbittorrent import _torrent_item
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -107,6 +109,45 @@ def test_dead_swarm_reswitches_records_deletes_and_emits(store: ConcreteAcquireS
     assert row.tried_hashes == ("deadbeef",)
     assert client.deleted == ["deadbeef"]
     assert len(seen) == 1 and seen[0].old_hash == "deadbeef" and seen[0].reason == "dead_swarm"
+
+
+def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore) -> None:
+    """A torrent seconds old, before its first announce, is never deleted (regression).
+
+    qBittorrent reports ``num_complete`` 0 and an empty ``tracker`` until the
+    first announce answers. The grab pass ran right after another grab read that
+    0 as a dead swarm and deleted The Holy Boy with its files (2026-12-12). The
+    torrent goes through the real qBittorrent mapping, as in production.
+    """
+    rowid = _grab_row(store, "93a19729")
+    fresh = SimpleNamespace(
+        hash="93a19729",
+        name="The.Holy.Boy.2026.mkv",
+        total_size=1,
+        progress=0.0,
+        state="metaDL",
+        ratio=0.0,
+        content_path="",
+        category="movies",
+        tags="",
+        added_on=int(_NOW) - 5,
+        save_path="/downloads",
+        completion_on=0,
+        tracker="",
+        num_complete=0,
+        eta=8640000,
+        dlspeed=0,
+    )
+    client = _FakeClient([_torrent_item(fresh)])  # type: ignore[arg-type]
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus)
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed"
+    assert client.deleted == []
+    assert seen == []
 
 
 def test_healthy_download_is_left_untouched(store: ConcreteAcquireStore) -> None:

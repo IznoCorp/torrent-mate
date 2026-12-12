@@ -38,23 +38,21 @@ disposition onto a wanted status:
   recorded verdict is ``available``, otherwise back to ``'pending'``. A row
   whose last search never concluded must not be promoted to « À récupérer » by
   a failed grab — status and verdict stay in sync either way.
-- ``"terminal"``  → ``'abandoned'`` + verdict ``(reason, NULL)``.
+- ``"terminal"``  → ``'pending'`` + verdict ``(reason, NULL)`` (a broken
+  credential; only the operator drops a request, 2026-12-12).
 
 The grab pass carries NO cadence gate — cadence spaces the re-verification of
 an UNAVAILABLE episode, which is the search pass's job; an already-available
-item is taken at the next tick regardless of its tier. It does keep the 30-day
-cutoff, applied BEFORE the claim, which bounds infinite retries on a
-permanently-failing add. There is no attempts cap: ``attempts`` is the search
-pass's cadence-paced counter, and capping the grab pass on it would abandon a
-perfectly available item on its first flaky add.
+item is taken at the next tick regardless of its tier. Its cutoff gate only
+falls a season pack back to its episodes: no request is abandoned for its age
+or its attempts (operator, 2026-12-12).
 
-The orchestrator emits the FAILURE events (``GrabFailed`` / ``WantedAbandoned``)
+The orchestrator emits the FAILURE events (``GrabFailed`` / ``TrackerAuthFailed``)
 itself; ``GrabSucceeded`` is emitted by the SERVICE after ``mark_grabbed``
-persists (DESIGN §15 / §11(d)). The service owns the status transitions, the
-success emit, and the cutoff ``WantedAbandoned`` the orchestrator cannot know
-about (it never sees the queue). Per-item store/decode failures are isolated
-(DESIGN §6.2) so ONE bad row never aborts the batch — a DB lock leaves the row
-for the stale-searching sweep; corrupt criteria JSON abandons just that row.
+persists (DESIGN §15 / §11(d)). The service owns the status transitions and the
+success emit. Per-item store/decode failures are isolated (DESIGN §6.2) so ONE
+bad row never aborts the batch — a DB lock leaves the row for the
+stale-searching sweep; corrupt criteria JSON leaves just that row queued, logged.
 
 ``GrabCore`` is a frozen sub-handle (service + orchestrator) attached to
 ``AcquireContext`` via ONE new field; it is constructed inside
@@ -120,9 +118,8 @@ class RunSummary:
             'available', verdict untouched) or ``not_found`` (reverted to
             'pending' with the new verdict). Both mean « not taken this pass,
             still wanted ».
-        abandoned: Items abandoned (orchestrator ``terminal``, the cadence
-            cutoff aging the item out, OR a corrupt-criteria-JSON row isolated
-            out of the batch — DESIGN §6.2).
+        abandoned: Season rows past the cadence cutoff that fell back to their
+            episodes (no request is abandoned otherwise, operator 2026-12-12).
         skipped: Items not grabbed without a status change — the atomic claim was
             lost to a concurrent process, the row was already grabbed (hash-guard
             short-circuit), or a DB lock left it for the stale-searching sweep
@@ -151,9 +148,8 @@ class SearchRunSummary:
         unverified: Items whose search did NOT conclude (outage / open circuit /
             dead swarm) → stay ``'pending'`` with ``found=NULL``. Never counted
             as waiting: we do not know that there is nothing.
-        abandoned: Items abandoned — a terminal verdict (broken passkey), the
-            cadence cutoff aging the item out, or a corrupt-criteria-JSON row
-            isolated out of the batch (DESIGN §6.2).
+        abandoned: Season rows past the cadence cutoff that fell back to their
+            episodes (no request is abandoned otherwise, operator 2026-12-12).
         skipped: Items not searched without a status change — cadence-gated, the
             atomic claim lost to a concurrent process, or a DB lock left the row
             for the stale-searching sweep.
@@ -238,6 +234,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # F3 run-linkage: the grab-stage run_uid, set per-run at run() entry from the
         # command's CliRunRecorder (grab's ContextVar is a misaligned fresh uuid).
         self._grab_run_uid: str | None = None
+        self._auth_signalled = False  # per-search-pass TrackerAuthFailed latch (run_search)
 
     def run(
         self, *, limit: int | None = None, followed_id: int | None = None, run_uid: str | None = None
@@ -311,14 +308,16 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 continue
             except json.JSONDecodeError as exc:
                 # Corrupt criteria_json / quality_profile_json: one bad row must
-                # not kill the batch. Abandon it (guarded) and move on.
+                # not kill the batch.
+                # Not the operator's decision to drop it (2026-12-12): the row
+                # goes back to the queue and the warning names it for repair.
                 log.warning("acquire.service.item_bad_criteria_json", wanted_id=wanted_id, error=str(exc))
                 try:
-                    self._store.wanted.set_status(wanted_id, "abandoned")
+                    self._store.wanted.set_status(wanted_id, "pending")
                 except sqlite3.OperationalError as set_exc:
-                    # Even the abandon write lost the lock — leave it for the sweep.
+                    # The write lost the lock — leave it for the stale sweep.
                     log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(set_exc))
-                abandoned += 1
+                skipped += 1
                 continue
 
             if outcome_tag == "grabbed":
@@ -395,6 +394,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         follow_map = self._load_follow_map(queue)
 
         available = waiting = unverified = abandoned = skipped = 0
+        # One search-time TrackerAuthFailed per pass, however many rows it refuses.
+        self._auth_signalled = False
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
@@ -420,14 +421,16 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 continue
             except json.JSONDecodeError as exc:
                 # Corrupt criteria_json / quality_profile_json: one bad row must
-                # not kill the batch. Abandon it (guarded) and move on.
+                # not kill the batch.
+                # Not the operator's decision to drop it (2026-12-12): the row
+                # goes back to the queue and the warning names it for repair.
                 log.warning("acquire.service.item_bad_criteria_json", wanted_id=wanted_id, error=str(exc))
                 try:
-                    self._store.wanted.set_status(wanted_id, "abandoned")
+                    self._store.wanted.set_status(wanted_id, "pending")
                 except sqlite3.OperationalError as set_exc:
-                    # Even the abandon write lost the lock — leave it for the sweep.
+                    # The write lost the lock — leave it for the stale sweep.
                     log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(set_exc))
-                abandoned += 1
+                skipped += 1
                 continue
 
             if outcome_tag == "available":
@@ -510,9 +513,33 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         if followed_id is not None:
             queue = [item for item in queue if item.followed_id == followed_id]
 
+        # Only the operator stops a request, by pausing or removing its follow
+        # (2026-12-12). Pausing only flips ``active``, and no cutoff ends a row
+        # any more, so the passes themselves skip an inactive follow's rows —
+        # before the limit, so the cap counts rows that will actually run. A row
+        # bound to no follow keeps running.
+        queue = [item for item in queue if self._follow_is_active(item.followed_id)]
+
         if limit is not None:
             queue = queue[:limit]
         return queue
+
+    def _follow_is_active(self, followed_id: int | None) -> bool:
+        """Tell whether a row's follow lets the passes search and grab it.
+
+        Args:
+            followed_id: The row's ``followed_id``, or ``None`` when it is bound
+                to no follow.
+
+        Returns:
+            ``False`` only for a paused follow. A row with no follow, or whose
+            follow row is gone, keeps running: removing a follow deletes its open
+            rows, and the foreign key nulls ``followed_id`` on the rest.
+        """
+        if followed_id is None:
+            return True
+        follow = self._store.follow.get(followed_id)
+        return follow is None or follow.active
 
     def _load_follow_map(self, queue: list[WantedItem]) -> dict[int, FollowedSeries]:
         """Load each queued item's followed series ONCE (DESIGN §7).

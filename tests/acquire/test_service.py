@@ -415,17 +415,20 @@ def test_run_retryable_keeps_the_item_available(store: ConcreteAcquireStore) -> 
     assert any(i.id == rowid for i in store.wanted.list_available())
 
 
-def test_run_terminal_abandons(store: ConcreteAcquireStore) -> None:
-    """TERMINAL outcome → row 'abandoned' with the reason recorded (won't self-heal)."""
+def test_run_terminal_keeps_the_row_queued(store: ConcreteAcquireStore) -> None:
+    """TERMINAL outcome → row back to 'pending' with the reason recorded.
+
+    Operator, 2026-12-12: only pausing or removing a follow drops a request.
+    """
     rowid = store.wanted.add(_available_item())
     orch = MagicMock()
     orch.grab.return_value = GrabOutcome(disposition="terminal", reason="tracker_auth")
     service = _service(store, orch)
     summary = service.run(limit=10)
-    assert summary.abandoned == 1
+    assert summary.abandoned == 0 and summary.retried == 1
     item = store.wanted.get(rowid)
     assert item is not None
-    assert item.status == "abandoned"
+    assert item.status == "pending"
     # The verdict says WHY, and found stays NULL — the search never concluded.
     assert item.last_search_outcome == "tracker_auth"
     assert item.last_search_found is None
@@ -912,12 +915,13 @@ def test_run_isolates_db_lock_and_continues_batch(store: ConcreteAcquireStore) -
     assert item1 is not None and item1.status == "searching"
 
 
-def test_run_isolates_corrupt_criteria_json_abandons_only_that_row(store: ConcreteAcquireStore) -> None:
-    """C2 (DESIGN §6.2): a corrupt criteria_json row is abandoned, the batch continues.
+def test_run_isolates_corrupt_criteria_json_keeps_that_row_queued(store: ConcreteAcquireStore) -> None:
+    """C2 (DESIGN §6.2): a corrupt criteria_json row is skipped and requeued, the batch continues.
 
     Item 1 carries an un-decodable ``criteria_json`` → ``json.JSONDecodeError`` in
-    ``_resolve_profile``. That single row is set 'abandoned' (guarded) and the run
-    continues; item 2 is grabbed normally. The run completes with sane counts.
+    ``_resolve_profile``. That single row goes back to 'pending' (never
+    abandoned: operator, 2026-12-12) and the run continues; item 2 is grabbed
+    normally. The run completes with sane counts.
     """
     id1 = store.wanted.add(
         WantedItem(
@@ -935,11 +939,11 @@ def test_run_isolates_corrupt_criteria_json_abandons_only_that_row(store: Concre
     summary = service.run(limit=10)
 
     assert isinstance(summary, RunSummary)
-    assert summary.abandoned == 1
+    assert summary.abandoned == 0 and summary.skipped == 1
     assert summary.grabbed == 1
-    # The bad row is abandoned, the good row grabbed.
+    # The bad row is requeued, the good row grabbed.
     bad = store.wanted.get(id1)
-    assert bad is not None and bad.status == "abandoned"
+    assert bad is not None and bad.status == "pending"
     good = store.wanted.get(id2)
     assert good is not None and good.status == "grabbed"
 

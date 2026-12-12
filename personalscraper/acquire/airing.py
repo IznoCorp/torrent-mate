@@ -24,18 +24,24 @@ Logging: ``personalscraper.logger.get_logger`` (NEVER ``structlog.get_logger``).
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Sequence, cast
+from functools import partial
+from typing import TYPE_CHECKING, Callable, Protocol, Sequence, cast
 
 from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
+from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
 
 log = get_logger("acquire.airing")
+
+
+class TmdbTvPoller(TvDetailsProvider, EpisodeFetcher, Protocol):
+    """The two capabilities the poll asks of the TMDB provider for a TMDB-only show."""
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +150,10 @@ def poll_catalog(
     For each series whose ``media_ref.tvdb_id`` is set, fetches the season catalog
     via ``registry.chain(TvDetailsProvider)`` then the episode details per
     non-special season (``season_number >= 1``) via ``registry.chain(EpisodeFetcher)``
-    — exactly ONE catalog call + one per-season call per series.
+    — exactly ONE catalog call + one per-season call per series. A series with no
+    ``tvdb_id`` but a ``tmdb_id`` (a show TMDB alone knows) is polled the same way
+    through the registry's ``"tmdb"`` provider with its TMDB id, its seasons and
+    episodes as TMDB numbers them; with no TMDB provider registered it is left out.
 
     Provider chain fall-through, fail-soft per series / per season: identical to
     :func:`poll_aired` (they all share this body).
@@ -166,20 +175,35 @@ def poll_catalog(
         result: list[AiredEpisode] = []
         media_ref = fs.media_ref
         tvdb_id = media_ref.tvdb_id
-        if tvdb_id is None:
-            log.debug("acquire.airing.skip_no_tvdb_id", title=fs.title)
+        tmdb_id = media_ref.tmdb_id
+        if tvdb_id is None and tmdb_id is None:
+            log.debug("acquire.airing.skip_no_series_id", title=fs.title)
             continue
 
+        # The id handed to a provider is the one of ITS namespace. A show on
+        # TVDB keeps the TVDB chain; a show TMDB alone knows (L'empire LVMH,
+        # 2026-12-12) is polled through TMDB with its TMDB id — skipping it left
+        # a requested show with no catalogue and no wanted row, for good.
+        fetch_season: Callable[[int], list[EpisodeInfo]]
         try:
-            tv_providers = cast(
-                list[TvDetailsProvider],
-                list(registry.chain(TvDetailsProvider)),  # type: ignore[type-abstract]
-            )
-            if not tv_providers:
-                log.debug("acquire.airing.no_tv_provider", tvdb_id=tvdb_id)
-                continue
-
-            details = tv_providers[0].get_tv(tvdb_id)
+            if tvdb_id is not None:
+                tv_providers = cast(
+                    list[TvDetailsProvider],
+                    list(registry.chain(TvDetailsProvider)),  # type: ignore[type-abstract]
+                )
+                if not tv_providers:
+                    log.debug("acquire.airing.no_tv_provider", tvdb_id=tvdb_id)
+                    continue
+                details = tv_providers[0].get_tv(tvdb_id)
+                fetch_season = partial(_fetch_season_with_fallback, tvdb_id, registry=registry)
+            else:
+                try:
+                    tmdb = cast(TmdbTvPoller, registry.get("tmdb"))
+                except UnknownProviderError:
+                    log.warning("acquire.airing.no_tmdb_provider", tmdb_id=tmdb_id, title=fs.title)
+                    continue
+                details = tmdb.get_tv(tmdb_id)  # type: ignore[arg-type]  # tvdb_id is None ⇒ tmdb_id is set
+                fetch_season = partial(_fetch_tmdb_season, tmdb, str(tmdb_id))
             # Defensive season-number dedup (belt to the parser's order-type
             # dedup): fetching the same number twice doubles every episode
             # downstream AND doubles the per-season provider calls.
@@ -191,21 +215,29 @@ def poll_catalog(
                     seasons.append(season_info)
 
         except (ApiError, CircuitOpenError) as exc:
-            log.warning("acquire.airing.poll_failed", tvdb_id=tvdb_id, title=fs.title, error=str(exc))
+            log.warning("acquire.airing.poll_failed", tvdb_id=tvdb_id, tmdb_id=tmdb_id, title=fs.title, error=str(exc))
             continue
         except Exception as exc:  # noqa: BLE001 — fail-soft: one bad series must not block others
-            log.warning("acquire.airing.poll_failed", tvdb_id=tvdb_id, title=fs.title, error=str(exc), exc_info=True)
+            log.warning(
+                "acquire.airing.poll_failed",
+                tvdb_id=tvdb_id,
+                tmdb_id=tmdb_id,
+                title=fs.title,
+                error=str(exc),
+                exc_info=True,
+            )
             continue
 
         seen_pairs: set[tuple[int, int]] = set()
         for season_info in seasons:
             season_num = season_info.season_number
             try:
-                episodes = _fetch_season_with_fallback(tvdb_id, season_num, registry)
+                episodes = fetch_season(season_num)
             except Exception as exc:  # noqa: BLE001 — fail-soft per season
                 log.warning(
                     "acquire.airing.poll_failed",
                     tvdb_id=tvdb_id,
+                    tmdb_id=tmdb_id,
                     season=season_num,
                     error=str(exc),
                 )
@@ -264,6 +296,24 @@ def poll_aired(
         unavailable.
     """
     return [ep for ep in poll_known(series, registry, today=today) if ep.air_date <= today]
+
+
+def _fetch_tmdb_season(tmdb: "TmdbTvPoller", tmdb_id: str, season: int) -> list[EpisodeInfo]:
+    """Fetch one season of a TMDB-only show from TMDB, with its TMDB id.
+
+    No chain fall-through: the other providers of the ``EpisodeFetcher`` chain
+    read the id as a TVDB id, so handing them a TMDB id would fetch another
+    show. A provider error propagates to the caller's per-season fail-soft.
+
+    Args:
+        tmdb: The registry's ``"tmdb"`` provider.
+        tmdb_id: The show's TMDB id.
+        season: Season number to fetch (>= 1; specials excluded upstream).
+
+    Returns:
+        The season's episodes as TMDB numbers them.
+    """
+    return tmdb.get_episodes(tmdb_id, season)
 
 
 def _fetch_season_with_fallback(

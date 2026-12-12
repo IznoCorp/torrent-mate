@@ -2,8 +2,9 @@
 
 Since the acq-states search/grab split the two gates live in different places:
 
-- the CUTOFF (30 days) is applied by BOTH passes before claiming — it ages an
-  item out of the queue whatever it is waiting for;
+- the CUTOFF (30 days) ages NOTHING out (operator, 2026-12-12: only pausing or
+  removing a follow drops a request): past it an item is searched at the
+  coldest tier's interval and grabbed as usual;
 - the CADENCE tier interval belongs to ``run_search`` ALONE. It spaces the
   re-verification of an episode the trackers do not have yet; an item a search
   already concluded takeable is grabbed at the next tick regardless of its tier
@@ -193,50 +194,43 @@ def test_grab_pass_skips_a_stale_row_whose_recovery_is_lost() -> None:
     assert summary.skipped == 1
 
 
-def test_cutoff_item_abandoned_no_claim() -> None:
-    """Past-cutoff available item → set_status('abandoned'), WantedAbandoned emitted, no claim.
-
-    The cutoff is the one gate the GRAB pass keeps: it bounds infinite retries
-    on an item the client keeps refusing.
-    """
+def test_cutoff_item_is_grabbed_not_abandoned() -> None:
+    """Past-cutoff available item → claimed and grabbed; nothing abandons it."""
     item = _available_item(enqueued_at=ENQUEUED_CUTOFF, last_search_at=None)
     svc, store, orchestrator, bus = _make_service([], available=[item])
 
     with patch("personalscraper.acquire.service.time.time", return_value=NOW):
         summary = svc.run()
 
-    store.wanted.claim_for_grab.assert_not_called()
-    store.wanted.claim_for_search.assert_not_called()
-    store.wanted.set_status.assert_called_once_with(10, "abandoned")
-    bus.emit.assert_called_once()
-    emitted = bus.emit.call_args[0][0]
-    assert isinstance(emitted, WantedAbandoned)
-    assert emitted.reason == "cutoff_reached"
-    assert summary.abandoned == 1
+    store.wanted.claim_for_grab.assert_called_once()
+    assert (10, "abandoned") not in [c.args for c in store.wanted.set_status.call_args_list]
+    assert not any(isinstance(c.args[0], WantedAbandoned) for c in bus.emit.call_args_list)
+    assert summary.abandoned == 0
 
 
-def test_cutoff_abandoned_before_grab() -> None:
-    """Cutoff abandon happens BEFORE any grab attempt — orchestrator.grab not called."""
+def test_cutoff_item_reaches_the_grab() -> None:
+    """A past-cutoff item reaches orchestrator.grab like any other available item."""
     item = _available_item(enqueued_at=ENQUEUED_CUTOFF)
     svc, store, orchestrator, bus = _make_service([], available=[item])
 
     with patch("personalscraper.acquire.service.time.time", return_value=NOW):
         svc.run()
 
-    orchestrator.grab.assert_not_called()
+    orchestrator.grab.assert_called_once()
 
 
-def test_per_series_cadence_override_abandons() -> None:
-    """A per-series tight cutoff abandons an item the global default would keep.
+def test_per_series_cadence_override_paces_a_past_cutoff_item() -> None:
+    """A per-series cadence paces an item past its cutoff where the global default would not.
 
     Proves ``service.py`` consults ``cadence_from_json(fs.cadence_json)`` via
     ``effective_cadence`` rather than the global default (F-F). The item is 3h
-    old: WELL under the global-default 30d cutoff (which would keep it), but
-    PAST the per-series 2h cutoff (which abandons it).
+    old and was searched 15 min ago: PAST the per-series 2h cutoff, whose last
+    tier searches every 10 min (due), while the global default puts it in the
+    Hot tier (every 2h — not due). Past the cutoff it is searched, never
+    abandoned (operator, 2026-12-12).
 
     Mutation-proof: if the service dropped the per-series override lookup, the
-    global 30d default would keep the item — no abandon, no emit — and these
-    asserts would fail.
+    global Hot interval would skip the item and these asserts would fail.
     """
     # Per-series cadence: 1h Hot tier, 2h cutoff (valid: cutoff 7200 >= last tier 3600).
     per_series = Cadence(tiers=(CadenceTier(max_age_s=3600, interval_s=600),), cutoff_s=7200)
@@ -247,21 +241,18 @@ def test_per_series_cadence_override_abandons() -> None:
         cadence_json=cadence_to_json(per_series),
         id=1,
     )
-    # 3h old → past the 2h per-series cutoff, but far under the global 30d cutoff.
-    item = _available_item(enqueued_at=NOW - 3 * 3600, last_search_at=None)
-    svc, store, orchestrator, bus = _make_service([], available=[item])
+    item = _pending_item(enqueued_at=NOW - 3 * 3600, last_search_at=NOW - 900)
+    svc, store, orchestrator, bus = _make_service([item])
     store.follow.get.return_value = series
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
 
     with patch("personalscraper.acquire.service.time.time", return_value=NOW):
-        summary = svc.run()
+        summary = svc.run_search()
 
-    store.wanted.claim_for_grab.assert_not_called()
-    store.wanted.set_status.assert_called_once_with(10, "abandoned")
-    bus.emit.assert_called_once()
-    emitted = bus.emit.call_args[0][0]
-    assert isinstance(emitted, WantedAbandoned)
-    assert emitted.reason == "cutoff_reached"
-    assert summary.abandoned == 1
+    store.wanted.claim_for_search.assert_called_once()
+    orchestrator.search.assert_called_once()
+    assert not any(isinstance(c.args[0], WantedAbandoned) for c in bus.emit.call_args_list)
+    assert summary.abandoned == 0
 
 
 def test_malformed_per_series_cadence_logs_series_and_uses_default(
@@ -330,22 +321,20 @@ def test_search_pass_skips_a_not_due_item_without_claiming() -> None:
     assert summary.available == 0
 
 
-def test_search_pass_ages_out_a_past_cutoff_item_without_searching() -> None:
-    """run_search applies the cutoff: past-cutoff → abandoned + emitted, never searched."""
+def test_search_pass_searches_a_past_cutoff_item() -> None:
+    """run_search never ages an item out: past the cutoff it is claimed and searched."""
     item = _pending_item(enqueued_at=ENQUEUED_CUTOFF, last_search_at=None)
     svc, store, orchestrator, bus = _make_service([item])
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
 
     with patch("personalscraper.acquire.service.time.time", return_value=NOW):
         summary = svc.run_search()
 
-    store.wanted.claim_for_search.assert_not_called()
-    orchestrator.search.assert_not_called()
-    store.wanted.set_status.assert_called_once_with(10, "abandoned")
-    bus.emit.assert_called_once()
-    emitted = bus.emit.call_args[0][0]
-    assert isinstance(emitted, WantedAbandoned)
-    assert emitted.reason == "cutoff_reached"
-    assert summary.abandoned == 1
+    store.wanted.claim_for_search.assert_called_once()
+    orchestrator.search.assert_called_once()
+    assert (10, "abandoned") not in [c.args for c in store.wanted.set_status.call_args_list]
+    assert not any(isinstance(c.args[0], WantedAbandoned) for c in bus.emit.call_args_list)
+    assert summary.abandoned == 0
 
 
 def test_search_pass_claims_a_due_item() -> None:

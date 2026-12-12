@@ -19,8 +19,7 @@
  * URL pattern as /pipeline (DOIT-10 — preserving other params).
  */
 
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, type ReactElement } from "react";
+import { useCallback, type ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { registryKeys } from "@/api/registry";
@@ -45,6 +44,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEventStreamContext } from "@/hooks/useEventStreamContext";
 import { useRegistryStatus } from "@/hooks/useRegistryStatus";
+import { useWsInvalidation } from "@/hooks/useWsInvalidation";
 import { relativeTime } from "@/lib/format";
 import { handleTablistKeyDown } from "@/lib/tablist";
 import { EmptyState } from "@/components/ds/EmptyState";
@@ -115,25 +115,12 @@ const CIRCUIT_LABEL: Record<string, string> = {
  *   The provider-cards element, or a loading/error/empty fallback.
  */
 function ProvidersPanel(): ReactElement {
-  const queryClient = useQueryClient();
   const { data, isLoading, isError, error } = useRegistryStatus();
-  const { events } = useEventStreamContext();
-
-  // Invalidate the snapshot on any registry/circuit event, scanning only
-  // events appended since the last render — not the whole ring every time
-  // (AppShell R13 ref pattern, coherence study F13).
-  const lastProcessedRef = useRef(0);
-  useEffect(() => {
-    const start = Math.min(lastProcessedRef.current, events.length);
-    const fresh = events.slice(start);
-    lastProcessedRef.current = events.length;
-    const hasRegistryEvent = fresh.some((e) =>
-      REGISTRY_EVENT_TYPES.has(e.type),
-    );
-    if (hasRegistryEvent) {
-      void queryClient.invalidateQueries({ queryKey: registryKeys.status() });
-    }
-  }, [events, queryClient]);
+  // Invalidate the snapshot on any registry/circuit event, each event once
+  // (even past the ring's cap) and at most once per window.
+  useWsInvalidation([
+    { types: REGISTRY_EVENT_TYPES, keys: [registryKeys.status()] },
+  ]);
 
   // ── Loading ────────────────────────────────────────────────────────────
   if (isLoading) {
