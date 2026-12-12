@@ -648,6 +648,13 @@ def filter_to_season(
 #: grab).
 _TITLE_SIMILARITY_THRESHOLD = 60
 
+#: Minimum rapidfuzz token-sort score for a release whose title holds the wanted
+#: title plus words of its own. It tolerates a few extra words — ``The Wicker
+#: Man`` for « Wicker » scores 60, the year then deciding — and refuses a title
+#: whose words are mostly others: ``Please Excuse My Younger Brothers`` for
+#: « Brothers » scores 39, and was grabbed for it (audit A, 2026-12-12).
+_EXTRA_WORDS_SIMILARITY_THRESHOLD = 50
+
 
 def filter_to_movie(
     results: "list[TrackerResult]",
@@ -769,10 +776,13 @@ def _titles_match(release_title: str, wanted_title: str) -> bool:
       — the raw comparison scored ``L Empire Lvmh`` vs ``L'empire LVMH`` 53 and
       rejected the right release (2026-12-12);
     * one title's words all appear in the other (:func:`_words_cover`): a
-      release may add words (``The Wicker Man`` for « Wicker », the year being
-      the discriminator) or drop some (``The Rookie`` for « The Rookie : Le
-      Flic de Los Angeles »), but not change one — ``Les Gros Poissons`` scored
-      69 against « Les Groos » and was taken for its season 1 (2026-12-12).
+      release may drop words (``The Rookie`` for « The Rookie : Le Flic de Los
+      Angeles ») but not change one — ``Les Gros Poissons`` scored 69 against
+      « Les Groos » and was taken for its season 1 (2026-12-12);
+    * a release that ADDS words keeps them a minority: its token-sort score
+      reaches :data:`_EXTRA_WORDS_SIMILARITY_THRESHOLD` (``The Wicker Man`` for
+      « Wicker », the year being the discriminator, but not ``Please Excuse My
+      Younger Brothers`` for « Brothers »).
 
     Args:
         release_title: The release's parsed title.
@@ -785,10 +795,15 @@ def _titles_match(release_title: str, wanted_title: str) -> bool:
 
     release_words = _title_words(release_title)
     wanted_words = _title_words(wanted_title)
-    score = fuzz.token_set_ratio(" ".join(release_words), " ".join(wanted_words))
-    if score < _TITLE_SIMILARITY_THRESHOLD:
+    if fuzz.token_set_ratio(" ".join(release_words), " ".join(wanted_words)) < _TITLE_SIMILARITY_THRESHOLD:
         return False
-    return _words_cover(release_words, wanted_words) or _words_cover(wanted_words, release_words)
+    release_text, wanted_text = " ".join(release_words), " ".join(wanted_words)
+    if _words_cover(release_words, wanted_words):
+        return True
+    return (
+        _words_cover(wanted_words, release_words)
+        and fuzz.token_sort_ratio(release_text, wanted_text) >= _EXTRA_WORDS_SIMILARITY_THRESHOLD
+    )
 
 
 def season_year_window(aired: "Iterable[AiredEpisodeRow]", season: int) -> "tuple[int, int] | None":
@@ -851,15 +866,24 @@ def _parse_release_identity(release_title: str) -> "tuple[str, int | None]":
     """Parse a release name into ``(title, year)`` via guessit (fail-soft).
 
     Returns ``(raw_title, None)`` on any guessit failure so a parse error never
-    drops a candidate on the year axis.
+    drops a candidate on the year axis. A name with a year and no title is a
+    title made of a number (``1923.S02…``): the year is its title, as the
+    identity guard compares words and the raw name carries every tag.
+
+    Args:
+        release_title: The release name.
+
+    Returns:
+        ``(title, year)``; ``year`` is ``None`` when the name carries none.
     """
     try:
         from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
 
         info = guessit(release_title)
-        parsed_title = str(info.get("title") or release_title)
         raw_year = info.get("year")
         parsed_year = int(raw_year) if isinstance(raw_year, int) else None
+        fallback = str(parsed_year) if parsed_year is not None else release_title
+        parsed_title = str(info.get("title") or fallback)
         return parsed_title, parsed_year
     except Exception:  # noqa: BLE001 — fail-soft: a parser hiccup must not drop a candidate
         return release_title, None

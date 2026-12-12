@@ -245,6 +245,20 @@ class TestIdentityGuardTitleCoverage:
         kept = filter_to_movie([_result("Les.Gros.Poissons.2024.VFF.1080p.WEB")], ["Les Groos"], 2024)
         assert kept == []
 
+    def test_release_with_more_words_than_title_rejected(self) -> None:
+        """Audit A: « Please Excuse My Younger Brothers » was grabbed for « Brothers ».
+
+        Every word of the wanted title is in the release (token set 100), but
+        the release's own words are mostly others: another title.
+        """
+        release = "Please.Excuse.My.Younger.Brothers.S01.MULTI.1080p.WEB"
+        assert filter_to_season([_result(release)], 1, titles=["Brothers"]) == []
+        assert (
+            filter_to_episode([_result("Please.Excuse.My.Younger.Brothers.S01E01.1080p")], 1, 1, titles=["Brothers"])
+            == []
+        )
+        assert filter_to_movie([_result("Please.Excuse.My.Younger.Brothers.2026.1080p")], ["Brothers"], None) == []
+
     @pytest.mark.parametrize(
         ("release", "wanted"),
         [
