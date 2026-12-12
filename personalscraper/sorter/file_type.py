@@ -40,11 +40,15 @@ APP_EXTENSIONS: frozenset[str] = frozenset(
 
 # Regex for season/episode markers in filenames (case-insensitive)
 # Matches: S01E04, s01e04, S03, 1x04, Saison 1, Season 1
+# The S and NxNN arms only match at the start of a token: glued inside one, a letter-digit
+# pair is part of a word (the release group « 9minus5in », the audio token « DTS5.1 », the
+# resolution « 1920x1080 »), and reading it as a marker filed a movie with the shows. What
+# follows a marker stays free (``1x04v2``, ``1x04x05``), save another digit.
 _TVSHOW_PATTERN: re.Pattern[str] = re.compile(
     r"(?i)"
-    r"(?:s\d{1,2}e\d{1,2})"  # S01E04
-    r"|(?:s\d{1,2}(?!\d))"  # S03 (season pack, not followed by digit)
-    r"|(?:\d{1,2}x\d{2,3})"  # 1x04
+    r"(?:(?<![a-z0-9])s\d{1,2}e\d{1,2})"  # S01E04
+    r"|(?:(?<![a-z0-9])s\d{1,2}(?!\d))"  # S03 (season pack, not followed by digit)
+    r"|(?:(?<![a-z0-9])\d{1,2}x\d{2,3}(?!\d))"  # 1x04
     r"|(?:saison[\s.]*\d{1,2})"  # Saison 01, Saison.01
     r"|(?:season[\s.]*\d{1,2})"  # Season 01, Season.01
 )
@@ -103,6 +107,41 @@ def _looks_like_video_release(name: str) -> bool:
         True when a video resolution/source/codec token is present.
     """
     return bool(_VIDEO_RELEASE_PATTERN.search(name))
+
+
+#: A season folder name: ``Saison 1``, ``Season.02`` or a bare ``S01``. Whole-name match,
+#: unlike ``_TVSHOW_PATTERN`` whose bare ``s<digits>`` arm also reads ``DTS5.1`` as a season.
+_SEASON_DIR_NAME_PATTERN: re.Pattern[str] = re.compile(r"(?i)^(?:(?:saison|season)[\s._-]*\d{1,2}|s\d{1,2})$")
+
+#: A real episode marker on a file name (``S01E04``, ``1x04``), bounded so an audio or
+#: resolution token (``DTS5.1``, ``1920x1080``) never matches.
+_EPISODE_MARKER_PATTERN: re.Pattern[str] = re.compile(
+    r"(?i)(?<![a-z0-9])s\d{1,2}e\d{1,3}(?!\d)|(?<![a-z0-9])\d{1,2}x\d{2,3}(?![a-z0-9])"
+)
+
+
+def _has_season_subdir_with_episodes(path: Path) -> bool:
+    """Whether *path* has a season-named subfolder that holds episode video files.
+
+    Only one level down, and both signals are real: the subfolder's whole name is a
+    season folder name AND a video file in it carries an episode marker. A collection
+    with an ``Extras/`` folder, or a movie collection whose release names carry
+    ``DTS5.1``, is therefore not mistaken for a show.
+
+    Args:
+        path: Path to an existing directory.
+
+    Returns:
+        True when a direct subdirectory is season-named and holds an episode video.
+    """
+    for child in path.iterdir():
+        if child.is_dir() and _SEASON_DIR_NAME_PATTERN.match(child.name):
+            if any(
+                f.is_file() and _extension_of(f) in VIDEO_EXTENSIONS and _EPISODE_MARKER_PATTERN.search(f.name)
+                for f in child.iterdir()
+            ):
+                return True
+    return False
 
 
 def detect_file_type(path: Path) -> FileType:
@@ -176,6 +215,11 @@ def detect_dir_type(path: Path) -> FileType:
                 type_counts[ft] = type_counts.get(ft, 0) + 1
 
     if not type_counts:
+        # A show folder wrapping only season folders ("Show/Saison 1/Show.S01E01.mkv"):
+        # no direct video child and no marker in its own name, yet unmistakably a show.
+        if _has_season_subdir_with_episodes(path):
+            return FileType.TVSHOW
+
         # No direct video child. If the release is archive-packed (RAR set) AND its
         # name carries a video-release signal (resolution/source/codec), the video is
         # hidden inside the archive — fall back to name-based typing via guessit (the

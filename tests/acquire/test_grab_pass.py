@@ -363,12 +363,11 @@ def test_grab_has_no_cadence_gate(store: ConcreteAcquireStore) -> None:
     assert item.status == "grabbed", f"item must be grabbed despite recent cadence; got {item.status!r}"
 
 
-def test_grab_applies_cutoff_aging(store: ConcreteAcquireStore) -> None:
-    """An available item past the 30-day cutoff → abandoned, never grabbed.
+def test_grab_takes_an_available_item_past_the_cutoff(store: ConcreteAcquireStore) -> None:
+    """An available item past the 30-day cutoff is grabbed, never abandoned.
 
-    Aging at grab time bounds infinite retries on a permanently-failing add.
-    Before claiming, run() applies the same cutoff check as run_search —
-    past-cutoff → guarded abandon + WantedAbandoned(reason='cutoff_reached').
+    Operator, 2026-12-12: only pausing or removing a follow drops a request;
+    an item's age is no reason to stop.
     """
     # An item with an ancient enqueued_at (700M s ago, ~22 years) — well past
     # the 30-day (2.6M s) cutoff.  Status is 'available' from a recent search.
@@ -391,17 +390,11 @@ def test_grab_applies_cutoff_aging(store: ConcreteAcquireStore) -> None:
     service = _service(store, orch, event_bus=bus)
     service.run()
 
-    # CONTRACT: the aging item is abandoned BEFORE the orchestrator is called.
-    assert orch.grab.call_count == 0, f"cutoff-aged item must never reach grab(); got {orch.grab.call_count} calls"
+    assert orch.grab.call_count == 1
     item = store.wanted.get(rowid)
-    assert item is not None
-    assert item.status == "abandoned", f"cutoff-aged item must be 'abandoned'; got {item.status!r}"
-
-    # WantedAbandoned with reason='cutoff_reached' must have been emitted.
+    assert item is not None and item.status == "grabbed"
     emitted = [c.args[0] for c in bus.emit.call_args_list]
-    assert any(isinstance(e, WantedAbandoned) and e.reason == "cutoff_reached" for e in emitted), (
-        f"expected WantedAbandoned('cutoff_reached'); got {emitted}"
-    )
+    assert not any(isinstance(e, WantedAbandoned) for e in emitted)
 
 
 def test_grab_pass_never_walks_pending_even_when_available_is_empty(

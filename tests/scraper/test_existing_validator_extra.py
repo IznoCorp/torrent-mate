@@ -25,6 +25,7 @@ Targets the residual branch gaps:
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -1127,6 +1128,24 @@ class TestRepairTvshowDir:
             return_value=2,
         ):
             assert validator._repair_tvshow_dir(show) is True
+
+
+class TestRepairMovieDirNormalization:
+    """The movie's own NFO is kept whatever the normalization its name is stored in."""
+
+    def test_nfd_stored_nfo_of_the_movie_is_kept(self, tmp_path: Path) -> None:
+        """HFS+ stores every name NFD: the movie's NFO under that spelling is not a residual."""
+        validator = _make_validator()
+        # The accented title written as a code point: its NFC and NFD spellings are the case under test.
+        title = "Am\u00e9lie"
+        movie_dir = tmp_path / f"{title} (2001)"
+        movie_dir.mkdir()
+        own_nfo = movie_dir / unicodedata.normalize("NFD", f"{title}.nfo")
+        own_nfo.write_text("<movie/>")
+
+        validator._repair_movie_dir(movie_dir, title)
+
+        assert [p.read_text() for p in movie_dir.glob("*.nfo")] == ["<movie/>"]
 
 
 # ---------------------------------------------------------------------------

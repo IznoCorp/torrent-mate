@@ -73,6 +73,41 @@ class TestDetectFileType:
         """Files without extension are classified as OTHER."""
         assert detect_file_type(Path("README")) == FileType.OTHER
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            # The Holy Boy (2025), grabbed as a movie on 2026-12-12: the release group
+            # « 9minus5in » carries an ``s5`` the bare season arm read as a season pack.
+            "The.Holy.Boy.2025.1080p.web.h264-9minus5in.mkv",
+            # The audio token ``DTS5.1`` carries an ``S5`` the same way.
+            "Alien.1979.1080p.BluRay.DTS5.1.x264-GRP.mkv",
+            # A resolution ``1920x1080`` carries a ``20x108`` the NxNN arm read as an episode.
+            "Movie.2020.1920x1080.mkv",
+        ],
+    )
+    def test_marker_inside_a_word_is_not_a_tvshow(self, name):
+        """A season or episode marker glued inside another token is not a marker."""
+        assert detect_file_type(Path(name)) == FileType.MOVIE
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "S01E01.mkv",
+            "Show_S01E01.mkv",
+            "Show - S01E01.mkv",
+            "[Grp] Show (S01).mkv",
+            "Show.S01E04v2.mkv",
+            "Show.1x04v2.mkv",
+            "Show.1x04x05.mkv",
+            "Show.1x04E05.mkv",
+            "Show.1x04-1x05.mkv",
+            "[Grp] Show - 1x04 [1080p].mkv",
+        ],
+    )
+    def test_marker_at_the_start_of_a_token_is_a_tvshow(self, name):
+        """A marker that starts a token stays a marker, whatever follows it."""
+        assert detect_file_type(Path(name)) == FileType.TVSHOW
+
     def test_case_insensitive_extension(self):
         """Extension matching is case-insensitive."""
         assert detect_file_type(Path("movie.MKV")) == FileType.MOVIE
@@ -161,6 +196,48 @@ class TestDetectDirType:
         (d / "movie2.mkv").touch()
         (d / "bonus.S01E01.mkv").touch()  # 1 TVSHOW vs 2 MOVIE
         assert detect_dir_type(d) == FileType.MOVIE
+
+    def test_dir_holding_only_season_subdir_is_tvshow(self, tmp_path):
+        """A show folder whose only child is a ``Saison 1/`` folder of episodes is TVSHOW.
+
+        Regression: the torrent folder "Star Trek Strange New Worlds" has no direct
+        video child and no marker in its own name, so it typed OTHER and was stranded
+        in 098-AUTRES with its season folder, never scraped.
+        """
+        d = tmp_path / "Star Trek Strange New Worlds"
+        season = d / "Saison 1"
+        season.mkdir(parents=True)
+        (season / "Star.Trek.Strange.New.Worlds.S01E01.MULTi.1080p.mkv").touch()
+        (season / "Star.Trek.Strange.New.Worlds.S01E02.MULTi.1080p.mkv").touch()
+        assert detect_dir_type(d) == FileType.TVSHOW
+
+    def test_dir_holding_only_plain_subdir_is_other(self, tmp_path):
+        """A folder whose only child is a non-season subfolder of videos stays OTHER."""
+        d = tmp_path / "Some Collection"
+        sub = d / "Extras"
+        sub.mkdir(parents=True)
+        (sub / "bonus.mkv").touch()
+        assert detect_dir_type(d) == FileType.OTHER
+
+    def test_movie_collection_with_audio_token_is_other(self, tmp_path):
+        """A collection of BluRay movie releases is not a show because of ``DTS5.1``.
+
+        Regression guard: the bare ``s<digits>`` arm of the TV marker pattern reads the
+        ``S5`` of ``DTS5.1`` as a season, on the release folder name and on its file.
+        """
+        d = tmp_path / "Alien Quadrilogy"
+        release = d / "Alien.1979.1080p.BluRay.DTS5.1.x264-GRP"
+        release.mkdir(parents=True)
+        (release / "Alien.1979.1080p.BluRay.DTS5.1.x264-GRP.mkv").touch()
+        assert detect_dir_type(d) == FileType.OTHER
+
+    def test_season_named_subdir_of_movies_is_other(self, tmp_path):
+        """A season-named subfolder holding movie files (no episode marker) stays OTHER."""
+        d = tmp_path / "Collection"
+        sub = d / "Saison 1"
+        sub.mkdir(parents=True)
+        (sub / "Movie.2020.1080p.mkv").touch()
+        assert detect_dir_type(d) == FileType.OTHER
 
     def test_archive_only_movie_release_is_movie(self, tmp_path):
         """A RAR-packed scene movie release (no direct video child) is MOVIE, not OTHER.

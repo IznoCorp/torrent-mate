@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.api.metadata._base import Notations
@@ -39,7 +40,7 @@ from personalscraper.scraper.tv_service_episodes import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
@@ -274,6 +275,8 @@ class TvServiceMixin:
     patterns: NamingPatterns
     dry_run: bool
     _registry: ProviderRegistry
+    # Class default: a scraper built without the acquire store queues every tie.
+    _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
     _scraper_language: str
     _scraper_fallback_language: str
     _tvdb_language: str
@@ -525,8 +528,13 @@ class TvServiceMixin:
         from personalscraper.scraper.decision_triage import (  # noqa: PLC0415
             apply_decision_to_result,
             classify_decision_trigger,
+            settle_tie_by_followed_id,
         )
 
+        settled = settle_tie_by_followed_id(match, candidates, self._followed_ids.get("tvshow", frozenset()))
+        if settled is not None:
+            log.info("show_tie_settled_by_follow", title=title, source=settled.source, provider_id=settled.api_id)
+            match, candidates = settled, []
         trigger = classify_decision_trigger(match, candidates)
         if trigger is not None:
             apply_decision_to_result(result, match, candidates, trigger)

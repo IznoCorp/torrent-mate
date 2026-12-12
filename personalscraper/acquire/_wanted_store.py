@@ -832,14 +832,14 @@ class _WantedSubStore:
             return cur.rowcount == 1
 
     def resurrect(self, wanted_id: int, now: int) -> bool:
-        """Re-open an ``abandoned`` row for an episode that is still missing.
+        """Re-open an ``abandoned`` row for a request that is still missing.
 
-        B.4 repair: an abandon that fired while the episode simply was not on
-        the trackers YET (the terminal ``no_candidates`` bug) must not be a
-        life sentence. Detect calls this for aired-but-unowned episodes whose
-        row is ``abandoned`` and still within the cadence cutoff window. The
-        clock restarts (``enqueued_at = now``, ``attempts = 0``) because the
-        original abandon was wrongful.
+        B.4 repair, widened by the operator (2026-12-12): only pausing or
+        removing a follow stops a request, so an abandoned row is never a life
+        sentence. Detect calls this for the abandoned rows of an active follow
+        — an unowned film (or one to replace), an aired unowned episode, an
+        unowned season. The clock restarts (``enqueued_at = now``,
+        ``attempts = 0``) because the original abandon was wrongful.
 
         Args:
             wanted_id: Rowid of the ``wanted`` row.

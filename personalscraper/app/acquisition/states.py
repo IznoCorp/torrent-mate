@@ -306,6 +306,10 @@ def derive_episode_state(
        takeable candidate that the grab pass has not claimed yet).
     4. ``last_search_outcome is None`` → ``unverified``. Never searched: we
        have no verdict, so we assert nothing.
+    4b. ``last_search_outcome == "tracker_auth"`` → ``pending``. A broken tracker key
+       waits on the operator's settings, whatever the grab and search passes do with
+       the row (it stays queued and its attempts are refunded): « blocked », not
+       « still searching ».
     5. ``last_search_outcome in INCONCLUSIVE_OUTCOMES`` → ``unverified``.
        Panne ≠ absence — an outage, an open circuit or a dead swarm is not a
        statement about what the trackers hold.
@@ -349,6 +353,9 @@ def derive_episode_state(
         return "to_grab"
     if last_search_outcome is None:
         return "unverified"
+    if last_search_outcome == "tracker_auth":
+        # A broken key waits on the operator's settings: it is not « still searching » (amended ruling).
+        return "pending"
     if last_search_outcome in INCONCLUSIVE_OUTCOMES:
         return "unverified"
     if (last_search_found or 0) > 0:

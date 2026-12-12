@@ -158,6 +158,34 @@ class TestTorrentItemMapping:
         mock.num_complete = -1
         assert _torrent_item(mock).swarm_seeds is None
 
+    def test_num_complete_without_working_tracker_is_unknown(self) -> None:
+        """No working tracker yet ⇒ the 0 is qBit's peer-list fallback, not a swarm count.
+
+        Before its first successful announce qBittorrent's ``tracker`` field is
+        empty and ``num_complete`` falls back to the connected-seed count (0 on a
+        torrent added seconds ago). Read as a dead swarm, it made the grab pass
+        delete a torrent seconds after adding it (The Holy Boy, 2026-12-12).
+        """
+        mock = MagicMock()
+        mock.state = "metaDL"
+        mock.content_path = "/x"
+        mock.category = ""
+        mock.added_on = 0
+        mock.tracker = ""
+        mock.num_complete = 0
+        assert _torrent_item(mock).swarm_seeds is None
+
+    def test_num_complete_zero_with_working_tracker_is_dead_swarm(self) -> None:
+        """A working tracker reporting 0 complete copies is a confirmed dead swarm."""
+        mock = MagicMock()
+        mock.state = "stalledDL"
+        mock.content_path = "/x"
+        mock.category = ""
+        mock.added_on = 0
+        mock.tracker = "https://tracker.example/announce"
+        mock.num_complete = 0
+        assert _torrent_item(mock).swarm_seeds == 0
+
     def test_ratio_field_present_on_item(self) -> None:
         """Regression for BUG #8: every TorrentItem must carry a `ratio` attribute.
 

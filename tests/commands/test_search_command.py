@@ -165,8 +165,10 @@ def test_search_dry_run_shows_queue(tmp_path: Path, monkeypatch) -> None:
     assert "2 items in queue" in result.output
     # The movie (enqueued now) should be eligible for search
     assert "Would search:" in result.output
-    # The old episode (40 days) should be past cutoff → would abandon
-    assert "Would abandon (cutoff):" in result.output
+    # The old episode (40 days) is past cutoff yet still searched (never abandoned,
+    # operator 2026-12-12): both items would be searched.
+    assert "Would search: 2" in result.output.replace("[/green]", "")
+    assert "abandon" not in result.output.lower()
     # Dry-run must not contact trackers
     mock_registry = mock_acquire.tracker_registry
     mock_registry.search_candidates.assert_not_called()

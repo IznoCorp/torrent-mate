@@ -27,7 +27,7 @@ from personalscraper.acquire.service import AcquisitionService, RunSummary
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentLimits, TorrentSource
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._errors import TorrentFetchError
+from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import ReleaseReads
@@ -135,6 +135,8 @@ def _result(title: str, *, seeders: int, provider: str = _PROVIDER) -> TrackerRe
 
 
 _FETCH_FAILS: set[str] = set()
+#: The trackers whose key is refused when the torrent is fetched (a terminal grab).
+_AUTH_FAILS: set[str] = set()
 
 
 def _fetch(candidate: TrackerResult, _transports: object) -> MagicMock:
@@ -147,6 +149,8 @@ def _fetch(candidate: TrackerResult, _transports: object) -> MagicMock:
     Returns:
         A source whose info-hash is the candidate's.
     """
+    if candidate.provider in _AUTH_FAILS:
+        raise TrackerAuthError(provider=candidate.provider, http_status=401, message="unauthorized")
     if candidate.provider in _FETCH_FAILS:
         raise TorrentFetchError(f"{candidate.provider} cannot serve the torrent", http_status=500)
     source = MagicMock(spec=TorrentSource)
@@ -250,6 +254,7 @@ def _grab(
     release_id: str | None = None,
     ranking: RankingConfig | None = None,
     fetch_fails: frozenset[str] = frozenset(),
+    auth_fails: frozenset[str] = frozenset(),
     followed_id: int | None = None,
 ) -> tuple[RunSummary, MagicMock]:
     """Run the grab pass of the follow with trackers answering *offered*.
@@ -263,6 +268,7 @@ def _grab(
         release_id: The handle of the very release picked; ``None`` when none is named.
         ranking: The ranking the orchestrator scores with; a plain one when ``None`` (offered order = rank).
         fetch_fails: The trackers that cannot serve the torrent of a release they offer.
+        auth_fails: The trackers that refuse the key when the torrent is fetched (a terminal grab).
         followed_id: The follow grabbed for, left as it stands; ``None`` adds the show's follow again,
             which also resumes it.
 
@@ -300,6 +306,8 @@ def _grab(
         kwargs["release_id"] = release_id
     _FETCH_FAILS.clear()
     _FETCH_FAILS.update(fetch_fails)
+    _AUTH_FAILS.clear()
+    _AUTH_FAILS.update(auth_fails)
     with patch(_RESOLVE, side_effect=_fetch):
         return service.run(followed_id=followed_id, **kwargs), registry  # type: ignore[arg-type]
 
@@ -960,6 +968,29 @@ def test_a_held_row_survives_a_named_pick_that_fails_otherwise(store: ConcreteAc
 
     assert (summary.grabbed, client.added) == (0, [])
     assert _last_grab(store, held)[0] in {"chosen_release_gone", "chosen_release_failed"}
+
+
+def test_a_named_pick_that_ends_terminal_stays_held_and_no_unnamed_grab_takes_the_engines_pick(
+    store: ConcreteAcquireStore,
+) -> None:
+    """O-14: a refused key ends the person's pick terminal; the row goes back pending but held for them.
+
+    Once the key is fixed and a search makes the row available again, the engine's own pick is
+    not taken in their place.
+    """
+    wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
+    client = _Client()
+
+    _grab(store, client, [_result(_SECOND, seeders=40)], release=_SECOND, auth_fails=frozenset({_PROVIDER}))
+
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.status == "pending"
+    assert _last_grab(store, wanted_id)[0] == "chosen_release_failed"
+    # The key is fixed and a search finds the row takeable again.
+    store.wanted.set_status(wanted_id, "available")
+    summary, _ = _grab(store, client, [_result(_BEST, seeders=90), _result(_SECOND, seeders=40)])
+
+    assert (summary.grabbed, client.added) == (0, [])
 
 
 def test_a_first_named_pick_that_meets_an_outage_holds_the_row(store: ConcreteAcquireStore) -> None:

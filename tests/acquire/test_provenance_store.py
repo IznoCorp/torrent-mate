@@ -518,3 +518,42 @@ class TestStageCounts:
 
         sub = _ProvenanceSubStore(_RaisingConn(), _write_tx)  # type: ignore[arg-type]
         assert sub.stage_counts() == {}
+
+
+class TestKindsUnder:
+    """The sort reads the kind each open grab recorded for the item it is filing."""
+
+    def test_kinds_of_the_rows_at_or_under_the_folder(self, store: ConcreteAcquireStore) -> None:
+        """Rows at the folder and beneath it are read; a sibling folder's row is not."""
+        prov = store.provenance
+        prov.upsert_grab("e1", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1)
+        prov.set_ingest("e1", ingest_path="/s/097-TEMP/Pack/a.mkv", ingested_at=2)
+        prov.upsert_grab("s1", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="season", grabbed_at=1)
+        prov.set_ingest("s1", ingest_path="/s/097-TEMP/Pack", ingested_at=2)
+        prov.upsert_grab("m1", followed_id=None, media_ref=MediaRef(tmdb_id=2), kind="movie", grabbed_at=1)
+        prov.set_ingest("m1", ingest_path="/s/097-TEMP/Pack 2", ingested_at=2)
+
+        assert prov.kinds_under("/s/097-TEMP/Pack") == frozenset({"episode", "season"})
+        assert prov.kinds_under("/s/097-TEMP/Pack 2") == frozenset({"movie"})
+
+    def test_untracked_and_landed_folders_have_no_kind(self, store: ConcreteAcquireStore) -> None:
+        """An untracked folder, or one whose journey already landed, yields nothing."""
+        prov = store.provenance
+        prov.upsert_grab("d1", followed_id=None, media_ref=MediaRef(tmdb_id=2), kind="movie", grabbed_at=1)
+        prov.set_ingest("d1", ingest_path="/s/d1", ingested_at=2)
+        prov.record_dispatch_by_path("/s/d1", dispatch_path="/D/d1", dispatched_at=3)
+
+        assert prov.kinds_under("/s/none") == frozenset()
+        assert prov.kinds_under("/s/d1") == frozenset()
+
+    def test_kinds_under_fail_soft(self) -> None:
+        """A DB error yields no kind (never raises)."""
+
+        class _RaisingConn:
+            row_factory = None
+
+            def execute(self, *_a: object, **_k: object) -> object:
+                raise RuntimeError("db exploded")
+
+        sub = _ProvenanceSubStore(_RaisingConn(), _write_tx)  # type: ignore[arg-type]
+        assert sub.kinds_under("/s/x") == frozenset()

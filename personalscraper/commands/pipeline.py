@@ -206,12 +206,16 @@ def sort(
     console = state["console"]
     app_context = bundle.app_context
     assert app_context is not None
+    # Advisory provenance (feature provenance / #30) — same injection as the pipeline
+    # SortStep: the grab kind types a tracked item and current_path follows the move.
+    _provenance = getattr(getattr(getattr(app_context, "acquire", None), "store", None), "provenance", None)
     report = run_sort(
         bundle.settings,
         staging_dir=config.paths.staging_dir,
         dry_run=dry_run,
         config=config,
         event_bus=app_context.event_bus,
+        provenance=_provenance,
     )
     console.print(_summary_line(_step_label(StepCode.SORT), _counts(report)))
     if state["verbose"]:

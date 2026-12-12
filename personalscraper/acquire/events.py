@@ -427,23 +427,26 @@ class RatioAlertRaised(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class TrackerAuthFailed(Event):
-    """A tracker rejected the grab with an auth error (HTTP 401/403).
+    """A tracker rejected a grab or a search with an auth error (HTTP 401/403).
 
     Emitted by the acquisition orchestrator's ``except TrackerAuthError``
     branch when a ``.torrent`` download fails because the tracker credential
-    (apikey/passkey/token) is broken. The item is abandoned (a broken
-    credential will not self-heal by retrying the same item); this event is
-    the operator-routable signal that the credential needs fixing.
+    (apikey/passkey/token) is broken, and by the search pass — once per pass —
+    when every queried tracker refused its credential. The item stays queued
+    (only the operator drops a request); this event is the operator-routable
+    signal that the credential needs fixing.
 
     Attributes:
         tracker: Provider wire name the grab targeted (``top.provider``,
-            lowercase).
-        http_status: The rejecting HTTP status (401 or 403).
-        media_ref: The desired item that could not be grabbed.
+            lowercase), or ``"all"`` when every tracker refused a search.
+        http_status: The rejecting HTTP status (401 or 403), or ``None`` at
+            search time: the tracker registry keeps the failure's taxon, not
+            its status.
+        media_ref: The desired item that could not be grabbed or searched.
     """
 
     tracker: str
-    http_status: int
+    http_status: int | None = None
     media_ref: MediaRef
 
 

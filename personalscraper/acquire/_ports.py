@@ -339,7 +339,7 @@ class WantedSubStore(Protocol):
         ...
 
     def resurrect(self, wanted_id: int, now: int) -> bool:
-        """Re-open an ``abandoned`` row for a still-missing aired episode (B.4)."""
+        """Re-open an ``abandoned`` row of an active follow's still-missing request (B.4)."""
         ...
 
     def list_stale_searching(self, older_than: int) -> list[WantedItem]:
@@ -1043,6 +1043,10 @@ class ProvenanceSubStore(Protocol):
 
     def hashes_under(self, folder: str) -> list[str]:
         """Resolve a staging folder → the info-hashes of the OPEN rows it holds."""
+        ...
+
+    def kinds_under(self, folder: str) -> frozenset[str]:
+        """Return the grab kinds of the OPEN rows at or under *folder* (fail-soft: empty)."""
         ...
 
     def move_path(self, old_path: str, new_path: str) -> None:

@@ -64,6 +64,7 @@ def test_sort_one_moves_the_item_alone_into_its_category(config: Config) -> None
     events: list[ItemProgressed] = []
     bus.subscribe(ItemProgressed, events.append)
     provenance = MagicMock()
+    provenance.kinds_under.return_value = frozenset()  # an untracked item: the name decides
 
     result = sort_one(item, config, event_bus=bus, provenance=provenance)
 
@@ -81,9 +82,31 @@ def test_sort_one_in_dry_run_moves_nothing(config: Config) -> None:
     """A preview reports the move and leaves the item and the provenance alone."""
     item = _ingested(config, "Inception.2010.1080p.BluRay.x264")
     provenance = MagicMock()
+    provenance.kinds_under.return_value = frozenset()  # an untracked item: the name decides
 
     result = sort_one(item, config, dry_run=True, event_bus=EventBus(), provenance=provenance)
 
     assert result.status == "dry-run"
     assert item.is_dir()
     provenance.move_path.assert_not_called()
+
+
+def test_sort_one_files_a_grab_by_the_kind_it_recorded(config: Config) -> None:
+    """A movie grab whose name reads as season 1 (« S1m0ne ») is filed with the movies, as ``run_sort`` does.
+
+    The tunnel's sort rung goes through ``sort_one``: without the provenance kind hint the name
+    alone files it with the shows, and the scrape then strands the grab behind a decision.
+    """
+    ingest = config.paths.staging_dir / "097-TEMP"
+    ingest.mkdir(parents=True)
+    item = ingest / "S1m0ne.2002.1080p.WEB.h264-GRP.mkv"
+    item.write_bytes(b"\x00" * 1024)
+    provenance = MagicMock()
+    provenance.kinds_under.return_value = frozenset({"movie"})
+
+    result = sort_one(item, config, event_bus=EventBus(), provenance=provenance)
+
+    assert result.status == "moved"
+    assert (
+        media_root_for(result.destination, config.paths.staging_dir).parent == config.paths.staging_dir / "001-MOVIES"
+    )

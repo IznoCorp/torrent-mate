@@ -554,7 +554,33 @@ def test_detect_does_not_resurrect_an_abandoned_episode_of_a_covered_season(stor
     assert result.summary.skipped_covered == 1
 
 
-# --- review-930: an abandoned season re-mints its absorbed episodes ----------
+def test_detect_does_not_reopen_the_abandoned_row_behind_an_older_absorbed_one_under_a_covered_season(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The cover guard judges the row that would be reopened, not the oldest row of the episode.
+
+    An episode holds an older ``absorbed`` row and a newer ``abandoned`` one: the status-agnostic
+    lookup returns the absorbed one, and the abandoned row is the one a reopen would write.
+    """
+    fid = _follow(store)
+    older_id = _episode_row(store, fid, 2, 3)
+    store.wanted.set_status(older_id, "absorbed")
+    newer_id = _episode_row(store, fid, 2, 3)
+    store.wanted.set_status(newer_id, "abandoned")
+    _season_row(store, fid, 2)
+    today = date(2024, 6, 15)
+    episodes = [AiredEpisode(media_ref=_REF, season=2, episode=3, air_date=today - timedelta(days=2), title="E3")]
+
+    result = _detect(store, episodes, today=today)
+
+    row = store.wanted.get(newer_id)
+    assert row is not None and row.status == "abandoned"
+    assert [a.outcome for a in result.actions if a.season == 2 and a.episode == 3] == [DetectOutcome.SKIPPED_COVERED]
+    assert result.summary.resurrected == 0
+    assert result.summary.skipped_covered == 1
+
+
+# --- a terminal verdict never abandons a season: its absorbed episodes stay absorbed ----------
 
 
 def _season_with_absorbed(store: ConcreteAcquireStore, *, status: str = "pending") -> tuple[int, int, list[int]]:
@@ -574,24 +600,23 @@ def _season_with_absorbed(store: ConcreteAcquireStore, *, status: str = "pending
     return fid, sid, episode_ids
 
 
-def _assert_reminted(store: ConcreteAcquireStore, fid: int, absorbed_ids: list[int]) -> None:
-    """Assert each absorbed episode is queued again on a fresh automatic row, the old row kept.
+def _assert_left_absorbed(store: ConcreteAcquireStore, fid: int, absorbed_ids: list[int], season_id: int) -> None:
+    """Assert each absorbed episode is still absorbed by the season, and nothing was re-minted.
 
     Args:
         store: The acquire store.
         fid: The follow's rowid.
         absorbed_ids: The episode rows the season had absorbed.
+        season_id: The season row that absorbed them.
     """
     for n, old_id in zip((1, 2), absorbed_ids, strict=True):
-        fresh = store.wanted.find(followed_id=fid, kind="episode", season=2, episode=n, statuses=("pending",))
-        assert fresh is not None and fresh.id != old_id
-        assert fresh.trigger == "automatic"
         old = store.wanted.get(old_id)
-        assert old is not None and old.status == "absorbed"
+        assert old is not None and old.status == "absorbed" and old.absorbed_by == season_id
+        assert store.wanted.find(followed_id=fid, kind="episode", season=2, episode=n, statuses=("pending",)) is None
 
 
-def test_a_season_abandoned_by_a_terminal_search_re_mints_its_episodes(store: ConcreteAcquireStore) -> None:
-    """A confirmed terminal search verdict abandons the season row and re-queues what it absorbed."""
+def test_a_terminal_search_leaves_the_season_pending_and_its_episodes_absorbed(store: ConcreteAcquireStore) -> None:
+    """Only the operator drops a request (2026-12-12): a terminal search verdict keeps the season row queued."""
     fid, sid, absorbed_ids = _season_with_absorbed(store)
     store.wanted.record_search_outcome(sid, "tracker_auth", None)  # the first all-auth verdict, debounced
     orch = MagicMock(spec=GrabOrchestrator)
@@ -600,12 +625,12 @@ def test_a_season_abandoned_by_a_terminal_search_re_mints_its_episodes(store: Co
     _service(store, orch).run_search()
 
     season = store.wanted.get(sid)
-    assert season is not None and season.status == "abandoned"
-    _assert_reminted(store, fid, absorbed_ids)
+    assert season is not None and season.status == "pending"
+    _assert_left_absorbed(store, fid, absorbed_ids, sid)
 
 
-def test_a_season_abandoned_by_a_terminal_grab_re_mints_its_episodes(store: ConcreteAcquireStore) -> None:
-    """A terminal grab abandons the season row and re-queues what it absorbed."""
+def test_a_terminal_grab_leaves_the_season_pending_and_its_episodes_absorbed(store: ConcreteAcquireStore) -> None:
+    """Only the operator drops a request (2026-12-12): a terminal grab keeps the season row queued."""
     fid, sid, absorbed_ids = _season_with_absorbed(store)
     assert store.wanted.claim_for_search(sid, _PINNED_NOW)
     store.wanted.record_search_outcome(sid, "available", 3)
@@ -617,8 +642,8 @@ def test_a_season_abandoned_by_a_terminal_grab_re_mints_its_episodes(store: Conc
     _service(store, orch).run()
 
     season = store.wanted.get(sid)
-    assert season is not None and season.status == "abandoned"
-    _assert_reminted(store, fid, absorbed_ids)
+    assert season is not None and season.status == "pending"
+    _assert_left_absorbed(store, fid, absorbed_ids, sid)
 
 
 # --- review-930: the automatic season writers point their grabbed siblings ---

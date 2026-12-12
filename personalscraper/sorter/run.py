@@ -21,6 +21,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult, StepReport
 from personalscraper.pipeline_events import ItemProgressed
@@ -36,6 +37,39 @@ if TYPE_CHECKING:
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 
 log = get_logger("sorter.run")
+
+#: The provenance kinds of a TV grab: an episode, or a whole season pack.
+_SHOW_KINDS = frozenset({"episode", "season"})
+
+
+def provenance_type_hint(provenance: "StagingProvenanceWriter") -> Callable[[Path], FileType | None]:
+    """Build the sorter's lookup of the type a tracked item is KNOWN to be.
+
+    A follow-driven grab recorded what it fetched. When every open grab the item holds is
+    a movie it is a movie; when every one is an episode or a season it is a show; with no
+    tracked grab, or grabs of both kinds, there is no answer and the name decides. The
+    name alone filed « The Holy Boy » (2025), grabbed as a movie, with the shows.
+
+    Args:
+        provenance: The advisory provenance registry (its ``kinds_under`` read).
+
+    Returns:
+        A lookup mapping an item path to ``FileType.MOVIE`` / ``FileType.TVSHOW`` or None.
+    """
+
+    def _hint(item: Path) -> FileType | None:
+        try:
+            kinds = provenance.kinds_under(str(item))
+        except Exception as exc:  # noqa: BLE001 — advisory: a failed read leaves the name to decide
+            log.warning("sort_provenance_kind_failed", name=item.name, error=str(exc))
+            return None
+        if kinds == {"movie"}:
+            return FileType.MOVIE
+        if kinds and kinds <= _SHOW_KINDS:
+            return FileType.TVSHOW
+        return None
+
+    return _hint
 
 
 def media_root_for(destination: Path, staging_dir: Path) -> Path:
@@ -111,10 +145,12 @@ def run_sort(
             (the seed-pure sort guard is pipeline-only by design — DESIGN §4.2),
             so the flag has effect only on the full-pipeline path.
         provenance: Optional advisory provenance writer (the acquire store's
-            ``staging_provenance`` sub-store, injected via the core port). Keeps
-            the live folder path in sync as each item moves ingest_dir → category
-            dir, so the scrape can resolve identity by path (#30). Best-effort +
-            no-op for an untracked (manual/direct) item; ``None`` ⇒ not recorded.
+            ``staging_provenance`` sub-store, injected via the core port). Its
+            recorded grab kind types a tracked item over the name heuristics, and
+            it keeps the live folder path in sync as each item moves ingest_dir →
+            category dir, so the scrape can resolve identity by path (#30).
+            Best-effort + no-op for an untracked (manual/direct) item; ``None`` ⇒
+            neither read nor recorded.
 
     Returns:
         StepReport with counts and per-item details.
@@ -172,7 +208,10 @@ def run_sort(
 
     # Sort processes ingest_dir ({ingest_dir}/) → categorized dirs at staging root.
     # ``Sorter.process`` emits the per-item ``started`` events (F8) as it works.
-    results = sorter.process(ingest_dir, dest_root=staging_dir, skip_names=skip_names, bus=event_bus)
+    type_hint = provenance_type_hint(provenance) if provenance is not None else None
+    results = sorter.process(
+        ingest_dir, dest_root=staging_dir, skip_names=skip_names, bus=event_bus, type_hint=type_hint
+    )
 
     # Terminal per-item progress + report counters via the shared reporter.
     report = StepReport(name="sort")
@@ -259,7 +298,9 @@ def sort_one(
     assert_all_within_sandbox(config, staging_dir, item)
     sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
     event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
-    result = sorter.sort_item(item, staging_dir, admit=admit)
+    # The kind the item's grab recorded types it before its name does, as ``run_sort`` does for a batch.
+    known_type = provenance_type_hint(provenance)(item) if provenance is not None else None
+    result = sorter.sort_item(item, staging_dir, known_type=known_type, admit=admit)
     _record_sort_terminal(StepReport(name="sort"), event_bus, result, staging_dir)
     if not dry_run and result.status == "moved":
         if provenance is not None:

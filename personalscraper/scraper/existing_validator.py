@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from personalscraper._fs_utils import name_key
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns
 
@@ -538,7 +539,9 @@ class ExistingValidatorMixin:
         expected_nfo = sanitize_filename(title) + ".nfo"
 
         for nfo in movie_dir.glob("*.nfo"):
-            if nfo.name != expected_nfo:
+            # Compared by name key: HFS+ lists every name NFD while the title is NFC,
+            # and the movie's own NFO must not read as a residual.
+            if name_key(nfo.name) != name_key(expected_nfo):
                 if not self.dry_run:
                     try:
                         nfo.unlink()

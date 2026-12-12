@@ -392,3 +392,241 @@ def test_grab_dry_run_season_preview_drops_wrong_series(tmp_path: Path, monkeypa
     assert "No result matches" in result.output, f"the wrong-show drop must read as no candidate; got:\n{result.output}"
 
     test_store.close()
+
+
+def test_grab_dry_run_season_preview_drops_other_season_year(tmp_path: Path, monkeypatch) -> None:
+    """The season preview mirrors the real grab's season-year guard (prod audit 2026-12-12).
+
+    « Les Groos » season 1 aired 2022-2023; ``Les.Groos.2026.S01`` is the 2026
+    season and was grabbed as season 1. The preview must drop it exactly as
+    the real grab now does, or it shows a release the run never takes.
+    """
+    db_path = tmp_path / "acquire.db"
+    cfg = AcquireConfig(db_path=db_path)
+    seed_store = build_acquire_store(cfg)
+    media_ref = MediaRef(tvdb_id=402542)
+    follow_id = seed_store.follow.add(
+        FollowedSeries(
+            media_ref=media_ref,
+            title="Les Groos",
+            added_at=int(time.time()),
+            active=True,
+            kind="show",
+        )
+    )
+    seed_store.aired.replace_for_followed(
+        follow_id,
+        [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04"), (2, 1, "E01", "2026-05-25")],
+        now=int(time.time()),
+    )
+    seed_store.wanted.add(
+        WantedItem(
+            media_ref=media_ref,
+            kind="season",
+            season=1,
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_id,
+        )
+    )
+    seed_store.close()
+
+    other_season_pack = TrackerResult(
+        provider="c411",
+        tracker_id="g26",
+        title="Les.Groos.2026.S01.VFF.1080p.WEBRip.AAC.2.0.H265-LOLOPC",
+        size=ByteSize(6_000_000_000),
+        seeders=50,
+        leechers=0,
+        resolution="1080p",
+        info_hash="groos2026",
+        download_url="https://c411.test/t/groos2026",
+    )
+    mock_registry = MagicMock()
+    mock_registry.search_candidates.return_value = SearchOutcome(
+        results=[other_season_pack], trackers_queried=1, trackers_errored=0
+    )
+    mock_registry.ranking = _SEEDER_RANKING
+
+    test_store = build_acquire_store(cfg)
+    from personalscraper.acquire.context import AcquireContext
+
+    mock_acquire = AcquireContext(tracker_registry=mock_registry, store=test_store, grab=None)
+    mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False):
+        yield mock_app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+    assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
+
+    assert "Les.Groos.2026" not in result.output, (
+        f"the preview must drop the other season's pack; got:\n{result.output}"
+    )
+    assert "No result matches" in result.output, f"the year drop must read as no candidate; got:\n{result.output}"
+
+    test_store.close()
+
+
+def test_grab_dry_run_episode_preview_drops_other_season_year(tmp_path: Path, monkeypatch) -> None:
+    """The episode preview mirrors the real grab's season-year guard (review of #1252, finding 4).
+
+    ``Les.Groos.2026.S01E03`` is an episode of the 2026 season, not of the
+    season 1 that aired 2022-2023: the preview must drop it as the run does.
+    """
+    db_path = tmp_path / "acquire.db"
+    cfg = AcquireConfig(db_path=db_path)
+    seed_store = build_acquire_store(cfg)
+    media_ref = MediaRef(tvdb_id=402542)
+    follow_id = seed_store.follow.add(
+        FollowedSeries(
+            media_ref=media_ref,
+            title="Les Groos",
+            added_at=int(time.time()),
+            active=True,
+            kind="show",
+        )
+    )
+    seed_store.aired.replace_for_followed(
+        follow_id,
+        [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04"), (2, 1, "E01", "2026-05-25")],
+        now=int(time.time()),
+    )
+    seed_store.wanted.add(
+        WantedItem(
+            media_ref=media_ref,
+            kind="episode",
+            season=1,
+            episode=3,
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_id,
+        )
+    )
+    seed_store.close()
+
+    other_season_episode = TrackerResult(
+        provider="c411",
+        tracker_id="g26",
+        title="Les.Groos.2026.S01E03.VFF.1080p.WEBRip.AAC.2.0.H265-LOLOPC",
+        size=ByteSize(6_000_000_000),
+        seeders=50,
+        leechers=0,
+        resolution="1080p",
+        info_hash="groos2026",
+        download_url="https://c411.test/t/groos2026",
+    )
+    mock_registry = MagicMock()
+    mock_registry.search_candidates.return_value = SearchOutcome(
+        results=[other_season_episode], trackers_queried=1, trackers_errored=0
+    )
+    mock_registry.ranking = _SEEDER_RANKING
+
+    test_store = build_acquire_store(cfg)
+    from personalscraper.acquire.context import AcquireContext
+
+    mock_acquire = AcquireContext(tracker_registry=mock_registry, store=test_store, grab=None)
+    mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False):
+        yield mock_app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+    assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
+
+    assert "Les.Groos.2026" not in result.output, (
+        f"the preview must drop the other season's pack; got:\n{result.output}"
+    )
+    assert "No result matches" in result.output, f"the year drop must read as no candidate; got:\n{result.output}"
+
+    test_store.close()
+
+
+def test_grab_dry_run_retries_original_title_after_a_book_only_query(tmp_path: Path, monkeypatch) -> None:
+    """The preview mirrors the real grab's retry when the first query holds only a book.
+
+    The identity guard reads ``Avant.DAller.Dormir…EPUB`` as « Avant d'aller
+    dormir » since 2026-12-12; the hard filters drop it (Newznab class 7), and
+    the original-title query must still run and show the film, as the real grab
+    does.
+    """
+    db_path = tmp_path / "acquire.db"
+    cfg = AcquireConfig(db_path=db_path)
+    seed_store = build_acquire_store(cfg)
+    media_ref = MediaRef(tmdb_id=204922)
+    follow_id = seed_store.follow.add(
+        FollowedSeries(
+            media_ref=media_ref,
+            title="Avant d'aller dormir",
+            original_title="Before I Go to Sleep",
+            year=2014,
+            added_at=int(time.time()),
+            active=True,
+            kind="movie",
+        )
+    )
+    seed_store.wanted.add(
+        WantedItem(
+            media_ref=media_ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_id,
+        )
+    )
+    seed_store.close()
+
+    book = TrackerResult(
+        provider="c411",
+        tracker_id="bk",
+        title="Avant.DAller.Dormir.FR.EPUB-NOTAG",
+        size=ByteSize(2_000_000),
+        seeders=900,
+        leechers=0,
+        resolution="1080p",
+        info_hash="b00k0001",
+        download_url="https://c411.test/t/book",
+        category="7010",
+    )
+    film = TrackerResult(
+        provider="c411",
+        tracker_id="fm",
+        title="Before.I.Go.To.Sleep.2014.MULTI.VFI.1080p.BluRay.EAC3.5.1.x265-notag",
+        size=ByteSize(6_000_000_000),
+        seeders=200,
+        leechers=0,
+        resolution="1080p",
+        info_hash="f1170001",
+        download_url="https://c411.test/t/film",
+    )
+    by_query = {"Avant daller dormir 2014": [book], "Before I Go to Sleep 2014": [film]}
+    mock_registry = MagicMock()
+    mock_registry.search_candidates.side_effect = lambda q, _t, _y: SearchOutcome(
+        results=by_query.get(q, []), trackers_queried=1, trackers_errored=0
+    )
+    mock_registry.ranking = _SEEDER_RANKING
+
+    test_store = build_acquire_store(cfg)
+    from personalscraper.acquire.context import AcquireContext
+
+    mock_acquire = AcquireContext(tracker_registry=mock_registry, store=test_store, grab=None)
+    mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False):
+        yield mock_app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+    assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
+    assert "Retry (original title)" in result.output, f"the preview must retry; got:\n{result.output}"
+    assert "Before.I.Go.To.Sleep.2014" in result.output, f"the film must be the Top; got:\n{result.output}"
+
+    test_store.close()

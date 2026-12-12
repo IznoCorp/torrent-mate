@@ -12,7 +12,7 @@ from personalscraper.config import Settings
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.core.event_bus import EventBus
@@ -72,6 +72,7 @@ class Scraper(
         registry: ProviderRegistry,
         follow_tvdb_resolver: Callable[[Path], int | None] | None = None,
         follow_movie_resolver: Callable[[Path], int | None] | None = None,
+        followed_ids: Mapping[str, frozenset[tuple[str, int]]] | None = None,
         provenance: StagingProvenanceWriter | None = None,
         run_uid: str | None = None,
     ):
@@ -102,6 +103,11 @@ class Scraper(
                 movie's TMDB id so the scrape forces that id
                 (``scrape_movie_forced``) instead of free-matching by title+year.
                 ``None`` (default) keeps the legacy free-match behaviour.
+            followed_ids: ``(provider, provider_id)`` pairs of the active follows
+                and grabbed wanted rows, keyed by media kind (``"movie"`` /
+                ``"tvshow"``). An ambiguous tie whose single known candidate is
+                listed here is matched instead of queued for a decision.
+                ``None`` (default) ⇒ every tie is queued.
             provenance: Optional advisory provenance writer. When a scrape renames a
                 tracked folder to its canonical name, ``move_path`` keeps the
                 registry's ``current_path`` live so the later dispatch record matches
@@ -127,6 +133,7 @@ class Scraper(
         # (``scrape_movie_forced``) instead of free-matching by title+year. None ⇒
         # free match (retro-compatible).
         self._follow_movie_resolver = follow_movie_resolver
+        self._followed_ids: Mapping[str, frozenset[tuple[str, int]]] = followed_ids or {}
         # Advisory provenance writer (feature provenance / #30). When a scrape renames
         # a tracked folder to its canonical name, move_path keeps current_path live so
         # the DISPATCH record (record_dispatch_by_path) matches and the row reaches

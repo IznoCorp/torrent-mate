@@ -25,7 +25,7 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedCandidate
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
-    WantedAbandoned,
+    TrackerAuthFailed,
     WantedEnqueued,
 )
 from personalscraper.acquire.numbering import ReleaseNumbering
@@ -63,22 +63,10 @@ SEARCH_OUTCOME_STATUS: dict[str, str] = {
     "circuit_open": "pending",
     "search_api_error": "pending",
     "no_seeders": "pending",
-    "tracker_auth": "abandoned",
+    # A broken passkey is not the operator's decision to drop the request
+    # (operator, 2026-12-12): the row stays queued, its verdict says why.
+    "tracker_auth": "pending",
 }
-
-#: Terminal outcomes that abandon only on a SECOND CONSECUTIVE occurrence.
-#:
-#: ``tracker_auth`` fires when EVERY queried tracker reported a broken
-#: credential. That is a real permanent failure and it must terminate — but it is
-#: also exactly what an ordinary passkey rotation looks like for the few minutes
-#: the old keys are dead. Abandoning on the first observation would empty the
-#: whole queue on a condition that fixes itself.
-#:
-#: So the first all-auth search RECORDS the verdict and leaves the row queued;
-#: the next one confirms it and abandons. The counter is the row's own
-#: ``last_search_outcome`` — no extra column, no extra clock — which also makes
-#: the reset free: any other verdict in between breaks the streak.
-_DEBOUNCED_TERMINAL_OUTCOMES: frozenset[str] = frozenset({"tracker_auth"})
 
 #: Outcomes whose attempt is REFUNDED — re-exported from the orchestrator rather
 #: than restated, so the two can never drift into disagreeing about what « did
@@ -121,6 +109,8 @@ class SearchPassMixin(PassGatesMixin):
     _store: AcquireStore
     _orchestrator: GrabOrchestrator
     _event_bus: EventBus
+    #: Per-pass latch: a search-time auth refusal has been signalled this pass.
+    _auth_signalled: bool
 
     def _search_item(
         self,
@@ -208,14 +198,20 @@ class SearchPassMixin(PassGatesMixin):
             and current.season is not None
             and verdict.raw_results is not None
         ):
-            from personalscraper.acquire.orchestrator import filter_to_season
+            from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
 
             # F4 — verify pack coverage against the aired-episode count; an
             # empty cache (or a standalone item) yields None and the filter
-            # rejects episode-marker releases conservatively.
+            # rejects episode-marker releases conservatively. The same cache
+            # gives the season's year window: a pack of another season must
+            # not spawn a season wanted (prod audit 2026-12-12).
             expected_count: int | None = None
+            year_window: tuple[int, int] | None = None
             if current.followed_id is not None:
                 expected_count = len(self._aired_episodes_for_season(current.followed_id, current.season)) or None
+                year_window = season_year_window(
+                    self._store.aired.list_for_followed(current.followed_id), current.season
+                )
             # Series-identity guard: the raw results of an episode search can
             # carry a WRONG show's season pack, and the season row this
             # conversion mints would re-run the search — guard the conversion
@@ -225,6 +221,7 @@ class SearchPassMixin(PassGatesMixin):
                 current.season,
                 expected_count=expected_count,
                 titles=self._follow_titles(current.followed_id),
+                year_window=year_window,
             )
             if season_packs:
                 # Record the triggering verdict BEFORE the conversion absorbs
@@ -333,28 +330,6 @@ class SearchPassMixin(PassGatesMixin):
             log.warning("acquire.service.unmapped_search_outcome", wanted_id=wanted_id, outcome=verdict.outcome)
             status = "pending"
 
-        # A debounced terminal verdict needs a SECOND consecutive observation
-        # before it abandons. ``item`` is the post-claim re-fetch, so
-        # ``last_search_outcome`` here is the PREVIOUS search's verdict — the
-        # streak counter. Deferring only downgrades the STATUS: the verdict
-        # below is still recorded verbatim, so the row states what was actually
-        # observed and the next pass can read it as the confirmation.
-        if status == "abandoned" and verdict.outcome in _DEBOUNCED_TERMINAL_OUTCOMES:
-            if item.last_search_outcome != verdict.outcome:
-                log.warning(
-                    "acquire.service.terminal_verdict_deferred",
-                    wanted_id=wanted_id,
-                    outcome=verdict.outcome,
-                    previous_outcome=item.last_search_outcome,
-                )
-                status = "pending"
-            else:
-                log.warning(
-                    "acquire.service.terminal_verdict_confirmed",
-                    wanted_id=wanted_id,
-                    outcome=verdict.outcome,
-                )
-
         if verdict.disposition == "available":
             found = verdict.found
         elif verdict.disposition == "not_found":
@@ -370,18 +345,6 @@ class SearchPassMixin(PassGatesMixin):
         if found is not None:
             self._store_candidates(item, verdict)
 
-        if status == "abandoned":
-            # Terminal verdict (broken passkey): the search pass emits nothing of
-            # its own, so the service emits WantedAbandoned here — an abandon the
-            # operator never hears about is exactly the silent failure the
-            # constitution forbids. Emit-after-persist, as everywhere else.
-            # A season row re-queues the episodes it absorbed first (review-930).
-            self._remint_before_abandon(item)
-            self._store.wanted.set_status(wanted_id, "abandoned")
-            self._event_bus.emit(WantedAbandoned(media_ref=item.media_ref, reason=verdict.outcome))
-            log.warning("acquire.service.search_abandoned", wanted_id=wanted_id, outcome=verdict.outcome)
-            return "abandoned"
-
         if status == "available":
             self._store.wanted.set_status(wanted_id, "available")
             log.info("acquire.service.search_available", wanted_id=wanted_id, found=found)
@@ -396,6 +359,13 @@ class SearchPassMixin(PassGatesMixin):
         # fresh verdict rather than a silently discounted one.
         if verdict.outcome in _REFUNDED_OUTCOMES:
             self._store.wanted.refund_search_attempt(wanted_id)
+
+        # A broken key no longer abandons the row, so this is the operator's only
+        # signal that the credential needs fixing — once per pass, not per row.
+        if verdict.outcome == "tracker_auth" and not self._auth_signalled:
+            self._auth_signalled = True
+            log.warning("acquire.service.search_tracker_auth", wanted_id=wanted_id)
+            self._event_bus.emit(TrackerAuthFailed(tracker="all", media_ref=item.media_ref))
 
         # not_found concluded « nothing yet » (waiting); everything else did not
         # conclude at all (unverified) — never merge the two.

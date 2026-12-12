@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 import requests
 
+from personalscraper._fs_utils import name_key
 from personalscraper.api.metadata._base import MediaDetails, Notations
 from personalscraper.api.metadata._contracts import MovieDetailsProvider
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
@@ -22,13 +24,17 @@ from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file
 from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.classifier import _parse_folder_name
-from personalscraper.scraper.decision_triage import apply_decision_to_result, classify_decision_trigger
+from personalscraper.scraper.decision_triage import (
+    apply_decision_to_result,
+    classify_decision_trigger,
+    settle_tie_by_followed_id,
+)
 from personalscraper.scraper.plexmatch import write_plexmatch
 from personalscraper.scraper.rename_service import _cleanup_stale_files, apply_canonical_dir_rename
 from personalscraper.text_utils import sanitize_filename
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
@@ -59,6 +65,8 @@ class MovieServiceMixin:
     patterns: NamingPatterns
     dry_run: bool
     _registry: ProviderRegistry
+    # Class default: a scraper built without the acquire store queues every tie.
+    _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
     _artwork: ArtworkDownloader
     _imdb: Any
     _rotten_tomatoes: Any
@@ -164,6 +172,10 @@ class MovieServiceMixin:
         Returns:
             True for clean auto-accept, False otherwise.
         """
+        settled = settle_tie_by_followed_id(match, candidates, self._followed_ids.get("movie", frozenset()))
+        if settled is not None:
+            log.info("movie_tie_settled_by_follow", title=title, year=year, tmdb_id=settled.api_id)
+            match, candidates = settled, None
         trigger = classify_decision_trigger(match, candidates)
         if trigger is not None:
             apply_decision_to_result(result, match, candidates, trigger)
@@ -497,7 +509,10 @@ class MovieServiceMixin:
                     # at the movie root (Plex Local Media Assets) — never unlink it.
                     if is_trailer_filename(entry.name):
                         continue
-                    if entry.name == video_file.name:
+                    # By name key: on HFS+ the rename to the NFC title keeps the stored
+                    # NFD spelling, so the canonical video is listed under a name that
+                    # differs from ``video_file.name`` by normalization only.
+                    if name_key(entry.name) == name_key(video_file.name):
                         continue
                     if self.dry_run:
                         log.info("movie_video_orphan_would_remove", filename=entry.name, parent=movie_dir.name)

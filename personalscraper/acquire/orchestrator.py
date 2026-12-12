@@ -19,7 +19,7 @@ transitions and ``mark_grabbed``. The orchestrator returns typed dispositions
 the service maps onto statuses.
 
 Emission asymmetry (DESIGN §15 / §11(d)): the orchestrator emits the FAILURE
-events (``GrabFailed`` / ``WantedAbandoned``) itself but NOT ``GrabSucceeded``.
+events (``GrabFailed`` / ``TrackerAuthFailed``) itself but NOT ``GrabSucceeded``.
 Success is special — the torrent ``add()`` is an irreversible external
 side-effect that precedes persistence, so emitting before ``mark_grabbed`` left
 a double-emit window (a ``mark_grabbed`` crash kept the row 'searching', and
@@ -33,8 +33,9 @@ Failure routing is a first-class taxonomy (DESIGN §6.2), not a flat
 
 - **RETRYABLE** → ``GrabFailed(reason)``, ``disposition="retryable"`` (the
   service resets ``searching → pending``, item retried next run).
-- **TERMINAL**  → ``WantedAbandoned(reason)``, ``disposition="terminal"`` (the
-  service sets ``searching → abandoned`` — won't self-heal).
+- **TERMINAL**  → ``TrackerAuthFailed``, ``disposition="terminal"`` (the
+  service records the reason and sets ``searching → pending``: only the
+  operator drops a request).
 - **Success**   → ``disposition="success"`` (the service emits
   ``GrabSucceeded`` after persisting — DESIGN §15 / §11(d)).
 
@@ -70,11 +71,12 @@ from personalscraper.acquire._filters import (
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
+    season_year_window,
 )
 from personalscraper.acquire._query import build_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
-from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed, WantedAbandoned
+from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
@@ -120,7 +122,9 @@ SEARCH_OUTCOMES: frozenset[str] = frozenset(
     }
 )
 
-#: Outcomes meaning « the search did NOT conclude » — outage/circuit/dead swarm.
+#: Outcomes meaning « the search did NOT conclude » — outage/circuit/dead swarm,
+#: or every tracker refusing its credential (the row stays queued since
+#: 2026-12-12, so its searches must not count as concluded ones).
 #: Reporting these as « En attente » would claim knowledge we do not have.
 INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
     {
@@ -129,6 +133,7 @@ INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
         "circuit_open",
         "search_api_error",
         "no_seeders",
+        "tracker_auth",
     }
 )
 
@@ -377,10 +382,10 @@ class GrabOutcome:
     The orchestrator is store-agnostic: it returns this typed disposition and
     the ``AcquisitionService`` (phase 4b) maps it onto a wanted status —
     ``"success"`` → grabbed, ``"retryable"`` → pending, ``"terminal"`` →
-    abandoned. The orchestrator never writes a status itself.
+    pending with its reason recorded. The orchestrator never writes a status itself.
 
     Emission asymmetry (DESIGN §15 / §11(d)): the orchestrator emits
-    ``GrabFailed`` / ``WantedAbandoned`` on the failure paths itself (no
+    ``GrabFailed`` / ``TrackerAuthFailed`` on the failure paths itself (no
     external side-effect precedes them, so there is no persist-then-crash
     window). ``GrabSucceeded`` is the exception — the orchestrator does NOT
     emit it; it carries the payload fields (``info_hash`` / ``category`` /
@@ -395,9 +400,9 @@ class GrabOutcome:
             failure — orchestrator already emitted ``GrabFailed``, retry next
             run and counts toward the attempts cap), ``"not_found"`` (clean
             search but nothing usable on the trackers yet — retry under
-            cadence pacing WITHOUT counting toward the attempts cap; only the
-            cutoff ages it out), or ``"terminal"`` (permanent — orchestrator
-            already emitted ``WantedAbandoned``).
+            cadence pacing WITHOUT counting toward the attempts cap), or
+            ``"terminal"`` (broken credential — orchestrator already emitted
+            ``TrackerAuthFailed``).
         info_hash: Torrent info-hash on success, otherwise ``None``.
         reason: Machine-readable failure/abandonment reason, ``None`` on success.
         chosen: The ranked top :class:`TrackerResult` that was acted on, or
@@ -610,6 +615,7 @@ class GrabOrchestrator:
         year_resolver: Callable[[WantedItem], int | None] | None = None,
         original_title_resolver: Callable[[WantedItem], str | None] | None = None,
         episode_count_resolver: Callable[[WantedItem], int | None] | None = None,
+        season_years_resolver: Callable[[WantedItem], tuple[int, int] | None] | None = None,
         bandwidth: BandwidthConfig,
         scope: ClientScope | None = None,
         sandbox_categories: tuple[str, ...] = (),
@@ -649,6 +655,12 @@ class GrabOrchestrator:
                 catalog cache) so ``filter_to_season`` can verify a pack's
                 coverage (review F4). ``None`` (or a miss) makes the filter
                 reject any episode-marker release conservatively.
+            season_years_resolver: Resolves a claimed EPISODE or SEASON
+                ``WantedItem`` to its season's year window (from the aired
+                catalog cache, :func:`season_year_window`) so the identity
+                filters drop a release of another season (``Les.Groos.2026.S01``
+                is not the 2022 season 1). ``None`` (or a miss) leaves the
+                release year unchecked.
             bandwidth: Per-torrent and global bandwidth caps for seed safety
                 (O4). Carries per-torrent limits applied at add time and
                 global limits re-asserted at run start.
@@ -681,6 +693,7 @@ class GrabOrchestrator:
         self._year_resolver = year_resolver
         self._original_title_resolver = original_title_resolver
         self._episode_count_resolver = episode_count_resolver
+        self._season_years_resolver = season_years_resolver
         self._bandwidth = bandwidth
         self._limits_unsupported_warned = False
 
@@ -822,9 +835,16 @@ class GrabOrchestrator:
         # « Wicker* » films); keep only releases naming the wanted identity so
         # ranking cannot pick the wrong one. ---
         results = outcome.results
+        year_window = (
+            self._season_years_resolver(item)
+            if self._season_years_resolver is not None and item.kind in ("episode", "season")
+            else None
+        )
         if item.kind == "episode" and item.season is not None and item.episode is not None:
             raw_before_filter = list(results)  # R2: snapshot for season conversion
-            results = filter_to_episode(results, item.season, item.episode, titles=[title, original_title])
+            results = filter_to_episode(
+                results, item.season, item.episode, titles=[title, original_title], year_window=year_window
+            )
             if not results:
                 return _QueryAttempt(
                     empty_verdict=_SearchChainResult(
@@ -838,7 +858,11 @@ class GrabOrchestrator:
             # F4 — coverage against the aired-episode count; None rejects any episode-marker release.
             expected_count = self._episode_count_resolver(item) if self._episode_count_resolver is not None else None
             results = filter_to_season(
-                results, item.season, expected_count=expected_count, titles=[title, original_title]
+                results,
+                item.season,
+                expected_count=expected_count,
+                titles=[title, original_title],
+                year_window=year_window,
             )
             if not results:
                 # A SEASON row's fruitless search states its own outcome —
@@ -897,8 +921,8 @@ class GrabOrchestrator:
         what makes the all-errored verdict honest (D4):
 
         * every queried tracker in ``auth`` ⇒ ``tracker_auth`` — a broken key is
-          permanent, so :meth:`search` states a TERMINAL verdict and the item is
-          abandoned instead of retrying an unfixable failure forever;
+          permanent, so :meth:`search` states a TERMINAL verdict (the service
+          records it and keeps the item queued until the key is fixed);
         * every queried tracker in ``circuit`` ⇒ ``circuit_open`` — the breakers
           are open, which is a real outage that names itself;
         * anything else (mixed taxa, or any ``api``) ⇒ ``trackers_unavailable``,
@@ -928,13 +952,10 @@ class GrabOrchestrator:
         stub whose ``search()`` raises :exc:`TrackerAuthError` asserts the
         classification of an exception nothing produced.
 
-        BLAST RADIUS. Because the verdict really is terminal, a genuine
-        all-trackers-auth failure abandons rows — including during a passkey
-        rotation, when every key is briefly invalid at once. The search pass
-        therefore debounces it: the first all-auth verdict is recorded but the
-        row stays queued, and only a second CONSECUTIVE one abandons (see
-        ``_search_pass._DEBOUNCED_TERMINAL_OUTCOMES``). This method is unchanged
-        by that — it states the verdict; the service decides when to act on it.
+        BLAST RADIUS. The search pass records the verdict and keeps the row
+        queued (``_search_pass.SEARCH_OUTCOME_STATUS``): only the operator
+        drops a request (2026-12-12), and a passkey rotation heals by itself.
+        This method states the verdict; the service decides what to do with it.
 
         :meth:`grab` folds ``tracker_auth`` back into its historical retryable
         ``search_api_error`` bucket, so a search-stage auth failure NEVER
@@ -967,12 +988,34 @@ class GrabOrchestrator:
         if first.hard_stop is not None:
             return first.hard_stop
 
+        def _rank(attempt: _QueryAttempt) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
+            # Hard-filter → dedup → rank (DESIGN §15 stage order), delegated to
+            # the module-level :func:`rank_candidates` seam so the search pass,
+            # the grab pass AND the ``grab --dry-run`` preview all consume the
+            # SAME ranked result (solidify F4 — a preview that ranks differently
+            # from the run is a lie). Empty ``representatives`` ⇔ empty
+            # hard-filter survivors (``dedup([])`` is ``[]``).
+            return rank_candidates(
+                attempt.results,
+                profile,
+                media_ref,
+                self._ranking,
+                exclude_hashes=exclude_hashes,
+                media_kind=item.kind,
+                tracker_ratio_state_of=self._tracker_ratio_state_resolver,
+            )
+
         chosen = first
-        if not first.results and original_title and original_title != title:
-            # #435 — some trackers only match what the release NAME carries
-            # (the original language): one retry with the original-title query,
-            # same narrowing. A hard failure here must not overwrite the first
-            # attempt's honest healthy-empty verdict, so it degrades to empty.
+        chosen_rank = _rank(first) if first.results else None
+        # #435 — some trackers only match what the release NAME carries (the
+        # original language): one retry with the original-title query, same
+        # narrowing, when the first attempt left nothing to take — no release
+        # named the wanted media, or none survived the hard filters (a book or
+        # a soundtrack of the same title, which the identity guard keeps since
+        # it reads titles case- and punctuation-blind, 2026-12-12). A hard
+        # failure here must not overwrite the first attempt's honest verdict,
+        # so it degrades to the first attempt.
+        if (chosen_rank is None or not chosen_rank[0]) and original_title and original_title != title:
             log.info(
                 "acquire.search.retry_original_title",
                 kind=item.kind,
@@ -983,28 +1026,19 @@ class GrabOrchestrator:
                 item, build_search_query(item, original_title, year), title, original_title, year
             )
             if second.hard_stop is None and second.results:
-                chosen = second
+                # Nothing was takeable from the first attempt: the second one's
+                # outcome stands (all_filtered either way when it has none).
+                chosen, chosen_rank = second, _rank(second)
 
-        if not chosen.results and chosen.empty_verdict is not None:
-            return chosen.empty_verdict
+        if chosen_rank is None:
+            if chosen.empty_verdict is not None:
+                return chosen.empty_verdict
+            # The movie identity filter dropped everything: the empty list
+            # flows to the hard-filter stage → all_filtered (#28).
+            chosen_rank = _rank(chosen)
         results = chosen.results
-
-        # --- Hard-filter → dedup → rank (DESIGN §15 stage order) ---
-        # Delegated to the module-level :func:`rank_candidates` seam so the
-        # search pass, the grab pass AND the ``grab --dry-run`` preview all
-        # consume the SAME ranked result (solidify F4 — a preview that ranks
-        # differently from the run is a lie). Empty ``representatives`` ⇔ empty
-        # hard-filter survivors (``dedup([])`` is ``[]``), so the two guards
-        # below keep the all_filtered / no_seeders taxonomy bit-for-bit.
-        representatives, ranked = rank_candidates(
-            results,
-            profile,
-            media_ref,
-            self._ranking,
-            exclude_hashes=exclude_hashes,
-            media_kind=item.kind,
-            tracker_ratio_state_of=self._tracker_ratio_state_resolver,
-        )
+        representatives, ranked = chosen_rank
+        # The two guards below keep the all_filtered / no_seeders taxonomy bit-for-bit.
         if not representatives:
             return _SearchChainResult(exit_path="all_filtered", ranked=[], top=None)
         if not ranked:
@@ -1128,7 +1162,7 @@ class GrabOrchestrator:
         ``on_intent`` hook (D2), invoked with the chosen info-hash
         immediately before ``add()`` so the orchestrator keeps no store
         dependency while the window still closes. On a FAILURE path it emits exactly one event (``GrabFailed`` /
-        ``WantedAbandoned``); on SUCCESS it emits nothing and instead carries
+        ``TrackerAuthFailed``); on SUCCESS it emits nothing and instead carries
         the ``GrabSucceeded`` payload on the outcome — the service emits
         ``GrabSucceeded`` after ``mark_grabbed`` persists (DESIGN §15 /
         §11(d), emit-after-persist).
@@ -1348,8 +1382,8 @@ class GrabOrchestrator:
             # Sibling of ApiError — MUST precede the ApiError clause.
             return self._retryable(media_ref, "circuit_open", chosen=top)
         except TrackerAuthError as exc:
-            # 401/403: passkey/config broken — won't self-heal → abandon.
-            # Emit the operator-routable signal BEFORE abandoning (follows the
+            # 401/403: passkey/config broken — won't self-heal by retrying now.
+            # Emit the operator-routable signal (follows the
             # orchestrator's self-emit-on-failure convention; correlation_id
             # propagates via the Event base ContextVar).
             self._event_bus.emit(
@@ -1446,20 +1480,21 @@ class GrabOrchestrator:
         *,
         chosen: TrackerResult | None = None,
     ) -> GrabOutcome:
-        """Emit ``WantedAbandoned`` and return a TERMINAL outcome (DESIGN §6.2).
+        """Return a TERMINAL outcome (DESIGN §6.2) — the grab cannot proceed now.
+
+        No ``WantedAbandoned`` is emitted: the grab pass keeps the row queued
+        (only the operator drops a request, 2026-12-12), and the cause already
+        went out as ``TrackerAuthFailed``.
 
         Args:
-            media_ref: The item's provider-ID key (carried into the event).
-            reason: Machine-readable abandonment reason.
-            chosen: The ranked top result, if one was picked before abandoning.
+            media_ref: The item's provider-ID key.
+            reason: Machine-readable reason.
+            chosen: The ranked top result, if one was picked before stopping.
 
         Returns:
             A :class:`GrabOutcome` with ``disposition="terminal"``.
         """
-        # WantedAbandoned.media_ref is non-optional; the orchestrator always has
-        # one (every WantedItem carries a MediaRef), so the cast is safe.
         assert media_ref is not None  # every WantedItem has a MediaRef
-        self._event_bus.emit(WantedAbandoned(media_ref=media_ref, reason=reason))
         log.warning("acquire.grab.terminal", reason=reason)
         return GrabOutcome(disposition="terminal", reason=reason, chosen=chosen, found=None)
 
@@ -1477,4 +1512,5 @@ __all__ = [
     "filter_to_movie",
     "filter_to_season",
     "rank_candidates",
+    "season_year_window",
 ]

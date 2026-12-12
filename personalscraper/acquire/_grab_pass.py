@@ -61,12 +61,10 @@ class GrabPassMixin(PassGatesMixin):
 
         Before claiming, an episode of a season under recovery is absorbed into
         its season row and returns ``"absorbed"`` (SR3), then ONE gate runs
-        (:meth:`_apply_cutoff_gate`): past the cadence cutoff → abandon and
-        return ``"abandoned"``, NO claim. There is
-        deliberately NO cadence gate here (it belongs to the search pass) and NO
-        attempts cap (``attempts`` counts cadence-paced searches; capping the
-        grab pass on it would abandon a known-available item after one flaky
-        add).
+        (:meth:`_apply_cutoff_gate`): a season past the cadence cutoff falls back
+        to its episodes → ``"abandoned"``, NO claim. There is deliberately NO
+        cadence gate here (it belongs to the search pass) and NO attempts cap: no
+        request is abandoned for its age or its attempts (operator, 2026-12-12).
 
         Args:
             item: The queued :class:`WantedItem` (``item.id`` is non-None — the
@@ -90,7 +88,7 @@ class GrabPassMixin(PassGatesMixin):
             sqlite3.OperationalError: On a DB lock (RETRYABLE — :meth:`run`
                 isolates it and leaves the row for the stale-searching sweep).
             json.JSONDecodeError: On corrupt criteria/profile JSON (:meth:`run`
-                isolates it and abandons the row).
+                isolates it and leaves the row queued).
         """
         assert item.id is not None  # ensured by the SELECTs in run()
         wanted_id = item.id
@@ -184,23 +182,27 @@ class GrabPassMixin(PassGatesMixin):
         # name the wrong thing.
         if outcome.disposition != "not_found":
             reason = outcome.reason or outcome.disposition
-            if release is not None and outcome.disposition == "retryable" and reason != CHOSEN_RELEASE_GONE:
-                # A person's pick that ended any other way (an outage, a dead swarm, an add failure) is still
-                # unmet: hold the row as for a gone release, the cause stays in the grab's own log and event.
+            if (
+                release is not None
+                and outcome.disposition in ("retryable", "terminal")
+                and reason != CHOSEN_RELEASE_GONE
+            ):
+                # A person's pick that ended any other way (an outage, a dead swarm, an add failure, a refused
+                # key) is still unmet: hold the row as for a gone release, the cause stays in the grab's own
+                # log and event. A terminal grab no longer abandons the row, so it must be held here too.
                 log.warning("acquire.service.chosen_release_failed", wanted_id=wanted_id, reason=reason)
                 reason = CHOSEN_RELEASE_FAILED
             self._store.wanted.record_grab_failure(wanted_id, reason, int(time.time()))
 
         if outcome.disposition == "terminal":
-            # The orchestrator already emitted WantedAbandoned on this path, so
-            # the service only persists: verdict first, then the status (same
-            # order as the search pass — a crash in between leaves a row the
-            # stale sweep re-processes, never a status contradicting its verdict).
+            # A terminal grab (broken tracker credential, already signalled by
+            # the orchestrator's TrackerAuthFailed) does not drop the request:
+            # only the operator does (2026-12-12). Verdict first, then the row
+            # goes back to 'pending' to be searched again once the credential
+            # is fixed (same write order as the search pass).
             self._store.wanted.record_search_outcome(wanted_id, outcome.reason or "terminal", None)
-            # A season row re-queues the episodes it absorbed first (review-930).
-            self._remint_before_abandon(current)
-            self._store.wanted.set_status(wanted_id, "abandoned")
-            return "abandoned"
+            self._store.wanted.set_status(wanted_id, "pending")
+            return "retried"
         if outcome.disposition == "not_found":
             # The torrent vanished between the two passes: the grab's own
             # re-search concluded with nothing takeable. Revert honestly to

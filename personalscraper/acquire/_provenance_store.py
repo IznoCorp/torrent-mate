@@ -469,6 +469,35 @@ class _ProvenanceSubStore:
             return []
         return sorted(r["info_hash"] for r in rows if _is_within(r["current_path"], folder))
 
+    def kinds_under(self, folder: str) -> frozenset[str]:
+        """Return the grab ``kind`` of every OPEN row at or under *folder*.
+
+        The sort's read: a follow-driven grab already knows whether it fetched a movie or
+        an episode/season, so the sort files the item by that kind rather than by the
+        name heuristics, which mistook « The Holy Boy » (2025) for a season pack.
+        Containment and openness exactly as :meth:`hashes_under`. Fail-soft: an empty set
+        on any error (the sort then types the item by its name, as before).
+
+        Args:
+            folder: The staging item (file or folder) the sort is about to file.
+
+        Returns:
+            The distinct non-NULL kinds (``movie`` / ``episode`` / ``season``); empty
+            when the item is untracked.
+        """
+        try:
+            self._conn.row_factory = sqlite3.Row
+            rows = self._conn.execute(
+                "SELECT kind, current_path FROM staging_provenance "
+                "WHERE current_path IS NOT NULL AND kind IS NOT NULL "
+                "AND (status IS NULL OR status NOT IN (?, ?))",
+                _TERMINAL_STATUSES,
+            ).fetchall()
+        except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields no kind
+            log.warning("acquire.provenance.kinds_failed", error=str(exc))
+            return frozenset()
+        return frozenset(r["kind"] for r in rows if _is_within(r["current_path"], folder))
+
     def _write_by_hashes(self, set_clause: str, params: tuple[object, ...], hashes: list[str]) -> None:
         """Run one hash-keyed UPDATE over *hashes* (a no-op on an empty list).
 

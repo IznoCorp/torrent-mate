@@ -234,13 +234,15 @@ def _run_dry(
 
     would_search: list[str] = []
     would_skip: list[str] = []
-    would_abandon: list[str] = []
+    would_fall_back: list[str] = []
 
     for item in queue:
         cadence = service._cadence_for(item, follow_map, global_cadence)
         label = f"{item.media_ref} ({item.kind})"
-        if is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at):
-            would_abandon.append(label)
+        # Past the cutoff only a season pack changes course (it falls back to its
+        # episodes); any other item is searched at the coldest tier, never abandoned.
+        if item.kind == "season" and is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at):
+            would_fall_back.append(label)
         elif not is_due_by_cadence(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at):
             would_skip.append(label)
         else:
@@ -259,11 +261,11 @@ def _run_dry(
         console.print("  [yellow]" + t("cli_acquisition.search.dry_run_skipped") + "[/yellow] " + str(len(would_skip)))
         for label in would_skip:
             console.print("    • " + label)
-    if would_abandon:
+    if would_fall_back:
         console.print(
-            "  [red]" + t("cli_acquisition.search.dry_run_would_abandon") + "[/red] " + str(len(would_abandon))
+            "  [red]" + t("cli_acquisition.search.dry_run_would_fall_back") + "[/red] " + str(len(would_fall_back))
         )
-        for label in would_abandon:
+        for label in would_fall_back:
             console.print("    • " + label)
 
     console.print("\n[dim]" + t("cli_acquisition.search.dry_run_complete") + "[/dim]")

@@ -281,6 +281,46 @@ def _build_provenance_movie_resolver(config: Config) -> "Callable[[Path], int | 
     return _resolver
 
 
+def _build_followed_ids(config: Config) -> dict[str, frozenset[tuple[str, int]]]:
+    """Read the provider ids the operator follows or grabbed, keyed by media kind.
+
+    A download the operator follows can tie with same-titled entries (L'Odyssée
+    2026-12-12: three « The Odyssey » 2026 at 1.0); these ids let the scrape take
+    the followed one instead of queuing a decision. Sources: the ACTIVE follows
+    and the ``grabbed`` wanted rows (a grab with no provenance row still names
+    its media).
+
+    Args:
+        config: The loaded config (its ``acquire`` sub-config locates the store).
+
+    Returns:
+        ``{"movie": {(provider, id), ...}, "tvshow": {...}}``; empty when the store
+        is not configured or cannot be read (fail-soft: every tie is then queued).
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415
+
+    db_path = getattr(config.acquire, "db_path", None)
+    if not isinstance(db_path, (str, Path)):
+        return {}
+    try:
+        store = build_acquire_store(config.acquire)
+        try:
+            refs = [("movie" if f.kind == "movie" else "tvshow", f.media_ref) for f in store.follow.list_active()]
+            refs += [("movie" if w.kind == "movie" else "tvshow", w.media_ref) for w in store.wanted.list_grabbed()]
+        finally:
+            store.close()
+    except Exception as exc:  # noqa: BLE001 — fail-soft: ties are queued as before
+        log.warning("scrape_followed_ids_build_failed", error=str(exc))
+        return {}
+    ids: dict[str, set[tuple[str, int]]] = {"movie": set(), "tvshow": set()}
+    for kind, ref in refs:
+        if ref.tmdb_id is not None:
+            ids[kind].add(("tmdb", ref.tmdb_id))
+        if ref.tvdb_id is not None:
+            ids[kind].add(("tvdb", ref.tvdb_id))
+    return {kind: frozenset(pairs) for kind, pairs in ids.items()}
+
+
 def _open_provenance_store(config: Config) -> "ConcreteAcquireStore | None":
     """Open a LIVE acquire store for provenance writes during the scrape (fail-soft).
 
@@ -405,6 +445,8 @@ def run_scrape(
         follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
         # #30 / ACC-05: force a followed MOVIE's TMDB id from the provenance registry.
         follow_movie_resolver=_build_provenance_movie_resolver(config),
+        # A tie between same-titled candidates goes to the one the operator follows.
+        followed_ids=_build_followed_ids(config),
         provenance=prov_store.provenance if prov_store is not None else None,
         # F3 run-linkage: stamp the scraping run onto each item's provenance row.
         run_uid=current_run_uid(),
@@ -648,6 +690,7 @@ def open_scrape_context(
             registry=registry,
             follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
             follow_movie_resolver=_build_provenance_movie_resolver(config),
+            followed_ids=_build_followed_ids(config),
             provenance=prov_store.provenance if prov_store is not None else None,
             run_uid=current_run_uid(),
         )

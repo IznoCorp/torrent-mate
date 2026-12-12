@@ -499,13 +499,18 @@ class EngineKernels:
         """
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.sorter.cleaner import NameCleaner  # noqa: PLC0415
-        from personalscraper.sorter.run import media_root_for  # noqa: PLC0415
+        from personalscraper.sorter.run import media_root_for, provenance_type_hint  # noqa: PLC0415
         from personalscraper.sorter.sorter import Sorter  # noqa: PLC0415
 
         if medium is None or medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
             return None
         staging_dir = self.config.paths.staging_dir
-        planned = Sorter(config=self.config, cleaner=NameCleaner(), dry_run=True).sort_item(medium, staging_dir)
+        # The plan types the medium as the real sort does: by the kind its grab recorded first.
+        provenance = self._provenance
+        known_type = provenance_type_hint(provenance)(medium) if provenance is not None else None
+        planned = Sorter(config=self.config, cleaner=NameCleaner(), dry_run=True).sort_item(
+            medium, staging_dir, known_type=known_type
+        )
         if planned.status != "dry-run":
             return None
         return media_root_for(planned.destination, staging_dir)

@@ -10,10 +10,18 @@ Import direction: ``acquire/`` imports ``core/`` + stdlib only here.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedItem
+
+#: Apostrophe forms dropped from a tracker query: straight, typographic (left and
+#: right), modifier letter, grave and acute. C411 splits a query word on an
+#: apostrophe, so « Soixante 80's 2026 » looks for « 80 » + « s » and finds
+#: nothing, while « Soixante 80s 2026 » finds the release; an elided word
+#: (« L'empire » → « Lempire ») still matches (measured on C411, 2026-12-12).
+_QUERY_APOSTROPHES = re.compile("['\u2018\u2019\u02bc`\u00b4]")
 
 
 def build_search_query(item: WantedItem, title: str | None, year: int | None = None) -> str:
@@ -33,6 +41,10 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
     with the display title, once — on a fruitless first attempt — with the
     original-language title.
 
+    Apostrophes are dropped from the title (:data:`_QUERY_APOSTROPHES`): a
+    tracker splits a word on them, so the query would never match a release
+    name, which carries none.
+
     Args:
         item: The claimed wanted item (carries ``kind`` + ``season`` +
             ``episode`` + ``media_ref``).
@@ -44,6 +56,7 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
         A non-empty query string.
     """
     if title:
+        title = _QUERY_APOSTROPHES.sub("", title)
         if item.kind == "episode" and item.season is not None and item.episode is not None:
             return f"{title} S{item.season:02d}E{item.episode:02d}"
         if item.kind == "season" and item.season is not None:

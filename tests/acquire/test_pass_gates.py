@@ -15,6 +15,7 @@ import pytest
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import SeasonFellBackToEpisodes
+from personalscraper.acquire.orchestrator import SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -251,7 +252,7 @@ def test_season_fallback_skips_episode_with_open_row(store: ConcreteAcquireStore
 
 
 def test_season_fallback_not_triggered_for_episode(store: ConcreteAcquireStore) -> None:
-    """R6 guard: an episode past cutoff still abandons normally, not via fallback."""
+    """R6 guard: an episode past cutoff is neither abandoned nor sent through the season fallback."""
     store.follow.add(
         FollowedSeries(
             media_ref=MediaRef(tvdb_id=99),
@@ -276,9 +277,11 @@ def test_season_fallback_not_triggered_for_episode(store: ConcreteAcquireStore) 
     config.acquire = AcquireConfig()
     event_bus = MagicMock()
 
+    orchestrator = MagicMock()
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
     svc = AcquisitionService(
         store=store,  # type: ignore[arg-type]
-        orchestrator=MagicMock(),
+        orchestrator=orchestrator,
         event_bus=event_bus,  # type: ignore[arg-type]
         config=config,
     )
@@ -286,11 +289,49 @@ def test_season_fallback_not_triggered_for_episode(store: ConcreteAcquireStore) 
     with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
         svc.run_search()
 
-    # Episode should be abandoned, not fallback_episodes.
+    # Episode is never abandoned (operator, 2026-12-12) nor fallback_episodes.
     after = store.wanted.get(ep_wid)
     assert after is not None
-    assert after.status == "abandoned", f"episode past cutoff must be abandoned, got {after.status!r}"
+    assert after.status not in ("abandoned", "fallback_episodes"), f"got {after.status!r}"
 
     # No SeasonFellBackToEpisodes should have been emitted.
     fallback_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonFellBackToEpisodes)]
     assert len(fallback_calls) == 0, "episode cutoff must not trigger season fallback"
+
+
+def test_an_episode_past_cutoff_keeps_being_searched(store: ConcreteAcquireStore) -> None:
+    """An episode past the cutoff is never abandoned: it is searched at the coldest tier.
+
+    Operator, 2026-12-12: a requested film or show is never abandoned; only
+    pausing or removing the follow stops a request.
+    """
+    store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
+    wid = store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=99),
+            kind="episode",
+            status="pending",
+            enqueued_at=_ENQUEUED_CUTOFF - 90 * 86400,
+            followed_id=1,
+            season=3,
+            episode=5,
+            attempts=0,
+        )
+    )
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+    orchestrator = MagicMock()
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+    svc = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=orchestrator,
+        event_bus=MagicMock(),  # type: ignore[arg-type]
+        config=config,
+    )
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        svc.run_search()
+
+    after = store.wanted.get(wid)
+    assert after is not None and after.status == "pending"
+    assert orchestrator.search.call_count == 1

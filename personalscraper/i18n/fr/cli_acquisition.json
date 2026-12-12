@@ -149,7 +149,7 @@
     "dry_run_queue": "{{items}} élément(s) dans la file",
     "dry_run_would_search": "Serait cherché :",
     "dry_run_skipped": "Ignoré par la cadence :",
-    "dry_run_would_abandon": "Serait abandonné (seuil) :",
+    "dry_run_would_fall_back": "Passerait aux épisodes (seuil) :",
     "dry_run_complete": "Dry-run terminé — aucun tracker contacté, aucune écriture effectuée."
   },
   "grab": {

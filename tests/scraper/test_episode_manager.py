@@ -5,6 +5,9 @@ episode-to-API matching, renaming with proper titles, subtitle handling,
 and dry-run mode. Uses tmp_path for filesystem operations.
 """
 
+import os
+import tempfile
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -60,6 +63,21 @@ class TestExtractSeasonEpisode:
     def test_already_renamed(self) -> None:
         """Should parse already-renamed format: S01E01 - Title."""
         assert _extract_season_episode("S01E01 - La Fin.mkv") == (1, 1)
+
+    def test_spelled_out_season_episode(self) -> None:
+        """Should parse spelled-out French and English season/episode names.
+
+        Regression: a release naming its episodes "<Show> - Saison 1 <E-acute>pisode 1.mkv"
+        matched no pattern, so the scrape never laid out Saison 01/ and verify blocked it.
+        """
+        # \u00c9 / \u00e9 are the accented E of the French word for "episode".
+        assert _extract_season_episode("Show - Saison 1 \u00c9pisode 1.mkv") == (1, 1)
+        assert _extract_season_episode("SHOW - SAISON 1 \u00c9PISODE 4.mkv") == (1, 4)
+        assert _extract_season_episode("Show.Saison.02.\u00e9pisode.12.mkv") == (2, 12)
+        assert _extract_season_episode("Show - Saison 1 Episode 4.mkv") == (1, 4)
+        assert _extract_season_episode("Show - Season 3 Episode 7.mkv") == (3, 7)
+        # The same word with a decomposed accent (E + combining acute), as some filesystems return it.
+        assert _extract_season_episode("Show - Saison 1 E\u0301pisode 2.mkv") == (1, 2)
 
 
 # ---------------------------------------------------------------------------
@@ -695,3 +713,109 @@ class TestDestinationTaken:
         monkeypatch.setattr(Path, "samefile", _boom)
 
         assert _destination_taken(source, dest) is True
+
+
+# ---------------------------------------------------------------------------
+# Hotfix prod-library-nfd: a rename onto the same file keeps its NFO
+# ---------------------------------------------------------------------------
+
+
+# The accented title of Les Groos S02E04, written as a code point: its NFC and NFD
+# spellings are the case under test, and the escape keeps the source in English.
+_METRO = "M\u00e9tro"
+
+
+def _normalization_insensitive(directory: Path) -> bool:
+    """Whether *directory*'s filesystem treats NFC and NFD spellings as one name (APFS does)."""
+    probe = directory / unicodedata.normalize("NFD", "\u00e9-probe")
+    probe.write_text("probe")
+    try:
+        return (directory / unicodedata.normalize("NFC", "\u00e9-probe")).exists()
+    finally:
+        probe.unlink()
+
+
+class TestRenameOntoTheSameFileKeepsItsSidecars:
+    """An NFD file renamed to its NFC name is renamed onto itself: its NFO is not a stale sibling."""
+
+    @pytest.mark.skipif(
+        not _normalization_insensitive(Path(tempfile.gettempdir())),
+        reason="needs a normalization-insensitive filesystem (APFS), where NFD and NFC name one file",
+    )
+    def test_nfd_episode_keeps_the_nfo_of_its_nfc_name(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """Les Groos E04 « Métro »: the NFD mkv and the NFC NFO are one stem; the NFO survives the rename."""
+        season_dir = tmp_path / "Saison 02"
+        season_dir.mkdir()
+        video = season_dir / unicodedata.normalize("NFD", f"S02E04 - {_METRO}.mkv")
+        video.write_text("video")
+        nfo = season_dir / unicodedata.normalize("NFC", f"S02E04 - {_METRO}.nfo")
+        nfo.write_text("<episodedetails/>")
+
+        count = rename_episodes({video: {"season": 2, "episode": 4, "api_title": _METRO}}, tmp_path, patterns)
+
+        assert count == 1
+        assert nfo.read_text() == "<episodedetails/>"
+        # Video and NFO carry byte-identical stems (the indexer pairs them by exact stem):
+        # NFC on APFS, which stores the spelling given, NFD on HFS+, which stores NFD.
+        names = os.listdir(season_dir)
+        assert sorted(unicodedata.normalize("NFC", n) for n in names) == [
+            f"S02E04 - {_METRO}.mkv",
+            f"S02E04 - {_METRO}.nfo",
+        ]
+        assert len({Path(n).stem for n in names}) == 1
+
+    def test_sibling_that_is_the_new_sidecar_is_not_deleted(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """Where the old and the new sidecar names are one file, the cleanup leaves it.
+
+        A hard link stands for the normalization- or case-insensitive filesystem, where the
+        old stem's NFO and the new stem's NFO are the same file: deleting the old name
+        deletes the episode's NFO.
+        """
+        season_dir = tmp_path / "Saison 01"
+        season_dir.mkdir()
+        video = season_dir / "S01E03 - Housewarming.mkv"
+        video.write_text("video")
+        new_nfo = season_dir / "S01E03 - The Housewarming.nfo"
+        new_nfo.write_text("<episodedetails/>")
+        old_nfo = season_dir / "S01E03 - Housewarming.nfo"
+        old_nfo.hardlink_to(new_nfo)
+
+        rename_episodes({video: {"season": 1, "episode": 3, "api_title": "The Housewarming"}}, tmp_path, patterns)
+
+        assert (season_dir / "S01E03 - The Housewarming.mkv").exists()
+        assert new_nfo.read_text() == "<episodedetails/>"
+        assert old_nfo.exists()
+
+    def test_a_distinct_stale_sibling_is_still_deleted(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """The guard is identity, not name: a stale NFO that is another file still goes."""
+        video = tmp_path / "Show.S01E01.mkv"
+        video.write_text("video")
+        stale = tmp_path / "Show.S01E01.nfo"
+        stale.write_text("<episodedetails><uniqueid/></episodedetails>")
+
+        rename_episodes({video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
+
+        assert not stale.exists()
+
+    def test_unknown_identity_keeps_both_sidecars(
+        self, tmp_path: Path, patterns: NamingPatterns, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When identity cannot be established, neither sidecar is deleted nor overwritten."""
+        season_dir = tmp_path / "Saison 01"
+        season_dir.mkdir()
+        video = season_dir / "Show.S01E01.mkv"
+        video.write_text("video")
+        old_nfo = season_dir / "Show.S01E01.nfo"
+        old_nfo.write_text("old stem")
+        new_nfo = season_dir / "S01E01 - Pilot.nfo"
+        new_nfo.write_text("new stem")
+
+        def _boom(self: Path, other: Path) -> bool:
+            """Simulate a failing stat."""
+            raise OSError("stat failed")
+
+        monkeypatch.setattr(Path, "samefile", _boom)
+        rename_episodes({video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
+
+        assert old_nfo.read_text() == "old stem"
+        assert new_nfo.read_text() == "new stem"
