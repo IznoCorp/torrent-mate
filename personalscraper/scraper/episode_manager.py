@@ -600,7 +600,7 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, new_video_path: Path,
     on every subsequent run.
 
     An old sibling that is the same file as the new stem's sibling is not
-    stale: on a normalization- or case-insensitive filesystem (APFS) an NFD
+    stale: on a normalization- or case-insensitive filesystem (HFS+, APFS) an NFD
     name renamed to its NFC spelling, or a case-only rename, keeps one stem,
     and deleting the old name deletes the episode's own NFO. That sibling is
     renamed to the new spelling instead, so the video and its sidecars keep
