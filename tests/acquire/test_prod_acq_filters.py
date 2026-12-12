@@ -293,10 +293,7 @@ class TestIdentityGuardTitleCoverage:
             ("Dune.Part.2.2024.MULTI.2160p.WEB", "Dune: Part Two"),
             ("Dune.Partie.2.2024.MULTI.2160p.WEB", "Dune : Deuxi\u00e8me partie"),
             ("Mission.Impossible.Dead.Reckoning.Part.1.2023.1080p", "Mission: Impossible - Dead Reckoning Part One"),
-            (
-                "Harry.Potter.et.les.Reliques.de.la.Mort.1ere.partie.2010.1080p",
-                "Harry Potter et les Reliques de la Mort : partie 1",
-            ),
+            ("Dune.1ere.Partie.2021.MULTI.1080p.BluRay", "Dune : Partie 1"),
             ("Love.Dont.Cost.A.Thing.2003.MULTI.1080p.WEB", "Love Don't Co$t a Thing"),
         ],
     )
