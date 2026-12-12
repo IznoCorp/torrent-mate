@@ -10,6 +10,7 @@ to organize episodes after metadata matching.
 """
 
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,9 @@ _SE_PATTERNS = [
     re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})"),
     # 1x04 format
     re.compile(r"(\d{1,2})x(\d{1,3})"),
+    # Spelled out, French or English, accented or not: "Saison 1 Épisode 4",
+    # "Season.01.Episode.04". Some web releases name episodes this way only.
+    re.compile(r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,3})", re.IGNORECASE),
 ]
 
 
@@ -63,6 +67,7 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
     Returns:
         Tuple of (season, episode), both None if not found.
     """
+    name = unicodedata.normalize("NFC", name)  # a decomposed accent must still match
     for pattern in _SE_PATTERNS:
         match = pattern.search(name)
         if match:

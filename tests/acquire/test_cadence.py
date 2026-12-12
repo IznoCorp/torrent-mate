@@ -109,12 +109,14 @@ def test_is_past_cutoff_true_after():
     assert is_past_cutoff(_canon(), now=NOW, enqueued_at=NOW - (COLD_MAX + 1)) is True
 
 
-def test_is_due_returns_false_past_cutoff():
-    """is_due_by_cadence returns False when past cutoff (don't search, abandon)."""
+def test_is_due_past_cutoff_keeps_the_coldest_interval():
+    """Past the cutoff an item is still searched, at the Cold interval (operator, 2026-12-12)."""
     from personalscraper.acquire.cadence import is_due_by_cadence
 
     enqueued = NOW - (COLD_MAX + 1)
-    assert is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=None) is False
+    assert is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=None) is True
+    assert is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 86400) is False
+    assert is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - COLD_S) is True
 
 
 def test_cadence_config_default_reproduces_hot_warm_cold():
@@ -450,14 +452,14 @@ def test_cadence_module_imports_are_pure() -> None:
 
 
 def test_tier_name_by_age():
-    """tier_name returns hot/warm/cold by age band, cutoff past the cutoff."""
+    """tier_name returns hot/warm/cold by age band, cold past the cutoff (still searched)."""
     from personalscraper.acquire.cadence import tier_name
 
     c = _canon()
     assert tier_name(c, now=NOW, enqueued_at=NOW) == "hot"  # age 0
     assert tier_name(c, now=NOW, enqueued_at=NOW - (HOT_MAX + 1)) == "warm"  # age 72h+
     assert tier_name(c, now=NOW, enqueued_at=NOW - (WARM_MAX + 1)) == "cold"  # age 14d+
-    assert tier_name(c, now=NOW, enqueued_at=NOW - COLD_MAX) == "cutoff"  # age = cutoff
+    assert tier_name(c, now=NOW, enqueued_at=NOW - COLD_MAX) == "cold"  # age = cutoff
 
 
 def test_next_search_at_never_searched_is_now():
@@ -475,9 +477,9 @@ def test_next_search_at_hot_interval():
     assert next_search_at(_canon(), now=NOW, enqueued_at=NOW, last_search_at=last) == last + HOT_S
 
 
-def test_next_search_at_past_cutoff_is_none():
-    """Past cutoff → no further search is scheduled (None)."""
+def test_next_search_at_past_cutoff_uses_the_cold_interval():
+    """Past cutoff → the next search is scheduled at the Cold interval, never dropped."""
     from personalscraper.acquire.cadence import next_search_at
 
-    enqueued = NOW - COLD_MAX  # age = cutoff → abandoned
-    assert next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 100) is None
+    enqueued = NOW - COLD_MAX  # age = cutoff
+    assert next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 100) == NOW - 100 + COLD_S
