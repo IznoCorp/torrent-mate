@@ -1137,7 +1137,7 @@ class TestRepairMovieDirNormalization:
         """HFS+ stores every name NFD: the movie's NFO under that spelling is not a residual."""
         validator = _make_validator()
         # The accented title written as a code point: its NFC and NFD spellings are the case under test.
-        title = "Amélie"
+        title = "Am\u00e9lie"
         movie_dir = tmp_path / f"{title} (2001)"
         movie_dir.mkdir()
         own_nfo = movie_dir / unicodedata.normalize("NFD", f"{title}.nfo")

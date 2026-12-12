@@ -784,7 +784,7 @@ class TestRootVideoKeptOnNormalizingFilesystem:
     ) -> None:
         """The canonical video, listed under its NFD spelling after the rename, is not deleted."""
         # The accented title written as a code point: its NFC and NFD spellings are the case under test.
-        title = "Amélie"
+        title = "Am\u00e9lie"
         movie_dir = tmp_path / f"{title} (2001)"
         movie_dir.mkdir()
         video = movie_dir / unicodedata.normalize("NFD", f"{title}.mkv")
