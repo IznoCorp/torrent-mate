@@ -29,6 +29,7 @@ from personalscraper.cli_app import app, config_app
 from personalscraper.cli_helpers import _bootstrap_staging, _format_validation, _resolve_category, handle_cli_errors
 from personalscraper.cli_state import AppCtx, State, state
 from personalscraper.commands.info import info_app
+from personalscraper.cron_align import align_to_cron_minute
 from personalscraper.logger import configure_logging, get_logger
 
 # Rich tracebacks for readable error output.
@@ -68,6 +69,11 @@ def main(
     ),
 ) -> None:
     """PersonalScraper — Media pipeline automation."""
+    # First of all: a PM2 cron app started in the last seconds before its minute is the early
+    # half of the cron's double fire — it waits out the minute, so the second fire stops it before
+    # it opens a run row (see ``personalscraper.cron_align``).
+    align_to_cron_minute()
+
     from personalscraper.conf.loader import (
         ConfigNotFoundError,
         ConfigValidationError,

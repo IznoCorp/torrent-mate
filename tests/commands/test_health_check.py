@@ -120,3 +120,74 @@ class TestCheckStuckLock:
         state.config.paths.data_dir = str(tmp_path)
         with patch("personalscraper.lock.is_lock_held", return_value=False):
             assert hc._check_stuck_lock(state, 60) == []
+
+
+class TestReapStaleRuns:
+    """The hourly health-check keeps the run journal true (prod runs no supervisor to do it)."""
+
+    @staticmethod
+    def _state(db_path: Path) -> MagicMock:
+        """A CLI state whose config points the indexer at ``db_path``."""
+        state = MagicMock()
+        state.config.indexer.db_path = db_path
+        return state
+
+    def test_it_closes_the_rows_of_gone_processes_and_counts_them(self, tmp_path: Path) -> None:
+        """Rows the reaper closed are counted for the report."""
+        from personalscraper.run_reaper import ReapedRun
+
+        db = tmp_path / "library.db"
+        db.write_bytes(b"")
+        reaped = [ReapedRun(run_uid="a", pid=1)]
+        with patch("personalscraper.run_reaper.reap_stale_runs", return_value=reaped) as sweep:
+            assert hc._reap_stale_runs(self._state(db)) == 1
+        sweep.assert_called_once_with(db)
+
+    def test_a_failing_sweep_is_swallowed(self, tmp_path: Path) -> None:
+        """Housekeeping never crashes the health check."""
+        db = tmp_path / "library.db"
+        with patch("personalscraper.run_reaper.reap_stale_runs", side_effect=RuntimeError("boom")):
+            assert hc._reap_stale_runs(self._state(db)) == 0
+
+    def test_a_config_without_a_db_path_is_skipped(self) -> None:
+        """No indexer DB configured: nothing to sweep."""
+        state = MagicMock()
+        state.config.indexer.db_path = None
+        assert hc._reap_stale_runs(state) == 0
+
+    def test_the_command_sweeps_and_a_reap_is_not_an_anomaly(self, tmp_path: Path) -> None:
+        """End to end: an orphan row is closed by ``health-check``, which still exits 0 when healthy."""
+        import sqlite3
+
+        from typer.testing import CliRunner
+
+        from personalscraper.cli import app
+        from personalscraper.core.sqlite._pragmas import apply_pragmas
+
+        db = tmp_path / "library.db"
+        conn = sqlite3.connect(str(db), isolation_level=None)
+        apply_pragmas(conn)
+        conn.executescript(
+            "CREATE TABLE pipeline_run (id INTEGER PRIMARY KEY AUTOINCREMENT, run_uid TEXT UNIQUE NOT NULL,"
+            " trigger TEXT NOT NULL, dry_run INTEGER NOT NULL DEFAULT 0, started_at REAL NOT NULL, ended_at REAL,"
+            " outcome TEXT, steps_json TEXT, error TEXT, pid INTEGER, kind TEXT NOT NULL DEFAULT 'pipeline',"
+            " command TEXT, options_json TEXT, output_tail TEXT);"
+            "INSERT INTO pipeline_run (run_uid, trigger, started_at, outcome, steps_json, pid, kind, command)"
+            " VALUES ('orphan', 'cron', 1000.0, 'running', '[]', 4000000, 'maintenance', 'library-index');"
+        )
+        conn.close()
+        config = MagicMock()
+        config.indexer.db_path = db
+        config.paths.data_dir = tmp_path
+        with (
+            patch.object(hc, "_check_daemons", return_value=[]),
+            patch.object(hc, "_check_recent_errors", return_value=[]),
+            patch("personalscraper.conf.loader.load_config", return_value=config),
+            patch("personalscraper.conf.loader.resolve_config_path", return_value=tmp_path),
+        ):
+            result = CliRunner().invoke(app, ["health-check", "--no-alert"])
+
+        assert result.exit_code == 0, result.output
+        assert "closed 1 stale run row" in result.output
+        row = sqlite3.connect(str(db)).execute("SELECT outcome FROM pipeline_run").fetchone()
+        assert row == ("killed",)
