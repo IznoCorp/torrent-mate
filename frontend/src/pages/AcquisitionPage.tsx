@@ -7,9 +7,9 @@
  * Legacy ``?tab=`` values are redirected through {@link LEGACY_TAB_REDIRECTS}
  * with ``{ replace: true }`` so an old deep link does not stack history.
  *
- * Live updates: the acquisition event stream (via useEventStreamContext)
- * invalidates the matching query when a relevant event arrives, using the R13
- * new-events-only ref pattern.
+ * Live updates: the acquisition event stream invalidates the matching query
+ * when a relevant event arrives, through the shared, per-key throttled
+ * {@link useWsInvalidation}.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -39,13 +39,13 @@ import {
 import { NowPanel } from "@/components/acquisition/NowPanel";
 import { MqToaster, mqtoast } from "@/components/acquisition/MqToast";
 import {
-  ACQ_EVENT_TYPES,
   DEFAULT_TAB,
   FULL_INVALIDATE_EVENTS,
   LEGACY_TAB_REDIRECTS,
   OBLIGATION_INVALIDATE_EVENTS,
   TABS,
   WANTED_INVALIDATE_EVENTS,
+  WATCHER_TRIGGER_EVENTS,
   type TabId,
 } from "@/components/acquisition/meta";
 import { PlusSheet } from "@/components/acquisition/PlusSheet";
@@ -57,7 +57,8 @@ import {
 } from "@/components/layout/bottom-bar-metrics";
 import { scrollRootOf } from "@/lib/scroll-root";
 import { useWaitingForOperator } from "@/hooks/useAcquisition";
-import { useEventStreamContext } from "@/hooks/useEventStreamContext";
+import { useFreshEvents } from "@/hooks/useFreshEvents";
+import { useWsInvalidation } from "@/hooks/useWsInvalidation";
 import { handleTablistKeyDown } from "@/lib/tablist";
 import { useBackCloses } from "@/lib/use-back-closes";
 
@@ -69,8 +70,8 @@ import { useBackCloses } from "@/lib/use-back-closes";
  * are redirected to the view that now answers them, and the last active view
  * is remembered: coming back to /acquisition without an explicit ``?tab=``
  * reopens the view the operator left. Live events from the WebSocket
- * invalidate the matching TanStack Query caches (R13 — processes only new
- * events, not the whole ring on every render).
+ * invalidate the matching TanStack Query caches ({@link useWsInvalidation}:
+ * each event once, each key at most once per window).
  *
  * Returns:
  *   The acquisition page element.
@@ -401,7 +402,6 @@ export default function AcquisitionPage(): ReactElement {
     };
   }, [runRefresh]);
   const queryClient = useQueryClient();
-  const { events } = useEventStreamContext();
 
   // Warm the Suivis list while the operator is still on Maintenant: the
   // panel only mounts on tab switch, and a cold query there made the list
@@ -448,44 +448,28 @@ export default function AcquisitionPage(): ReactElement {
     }, []),
   );
 
-  // Only invalidate on fresh events, not re-scanning the ring every render
-  // (AppShell R13 ref pattern, coherence study F13).
-  const lastProcessedRef = useRef(0);
-  useEffect(() => {
-    const start = Math.min(lastProcessedRef.current, events.length);
-    const fresh = events.slice(start);
-    lastProcessedRef.current = events.length;
+  // Live invalidation, throttled per key: a reconnect replays every event the
+  // tab missed, one frame each, and a per-event invalidation of the whole
+  // namespace started a request per frame (prod, 2026-12-12: the storm that
+  // timed Suivis out). The rules keep the former per-type mapping.
+  useWsInvalidation([
+    { types: FULL_INVALIDATE_EVENTS, keys: [acqKeys.all] },
+    {
+      types: WANTED_INVALIDATE_EVENTS,
+      keys: [acqKeys.wanted({}), acqKeys.followed({})],
+    },
+    { types: OBLIGATION_INVALIDATE_EVENTS, keys: [acqKeys.obligations({})] },
+    { types: WATCHER_TRIGGER_EVENTS, keys: [acqKeys.status()] },
+  ]);
 
-    for (const msg of fresh) {
-      if (!ACQ_EVENT_TYPES.has(msg.type)) continue;
-
-      // reswitch (ticket 342) — tell the operator WHY an « en cours » item just
-      // went back to searching (a dead/blocked release was swapped). The wanted
-      // invalidation below still runs so the card refreshes.
-      if (msg.type === "GrabReswitched") {
-        mqtoast("Source bloquée — bascule vers une autre release.");
-      }
-
-      if (FULL_INVALIDATE_EVENTS.has(msg.type)) {
-        void queryClient.invalidateQueries({ queryKey: acqKeys.all });
-        continue;
-      }
-      if (WANTED_INVALIDATE_EVENTS.has(msg.type)) {
-        void queryClient.invalidateQueries({ queryKey: acqKeys.wanted({}) });
-        void queryClient.invalidateQueries({ queryKey: acqKeys.followed({}) });
-        continue;
-      }
-      if (OBLIGATION_INVALIDATE_EVENTS.has(msg.type)) {
-        void queryClient.invalidateQueries({
-          queryKey: acqKeys.obligations({}),
-        });
-        continue;
-      }
-      if (msg.type === "WatcherRunTriggered") {
-        void queryClient.invalidateQueries({ queryKey: acqKeys.status() });
-      }
+  // reswitch (ticket 342) — tell the operator WHY an « en cours » item just
+  // went back to searching (a dead/blocked release was swapped). The wanted
+  // invalidation above still runs so the card refreshes.
+  useFreshEvents((fresh) => {
+    if (fresh.some((msg) => msg.type === "GrabReswitched")) {
+      mqtoast("Source bloquée — bascule vers une autre release.");
     }
-  }, [events, queryClient]);
+  });
 
   return (
     <section className="mq -mx-4 -mt-4 flex flex-col md:mx-auto md:mt-0 md:max-w-2xl">

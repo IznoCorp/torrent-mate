@@ -33,22 +33,6 @@ export type TabId = "now" | "follows";
  */
 export const GRAB_JOB_NAME = "personalscraper-grab";
 
-/** Event types the page listens for (DESIGN §Live invalidation). */
-export const ACQ_EVENT_TYPES = new Set([
-  "SeriesFollowed",
-  "SeriesUnfollowed",
-  "WantedEnqueued",
-  "WantedAbandoned",
-  "GrabSucceeded",
-  "GrabFailed",
-  "GrabReswitched",
-  "SeedObligationRecorded",
-  "SeedObligationBreached",
-  "SeedObligationSatisfied",
-  "RatioMeasured",
-  "WatcherRunTriggered",
-]);
-
 /** Events that invalidate the entire acquisition namespace. */
 export const FULL_INVALIDATE_EVENTS = new Set([
   "SeriesFollowed",
@@ -73,6 +57,9 @@ export const OBLIGATION_INVALIDATE_EVENTS = new Set([
   "SeedObligationSatisfied",
   "RatioMeasured",
 ]);
+
+/** Events that invalidate the watcher status. */
+export const WATCHER_TRIGGER_EVENTS = new Set(["WatcherRunTriggered"]);
 
 /**
  * The two views.
