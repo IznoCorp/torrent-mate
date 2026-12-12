@@ -1,4 +1,4 @@
-"""A terminal ``tracker_auth`` verdict needs TWO consecutive all-auth searches.
+"""A ``tracker_auth`` verdict never abandons a row (operator, 2026-12-12).
 
 Making the ``auth`` taxon reachable (D4) armed a live blast radius: the verdict
 is terminal, so the FIRST search pass that finds every tracker's key broken
@@ -6,15 +6,12 @@ would abandon every row it walks. During an ordinary passkey rotation — the
 window where all keys really are invalid at once — that is the whole queue
 abandoned in one pass, on a condition that resolves itself minutes later.
 
-The guard is a debounce, not a softening of the verdict: an unfixable failure
-must still terminate, it just has to be observed twice. The first all-auth
-search RECORDS ``tracker_auth`` as the row's verdict but leaves it 'pending';
-only a second consecutive one abandons. Any other verdict in between resets the
-count, because the row's ``last_search_outcome`` is the counter — no new column,
-no new clock.
+That guard was first a debounce (abandon on the second consecutive all-auth
+search). The operator then ruled that only pausing or removing a follow drops a
+request: every all-auth search RECORDS ``tracker_auth`` as the row's verdict and
+leaves it 'pending', however many times it repeats.
 
-These tests pin all three transitions: first occurrence, second occurrence, and
-the reset.
+These tests pin the first occurrence, the repeat, and the reset.
 """
 
 from __future__ import annotations
@@ -131,11 +128,11 @@ class TestFirstAllAuthVerdictDoesNotAbandon:
         assert _emitted_abandons(bus) == []
 
 
-class TestSecondConsecutiveAllAuthAbandons:
-    """The verdict is still terminal — it just has to be confirmed."""
+class TestRepeatedAllAuthKeepsTheRow:
+    """A broken key is recorded on every pass, never turned into an abandon."""
 
-    def test_row_is_abandoned(self, store: ConcreteAcquireStore) -> None:
-        """Two consecutive all-auth searches: the key really is broken."""
+    def test_row_stays_queued(self, store: ConcreteAcquireStore) -> None:
+        """Two consecutive all-auth searches: the verdict says so, the request is kept."""
         rowid = _pending_row(store)
         bus = MagicMock()
         service, orchestrator = _service(store, bus)
@@ -145,11 +142,11 @@ class TestSecondConsecutiveAllAuthAbandons:
 
         row = store.wanted.get(rowid)
         assert row is not None
-        assert row.status == "abandoned"
+        assert row.status == "pending"
         assert row.last_search_outcome == "tracker_auth"
 
-    def test_abandon_event_is_emitted_once(self, store: ConcreteAcquireStore) -> None:
-        """The operator hears about it exactly once, on the confirming pass."""
+    def test_no_abandon_event_is_emitted(self, store: ConcreteAcquireStore) -> None:
+        """No WantedAbandoned: nothing was abandoned."""
         _pending_row(store)
         bus = MagicMock()
         service, orchestrator = _service(store, bus)
@@ -157,9 +154,7 @@ class TestSecondConsecutiveAllAuthAbandons:
         _search_with(service, orchestrator, "tracker_auth", store)
         _search_with(service, orchestrator, "tracker_auth", store)
 
-        abandons = _emitted_abandons(bus)
-        assert len(abandons) == 1
-        assert abandons[0].reason == "tracker_auth"  # type: ignore[attr-defined]
+        assert _emitted_abandons(bus) == []
 
 
 class TestAnInterveningVerdictResetsTheCount:

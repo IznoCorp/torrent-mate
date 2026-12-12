@@ -94,7 +94,7 @@ class FollowedSeriesItem(BaseModel):
     original_title: str | None = None
     # Cadence readout (webui-overhaul OBJ3): the next epoch at which an automatic
     # search becomes due for this series (min over its pending wanted items), and
-    # the governing temperature tier ("hot"/"warm"/"cold"/"cutoff"). Both are
+    # the governing temperature tier ("hot"/"warm"/"cold"). Both are
     # ``None`` when nothing is pending (the series is up to date).
     next_search_at: float | None = None
     cadence_tier: str | None = None

@@ -318,9 +318,9 @@ class TrackerAuthFailed(Event):
 
     Emitted by the acquisition orchestrator's ``except TrackerAuthError``
     branch when a ``.torrent`` download fails because the tracker credential
-    (apikey/passkey/token) is broken. The item is abandoned (a broken
-    credential will not self-heal by retrying the same item); this event is
-    the operator-routable signal that the credential needs fixing.
+    (apikey/passkey/token) is broken. The item stays queued (only the
+    operator drops a request); this event is the operator-routable signal
+    that the credential needs fixing.
 
     Attributes:
         tracker: Provider wire name the grab targeted (``top.provider``,

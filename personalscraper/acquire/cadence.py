@@ -105,32 +105,27 @@ def is_due_by_cadence(
 
     A never-searched item (``last_search_at is None``) is due immediately
     while inside the cadence window — that is the whole point of a fresh
-    enqueue. Returns False when past cutoff or when ``last_search_at`` is too
-    recent for the current tier's interval. When no tier matches (age >= all
-    tier max_age_s but below cutoff), the item keeps searching at the last
-    (slowest/Cold) tier's interval rather than freezing — it is abandoned only
-    once ``is_past_cutoff`` fires.
+    enqueue. Returns False when ``last_search_at`` is too recent for the
+    current tier's interval. When no tier matches (age >= all tier
+    max_age_s, cutoff included), the item keeps searching at the last
+    (slowest/Cold) tier's interval: a request is never abandoned for its age
+    (operator, 2026-12-12), only paused or removed by the operator.
 
     Args:
         cadence: The effective cadence policy for this item.
         now: Current unix epoch seconds (injected — no hidden clock).
         enqueued_at: Unix epoch seconds when the item was enqueued (age origin).
         last_search_at: Unix epoch seconds of the last search attempt, or None
-            if never searched (None → due now while within the window).
+            if never searched (None → due now).
 
     Returns:
         True iff the item is due for a (re)search.
     """
-    if is_past_cutoff(cadence, now=now, enqueued_at=enqueued_at):
-        return False
-
     age = now - enqueued_at
     # Select the first tier whose max_age_s > age (i.e. age < max_age_s).
-    # When age is beyond the last tier (age >= tiers[-1].max_age_s) but still
-    # before cutoff, fall back to the last (slowest/Cold) tier and keep
-    # searching at that cadence until is_past_cutoff fires. This prevents the
-    # dead-band freeze that occurred when cutoff_s > tiers[-1].max_age_s (the
-    # validator allows cutoff >= last tier, so that gap is reachable).
+    # When age is beyond the last tier (age >= tiers[-1].max_age_s, past the
+    # cutoff included), fall back to the last (slowest/Cold) tier and keep
+    # searching at that cadence for as long as the follow is active.
     tier: CadenceTier = next((t for t in cadence.tiers if age < t.max_age_s), cadence.tiers[-1])
 
     if last_search_at is None:
@@ -167,8 +162,8 @@ def _tier_index_for_age(cadence: Cadence, age: int) -> int:
 def tier_name(cadence: Cadence, *, now: int, enqueued_at: int) -> str:
     """Return the temperature name of the tier governing an item.
 
-    ``"hot"``/``"warm"``/``"cold"`` by tier position, or ``"cutoff"`` once the
-    item's age has reached the cutoff (it is no longer searched).
+    ``"hot"``/``"warm"``/``"cold"`` by tier position; an item past the last
+    tier, cutoff included, keeps the coldest name (it is still searched).
 
     Args:
         cadence: The effective cadence policy.
@@ -176,10 +171,8 @@ def tier_name(cadence: Cadence, *, now: int, enqueued_at: int) -> str:
         enqueued_at: Unix epoch seconds when the item was enqueued.
 
     Returns:
-        One of ``"hot"``, ``"warm"``, ``"cold"``, ``"cutoff"``.
+        One of ``"hot"``, ``"warm"``, ``"cold"``.
     """
-    if is_past_cutoff(cadence, now=now, enqueued_at=enqueued_at):
-        return "cutoff"
     idx = _tier_index_for_age(cadence, now - enqueued_at)
     return TIER_NAMES[min(idx, len(TIER_NAMES) - 1)]
 
@@ -190,11 +183,10 @@ def next_search_at(
     now: int,
     enqueued_at: int,
     last_search_at: int | None,
-) -> int | None:
-    """Return the unix epoch at which an item next becomes due, or ``None``.
+) -> int:
+    """Return the unix epoch at which an item next becomes due.
 
-    ``None`` once the item is past cutoff (abandoned — never searched again). A
-    never-searched item is due immediately (``now``). Otherwise the next-due is
+    A never-searched item is due immediately (``now``). Otherwise the next-due is
     ``last_search_at + interval`` for the current tier (which may already be in
     the past, meaning "due now").
 
@@ -205,10 +197,8 @@ def next_search_at(
         last_search_at: Unix epoch seconds of the last search, or ``None``.
 
     Returns:
-        The next-due unix epoch, or ``None`` when past cutoff.
+        The next-due unix epoch.
     """
-    if is_past_cutoff(cadence, now=now, enqueued_at=enqueued_at):
-        return None
     if last_search_at is None:
         return now
     tier = cadence.tiers[_tier_index_for_age(cadence, now - enqueued_at)]

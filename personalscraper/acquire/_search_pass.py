@@ -24,7 +24,6 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
-    WantedAbandoned,
     WantedEnqueued,
 )
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
@@ -60,22 +59,10 @@ SEARCH_OUTCOME_STATUS: dict[str, str] = {
     "circuit_open": "pending",
     "search_api_error": "pending",
     "no_seeders": "pending",
-    "tracker_auth": "abandoned",
+    # A broken passkey is not the operator's decision to drop the request
+    # (operator, 2026-12-12): the row stays queued, its verdict says why.
+    "tracker_auth": "pending",
 }
-
-#: Terminal outcomes that abandon only on a SECOND CONSECUTIVE occurrence.
-#:
-#: ``tracker_auth`` fires when EVERY queried tracker reported a broken
-#: credential. That is a real permanent failure and it must terminate — but it is
-#: also exactly what an ordinary passkey rotation looks like for the few minutes
-#: the old keys are dead. Abandoning on the first observation would empty the
-#: whole queue on a condition that fixes itself.
-#:
-#: So the first all-auth search RECORDS the verdict and leaves the row queued;
-#: the next one confirms it and abandons. The counter is the row's own
-#: ``last_search_outcome`` — no extra column, no extra clock — which also makes
-#: the reset free: any other verdict in between breaks the streak.
-_DEBOUNCED_TERMINAL_OUTCOMES: frozenset[str] = frozenset({"tracker_auth"})
 
 #: Outcomes whose attempt is REFUNDED — re-exported from the orchestrator rather
 #: than restated, so the two can never drift into disagreeing about what « did
@@ -314,28 +301,6 @@ class SearchPassMixin(PassGatesMixin):
             log.warning("acquire.service.unmapped_search_outcome", wanted_id=wanted_id, outcome=verdict.outcome)
             status = "pending"
 
-        # A debounced terminal verdict needs a SECOND consecutive observation
-        # before it abandons. ``item`` is the post-claim re-fetch, so
-        # ``last_search_outcome`` here is the PREVIOUS search's verdict — the
-        # streak counter. Deferring only downgrades the STATUS: the verdict
-        # below is still recorded verbatim, so the row states what was actually
-        # observed and the next pass can read it as the confirmation.
-        if status == "abandoned" and verdict.outcome in _DEBOUNCED_TERMINAL_OUTCOMES:
-            if item.last_search_outcome != verdict.outcome:
-                log.warning(
-                    "acquire.service.terminal_verdict_deferred",
-                    wanted_id=wanted_id,
-                    outcome=verdict.outcome,
-                    previous_outcome=item.last_search_outcome,
-                )
-                status = "pending"
-            else:
-                log.warning(
-                    "acquire.service.terminal_verdict_confirmed",
-                    wanted_id=wanted_id,
-                    outcome=verdict.outcome,
-                )
-
         if verdict.disposition == "available":
             found = verdict.found
         elif verdict.disposition == "not_found":
@@ -346,16 +311,6 @@ class SearchPassMixin(PassGatesMixin):
         self._store.wanted.record_search_outcome(
             wanted_id, verdict.outcome, found, best=_chosen_summary(verdict.chosen)
         )
-
-        if status == "abandoned":
-            # Terminal verdict (broken passkey): the search pass emits nothing of
-            # its own, so the service emits WantedAbandoned here — an abandon the
-            # operator never hears about is exactly the silent failure the
-            # constitution forbids. Emit-after-persist, as everywhere else.
-            self._store.wanted.set_status(wanted_id, "abandoned")
-            self._event_bus.emit(WantedAbandoned(media_ref=item.media_ref, reason=verdict.outcome))
-            log.warning("acquire.service.search_abandoned", wanted_id=wanted_id, outcome=verdict.outcome)
-            return "abandoned"
 
         if status == "available":
             self._store.wanted.set_status(wanted_id, "available")

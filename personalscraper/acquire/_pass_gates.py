@@ -5,7 +5,8 @@ return values are unchanged; only the module boundary moved. The gates are the
 work both passes do BEFORE claiming a row:
 
 - :meth:`PassGatesMixin._apply_cutoff_gate` — recover a stale 'searching' claim,
-  then age the item out past the cadence cutoff. Both passes run it.
+  then fall a season pack past the cadence cutoff back to its episodes. Both
+  passes run it. No item is ever abandoned for its age.
 - :meth:`PassGatesMixin._apply_cadence_gates` — the cutoff gate PLUS the
   cadence-due check. The SEARCH pass alone runs it: cadence spaces the
   re-verification of an unavailable item, while an already-available item is
@@ -29,7 +30,6 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
 )
 from personalscraper.acquire.domain import WantedItem
-from personalscraper.acquire.events import WantedAbandoned
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -60,14 +60,14 @@ class PassGatesMixin:
     _event_bus: EventBus
 
     def _apply_cutoff_gate(self, item: WantedItem, now: int, *, cadence: Cadence) -> _GateVerdict:
-        """Recover a stale claim, then age the item out past the cutoff (BOTH passes).
+        """Recover a stale claim, then fall a season past the cutoff back (BOTH passes).
 
         This is the gate the GRAB pass keeps. It recovers a stale 'searching'
-        row back to 'pending' (its claim would otherwise fail), then abandons
-        the item if it is past the cadence cutoff, keyed on its age from
-        ``enqueued_at``. Aging at grab time is what bounds infinite retries on a
-        permanently-failing add — without it an item the trackers keep offering
-        but the client keeps refusing would be re-grabbed forever.
+        row back to 'pending' (its claim would otherwise fail), then, for a
+        season pack past the cadence cutoff (keyed on its age from
+        ``enqueued_at``), falls back to its episodes. No item is abandoned for
+        its age: a request of an active follow is searched until it is acquired,
+        paused or removed (operator, 2026-12-12).
 
         Args:
             item: The queued item (``item.id`` non-None).
@@ -77,8 +77,9 @@ class PassGatesMixin:
             cadence: Effective cadence policy for this item.
 
         Returns:
-            ``"proceed"`` when the item may be claimed, ``"abandoned"`` past the
-            cutoff, or ``"skipped"`` when a stale 'searching' row could not be
+            ``"proceed"`` when the item may be claimed, ``"abandoned"`` for a
+            season that fell back to its episodes, or ``"skipped"`` when a
+            stale 'searching' row could not be
             recovered (it is no longer stale, or it holds a grabbed hash).
 
         Raises:
@@ -103,22 +104,18 @@ class PassGatesMixin:
             return "skipped"
 
         # --- CUTOFF CHECK (DESIGN §7) ---
-        # Past the cadence cutoff → abandon. Emit-after-persist: set_status
-        # first, then emit, as everywhere else. The reason ('cutoff_reached') is
-        # distinct so consumers can tell an age-out from a terminal verdict. No
-        # claim.
-        if is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at):
-            # R6: season kind → fallback instead of plain abandon.
-            # Re-enqueue missing episodes individually so the per-episode
-            # retry loop can still resolve them after the season-level
-            # attempt timed out.
-            if item.kind == "season" and item.season is not None and item.followed_id is not None:
-                return self._fallback_season(item, now)
-
-            self._store.wanted.set_status(wanted_id, "abandoned")
-            self._event_bus.emit(WantedAbandoned(media_ref=item.media_ref, reason="cutoff_reached"))
-            log.info("acquire.service.cutoff_abandoned", wanted_id=wanted_id)
-            return "abandoned"
+        # Past the cadence cutoff a season pack falls back to its episodes (R6):
+        # the request goes on, episode by episode. Any other item is NEVER
+        # abandoned (operator, 2026-12-12: only pausing or removing the follow
+        # stops a request) — it keeps being searched at the coldest tier's
+        # interval (see ``is_due_by_cadence``).
+        if (
+            is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
+            and item.kind == "season"
+            and item.season is not None
+            and item.followed_id is not None
+        ):
+            return self._fallback_season(item, now)
 
         return "proceed"
 
@@ -144,9 +141,8 @@ class PassGatesMixin:
         episodes is safe — the cost of creating-then-skipping rows is
         acceptable for a cutoff that fires rarely.
 
-        The caller (``_apply_cutoff_gate``) suppresses its own
-        ``WantedAbandoned`` emit — the season row is terminal with a
-        different status, so the ``abandoned`` reason would be misleading.
+        The season row is terminal (``fallback_episodes``) while the request
+        goes on through its episodes, so no ``WantedAbandoned`` is emitted.
 
         Args:
             item: The season ``wanted`` row past its cutoff.
@@ -179,7 +175,8 @@ class PassGatesMixin:
         pass never calls this — an item already known available is taken at the
         next tick whatever its tier says.
 
-        - CUTOFF: past the cadence cutoff → abandon → ``"abandoned"``, NO claim.
+        - CUTOFF: a season past the cadence cutoff falls back to its episodes
+          → ``"abandoned"``, NO claim. Any other item proceeds.
         - CADENCE: not yet due for its tier interval → stays 'pending' and is
           re-listed next pass → ``"skipped"``, NO claim, NO attempts increment.
 

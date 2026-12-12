@@ -19,7 +19,7 @@ transitions and ``mark_grabbed``. The orchestrator returns typed dispositions
 the service maps onto statuses.
 
 Emission asymmetry (DESIGN §15 / §11(d)): the orchestrator emits the FAILURE
-events (``GrabFailed`` / ``WantedAbandoned``) itself but NOT ``GrabSucceeded``.
+events (``GrabFailed`` / ``TrackerAuthFailed``) itself but NOT ``GrabSucceeded``.
 Success is special — the torrent ``add()`` is an irreversible external
 side-effect that precedes persistence, so emitting before ``mark_grabbed`` left
 a double-emit window (a ``mark_grabbed`` crash kept the row 'searching', and
@@ -33,8 +33,9 @@ Failure routing is a first-class taxonomy (DESIGN §6.2), not a flat
 
 - **RETRYABLE** → ``GrabFailed(reason)``, ``disposition="retryable"`` (the
   service resets ``searching → pending``, item retried next run).
-- **TERMINAL**  → ``WantedAbandoned(reason)``, ``disposition="terminal"`` (the
-  service sets ``searching → abandoned`` — won't self-heal).
+- **TERMINAL**  → ``TrackerAuthFailed``, ``disposition="terminal"`` (the
+  service records the reason and sets ``searching → pending``: only the
+  operator drops a request).
 - **Success**   → ``disposition="success"`` (the service emits
   ``GrabSucceeded`` after persisting — DESIGN §15 / §11(d)).
 
@@ -73,7 +74,7 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
-from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed, WantedAbandoned
+from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, TorrentLimiter
@@ -300,10 +301,10 @@ class GrabOutcome:
     The orchestrator is store-agnostic: it returns this typed disposition and
     the ``AcquisitionService`` (phase 4b) maps it onto a wanted status —
     ``"success"`` → grabbed, ``"retryable"`` → pending, ``"terminal"`` →
-    abandoned. The orchestrator never writes a status itself.
+    pending with its reason recorded. The orchestrator never writes a status itself.
 
     Emission asymmetry (DESIGN §15 / §11(d)): the orchestrator emits
-    ``GrabFailed`` / ``WantedAbandoned`` on the failure paths itself (no
+    ``GrabFailed`` / ``TrackerAuthFailed`` on the failure paths itself (no
     external side-effect precedes them, so there is no persist-then-crash
     window). ``GrabSucceeded`` is the exception — the orchestrator does NOT
     emit it; it carries the payload fields (``info_hash`` / ``category`` /
@@ -318,9 +319,9 @@ class GrabOutcome:
             failure — orchestrator already emitted ``GrabFailed``, retry next
             run and counts toward the attempts cap), ``"not_found"`` (clean
             search but nothing usable on the trackers yet — retry under
-            cadence pacing WITHOUT counting toward the attempts cap; only the
-            cutoff ages it out), or ``"terminal"`` (permanent — orchestrator
-            already emitted ``WantedAbandoned``).
+            cadence pacing WITHOUT counting toward the attempts cap), or
+            ``"terminal"`` (broken credential — orchestrator already emitted
+            ``TrackerAuthFailed``).
         info_hash: Torrent info-hash on success, otherwise ``None``.
         reason: Machine-readable failure/abandonment reason, ``None`` on success.
         chosen: The ranked top :class:`TrackerResult` that was acted on, or
@@ -630,8 +631,8 @@ class GrabOrchestrator:
         what makes the all-errored verdict honest (D4):
 
         * every queried tracker in ``auth`` ⇒ ``tracker_auth`` — a broken key is
-          permanent, so :meth:`search` states a TERMINAL verdict and the item is
-          abandoned instead of retrying an unfixable failure forever;
+          permanent, so :meth:`search` states a TERMINAL verdict (the service
+          records it and keeps the item queued until the key is fixed);
         * every queried tracker in ``circuit`` ⇒ ``circuit_open`` — the breakers
           are open, which is a real outage that names itself;
         * anything else (mixed taxa, or any ``api``) ⇒ ``trackers_unavailable``,
@@ -661,13 +662,10 @@ class GrabOrchestrator:
         stub whose ``search()`` raises :exc:`TrackerAuthError` asserts the
         classification of an exception nothing produced.
 
-        BLAST RADIUS. Because the verdict really is terminal, a genuine
-        all-trackers-auth failure abandons rows — including during a passkey
-        rotation, when every key is briefly invalid at once. The search pass
-        therefore debounces it: the first all-auth verdict is recorded but the
-        row stays queued, and only a second CONSECUTIVE one abandons (see
-        ``_search_pass._DEBOUNCED_TERMINAL_OUTCOMES``). This method is unchanged
-        by that — it states the verdict; the service decides when to act on it.
+        BLAST RADIUS. The search pass records the verdict and keeps the row
+        queued (``_search_pass.SEARCH_OUTCOME_STATUS``): only the operator
+        drops a request (2026-12-12), and a passkey rotation heals by itself.
+        This method states the verdict; the service decides what to do with it.
 
         :meth:`grab` folds ``tracker_auth`` back into its historical retryable
         ``search_api_error`` bucket, so a search-stage auth failure NEVER
@@ -852,7 +850,7 @@ class GrabOrchestrator:
         ``on_intent`` hook (D2), invoked with the chosen info-hash
         immediately before ``add()`` so the orchestrator keeps no store
         dependency while the window still closes. On a FAILURE path it emits exactly one event (``GrabFailed`` /
-        ``WantedAbandoned``); on SUCCESS it emits nothing and instead carries
+        ``TrackerAuthFailed``); on SUCCESS it emits nothing and instead carries
         the ``GrabSucceeded`` payload on the outcome — the service emits
         ``GrabSucceeded`` after ``mark_grabbed`` persists (DESIGN §15 /
         §11(d), emit-after-persist).
@@ -1003,8 +1001,8 @@ class GrabOrchestrator:
             # Sibling of ApiError — MUST precede the ApiError clause.
             return self._retryable(media_ref, "circuit_open", chosen=top)
         except TrackerAuthError as exc:
-            # 401/403: passkey/config broken — won't self-heal → abandon.
-            # Emit the operator-routable signal BEFORE abandoning (follows the
+            # 401/403: passkey/config broken — won't self-heal by retrying now.
+            # Emit the operator-routable signal (follows the
             # orchestrator's self-emit-on-failure convention; correlation_id
             # propagates via the Event base ContextVar).
             self._event_bus.emit(
@@ -1100,20 +1098,21 @@ class GrabOrchestrator:
         *,
         chosen: TrackerResult | None = None,
     ) -> GrabOutcome:
-        """Emit ``WantedAbandoned`` and return a TERMINAL outcome (DESIGN §6.2).
+        """Return a TERMINAL outcome (DESIGN §6.2) — the grab cannot proceed now.
+
+        No ``WantedAbandoned`` is emitted: the grab pass keeps the row queued
+        (only the operator drops a request, 2026-12-12), and the cause already
+        went out as ``TrackerAuthFailed``.
 
         Args:
-            media_ref: The item's provider-ID key (carried into the event).
-            reason: Machine-readable abandonment reason.
-            chosen: The ranked top result, if one was picked before abandoning.
+            media_ref: The item's provider-ID key.
+            reason: Machine-readable reason.
+            chosen: The ranked top result, if one was picked before stopping.
 
         Returns:
             A :class:`GrabOutcome` with ``disposition="terminal"``.
         """
-        # WantedAbandoned.media_ref is non-optional; the orchestrator always has
-        # one (every WantedItem carries a MediaRef), so the cast is safe.
         assert media_ref is not None  # noqa: S101 — every WantedItem has a MediaRef
-        self._event_bus.emit(WantedAbandoned(media_ref=media_ref, reason=reason))
         log.warning("acquire.grab.terminal", reason=reason)
         return GrabOutcome(disposition="terminal", reason=reason, chosen=chosen, found=None)
 

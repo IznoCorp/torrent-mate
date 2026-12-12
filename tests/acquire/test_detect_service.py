@@ -195,12 +195,12 @@ def test_detect_service_replaces_an_owned_film_when_authorised(store: ConcreteAc
 def test_detect_service_reopens_an_abandoned_film_of_an_active_follow(store: ConcreteAcquireStore) -> None:
     """A followed film whose wanted row aged out is searched again, whatever its age.
 
-    The prod shape (L'Odyssée, 2026-12-12): followed while only CAMs existed, its
+    The prod shape (The Odyssey, 2026-12-12): followed while only CAMs existed, its
     row reached the 30-day cutoff and went 'abandoned'; the status-agnostic dedup
     then skipped the film every night while C411 had its releases for months.
     """
     ref = MediaRef(tmdb_id=1368337)
-    fid = store.follow.add(FollowedSeries(media_ref=ref, title="L'Odyssée", added_at=1, kind="movie"))
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="The Odyssey", added_at=1, kind="movie"))
     wid = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
     store.wanted.set_status(wid, "abandoned")
     now = 100 * 86_400
@@ -238,6 +238,56 @@ def test_detect_service_leaves_abandoned_the_film_of_an_owned_or_paused_follow(s
     assert [store.wanted.get(w).status for w in wids] == ["done", "abandoned"]  # type: ignore[union-attr]
 
 
+def test_detect_service_reopens_an_abandoned_film_the_operator_asked_to_replace(
+    store: ConcreteAcquireStore,
+) -> None:
+    """An owned film with a replacement request is a live request: its abandoned row reopens."""
+    ref = MediaRef(tmdb_id=1184918)
+    fid = store.follow.add(
+        FollowedSeries(media_ref=ref, title="The Wild Robot", added_at=1, kind="movie", replace_owned=True)
+    )
+    wid = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
+    store.wanted.set_status(wid, "abandoned")
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        result = _service(store, _StubOwnership({ref}), EventBus()).run(
+            series=None, dry_run=False, today=date(2024, 1, 1), now=100 * 86_400
+        )
+
+    assert [a.outcome for a in result.actions] == [DetectOutcome.RESURRECTED]
+    assert store.wanted.get(wid).status == "pending"  # type: ignore[union-attr]
+    assert store.follow.get(fid) is not None
+
+
+def test_detect_service_reopens_the_abandoned_row_behind_an_older_absorbed_one(store: ConcreteAcquireStore) -> None:
+    """The prod shape: an older ``absorbed`` row of the same episode hides the abandoned one.
+
+    A season pack absorbed the episode, fell back, re-enqueued it, and that
+    new row aged out. The status-agnostic dedup lookup returns the OLDEST row
+    (absorbed), so the abandoned one must be found on its own and reopened.
+    """
+    ref = MediaRef(tvdb_id=99)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Silo", added_at=1))
+    old = store.wanted.add(
+        WantedItem(media_ref=ref, kind="episode", status="pending", enqueued_at=1, followed_id=fid, season=1, episode=1)
+    )
+    store.wanted.set_status(old, "absorbed")
+    new = store.wanted.add(
+        WantedItem(media_ref=ref, kind="episode", status="pending", enqueued_at=2, followed_id=fid, season=1, episode=1)
+    )
+    store.wanted.set_status(new, "abandoned")
+    ep = AiredEpisode(media_ref=ref, season=1, episode=1, air_date=date(2024, 1, 1), title="Ep")
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([ep])):
+        result = _service(store, _StubOwnership(set()), EventBus()).run(
+            series=None, dry_run=False, today=date(2024, 1, 1), now=100 * 86_400
+        )
+
+    assert DetectOutcome.RESURRECTED in [a.outcome for a in result.actions]
+    assert store.wanted.get(new).status == "pending"  # type: ignore[union-attr]
+    assert store.wanted.get(old).status == "absorbed"  # type: ignore[union-attr]
+
+
 def test_detect_service_resurrects_abandoned_within_cutoff(store: ConcreteAcquireStore) -> None:
     """An abandoned aired-unowned episode within cutoff → RESURRECTED (cadence gate)."""
     ref = MediaRef(tvdb_id=99)
@@ -266,8 +316,8 @@ def test_detect_service_resurrects_abandoned_within_cutoff(store: ConcreteAcquir
     assert store.wanted.get(wid).status == "pending"  # type: ignore[union-attr]
 
 
-def test_detect_service_past_cutoff_stays_abandoned(store: ConcreteAcquireStore) -> None:
-    """An abandoned row past its cadence cutoff → SKIPPED_DUP (no flip-flop)."""
+def test_detect_service_reopens_an_abandoned_episode_past_cutoff(store: ConcreteAcquireStore) -> None:
+    """An abandoned aired-unowned episode is reopened whatever its age (operator, 2026-12-12)."""
     ref = MediaRef(tvdb_id=99)
     fid = store.follow.add(FollowedSeries(media_ref=ref, title="Silo", added_at=1))
     wid = store.wanted.add(
@@ -283,9 +333,9 @@ def test_detect_service_past_cutoff_stays_abandoned(store: ConcreteAcquireStore)
             series=None, dry_run=False, today=date(2024, 1, 1), now=int(time.time())
         )
 
-    assert [a.outcome for a in result.actions] == [DetectOutcome.SKIPPED_DUP]
-    assert result.summary.skipped_dup == 1
-    assert store.wanted.get(wid).status == "abandoned"  # type: ignore[union-attr]
+    assert [a.outcome for a in result.actions] == [DetectOutcome.RESURRECTED]
+    assert result.summary.resurrected == 1
+    assert store.wanted.get(wid).status == "pending"  # type: ignore[union-attr]
 
 
 def test_future_episode_goes_to_cache_but_never_to_wanted(store: ConcreteAcquireStore) -> None:
@@ -599,6 +649,33 @@ def test_season_detect_skips_when_duplicate(store: ConcreteAcquireStore) -> None
 
     season_actions = [a for a in result.actions if a.kind == "season"]
     assert len(season_actions) == 0
+
+
+def test_season_detect_reopens_an_abandoned_season(store: ConcreteAcquireStore) -> None:
+    """R1(d): an abandoned season row of an unowned season is reopened, never skipped for life."""
+    ref = MediaRef(tvdb_id=99)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Severance", added_at=1))
+    wid = store.wanted.add(
+        WantedItem(
+            media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=fid, season=2, episode=None
+        )
+    )
+    store.wanted.set_status(wid, "abandoned")
+    today = date(2024, 6, 15)
+    eps = _aired_season(ref, 2, 6, today=today, last_days_ago=14)
+
+    svc = DetectService(
+        store=store,
+        ownership=_StubPerEpisodeOwnership(set()),
+        registry=MagicMock(),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs(eps)):
+        result = svc.run(series=None, dry_run=False, today=today, now=100 * 86_400)
+
+    assert [a.outcome for a in result.actions if a.kind == "season"] == [DetectOutcome.RESURRECTED]
+    assert store.wanted.get(wid).status == "pending"  # type: ignore[union-attr]
 
 
 def test_season_detect_absorbs_episode_wanteds(store: ConcreteAcquireStore) -> None:

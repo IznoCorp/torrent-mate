@@ -38,23 +38,21 @@ disposition onto a wanted status:
   recorded verdict is ``available``, otherwise back to ``'pending'``. A row
   whose last search never concluded must not be promoted to « À récupérer » by
   a failed grab — status and verdict stay in sync either way.
-- ``"terminal"``  → ``'abandoned'`` + verdict ``(reason, NULL)``.
+- ``"terminal"``  → ``'pending'`` + verdict ``(reason, NULL)`` (a broken
+  credential; only the operator drops a request, 2026-12-12).
 
 The grab pass carries NO cadence gate — cadence spaces the re-verification of
 an UNAVAILABLE episode, which is the search pass's job; an already-available
-item is taken at the next tick regardless of its tier. It does keep the 30-day
-cutoff, applied BEFORE the claim, which bounds infinite retries on a
-permanently-failing add. There is no attempts cap: ``attempts`` is the search
-pass's cadence-paced counter, and capping the grab pass on it would abandon a
-perfectly available item on its first flaky add.
+item is taken at the next tick regardless of its tier. Its cutoff gate only
+falls a season pack back to its episodes: no request is abandoned for its age
+or its attempts (operator, 2026-12-12).
 
-The orchestrator emits the FAILURE events (``GrabFailed`` / ``WantedAbandoned``)
+The orchestrator emits the FAILURE events (``GrabFailed`` / ``TrackerAuthFailed``)
 itself; ``GrabSucceeded`` is emitted by the SERVICE after ``mark_grabbed``
-persists (DESIGN §15 / §11(d)). The service owns the status transitions, the
-success emit, and the cutoff ``WantedAbandoned`` the orchestrator cannot know
-about (it never sees the queue). Per-item store/decode failures are isolated
-(DESIGN §6.2) so ONE bad row never aborts the batch — a DB lock leaves the row
-for the stale-searching sweep; corrupt criteria JSON abandons just that row.
+persists (DESIGN §15 / §11(d)). The service owns the status transitions and the
+success emit. Per-item store/decode failures are isolated (DESIGN §6.2) so ONE
+bad row never aborts the batch — a DB lock leaves the row for the
+stale-searching sweep; corrupt criteria JSON leaves just that row queued, logged.
 
 ``GrabCore`` is a frozen sub-handle (service + orchestrator) attached to
 ``AcquireContext`` via ONE new field; it is constructed inside
@@ -120,9 +118,8 @@ class RunSummary:
             'available', verdict untouched) or ``not_found`` (reverted to
             'pending' with the new verdict). Both mean « not taken this pass,
             still wanted ».
-        abandoned: Items abandoned (orchestrator ``terminal``, the cadence
-            cutoff aging the item out, OR a corrupt-criteria-JSON row isolated
-            out of the batch — DESIGN §6.2).
+        abandoned: Season rows past the cadence cutoff that fell back to their
+            episodes (no request is abandoned otherwise, operator 2026-12-12).
         skipped: Items not grabbed without a status change — the atomic claim was
             lost to a concurrent process, the row was already grabbed (hash-guard
             short-circuit), or a DB lock left it for the stale-searching sweep
@@ -151,9 +148,8 @@ class SearchRunSummary:
         unverified: Items whose search did NOT conclude (outage / open circuit /
             dead swarm) → stay ``'pending'`` with ``found=NULL``. Never counted
             as waiting: we do not know that there is nothing.
-        abandoned: Items abandoned — a terminal verdict (broken passkey), the
-            cadence cutoff aging the item out, or a corrupt-criteria-JSON row
-            isolated out of the batch (DESIGN §6.2).
+        abandoned: Season rows past the cadence cutoff that fell back to their
+            episodes (no request is abandoned otherwise, operator 2026-12-12).
         skipped: Items not searched without a status change — cadence-gated, the
             atomic claim lost to a concurrent process, or a DB lock left the row
             for the stale-searching sweep.
@@ -311,14 +307,16 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 continue
             except json.JSONDecodeError as exc:
                 # Corrupt criteria_json / quality_profile_json: one bad row must
-                # not kill the batch. Abandon it (guarded) and move on.
+                # not kill the batch.
+                # Not the operator's decision to drop it (2026-12-12): the row
+                # goes back to the queue and the warning names it for repair.
                 log.warning("acquire.service.item_bad_criteria_json", wanted_id=wanted_id, error=str(exc))
                 try:
-                    self._store.wanted.set_status(wanted_id, "abandoned")
+                    self._store.wanted.set_status(wanted_id, "pending")
                 except sqlite3.OperationalError as set_exc:
-                    # Even the abandon write lost the lock — leave it for the sweep.
+                    # The write lost the lock — leave it for the stale sweep.
                     log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(set_exc))
-                abandoned += 1
+                skipped += 1
                 continue
 
             if outcome_tag == "grabbed":
@@ -420,14 +418,16 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 continue
             except json.JSONDecodeError as exc:
                 # Corrupt criteria_json / quality_profile_json: one bad row must
-                # not kill the batch. Abandon it (guarded) and move on.
+                # not kill the batch.
+                # Not the operator's decision to drop it (2026-12-12): the row
+                # goes back to the queue and the warning names it for repair.
                 log.warning("acquire.service.item_bad_criteria_json", wanted_id=wanted_id, error=str(exc))
                 try:
-                    self._store.wanted.set_status(wanted_id, "abandoned")
+                    self._store.wanted.set_status(wanted_id, "pending")
                 except sqlite3.OperationalError as set_exc:
-                    # Even the abandon write lost the lock — leave it for the sweep.
+                    # The write lost the lock — leave it for the stale sweep.
                     log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(set_exc))
-                abandoned += 1
+                skipped += 1
                 continue
 
             if outcome_tag == "available":
