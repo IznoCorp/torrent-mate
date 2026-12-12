@@ -120,6 +120,15 @@ module.exports = {
     // ---- Scheduled jobs (autorestart: false, cron_restart) ----
     // All run from the PROD clone binary + cwd, with the canonical config dir passed
     // explicitly. Decoupled from the dev checkout branch.
+    //
+    // PM2 6's cron_restart (croner) DOUBLE-FIRES: the timer fires 1-10 s before the minute
+    // (measured: 1 s in 98 % of 2 692 early starts), the job is re-registered, and its next
+    // occurrence being the very same minute it fires again at :00, stopping the instance the
+    // first fire started (SIGINT, SIGKILL after the 1.6 s default kill_timeout). autorestart
+    // plays no part: it is false and the app has exited. The fix is in the CLI, not here:
+    // a process PM2 started for a cron (env `cron_restart` set) waits out the minute before
+    // it opens a run row — personalscraper/cron_align.py. Rows an interruption still leaves
+    // `running` are closed `killed` by the hourly health-check — personalscraper/run_reaper.py.
 
     // The ONLY mode that retires a file the filesystem no longer has: miss strikes
     // are raised in `full` alone (quick/incremental do not walk every file, so
