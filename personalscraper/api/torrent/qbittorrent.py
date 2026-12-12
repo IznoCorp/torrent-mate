@@ -30,6 +30,7 @@ from personalscraper.api.torrent._contracts import (
     CategoryLister,
     CategoryReader,
     GlobalRateLimiter,
+    HeldCategoryReader,
     TorrentAdder,
     TorrentController,
     TorrentInjector,
@@ -108,6 +109,7 @@ _QBIT_ADD_ERRORS: tuple[type[qbittorrentapi.APIError], ...] = (
 class QBitClient(
     TorrentLister,
     CategoryLister,
+    HeldCategoryReader,
     CategoryReader,
     TorrentInspector,
     AuthenticatedClient,
@@ -122,7 +124,7 @@ class QBitClient(
     """qBittorrent client wrapping qbittorrentapi.Client.
 
     Composes the full set of atomic torrent capabilities
-    (:class:`TorrentLister`, :class:`CategoryLister`, :class:`CategoryReader`,
+    (:class:`TorrentLister`, :class:`CategoryLister`, :class:`HeldCategoryReader`, :class:`CategoryReader`,
     :class:`TorrentInspector`,
     :class:`AuthenticatedClient`, :class:`TorrentStateInspector`,
     :class:`TorrentController`, :class:`TorrentAdder`,
@@ -225,6 +227,31 @@ class QBitClient(
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_by_hashes", exc)
         return [_torrent_item(t) for t in raw if not self._hidden(t)]
+
+    def held_category(self, info_hash: str) -> str | None:
+        """Return the category under which qBittorrent holds *info_hash*, hidden categories included.
+
+        Prod's grab guard reads a sandbox's torrent through this, the listings hiding it.
+
+        Args:
+            info_hash: The torrent's info hash.
+
+        Returns:
+            Its category (``""`` when uncategorised), or ``None`` when the client does not hold it.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            raw = self._client.torrents_info(torrent_hashes=[info_hash])
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("held_category", exc)
+        for torrent in raw:
+            if str(torrent.hash).lower() == info_hash.lower():
+                category = getattr(torrent, "category", None)
+                return category if isinstance(category, str) else ""
+        return None
 
     def _hidden(self, torrent: qbittorrentapi.TorrentDictionary) -> bool:
         """Tell whether the listings leave *torrent* out, as a sandbox's.

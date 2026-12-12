@@ -79,6 +79,28 @@ class TorrentLister(Protocol):
 
 
 @runtime_checkable
+class HeldCategoryReader(Protocol):
+    """Capability — read the category under which the client holds one hash, whoever holds it.
+
+    The listings of an instance with no scope of its own leave the sandboxes' torrents out
+    (:class:`~personalscraper.api.torrent.qbittorrent.QBitClient`'s hidden categories); a guard that
+    must see a sandbox's torrent to refuse it reads through this instead. A client with no hidden
+    categories omits it, and the guard looks the hash up through :meth:`TorrentLister.get_by_hashes`.
+    """
+
+    def held_category(self, info_hash: str) -> str | None:
+        """Return the category under which the client holds *info_hash*, hidden ones included.
+
+        Args:
+            info_hash: The torrent's info hash.
+
+        Returns:
+            Its category (``""`` when uncategorised), or ``None`` when the client does not hold it.
+        """
+        ...
+
+
+@runtime_checkable
 class CategoryLister(Protocol):
     """Capability — list the torrents of one category, filtered by the client.
 

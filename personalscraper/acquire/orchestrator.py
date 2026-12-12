@@ -77,7 +77,7 @@ from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed, WantedAbandoned
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox
-from personalscraper.api.torrent._contracts import GlobalRateLimiter, TorrentLimiter, TorrentLister
+from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._ranking import rank
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
@@ -485,9 +485,14 @@ def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_catego
     except ValueError:
         log.warning("acquire.grab.hash_underivable", category=None)
         return "hash_underivable"
-    for item in client.get_by_hashes({info_hash}):
-        if item.hash.lower() == info_hash and in_sandbox(item.category, sandbox_categories):
-            log.info("acquire.grab.sandbox_hash", info_hash=info_hash, category=item.category)
+    # The listings of prod's client hide the sandboxes' torrents: the category is read past them.
+    if isinstance(client, HeldCategoryReader):
+        held = [client.held_category(info_hash)]
+    else:
+        held = [item.category for item in client.get_by_hashes({info_hash}) if item.hash.lower() == info_hash]
+    for category in held:
+        if in_sandbox(category, sandbox_categories):
+            log.info("acquire.grab.sandbox_hash", info_hash=info_hash, category=category)
             return "sandbox_hash"
     return None
 

@@ -7,8 +7,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 import qbittorrentapi
 
+from personalscraper.acquire.orchestrator import _sandbox_refusal
 from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._base import TorrentItem, TorrentSource
 from personalscraper.api.torrent._errors import (
     QBitAuthLockoutError,
     TorrentAuthError,
@@ -20,7 +21,7 @@ from personalscraper.api.torrent.qbittorrent import (
     _torrent_item,
     build_client,
 )
-from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentScope
+from personalscraper.conf.models.api_config import ProductionScope, TorrentClientEntry, TorrentScope
 
 
 class TestTorrentItemMapping:
@@ -338,6 +339,53 @@ class TestBuildClient:
         )
         sandbox = build_client("qbittorrent", sandbox_entry, self._env())
         assert "dev" in sandbox.get_all_hashes()
+
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_prod_still_refuses_a_hash_a_sandbox_holds(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> None:
+        """The listings hide the sandbox's torrent, yet prod's grab guard still sees it and refuses its hash.
+
+        A grab of a hash the client already holds is idempotent: past a blind guard, prod would take the
+        sandbox's torrent for its own.
+        """
+        held = "a" * 40
+        mock_get.return_value.status_code = 200
+        torrents = [_raw_torrent(held, "tm-dev"), _raw_torrent("prod", "")]
+
+        def torrents_info(torrent_hashes: list[str] | None = None, **_: object) -> list[MagicMock]:
+            return [t for t in torrents if torrent_hashes is None or t.hash in torrent_hashes]
+
+        mock_client_cls.return_value.torrents_info.side_effect = torrents_info
+        sandboxes = ("tm-dev", "tm-preprod")
+        entry = TorrentClientEntry(production_scope=ProductionScope(sandbox_categories=sandboxes))
+        prod = build_client("qbittorrent", entry, self._env())
+        source = TorrentSource.from_magnet(f"magnet:?xt=urn:btih:{held}")
+
+        assert prod.get_all_hashes() == {"prod"}
+        assert _sandbox_refusal(prod, source, sandboxes) == "sandbox_hash"
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            TorrentClientEntry(sandbox_categories=("tm-extra",)),
+            TorrentClientEntry(production_scope=ProductionScope(sandbox_categories=("tm-extra",))),
+        ],
+        ids=["sandbox_categories", "production_scope"],
+    )
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_configured_sandbox_categories_are_hidden_too(
+        self, mock_client_cls: MagicMock, mock_get: MagicMock, entry: TorrentClientEntry
+    ) -> None:
+        """A sandbox category the config names is hidden beside the built-in two."""
+        mock_get.return_value.status_code = 200
+        mock_client_cls.return_value.torrents_info.return_value = [
+            _raw_torrent("prod", ""),
+            _raw_torrent("extra", "tm-extra"),
+            _raw_torrent("dev", "tm-dev"),
+        ]
+
+        assert build_client("qbittorrent", entry, self._env()).get_all_hashes() == {"prod"}
 
     def test_missing_credentials_raises(self) -> None:
         """Empty env → ApiError for missing credentials."""
