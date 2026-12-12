@@ -348,6 +348,159 @@ def _run_relink(config: Config, *, scopes: list[_Scope] | None = None) -> dict[s
     return {"linked": linked, "unmatched": unmatched, "errors": errors}
 
 
+def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
+    """Unlink the files under *scopes* whose location names another episode than their release.
+
+    A file moved by hand from ``Saison 01/S01E03`` to ``Saison 02/S02E03`` keeps its
+    ``media_file`` row (the walk follows it by OSHash) and with it the release of its old
+    episode; :func:`_run_relink` only links files with no release. Unlinking the files
+    whose season directory and episode marker disagree with their release lets the
+    relink that follows attach them to the episode they now are. A file whose location
+    names no season or no episode is left as it is: its location makes no claim.
+
+    Args:
+        config: Validated application Config.
+        scopes: The subtrees to examine; must not be empty.
+
+    Returns:
+        Number of files unlinked.
+    """
+    from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.release_linker import parse_episode_span
+    from personalscraper.naming_patterns import season_number_from_dir
+
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+
+    conn = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    _apply_pragmas(conn)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        scope_sql, scope_params = _scope_sql(scopes)
+        rows = conn.execute(
+            f"""
+            SELECT mf.id, mf.filename, p.rel_path, s.number, e.number
+            FROM media_file mf
+            JOIN path p ON p.id = mf.path_id
+            JOIN media_release mr ON mr.id = mf.release_id
+            JOIN episode e ON e.id = mr.episode_id
+            JOIN season s ON s.id = e.season_id
+            WHERE mf.deleted_at IS NULL AND {scope_sql}
+            """,  # noqa: S608 — only placeholders are interpolated
+            scope_params,
+        ).fetchall()
+        stale: list[int] = []
+        for mf_id, filename, rel_path, season_number, episode_number in rows:
+            located_season = season_number_from_dir(Path(rel_path).name)
+            span = parse_episode_span(filename)
+            if located_season is None or span is None:
+                continue
+            if (located_season, span[0]) != (season_number, episode_number):
+                stale.append(mf_id)
+        conn.executemany("UPDATE media_file SET release_id = NULL WHERE id = ?", [(i,) for i in stale])
+        conn.commit()
+        _log.info("post_maintenance_realign_done", unlinked=len(stale))
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return len(stale)
+
+
+def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
+    """Refresh ``season.episodes_with_nfo`` and ``season.has_poster`` from the disk.
+
+    The full index reads both from the show folder (:func:`_scan_seasons`); a targeted
+    refresh walks files only, so a season made or emptied by a manual move kept the
+    counts of its creation. Every season row of the shows owning an episode file under
+    *scopes* is set from its show folder, as the full index would: a season with no
+    folder left counts neither NFO nor poster. A show whose folder cannot be read
+    keeps its counts, the others are committed, and the pass then raises.
+
+    Args:
+        config: Validated application Config.
+        scopes: The subtrees to examine; must not be empty.
+
+    Returns:
+        Number of season rows whose counts changed.
+
+    Raises:
+        OSError: A show folder could not be read (after the other shows are committed).
+    """
+    from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.scanner._modes._item_stage import _scan_seasons
+    from personalscraper.naming_patterns import season_number_from_dir
+
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+    mounts = {scope.disk_id: Path(scope.mount) for scope in scopes}
+
+    conn = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    _apply_pragmas(conn)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        scope_sql, scope_params = _scope_sql(scopes)
+        show_dirs: dict[int, set[Path]] = {}
+        for item_id, disk_id, rel_path in conn.execute(
+            f"""
+            SELECT DISTINCT s.item_id, p.disk_id, p.rel_path
+            FROM media_file mf
+            JOIN path p ON p.id = mf.path_id
+            JOIN media_release mr ON mr.id = mf.release_id
+            JOIN episode e ON e.id = mr.episode_id
+            JOIN season s ON s.id = e.season_id
+            WHERE mf.deleted_at IS NULL AND {scope_sql}
+            """,  # noqa: S608 — only placeholders are interpolated
+            scope_params,
+        ).fetchall():
+            season_dir = mounts[disk_id] / rel_path
+            if season_number_from_dir(season_dir.name) is not None:
+                show_dirs.setdefault(int(item_id), set()).add(season_dir.parent)
+
+        changed = 0
+        unreadable: list[str] = []
+        for item_id, dirs in show_dirs.items():
+            on_disk: dict[int, tuple[int, int]] = {}
+            scans = []
+            for show_dir in sorted(dirs):
+                try:
+                    scans.append(_scan_seasons(show_dir))
+                except OSError as exc:
+                    _log.warning("post_maintenance_recount_unreadable", show_dir=str(show_dir), error=str(exc))
+                    unreadable.append(str(show_dir))
+            if len(scans) != len(dirs):
+                # A folder that cannot be read says nothing of its seasons: the item keeps its counts.
+                continue
+            for scanned in scans:
+                for _, season in scanned:
+                    previous = on_disk.get(season.number, (0, 0))
+                    on_disk[season.number] = (
+                        max(previous[0], season.episodes_with_nfo),
+                        max(previous[1], season.has_poster),
+                    )
+            for season_id, number in conn.execute(
+                "SELECT id, number FROM season WHERE item_id = ?", (item_id,)
+            ).fetchall():
+                with_nfo, has_poster = on_disk.get(number, (0, 0))
+                cur = conn.execute(
+                    "UPDATE season SET episodes_with_nfo = ?, has_poster = ? "
+                    "WHERE id = ? AND (episodes_with_nfo != ? OR has_poster != ?)",
+                    (with_nfo, has_poster, season_id, with_nfo, has_poster),
+                )
+                changed += max(cur.rowcount, 0)
+        conn.commit()
+        _log.info("post_maintenance_recount_season_files_done", changed=changed, unreadable=len(unreadable))
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    if unreadable:
+        raise OSError(f"show folder(s) unreadable, their seasons were not recounted: {', '.join(unreadable)}")
+    return changed
+
+
 def _run_fix_season_counts(config: Config, *, scopes: list[_Scope] | None = None) -> int:
     """Repair ``season.episode_count`` drift.
 
@@ -805,8 +958,9 @@ def run_scoped_refresh(
       is done, the live files under it that no walk saw are soft-deleted (they are gone);
     * a path that no longer exists has its live files soft-deleted, with a tombstone,
       like the scanner does once the strikes are served;
-    * relink, season-count repair and repair-queue drain are restricted to the same
-      subtrees.
+    * realign (files moved to another episode are unlinked), relink, season-count repair,
+      the seasons' NFO and poster recount and the repair-queue drain are restricted to
+      the same subtrees.
 
     The scan and removals are one transaction under the indexer's writer lock.
 
@@ -981,6 +1135,12 @@ def run_scoped_refresh(
         return report
 
     # The DB-only passes, fail-soft like the post-dispatch ones, over the same subtrees.
+    # Files moved to another episode are unlinked first, so the relink attaches them anew.
+    try:
+        _run_realign_moved_files(config, scopes=scopes)
+    except Exception as exc:  # noqa: BLE001
+        report.failed_steps.append("realign")
+        _log.warning("scoped_refresh_realign_exception", error=str(exc), exc_info=True)
     try:
         report.relinked = _run_relink(config, scopes=scopes).get("linked", 0)
     except Exception as exc:  # noqa: BLE001
@@ -991,6 +1151,11 @@ def run_scoped_refresh(
     except Exception as exc:  # noqa: BLE001
         report.failed_steps.append("fix-season-counts")
         _log.warning("scoped_refresh_fix_season_counts_exception", error=str(exc), exc_info=True)
+    try:
+        _run_recount_season_files(config, scopes=scopes)
+    except Exception as exc:  # noqa: BLE001
+        report.failed_steps.append("recount-season-files")
+        _log.warning("scoped_refresh_recount_season_files_exception", error=str(exc), exc_info=True)
     try:
         _run_repair_drain(config, scopes=scopes)
     except Exception as exc:  # noqa: BLE001

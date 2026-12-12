@@ -2084,3 +2084,63 @@ def test_episodes_needing_nfo_leaves_specials_out(tmp_path: Path) -> None:
     regular.write_bytes(b"x")
 
     assert _episodes_needing_nfo(show) == [regular]
+
+
+class TestRescrapeKeepsTheEpisodeNfoItWrites:
+    """An episode renamed by the rescrape keeps the NFO the same rescrape writes for it."""
+
+    def test_renamed_episode_ends_with_its_nfo(self, tmp_path: Path) -> None:
+        """A drifted ``Show.S01E01.mkv`` is renamed, and its NFO sits beside the renamed file."""
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Show (2024)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        (season / "Show.S01E01.1080p.mkv").write_bytes(b"\x00" * 1000)
+        # A file with no episode marker: the rescrape renames the season's episodes.
+        (season / "Show.Bonus.mkv").write_bytes(b"\x00" * 500)
+        (show / "tvshow.nfo").write_text("<tvshow/>")
+        (show / "poster.jpg").write_bytes(b"jpg")
+
+        nfo_gen = MagicMock()
+        nfo_gen.generate_episode_nfo.return_value = "<episodedetails><title>Pilot</title></episodedetails>"
+        nfo_gen.write_nfo.side_effect = lambda xml, path: Path(path).write_text(xml)
+        nfo_gen._extract_fr_rating.return_value = ""
+        nfo_gen.generate_tvshow_nfo.return_value = "<tvshow/>"
+
+        with (
+            patch(
+                "personalscraper.maintenance.rescraper._resolve_tmdb_id",
+                return_value=("42", "nfo", 1.0, "tmdb"),
+            ),
+            patch(
+                "personalscraper.scraper._tvdb_convert.fetch_show_data",
+                return_value=({"name": "Show", "networks": []}, None),
+            ),
+            patch(
+                "personalscraper.maintenance.rescraper._fetch_episodes",
+                return_value={(1, 1): {"title": "Pilot", "still_path": ""}},
+            ),
+            patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
+        ):
+            result = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Show",
+                year=2024,
+                registry=_mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+                nfo_gen=nfo_gen,
+                artwork_dl=MagicMock(),
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+            )
+
+        assert result is not None
+        assert result.errors == []
+        assert (season / "S01E01 - Pilot.mkv").exists()
+        assert (season / "S01E01 - Pilot.nfo").read_text() == "<episodedetails><title>Pilot</title></episodedetails>"
