@@ -311,7 +311,7 @@ class TestSpinOffIdentity:
     """A spin-off's wanted year must be found in a release that drops its subtitle (row 454).
 
     ``The.Walking.Dead.S01`` was kept for « The Walking Dead: Daryl Dixon » and
-    ``La.Casa.De.Papel.S01`` for « La casa de papel : Corée » (review of #1252):
+    ``La.Casa.De.Papel.S01`` for the Korean remake of the show (review of #1252):
     a release may drop words of the wanted title, and the parent show is the
     wanted title minus its subtitle. A release that drops a word that matters
     now proves its year when the wanted year is known; a release that names the
@@ -321,8 +321,8 @@ class TestSpinOffIdentity:
 
     DARYL = "The Walking Dead: Daryl Dixon"
     DARYL_WINDOW = (2023, 2023)
-    CASA_KOREA = "La casa de papel : Corée"
-    COREE_WINDOW = (2022, 2022)
+    HEIST_KOREA = "Money Heist: Korea - Joint Economic Area"
+    HEIST_KOREA_WINDOW = (2022, 2022)
 
     def test_parent_season_pack_is_not_the_spin_off(self) -> None:
         """The parent's yearless pack is refused for the spin-off's season 1."""
@@ -334,10 +334,11 @@ class TestSpinOffIdentity:
         parent = "The.Walking.Dead.S01E03.MULTI.1080p.WEB"
         assert filter_to_episode([_result(parent)], 1, 3, titles=[self.DARYL], year_window=self.DARYL_WINDOW) == []
 
-    def test_casa_de_papel_parent_is_not_the_korean_remake(self) -> None:
+    def test_original_show_is_not_its_korean_remake(self) -> None:
         """The second review case: the original show is not its Korean remake."""
-        parent = "La.Casa.De.Papel.S01.MULTI.1080p.WEB"
-        assert filter_to_season([_result(parent)], 1, titles=[self.CASA_KOREA], year_window=self.COREE_WINDOW) == []
+        parent = "Money.Heist.S01.MULTI.1080p.WEB"
+        window = self.HEIST_KOREA_WINDOW
+        assert filter_to_season([_result(parent)], 1, titles=[self.HEIST_KOREA], year_window=window) == []
 
     def test_spin_off_pack_with_its_full_title_is_kept(self) -> None:
         """The spin-off's own release, subtitle included, passes as before."""
@@ -359,9 +360,9 @@ class TestSpinOffIdentity:
         assert _titles(kept) == [release]
 
     def test_dropped_article_is_not_a_distinct_word(self) -> None:
-        """``Camarades.S01`` for « Les Camarades »: an article is no subtitle."""
-        release = "Camarades.S01.MULTI.1080p.WEB"
-        kept = filter_to_season([_result(release)], 1, titles=["Les Camarades"], year_window=(2026, 2026))
+        """``Odyssey.S01`` for « The Odyssey »: an article is no subtitle."""
+        release = "Odyssey.S01.MULTI.1080p.WEB"
+        kept = filter_to_season([_result(release)], 1, titles=["The Odyssey"], year_window=(2026, 2026))
         assert _titles(kept) == [release]
 
     def test_dropped_parenthesised_year_is_not_a_distinct_word(self) -> None:
