@@ -415,7 +415,7 @@ def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
     refresh walks files only, so a season made or emptied by a manual move kept the
     counts of its creation. Every season row of the shows owning an episode file under
     *scopes* is set from its show folder, as the full index would: a season with no
-    folder left counts no NFO.
+    folder left counts neither NFO nor poster.
 
     Args:
         config: Validated application Config.
