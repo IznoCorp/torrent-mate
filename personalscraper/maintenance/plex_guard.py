@@ -564,7 +564,7 @@ def _check_target(
     return base
 
 
-def _movie_tmdb_hint(folder: Path) -> str | None:
+def movie_tmdb_hint(folder: Path) -> str | None:
     """Read the TMDB id a dispatched film folder's ``.plexmatch`` carries.
 
     Args:
@@ -618,7 +618,7 @@ def align_dispatched_movie(
         The final ``STATE_*``, or ``None`` when the folder carries no movie hint
         (nothing was asked of Plex).
     """
-    tmdb_id = _movie_tmdb_hint(folder)
+    tmdb_id = movie_tmdb_hint(folder)
     if tmdb_id is None:
         return None
     target = _Target(

@@ -55,18 +55,35 @@ class PlexSubscriber:
         """
         self._bus = bus
         self._client = client
-        self._threads: list[threading.Thread] = []
+        #: The in-flight refresh/alignment threads, each with the folder it works on.
+        self._threads: dict[threading.Thread, Path] = {}
         self._tokens: list[SubscriptionToken] = [bus.subscribe(ItemDispatched, self._on_item_dispatched)]
 
     def close(self) -> None:
-        """Unsubscribe every stored token, then wait (bounded) for the work in flight. Idempotent."""
+        """Unsubscribe every stored token, then wait (bounded) for the work in flight. Idempotent.
+
+        A thread still alive when the budget ends is abandoned (it is a daemon, the process
+        exit kills it) but never silently: ``plex.match_alignment_unfinished`` names its
+        folder and the tmdb id it was to align, so the miss can be re-run by hand.
+        """
         for token in self._tokens:
             self._bus.unsubscribe(token)
         self._tokens.clear()
         deadline = time.monotonic() + _CLOSE_JOIN_SECONDS
-        for thread in list(self._threads):
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        pending = dict(self._threads)
         self._threads.clear()
+        for thread in pending:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        if any(thread.is_alive() for thread in pending):
+            from personalscraper.maintenance.plex_guard import movie_tmdb_hint  # noqa: PLC0415
+
+            for thread, folder in pending.items():
+                if thread.is_alive():
+                    log.warning(
+                        "plex.match_alignment_unfinished",
+                        path=str(folder),
+                        tmdb_id=movie_tmdb_hint(folder),
+                    )
 
     def _on_item_dispatched(self, event: ItemDispatched) -> None:
         """Schedule a refresh of the dispatched folder (never blocks, never raises).
@@ -88,8 +105,8 @@ class PlexSubscriber:
             name="plex-refresh",
             daemon=True,
         )
-        self._threads = [alive for alive in self._threads if alive.is_alive()]
-        self._threads.append(thread)
+        self._threads = {alive: folder for alive, folder in self._threads.items() if alive.is_alive()}
+        self._threads[thread] = Path(target)
         thread.start()
 
     def _refresh(self, target: object) -> None:
