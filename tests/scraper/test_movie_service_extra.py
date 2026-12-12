@@ -16,6 +16,7 @@ that remained uncovered in :file:`tests/scraper/test_scraper.py`:
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -773,3 +774,39 @@ class TestNfoGenerationException:
             result = scraper.scrape_movie(movie_dir)
 
         assert "NFO generation failed" in (result.error or "")
+
+
+class TestRootVideoKeptOnNormalizingFilesystem:
+    """On HFS+, renaming an NFD video to its NFC spelling keeps the NFD name: it is still the movie."""
+
+    def test_nfd_video_renamed_onto_itself_is_not_an_orphan(
+        self, scraper: Scraper, tmp_path: Path, movie_data: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The canonical video, listed under its NFD spelling after the rename, is not deleted."""
+        # The accented title written as a code point: its NFC and NFD spellings are the case under test.
+        title = "Amélie"
+        movie_dir = tmp_path / f"{title} (2001)"
+        movie_dir.mkdir()
+        video = movie_dir / unicodedata.normalize("NFD", f"{title}.mkv")
+        video.write_text("the movie")
+        data = {**movie_data, "id": 194, "title": title, "original_title": title, "release_date": "2001-04-25"}
+        match = MatchResult(api_id=194, api_title=title, api_year=2001, confidence=0.95, source="tmdb")
+
+        real_rename = Path.rename
+
+        def hfs_rename(self: Path, target: Path) -> Path:
+            """HFS+ keeps a name's stored NFD spelling when it is renamed to its NFC twin."""
+            if unicodedata.normalize("NFC", str(self)) == unicodedata.normalize("NFC", str(target)):
+                return Path(target)
+            return real_rename(self, target)
+
+        monkeypatch.setattr(Path, "rename", hfs_rename)
+        with (
+            patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(match, [])),
+            patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=data),
+            patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+            patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+        ):
+            scraper.scrape_movie(movie_dir)
+
+        assert video.read_text() == "the movie"
