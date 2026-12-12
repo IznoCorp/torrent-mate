@@ -36,6 +36,7 @@ from personalscraper.maintenance.plex_guard import (
     STATE_ALIGNED,
     STATE_AMBIGUOUS,
     STATE_MISALIGNED,
+    STATE_OUTSIDE_SANDBOX,
     STATE_PLEX_ERROR,
     STATE_REPAIR_FAILED,
     STATE_REPAIRED,
@@ -376,6 +377,19 @@ class TestRepair:
         assert all(
             call == ("GET", "http://localhost:32400/library/metadata/210743", None) for call in gentlemen_calls[3:]
         )
+
+    @pytest.mark.parametrize("environment", ["staging", "dev"])
+    def test_a_sandbox_never_rematches_an_item_outside_its_own_roots(
+        self, db_conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, environment: str
+    ) -> None:
+        """A sandbox shares prod's Plex server: a misaligned item of a prod folder is reported, never matched."""
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+        session = _FakeSession(_routes(gentlemen_guid="imdb://tt30141774"))
+
+        result = run_plex_guard(client=_client(session), connection=db_conn, repair=True, now="2026-08-25T00:00:00Z")
+
+        assert {f.item_id: f.state for f in result.findings}[210743] == STATE_OUTSIDE_SANDBOX
+        assert not [call for call in session.calls if call["method"] == "PUT"]
 
     def test_refused_put_reports_plex_error_not_repaired(self, db_conn: sqlite3.Connection) -> None:
         """A 500 on the match PUT must never be reported green."""

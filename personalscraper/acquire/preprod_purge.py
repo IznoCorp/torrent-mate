@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.api.torrent._base import scoped
-from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.environment import current_environment, is_sandboxed
 from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
 from personalscraper.logger import get_logger
@@ -113,15 +113,15 @@ def _purgeable_without_obligation(tracker_cfg: TrackerProviderConfig | None) -> 
     return False
 
 
-def _require_staging() -> None:
-    """Refuse to run outside the preprod.
+def _require_sandbox() -> None:
+    """Refuse to run in prod: the purge runs in every sandbox (the preprod, dev).
 
     Raises:
-        SandboxGuardError: ``PERSONALSCRAPER_ENV`` is not ``staging``.
+        SandboxGuardError: ``PERSONALSCRAPER_ENV`` is ``prod``.
     """
     env = current_environment()
-    if env is not Environment.STAGING:
-        raise SandboxGuardError(f"the preprod purge runs only under {Environment.STAGING.value!r}, not {env.value!r}")
+    if not is_sandboxed(env):
+        raise SandboxGuardError(f"the sandbox purge never runs under {env.value!r}")
 
 
 def _require_scope(config: Config) -> TorrentScope:
@@ -220,7 +220,7 @@ def _guard_content_path(config: Config, item: TorrentItem, scope: TorrentScope) 
         log.warning("acquire.preprod_purge.guard_refused", info_hash=item.hash, reason="no content path")
         return None
     try:
-        assert_within_sandbox(config, content_path, Environment.STAGING)
+        assert_within_sandbox(config, content_path, current_environment())
         real = Path(os.path.realpath(content_path))
         if not real.is_relative_to(Path(os.path.realpath(scope.download_root))):
             raise SandboxGuardError(f"{content_path} is not under the download root {scope.download_root}")
@@ -261,11 +261,11 @@ def purge_preprod_downloads(
         the client's order.
 
     Raises:
-        SandboxGuardError: Outside ``staging``, or the active client has no usable
+        SandboxGuardError: In prod, or the active client has no usable
             scope — both before any client call.
         Exception: Whatever ``client.get_completed`` raises; nothing was deleted.
     """
-    _require_staging()
+    _require_sandbox()
     scope = _require_scope(config)
     items = scoped(client.get_completed(), scope)
 

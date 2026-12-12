@@ -89,7 +89,10 @@ operator ruled on 2026-09-27; the roles it names are seed VALUES, not a fixed se
   future PREPROD environment's list names deletion in the library ALONE — preprod files into ITS OWN library (its own
   disks since 2026-10-02, `backend-brief.md` § 4: replace a film, merge a series, rewrite NFOs) exactly as production
   does into its own, and only an explicit DELETION in the library is refused there. `require_not_staging` is absorbed by the model reading this served
-  list — one authorisation path, with a per-instance list, never two mechanisms (NE-DOIT-PAS-7).
+  list — one authorisation path, with a per-instance list, never two mechanisms (NE-DOIT-PAS-7). Since 2026-12-12
+  every environment's list is EMPTY (the operator: « l'interdiction de certaines actions (comme la suppression)
+  n'est plus néccéssaire »): the preprod and dev each write only their own stores, disks and torrent category, so the
+  preprod deletes in its library like prod, and no instance is read-only.
 - **A right is proved on both sides, separately** (§17): the action absent from the surface for the account
   without it, AND the call refused for one that forces it — on VIEWS too, not writes alone. The backend owes the
   second half.

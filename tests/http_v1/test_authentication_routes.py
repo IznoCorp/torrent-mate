@@ -34,6 +34,7 @@ from personalscraper.http_v1.models.accounts import ResetAccountPasswordBody
 from personalscraper.http_v1.models.authentication import ChangeOwnPasswordBody
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE, clear_session_cookie, set_session_cookie
 from personalscraper.i18n import Language
+from tests._doubles.ceiling import make_read_only
 from tests.conftest import ConfiguredLanguage, LoggedEvents
 
 #: The Gravatar key of the seeded account's e-mail, ``account-1@example.org``.
@@ -207,20 +208,21 @@ class TestReadAccount:
         conn.execute("UPDATE account SET avatar = 'https://example.invalid/stale.png'")
         assert client.get("/auth/me").json()["avatar"] == "https://plex.tv/users/uuid-1/avatar"
 
-    def test_forbidden_writes_on_the_preprod(
-        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("environment", ["staging", "dev"])
+    def test_no_forbidden_writes_on_the_preprod_nor_dev(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, environment: str
     ) -> None:
-        """``PERSONALSCRAPER_ENV=staging`` forbids ``library.delete`` alone."""
+        """The preprod and dev write only their own stores: they forbid no write."""
         client = v1_client()
-        monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
-        assert client.get("/auth/me").json()["forbiddenWrites"] == ["library.delete"]
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+        assert client.get("/auth/me").json()["forbiddenWrites"] == []
 
     def test_forbidden_writes_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``PERSONALSCRAPER_WEB_ROLE=staging`` forbids every write right, Admin included."""
+        """A read-only instance ceiling forbids every write right, Admin included."""
         client = v1_client(role="admin")
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         assert client.get("/auth/me").json()["forbiddenWrites"] == sorted(right.value for right in WRITE_RIGHTS)
 
 
@@ -255,9 +257,9 @@ class TestSignOut:
     def test_signs_out_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Closing one's own session is a session act, not a write: allowed under ``WEB_ROLE=staging``."""
+        """Closing one's own session is a session act, not a write: allowed on a read-only instance."""
         client = v1_client()
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         response = client.post("/auth/logout")
         assert response.status_code == 200
         assert response.json() == {"ok": True}
@@ -466,10 +468,10 @@ class TestSignIn:
     def test_signs_in_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Opening one's own session is a session act: allowed under ``WEB_ROLE=staging``."""
+        """Opening one's own session is a session act: allowed on a read-only instance."""
         client = v1_client(role=None)
         _seed_password_account(client)
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         response = client.post("/auth/login", json={"email": "local@example.org", "password": _PASSWORD})
         assert response.status_code == 200
 
@@ -600,10 +602,10 @@ class TestChangeOwnPassword:
     def test_refused_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A write on one's own account: 403 ``instance.read_only`` under ``WEB_ROLE=staging``."""
+        """A write on one's own account: 403 ``instance.read_only`` on a read-only instance."""
         client = v1_client(role="local-guest")
         _with_password(client)
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         response = client.put("/auth/password", json={"currentPassword": _PASSWORD, "newPassword": self._NEW})
         assert response.status_code == 403
         assert response.json()["code"] == "instance.read_only"
@@ -707,9 +709,9 @@ class TestSetOwnLanguage:
     def test_refused_on_the_read_only_instance(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A write on one's own account: 403 ``instance.read_only`` under ``WEB_ROLE=staging``, nothing written."""
+        """A write on one's own account: 403 ``instance.read_only`` on a read-only instance, nothing written."""
         client = v1_client(role="household")
-        monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+        make_read_only(monkeypatch)
         response = client.put("/auth/language", json={"language": "fr"})
         assert response.status_code == 403
         assert response.json()["code"] == "instance.read_only"

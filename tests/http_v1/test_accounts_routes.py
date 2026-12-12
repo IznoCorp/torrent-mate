@@ -26,6 +26,7 @@ from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite import open_db
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from tests._doubles.ceiling import make_read_only
 from tests.conftest import LoggedEvents
 
 _PASSWORD = "A provisional one 1!"
@@ -715,7 +716,7 @@ def test_every_write_on_the_read_only_clone_is_forbidden(
     path: str,
     body: dict[str, object] | None,
 ) -> None:
-    """``PERSONALSCRAPER_WEB_ROLE=staging``: 403 ``instance.forbidden_write``, the Admin included.
+    """A read-only instance: 403 ``instance.forbidden_write``, the Admin included.
 
     Args:
         v1_client: The client factory.
@@ -724,7 +725,7 @@ def test_every_write_on_the_read_only_clone_is_forbidden(
         path: Its path.
         body: Its body; ``None`` for a write that sends none.
     """
-    monkeypatch.setenv("PERSONALSCRAPER_WEB_ROLE", "staging")
+    make_read_only(monkeypatch)
     response = v1_client(role="admin").request(method, path, json=body)
     assert response.status_code == 403
     assert response.json()["code"] == "instance.forbidden_write"

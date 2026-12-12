@@ -93,6 +93,33 @@ def assert_sandbox_root(root: Path, env: Environment | None = None) -> None:
         raise SandboxGuardError(f"sandbox root {root} has no {marker_name} marker")
 
 
+def under_own_root(path: Path, env: Environment | None = None) -> bool:
+    """Tell whether *path* lies under a mounted folder *env* marked as its own (always, in prod).
+
+    Judged from the path alone, with no configuration: an ancestor of its real path must hold
+    *env*'s marker on a mounted volume. A sandbox shares prod's Plex server, so a write that names
+    a Plex item (a match) asks this first: prod's folders hold no sandbox marker.
+
+    Args:
+        path: The folder about to be acted on.
+        env: The environment to judge for; the process's own when ``None``.
+
+    Returns:
+        ``True`` in prod; in a sandbox, ``True`` when an ancestor of *path* is one of its roots.
+    """
+    env = env if env is not None else current_environment()
+    if not is_sandboxed(env):
+        return True
+    real = Path(os.path.realpath(path))
+    for root in (real, *real.parents):
+        try:
+            assert_sandbox_root(root, env)
+        except SandboxGuardError:
+            continue
+        return True
+    return False
+
+
 def assert_mounted_root_is_own(root: Path, env: Environment) -> None:
     """Raise when *root* is a folder on a mounted volume that *env* has not marked as its own.
 

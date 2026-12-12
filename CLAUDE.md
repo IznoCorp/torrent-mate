@@ -151,13 +151,18 @@ document; French inside an English one only quotes UI copy, media titles or the 
   `theater`): an existing folder on a disk is REPLACED by the staging version. TV shows (`tv_shows`,
   `tv_shows_animation`, `tv_shows_documentary`, `anime`, `tv_programs`): new episodes are MERGED into
   the existing folder, replacing any that exist. New media go to the disk with the most free space.
-- **Web environments** — three checkouts share `library.db`, `.data/` and the disks: dev
-  `~/dev/PersonalScraper` (no PM2 daemons), prod `~/deploy/torrentmate` (tracks `prod`, 8710),
-  staging `~/staging/torrentmate` (tracks `staging`, 8711, read-only role → 403 on writes).
-  Canonical config: `~/.torrentmate/config`. Topology and deploy: `docs/production/web-ui.md`.
-- **Web invariants (tests enforce)** — every mutating endpoint is `require_not_staging` and typed
-  (Pydantic `response_model`; a route change ⇒ `make openapi` and commit the generated
-  `frontend/openapi.json` and `contract/openapi.generated.json`); the
+- **Web environments** — three environments, each with its own config overlay, `.env`, data dir
+  (`library-<env>.db`, `acquire-<env>.db`, `app-<env>.db`), disks, staging and download roots, qBittorrent
+  category and tags, Redis stream, Plex sections and PM2 supervisor: prod `~/deploy/torrentmate` (tracks
+  `prod`, 8710, `~/.torrentmate/config`), preprod `~/staging/torrentmate` (tracks `staging`, 8711,
+  `config-staging`, `PERSONALSCRAPER_ENV=staging`), dev tm-design (`config-dev`, `PERSONALSCRAPER_ENV=dev`).
+  Every action runs in each of them: delete, add, pipelines, purge (operator, 2026-12-12). A sandbox (preprod,
+  dev) stays inside its own marked roots (`conf/isolation.py`, `conf/sandbox_guard.py`); it shares prod's
+  qBittorrent instance (its own category), Plex server (its own sections, never the server-wide bundle clean)
+  and tracker accounts. Topology and deploy: `docs/production/web-ui.md` (v0, frozen).
+- **Web invariants (tests enforce)** — every mutating endpoint is typed (Pydantic `response_model`; a route
+  change ⇒ `make openapi` and commit the generated `frontend/openapi.json` and `contract/openapi.generated.json`;
+  v0's `require_not_staging` stays, inert: no app sets `PERSONALSCRAPER_WEB_ROLE`); the
   auth perimeter is the single `guarded_api` dependency (never a per-route `Depends(require_session)`);
   a run and a v1 rescrape start only under the supervisor's lease, and their worker holds `pipeline.lock` for its
   lifetime; maintenance write actions still hold `pipeline.lock` for their runner's lifetime; `pipeline_run`

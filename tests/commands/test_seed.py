@@ -472,15 +472,24 @@ def _fake_context(client="fake"):
     )
 
 
-@pytest.mark.parametrize("env", ["prod", "dev"])
-def test_seed_purge_outside_staging_exits_2_before_any_client(monkeypatch, env):
-    """Outside ``staging`` the command exits 2 with a message and never builds the client."""
+def test_seed_purge_in_prod_exits_2_before_any_client(monkeypatch):
+    """In prod the command exits 2 with a message and never builds the client."""
     with patch("personalscraper.commands.seed.purge_preprod_downloads") as purge:
-        result, boundary = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch, env=env)
+        result, boundary = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch, env="prod")
     assert result.exit_code == 2, result.output
     assert result.output.strip()
     boundary.assert_not_called()
     purge.assert_not_called()
+
+
+def test_seed_purge_in_dev_reaches_the_purge(monkeypatch):
+    """Dev is a sandbox like the preprod: the command builds the client and purges, exit 0."""
+    ctx = _fake_context()
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=[]) as purge:
+        result, boundary = _invoke_purge([], MagicMock(), ctx, monkeypatch, env="dev")
+    assert result.exit_code == 0, result.output
+    boundary.assert_called_once()
+    assert purge.call_args.args[:2] == (ctx.acquire.store, ctx.torrent_client)
 
 
 def test_seed_purge_passes_dry_run_and_max_and_prints_one_line_per_decision(monkeypatch):

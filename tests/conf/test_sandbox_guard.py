@@ -235,3 +235,32 @@ def test_prod_unchanged_the_guard_ignores_every_marker(tmp_path: Path, monkeypat
     config = _config(tmp_path, tmp_path / "disk", tmp_path / "stage")
     assert_within_sandbox(config, tmp_path / "disk" / "Film (2024)")
     assert_within_sandbox(config, tmp_path / "anywhere")
+
+
+@pytest.mark.parametrize("environment", [Environment.STAGING, Environment.DEV])
+def test_under_own_root_reads_the_marker_of_an_ancestor(
+    tmp_path: Path, mounted: None, environment: Environment
+) -> None:
+    """A folder under the sandbox's own marked root is its own; a sibling folder with no marker is not."""
+    own = tmp_path / "own"
+    (own / "films" / "Movie (2020)").mkdir(parents=True)
+    (own / sandbox_guard.root_marker(environment)).write_text("", encoding="utf-8")
+    prod = tmp_path / "medias" / "films" / "Movie (2020)"
+    prod.mkdir(parents=True)
+
+    assert sandbox_guard.under_own_root(own / "films" / "Movie (2020)", environment)
+    assert not sandbox_guard.under_own_root(prod, environment)
+
+
+def test_under_own_root_refuses_the_other_sandboxs_root(tmp_path: Path, mounted: None) -> None:
+    """A dev process never takes a preprod root for its own."""
+    root = tmp_path / "preprod"
+    root.mkdir()
+    (root / sandbox_guard.root_marker(Environment.STAGING)).write_text("", encoding="utf-8")
+
+    assert not sandbox_guard.under_own_root(root, Environment.DEV)
+
+
+def test_under_own_root_is_always_true_in_prod(tmp_path: Path) -> None:
+    """Prod has no sandbox roots: every folder is its own."""
+    assert sandbox_guard.under_own_root(tmp_path, Environment.PROD)

@@ -57,7 +57,7 @@ def test_admin_holds_a_right_not_in_its_list() -> None:
 
 
 def test_ceiling_refuses_admin_a_forbidden_write() -> None:
-    """The preprod's ceiling refuses ``library.delete`` to Admin: ``instance.forbidden_write``."""
+    """A ceiling forbidding ``library.delete`` refuses ``library.delete`` to Admin: ``instance.forbidden_write``."""
     ceiling = InstanceCeiling(forbidden=frozenset({Right.LIBRARY_DELETE}), read_only=False)
 
     with pytest.raises(AppForbidden) as caught:

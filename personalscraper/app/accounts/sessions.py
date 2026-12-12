@@ -29,8 +29,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
+from personalscraper.app.accounts import ceiling as instance_ceiling
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.accounts.ceiling import InstanceCeiling, current_ceiling
+from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, SessionId
 from personalscraper.app.accounts.session_repository import SessionRow
 from personalscraper.app.store.store import AppStore
@@ -115,7 +116,7 @@ class SessionService:
         store: AppStore,
         *,
         idle_days: int,
-        ceiling: Callable[[], InstanceCeiling] = current_ceiling,
+        ceiling: Callable[[], InstanceCeiling] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the service; nothing is opened until the first call.
@@ -123,7 +124,8 @@ class SessionService:
         Args:
             store: The environment's ``app.db``, opened on first use.
             idle_days: A session's idle lifetime (``config.web.session_idle_days``).
-            ceiling: Reads the instance ceiling, at each resolution.
+            ceiling: Reads the instance ceiling, at each resolution. ``None`` reads
+                :func:`~personalscraper.app.accounts.ceiling.current_ceiling` at each call.
             clock: The epoch clock.
         """
         self._store = store
@@ -141,6 +143,14 @@ class SessionService:
         # replaced value: a request that missed the new hash in the base finds the old
         # one recorded.
         self._lock = threading.Lock()
+
+    def _read_ceiling(self) -> InstanceCeiling:
+        """Read the instance ceiling now.
+
+        Returns:
+            The injected reader's ceiling, else :func:`~personalscraper.app.accounts.ceiling.current_ceiling`'s.
+        """
+        return self._ceiling() if self._ceiling is not None else instance_ceiling.current_ceiling()
 
     def open(self, account_id: AccountId, *, user_agent: str | None) -> str:
         """Open a session for an account.
@@ -256,7 +266,7 @@ class SessionService:
             role_id=role.id,
             role_kind=role.kind,
             role_rights=role.rights,
-            ceiling=self._ceiling(),
+            ceiling=self._read_ceiling(),
         )
 
     def resolve(self, token: str) -> Actor | None:

@@ -671,24 +671,46 @@ def test_listing_failure_raises_before_any_delete(
 # -- refused before any client call ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("env", ["prod", "dev"])
-def test_refused_outside_staging_before_any_client_call(
+def test_refused_in_prod_before_any_client_call(
     roots: Roots,
     mounted: None,
     store: ConcreteAcquireStore,
     run: Run,
     monkeypatch: pytest.MonkeyPatch,
-    env: str | None,
 ) -> None:
-    """Outside ``staging`` (prod, dev) the purge refuses before it touches the client."""
+    """In prod the purge refuses before it touches the client."""
     config = _config(roots)
     _oblige(store, "aaaa", met=True)
-    monkeypatch.setenv("PERSONALSCRAPER_ENV", env)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
     client = FakeClient([_item(roots, "aaaa")])
-    with pytest.raises(SandboxGuardError, match="staging"):
+    with pytest.raises(SandboxGuardError, match="prod"):
         run(store, client, config)
     assert client.calls == []
     assert run.events == []
+
+
+def test_dev_purges_its_own_met_torrent(
+    roots: Roots,
+    mounted: None,
+    store: ConcreteAcquireStore,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dev is a sandbox like the preprod: under its own marked roots, a met obligation is purged.
+
+    The roots carry dev's marker alone: judged against the preprod's marker, the content would be refused.
+    """
+    config = _config(roots)
+    for root in (roots.disk, roots.staging, roots.download):
+        (root / _MARKER).unlink()
+        (root / sandbox_guard.root_marker(Environment.DEV)).write_text("", encoding="utf-8")
+    oid = _oblige(store, "aaaa", met=True)
+    item = _item(roots, "aaaa")
+    client = FakeClient([item])
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    decisions = run(store, client, config)
+    assert decisions == [PurgeDecision("aaaa", item.name, PurgeVerdict.PURGED, oid)]
+    assert client.deleted == [("aaaa", True)]
 
 
 @pytest.mark.parametrize("scope", ["none", "blank_category", "no_tags", "blank_tag"])
