@@ -27,8 +27,9 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
+    from personalscraper.acquire.domain import AiredEpisodeRow
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.filters")
@@ -357,6 +358,7 @@ def filter_to_episode(
     episode: int,
     *,
     titles: "Sequence[str | None] | None" = None,
+    year_window: "tuple[int, int] | None" = None,
 ) -> "list[TrackerResult]":
     """Keep only results whose title carries the exact ``SxxEyy`` token.
 
@@ -382,6 +384,10 @@ def filter_to_episode(
     an unknown wanted identity must not drop every episode — the guard only
     bites when the wanted series is known and the release contradicts it.
 
+    **Season-year guard** (when *year_window* is provided): a release whose
+    parsed year lies outside the season's window is an episode of ANOTHER
+    season or show — see :func:`_year_outside_window`.
+
     Args:
         results: The raw tracker results for the query.
         season: Wanted season number.
@@ -389,6 +395,9 @@ def filter_to_episode(
         titles: Every known title of the wanted series (display title,
             original title), or ``None`` to leave the identity guard inactive.
             ``None``/empty entries and duplicates are ignored.
+        year_window: ``(show's first air year, season's last air year)`` from
+            :func:`season_year_window`, or ``None`` to leave the year
+            unchecked.
 
     Returns:
         The subset whose title names the exact episode (possibly empty).
@@ -398,8 +407,6 @@ def filter_to_episode(
             single characters, and matching against characters would silently
             drop every release.
     """
-    from rapidfuzz import fuzz  # noqa: PLC0415 — local import keeps module load light
-
     if isinstance(titles, str):
         raise TypeError("filter_to_episode takes a sequence of titles, not a bare str")
     known_titles = list(dict.fromkeys(t for t in titles if t)) if titles is not None else []
@@ -412,10 +419,20 @@ def filter_to_episode(
     for r in results:
         if not pattern.search(r.title):
             continue
-        if guard_active:
-            parsed_title, _ = _parse_release_identity(r.title)
-            if parsed_title and all(
-                fuzz.token_set_ratio(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles
+        if guard_active or year_window is not None:
+            parsed_title, parsed_year = _parse_release_identity(r.title)
+            if _year_outside_window(parsed_year, year_window, known_titles):
+                log.debug(
+                    "acquire.filter.episode_year_mismatch",
+                    title=r.title,
+                    parsed_year=parsed_year,
+                    year_window=year_window,
+                )
+                continue
+            if (
+                guard_active
+                and parsed_title
+                and all(_title_similarity(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles)
             ):
                 log.debug(
                     "acquire.filter.episode_title_mismatch",
@@ -458,6 +475,7 @@ def filter_to_season(
     *,
     expected_count: int | None = None,
     titles: "Sequence[str | None] | None" = None,
+    year_window: "tuple[int, int] | None" = None,
 ) -> list[TrackerResult]:
     """Keep only WHOLE-season packs targeting the given *season*.
 
@@ -490,6 +508,12 @@ def filter_to_season(
       inactive (legacy callers), and so does a sequence with no known title:
       an unknown wanted identity must not drop every pack — the guard only
       bites when the wanted series is known and the release contradicts it.
+    * **Season-year guard** (when *year_window* is provided): the season
+      marker alone never establishes WHICH season of the show a release holds
+      — ``Les.Groos.2026.S01`` is the 2026 season (TVDB S02), not the season 1
+      that aired 2022-2023, and was grabbed as such (2026-08-28). A release
+      whose parsed year lies outside the window is dropped — see
+      :func:`_year_outside_window`.
 
     Args:
         results: Raw tracker results from the season search query.
@@ -500,6 +524,9 @@ def filter_to_season(
         titles: Every known title of the wanted series (display title,
             original title), or ``None`` to leave the identity guard inactive.
             ``None``/empty entries and duplicates are ignored.
+        year_window: ``(show's first air year, season's last air year)`` from
+            :func:`season_year_window`, or ``None`` to leave the year
+            unchecked.
 
     Returns:
         The subset identified as whole-season packs for the given season
@@ -511,7 +538,6 @@ def filter_to_season(
             drop every release.
     """
     from guessit import guessit  # noqa: PLC0415
-    from rapidfuzz import fuzz  # noqa: PLC0415 — local import keeps module load light
 
     if isinstance(titles, str):
         raise TypeError("filter_to_season takes a sequence of titles, not a bare str")
@@ -549,11 +575,21 @@ def filter_to_season(
         if parsed_season != season:
             continue
 
-        # --- Gate 3: series-identity guard (only when a wanted title is known) ---
-        if guard_active:
-            parsed_title, _ = _parse_release_identity(title)
-            if parsed_title and all(
-                fuzz.token_set_ratio(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles
+        # --- Gate 3: series-identity and season-year guards ---
+        if guard_active or year_window is not None:
+            parsed_title, parsed_year = _parse_release_identity(title)
+            if _year_outside_window(parsed_year, year_window, known_titles):
+                log.debug(
+                    "acquire.filter.season_year_mismatch",
+                    title=title,
+                    parsed_year=parsed_year,
+                    year_window=year_window,
+                )
+                continue
+            if (
+                guard_active
+                and parsed_title
+                and all(_title_similarity(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles)
             ):
                 log.debug(
                     "acquire.filter.season_title_mismatch",
@@ -668,8 +704,6 @@ def filter_to_movie(
             single characters, and matching against characters would silently
             drop every release.
     """
-    from rapidfuzz import fuzz  # noqa: PLC0415 — local import keeps module load light
-
     if isinstance(titles, str):
         raise TypeError("filter_to_movie takes a sequence of titles, not a bare str")
     known_titles = list(dict.fromkeys(t for t in titles if t))
@@ -679,14 +713,88 @@ def filter_to_movie(
         parsed_title, parsed_year = _parse_release_identity(r.title)
         # NB: with no known title the ``all(...)`` is vacuously True and every
         # parseable release drops — the documented fail-closed contract.
-        if parsed_title and all(
-            fuzz.token_set_ratio(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles
-        ):
+        if parsed_title and all(_title_similarity(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles):
             continue
         if year is not None and parsed_year is not None and abs(parsed_year - year) > 1:
             continue
         kept.append(r)
     return kept
+
+
+def _title_similarity(release_title: str, wanted_title: str) -> float:
+    """Score a release's parsed title against a wanted title, case and punctuation aside.
+
+    Both sides go through rapidfuzz's ``default_process`` (lower case, every
+    non-alphanumeric character to a space): a release name carries no
+    apostrophe and its own capitals, so the raw comparison rejected the right
+    release — ``L Empire Lvmh`` vs ``L'empire LVMH`` scored 53 (2026-12-12).
+
+    Args:
+        release_title: The release's parsed title.
+        wanted_title: One known title of the wanted media.
+
+    Returns:
+        The rapidfuzz token-set ratio, 0 to 100.
+    """
+    from rapidfuzz import fuzz, utils  # noqa: PLC0415 — local import keeps module load light
+
+    return float(fuzz.token_set_ratio(release_title, wanted_title, processor=utils.default_process))
+
+
+def season_year_window(aired: "Iterable[AiredEpisodeRow]", season: int) -> "tuple[int, int] | None":
+    """Return the years a release of *season* may carry, from the aired catalog.
+
+    The low bound is the show's FIRST air year, not the season's: release names
+    commonly carry the show's year (``Show.2010.S03`` for a season aired in
+    2014). The high bound is the season's LAST air year: no release of the
+    season can name a later year.
+
+    Args:
+        aired: The aired-catalog rows of the followed series (every season).
+        season: The wanted season number.
+
+    Returns:
+        ``(first air year of the show, last air year of the season)``, or
+        ``None`` when the catalog has no dated episode of *season*.
+    """
+    show_years: list[int] = []
+    season_years: list[int] = []
+    for row in aired:
+        year_text = (row.air_date or "")[:4]
+        if not year_text.isdigit():
+            continue
+        show_years.append(int(year_text))
+        if row.season == season:
+            season_years.append(int(year_text))
+    if not season_years:
+        return None
+    return min(show_years), max(season_years)
+
+
+def _year_outside_window(
+    parsed_year: int | None, year_window: "tuple[int, int] | None", known_titles: "Sequence[str]"
+) -> bool:
+    """Tell whether a release's year refutes the wanted season.
+
+    One year of tolerance either side absorbs the broadcast-vs-release drift.
+    A release with no parseable year, or no window, is never refuted; nor is a
+    year that is a word of a known title (« 1923 »: guessit reads the show's
+    name as its year).
+
+    Args:
+        parsed_year: The release's year, as guessit parsed it.
+        year_window: ``(first, last)`` from :func:`season_year_window`, or ``None``.
+        known_titles: The wanted media's known titles.
+
+    Returns:
+        ``True`` when the release names a year outside the window.
+    """
+    if parsed_year is None or year_window is None:
+        return False
+    if any(str(parsed_year) in re.findall(r"\d+", t) for t in known_titles):
+        return False
+    first, last = year_window
+    return not (first - 1 <= parsed_year <= last + 1)
 
 
 def _parse_release_identity(release_title: str) -> "tuple[str, int | None]":
@@ -707,4 +815,10 @@ def _parse_release_identity(release_title: str) -> "tuple[str, int | None]":
         return release_title, None
 
 
-__all__ = ["apply_hard_filters", "filter_to_episode", "filter_to_movie", "filter_to_season"]
+__all__ = [
+    "apply_hard_filters",
+    "filter_to_episode",
+    "filter_to_movie",
+    "filter_to_season",
+    "season_year_window",
+]

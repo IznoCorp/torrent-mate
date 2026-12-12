@@ -128,7 +128,7 @@ def build_acquire_context(
     # boot blip can't strand it in a stale snapshot.
     grab: GrabCore | None = None
     if torrent_client is not None:
-        from personalscraper.acquire.orchestrator import GrabOrchestrator  # noqa: PLC0415
+        from personalscraper.acquire.orchestrator import GrabOrchestrator, season_year_window  # noqa: PLC0415
         from personalscraper.acquire.service import (  # noqa: PLC0415
             AcquisitionService,
             GrabCore,
@@ -177,6 +177,15 @@ def build_acquire_context(
             aired = store.aired.list_for_followed(item.followed_id)
             return len([r for r in aired if r.season == item.season]) or None
 
+        # Season-year resolver (prod audit 2026-12-12): the years a release of
+        # the item's season may carry, from the aired catalog cache, so the
+        # identity filters drop a release of another season. None for
+        # standalone items or an empty cache — the year is then unchecked.
+        def _season_years_resolver(item: WantedItem) -> tuple[int, int] | None:
+            if item.followed_id is None or item.season is None:
+                return None
+            return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
+
         orchestrator = GrabOrchestrator(
             tracker_registry=tracker_registry,
             torrent_client=torrent_client,
@@ -186,6 +195,7 @@ def build_acquire_context(
             year_resolver=_year_resolver,
             original_title_resolver=_original_title_resolver,
             episode_count_resolver=_episode_count_resolver,
+            season_years_resolver=_season_years_resolver,
             bandwidth=config.acquire.bandwidth,
         )
         service = AcquisitionService(
