@@ -307,6 +307,98 @@ class TestIdentityGuardTitleCoverage:
         assert filter_to_movie([_result(release)], [wanted], None) != []
 
 
+class TestSpinOffIdentity:
+    """A spin-off's wanted year must be found in a release that drops its subtitle (row 454).
+
+    ``The.Walking.Dead.S01`` was kept for « The Walking Dead: Daryl Dixon » and
+    ``La.Casa.De.Papel.S01`` for « La casa de papel : Corée » (review of #1252):
+    a release may drop words of the wanted title, and the parent show is the
+    wanted title minus its subtitle. A release that drops a word that matters
+    now proves its year when the wanted year is known; a release that names the
+    whole title, or whose dropped words are only an article or a year, is
+    unaffected.
+    """
+
+    DARYL = "The Walking Dead: Daryl Dixon"
+    DARYL_WINDOW = (2023, 2023)
+    CASA_KOREA = "La casa de papel : Corée"
+    COREE_WINDOW = (2022, 2022)
+
+    def test_parent_season_pack_is_not_the_spin_off(self) -> None:
+        """The parent's yearless pack is refused for the spin-off's season 1."""
+        parent = "The.Walking.Dead.S01.MULTI.1080p.BluRay.x265-GRP"
+        assert filter_to_season([_result(parent)], 1, titles=[self.DARYL], year_window=self.DARYL_WINDOW) == []
+
+    def test_parent_episode_is_not_the_spin_off(self) -> None:
+        """The episode guard applies the same rule."""
+        parent = "The.Walking.Dead.S01E03.MULTI.1080p.WEB"
+        assert filter_to_episode([_result(parent)], 1, 3, titles=[self.DARYL], year_window=self.DARYL_WINDOW) == []
+
+    def test_casa_de_papel_parent_is_not_the_korean_remake(self) -> None:
+        """The second review case: the original show is not its Korean remake."""
+        parent = "La.Casa.De.Papel.S01.MULTI.1080p.WEB"
+        assert filter_to_season([_result(parent)], 1, titles=[self.CASA_KOREA], year_window=self.COREE_WINDOW) == []
+
+    def test_spin_off_pack_with_its_full_title_is_kept(self) -> None:
+        """The spin-off's own release, subtitle included, passes as before."""
+        own = "The.Walking.Dead.Daryl.Dixon.S01.MULTI.1080p.WEB"
+        kept = filter_to_season([_result(own)], 1, titles=[self.DARYL], year_window=self.DARYL_WINDOW)
+        assert _titles(kept) == [own]
+
+    def test_dropped_subtitle_with_the_right_year_is_kept(self) -> None:
+        """A release that drops the subtitle but names the season's year is not refuted."""
+        release = "The.Walking.Dead.2023.S01.MULTI.1080p.WEB"
+        kept = filter_to_season([_result(release)], 1, titles=[self.DARYL], year_window=self.DARYL_WINDOW)
+        assert _titles(kept) == [release]
+
+    def test_original_title_equal_to_the_release_keeps_it(self) -> None:
+        """« The Rookie » is the original title: the localized subtitle is not dropped from IT."""
+        release = "The.Rookie.S08.MULTI.1080p.WEB"
+        titles = ["The Rookie : Le Flic de Los Angeles", "The Rookie"]
+        kept = filter_to_season([_result(release)], 8, titles=titles, year_window=(2018, 2026))
+        assert _titles(kept) == [release]
+
+    def test_dropped_article_is_not_a_distinct_word(self) -> None:
+        """``Camarades.S01`` for « Les Camarades »: an article is no subtitle."""
+        release = "Camarades.S01.MULTI.1080p.WEB"
+        kept = filter_to_season([_result(release)], 1, titles=["Les Camarades"], year_window=(2026, 2026))
+        assert _titles(kept) == [release]
+
+    def test_dropped_parenthesised_year_is_not_a_distinct_word(self) -> None:
+        """``Scrubs.S01`` for « Scrubs (2026) »: the year is the follow's, not a subtitle."""
+        release = "Scrubs.S01.MULTI.1080p.WEB"
+        kept = filter_to_season([_result(release)], 1, titles=["Scrubs (2026)"], year_window=(2026, 2026))
+        assert _titles(kept) == [release]
+
+    def test_dropped_leading_words_are_not_a_subtitle(self) -> None:
+        """``Show.S01`` for « Test Show »: no parent show is the end of a title."""
+        release = "Show.S01.MULTI.1080p.WEB"
+        kept = filter_to_season([_result(release)], 1, titles=["Test Show"], year_window=(2024, 2024))
+        assert _titles(kept) == [release]
+
+    def test_movie_without_a_wanted_year_is_unchanged(self) -> None:
+        """No wanted year, no year evidence to ask for: the guard stays as #1252 left it."""
+        release = "The.Rookie.1080p.WEB"
+        assert filter_to_movie([_result(release)], ["The Rookie : Le Flic de Los Angeles"], None) != []
+
+    def test_movie_spin_off_title_needs_its_year(self) -> None:
+        """A yearless release naming the franchise is not the wanted film of that franchise."""
+        release = "Mission.Impossible.1080p.BluRay"
+        wanted = "Mission: Impossible - Dead Reckoning Part One"
+        assert filter_to_movie([_result(release)], [wanted], 2023) == []
+
+    def test_movie_dropped_subtitle_with_the_right_year_is_kept(self) -> None:
+        """The same release naming the film's year passes the title guard."""
+        release = "Mission.Impossible.2023.1080p.BluRay"
+        wanted = "Mission: Impossible - Dead Reckoning Part One"
+        assert filter_to_movie([_result(release)], [wanted], 2023) != []
+
+    def test_no_window_leaves_the_guard_as_before(self) -> None:
+        """Without an aired catalog there is no year to ask for (fail open, as the year guard)."""
+        parent = "The.Walking.Dead.S01.MULTI.1080p.BluRay.x265-GRP"
+        assert len(filter_to_season([_result(parent)], 1, titles=[self.DARYL])) == 1
+
+
 class TestQueryApostrophe:
     """The tracker query carries no apostrophe."""
 
