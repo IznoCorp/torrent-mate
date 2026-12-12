@@ -696,9 +696,13 @@ def test_dev_purges_its_own_met_torrent(
     run: Run,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Dev is a sandbox like the preprod: under its own marked roots, a met obligation is purged."""
+    """Dev is a sandbox like the preprod: under its own marked roots, a met obligation is purged.
+
+    The roots carry dev's marker alone: judged against the preprod's marker, the content would be refused.
+    """
     config = _config(roots)
     for root in (roots.disk, roots.staging, roots.download):
+        (root / _MARKER).unlink()
         (root / sandbox_guard.root_marker(Environment.DEV)).write_text("", encoding="utf-8")
     oid = _oblige(store, "aaaa", met=True)
     item = _item(roots, "aaaa")

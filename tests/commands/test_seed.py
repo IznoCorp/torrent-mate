@@ -482,6 +482,16 @@ def test_seed_purge_in_prod_exits_2_before_any_client(monkeypatch):
     purge.assert_not_called()
 
 
+def test_seed_purge_in_dev_reaches_the_purge(monkeypatch):
+    """Dev is a sandbox like the preprod: the command builds the client and purges, exit 0."""
+    ctx = _fake_context()
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=[]) as purge:
+        result, boundary = _invoke_purge([], MagicMock(), ctx, monkeypatch, env="dev")
+    assert result.exit_code == 0, result.output
+    boundary.assert_called_once()
+    assert purge.call_args.args[:2] == (ctx.acquire.store, ctx.torrent_client)
+
+
 def test_seed_purge_passes_dry_run_and_max_and_prints_one_line_per_decision(monkeypatch):
     """``--dry-run --max 3`` reach the purge; each decision is one line with its verdict code."""
     from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict

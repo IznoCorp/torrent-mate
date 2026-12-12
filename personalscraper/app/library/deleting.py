@@ -831,6 +831,7 @@ class LibraryDeletion:
                 removed=removed,
                 disk_unmounted=self._disk_unmounted(),
                 clean_bundles=not is_sandboxed(),
+                own_sections_only=is_sandboxed(),
                 sleep=self._sleep,
                 clock=self._monotonic,
             )

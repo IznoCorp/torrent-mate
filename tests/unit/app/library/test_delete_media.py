@@ -583,6 +583,26 @@ def test_a_sandbox_tells_its_own_plex_sections_and_never_cleans_the_bundles(
     assert report.media[0].plex_steps is not None and report.media[0].plex_steps.bundles_skipped
 
 
+@pytest.mark.parametrize("environment", ["staging", "dev"])
+def test_a_sandbox_keeps_the_trash_of_a_section_reaching_outside_its_roots(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    """A section with a location outside the sandbox's marked roots is prod's too: its trash is never emptied."""
+    _sandboxed(shelf, monkeypatch, environment)
+    prod_location = shelf.data_dir / "ProdDisk" / "films"
+    prod_location.mkdir(parents=True)
+    shelf.plex.extra_locations["1"] = [str(prod_location)]
+    _, folder = shelf.movie("Movie (2020)", "11")
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert not folder.exists()
+    assert ("empty_trash", "1") not in shelf.plex.calls
+    assert report.media[0].plex is PlexOutcome.TRASH_KEPT
+    assert report.media[0].plex_steps is not None
+    assert report.media[0].plex_steps.trash_kept is TrashKept.NOT_OWN_SECTION
+
+
 def test_a_sandboxed_delete_logs_its_plex_outcome(
     shelf: Shelf, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

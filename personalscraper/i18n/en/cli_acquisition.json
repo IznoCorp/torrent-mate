@@ -69,7 +69,7 @@
       "lease_unreadable": "The supervisor's state cannot be read right now: the silent sweep is refused, nothing was swept. Retry in a moment."
     },
     "purge": {
-      "help": "Delete the preprod's torrents whose seed obligation is met, and keep every other one.\n\nRuns only under PERSONALSCRAPER_ENV=staging. Prints one line per decision\n(verdict, info hash, name), then a summary.",
+      "help": "Delete a sandbox's torrents whose seed obligation is met, and keep every other one.\n\nRuns in the preprod and dev, never in prod. Prints one line per decision\n(verdict, info hash, name), then a summary.",
       "dry_run_help": "Decide and report only: nothing is deleted, released or journaled.",
       "max_help": "The most torrents this run deletes.",
       "not_sandbox": "The purge runs only in a sandbox (the preprod or dev), never in prod; this process is {{env}}.",

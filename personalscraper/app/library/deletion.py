@@ -32,6 +32,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -110,6 +111,9 @@ class TrashKept(StrEnum):
     request removed it)."""
     DISK_UNMOUNTED = "disk_unmounted"
     """A disk the index knows is not mounted."""
+    NOT_OWN_SECTION = "not_own_section"
+    """In a sandbox, a location of the section lies outside the sandbox's own marked roots: the
+    section is prod's too on the shared server, and its trash holds prod's unavailable items."""
 
 
 @dataclass(frozen=True)
@@ -344,6 +348,7 @@ def follow_up_plex(
     removed: Collection[Path] = (),
     disk_unmounted: bool = False,
     clean_bundles: bool = True,
+    own_sections_only: bool = False,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[Path, PlexSteps]:
@@ -362,6 +367,9 @@ def follow_up_plex(
         disk_unmounted: Whether a disk the index knows is not mounted.
         clean_bundles: Whether to clean the server's bundles; a sandbox does not, as the clean
             purges the whole server, prod's sections included.
+        own_sections_only: Whether to keep the trash of a section with a location outside this
+            sandbox's own marked roots; a sandbox does, as that section is prod's too on the
+            shared server.
         sleep: Pauses for a number of seconds (tests inject a fake).
         clock: Monotonic seconds (tests inject a fake).
 
@@ -387,6 +395,8 @@ def follow_up_plex(
         refreshed = all([plex.refresh(path) for path in paths])
         scan_ended = _wait_for_scan(plex, section_key, sleep=sleep, clock=clock)
         kept = _trash_kept(section, removed, disk_unmounted)
+        if own_sections_only and not all(under_own_root(Path(location)) for location in section.locations):
+            kept = TrashKept.NOT_OWN_SECTION
         if kept is not None:
             log.warning("app.library.delete_plex_trash_kept", section=section_key, reason=kept.value)
         emptied = plex.empty_trash(section_key) if kept is None else False
