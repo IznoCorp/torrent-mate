@@ -155,6 +155,27 @@ def test_scrape_on_one_show_takes_the_tv_kernel(tmp_path: Path, scraper: Scraper
     assert movie.exists()
 
 
+def test_the_scrape_context_settles_a_tie_toward_the_followed_media(
+    tmp_path: Path, mock_registry: ProviderRegistry
+) -> None:
+    """The context's scraper carries the followed ids, as the batch's does (prod's L'Odyssée tie-break).
+
+    Without them a tie the CLI run settles toward the followed media is queued as a decision in a tunnel.
+    """
+    followed = {"movie": frozenset({("tmdb", 1)}), "tvshow": frozenset()}
+    with (
+        patch("personalscraper.scraper.run._open_provenance_store", return_value=None),
+        patch("personalscraper.scraper.run._build_follow_tvdb_resolver", return_value=None),
+        patch("personalscraper.scraper.run._build_provenance_movie_resolver", return_value=None),
+        patch("personalscraper.scraper.run._build_followed_ids", return_value=followed),
+        patch("personalscraper.scraper.run.Scraper", return_value=MagicMock()) as scraper_class,
+        open_scrape_context(MagicMock(), _config(tmp_path), event_bus=EventBus(), registry=mock_registry),
+    ):
+        pass
+
+    assert scraper_class.call_args.kwargs["followed_ids"] == followed
+
+
 def test_the_scrape_context_holds_the_provenance_store_open_for_its_block(
     tmp_path: Path, mock_registry: ProviderRegistry
 ) -> None:

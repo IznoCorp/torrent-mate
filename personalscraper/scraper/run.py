@@ -690,6 +690,7 @@ def open_scrape_context(
             registry=registry,
             follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
             follow_movie_resolver=_build_provenance_movie_resolver(config),
+            followed_ids=_build_followed_ids(config),
             provenance=prov_store.provenance if prov_store is not None else None,
             run_uid=current_run_uid(),
         )
