@@ -28,3 +28,23 @@ def test_a_publisher_built_from_the_defaults_never_reaches_the_real_redis() -> N
         assert isinstance(client, fakeredis.FakeRedis)
     finally:
         publisher.close()
+
+
+def test_the_runners_redis_client_is_in_memory_too() -> None:
+    """Every binding of the runners' ``get_redis`` hands a test an in-memory client.
+
+    The maintenance, decisions and acquisition runners publish their log lines
+    through ``get_redis``, bound by name in each runner module.
+    """
+    import personalscraper.web._runner_engine as engine
+    import personalscraper.web.acquisition.runner as acquisition_runner
+    import personalscraper.web.decisions.runner as decisions_runner
+    import personalscraper.web.maintenance.runner as maintenance_runner
+
+    for factory in (
+        engine.get_redis,
+        acquisition_runner._get_redis,  # noqa: SLF001 — the binding the runner calls
+        decisions_runner._get_redis,  # noqa: SLF001
+        maintenance_runner._get_redis,  # noqa: SLF001
+    ):
+        assert isinstance(factory(WebConfig()), fakeredis.FakeRedis), factory

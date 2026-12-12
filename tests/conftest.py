@@ -174,7 +174,8 @@ def _hermetic_event_stream() -> None:
     built the real publisher (``follow add``) wrote its events into prod's live
     feed, and every open tab replayed them. A test that injects its own client
     (``publisher._redis = fake_redis``) keeps it: only the lazy, real
-    connection is replaced.
+    connection is replaced. The web runners' ``get_redis`` (their log lines)
+    gets an in-memory client the same way.
     """
     import fakeredis
 
@@ -185,8 +186,21 @@ def _hermetic_event_stream() -> None:
             self._redis = fakeredis.FakeRedis()
         return self._redis
 
+    def _in_memory_runner_redis(web_config: object) -> fakeredis.FakeRedis | None:
+        return fakeredis.FakeRedis() if getattr(web_config, "enabled", False) else None
+
     mp = pytest.MonkeyPatch()
     mp.setattr(RedisEventPublisher, "_get_redis", _in_memory_redis)
+    # The runners publish their log lines through `get_redis`, which each runner
+    # module binds by name: patch every binding. A test's own monkeypatch of a
+    # runner's `_get_redis` still wins, and is undone back to this one.
+    for module in (
+        "personalscraper.web._runner_engine.get_redis",
+        "personalscraper.web.acquisition.runner._get_redis",
+        "personalscraper.web.decisions.runner._get_redis",
+        "personalscraper.web.maintenance.runner._get_redis",
+    ):
+        mp.setattr(module, _in_memory_runner_redis)
     # Session-scoped patch: no undo needed (it must hold for the whole run).
 
 
