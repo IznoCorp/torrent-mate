@@ -54,12 +54,12 @@ describe("the ladder chip's tense", () => {
   });
 
   it("keeps the past-tense name of a rung stopped or waiting, neither running nor finished", () => {
-    expect(chipOf(cardAt(5, "blocked"))).toBe("identifié");
-    expect(chipOf(cardAt(7, "waiting"))).toBe("vérifié dans Plex");
+    expect(chipOf(cardAt(5, "blocked"))).toBe(i18next.t("surfaces.ladder.rungs.identified"));
+    expect(chipOf(cardAt(7, "waiting"))).toBe(i18next.t("surfaces.ladder.rungs.verified"));
   });
 
   it("names a finished rung in the past", () => {
-    expect(chipOf(cardAt(8, "done"))).toBe("vérifié dans Plex");
+    expect(chipOf(cardAt(8, "done"))).toBe(i18next.t("surfaces.ladder.rungs.verified"));
   });
 
   it("has a present form for every rung, in French and in English", async () => {
