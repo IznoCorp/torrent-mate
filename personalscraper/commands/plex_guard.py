@@ -13,7 +13,7 @@ from personalscraper.cli_state import state
 @handle_cli_errors
 @boundary(needs="db-read", staging=False)
 def plex_guard(
-    context: typer.Context,
+    ctx: typer.Context,
     repair: bool = typer.Option(False, "--repair", help="Apply the match over the Plex API (default: dry-run)"),
     item_id: list[int] | None = typer.Option(
         None,
