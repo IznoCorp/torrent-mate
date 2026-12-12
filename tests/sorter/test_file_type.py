@@ -184,6 +184,26 @@ class TestDetectDirType:
         (sub / "bonus.mkv").touch()
         assert detect_dir_type(d) == FileType.OTHER
 
+    def test_movie_collection_with_audio_token_is_other(self, tmp_path):
+        """A collection of BluRay movie releases is not a show because of ``DTS5.1``.
+
+        Regression guard: the bare ``s<digits>`` arm of the TV marker pattern reads the
+        ``S5`` of ``DTS5.1`` as a season, on the release folder name and on its file.
+        """
+        d = tmp_path / "Alien Quadrilogy"
+        release = d / "Alien.1979.1080p.BluRay.DTS5.1.x264-GRP"
+        release.mkdir(parents=True)
+        (release / "Alien.1979.1080p.BluRay.DTS5.1.x264-GRP.mkv").touch()
+        assert detect_dir_type(d) == FileType.OTHER
+
+    def test_season_named_subdir_of_movies_is_other(self, tmp_path):
+        """A season-named subfolder holding movie files (no episode marker) stays OTHER."""
+        d = tmp_path / "Collection"
+        sub = d / "Saison 1"
+        sub.mkdir(parents=True)
+        (sub / "Movie.2020.1080p.mkv").touch()
+        assert detect_dir_type(d) == FileType.OTHER
+
     def test_archive_only_movie_release_is_movie(self, tmp_path):
         """A RAR-packed scene movie release (no direct video child) is MOVIE, not OTHER.
 

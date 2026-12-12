@@ -1540,6 +1540,58 @@ class TestScrapeTvshowFullPath:
             "season-poster download would be skipped (BUG #3)."
         )
 
+    @pytest.mark.parametrize("raw_dir", [("Saison 1",), ("Wrapper", "Saison 1")])
+    def test_raw_episodes_in_unpadded_season_dir_are_organized(
+        self,
+        tmp_path: Path,
+        raw_dir: tuple[str, ...],
+    ) -> None:
+        """Regression: raw episodes inside a ``Saison 1/`` folder must reach ``Saison 01/``.
+
+        A torrent shipping ``Show/Saison 1/Show.S01E01.mkv`` is now sorted as a TV
+        show, but the episode sweep used to treat any file whose parent matches a
+        season-directory name as already organized, so the raw names stayed in the
+        unpadded folder and verify blocked the show on every run. Only a file that is
+        canonically named AND sits in a season folder directly under the show root is
+        organized already.
+        """
+        show = tmp_path / "Show (2020)"
+        raw = show.joinpath(*raw_dir)
+        raw.mkdir(parents=True)
+        (raw / "Show.S01E01.MULTi.1080p.mkv").write_bytes(b"x")
+
+        mixin = _make_scrape_mocks()
+        match = self._patched_match(api_title="Show", api_year=2020, source="tvdb")
+        mixin._tvdb.get_series.return_value = MediaDetails(  # type: ignore[union-attr]
+            provider="tvdb",
+            provider_id="100",
+            title="Show",
+            external_ids={"tmdb": "5"},
+        )
+        mixin._tvdb.get_series_episodes.return_value = SeasonDetails(  # type: ignore[union-attr]
+            provider="tvdb",
+            tv_id="100",
+            season_number=1,
+            episodes=[EpisodeInfo(episode_number=1, title="Pilot")],
+        )
+        mixin._tvdb.get_artwork_urls.return_value = []  # type: ignore[union-attr]
+
+        with (
+            patch(
+                "personalscraper.scraper.tv_service._is_nfo_complete",
+                return_value=False,
+            ),
+            patch(
+                "personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed",
+                return_value=(match, []),
+            ),
+        ):
+            res = mixin.scrape_tvshow(show)
+
+        assert res.action == "scraped"
+        organized = sorted(p.relative_to(show).as_posix() for p in show.rglob("*.mkv"))
+        assert organized == [f"Saison 01/{mixin_format_episode(1, 1, 'Pilot')}.mkv"]
+
     def test_loose_episodes_unmatched_surface_warning(
         self,
         tmp_path: Path,

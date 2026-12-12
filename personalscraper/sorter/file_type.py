@@ -105,12 +105,24 @@ def _looks_like_video_release(name: str) -> bool:
     return bool(_VIDEO_RELEASE_PATTERN.search(name))
 
 
+#: A season folder name: ``Saison 1``, ``Season.02`` or a bare ``S01``. Whole-name match,
+#: unlike ``_TVSHOW_PATTERN`` whose bare ``s<digits>`` arm also reads ``DTS5.1`` as a season.
+_SEASON_DIR_NAME_PATTERN: re.Pattern[str] = re.compile(r"(?i)^(?:(?:saison|season)[\s._-]*\d{1,2}|s\d{1,2})$")
+
+#: A real episode marker on a file name (``S01E04``, ``1x04``), bounded so an audio or
+#: resolution token (``DTS5.1``, ``1920x1080``) never matches.
+_EPISODE_MARKER_PATTERN: re.Pattern[str] = re.compile(
+    r"(?i)(?<![a-z0-9])s\d{1,2}e\d{1,3}(?!\d)|(?<![a-z0-9])\d{1,2}x\d{2,3}(?![a-z0-9])"
+)
+
+
 def _has_season_subdir_with_episodes(path: Path) -> bool:
     """Whether *path* has a season-named subfolder that holds episode video files.
 
-    Only one level down, and both signals are required (the subfolder's name
-    carries a season marker AND a video file in it carries an episode marker), so
-    a collection with an ``Extras/`` folder is not mistaken for a show.
+    Only one level down, and both signals are real: the subfolder's whole name is a
+    season folder name AND a video file in it carries an episode marker. A collection
+    with an ``Extras/`` folder, or a movie collection whose release names carry
+    ``DTS5.1``, is therefore not mistaken for a show.
 
     Args:
         path: Path to an existing directory.
@@ -119,8 +131,11 @@ def _has_season_subdir_with_episodes(path: Path) -> bool:
         True when a direct subdirectory is season-named and holds an episode video.
     """
     for child in path.iterdir():
-        if child.is_dir() and _has_tvshow_markers(child.name):
-            if any(f.is_file() and detect_file_type(f) is FileType.TVSHOW for f in child.iterdir()):
+        if child.is_dir() and _SEASON_DIR_NAME_PATTERN.match(child.name):
+            if any(
+                f.is_file() and _extension_of(f) in VIDEO_EXTENSIONS and _EPISODE_MARKER_PATTERN.search(f.name)
+                for f in child.iterdir()
+            ):
                 return True
     return False
 

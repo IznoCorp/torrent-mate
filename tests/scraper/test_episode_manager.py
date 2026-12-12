@@ -73,6 +73,8 @@ class TestExtractSeasonEpisode:
         assert _extract_season_episode("Show.Saison.02.\u00e9pisode.12.mkv") == (2, 12)
         assert _extract_season_episode("Show - Saison 1 Episode 4.mkv") == (1, 4)
         assert _extract_season_episode("Show - Season 3 Episode 7.mkv") == (3, 7)
+        # The same word with a decomposed accent (E + combining acute), as some filesystems return it.
+        assert _extract_season_episode("Show - Saison 1 E\u0301pisode 2.mkv") == (1, 2)
 
 
 # ---------------------------------------------------------------------------

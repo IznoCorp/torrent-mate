@@ -10,6 +10,7 @@ to organize episodes after metadata matching.
 """
 
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,7 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
     Returns:
         Tuple of (season, episode), both None if not found.
     """
+    name = unicodedata.normalize("NFC", name)  # a decomposed accent must still match
     for pattern in _SE_PATTERNS:
         match = pattern.search(name)
         if match:
