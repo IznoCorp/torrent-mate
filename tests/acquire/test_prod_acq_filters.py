@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
@@ -214,6 +216,58 @@ class TestIdentityGuardNormalisation:
         assert kept == []
 
 
+class TestIdentityGuardTitleCoverage:
+    """A release must carry the wanted title, not a title that merely looks like it.
+
+    ``Les.Gros.Poissons.2024.S01`` scored 69 against « Les Groos » (token set,
+    threshold 60) and passed for Les Groos season 1, its year inside the
+    season's window (E2E replay on prod's catalog, 2026-12-12). One title must
+    cover the other, word for word, case, accents and punctuation aside.
+    """
+
+    def test_lookalike_show_rejected_for_season(self) -> None:
+        """The prod case: Les Gros Poissons is not Les Groos."""
+        kept = filter_to_season(
+            [_result("Les.Gros.Poissons.2024.S01.MULTI.VFF.1080p.WEBRip.EAC3.5.1.x264-LOLOPC")],
+            1,
+            titles=["Les Groos"],
+            year_window=GROOS_S1_WINDOW,
+        )
+        assert kept == []
+
+    def test_lookalike_show_rejected_for_episode(self) -> None:
+        """The episode guard applies the same rule."""
+        kept = filter_to_episode([_result("Les.Gros.Poissons.S01E03.VFF.1080p.WEB")], 1, 3, titles=["Les Groos"])
+        assert kept == []
+
+    def test_lookalike_movie_rejected(self) -> None:
+        """The movie guard applies the same rule."""
+        kept = filter_to_movie([_result("Les.Gros.Poissons.2024.VFF.1080p.WEB")], ["Les Groos"], 2024)
+        assert kept == []
+
+    @pytest.mark.parametrize(
+        ("release", "wanted"),
+        [
+            (LVMH_PACK, "L'empire LVMH"),
+            ("Soixante.80s.2026.VFF.540p.WEB.EAC3.5.1.x264-NOTAG", "Soixante 80's"),
+            ("Avant.D.aller.Dormir.2014.MULTI.VFI.1080p.BluRay", "Avant d'aller dormir"),
+            ("Avant.DAller.Dormir.2014.MULTI.VFI.1080p.BluRay", "Avant d'aller dormir"),
+            ("Je.Sappelle.Groot.S01.MULTI.1080p.WEB", "Je s'appelle Groot"),
+            ("The.Wicker.Man.2006.1080p.BluRay", "Wicker"),
+            ("The.Rookie.S08.MULTI.1080p.WEB", "The Rookie : Le Flic de Los Angeles"),
+            ("Tombe.Du.Ciel.S01.MULTI.1080p.WEB", "Tombé du ciel"),
+            ("Dexter.Resurrection.S01.MULTI.1080p.WEB", "Dexter : Resurrection"),
+            ("One.Punch.Man.S03.VOSTFR.1080p.WEB", "One-Punch Man"),
+            ("Scrubs.2026.S01.MULTI.1080p.WEB", "Scrubs (2026)"),
+            ("L.Amour.Na.Pas.De.Prix.2003.MULTI.1080p.WEB", "L'amour n'a pa$ de prix"),
+            ("Love.Dont.Cost.A.Thing.2003.MULTI.1080p.WEB", "Love Don't Co$t a Thing"),
+        ],
+    )
+    def test_right_releases_still_pass(self, release: str, wanted: str) -> None:
+        """Spellings of the wanted title, and titles one of which contains the other, pass."""
+        assert filter_to_movie([_result(release)], [wanted], None) != []
+
+
 class TestQueryApostrophe:
     """The tracker query carries no apostrophe."""
 
@@ -267,17 +321,69 @@ class TestOrchestratorWiring:
         assert verdict.outcome == "no_matching_episode"
 
 
-class _Registry:
-    """Tracker registry stub: every query returns the same results."""
+class TestOriginalTitleRetryOnFilteredOnly:
+    """The original-title retry runs when the first query leaves nothing to take.
 
-    def __init__(self, results: list[TrackerResult]) -> None:
+    Reading titles case- and punctuation-blind lets a same-title book through
+    the identity guard (``Avant.DAller.Dormir…EPUB`` for « Avant d'aller
+    dormir »); the hard filters drop it, and the retry in the original language
+    must still run, or the film named in English is never found.
+    """
+
+    BOOK = "Avant.DAller.Dormir.Steven.Watson.FR.EPUB-NOTAG"
+    FILM = "Before.I.Go.To.Sleep.2014.MULTI.VFI.1080p.BluRay.EAC3.5.1.x265-notag"
+
+    def test_book_only_first_query_retries(self) -> None:
+        """A first query whose only release is a book → retry → the film."""
+        book = replace(_result(self.BOOK, info_hash="b00k0001"), category="7010")
+        film = _result(self.FILM, info_hash="f1170001")
+        registry = _Registry([], by_query={"Avant daller dormir 2014": [book], "Before I Go to Sleep 2014": [film]})
+        orch = GrabOrchestrator(
+            tracker_registry=registry,  # type: ignore[arg-type]
+            torrent_client=None,
+            event_bus=EventBus(),
+            ranking=RankingConfig(min_seeders=0),
+            title_resolver=lambda _item: "Avant d'aller dormir",
+            year_resolver=lambda _item: 2014,
+            original_title_resolver=lambda _item: "Before I Go to Sleep",
+            bandwidth=BandwidthConfig(),
+        )
+        verdict = orch.search(_item("movie"), QualityProfile())
+        assert registry.queries == ["Avant daller dormir 2014", "Before I Go to Sleep 2014"]
+        assert verdict.outcome == "available"
+        assert verdict.chosen is not None and verdict.chosen.title == self.FILM
+
+    def test_filtered_retry_keeps_the_first_verdict(self) -> None:
+        """Both queries leave nothing to take → all_filtered, as before."""
+        book = replace(_result(self.BOOK, info_hash="b00k0001"), category="7010")
+        registry = _Registry([], by_query={"Avant daller dormir 2014": [book]})
+        orch = GrabOrchestrator(
+            tracker_registry=registry,  # type: ignore[arg-type]
+            torrent_client=None,
+            event_bus=EventBus(),
+            ranking=RankingConfig(min_seeders=0),
+            title_resolver=lambda _item: "Avant d'aller dormir",
+            year_resolver=lambda _item: 2014,
+            original_title_resolver=lambda _item: "Before I Go to Sleep",
+            bandwidth=BandwidthConfig(),
+        )
+        verdict = orch.search(_item("movie"), QualityProfile())
+        assert verdict.outcome == "all_filtered"
+
+
+class _Registry:
+    """Tracker registry stub: the same results for every query, or per query."""
+
+    def __init__(self, results: list[TrackerResult], by_query: "dict[str, list[TrackerResult]] | None" = None) -> None:
         self._results = results
+        self._by_query = by_query
         self.queries: list[str] = []
 
     def search_candidates(self, query: str, media_type: object, year: int | None) -> SearchOutcome:
         """Record the query and return the canned results."""
         self.queries.append(query)
-        return SearchOutcome(results=list(self._results), trackers_queried=1, trackers_errored=0)
+        results = self._by_query.get(query, []) if self._by_query is not None else self._results
+        return SearchOutcome(results=list(results), trackers_queried=1, trackers_errored=0)
 
     def transports(self) -> dict[str, object]:
         """No transport: the search pass never grabs."""

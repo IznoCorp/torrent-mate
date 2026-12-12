@@ -20,6 +20,7 @@ Never imports sorter, cleaner, or indexer.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.desired import QualityProfile, Resolution
@@ -377,9 +378,9 @@ def filter_to_episode(
     ``Je.S.Appelle.Groot.S02E01`` releases, the SxxEyy token being exact while
     the title tokens are fuzzy, as observed for the season-pack query
     (2026-08-23 class, sibling of the season-pack guard #489). So the release's
-    parsed title must be similar to any known title of the wanted series
-    (rapidfuzz token-set, :data:`_TITLE_SIMILARITY_THRESHOLD` — the same guard
-    ``filter_to_movie`` and ``filter_to_season`` apply). *titles* ``None``
+    parsed title must name any known title of the wanted series
+    (:func:`_titles_match` — the same guard ``filter_to_movie`` and
+    ``filter_to_season`` apply). *titles* ``None``
     leaves the guard inactive, and so does a sequence with no known title:
     an unknown wanted identity must not drop every episode — the guard only
     bites when the wanted series is known and the release contradicts it.
@@ -429,11 +430,7 @@ def filter_to_episode(
                     year_window=year_window,
                 )
                 continue
-            if (
-                guard_active
-                and parsed_title
-                and all(_title_similarity(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles)
-            ):
+            if guard_active and parsed_title and not any(_titles_match(parsed_title, t) for t in known_titles):
                 log.debug(
                     "acquire.filter.episode_title_mismatch",
                     title=r.title,
@@ -502,9 +499,8 @@ def filter_to_season(
       markers alone never establish WHICH series a release belongs to, and a
       title query returns fuzzy matches — « Les Groos S02 » on c411 yields
       the ``Je.S.Appelle.Groot.S02`` releases (2026-08-23). So the release's
-      parsed title must be similar to any known title of the wanted series
-      (rapidfuzz token-set, :data:`_TITLE_SIMILARITY_THRESHOLD` — the same
-      guard ``filter_to_movie`` applies). *titles* ``None`` leaves the guard
+      parsed title must name any known title of the wanted series
+      (:func:`_titles_match` — the same guard ``filter_to_movie`` applies). *titles* ``None`` leaves the guard
       inactive (legacy callers), and so does a sequence with no known title:
       an unknown wanted identity must not drop every pack — the guard only
       bites when the wanted series is known and the release contradicts it.
@@ -586,11 +582,7 @@ def filter_to_season(
                     year_window=year_window,
                 )
                 continue
-            if (
-                guard_active
-                and parsed_title
-                and all(_title_similarity(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles)
-            ):
+            if guard_active and parsed_title and not any(_titles_match(parsed_title, t) for t in known_titles):
                 log.debug(
                     "acquire.filter.season_title_mismatch",
                     title=title,
@@ -670,8 +662,9 @@ def filter_to_movie(
     incident, §5/§7). Tracker results carry no provider-ID, so identity is
     verified from the parsed release name:
 
-    - **title**: the release's parsed title must be similar to ANY known title
-      of the wanted movie (loose rapidfuzz guard — drops the wholly-unrelated).
+    - **title**: the release's parsed title must name ANY known title of the
+      wanted movie (:func:`_titles_match` — drops the unrelated and the
+      look-alike).
       Several titles because releases are commonly named in the ORIGINAL
       language while the follow carries the localized display title
       (« Avant d'aller dormir » vs `Before.I.Go.To.Sleep.2014...`, #435) —
@@ -713,7 +706,7 @@ def filter_to_movie(
         parsed_title, parsed_year = _parse_release_identity(r.title)
         # NB: with no known title the ``all(...)`` is vacuously True and every
         # parseable release drops — the documented fail-closed contract.
-        if parsed_title and all(_title_similarity(parsed_title, t) < _TITLE_SIMILARITY_THRESHOLD for t in known_titles):
+        if parsed_title and not any(_titles_match(parsed_title, t) for t in known_titles):
             continue
         if year is not None and parsed_year is not None and abs(parsed_year - year) > 1:
             continue
@@ -721,24 +714,81 @@ def filter_to_movie(
     return kept
 
 
-def _title_similarity(release_title: str, wanted_title: str) -> float:
-    """Score a release's parsed title against a wanted title, case and punctuation aside.
+def _title_words(title: str) -> list[str]:
+    """Split a title into comparable words: lower case, no accent, no punctuation.
 
-    Both sides go through rapidfuzz's ``default_process`` (lower case, every
-    non-alphanumeric character to a space): a release name carries no
-    apostrophe and its own capitals, so the raw comparison rejected the right
-    release — ``L Empire Lvmh`` vs ``L'empire LVMH`` scored 53 (2026-12-12).
+    ``$`` reads as ``s`` (« L'amour n'a pa$ de prix » is released as
+    ``L.Amour.N.A.Pas.De.Prix``); accents are folded (« Tombé du ciel » is
+    released as ``Tombe.Du.Ciel``); every other non-alphanumeric character
+    separates words, as rapidfuzz's ``default_process`` does.
+
+    Args:
+        title: A release's parsed title or a wanted title.
+
+    Returns:
+        The title's words, in order.
+    """
+    from rapidfuzz import utils  # noqa: PLC0415 — local import keeps module load light
+
+    folded = unicodedata.normalize("NFKD", title.replace("$", "s"))
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    return str(utils.default_process(folded)).split()
+
+
+def _words_cover(words: "Sequence[str]", other: "Sequence[str]") -> bool:
+    """Tell whether every word of *words* is a word of *other*, joined words aside.
+
+    A release name glues an elided or abbreviated word to the next one, or
+    splits it: ``DAller`` for « d'aller », ``80s`` for « 80's ». So one word may
+    match two or three adjacent words of the other side, and two or three
+    adjacent words may match one word of the other side.
+
+    Args:
+        words: The words that must all be found.
+        other: The words they are looked for in.
+
+    Returns:
+        ``True`` when every word of *words* is accounted for in *other*.
+    """
+    joins = {"".join(other[i : i + n]) for n in (1, 2, 3) for i in range(len(other) - n + 1)}
+    i = 0
+    while i < len(words):
+        step = next((n for n in (1, 2, 3) if "".join(words[i : i + n]) in joins), 0)
+        if not step:
+            return False
+        i += step
+    return True
+
+
+def _titles_match(release_title: str, wanted_title: str) -> bool:
+    """Tell whether a release's parsed title names the wanted title.
+
+    Two conditions, case, accents and punctuation aside (:func:`_title_words`):
+
+    * the rapidfuzz token-set score reaches :data:`_TITLE_SIMILARITY_THRESHOLD`
+      — the raw comparison scored ``L Empire Lvmh`` vs ``L'empire LVMH`` 53 and
+      rejected the right release (2026-12-12);
+    * one title's words all appear in the other (:func:`_words_cover`): a
+      release may add words (``The Wicker Man`` for « Wicker », the year being
+      the discriminator) or drop some (``The Rookie`` for « The Rookie : Le
+      Flic de Los Angeles »), but not change one — ``Les Gros Poissons`` scored
+      69 against « Les Groos » and was taken for its season 1 (2026-12-12).
 
     Args:
         release_title: The release's parsed title.
         wanted_title: One known title of the wanted media.
 
     Returns:
-        The rapidfuzz token-set ratio, 0 to 100.
+        ``True`` when the release names the wanted title.
     """
-    from rapidfuzz import fuzz, utils  # noqa: PLC0415 — local import keeps module load light
+    from rapidfuzz import fuzz  # noqa: PLC0415 — local import keeps module load light
 
-    return float(fuzz.token_set_ratio(release_title, wanted_title, processor=utils.default_process))
+    release_words = _title_words(release_title)
+    wanted_words = _title_words(wanted_title)
+    score = fuzz.token_set_ratio(" ".join(release_words), " ".join(wanted_words))
+    if score < _TITLE_SIMILARITY_THRESHOLD:
+        return False
+    return _words_cover(release_words, wanted_words) or _words_cover(wanted_words, release_words)
 
 
 def season_year_window(aired: "Iterable[AiredEpisodeRow]", season: int) -> "tuple[int, int] | None":
