@@ -119,7 +119,8 @@ async def main():
         fractions = [card for card in cards if counted not in card["text"]]
         journal.check(f"every card on « En cours » counts the {RUNG_COUNT} rungs, never the parts",
                       cards and fractions == [], str([card["text"][:60] for card in fractions]))
-        rungs = set(LADDER["rungs"].values())
+        # A chip names the rung in the present until it is done, then in the past (ruling A of row 415).
+        rungs = set(LADDER["rungs"].values()) | set(LADDER["rungsInProgress"].values())
         journal.check("every card names a rung, never a step nor a part",
                       all(any(chip in rungs for chip in card["chips"]) for card in cards),
                       str([card["chips"] for card in cards]))

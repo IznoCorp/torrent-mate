@@ -258,7 +258,13 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean) {
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
   const setAside = ladder[current].state === "aside";
-  const name = i18next.t(`surfaces.ladder.rungs.${ladder[current].rung}`);
+  // THE RUNG'S TENSE FOLLOWS ITS STATE (operator, 2026-12-12, ruling A): a rung that has not run yet or
+  // is running is named in the present (« arrive », « rangement »), a finished one in the past
+  // (« arrivé »). A rung waiting, stopped or set aside keeps its past-tense name: neither the running
+  // nor the finished case the ruling names. The journey sheet keeps the past-tense list: it names
+  // every rung, whichever its state.
+  const running = ladder[current].state === "now" || ladder[current].state === "pending";
+  const name = i18next.t(`surfaces.ladder.${running ? "rungsInProgress" : "rungs"}.${ladder[current].rung}`);
   return {
     strip,
     // WHO SET IT ASIDE, AND WHEN, composed from the date the rung carries —
