@@ -248,12 +248,15 @@ class DeleteAuthority:
         # item. Done BEFORE the client guard: provenance needs only the store, so a
         # dispatch with no torrent client still completes the journey record.
         if self._store is not None:
+            # The hashes are read BEFORE the dispatch closes their rows: a closed row is no longer open.
+            held_hashes = self._store.provenance.hashes_under(str(staging_source))
             self._store.provenance.record_dispatch_by_path(
                 str(staging_source),
                 dispatch_path=str(dispatched_dest),
                 dispatched_at=int(time.time()),
                 run_uid=current_run_uid(),  # F3: the dispatching run (None outside a run)
             )
+            self._backfill_held_obligations(held_hashes, dispatched_dest)
 
         if self._store is None or self._torrent_client is None:
             log.debug(
@@ -310,6 +313,40 @@ class DeleteAuthority:
                 dispatched_dest=str(dispatched_dest),
             )
             return []
+
+    def _backfill_held_obligations(self, info_hashes: list[str], dispatched_dest: Path) -> None:
+        """Give the standing obligation of every torrent the dispatched folder held its filed path.
+
+        The name+size correlation of :meth:`_correlate_and_record` only matches a folder that is
+        still the torrent's own. A processed one — a show folder merging several season packs,
+        renamed and cleaned — matches no torrent, so its grab-time obligations (path-less) would
+        stay path-less, and the library delete, finding nothing owed under the filed folder, would
+        let it go. The provenance spine knows which torrents the folder held (``info_hash`` is the
+        key that does not move), so each of their standing obligations takes the filed folder.
+
+        Fail-soft like the rest of the recorder: a store error is logged and swallowed. A hash with
+        no standing obligation (untracked, or released) is skipped, none is invented here.
+
+        Args:
+            info_hashes: The info-hashes the staging folder held, read before the dispatch closed them.
+            dispatched_dest: Where the folder was filed.
+        """
+        assert self._store is not None
+        for info_hash in info_hashes:
+            try:
+                standing = self._store.seed.find_active_by_hash(info_hash)
+                if standing is None or standing.dispatched_path == str(dispatched_dest):
+                    continue
+                self._store.seed.set_dispatched_path(info_hash, str(dispatched_dest))
+            except Exception as exc:  # noqa: BLE001 — fail-soft store write
+                log.warning(
+                    "acquire.record_dispatch.write_failed",
+                    error=str(exc),
+                    info_hash=info_hash,
+                    dispatched_dest=str(dispatched_dest),
+                )
+                continue
+            self._announce_recorded(info_hash, standing.source_tracker, standing.min_seed_time_s, str(dispatched_dest))
 
     @staticmethod
     def _staging_size(staging_source: Path) -> int:
