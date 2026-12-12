@@ -225,6 +225,17 @@ class TestIdentityGuardTitleCoverage:
     cover the other, word for word, case, accents and punctuation aside.
     """
 
+    def test_ligature_title_season_pack(self) -> None:
+        """Review of #1252: « Le C\u0153ur des hommes » is released as ``Le.Coeur.Des.Hommes``."""
+        release = "Le.Coeur.Des.Hommes.S01.FRENCH.1080p.WEB"
+        kept = filter_to_season([_result(release)], 1, titles=["Le C\u0153ur des hommes"])
+        assert _titles(kept) == [release]
+
+    def test_number_written_differently_still_needs_the_title(self) -> None:
+        """Reading « II » as « 2 » does not open the guard to another title."""
+        assert filter_to_movie([_result("Rocky.Balboa.2006.1080p")], ["Rocky II"], None) == []
+        assert filter_to_movie([_result("Creed.II.2018.1080p")], ["Rocky II"], None) == []
+
     def test_lookalike_show_rejected_for_season(self) -> None:
         """The prod case: Les Gros Poissons is not Les Groos."""
         kept = filter_to_season(
@@ -274,6 +285,18 @@ class TestIdentityGuardTitleCoverage:
             ("One.Punch.Man.S03.VOSTFR.1080p.WEB", "One-Punch Man"),
             ("Scrubs.2026.S01.MULTI.1080p.WEB", "Scrubs (2026)"),
             ("L.Amour.Na.Pas.De.Prix.2003.MULTI.1080p.WEB", "L'amour n'a pa$ de prix"),
+            ("Le.Coeur.Des.Hommes.2003.FRENCH.1080p.WEB", "Le C\u0153ur des hommes"),
+            ("Aeon.Flux.2005.MULTI.1080p.BluRay", "\u00c6on Flux"),
+            ("Strasse.2026.1080p.WEB", "Stra\u00dfe"),
+            ("Rocky.2.1979.MULTI.1080p.BluRay", "Rocky II"),
+            ("Rocky.II.1979.MULTI.1080p.BluRay", "Rocky 2"),
+            ("Dune.Part.2.2024.MULTI.2160p.WEB", "Dune: Part Two"),
+            ("Dune.Partie.2.2024.MULTI.2160p.WEB", "Dune : Deuxi\u00e8me partie"),
+            ("Mission.Impossible.Dead.Reckoning.Part.1.2023.1080p", "Mission: Impossible - Dead Reckoning Part One"),
+            (
+                "Harry.Potter.et.les.Reliques.de.la.Mort.1ere.partie.2010.1080p",
+                "Harry Potter et les Reliques de la Mort : partie 1",
+            ),
             ("Love.Dont.Cost.A.Thing.2003.MULTI.1080p.WEB", "Love Don't Co$t a Thing"),
         ],
     )
@@ -344,7 +367,9 @@ class TestOriginalTitleRetryOnFilteredOnly:
     must still run, or the film named in English is never found.
     """
 
-    BOOK = "Avant.DAller.Dormir.Steven.Watson.FR.EPUB-NOTAG"
+    #: Passes the identity guard (its words are the wanted title's) and fails
+    #: only the hard filters (Newznab class 7, books).
+    BOOK = "Avant.DAller.Dormir.FR.EPUB-NOTAG"
     FILM = "Before.I.Go.To.Sleep.2014.MULTI.VFI.1080p.BluRay.EAC3.5.1.x265-notag"
 
     def test_book_only_first_query_retries(self) -> None:

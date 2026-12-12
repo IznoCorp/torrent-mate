@@ -721,13 +721,40 @@ def filter_to_movie(
     return kept
 
 
+#: Letters NFKD does not decompose, spelled out as release names write them
+#: (« Le Cœur des hommes » is released as ``Le.Coeur.Des.Hommes``).
+_LIGATURES = str.maketrans({"\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss"})
+
+_ROMAN_NUMERALS = "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split()
+
+#: A number written as a word or a Roman numeral, read as its digits, so a
+#: sequel matches whichever way the release writes it (« Rocky II » /
+#: ``Rocky.2``, « Part One » / ``Part.1``, « Deuxième partie » / ``Partie.2``).
+_NUMBER_WORDS: dict[str, str] = {
+    **{numeral: str(value) for value, numeral in enumerate(_ROMAN_NUMERALS, start=1)},
+    **{word: str(value) for value, word in enumerate("one two three four five six seven eight nine ten".split(), 1)},
+    **{word: str(value) for value, word in enumerate("un deux trois quatre cinq six sept huit neuf dix".split(), 1)},
+    **{word: "1" for word in ("first", "premier", "premiere")},
+    **{word: "2" for word in ("second", "seconde", "deuxieme")},
+    **{word: "3" for word in ("third", "troisieme")},
+    **{word: "4" for word in ("fourth", "quatrieme")},
+    **{word: "5" for word in ("fifth", "cinquieme")},
+}
+
+#: An ordinal written with digits (``1ere``, ``2eme``, ``3rd``), read as its digits.
+_DIGIT_ORDINAL = re.compile(r"^(\d+)(?:er|ere|re|e|eme|st|nd|rd|th)$")
+
+
 def _title_words(title: str) -> list[str]:
     """Split a title into comparable words: lower case, no accent, no punctuation.
 
     ``$`` reads as ``s`` (« L'amour n'a pa$ de prix » is released as
-    ``L.Amour.N.A.Pas.De.Prix``); accents are folded (« Tombé du ciel » is
-    released as ``Tombe.Du.Ciel``); every other non-alphanumeric character
-    separates words, as rapidfuzz's ``default_process`` does.
+    ``L.Amour.N.A.Pas.De.Prix``); ligatures are spelled out
+    (:data:`_LIGATURES`) and accents folded (« Tombé du ciel » is released as
+    ``Tombe.Du.Ciel``); every other non-alphanumeric character separates
+    words, as rapidfuzz's ``default_process`` does. A number written as a word,
+    a Roman numeral or a digit ordinal becomes its digits
+    (:data:`_NUMBER_WORDS`, :data:`_DIGIT_ORDINAL`).
 
     Args:
         title: A release's parsed title or a wanted title.
@@ -737,9 +764,10 @@ def _title_words(title: str) -> list[str]:
     """
     from rapidfuzz import utils  # noqa: PLC0415 — local import keeps module load light
 
-    folded = unicodedata.normalize("NFKD", title.replace("$", "s"))
+    folded = unicodedata.normalize("NFKD", title.replace("$", "s").translate(_LIGATURES))
     folded = "".join(c for c in folded if not unicodedata.combining(c))
-    return str(utils.default_process(folded)).split()
+    words = str(utils.default_process(folded)).split()
+    return [_NUMBER_WORDS.get(word) or _DIGIT_ORDINAL.sub(r"\1", word) for word in words]
 
 
 def _words_cover(words: "Sequence[str]", other: "Sequence[str]") -> bool:

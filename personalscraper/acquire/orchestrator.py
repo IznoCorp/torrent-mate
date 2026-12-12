@@ -752,9 +752,9 @@ class GrabOrchestrator:
                 item, build_search_query(item, original_title, year), title, original_title, year
             )
             if second.hard_stop is None and second.results:
-                second_rank = _rank(second)
-                if chosen_rank is None or second_rank[0]:
-                    chosen, chosen_rank = second, second_rank
+                # Nothing was takeable from the first attempt: the second one's
+                # outcome stands (all_filtered either way when it has none).
+                chosen, chosen_rank = second, _rank(second)
 
         if chosen_rank is None:
             if chosen.empty_verdict is not None:
