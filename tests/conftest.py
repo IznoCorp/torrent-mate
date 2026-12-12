@@ -398,32 +398,6 @@ def _hermetic_config_dir(tmp_path_factory: pytest.TempPathFactory) -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _hermetic_event_stream() -> None:
-    """Give every sync Redis client a test builds from a URL an in-memory server.
-
-    Live incident (prod, 2026-12-12): a synthetic config keeps the ``web``
-    defaults — the local Redis and prod's own stream key — so a CLI test that
-    built the real publisher (``follow add``) wrote its events into prod's live
-    feed, and every open tab replayed them. The publisher and the runners'
-    ``get_redis`` (their log lines) both open their connection through
-    ``redis.Redis.from_url``, so that one door is replaced: nothing a test builds
-    reaches the machine's Redis. A test that injects its own client
-    (``publisher._redis = fake_redis``) keeps it, and one that patches
-    ``redis.Redis.from_url`` itself (a shared ``fakeredis.FakeServer`` it reads
-    back) wins for its own duration and is undone back to this one.
-    """
-    import fakeredis
-    import redis
-
-    def _in_memory_from_url(cls: type[redis.Redis], url: str, **_kwargs: object) -> fakeredis.FakeRedis:
-        return fakeredis.FakeRedis()
-
-    mp = pytest.MonkeyPatch()
-    mp.setattr(redis.Redis, "from_url", classmethod(_in_memory_from_url))
-    # Session-scoped patch: no undo needed (it must hold for the whole run).
-
-
-@pytest.fixture(scope="session", autouse=True)
 def _configure_logging_for_tests(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Configure structlog once per session for caplog interop.
 
