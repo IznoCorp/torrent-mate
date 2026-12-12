@@ -91,7 +91,6 @@ def declared_names() -> list[tuple[str, str, int]]:
               + sorted(walk(HARNESS, "*.py", recursive=False))
               + [p for p in sorted(walk(SCRIPTS, "*.py"))
                  if p.name != Path(__file__).name]
-              + sorted(walk((ROOT / "frontend" / "scripts"), "*.py", recursive=False))
               + sorted(walk((ROOT / "personalscraper"), "*.py"))
               + sorted(walk((ROOT / "tests"), "*.py")))
     for path in python:
@@ -99,8 +98,6 @@ def declared_names() -> list[tuple[str, str, int]]:
             out.append((relative(path), name, line_no))
     web = [p for p in walk(SHELL, "*") if p.is_file() and p.suffix in {".ts", ".tsx"}]
     web += sorted(walk(HARNESS, "*.mjs", recursive=False))
-    web += [p for p in walk((ROOT / "frontend" / "src"), "*")
-            if p.is_file() and p.suffix in {".ts", ".tsx"}]
     for path in sorted(web):
         if "i18n" in path.parts:
             continue

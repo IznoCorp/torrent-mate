@@ -1,14 +1,8 @@
-"""Failing-first truth table for the five acquisition states (phase 4.1).
+"""Truth table for the five acquisition states (phase 4.1).
 
-These tests import the FUTURE API (``personalscraper.app.acquisition.states``)
-and assert the FROZEN CONTRACT in ``docs/features/acq-states/plan/phase-04-state-derivation.md``.
-They MUST fail today — ``states.py`` does not exist and the current
-``FollowedSeriesItem.status`` returns ``up_to_date`` for the founding-incident
-case (empty catalog + no wanted rows → declared « À jour » while aired episodes
-are missing).
-
-Once phase 4.2 delivers ``states.py`` + the updated ``FollowedSeriesItem.status``
-delegation, every test here must pass.
+These tests assert the FROZEN CONTRACT in ``docs/features/acq-states/plan/phase-04-state-derivation.md``
+over ``personalscraper.app.acquisition.states``: the founding incident (empty catalog + no wanted
+rows) reads « Non vérifié », never « À jour ».
 """
 
 from __future__ import annotations
@@ -18,8 +12,31 @@ import ast
 import pytest
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
-from personalscraper.app.acquisition.states import NO_WANTED_FACTS, select_wanted_facts
-from personalscraper.web.models.acquisition import FollowedSeriesItem, MediaRefResponse
+from personalscraper.app.acquisition.states import NO_WANTED_FACTS, derive_follow_status, select_wanted_facts
+
+
+def _status(**overrides: object) -> str:
+    """Derive a followed show's status over default counts.
+
+    Args:
+        **overrides: The arguments of :func:`derive_follow_status` to override.
+
+    Returns:
+        The derived status.
+    """
+    arguments: dict[str, object] = {
+        "active": True,
+        "aired_count": 10,
+        "to_grab_count": None,
+        "acquiring_count": None,
+        "pending_count": None,
+        "unverified_count": None,
+        "announced_count": None,
+        "series_status": None,
+    }
+    arguments.update(overrides)
+    return derive_follow_status(**arguments)  # type: ignore[arg-type]
+
 
 # ── 1. The founding incident ──────────────────────────────────────────────
 
@@ -36,23 +53,9 @@ def test_empty_catalog_is_never_up_to_date() -> None:
     ``up_to_date``.  Current code returns ``up_to_date`` here — this test MUST fail
     with ``AssertionError`` today.
     """
-    item = FollowedSeriesItem(
-        id=1,
-        title="Furious",
-        media_ref=MediaRefResponse(tvdb_id=468000),
-        active=True,
-        kind="show",
-        added_at=1750000000.0,
-        wanted_pending=0,
-        wanted_grabbed=0,
-        aired_count=None,
-        owned_count=None,
-        inflight_count=None,
-        queued_count=None,
-        missing_count=None,
-    )
-    assert item.status == "unverified", (
-        f"Founding incident: empty catalog returned {item.status!r}, expected 'unverified'. "
+    status = _status(aired_count=None)
+    assert status == "unverified", (
+        f"Founding incident: empty catalog returned {status!r}, expected 'unverified'. "
         "A series with zero catalogue knowledge is NOT up to date — we know nothing about it."
     )
 
@@ -172,105 +175,70 @@ def test_derive_episode_state_truth_table(
     )
 
 
-# ── 3. Aggregation: FollowedSeriesItem.status ─────────────────────────────
+# ── 3. Aggregation: derive_follow_status ──────────────────────────────────
 #
-# These tests assert the NEW aggregation rules (contract lines 51-60) against
-# the future FollowedSeriesItem carrying the new per-state count fields
-# (to_grab_count, acquiring_count, pending_count, unverified_count).
-# They WILL fail today — those fields do not exist yet and the current status
-# property uses the old inflight/queued/missing counters.
-
-
-def _build_item(**overrides: object) -> FollowedSeriesItem:
-    """Build a minimal FollowedSeriesItem with defaults for aggregation tests.
-
-    Args:
-        **overrides: Field values to override the defaults.
-
-    Returns:
-        A FollowedSeriesItem ready for status assertion.
-    """
-    defaults: dict[str, object] = {
-        "id": 1,
-        "title": "Test Series",
-        "media_ref": MediaRefResponse(tvdb_id=403245),
-        "active": True,
-        "kind": "show",
-        "added_at": 1750000000.0,
-        "wanted_pending": 0,
-        "wanted_grabbed": 0,
-        "aired_count": 10,
-        "owned_count": 0,
-    }
-    defaults.update(overrides)
-    return FollowedSeriesItem(**defaults)  # type: ignore[arg-type]
+# These tests assert the aggregation rules (contract lines 51-60) over the
+# per-state counts (to_grab_count, acquiring_count, pending_count, unverified_count).
 
 
 def test_not_active_always_disabled() -> None:
     """An inactive follow is ``disabled`` regardless of any other state."""
-    item = _build_item(active=False, aired_count=None)
-    assert item.status == "disabled"
+    status = _status(active=False, aired_count=None)
+    assert status == "disabled"
 
 
 def test_no_catalog_not_active_disabled() -> None:
     """Inactive + no catalog → still ``disabled`` (active check wins)."""
-    item = _build_item(active=False, aired_count=None, wanted_pending=0, wanted_grabbed=0)
-    assert item.status == "disabled"
+    status = _status(active=False, aired_count=None)
+    assert status == "disabled"
 
 
 def test_aggregation_all_owned_is_up_to_date() -> None:
-    """Every aired episode owned, nothing wanted → ``up_to_date``.
-
-    Uses the future fields that phase 4.2 will add to FollowedSeriesItem.
-    """
-    item = _build_item(
+    """Every aired episode owned, nothing wanted → ``up_to_date``."""
+    status = _status(
         aired_count=5,
-        owned_count=5,
-        to_grab_count=0,  # type: ignore[call-arg]
-        acquiring_count=0,  # type: ignore[call-arg]
-        pending_count=0,  # type: ignore[call-arg]
-        unverified_count=0,  # type: ignore[call-arg]
+        to_grab_count=0,
+        acquiring_count=0,
+        pending_count=0,
+        unverified_count=0,
     )
-    assert item.status == "up_to_date"
+    assert status == "up_to_date"
 
 
 def test_aggregation_to_grab_wins_over_acquiring() -> None:
     """Most-actionable-first: ``to_grab`` beats ``acquiring``."""
-    item = _build_item(
+    status = _status(
         aired_count=5,
-        owned_count=1,
-        to_grab_count=2,  # type: ignore[call-arg]
-        acquiring_count=1,  # type: ignore[call-arg]
-        pending_count=0,  # type: ignore[call-arg]
-        unverified_count=0,  # type: ignore[call-arg]
+        to_grab_count=2,
+        acquiring_count=1,
+        pending_count=0,
+        unverified_count=0,
     )
-    assert item.status == "to_grab"
+    assert status == "to_grab"
 
 
 def test_aggregation_acquiring_wins_over_pending() -> None:
     """Most-actionable-first: ``acquiring`` beats ``pending``."""
-    item = _build_item(
+    status = _status(
         aired_count=5,
-        owned_count=1,
-        to_grab_count=0,  # type: ignore[call-arg]
-        acquiring_count=3,  # type: ignore[call-arg]
-        pending_count=1,  # type: ignore[call-arg]
-        unverified_count=0,  # type: ignore[call-arg]
+        to_grab_count=0,
+        acquiring_count=3,
+        pending_count=1,
+        unverified_count=0,
     )
-    assert item.status == "acquiring"
+    assert status == "acquiring"
 
 
 def test_aggregation_pending_wins_over_unverified() -> None:
     """Most-actionable-first: ``pending`` beats ``unverified``."""
-    item = _build_item(
+    status = _status(
         aired_count=5,
-        owned_count=1,
-        to_grab_count=0,  # type: ignore[call-arg]
-        acquiring_count=0,  # type: ignore[call-arg]
-        pending_count=2,  # type: ignore[call-arg]
-        unverified_count=2,  # type: ignore[call-arg]
+        to_grab_count=0,
+        acquiring_count=0,
+        pending_count=2,
+        unverified_count=2,
     )
-    assert item.status == "pending"
+    assert status == "pending"
 
 
 def test_aggregation_unverified_wins_over_up_to_date() -> None:
@@ -280,15 +248,14 @@ def test_aggregation_unverified_wins_over_up_to_date() -> None:
     ``unverified``, not ``up_to_date`` — we genuinely do not know the state of
     the unverified episodes.
     """
-    item = _build_item(
+    status = _status(
         aired_count=5,
-        owned_count=3,
-        to_grab_count=0,  # type: ignore[call-arg]
-        acquiring_count=0,  # type: ignore[call-arg]
-        pending_count=0,  # type: ignore[call-arg]
-        unverified_count=2,  # type: ignore[call-arg]
+        to_grab_count=0,
+        acquiring_count=0,
+        pending_count=0,
+        unverified_count=2,
     )
-    assert item.status == "unverified"
+    assert status == "unverified"
 
 
 # ── 3b. Which row governs (select_wanted_facts) ───────────────────────────

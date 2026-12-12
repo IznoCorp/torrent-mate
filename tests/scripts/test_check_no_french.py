@@ -177,7 +177,6 @@ class TestTheGuardItself:
     def test_every_ledger_counter_is_declared(self) -> None:
         """A scope that empties must be visible AS ITSELF, so it needs a key."""
         assert "name words / dictionary" in guard.examined
-        assert "interface text / app (exempt)" in guard.examined
 
 
 class TestTheShellMarkupIsNamed:

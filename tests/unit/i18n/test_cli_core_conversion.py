@@ -219,13 +219,11 @@ def test_info_helps_are_catalogue_texts() -> None:
     ("relative", "command", "key"),
     [
         ("commands/health_check.py", "health-check", "cli_core.health_check.help"),
-        ("commands/watch.py", "watch", "cli_core.watch.help"),
-        ("commands/watch.py", "watch-now", "cli_core.watch.now_help"),
         ("commands/torrents.py", "torrents-list", "cli_core.torrents.list_help"),
     ],
 )
 def test_docstring_helped_commands_take_their_help_from_the_catalogue(relative: str, command: str, key: str) -> None:
-    """``health-check``, ``watch``, ``watch-now``, ``torrents-list``: the decorator's ``help=`` is the catalogue key.
+    """``health-check``, ``torrents-list``: the decorator's ``help=`` is the catalogue key.
 
     Their help used to be the docstring, so ``--help`` stayed English under French. The English
     catalogue text stays the docstring byte for byte, and the French one differs.
@@ -264,46 +262,6 @@ def test_health_check_ok_line_is_translated(
         return _capture_echo(capsys, lambda: hc.health_check(ctx, 90, 60, True))  # type: ignore[arg-type]
 
     _says(produce, "health-check: OK", "health-check : OK")
-
-
-def test_schedule_without_a_job_is_refused_in_the_current_language() -> None:
-    """``commands/schedule.py``: the missing-job refusal is ``cli_core.schedule.no_job``."""
-
-    def produce() -> str:
-        return CliRunner().invoke(app, ["schedule", "--cron", "* * * * *"]).output
-
-    _says(produce, "schedule: no job given after '--'", _french("cli_core.schedule.no_job"))
-
-
-def test_web_daemon_disabled_message_is_translated(capsys: pytest.CaptureFixture[str]) -> None:
-    """``commands/web.py``: a disabled daemon says so through ``cli_web.disabled``."""
-    from personalscraper.commands import web as web_module
-
-    config = SimpleNamespace(web=SimpleNamespace(enabled=False))
-    ctx = SimpleNamespace(invoked_subcommand=None, obj=SimpleNamespace(config=config))
-
-    def produce() -> str:
-        return _capture_echo(capsys, lambda: web_module.web(ctx, None, None))  # type: ignore[arg-type]
-
-    _says(
-        produce,
-        "Web daemon is disabled (config.web.enabled=false).",
-        "Le d\u00e9mon web est d\u00e9sactiv\u00e9 (config.web.enabled=false).",
-    )
-
-
-def test_watch_now_reports_the_sentinel_in_the_current_language(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """``commands/watch.py``: ``watch-now`` words the sentinel line through ``cli_core.watch``."""
-    from personalscraper.commands.watch import watch_now
-
-    ctx = SimpleNamespace(obj=SimpleNamespace(config=SimpleNamespace(paths=SimpleNamespace(data_dir=tmp_path))))
-
-    def produce() -> str:
-        return _capture_echo(capsys, lambda: watch_now(ctx))  # type: ignore[arg-type]
-
-    _says(produce, "Sentinel written:", "Sentinelle \u00e9crite :")
 
 
 def test_torrent_listing_totals_are_translated(monkeypatch: pytest.MonkeyPatch) -> None:

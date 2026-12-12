@@ -87,9 +87,8 @@ def main(
     configure_logging(verbose=verbose, quiet=quiet)
 
     # init-config and config sub-app bypass eager load: config/ may not exist
-    # yet, and config maintenance commands load their own paths. ``schedule`` loads
-    # nothing itself: each job it runs is a fresh process that loads its own config.
-    if ctx.invoked_subcommand in {"init-config", "config", "schedule"}:
+    # yet, and config maintenance commands load their own paths.
+    if ctx.invoked_subcommand in {"init-config", "config"}:
         ctx.obj = AppCtx(config=None, config_override=config)
         return
 
@@ -114,24 +113,15 @@ import personalscraper.commands.library  # noqa: E402 — re-exports from librar
 import personalscraper.commands.pipeline  # noqa: E402
 import personalscraper.commands.plex_guard  # noqa: E402
 import personalscraper.commands.reprise  # noqa: E402
-import personalscraper.commands.schedule  # noqa: E402
 import personalscraper.commands.scrape_resolve  # noqa: E402
 import personalscraper.commands.search  # noqa: E402
 import personalscraper.commands.seed  # noqa: E402
 import personalscraper.commands.spine  # noqa: E402
 import personalscraper.commands.suggestions_refresh  # noqa: E402
 import personalscraper.commands.supervise  # noqa: E402
-import personalscraper.commands.torrents  # noqa: E402
-import personalscraper.commands.watch  # noqa: E402,F401
-
-# Web is a Typer sub-app (bare ``web`` boots the daemon via its callback;
-# ``web set-password`` hangs off the same group), so it is mounted with
-# add_typer like the other sub-apps rather than registered as a flat command.
-from personalscraper.commands.web import web_app  # noqa: E402
-
-app.add_typer(web_app, name="web")
-
+import personalscraper.commands.torrents  # noqa: E402,F401
 from personalscraper.commands.accounts import accounts_app  # noqa: E402
+from personalscraper.commands.web import web  # noqa: E402,F401 — registers ``web`` on the shared app
 
 app.add_typer(accounts_app, name="accounts")
 

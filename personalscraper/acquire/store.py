@@ -790,23 +790,6 @@ class _FollowSubStore:
                 (1 if active else 0, followed_id),
             )
 
-    def set_replace_owned(self, followed_id: int, value: bool) -> None:
-        """Write the §5 replacement authorisation on an EXISTING follow.
-
-        Re-following a film already in the library goes through the
-        reactivation branch, where the row is already there — the flag has to
-        be written, not carried by an insert.
-
-        Args:
-            followed_id: Rowid of the ``followed_series`` row.
-            value: ``True`` to authorise one replacement acquisition.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                "UPDATE followed_series SET replace_owned = ? WHERE id = ?",
-                (1 if value else 0, followed_id),
-            )
-
     def set_series_status(self, followed_id: int, series_status: str) -> None:
         """Record the provider's production status for a followed series.
 
@@ -893,40 +876,6 @@ class _FollowSubStore:
             self._conn.execute(
                 "UPDATE followed_series SET title = ?, original_title = ? WHERE id = ?",
                 (title, original_title, followed_id),
-            )
-
-    def set_kind(self, followed_id: int, kind: str) -> None:
-        """Update the ``kind`` ('movie'|'show') of a ``followed_series`` row.
-
-        Used when re-following an inactive item as a different kind (§5: a film
-        once followed as a series must land ``kind='movie'`` on re-follow, else
-        its lifecycle stays series-shaped).
-
-        Args:
-            followed_id: Rowid of the ``followed_series`` row.
-            kind: ``'movie'`` or ``'show'``.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                "UPDATE followed_series SET kind = ? WHERE id = ?",
-                (kind, followed_id),
-            )
-
-    def set_cadence(self, followed_id: int, cadence_json: str | None) -> None:
-        """Update the ``cadence_json`` column for a followed series.
-
-        Runs inside a single ``_write_tx`` BEGIN IMMEDIATE so concurrent
-        callers (web, pipeline, watcher) serialize correctly via SQLite's
-        write lock.
-
-        Args:
-            followed_id: Rowid of the ``followed_series`` row.
-            cadence_json: The serialized cadence dict, or ``None`` to clear.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                "UPDATE followed_series SET cadence_json = ? WHERE id = ?",
-                (cadence_json, followed_id),
             )
 
     def card(self, followed_id: int) -> FollowCard | None:

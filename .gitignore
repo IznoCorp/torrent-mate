@@ -144,8 +144,7 @@ docs/pipeline-runs/
 .data/media_index.json
 
 # V15: personal config (paths + preferences, no secrets but gitignored for privacy)
-# Root-anchored: only the repo-root config/ dir — NOT nested dirs like
-# frontend/src/components/config/ (config-editor S4).
+# Root-anchored: only the repo-root config/ dir, not a nested one.
 # Canonical config lives at ~/.torrentmate/config since 0.73.0 — the
 # repo carries config.example/ only.
 /config/
@@ -173,9 +172,6 @@ tests/e2e/perf/.fixture/
 # from — webui by convention). It is a run artefact, never a source.
 webui/violations.json
 
-# TorrentMate web UI — built SPA output (gitignored; Vite build fills this dir at deploy time)
-personalscraper/web/static/*
-!personalscraper/web/static/.gitkeep
 # v1's build stamp, written by the deploy scripts (the deploys refuse a dirty tree)
 personalscraper/build_stamp/
 

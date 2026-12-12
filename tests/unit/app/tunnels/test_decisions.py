@@ -345,21 +345,15 @@ class TestResolve:
     def test_the_resolve_resumes_the_tunnel_and_spawns_nothing(
         self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
     ) -> None:
-        """The tunnel climbs on from its scrape; the #287 runner, its reservation and its spawn are never called."""
+        """The tunnel climbs on from its scrape; nothing is spawned."""
         folder = staging / "001-MOVIES" / "Inception 2010"
         decision_id = _pending(db_path, folder)
         _awaiting(store, folder)
 
-        with (
-            patch("subprocess.Popen") as popen,
-            patch("personalscraper.app.decisions.reserve._reserve_decision_run") as reserve,
-            patch("personalscraper.app.decisions.runner.main") as runner,
-        ):
+        with patch("subprocess.Popen") as popen:
             answer = service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
 
         popen.assert_not_called()
-        reserve.assert_not_called()
-        runner.assert_not_called()
         assert answer is not None and not answer.joined
         tunnel = _tunnel(store, "tunnel-1")
         assert tunnel.state is TunnelState.QUEUED

@@ -1,27 +1,23 @@
 """The served application sets its own security headers; the reverse proxy is not relied on.
 
-``X-Content-Type-Options: nosniff`` and ``Strict-Transport-Security`` ride every response of
-the v1 application, of the standalone process that mounts it and the SPA's static pages (v0's ``create_app``
-is read in ``tests/web``). The Content-Security-Policy is not set here yet: its text is the
-operator's ruling.
+``X-Content-Type-Options: nosniff``, ``Strict-Transport-Security`` and the operator's
+Content-Security-Policy ride every response of the v1 application and of the standalone process
+that mounts it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.http_v1.security_headers import CONTENT_SECURITY_POLICY, SECURITY_HEADERS, SecurityHeaders
+from personalscraper.http_v1.security_headers import CONTENT_SECURITY_POLICY, SECURITY_HEADERS
 from personalscraper.http_v1.standalone import build_standalone_v1_app
-from personalscraper.web.static import mount_spa
 
 _EXPECTED = {
     "x-content-type-options": "nosniff",
@@ -81,21 +77,6 @@ def test_a_validation_refusal_carries_the_headers(v1_client: Callable[..., TestC
     assert response.status_code == 400
     _assert_headers(response)
     assert response.headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
-
-
-def test_a_static_page_carries_the_headers(tmp_path: Path) -> None:
-    """The SPA's index and an asset, served by ``mount_spa``, carry them."""
-    static_dir = tmp_path / "static"
-    (static_dir / "assets").mkdir(parents=True)
-    (static_dir / "index.html").write_text("<html>SPA</html>")
-    (static_dir / "assets" / "app.js").write_text("console.log('hello');")
-    app = FastAPI()
-    mount_spa(app, static_dir, dev_mode=False)
-    app.add_middleware(SecurityHeaders)
-    client = TestClient(app)
-
-    _assert_headers(client.get("/some/page"))
-    _assert_headers(client.get("/assets/app.js"))
 
 
 def test_the_standalone_process_carries_the_headers(test_config: Config) -> None:
@@ -217,15 +198,3 @@ def test_a_v1_route_and_the_standalone_process_carry_the_policy(
     assert v1_client(role=None).get("/auth/me").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
     with TestClient(build_standalone_v1_app(test_config, Settings(_env_file=None), event_bus=EventBus())) as standalone:  # type: ignore[call-arg]
         assert standalone.get("/nothing-here").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
-
-
-def test_a_static_page_without_the_policy_flag_carries_none(tmp_path: Path) -> None:
-    """The middleware adds the policy only when asked: v0's pages are not under it."""
-    static_dir = tmp_path / "static"
-    static_dir.mkdir()
-    (static_dir / "index.html").write_text("<html>SPA</html>")
-    app = FastAPI()
-    mount_spa(app, static_dir, dev_mode=False)
-    app.add_middleware(SecurityHeaders)
-
-    assert "content-security-policy" not in TestClient(app).get("/some/page").headers

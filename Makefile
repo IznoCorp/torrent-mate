@@ -1,4 +1,4 @@
-.PHONY: check-contract-types help clean test test-unit test-integration test-cov test-impacte lint check check-frontend format install-dev version update-ytdlp perf-rebaseline openapi fixture harness
+.PHONY: check-contract-types help clean test test-unit test-integration test-cov test-impacte lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi fixture harness
 
 THRESHOLD := $(shell python3 scripts/get_coverage_threshold.py)
 # Half the processors: the machine also serves production, so a test run
@@ -21,7 +21,7 @@ help:
 	@echo "  make version         - Show current version"
 	@echo "  make update-ytdlp    - Upgrade yt-dlp + run network integration smoke test"
 	@echo "  make perf-rebaseline - Run slow perf tests and write new baseline.json"
-	@echo "  make openapi         - Export OpenAPI schema + regenerate frontend TS types"
+	@echo "  make openapi         - Export v1's OpenAPI schema"
 	@echo "  make fixture         - Refresh the maquette follow fixture from acquire.db"
 
 clean:
@@ -67,7 +67,7 @@ test-cov:
 
 lint:
 	@echo "Running linter..."
-	uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/ frontend/scripts/
+	uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/
 	uv run --locked --extra dev ruff format --check personalscraper/ tests/
 	uv run --locked --extra dev mypy personalscraper/
 
@@ -84,9 +84,9 @@ check: lint
 	python3 scripts/check-poster-box.py
 	python3 scripts/compare-contracts.py --check --have v1
 	@echo "Checking OpenAPI drift..."
-	@if [ -d frontend/node_modules ]; then $(MAKE) openapi && git diff --exit-code frontend/openapi.json frontend/src/api/schema.d.ts contract/openapi.generated.json; else echo "openapi-drift: skipped (frontend/node_modules absent)"; fi
+	$(MAKE) openapi && git diff --exit-code contract/openapi.generated.json
 	@if [ -d webui/design/node_modules ]; then (test -d webui/design/tools/contract-types/node_modules || (cd webui/design/tools/contract-types && npm ci)) && $(MAKE) check-contract-types; else echo "contract-types: skipped (webui/design/node_modules absent)"; fi
-	@if [ -d frontend/node_modules ]; then $(MAKE) check-frontend; else echo "check-frontend: skipped (frontend/node_modules absent)"; fi
+	@if [ -d webui/design/node_modules ]; then $(MAKE) check-maquette; else echo "check-maquette: skipped (webui/design/node_modules absent)"; fi
 
 format:
 	@echo "Formatting code..."
@@ -121,10 +121,7 @@ fixture:
 openapi:
 	@echo "Exporting OpenAPI schema..."
 	uv run --locked --extra dev python scripts/export-openapi.py
-	uv run --locked --extra dev python scripts/export-openapi.py --v1
-	@echo "Regenerating frontend TypeScript types..."
-	cd frontend && npm run gen-api
-	@echo "OpenAPI schema and TS types are up to date."
+	@echo "OpenAPI schema is up to date."
 
 check-contract-types:
 	@echo "Regenerating the maquette contract types and refusing any difference..."
@@ -137,21 +134,13 @@ check-contract-types:
 	cd webui/design && npm run generate-contract-types
 	git diff --exit-code webui/design/src/contract/types.d.ts
 
-check-frontend:
-	@echo "Running frontend typecheck..."
-	cd frontend && npm run typecheck
-	@echo "Running maquette shell typecheck..."
-	@if [ -d webui/design/node_modules ]; then cd webui/design && npm run typecheck; else echo "maquette-typecheck: skipped (webui/design/node_modules absent)"; fi
+check-maquette:
+	@echo "Running the maquette's typecheck..."
+	cd webui/design && npm run typecheck
 	@echo "Running the operation-rights stamp under node..."
-	@if [ -d webui/design/node_modules ]; then cd webui/design && npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json; else echo "stamp-operation-rights: skipped (webui/design/node_modules absent)"; fi
-	@echo "Running frontend lint..."
-	cd frontend && npm run lint
-	cd frontend && npm run lint:ds
-	@echo "Running frontend tests..."
-	cd frontend && npm run test -- --run
-	@if [ -d webui/design/node_modules ]; then cd webui/design && npm test; else echo "maquette-tests: skipped (webui/design/node_modules absent)"; fi
-	@echo "Running frontend build..."
-	cd frontend && npm run build
+	cd webui/design && npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
+	@echo "Running the maquette's tests..."
+	cd webui/design && npm test
 
 harness:
 	@echo "Running every maquette rule (CI runs it on a lot's pull request)..."

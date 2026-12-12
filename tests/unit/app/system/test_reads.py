@@ -36,7 +36,6 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.lock import dispatch_disk_lock
-from tests.unit.app.schedulers.test_jobs import _pm2_crons
 
 _GIB = 1024**3
 
@@ -102,6 +101,10 @@ def clock() -> _Clock:
         The clock.
     """
     return _Clock()
+
+
+#: The scheduler on: it alone fires a job (prod's PM2 schedule apps are deleted, K9 P16).
+_SCHEDULER_ON = SchedulesConfig(enabled=True)
 
 
 def _reads(config: Config, store: AppStore, clock: _Clock, schedules: SchedulesConfig | None = None) -> SystemReads:
@@ -913,7 +916,7 @@ def test_a_job_sixteen_minutes_late_is_late(config: Config, store: AppStore, clo
     yesterday = datetime(2026, 3, 17, 3, 0).timestamp()
     _run_row(config, "detect", yesterday, command="follow-detect")
 
-    late = _facts(_reads(config, store, clock))["follow-detect"]
+    late = _facts(_reads(config, store, clock, _SCHEDULER_ON))["follow-detect"]
 
     assert (late.state, late.enabled, late.cron) == ("late", True, "0 3 * * *")
     assert (late.last_at, late.last_outcome, late.last_run_uid) == (yesterday, "success", "detect")
@@ -921,7 +924,7 @@ def test_a_job_sixteen_minutes_late_is_late(config: Config, store: AppStore, clo
 
     clock.now -= 120
     _supervisor_up(store, clock)
-    assert _facts(_reads(config, store, clock))["follow-detect"].state == "on_time"
+    assert _facts(_reads(config, store, clock, _SCHEDULER_ON))["follow-detect"].state == "on_time"
 
 
 def test_a_job_watched_that_never_ran_is_late(config: Config, store: AppStore, clock: _Clock) -> None:
@@ -929,7 +932,7 @@ def test_a_job_watched_that_never_ran_is_late(config: Config, store: AppStore, c
     _supervisor_up(store, clock)
     store.schedules.save(ScheduleState("follow-detect", datetime(2026, 3, 17, 3, 0).timestamp()))
 
-    fact = _facts(_reads(config, store, clock))["follow-detect"]
+    fact = _facts(_reads(config, store, clock, _SCHEDULER_ON))["follow-detect"]
 
     assert (fact.last_at, fact.state) == (None, "late")
 
@@ -1015,15 +1018,14 @@ def test_a_job_turned_off_has_no_next_pass_and_is_never_late(config: Config, sto
 
 
 @pytest.mark.parametrize("environment", list(Environment))
-def test_with_the_scheduler_off_only_a_job_pm2_runs_has_a_next_pass(
+def test_with_the_scheduler_off_no_job_has_a_next_pass(
     config: Config, store: AppStore, clock: _Clock, environment: Environment
 ) -> None:
-    """``schedules.enabled`` false: the supervisor fires nothing, so only a PM2 app makes a job enabled."""
+    """``schedules.enabled`` false: the supervisor fires nothing, and nothing else fires a job."""
     every = {job: JobScheduleConfig(enabled=True) for job in JobId}
-    pm2 = {job.value for runs_in, job in _pm2_crons() if runs_in is environment}
     assert config.indexer.db_path is not None
 
-    for scheduler_on, fired in ((False, pm2), (True, {job.value for job in JobId})):
+    for scheduler_on, fired in ((False, set()), (True, {job.value for job in JobId})):
         system = SystemReads(
             config.model_copy(update={"schedules": SchedulesConfig(enabled=scheduler_on, jobs=every)}),
             store,
@@ -1071,7 +1073,7 @@ def test_a_pass_on_one_follow_is_no_pass_of_the_scheduled_job(config: Config, st
     clock.now = datetime(2026, 3, 18, 16, 0).timestamp()
     _supervisor_up(store, clock)
 
-    fact = _facts(_reads(config, store, clock))["search"]
+    fact = _facts(_reads(config, store, clock, _SCHEDULER_ON))["search"]
 
     assert (fact.last_run_uid, fact.last_at, fact.last_outcome) == ("scheduled", yesterday, "success")
     assert fact.state == "late"

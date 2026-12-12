@@ -531,6 +531,22 @@ class TestReadObligations:
             ]
         }
 
+    @pytest.mark.parametrize("removed", ["torr9", "lacale", "tr4ker"])
+    def test_an_obligation_to_a_removed_tracker_is_served_verbatim(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore, removed: str
+    ) -> None:
+        """A decommissioned tracker's historical obligation reads back as its plain name, never refused.
+
+        ``sourceTracker`` is a string, never the live provider enum: a ``seed_obligation`` row left
+        by a removed tracker still flows through ``readObligations``.
+        """
+        _owe(store, HASH_B, removed)
+
+        response = v1_client(rights=VIEW).get("/acquisition/obligations")
+
+        assert response.status_code == 200, response.text
+        assert [item["sourceTracker"] for item in response.json()["items"]] == [removed]
+
     def test_without_trackers_view_it_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """403 ``right.missing``."""
         response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/acquisition/obligations")

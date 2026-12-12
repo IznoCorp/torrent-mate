@@ -14,7 +14,6 @@ import dataclasses
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,7 +36,6 @@ from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccept
 from personalscraper.app.library.sheets import LocalPoster, MediaSheets
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
-from tests.http_v1.test_deprecations import _client as v0_client
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = MediaSheetFacts(
@@ -574,27 +572,3 @@ class TestLibraryUnavailable:
         assert response.json()["status"] == 503
         assert "sqlite" not in response.text.lower()
         assert str(unreadable_index) not in response.text
-
-
-def _silent_provider() -> MagicMock:
-    """A v0 provider client that never answers: the v0 sheet degrades, no network is reached.
-
-    Returns:
-        The fake client.
-    """
-    client = MagicMock()
-    client.get_movie.side_effect = RuntimeError("no provider")
-    client.get_tv.side_effect = RuntimeError("no provider")
-    return client
-
-
-def test_the_v0_sheet_names_its_concrete_v1_successor(test_config: Config) -> None:
-    """v1 mounted: the v0 sheet says it is deprecated and links the v1 sheet of the SAME medium."""
-    with (
-        patch("personalscraper.web.routes.media._build_tmdb_client", return_value=_silent_provider()),
-        patch("personalscraper.web.routes.media._build_ownership_block", return_value=None),
-    ):
-        response = v0_client(test_config, v1_enabled=True).get("/api/media/tmdb/603")
-
-    assert "deprecation" in response.headers
-    assert response.headers["link"] == '</api/v1/media/tmdb/603>; rel="successor-version"'

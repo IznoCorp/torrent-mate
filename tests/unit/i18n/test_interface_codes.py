@@ -23,11 +23,9 @@ from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.acquisition.runner import _ROW_COMMANDS
 from personalscraper.app.configuration.catalogue import Setting, SettingsCatalogue, TopicId
 from personalscraper.app.configuration.secrets import NOT_OFFERED
 from personalscraper.app.maintenance.actions import CATALOGUE
-from personalscraper.app.pipeline_queue import PIPELINE_QUEUE_COMMAND
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import RunTrigger
@@ -203,12 +201,22 @@ def test_no_temporary_entry_prefix_is_worded_that_the_engine_never_writes(langua
 # The names a run is recorded under that no catalogue of actions or jobs holds as such: each
 # read from where the engine writes it, ``scrape-resolve`` and the two journalled step
 # commands excepted, which it writes as literals.
+#: The commands v0's runners recorded (its acquisition runner and its pipeline queue, deleted with it):
+#: their rows stay in the run history, which still names them.
+_V0_RECORDED_COMMANDS = (
+    "grab",
+    "follow-detect",
+    "prime",
+    "acquisition-rescrape",
+    "acquisition-requeue",
+    "pipeline-queue",
+)
+
 _RECORDED_COMMANDS = sorted(
     {
         *PASS_COMMANDS.values(),
         *(body.command for body in SCHEDULED_JOBS.values()),
-        *_ROW_COMMANDS.values(),
-        PIPELINE_QUEUE_COMMAND,
+        *_V0_RECORDED_COMMANDS,
         "scrape-resolve",
         "verify",
         "enforce",

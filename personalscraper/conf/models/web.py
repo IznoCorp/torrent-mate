@@ -18,7 +18,6 @@ class WebConfig(_StrictModel):
             and ``personalscraper web`` exits immediately.
         host: Bind address for the uvicorn server.
         port: TCP port for the uvicorn server.
-        username: Single-user login username for the web UI.
         redis_url: Redis connection URL for the event stream relay.
         stream_key: Redis Stream key for event publishing.
         stream_maxlen: Maximum number of entries retained in the Redis Stream.
@@ -28,19 +27,16 @@ class WebConfig(_StrictModel):
         cookie_secure: When True, the session cookie has the Secure flag
             (requires HTTPS).
         dev_mode: When True, allows boot without a built SPA (Vite dev proxy).
-        v1_enabled: When True, the v1 interface is mounted under ``/api/v1``; only the
-            preprod overlay sets it until the switchover (ruling O-K1-1).
         plex_forward_url: Where plex.tv sends the Plex sign-in window once the person
             confirms it — the interface's public address; ``None`` leaves the window on
             Plex. Configuration only, never derived from a request: a ``Host`` header is the
-            caller's to forge. ``web serve-v1`` refuses to start without it under ``prod``
+            caller's to forge. ``web`` refuses to start without it under ``prod``
             and ``staging``.
     """
 
     enabled: bool = True
     host: str = "127.0.0.1"
     port: int = 8710
-    username: str = "izno"
     redis_url: str = "redis://127.0.0.1:6379/0"
     stream_key: str = "personalscraper:events"
     stream_maxlen: int = 10000
@@ -48,7 +44,6 @@ class WebConfig(_StrictModel):
     session_idle_days: int = Field(default=30, gt=0)
     cookie_secure: bool = True
     dev_mode: bool = False
-    v1_enabled: bool = False
     plex_forward_url: str | None = None
 
     @field_validator("plex_forward_url")

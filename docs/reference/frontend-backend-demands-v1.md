@@ -3,14 +3,13 @@
 **COMPUTED, NEVER WRITTEN.** `python3 scripts/compare-contracts.py --write --have v1`
 builds this file by diffing `contract/openapi.json` — the contract the
 interface REQUIRES — against `contract/openapi.generated.json`, which
-`python scripts/export-openapi.py --v1` generates FROM the v1 application.
+`python scripts/export-openapi.py` generates FROM the v1 application.
 `--check --have v1` refuses a committed register that differs from the computed one, so
 the two cannot separate. Edit the contract or v1, not this file.
 
 **ITS ROW COUNT IS THE MEASURE OF THE BACKEND'S END**: v1 is done when sections 1, 2,
 2b, 2c, 4 and 5 read « None. » (section 3 is a demand on the contract's fields, which v1
-answers as declared). The v0 register, `docs/reference/frontend-backend-demands.md`,
-compares the same contract against today's backend; this one does not replace it.
+answers as declared).
 
 **BOTH SIDES ADDRESS EVERY OPERATION UNDER `/api/v1`**: the contract's `servers` URL, and
 where the web application mounts v1. Operations are matched on the path below it.

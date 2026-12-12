@@ -1,15 +1,12 @@
-"""Unit tests for ``personalscraper.app.errors`` — the refusals' code, params and v0 answer."""
+"""Unit tests for ``personalscraper.app.errors`` — the refusals' code and params."""
 
 from __future__ import annotations
 
 import json
 
 from _repo_paths import CONTRACT
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from personalscraper.app import errors
-from personalscraper.web.refusals import install_refusal_handler
 
 
 def test_code_and_params_default() -> None:
@@ -52,22 +49,6 @@ def test_new_subclasses_carry_their_status() -> None:
         errors.AppUnavailable: 503,
     }
     assert all(issubclass(cls, errors.AppRefusal) for cls in statuses)
-
-
-def test_v0_answer_unchanged() -> None:
-    """v0 answers a coded refusal exactly as before: ``{"detail"}`` and its status, no code, no params."""
-    app = FastAPI()
-    install_refusal_handler(app)
-
-    @app.get("/x")
-    def _raise() -> None:
-        """Raise a coded refusal."""
-        raise errors.AppConflict("x", code=errors.RefusalCode.INTERNAL, params={"n": 1})
-
-    response = TestClient(app).get("/x")
-
-    assert response.status_code == 409
-    assert response.json() == {"detail": "x"}
 
 
 def test_every_code_is_a_contract_code() -> None:

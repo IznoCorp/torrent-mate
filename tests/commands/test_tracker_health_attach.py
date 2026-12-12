@@ -42,28 +42,10 @@ def _context() -> MagicMock:
     return MagicMock(event_bus=EventBus(), acquire=None, torrent_client=None)
 
 
-def test_web_attaches_the_tracker_health(cli_runner: CliRunner, test_config: Config) -> None:
-    """``web`` subscribes the health to the bus its services share, before serving."""
-    config = test_config.model_copy(update={"web": test_config.web.model_copy(update={"dev_mode": True})})
-    context = _context()
-    with (
-        patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
-        patch(_PATCH_LOAD_CONFIG, return_value=config),
-        patch("personalscraper.commands.web.build_app_context", return_value=context),
-        patch("personalscraper.commands.web.create_app"),
-        patch("personalscraper.commands.web.uvicorn.run"),
-        patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
-    ):
-        result = cli_runner.invoke(cli_app, ["web"])
-
-    assert result.exit_code == 0, result.output
-    context.tracker_health.attach.assert_called_once_with(context.event_bus)
-
-
-def test_serve_v1_attaches_the_tracker_health(
+def test_web_attaches_the_tracker_health(
     cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``web serve-v1`` subscribes the health to the bus its services share, before serving."""
+    """``web`` subscribes the health to the bus its services share, before serving."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
     context = _context()
     with (
@@ -73,7 +55,7 @@ def test_serve_v1_attaches_the_tracker_health(
         patch("personalscraper.commands.web.uvicorn.run"),
         patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
     ):
-        result = cli_runner.invoke(cli_app, ["web", "serve-v1"])
+        result = cli_runner.invoke(cli_app, ["web"])
 
     assert result.exit_code == 0, result.output
     context.tracker_health.attach.assert_called_once_with(context.event_bus)
@@ -100,22 +82,4 @@ def test_supervise_attaches_the_tracker_health(
         result = cli_runner.invoke(cli_app, ["supervise"])
 
     assert result.exit_code == 0, result.output
-    context.tracker_health.attach.assert_called_once_with(context.event_bus)
-
-
-def test_watch_attaches_the_tracker_health(cli_runner: CliRunner, test_config: Config) -> None:
-    """``watch`` subscribes the health to its bus right after the context is built, before it polls."""
-    config = test_config.model_copy(update={"watch": test_config.watch.model_copy(update={"enabled": True})})
-    context = _context()
-    with (
-        patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
-        patch(_PATCH_LOAD_CONFIG, return_value=config),
-        patch("personalscraper.cli.configure_logging"),
-        patch("personalscraper.commands.watch.build_app_context", return_value=context),
-        patch("personalscraper.commands.watch.build_redis_publisher", return_value=None),
-        patch("personalscraper.commands.watch.signal.signal"),
-    ):
-        result = cli_runner.invoke(cli_app, ["watch"])
-
-    assert result.exit_code == 1, result.output  # no torrent client: the daemon stops after the wiring
     context.tracker_health.attach.assert_called_once_with(context.event_bus)

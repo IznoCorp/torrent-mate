@@ -67,13 +67,13 @@ def test_repr_masks_secret_fields(monkeypatch):
     """
     monkeypatch.setenv("QBIT_PASSWORD", "supersecret")
     monkeypatch.setenv("TMDB_API_KEY", "tmdb-key")
-    monkeypatch.setenv("WEB_JWT_SECRET", "jwt12345:abc")
+    monkeypatch.setenv("PLEX_TOKEN", "jwt12345:abc")
     s = Settings(_env_file=None)  # type: ignore[call-arg]
 
     r = repr(s)
     assert "qbit_password=<masked>" in r
     assert "tmdb_api_key=<masked>" in r
-    assert "web_jwt_secret=<masked>" in r
+    assert "plex_token=<masked>" in r
     assert "supersecret" not in r
     assert "tmdb-key" not in r
     assert "jwt12345" not in r

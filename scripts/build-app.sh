@@ -6,7 +6,7 @@
 # production's first build, made before the day on the rehearsed commit, needs no restart.
 #
 # The stamp and the published application sit side by side in personalscraper/build_stamp/ (git
-# ignores it): GET /api/v1/health answers the stamp, `web serve-v1 --interface` serves the build.
+# ignores it): GET /api/v1/health answers the stamp, `web --interface` serves the build.
 #
 # Usage:  ./scripts/build-app.sh <venv> <stamp>
 #   <venv>   the clone's own virtual environment.

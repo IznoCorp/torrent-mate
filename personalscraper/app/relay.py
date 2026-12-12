@@ -37,66 +37,8 @@ READ_BLOCK_MS = 5000
 SOCKET_TIMEOUT = READ_BLOCK_MS / 1000 + 5.0
 
 
-class ConnectionRegistry:
-    """Thread-safe-enough set of active WebSocket connections for asyncio (single loop).
-
-    Methods are synchronous (``add`` / ``discard`` operate on a plain ``set``).
-    Broadcasting iterates a snapshot of the current connections so that dead
-    sockets are removed without mutating the set during iteration.
-    """
-
-    def __init__(self) -> None:
-        """Initialize an empty connection registry."""
-        self._connections: set[Any] = set()
-
-    def add(self, ws: Any) -> None:
-        """Register a WebSocket connection.
-
-        Args:
-            ws: An accepted Starlette WebSocket instance.
-        """
-        self._connections.add(ws)
-
-    def discard(self, ws: Any) -> None:
-        """Unregister a WebSocket connection (idempotent).
-
-        Args:
-            ws: The WebSocket instance to remove.
-        """
-        self._connections.discard(ws)
-
-    async def broadcast(self, msg: dict[str, Any]) -> None:
-        """Send a JSON message to every registered connection.
-
-        Each send is bounded by :data:`BROADCAST_SEND_TIMEOUT` via
-        ``asyncio.wait_for`` so a single stalled client cannot block fan-out for
-        the rest.  Connections that time out or raise during ``send_json``
-        (disconnected / closed / wedged) are collected and removed after the
-        iteration completes.
-
-        Args:
-            msg: A JSON-serialisable dict to send to all clients.
-        """
-        dead: list[Any] = []
-        for ws in list(self._connections):
-            try:
-                await asyncio.wait_for(ws.send_json(msg), timeout=BROADCAST_SEND_TIMEOUT)
-            except Exception:  # noqa: BLE001 — any send failure drops that client
-                # Timeout (stalled client) or any transport error → drop it.
-                dead.append(ws)
-        for ws in dead:
-            self._connections.discard(ws)
-        if dead:
-            logger.warning("relay_clients_dropped", count=len(dead))
-
-    @property
-    def count(self) -> int:
-        """Return the number of currently registered connections."""
-        return len(self._connections)
-
-
 class Broadcaster(Protocol):
-    """What the live loop hands each entry to: v0's registry, or v1's, which filters it per socket."""
+    """What the live loop hands each entry to: v1's registry, which filters it per socket."""
 
     async def broadcast(self, msg: dict[str, Any]) -> None:
         """Fan one message out.
@@ -158,18 +100,16 @@ def _entry_to_message(entry_id: str, fields: dict[str, str]) -> dict[str, Any]:
 
 async def _relay_entry(
     registry: Broadcaster,
-    projection: Any,
     entry_id: str,
     fields: dict[str, str],
 ) -> None:
-    """Parse one stream entry, feed the health projection and broadcast it.
+    """Parse one stream entry and broadcast it.
 
     A malformed entry (bad JSON, missing data key) is skipped and logged once, in its OWN
     guard, so it is never re-read forever.
 
     Args:
         registry: The connection registry for broadcasting.
-        projection: Optional health projection fed with the parsed event.
         entry_id: The stream entry id.
         fields: The stream entry field mapping.
     """
@@ -178,16 +118,6 @@ async def _relay_entry(
     except (KeyError, ValueError, TypeError) as exc:
         logger.warning("relay_entry_skipped", entry_id=entry_id, error=str(exc))
         return
-    # Feed the server-side health projection (S6 reg-health).
-    if projection is not None:
-        try:
-            projection.apply(msg["type"], msg["data"], origin=msg["origin"])
-        except Exception:  # noqa: BLE001 — fail-soft: never wedge the relay
-            logger.warning(
-                "projection_apply_failed",
-                entry_id=entry_id,
-                event_type=msg.get("type"),
-            )
     await registry.broadcast(msg)
 
 
@@ -195,8 +125,6 @@ async def read_stream_loop(
     redis_pool: aioredis.Redis,
     registry: Broadcaster,
     stream_key: str,
-    *,
-    projection: Any = None,
 ) -> None:
     """Tail the Redis Stream and broadcast every new entry to all connected WebSockets.
 
@@ -205,17 +133,10 @@ async def read_stream_loop(
     background task.  Redis exceptions are logged once and retried after a short
     sleep — this loop **never crashes the app**.
 
-    When *projection* is provided, each successfully parsed entry is reduced
-    through ``projection.apply(msg["type"], msg["data"], origin=msg["origin"])`` so the server-side
-    health projection stays live (S6 reg-health).  A projection error is
-    logged once per entry and never wedges the loop.
-
     Args:
         redis_pool: An async Redis client from :func:`init_redis_pool`.
         registry: The connection registry for broadcasting.
         stream_key: The Redis Stream key to read from.
-        projection: Optional :class:`RegistryHealthProjection` instance to
-            feed with every relayed event.
     """
     # A fixed cursor, not ``$``: ``$`` means newer than that very call, so an entry added between two
     # reads, or during the pause after a failed one, was skipped.  Stream ids are the server's
@@ -237,7 +158,7 @@ async def read_stream_loop(
                         # last_id ALWAYS advances once an entry is handled — a malformed
                         # one is skipped and logged once — so the loop can never wedge on
                         # a poison entry.
-                        await _relay_entry(registry, projection, entry_id, fields)
+                        await _relay_entry(registry, entry_id, fields)
                         last_id = entry_id
         except asyncio.CancelledError:
             raise
@@ -335,7 +256,7 @@ def _stream_id_le(a: str, b: str) -> bool:
 class _ReplayGuard:
     """Per-connection forwarder that bridges the replay→live gap (DESIGN §4.5).
 
-    Registered in the :class:`ConnectionRegistry` **before** the replay runs so
+    Registered in the socket registry **before** the replay runs so
     live events emitted during the replay window are captured instead of lost.
     Until :meth:`open_live` is called, ``send_json`` buffers messages in memory;
     afterwards messages pass straight through to the wrapped socket.
@@ -359,7 +280,7 @@ class _ReplayGuard:
     async def send_json(self, msg: dict[str, Any]) -> None:
         """Forward *msg* to the socket if live, otherwise buffer it.
 
-        Called by :meth:`ConnectionRegistry.broadcast` during fan-out.  Buffering
+        Called by the registry's ``broadcast`` during fan-out.  Buffering
         is a synchronous append (no ``await``), so while replay is streaming no
         concurrent socket write can occur.
 

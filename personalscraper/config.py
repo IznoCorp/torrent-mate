@@ -138,8 +138,6 @@ class Settings(BaseSettings):
             in ``app.db``; the first encrypts, all decrypt; empty keeps no token.
         fcm_service_account_file: Path to the Firebase service-account JSON the FCM push is
             authorised with; empty sends no push (the in-app channel still tells).
-        web_password_hash: scrypt-hashed password for web UI login.
-        web_jwt_secret: HS256 secret key for JWT session tokens.
     """
 
     model_config = SettingsConfigDict(env_file=_ENV_FILES, extra="ignore")
@@ -173,10 +171,6 @@ class Settings(BaseSettings):
     # FCM push (optional). The file is the one secret of the push channel: only its path is here.
     fcm_service_account_file: str = ""
 
-    # TorrentMate Web UI
-    web_password_hash: str = ""
-    web_jwt_secret: str = ""
-
     # Fields whose values must never appear in repr/str output (tracebacks, logs, etc.).
     _SECRET_FIELDS: ClassVar[frozenset[str]] = frozenset(
         {
@@ -187,8 +181,6 @@ class Settings(BaseSettings):
             "healthcheck_url",
             "plex_token",
             "plex_token_keys",
-            "web_password_hash",
-            "web_jwt_secret",
         }
     )
 

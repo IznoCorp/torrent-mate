@@ -22,9 +22,6 @@ _GUARDS = ("refuse_newer_schema(", "apply_migrations(")
 #: Functions that open a store with a raw read-write connect but only read it: a read cannot
 #: corrupt a newer store. ``path::function`` (path relative to the package) → why it only reads.
 _READERS: dict[str, str] = {
-    "app/decisions/runner.py::_read_decision_row": "one SELECT on scrape_decision",
-    "app/maintenance/service.py::_waits_on_pipeline": "one SELECT on pipeline_run",
-    "app/maintenance/service.py::running_run_uid": "SELECT of the live duplicate run",
     "commands/follow.py::follow_backfill_metadata": "SELECTs; writes go through the acquire store, which migrates",
     "commands/library/audit.py::_count_nfo_missing": "one COUNT on item_issue",
     "commands/scrape_resolve.py::_lookup_decision": "SELECT on scrape_decision",
@@ -37,28 +34,6 @@ _READERS: dict[str, str] = {
     "indexer/outbox/_disk.py::disk_id_for_path": "SELECT on disk",
     "indexer/ownership.py::_ensure_open": "PRAGMA query_only=ON",
     "scraper/run.py::_read_follow_years": "SELECT on followed_series",
-    "web/acquisition/_helpers.py::_backfill_from_indexer": "SELECTs on media_item and season",
-    "web/acquisition/service.py::_query_watcher_recent_runs": "web read route",
-    "web/routes/acquisition.py::get_acquisition_status": "web read route",
-    "web/routes/acquisition.py::get_followed": "web read route",
-    "web/routes/acquisition.py::get_obligations": "web read route",
-    "web/routes/acquisition.py::get_wanted": "web read route",
-    "web/routes/acquisition_overview.py::_count_pending_decisions": "web read route",
-    "web/routes/acquisition_overview.py::_read_last_successful_run_at": "web read route",
-    "web/routes/acquisition_triggers.py::_live_run_uid": "SELECT of the live run",
-    "web/routes/decisions.py::_fetch_decision_row": "web read route",
-    "web/routes/decisions.py::decision_activity": "web read route",
-    "web/routes/decisions.py::list_decisions": "web read route",
-    "web/routes/maintenance.py::_cron_schedulers": "web read route",
-    "web/routes/maintenance.py::_watcher_scheduler": "web read route",
-    "web/routes/maintenance.py::get_index_health": "web read route",
-    "web/routes/pipeline.py::_build_status": "web read route",
-    "web/routes/pipeline.py::_newest_running_kind": "web read route",
-    "web/routes/pipeline.py::pipeline_history": "web read route",
-    "web/routes/pipeline.py::pipeline_history_detail": "web read route",
-    "web/routes/pipeline.py::pipeline_stages": "web read route",
-    "web/routes/staging.py::_is_journal_writable": "SELECT 1 probe on destructive_op",
-    "web/staging/read_model.py::_load_pending_decisions": "web read model",
 }
 
 

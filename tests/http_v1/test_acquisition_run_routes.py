@@ -39,6 +39,7 @@ from personalscraper.app.supervisor.model import (
     Settlement,
 )
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
 
 ClientFactory = Callable[..., TestClient]
@@ -393,10 +394,14 @@ def test_the_last_season_number_is_still_a_season(v1_client: ClientFactory) -> N
 
 
 def test_the_status_sends_the_schedule_it_is_given(v1_client: ClientFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The whole body, on a pinned environment and clock: the cadence AND the next search reach the wire."""
+    """The whole body, on a pinned environment, clock and scheduler: the cadence AND the next search reach the wire.
+
+    The scheduler fires the search, so it is switched on here: with it off, nothing announces one.
+    """
     client = v1_client()
     triggers = _services(client).acquisition.triggers
     monkeypatch.setattr(triggers, "_environment", lambda: Environment.PROD)
+    monkeypatch.setattr(triggers, "_schedules", lambda: SchedulesConfig(enabled=True))
     noon = datetime(2026, 11, 27, 12, 0)
     monkeypatch.setattr(triggers, "_clock", noon.timestamp)
 

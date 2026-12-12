@@ -1,4 +1,4 @@
-"""``compare-contracts.py --have v1``: the contract against the v1 application, v0's register untouched."""
+"""``compare-contracts.py --have v1``: the contract against the v1 application."""
 
 from __future__ import annotations
 
@@ -108,16 +108,9 @@ def test_v1_reports_a_served_divergence(tmp_path: Path) -> None:
     assert counts == {"missing": 1, "shape": 1, "spelling": 0, "status": 1, "unused": 1}
 
 
-def test_v0_register_is_unchanged_on_the_committed_documents() -> None:
-    """The default comparison computes, byte for byte, the committed v0 register."""
-    register, _ = compare.compute()
-
-    assert register == (_ROOT / "docs" / "reference" / "frontend-backend-demands.md").read_text(encoding="utf-8")
-
-
-def test_both_modes_end_on_one_summary_line() -> None:
+def test_check_ends_on_one_summary_line() -> None:
     """``--check`` prints its verdict, then ``compare-contracts: <have> missing=… unused=…``."""
-    for have in ("v0", "v1"):
+    for have in ("v1",):
         completed = subprocess.run(
             [sys.executable, str(_SCRIPT), "--check", "--have", have], capture_output=True, text=True, check=False
         )

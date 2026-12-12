@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
-from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,7 +30,6 @@ from personalscraper.app.acquisition import search as search_module
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
-from tests.http_v1.test_deprecations import _client as v0_client
 
 _PILOT = frozenset({Right.ACQUISITION_PILOT_OWN})
 _PILOT_ALL = frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS})
@@ -883,27 +881,3 @@ class TestPreviewRanking:
 
         assert refused.status_code == 403
         assert refused.json()["params"] == {"rights": ["configuration.write"]}
-
-
-class TestV0Twins:
-    """The v0 routes the three operations replace tell their callers (RFC 9745)."""
-
-    @pytest.mark.parametrize(
-        ("method", "v0_path", "successor"),
-        [
-            ("get", "/api/acquisition/search", "/api/v1/acquisition/search"),
-            ("get", "/api/acquisition/lookup", "/api/v1/acquisition/search/by-id"),
-            ("post", "/api/acquisition/ranking/preview", "/api/v1/acquisition/ranking/preview"),
-        ],
-    )
-    def test_a_twinned_v0_route_names_its_v1_successor(
-        self, test_config: Config, method: str, v0_path: str, successor: str
-    ) -> None:
-        """Whatever v0 answers (a 422 here, no provider asked), it names its successor."""
-        client = v0_client(test_config, v1_enabled=True)
-        response = client.request(method, v0_path, json={} if method == "post" else None)
-
-        assert response.headers["deprecation"] == "@" + str(
-            int((date(2026, 11, 27) - date(1970, 1, 1)).total_seconds())
-        )
-        assert response.headers["link"] == f'<{successor}>; rel="successor-version"'

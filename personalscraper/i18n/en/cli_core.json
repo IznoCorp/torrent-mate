@@ -51,12 +51,6 @@
       "line": "{{name}} circuit={{state}}  failures={{failures}}"
     }
   },
-  "schedule": {
-    "help": "Run a personalscraper command at every boundary of a cron expression, forever.\n\nThe job is everything after ``--``: ``personalscraper schedule --cron '15 * * * *' -- health-check``.\nOne run at a time, never started early, never cut by a second tick; stops on SIGINT/SIGTERM.\n\nArgs:\n    ctx: Typer context; its extra arguments are the job's CLI arguments.\n    cron: The 5-field cron expression.\n\nRaises:\n    typer.Exit: Code 2 when the expression is malformed or no job follows ``--``.",
-    "cron_help": "5-field cron expression, local time (e.g. '15 * * * *').",
-    "no_job": "schedule: no job given after '--'",
-    "error": "schedule: {{error}}"
-  },
   "torrents": {
     "no_client": "No torrent client configured (set torrent.active in torrent.json5).",
     "listing_failed_label": "Torrent listing failed:",
@@ -75,14 +69,6 @@
       "summary": "Marked {{marked}} of the {{owed}} to mark; {{own}} torrents are production's, {{left}} left to the sandboxes.",
       "summary_dry_run": "Dry run: {{owed}} to mark; {{own}} torrents are production's, {{left}} left to the sandboxes."
     }
-  },
-  "watch": {
-    "disabled": "Watch daemon is disabled (config.watch.enabled=false).",
-    "no_client": "No active torrent client: config.torrent.active is empty or its client is disabled.",
-    "sentinel_written": "Sentinel written: {{path}}",
-    "sentinel_consumed": "Consumed by the watch daemon next cycle -> pipeline run with reason=manual; if the daemon is down the sentinel persists until next boot.",
-    "help": "Start the watcher daemon (single-process scheduler).\n\nPolls the configured torrent client each cycle, consults the\n:class:`~personalscraper.acquire.watcher.WatcherService` decision engine,\nand spawns ``personalscraper run --no-console`` (async, tracked) or\n``personalscraper cross-seed --hash {{hash}}`` (sync, sequential) as\nsubprocesses.  The daemon itself does NOT acquire ``pipeline.lock``\n(W6) — only its spawned children do.\n\nRuns until SIGTERM, SIGINT, or a fatal error.",
-    "now_help": "Write the sentinel file that the watcher daemon consumes next cycle.\n\nNo IPC, no daemon dependency — if the daemon is down, the sentinel is\nconsumed at next boot.  Same channel as the future Web UI (W4).\n\nThe running ``personalscraper watch`` daemon detects this file at the\nnext poll cycle and fires a pipeline run with ``reason=manual``."
   },
   "supervise": {
     "help": "Start the supervisor: the one process that starts the asked pipeline runs and rescrapes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nnothing runs and pipeline.lock is free, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",

@@ -31,18 +31,15 @@ WHAT IT COMPARES, and what it deliberately does not. Five kinds:
 WHAT IT DOES NOT DO: it touches no backend. Nothing under `personalscraper/`
 is read or written; this reads two JSON documents and writes one Markdown file.
 
-TWO BACKENDS, TWO REGISTERS. `--have v0` (the default) compares the contract
-against today's backend (`frontend/openapi.json`) and writes
-`frontend-backend-demands.md`; `--have v1` compares it against the v1
+ONE BACKEND, ONE REGISTER. `--have v1` compares the contract against the v1
 application (`contract/openapi.generated.json`) and writes
 `frontend-backend-demands-v1.md`, whose row count is the measure of the
-backend's end. Either mode ends on one summary line,
+backend's end. It ends on one summary line,
 `compare-contracts: <have> missing=<n> shape=<n> spelling=<n> status=<n> unused=<n>`.
 
 Usage:
-    python3 scripts/compare-contracts.py --write   # (re)compute the register
-    python3 scripts/compare-contracts.py --check   # report drift, exit 1
-    python3 scripts/compare-contracts.py --check --have v1   # the same, against v1
+    python3 scripts/compare-contracts.py --write --have v1   # (re)compute the register
+    python3 scripts/compare-contracts.py --check --have v1   # report drift, exit 1
 """
 
 from __future__ import annotations
@@ -57,8 +54,6 @@ from _repo_paths import CONTRACT, SERVED_CONTRACT
 
 ROOT = Path(__file__).resolve().parents[1]
 WANTED = CONTRACT
-HAVE = ROOT / "frontend" / "openapi.json"
-REGISTER = ROOT / "docs" / "reference" / "frontend-backend-demands.md"
 
 METHODS = ("get", "post", "put", "patch", "delete")
 
@@ -66,13 +61,6 @@ METHODS = ("get", "post", "put", "patch", "delete")
 # It is a phrase the contract itself declares, so this reader and the document
 # agree by construction rather than by a convention someone has to remember.
 CARRIED = "CARRIED VERBATIM FROM THE FIXTURE"
-
-# WHERE THE BACKEND THAT EXISTS SERVES ITS OPERATIONS. Its document declares no
-# `servers` and writes every path absolute, under this root; the interface's
-# contract declares its own root (`/api/v1`) and writes its paths relative to
-# it. The two are matched on the path BELOW each root, so the new root is one
-# demand said once in the register's head, not every operation reported missing.
-V0_ROOT = "/api"
 
 # WHERE v1 IS MOUNTED. Its generated document declares no `servers` and writes
 # its paths below the mount, as the contract writes them below its own root.
@@ -84,12 +72,12 @@ class Backend:
     """One backend the contract is compared against.
 
     Attributes:
-        name: `v0` or `v1`, as `--have` names it.
+        name: `v1`, as `--have` names it.
         document: Its OpenAPI document, generated from it.
         mount: What its document's paths are written below — empty when absolute.
         root: The root its operations are matched below.
         register: The register this comparison writes.
-        flag: The `--have` flag a rebuild command names (empty for the default).
+        flag: The `--have` flag a rebuild command names.
     """
 
     name: str
@@ -101,7 +89,6 @@ class Backend:
 
 
 BACKENDS = {
-    "v0": Backend("v0", HAVE, "", V0_ROOT, REGISTER, ""),
     "v1": Backend("v1", SERVED_CONTRACT, V1_ROOT, V1_ROOT,
                   ROOT / "docs" / "reference" / "frontend-backend-demands-v1.md", " --have v1"),
 }
@@ -300,7 +287,7 @@ def formatted_fields(document: dict) -> list:
     return sorted(set(found))
 
 
-def compute(backend: Backend = BACKENDS["v0"], wanted_path: Path = WANTED) -> tuple[str, dict]:
+def compute(backend: Backend = BACKENDS["v1"], wanted_path: Path = WANTED) -> tuple[str, dict]:
     """Builds one backend's register from the contract and that backend's document.
 
     Args:
@@ -366,160 +353,8 @@ def compute(backend: Backend = BACKENDS["v0"], wanted_path: Path = WANTED) -> tu
     formatted = formatted_fields(wanted)
     counts = {"missing": len(missing), "shape": len(shape), "spelling": len(spelling),
               "status": len(status), "unused": len(unused)}
-    if backend.name == "v1":
-        return render_v1(root, len(ours), len(theirs), missing, ours, shape, spelling, status,
-                         formatted, unused), counts
-
-    lines = [
-        "# What the interface asks of the backend",
-        "",
-        "**COMPUTED, NEVER WRITTEN.** `python3 scripts/compare-contracts.py --write` builds this",
-        "file by diffing `contract/openapi.json` — the contract the maquette's",
-        "interface REQUIRES — against `frontend/openapi.json`, which is generated FROM the running",
-        "backend. `--check` refuses a committed register that differs from the computed one, so the",
-        "two cannot separate. Edit the contract, not this file.",
-        "",
-        f"**THE INTERFACE ADDRESSES EVERY OPERATION UNDER `{root}`** — its contract's `servers`",
-        f"URL, its paths relative to it — where the backend serves them under `{V0_ROOT}`. That",
-        "root is one demand, said here once: the operations below are matched on the path BELOW",
-        "each root, and written as each side addresses them.",
-        "",
-        "**IT DESCRIBES OPERATIONS, AND A WEBSOCKET IS NOT ONE.** OpenAPI cannot declare",
-        f"`{root}/events`, so nothing about the event stream can ever appear below — and nothing",
-        "reads as identical to no demands (B-153). The stream's demands are written BY HAND in",
-        "`docs/reference/frontend-backend-demands-stream.md`. This pointer lives in the",
-        "GENERATOR, so regenerating this file cannot drop it.",
-        "",
-        "**NOBODY IS BUILDING THIS YET, and that is D7.** No backend work happens until the",
-        "interface is frozen; starting earlier means rebuilding against a specification that is",
-        "still moving. What this file is FOR is that the specification arrives as a diff rather",
-        "than a blank page.",
-        "",
-        "| | |",
-        "| --- | ---: |",
-        f"| operations the interface requires | {len(ours)} |",
-        f"| operations the backend has | {len(theirs)} |",
-        f"| required and missing | {len(missing)} |",
-        f"| declared by both, different response shape | {len(shape)} |",
-        f"| declared by both, path parameter spelled differently | {len(spelling)} |",
-        f"| declared by both, answered with a different status | {len(status)} |",
-        f"| fields carried pre-formatted | {len(formatted)} |",
-        f"| the backend has and the interface does not use | {len(unused)} |",
-        "",
-        "---",
-        "",
-        "## 1. Operations the interface requires and the backend does not have",
-        "",
-    ]
-    if missing:
-        lines += ["| operation | operationId | what it is for |", "| --- | --- | --- |"]
-        for key in missing:
-            operation = ours[key]
-            lines.append(f"| `{key}` | `{operation['operationId']}` | "
-                         f"{operation.get('summary', '')} |")
-    else:
-        lines.append("None.")
-
-    lines += [
-        "",
-        "## 2. Operations both declare, whose response carries different property names",
-        "",
-        "Names, never types. A type comparison across two documents written by different hands",
-        "reports a difference for every optional field and drowns the real findings.",
-        "",
-    ]
-    if shape:
-        lines += ["| operation | the interface adds | the backend has and the interface does not use |",
-                  "| --- | --- | --- |"]
-        for key, operation_id, added, dropped in shape:
-            lines.append(
-                f"| `{key}` (`{operation_id}`) | "
-                f"{', '.join(f'`{name}`' for name in added) or '—'} | "
-                f"{', '.join(f'`{name}`' for name in dropped) or '—'} |")
-    else:
-        lines.append("None.")
-
-    lines += [
-        "",
-        "## 2b. Operations both declare, whose path parameter is spelled differently",
-        "",
-        "The interface writes a parameter in camelCase, the backend in snake_case. It is a real",
-        "divergence and a small one — the demand is one spelling, and which one is the",
-        "operator's call rather than this file's.",
-        "",
-    ]
-    if spelling:
-        lines += ["| the interface requires | the backend has |", "| --- | --- |"]
-        for mine, yours in spelling:
-            lines.append(f"| `{mine}` | `{yours}` |")
-    else:
-        lines.append("None.")
-
-    lines += [
-        "",
-        "## 2c. Operations both declare, answered with a different status",
-        "",
-        "**A STATUS IS A DEMAND, and it was invisible here until 2026-09-06.** The comparison",
-        "above reads property NAMES; two documents can agree on every name and still disagree",
-        "on what the answer means. `POST /api/acquisition/journeys/{infoHash}/requeue` is the",
-        "case this table was built for: the backend answers **409** when a requeue for the item",
-        "is already in flight, and NE-DOIT-PAS-3 with §20 forbid the interface showing that — an",
-        "ask at the bound is QUEUED, visibly, never refused. So the interface declares a queued",
-        "202 and the difference is recorded rather than reconciled.",
-        "",
-        "**Most rows here predate the lot that built the table.** Twelve operations already",
-        "disagreed, and they are the backend's own business — a 202 where the interface expects",
-        "a 200 is not a defect in either document, it is a decision nobody had written down.",
-        "",
-    ]
-    if status:
-        lines += ["| operation | operationId | the interface requires | the backend answers |",
-                  "| --- | --- | --- | --- |"]
-        for key, operation_id, mine, yours in status:
-            lines.append(
-                f"| `{key}` | `{operation_id}` | "
-                f"{', '.join(f'`{code}`' for code in mine) or '—'} | "
-                f"{', '.join(f'`{code}`' for code in yours) or '—'} |")
-    else:
-        lines.append("None.")
-
-    lines += [
-        "",
-        "## 3. Fields the interface carries pre-formatted",
-        "",
-        "**The demand is the same for every one of them: supply the underlying fact and let the",
-        "interface format it.** They are carried verbatim today because the maquette's fixture",
-        "holds them that way, and because a mock returning exactly what the fixture returns is",
-        "what makes L09 provable at zero divergence (D-L08-5). Decomposing them in the contract",
-        "would be a better contract and would forfeit that proof for something nobody is building",
-        "yet.",
-        "",
-    ]
-    if formatted:
-        lines += ["| where | field |", "| --- | --- |"]
-        for where, name in formatted:
-            lines.append(f"| `{where}` | `{name}` |")
-    else:
-        lines.append("None.")
-
-    lines += [
-        "",
-        "## 4. Operations the backend has and the interface does not use",
-        "",
-        "Recorded because it says what the switchover MAY retire. It is not a suggestion to",
-        "remove anything: an operation the maquette does not call may still be called by the",
-        "production app, by a script, or by the operator.",
-        "",
-    ]
-    if unused:
-        for key in unused:
-            lines.append(f"- `{key}`")
-    else:
-        lines.append("None.")
-
-    lines.append("")
-    return "\n".join(lines), counts
-
+    return render_v1(root, len(ours), len(theirs), missing, ours, shape, spelling, status,
+                     formatted, unused), counts
 
 def table(rows: list, header: str, divider: str) -> list:
     """Renders one register table, or « None. » when it has no row.
@@ -557,7 +392,7 @@ V1_VALUE_GAPS = (
 
 def render_v1(root: str, required: int, served: int, missing: list, ours: dict, shape: list,
               spelling: list, status: list, formatted: list, unused: list) -> str:
-    """Writes v1's register: the same tables as v0's, in v1's words.
+    """Writes v1's register.
 
     Args:
         root: The root the contract addresses its operations under.
@@ -583,14 +418,13 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
         "**COMPUTED, NEVER WRITTEN.** `python3 scripts/compare-contracts.py --write --have v1`",
         "builds this file by diffing `contract/openapi.json` — the contract the",
         "interface REQUIRES — against `contract/openapi.generated.json`, which",
-        "`python scripts/export-openapi.py --v1` generates FROM the v1 application.",
+        "`python scripts/export-openapi.py` generates FROM the v1 application.",
         "`--check --have v1` refuses a committed register that differs from the computed one, so",
         "the two cannot separate. Edit the contract or v1, not this file.",
         "",
         "**ITS ROW COUNT IS THE MEASURE OF THE BACKEND'S END**: v1 is done when sections 1, 2,",
         "2b, 2c, 4 and 5 read « None. » (section 3 is a demand on the contract's fields, which v1",
-        "answers as declared). The v0 register, `docs/reference/frontend-backend-demands.md`,",
-        "compares the same contract against today's backend; this one does not replace it.",
+        "answers as declared).",
         "",
         f"**BOTH SIDES ADDRESS EVERY OPERATION UNDER `{root}`**: the contract's `servers` URL, and",
         "where the web application mounts v1. Operations are matched on the path below it.",
@@ -676,8 +510,8 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--write", action="store_true", help="(re)compute the register")
     group.add_argument("--check", action="store_true", help="report drift, exit 1")
-    parser.add_argument("--have", choices=sorted(BACKENDS), default="v0",
-                        help="the backend compared against the contract (default: v0)")
+    parser.add_argument("--have", choices=sorted(BACKENDS), default="v1",
+                        help="the backend compared against the contract (default: v1)")
     arguments = parser.parse_args()
     backend = BACKENDS[arguments.have]
     register = backend.register

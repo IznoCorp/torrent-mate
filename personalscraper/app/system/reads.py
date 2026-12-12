@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.library.listing import library_unavailable, open_reader
-from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, PM2_JOBS, cadence
+from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, cadence
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
@@ -1032,8 +1032,7 @@ class SystemReads:
         with self._reading() as reader:
             for job in JOBS:
                 timing = cadence(job, self._environment, schedules)
-                # With the scheduler off, only PM2's own app fires a job.
-                fired = timing.enabled and (schedules.enabled or job in PM2_JOBS[self._environment])
+                fired = timing.enabled and schedules.enabled
                 state = states.get(job.value)
                 last_at, outcome, run_uid = _last_pass(reader, job, state)
                 next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if fired else None

@@ -93,9 +93,9 @@ jobs:
         ${{ github.event_name == 'push' && 'true' ||
         (steps.filtre.outputs.python == 'true' || steps.refine.outputs.package == 'true') && 'true' || 'false' }}
       deps: ${{ github.event_name == 'push' && 'true' || steps.filtre.outputs.deps }}
-      frontend_app: >-
+      served_contract: >-
         ${{ github.event_name == 'push' && 'true' ||
-        (steps.filtre.outputs.frontend_app == 'true' || steps.refine.outputs.package == 'true') && 'true' || 'false' }}
+        (steps.filtre.outputs.served_contract == 'true' || steps.refine.outputs.package == 'true') && 'true' || 'false' }}
       maquette: ${{ github.event_name == 'push' && 'true' || steps.filtre.outputs.maquette }}
       docs: ${{ github.event_name == 'push' && 'true' || steps.filtre.outputs.docs }}
       # Fails safe: a missing `not_docs` verdict reads as "not docs-only".
@@ -127,7 +127,7 @@ jobs:
         run: python3 scripts/ci-label-proof.py
       # The filters need no checkout: on pull_request events they read the PR file
       # list from the API.
-      # `personalscraper/**` is not in the `python` and `frontend_app` filters
+      # `personalscraper/**` is not in the `python` and `served_contract` filters
       # below: it is read by the `package` filter of the next step, and joined
       # to both in the job outputs.
       - uses: dorny/paths-filter@v4
@@ -149,8 +149,7 @@ jobs:
               - 'uv.lock'
               - '.github/workflows/ci.yml'
               - '.github/actions/locked-install/**'
-            frontend_app:
-              - 'frontend/**'
+            served_contract:
               - 'contract/openapi.generated.json'
               - 'pyproject.toml'
               - 'uv.lock'
@@ -179,7 +178,7 @@ jobs:
       #   `.md` — `BUGS.md` and every root `*.md` included, a nested
       #   `webui/README.md` too, on purpose: one definition of "docs-only",
       #   not a second one that can drift from it.
-      # `webui/**` is NOT a frontend-app change, and no `frontend_app` pattern
+      # `webui/**` is NOT a served-contract change, and no `served_contract` pattern
       # matches it: the maquette has its own steps, gated by the `maquette` output.
       - uses: dorny/paths-filter@v4
         id: refine
@@ -230,7 +229,7 @@ jobs:
       # `--locked` already refuses a drifted lock at install; this names the failure on its own line.
       - run: uv lock --check
         if: needs.changes.outputs.python == 'true'
-      - run: ruff check personalscraper/ tests/ scripts/ webui/harness/ frontend/scripts/
+      - run: ruff check personalscraper/ tests/ scripts/ webui/harness/
         if: needs.changes.outputs.python == 'true'
       - run: ruff format --check personalscraper/ tests/
         if: needs.changes.outputs.python == 'true'
@@ -535,31 +534,17 @@ jobs:
           echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
-        if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
+        if: needs.changes.outputs.served_contract == 'true' || needs.changes.outputs.maquette == 'true'
       - uses: actions/setup-node@v7
-        if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
+        if: needs.changes.outputs.served_contract == 'true' || needs.changes.outputs.maquette == 'true'
         with:
           node-version: "22"
           cache: npm
           # Both lockfiles: a design/-only bump used to leave the cache key
           # stale (slow install, never wrong).
           cache-dependency-path: |
-            frontend/package-lock.json
             webui/design/package-lock.json
             webui/design/tools/contract-types/package-lock.json
-      # lint:tokens greps with ripgrep; without it the guard used to silently
-      # no-op (`rg: command not found` swallowed by `|| true`, 2026-07-15).
-      - uses: ./.github/actions/apt-install
-        timeout-minutes: 10
-        with:
-          packages: ripgrep
-        if: needs.changes.outputs.frontend_app == 'true'
-      - run: npm ci
-        if: needs.changes.outputs.frontend_app == 'true'
-        working-directory: frontend
-      - run: npx tsc -b --noEmit
-        if: needs.changes.outputs.frontend_app == 'true'
-        working-directory: frontend
       - run: npm ci
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
@@ -593,46 +578,34 @@ jobs:
         working-directory: webui/design
       - run: make check-contract-types
         if: needs.changes.outputs.maquette == 'true'
-      - run: npm run lint
-        if: needs.changes.outputs.frontend_app == 'true'
-        working-directory: frontend
-      - run: npm run lint:ds
-        if: needs.changes.outputs.frontend_app == 'true'
-        working-directory: frontend
-      - run: npm run test -- --run
-        if: needs.changes.outputs.frontend_app == 'true'
-        working-directory: frontend
-      - run: npm run build
-        if: needs.changes.outputs.frontend_app == 'true'
-        working-directory: frontend
       # Python for the OpenAPI export below, and for the conformance test at the end,
       # which a contract-only (maquette) change must run too.
       - uses: actions/setup-python@v7
-        if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
+        if: needs.changes.outputs.served_contract == 'true' || needs.changes.outputs.maquette == 'true'
         with:
           python-version: "3.12"
       - uses: ./.github/actions/locked-install
-        if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
+        if: needs.changes.outputs.served_contract == 'true' || needs.changes.outputs.maquette == 'true'
       # config-home (#326): the live config left the repo (config/ untracked, canonical at
       # ~/.torrentmate/config). CI boots the app for OpenAPI generation against the tracked
       # config.example/ via the resolver's env-first seam — never a real config.
       - run: make openapi
-        if: needs.changes.outputs.frontend_app == 'true'
+        if: needs.changes.outputs.served_contract == 'true'
         env:
           PERSONALSCRAPER_CONFIG: ${{ github.workspace }}/config.example
-      - run: git diff --exit-code frontend/openapi.json frontend/src/api/schema.d.ts contract/openapi.generated.json
-        if: needs.changes.outputs.frontend_app == 'true'
+      - run: git diff --exit-code contract/openapi.generated.json
+        if: needs.changes.outputs.served_contract == 'true'
       # The v1 register is computed from two committed documents (the contract and
       # contract/openapi.generated.json, fresh by the step above) with the standard library
       # alone: a contract-only PR moves it too, so the maquette's changes run it.
       - run: python3 scripts/compare-contracts.py --check --have v1
-        if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
+        if: needs.changes.outputs.served_contract == 'true' || needs.changes.outputs.maquette == 'true'
       # The comparer sees names and statuses only; the conformance test judges every served
       # operation's shapes, enums, types and rights against the contract. A contract-only PR
       # skips the `test` job (no python change), so it runs here under the comparer's condition;
       # so does the relay's table, held against the maquette's live rules.
       - run: python -m pytest tests/http_v1/test_contract_conformance.py tests/http_v1/test_rights_table.py tests/http_v1/test_event_rights.py -q --no-header
-        if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
+        if: needs.changes.outputs.served_contract == 'true' || needs.changes.outputs.maquette == 'true'
         env:
           PERSONALSCRAPER_CONFIG: ${{ github.workspace }}/config.example
 

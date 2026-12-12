@@ -1,10 +1,8 @@
-"""The v1 sub-application, mounted by v0's ``create_app`` under ``/api/v1`` where ``web.v1_enabled``.
+"""The v1 sub-application, mounted under ``/api/v1`` by ``http_v1/standalone.py``.
 
-A mounted sub-application rather than a router: the parent's ``openapi()``
-leaves a mount out, so v0's committed ``frontend/openapi.json`` cannot move; the
-sub-application carries its own exception handlers (``Problem``) and its own
-OpenAPI document. Starlette never runs a mounted application's lifespan, so the
-parent's lifespan enters :func:`v1_lifespan`.
+A mounted sub-application rather than a router: it carries its own exception
+handlers (``Problem``) and its own OpenAPI document. Starlette never runs a
+mounted application's lifespan, so the parent's lifespan enters :func:`v1_lifespan`.
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ from personalscraper.app.system.components import ComponentWatch, LeaseWatch
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
-from personalscraper.http_v1.contract import V1_PREFIX as V1_PREFIX  # re-exported: v0 mounts v1 there
+from personalscraper.http_v1.contract import V1_PREFIX as V1_PREFIX  # re-exported: the standalone host mounts v1 there
 from personalscraper.http_v1.idempotency import idempotency_guard, install_idempotency
 from personalscraper.http_v1.perimeter import ActorResolver, v1_perimeter
 from personalscraper.http_v1.problem import ProblemOnCrash, install_problem_handlers
@@ -203,7 +201,7 @@ def create_v1_app(
     install_idempotency(app)
     # Outermost: a renewed session's cookie rides even on the 500 ``ProblemOnCrash`` answers.
     app.add_middleware(SessionRenewalCookie, web=config.web)
-    app.add_middleware(SecurityHeaders, with_policy=True)
+    app.add_middleware(SecurityHeaders)
     include_v1_router(app, authentication.router)
     include_v1_router(app, accounts.router)
     include_v1_router(app, notifications.router)

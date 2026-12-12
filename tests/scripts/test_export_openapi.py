@@ -55,7 +55,4 @@ def test_make_openapi_runs_the_checkouts_interpreter() -> None:
         ["make", "--no-print-directory", "-n", "openapi"], cwd=ROOT, capture_output=True, text=True, check=True
     )
     exports = [line for line in dry_run.stdout.splitlines() if "scripts/export-openapi.py" in line]
-    assert exports == [
-        "uv run --locked --extra dev python scripts/export-openapi.py",
-        "uv run --locked --extra dev python scripts/export-openapi.py --v1",
-    ]
+    assert exports == ["uv run --locked --extra dev python scripts/export-openapi.py"]

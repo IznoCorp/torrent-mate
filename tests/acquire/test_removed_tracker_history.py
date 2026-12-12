@@ -30,8 +30,8 @@ for an unknown tracker name:
   ``tracker_health`` rows keyed on the removed tracker remain readable and inert;
 - an overlay and an ``.env`` still naming the removed tracker load, and the
   registry builds the live trackers only;
-- the web obligations read model (``ObligationItem.source_tracker: str``)
-  renders a historical row as a plain string — no coercion, no crash.
+- v1's obligations read serves an unknown tracker's row as a plain string
+  (``tests/http_v1/test_downloads_routes.py``, ``test_an_obligation_is_served_whole``).
 
 Where the surviving rows actually are (measured on the operator's
 ``.data/acquire.db`` on 2026-07-28, so the tests target the real risk rather
@@ -53,11 +53,9 @@ from __future__ import annotations
 
 import json
 import shutil
-import sqlite3
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -79,9 +77,6 @@ from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomy
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.web.auth.tokens import create_session_token
-from tests.web._web_harness import web_client
 
 #: The decommissioned trackers whose historical rows must stay readable.
 _REMOVED_TRACKERS = ("torr9", "lacale", "tr4ker")
@@ -386,96 +381,3 @@ def test_an_overlay_still_naming_the_removed_tracker_loads(tmp_path: Path, remov
     assert config.tracker.providers[removed].enabled is False
     assert config.ranking.criteria[0].values == {removed: 10, "c411": 10}
     assert list(registry.transports()) == ["c411"]
-
-
-# ---------------------------------------------------------------------------
-# Web read model (mirrors tests/web/unit/routes/test_acquisition_read.py)
-# ---------------------------------------------------------------------------
-
-#: Minimal acquire.db schema for the obligations endpoint (seed_obligation
-#: LEFT JOIN ratio_state, plus the wanted/followed_series title-resolver join).
-_WEB_ACQUIRE_DDL = """
-CREATE TABLE IF NOT EXISTS followed_series (
-    id                   INTEGER PRIMARY KEY,
-    media_ref_json       TEXT    NOT NULL,
-    title                TEXT    NOT NULL,
-    active               INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
-    quality_profile_json TEXT,
-    cadence_json         TEXT,
-    added_at             INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS wanted (
-    id              INTEGER PRIMARY KEY,
-    followed_id     INTEGER REFERENCES followed_series(id) ON DELETE SET NULL,
-    media_ref_json  TEXT    NOT NULL,
-    kind            TEXT    NOT NULL CHECK (kind IN ('movie', 'episode')),
-    season          INTEGER,
-    episode         INTEGER,
-    status          TEXT    NOT NULL DEFAULT 'pending'
-                    CHECK (status IN ('pending', 'searching', 'grabbed', 'done', 'abandoned')),
-    criteria_json   TEXT,
-    enqueued_at     INTEGER NOT NULL,
-    last_search_at  INTEGER,
-    attempts        INTEGER NOT NULL DEFAULT 0,
-    grabbed_hash    TEXT
-);
-
-CREATE TABLE IF NOT EXISTS seed_obligation (
-    id               INTEGER PRIMARY KEY,
-    info_hash        TEXT    NOT NULL,
-    source_tracker   TEXT    NOT NULL,
-    dispatched_path  TEXT,
-    min_seed_time_s  INTEGER NOT NULL,
-    min_ratio        REAL    NOT NULL,
-    added_at         INTEGER NOT NULL,
-    satisfied_at     INTEGER,
-    breached_at      INTEGER,
-    released_at      INTEGER,
-    absent_since     INTEGER,
-    CHECK (min_seed_time_s >= 0 AND min_ratio >= 0)
-);
-
-CREATE TABLE IF NOT EXISTS ratio_state (
-    tracker_name            TEXT    PRIMARY KEY,
-    observed_ratio          REAL    NOT NULL DEFAULT 0.0,
-    accumulated_seed_time_s INTEGER NOT NULL DEFAULT 0,
-    hnr_count               INTEGER NOT NULL DEFAULT 0,
-    updated_at              INTEGER NOT NULL
-);
-"""
-
-
-def test_web_obligations_read_model_renders_removed_tracker(test_config: Any, tmp_path: Path, removed: str) -> None:
-    """The obligations web read model renders a decommissioned tracker verbatim.
-
-    ``ObligationItem.source_tracker`` is typed ``str`` (never ``ProviderName``),
-    so a historical ``seed_obligation`` row left by a removed tracker must flow
-    through ``GET /api/acquisition/obligations`` as a plain string — no enum
-    coercion, no crash.
-    """
-    config = test_config
-    acquire_path = tmp_path / "acquire.db"
-    config.acquire.db_path = acquire_path
-    config.indexer.db_path = tmp_path / "library.db"
-    acquire_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(acquire_path))
-    apply_pragmas(conn)
-    conn.executescript(_WEB_ACQUIRE_DDL)
-    conn.execute(
-        "INSERT INTO seed_obligation (info_hash, source_tracker, min_seed_time_s, "
-        "min_ratio, added_at) VALUES (?, ?, 86400, 1.5, ?)",
-        ("feed" * 10, removed, int(time.time())),
-    )
-    conn.commit()
-    conn.close()
-
-    settings = Settings(web_jwt_secret="testsecret", _env_file=None)  # type: ignore[call-arg]
-    client = web_client(config, settings)
-    token = create_session_token("izno", "testsecret", 24)
-
-    resp = client.get("/api/acquisition/obligations", cookies={"tm_session": token})
-
-    assert resp.status_code == 200, resp.text
-    items = resp.json()["items"]
-    assert [it["source_tracker"] for it in items] == [removed]
