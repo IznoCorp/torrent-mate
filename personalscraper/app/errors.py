@@ -1,9 +1,6 @@
 """Refusals raised by the application layer, free of any HTTP framework.
 
-v0 answers them through one handler registered in ``web/app.py`` (``{"detail":
-detail}`` with the refusal's ``status``), byte-for-byte what Starlette's
-``HTTPException`` handler answers for the statuses used here. v1 answers them as
-the contract's ``Problem``, from the refusal's ``code`` and ``params``
+v1 answers them as the contract's ``Problem``, from the refusal's ``code`` and ``params``
 (``http_v1/problem.py``): the interface composes its sentence from those, never
 from ``detail``.
 """
@@ -141,14 +138,13 @@ class RefusalCode(StrEnum):
 
 
 class AppRefusal(Exception):
-    """A refusal raised by the application layer, answered by v0 as ``{"detail": detail}`` with ``status``.
+    """A refusal raised by the application layer, answered by v1 as the contract's ``Problem``.
 
     Attributes:
-        status: The HTTP status both v0 and v1 answer it with.
-        detail: The refusal's text, carried verbatim from the v0 raise it replaces; v1
-            answers it as the Problem's English developer line.
-        code: The refusal's code, which v1 answers; ``None`` only on a refusal v0 alone
-            raises (v1 answers a code-less refusal as an ``internal`` defect).
+        status: The HTTP status v1 answers it with.
+        detail: The refusal's text, which v1 answers as the Problem's English developer line.
+        code: The refusal's code, which v1 answers; v1 answers a code-less refusal as an
+            ``internal`` defect.
         params: The typed facts the interface composes its sentence from (empty when none).
 
     ``detail`` and ``params`` reach the wire verbatim, so they never carry an
@@ -167,7 +163,7 @@ class AppRefusal(Exception):
         """Carry the refusal's text, its code and its facts.
 
         Args:
-            detail: The refusal's text, answered verbatim as the v0 ``detail``.
+            detail: The refusal's text, the Problem's developer line.
             code: The refusal's code, answered by v1.
             params: The typed facts of the refusal; ``None`` means none.
         """
@@ -211,12 +207,6 @@ class AppValidationError(AppRefusal):
     """The request's options failed validation."""
 
     status = 422
-
-
-class AppPreconditionRequired(AppRefusal):
-    """A precondition (a fresh dry-run) is required before the request is accepted."""
-
-    status = 428
 
 
 class AppInternalError(AppRefusal):

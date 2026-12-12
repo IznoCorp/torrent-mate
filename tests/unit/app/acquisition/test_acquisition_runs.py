@@ -9,19 +9,17 @@ the stored sets is refused, never swapped for another release.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from _repo_paths import ROOT
 
 from personalscraper.acquire.domain import WantedCandidate
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
-from personalscraper.app.acquisition.triggers import PASS_CRONS, AcquisitionRuns, PassCrons
+from personalscraper.app.acquisition.triggers import AcquisitionRuns
 from personalscraper.app.errors import AppBadRequest, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind
 from personalscraper.conf.environment import Environment
@@ -347,31 +345,18 @@ def test_a_one_off_request_is_searched_by_its_requester(world: FollowWorld) -> N
 
 
 @pytest.mark.parametrize(
-    ("environment", "cadence", "next_search"),
-    [
-        (Environment.PROD, "10 3,15 * * *", "2026-11-27T15:10:00"),
-        (Environment.STAGING, "40 3,15 * * *", "2026-11-27T15:40:00"),
-    ],
+    ("environment", "cadence"),
+    [(Environment.PROD, "10 3,15 * * *"), (Environment.STAGING, "40 3,15 * * *"), (Environment.DEV, "40 3,15 * * *")],
 )
-def test_the_status_reads_the_environments_search_cadence_and_next_search(
-    world: FollowWorld, environment: Environment, cadence: str, next_search: str
+def test_with_the_scheduler_off_no_search_is_announced(
+    world: FollowWorld, environment: Environment, cadence: str
 ) -> None:
-    """The cron the search runs on, and the next minute it matches, with its offset (row 396)."""
+    """The scheduler alone fires the passes: off, the cadence is the catalogue's and no search is announced."""
     world.clock = datetime(2026, 11, 27, 12, 0).timestamp()
 
     schedule = _triggers(world, environment).status(actor(ALICE))
 
-    assert schedule.cadence == cadence
-    assert schedule.next_search is not None
-    assert schedule.next_search.startswith(next_search)
-    assert datetime.fromisoformat(schedule.next_search).utcoffset() is not None
-
-
-def test_a_dev_instance_schedules_nothing_so_it_announces_no_next_search(world: FollowWorld) -> None:
-    """Dev has no scheduler app: the cadence is prod's search, and no search is announced."""
-    schedule = _triggers(world, Environment.DEV).status(actor(ALICE))
-
-    assert (schedule.cadence, schedule.next_search) == ("10 3,15 * * *", None)
+    assert (schedule.cadence, schedule.next_search) == (cadence, None)
 
 
 @pytest.mark.parametrize(
@@ -403,33 +388,6 @@ def test_with_the_scheduler_on_the_status_reads_the_catalogue(
 
     assert schedule.cadence == cadence
     assert (schedule.next_search or "")[:19] == (next_search or "")
-
-
-def test_the_crons_are_the_ones_pm2_runs() -> None:
-    """Prod's row mirrors ``ecosystem.config.js``: a cron moved there and not here fails."""
-    text = (ROOT / "ecosystem.config.js").read_text(encoding="utf-8")
-
-    def cron_of(job: str) -> str:
-        """The cron of one PM2 app.
-
-        Args:
-            job: ``search`` or ``grab``.
-
-        Returns:
-            Its expression.
-        """
-        pattern = rf'name: "personalscraper-{job}",.*?args: "schedule --cron \'([^\']+)\' -- {job}"'
-        found = re.search(pattern, text, re.DOTALL)
-        assert found is not None, job
-        return found.group(1)
-
-    crons = PASS_CRONS[Environment.PROD]
-    assert (crons.grab, crons.search) == (cron_of("grab"), cron_of("search"))
-
-
-def test_the_preprods_crons_are_pinned_by_their_own_values() -> None:
-    """The preprod has no PM2 app: its row keeps the times its retired apps ran at."""
-    assert PASS_CRONS[Environment.STAGING] == PassCrons(search="40 3,15 * * *", grab="50 3,15 * * *")
 
 
 def _ask(service: AcquisitionRuns, act: str, account: str, key: AcquisitionKey) -> str:

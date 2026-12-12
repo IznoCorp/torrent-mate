@@ -493,7 +493,7 @@ the page goes to the address that was asked, not `/`, and only a same-origin pat
 (`sign_in_doors.py`, driven by `design/boot/doors.js`): a visitor with no session receives nothing
 of the application, and a Plex-linked account has no other way in.
 
-**v1's own web process serves the same page** (`personalscraper web serve-v1 --interface <folder>`).
+**v1's own web process serves the same page** (`personalscraper web --interface <folder>`).
 `npm run build:app` writes it, in both languages and for each reason, beside the application's build
 (`gate_pages.py`, under `dist/gate/`), and `scripts/publish-interface.py <dist> <folder>` copies the
 build into the folder served — links followed, the mocks' artwork left out. Everything but the

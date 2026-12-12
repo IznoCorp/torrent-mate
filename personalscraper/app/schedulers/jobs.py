@@ -1,10 +1,9 @@
 """The catalogue of the scheduled jobs: each one's default cadence and nature (K8, DESIGN § 2.2).
 
 The supervisor's JOBS lane reads which jobs are heavy; its scheduler (``scheduler.py``) reads
-the cadences while ``schedules.enabled``. Prod's crons are the ones ``ecosystem.config.js`` runs.
-The preprod and dev have no PM2 schedule app: the scheduler alone fires their jobs, seven at the
-times the preprod's retired apps ran them, the five others half an hour after prod's. Dev runs
-like the preprod, at its times (operator, 2026-12-12: every environment at 100%).
+the cadences while ``schedules.enabled``: it alone fires the jobs, in every environment. The
+preprod's seven are at the times its retired PM2 apps ran them, the five others half an hour after
+prod's. Dev runs like the preprod, at its times (operator, 2026-12-12: every environment at 100%).
 """
 
 from __future__ import annotations
@@ -85,28 +84,6 @@ _SPECS: Final = (
 #: Every scheduled job, by id.
 JOBS: Final[Mapping[JobId, JobSpec]] = MappingProxyType({spec.id: spec for spec in _SPECS})
 
-
-#: The jobs ``ecosystem.config.js`` still runs under PM2, by environment (pinned by a test): they are
-#: fired whatever ``schedules.enabled``. The preprod and dev have no schedule app.
-PM2_JOBS: Final[Mapping[Environment, frozenset[JobId]]] = MappingProxyType(
-    {
-        Environment.PROD: frozenset(
-            {
-                JobId.INDEX_FULL,
-                JobId.INDEX_ENRICH,
-                JobId.BACKFILL_IDS,
-                JobId.SUGGESTIONS_REFRESH,
-                JobId.FOLLOW_DETECT,
-                JobId.SEARCH,
-                JobId.GRAB,
-                JobId.HEALTH_CHECK,
-                JobId.SEED_SWEEP,
-            }
-        ),
-        Environment.STAGING: frozenset(),
-        Environment.DEV: frozenset(),
-    }
-)
 
 #: The jobs asked as acquisition passes: they have no job body.
 PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB})

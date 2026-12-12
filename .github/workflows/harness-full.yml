@@ -71,8 +71,6 @@ jobs:
               # machine.py (« no engine command is forgotten ») imports the
               # maintenance REGISTRY and compares it with the commands drawn.
               - 'personalscraper/app/maintenance/registry.py'
-              # pwa.py (R52) compares the icons the host serves with the app's own.
-              - 'frontend/public/**'
       # A label on a head that already passed does not replay the shards. Neither
       # step may fail the job: with no proof output, the shards run.
       - uses: actions/checkout@v7

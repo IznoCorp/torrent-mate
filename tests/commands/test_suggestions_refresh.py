@@ -26,12 +26,10 @@ from personalscraper.acquire.suggestions_refresh import refresh_suggestions as _
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import Recommendation
 from personalscraper.app.acquisition.held_titles import held_titles
-from personalscraper.app.schedulers.registry import CRON_JOBS
 from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, IndexUnavailable
-from tests.indexer.test_ecosystem import _ECOSYSTEM_PATH, _get_app_by_name, _job_schedule, _parse_ecosystem_apps
 
 runner = CliRunner()
 _MODULE = "personalscraper.commands.suggestions_refresh"
@@ -488,28 +486,6 @@ class TestCommand:
         summary = json.loads(line)
         assert (summary["asked"], summary["remaining"]) == (2, 1)
         assert len(provider.calls) == 2
-
-    def test_the_scheduler_entry_its_registry_row_and_the_recorded_command_agree(
-        self, configured: Path, test_config
-    ) -> None:
-        """The PM2 app runs the command whose run row the schedulers route matches by prefix, at the cron it shows.
-
-        Three strings name one cron: the app's argv, the registry row's ``command_prefix`` and the
-        ``schedule`` label, and the command the run records. A change to one alone would leave the
-        route's ``last_run_at`` at ``None`` for ever, or show a time the cron does not fire at.
-        """
-        recorded: list[str] = []
-        _invoke(_Provider(), _FakeIndex([]), test_config=test_config, recorded=recorded)
-        (command,) = recorded
-        app_entry = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), "personalscraper-suggestions-refresh")
-        cron, job_argv = _job_schedule(app_entry)
-        row = next(job for job in CRON_JOBS if job.name == app_entry["name"])
-        minute, hour, _, _, weekday = cron.split()
-
-        assert job_argv == [command]  # the app runs the command that records the run
-        assert command.startswith(row.command_prefix)  # the route finds the run by this prefix
-        assert (weekday, f"{int(hour):02d}:{int(minute):02d}") == ("0", "05:30")
-        assert "05:30" in row.schedule and "dimanche" in row.schedule  # french-ok: the label the route serves
 
     def test_a_second_run_inside_the_period_is_fresh(self, configured: Path, test_config) -> None:
         """The politeness gate holds through the CLI; ``--force`` lifts it."""

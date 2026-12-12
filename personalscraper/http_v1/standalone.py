@@ -99,5 +99,5 @@ def build_standalone_v1_app(
     app.add_middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES)
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
     # Outside the mount: a path v1 does not own (the parent's 404) carries them too.
-    app.add_middleware(SecurityHeaders, with_policy=True)
+    app.add_middleware(SecurityHeaders)
     return app

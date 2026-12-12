@@ -8,11 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.app.errors import AppNotFound, AppPreconditionRequired, RefusalCode
+from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.rescrape import RescrapeAccepted
-from personalscraper.app.maintenance import service as maintenance_service
-from personalscraper.app.maintenance.registry import REGISTRY, canonical_options_json
+from personalscraper.app.maintenance.registry import REGISTRY
 from personalscraper.app.supervisor.model import RequestState, RunKind
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.library.world import World
@@ -187,36 +186,3 @@ def test_the_per_medium_action_is_a_write_without_dry_run() -> None:
 
     assert (action.risk, action.dry_run, action.category) == ("write", "unsupported", "analyze")
     assert [(o.name, o.type, o.required) for o in action.options] == [("item_id", "int", True)]
-
-
-def test_the_per_medium_action_is_reserved_without_a_dry_run(world: World) -> None:
-    """The reservation takes no 428 path for the per-medium action."""
-    (action,) = [a for a in REGISTRY if a.id == "library-rescrape-item"]
-
-    maintenance_service._reserve_run_row(
-        world.index.path,
-        run_uid="a" * 32,
-        action=action,
-        command=action.id,
-        options_json=canonical_options_json({"item_id": 1}),
-        dry_run=False,
-    )
-
-    assert [run[1] for run in _runs(world.index.path)] == ["library-rescrape-item"]
-
-
-def test_the_library_wide_rescrape_still_demands_a_dry_run(world: World) -> None:
-    """The old ``library-rescrape`` is destructive: its live apply still needs a fresh dry-run (428)."""
-    (action,) = [a for a in REGISTRY if a.id == "library-rescrape"]
-
-    with pytest.raises(AppPreconditionRequired):
-        maintenance_service._reserve_run_row(
-            world.index.path,
-            run_uid="b" * 32,
-            action=action,
-            command=action.id,
-            options_json=canonical_options_json({"item-id": 1}),
-            dry_run=False,
-        )
-
-    assert _runs(world.index.path) == []

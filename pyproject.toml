@@ -106,10 +106,6 @@ include = ["personalscraper*"]
 # The publication sheet's description templates are read at runtime through importlib.resources.
 "personalscraper.acquire" = ["templates/*.bbcode"]
 "personalscraper.app.store.migrations" = ["*.sql"]
-# The web UI SPA (Vite build output) is served by web/static.py. Ship whatever is
-# present under web/static/: the .gitkeep placeholder in a source checkout, or the
-# real built bundle (index.html + assets/**) after `cd frontend && npm run build`.
-"personalscraper.web" = ["static/*", "static/**/*", "static/.gitkeep"]
 # The backend translation catalogues are read at runtime through importlib.resources.
 "personalscraper.i18n" = ["fr/*.json", "en/*.json", "one_sided/*.json"]
 
@@ -150,7 +146,7 @@ ignore = ["D104"]  # D104=__init__ docstring
 # of no arm — CLAUDE.md says docstrings are mandatory on all MODULES too. Three
 # files were missing one; they have one now, and the rule is enforced.
 
-# `scripts/`, the maquette harness and `frontend/scripts/` were linted by NOTHING —
+# `scripts/` and the maquette harness were linted by NOTHING —
 # not `make lint`, not the pre-push hook, not CI — while CLAUDE.md says docstrings are
 # mandatory on all functions and methods. They are in scope now, and the rules their
 # existing code breaks are DECLARED here rather than the whole scope being ignored: a
@@ -166,7 +162,7 @@ ignore = ["D104"]  # D104=__init__ docstring
 # `personalscraper/core/` (the v1 trees): a finding there is fixed, or carries a local
 # `# noqa: <code> — <reason>` where the code is right. Every other tree DECLARES below the rules its existing
 # code still breaks, the same way as above: a new file there is held to everything else from its first line,
-# and this list can only shrink. The v0 trees (`personalscraper/web/`, `tests/`, the CLI) are not rewritten for it.
+# and this list can only shrink. The older trees (`tests/`, the CLI) are not rewritten for it.
 "personalscraper/cli.py" = ["B008", "PLC0415"]
 "personalscraper/lock.py" = ["PLC0415"]
 "personalscraper/logger.py" = ["PLC0415"]
@@ -195,7 +191,6 @@ ignore = ["D104"]  # D104=__init__ docstring
 "personalscraper/subscribers/**/*.py" = ["BLE001", "PLC0415", "RUF100"]
 "personalscraper/trailers/**/*.py" = ["B904", "C901", "PLC0415", "RUF100"]
 "personalscraper/verify/**/*.py" = ["C901", "PLC0415"]
-"personalscraper/web/**/*.py" = ["B008", "B904", "BLE001", "C901", "PLC0415", "S608", "UP042", "RUF100"]
 "tests/**/*.py" = ["B007", "B017", "B018", "B904", "B905", "BLE001", "C901", "PLC0415", "S608", "UP017", "UP031", "UP045", "UP046", "RUF100"]
 
 [tool.ruff.lint.pydocstyle]

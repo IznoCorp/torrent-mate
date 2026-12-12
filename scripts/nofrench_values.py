@@ -176,13 +176,7 @@ def check_data_attributes(violations: list[str]) -> None:
     # `design/index.html` is the application shell's markup since SP4-fin wave
     # 2, and it was read by no arm: `id="coquille"` — the React mount point —
     # sat there in French while every gate was green.
-    # And `frontend/index.html` beside it: the maquette's twin was added when
-    # `id="coquille"` was found in it, and the PRODUCTION app's own shell markup
-    # — the one actually served — was left unread by the same arm.
-    sources += [MAQUETTE / "design" / "index.html",
-                ROOT / "frontend" / "index.html"]
-    sources += [p for p in walk((ROOT / "frontend" / "src"), "*")
-                if p.is_file() and p.suffix in {".ts", ".tsx", ".css"}]
+    sources += [MAQUETTE / "design" / "index.html"]
     for path in sorted(sources):
         source = read(path)
         names = re.compile(

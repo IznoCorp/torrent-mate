@@ -1,6 +1,6 @@
 """Every library DB migration takes the indexer's lock, and run history ensures the schema.
 
-Covers: the web boot, ``MediaIndex`` and the single-item rescrape migrate through
+Covers: ``MediaIndex`` and the single-item rescrape migrate through
 :func:`personalscraper.indexer.db.ensure_library_schema` (a held ``<db>.lock`` keeps them from
 touching the store), and ``PipelineRunWriter`` ensures the schema itself on a fresh environment,
 reporting a store it cannot ensure once, not once per write.
@@ -18,12 +18,11 @@ import pytest
 
 from personalscraper import pipeline_history
 from personalscraper.app.supervisor.execution import rescrape_item
-from personalscraper.core.sqlite import SqliteSchemaNewerError, db_lock
+from personalscraper.core.sqlite import db_lock
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.db import IndexerLockError
 from personalscraper.pipeline_history import PipelineRunWriter
-from personalscraper.web.app import _apply_pending_indexer_migrations
 
 
 @pytest.fixture(autouse=True)
@@ -75,46 +74,6 @@ def _config_for(db_path: Path) -> MagicMock:
     config = MagicMock()
     config.indexer.db_path = db_path
     return config
-
-
-def test_web_boot_migration_waits_on_the_indexer_lock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, logged_events
-) -> None:  # type: ignore[no-untyped-def]
-    """A held lock keeps the web boot off the store: fail-soft, one error event, store untouched."""
-    monkeypatch.delenv("PERSONALSCRAPER_WEB_ROLE", raising=False)
-    db_path = _empty_store(tmp_path / "library.db")
-    with db_lock(db_path), logged_events() as logs:
-        _apply_pending_indexer_migrations(_config_for(db_path))
-    assert _version(db_path) == 0
-    assert [e["event"] for e in logs if e["log_level"] == "error"] == ["web_boot_migrate_failed"]
-
-
-def test_web_boot_migration_still_fails_closed_on_a_newer_store(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The newer-schema refusal is still raised through the shared function."""
-    monkeypatch.delenv("PERSONALSCRAPER_WEB_ROLE", raising=False)
-    db_path = _empty_store(tmp_path / "library.db")
-    conn = sqlite3.connect(str(db_path))
-    conn.execute("PRAGMA user_version = 9999")
-    conn.close()
-    with pytest.raises(SqliteSchemaNewerError):
-        _apply_pending_indexer_migrations(_config_for(db_path))
-    assert _version(db_path) == 9999
-
-
-def test_web_boot_still_fails_closed_on_a_newer_store_while_the_lock_is_held(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The newer-schema refusal does not depend on the lock: a held lock never turns it fail-soft."""
-    monkeypatch.delenv("PERSONALSCRAPER_WEB_ROLE", raising=False)
-    db_path = _empty_store(tmp_path / "library.db")
-    conn = sqlite3.connect(str(db_path))
-    conn.execute("PRAGMA user_version = 9999")
-    conn.close()
-    with db_lock(db_path), pytest.raises(SqliteSchemaNewerError):
-        _apply_pending_indexer_migrations(_config_for(db_path))
-    assert _version(db_path) == 9999
 
 
 def test_media_index_migration_waits_on_the_indexer_lock(tmp_path: Path) -> None:

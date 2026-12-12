@@ -27,7 +27,7 @@ run_check() {
   rm -f "$output"
 }
 
-run_check "ruff check"          uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/harness/ frontend/scripts/
+run_check "ruff check"          uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/harness/
 run_check "ruff format --check" uv run --locked --extra dev ruff format --check personalscraper/ tests/
 run_check "mypy"                uv run --locked --extra dev mypy personalscraper/
 

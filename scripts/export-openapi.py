@@ -1,30 +1,20 @@
 #!/usr/bin/env python3
-"""Export the FastAPI OpenAPI schemas to ``frontend/openapi.json`` (v0) and ``contract/openapi.generated.json`` (v1).
+"""Export v1's OpenAPI schema to ``contract/openapi.generated.json``.
 
-Boots the TorrentMate web application via :func:`create_app` with a minimal
-in-memory configuration (no real config/ directory, no network, no Redis) and
-writes ``app.openapi()`` to disk.
+Builds the v1 application (``create_v1_app``) over a minimal in-memory configuration
+(no real config/ directory, no network, no Redis) and writes its ``openapi()`` to disk.
 
 Usage::
 
-    python scripts/export-openapi.py        # v0, to frontend/openapi.json
-    python scripts/export-openapi.py --v1   # v1, to contract/openapi.generated.json
-
-``--v1`` writes the v1 sub-application's own document (``create_v1_app``), built
-from the same minimal configuration whatever ``web.v1_enabled`` says: v1 is checked
-against the contract before any instance mounts it.
+    python scripts/export-openapi.py
 
 The output is deterministic: the same set of routes produces byte-identical
-JSON (``sort_keys=True``, ``indent=2``).
-
-This script exists so that the frontend can generate typed API bindings from
-the committed schema without a running server.  CI verifies freshness via
-``git diff --exit-code frontend/openapi.json contract/openapi.generated.json``.
+JSON (``sort_keys=True``, ``indent=2``). CI verifies freshness via
+``git diff --exit-code contract/openapi.generated.json``.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import tempfile
 from pathlib import Path
@@ -50,7 +40,6 @@ from personalscraper.conf.models.web import WebConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import create_v1_app
-from personalscraper.web.app import create_app
 
 # Matches tests/fixtures/config.py — same canonical staging layout so the
 # Config validates cleanly.
@@ -79,7 +68,7 @@ def _build_minimal_config(tmpdir: Path) -> Config:
             synthetic filesystem paths.
 
     Returns:
-        A validated ``Config`` instance ready for ``create_app``.
+        A validated ``Config`` instance ready for ``create_v1_app``.
     """
     data_dir = tmpdir / ".data"
     environment = current_environment()
@@ -159,33 +148,21 @@ def _build_minimal_config(tmpdir: Path) -> Config:
 
 
 def main() -> None:
-    """Export v0's OpenAPI schema, or v1's with ``--v1``."""
-    parser = argparse.ArgumentParser(description="Export an OpenAPI schema for the frontend.")
-    parser.add_argument(
-        "--v1", action="store_true", help="export the v1 sub-application to contract/openapi.generated.json"
-    )
-    arguments = parser.parse_args()
-    repo_root = Path(__file__).resolve().parent.parent
-    output_path = SERVED_CONTRACT if arguments.v1 else repo_root / "frontend" / "openapi.json"
-
+    """Export v1's OpenAPI schema."""
     with tempfile.TemporaryDirectory(prefix="openapi_export_") as tmpdir:
         config = _build_minimal_config(Path(tmpdir))
         settings = Settings(_env_file=None)  # type: ignore[call-arg]
-        if arguments.v1:
-            services = build_app_services(config, settings, event_bus=EventBus())
-            try:
-                schema = create_v1_app(config, settings, services).openapi()
-            finally:
-                services.close()
-        else:
-            schema = create_app(config, settings).openapi()
+        services = build_app_services(config, settings, event_bus=EventBus())
+        try:
+            schema = create_v1_app(config, settings, services).openapi()
+        finally:
+            services.close()
 
-    output_path.write_text(
+    SERVED_CONTRACT.write_text(
         json.dumps(schema, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    print(f"OpenAPI schema written to {output_path}")
-
+    print(f"OpenAPI schema written to {SERVED_CONTRACT}")
 
 if __name__ == "__main__":
     main()

@@ -4,8 +4,7 @@ The application owns them for the reason it owns compression: they must survive 
 reconfiguration, and it is the application that knows what it serves.
 
 The ``Content-Security-Policy`` is the operator's ruling (``'self'`` plus a closed list), and
-it is v1's and the design host's alone: v0's pages (``frontend/``) die at the switchover and
-are not under it, so the v0 application does not ask the middleware for it.
+it is v1's and the design host's.
 """
 
 from __future__ import annotations
@@ -39,25 +38,20 @@ CONTENT_SECURITY_POLICY: Final[str] = (
 
 
 class SecurityHeaders:
-    """Pure ASGI middleware adding :data:`SECURITY_HEADERS` to every HTTP response.
+    """Pure ASGI middleware adding :data:`SECURITY_HEADERS` and the policy to every HTTP response.
 
     A header a route already set is kept: the middleware only fills what is missing, so the
     same middleware may wrap a mounted application and its parent without doubling a value.
     """
 
-    def __init__(self, app: ASGIApp, *, with_policy: bool = False) -> None:
+    def __init__(self, app: ASGIApp) -> None:
         """Wrap an application.
 
         Args:
             app: The inner ASGI application.
-            with_policy: Whether the responses also carry :data:`CONTENT_SECURITY_POLICY`; off for
-                v0, whose pages are not under it.
         """
         self.app = app
-        self.headers = {
-            **SECURITY_HEADERS,
-            **({"Content-Security-Policy": CONTENT_SECURITY_POLICY} if with_policy else {}),
-        }
+        self.headers = {**SECURITY_HEADERS, "Content-Security-Policy": CONTENT_SECURITY_POLICY}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass the call on, adding the headers at the response start.

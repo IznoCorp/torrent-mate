@@ -1,29 +1,11 @@
-"""Self-managed cron loop — ``personalscraper schedule --cron EXPR -- JOB...``.
+"""Cron expressions: :func:`next_fire`, the next minute a 5-field expression matches.
 
-Replaces PM2's ``cron_restart`` for the scheduled jobs of ``ecosystem.config.js``.
-PM2 6.0.8's cron ticks TWICE around a boundary (10:59:59 then 11:00:00) and its
-second tick SIGINT-kills the run the first had started a second earlier (25
-health-check, 4 search, 4 grab and 1 follow-detect runs cut on 2026-10-02).
-
-Here PM2 only keeps ONE long-lived loop alive per job (``autorestart: true``, no
-``cron_restart``). The loop sleeps to the next matching minute, runs the job to its
-end in a child process, and only then looks for the next minute — so a boundary
-fires once, never early, and never while a run is still going.
+Read by the supervisor's scheduler, the system's reads and the configuration's schedules.
 """
 
 from __future__ import annotations
 
-import signal
-import subprocess
-import sys
-import threading
-from collections.abc import Callable
 from datetime import datetime, timedelta
-from types import FrameType
-
-from personalscraper.logger import get_logger
-
-log = get_logger(__name__)
 
 #: (low, high) bounds of the five cron fields: minute, hour, day of month, month, day of week.
 #: Day of week accepts 0-7 (0 and 7 are Sunday).
@@ -31,9 +13,6 @@ _BOUNDS: tuple[tuple[int, int], ...] = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 
 
 #: A search for the next minute gives up after this many days (a Feb 30 never matches).
 _HORIZON_DAYS = 366 * 5
-
-#: Longest single sleep: a clock that jumps (NTP, wake from sleep) is re-read at least this often.
-_MAX_SLEEP_SECONDS = 60.0
 
 
 def _parse_field(field: str, low: int, high: int) -> frozenset[int]:
@@ -134,99 +113,3 @@ def next_fire(cron: str, after: datetime) -> datetime:
             continue
         return candidate
     raise ValueError(f"cron expression {cron!r} never matches")
-
-
-def run_schedule(
-    cron: str,
-    job_argv: list[str],
-    *,
-    clock: Callable[[], datetime],
-    sleep: Callable[[float], None],
-    run: Callable[[list[str]], int],
-    stop: Callable[[], bool],
-) -> None:
-    """Run ``job_argv`` at every boundary of ``cron`` until ``stop()`` is true.
-
-    Each iteration waits for the boundary (re-reading the clock after every sleep, so
-    a timer that wakes early never fires early), runs the job to its end, then looks
-    for the next boundary strictly after the LATER of "the one just run" and "now" —
-    a second tick at the same boundary, or a boundary that fell inside a long run, can
-    therefore never start a second run.
-
-    Args:
-        cron: A 5-field cron expression.
-        job_argv: CLI arguments of the job (what follows ``personalscraper``).
-        clock: Returns the current local time.
-        sleep: Sleeps that many seconds (may return early).
-        run: Runs the job to its end and returns its exit code.
-        stop: Polled between sleeps and after each run; true ends the loop.
-
-    Raises:
-        ValueError: If ``cron`` is malformed (raised before the first sleep).
-    """
-    after = clock()
-    next_fire(cron, after)  # fail at start on a bad expression, not silently never
-    while not stop():
-        fire = next_fire(cron, after)
-        while not stop() and clock() < fire:
-            sleep(min((fire - clock()).total_seconds(), _MAX_SLEEP_SECONDS))
-        if stop():
-            return
-        log.info("scheduled_run_start", cron=cron, job=job_argv, fire=fire.isoformat())
-        code = run(job_argv)
-        log.info("scheduled_run_end", cron=cron, job=job_argv, exit_code=code)
-        after = max(fire, clock())
-
-
-def run_job(argv: list[str]) -> int:
-    """Run one job as ``python -m personalscraper ARGV`` and wait for it.
-
-    The child inherits the environment (``PERSONALSCRAPER_CONFIG``) and the cwd. A
-    stop signal received by the loop is forwarded to the child by :func:`serve`.
-
-    Args:
-        argv: CLI arguments of the job.
-
-    Returns:
-        The child's exit code.
-    """
-    child = subprocess.Popen([sys.executable, "-m", "personalscraper", *argv])  # fixed argv, no shell
-    _CURRENT_CHILD.append(child)
-    try:
-        return child.wait()
-    finally:
-        _CURRENT_CHILD.remove(child)
-
-
-#: The job child being waited on, if any — so the stop signal can be relayed to it.
-_CURRENT_CHILD: list[subprocess.Popen[bytes]] = []
-
-
-def serve(cron: str, job_argv: list[str]) -> int:
-    """Run the loop on the real clock until SIGINT/SIGTERM; a stop is relayed to a running job.
-
-    Args:
-        cron: A 5-field cron expression.
-        job_argv: CLI arguments of the job.
-
-    Returns:
-        0 once stopped by a signal.
-
-    Raises:
-        ValueError: If ``cron`` is malformed.
-    """
-    stopped = threading.Event()
-
-    def on_signal(signum: int, _frame: FrameType | None) -> None:
-        stopped.set()  # also wakes the sleep below at once, well inside PM2's kill_timeout
-        for child in _CURRENT_CHILD:
-            child.send_signal(signum)
-
-    signal.signal(signal.SIGTERM, on_signal)
-    signal.signal(signal.SIGINT, on_signal)
-
-    def sleep(seconds: float) -> None:
-        stopped.wait(seconds)
-
-    run_schedule(cron, job_argv, clock=datetime.now, sleep=sleep, run=run_job, stop=stopped.is_set)
-    return 0

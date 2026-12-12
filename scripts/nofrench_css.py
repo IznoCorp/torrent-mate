@@ -23,7 +23,7 @@ from _repo_paths import DESIGN, DESIGN_SRC
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
     walk,
-    EXTRACTED_CSS, FROZEN_IDENTIFIERS, REGIONS, ROOT, examined,
+    FROZEN_IDENTIFIERS, REGIONS, ROOT, examined,
     french_only, french_tokens_in, has_accent, read, relative, split_identifier,
 )
 
@@ -147,14 +147,11 @@ def check_custom_properties(violations: list[str]) -> None:
     """
     # EVERY place a custom property can be DECLARED, not just the two obvious
     # ones. The first scope read `refonte.html` + `src/styles/**` and stopped
-    # there, which left four tracked component stylesheets and the shell's own
-    # document outside — narrower than arm 7, which already walks all of
-    # `frontend/src`. A scope that is narrower than its sibling's is a hole
-    # nobody chose.
+    # there, which left the shell's own document outside. A scope that is
+    # narrower than its sibling's is a hole nobody chose.
     sheets = [p for p in (DESIGN / "index.html",)
               if p.exists()]
-    sheets += sorted(walk((ROOT / "frontend" / "src"), "*.css"))
-    sheets += sorted(walk((ROOT / "frontend" / "src"), "*.tsx"))
+    sheets += sorted(walk(DESIGN_SRC, "*.css"))
     sheets += [p for p in walk(DESIGN_SRC, "*.tsx")]
     for path in sheets:
         source = read(path)

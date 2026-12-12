@@ -24,14 +24,12 @@ it, so an arm added without a heading here fails the gate:
    that NAMES a frozen thing (`MAQUETTE`) inherits that thing's reason, and two
    tokens are read differently depending on where they sit (`TOKENS_BY_SCOPE`).
 3. **File names** — every path SEGMENT, tracked or merely present, under
-   `frontend/`, `scripts/`, `personalscraper/` and `tests/`. This is the arm that
+   `scripts/`, `personalscraper/` and `tests/`. This is the arm that
    keeps the rule alive for files created later, anywhere. `docs/` is NOT read:
    dated records keep the names they were written with, and rewriting a record
    would falsify it.
 4. **Class names** — `class X` declarations, and the CSS classes the maquette
-   DECLARES (`design/src/styles/*.css`) plus the app's own stylesheets
-   (`frontend/src/styles/ps/*.css`) — which are no longer extracted from it:
-   that machinery went on 2026-08-20, the maquette REPLACES the app. A class name is one name shared by four
+   DECLARES (`design/src/styles/*.css`). A class name is one name shared by four
    worlds, which is why it gets an arm of its own.
 5. **Unread JavaScript** — a `.js` under the shell that every other arm's globs
    walk past. None is allowed there since the legacy engine was deleted; one
@@ -52,10 +50,8 @@ it, so an arm added without a heading here fails the gate:
    does not. Fail-soft when `aspell` is absent, and it SAYS so: absence must
    never read as cleanliness. Body in `nofrench_dictionary.py` — it is the one
    arm whose oracle comes from outside this repository.
-9. **App interface text** — `frontend/src` is exempt by the operator's ruling,
-   and the exemption is a RATCHET: the French there is counted and refused to
-   grow. Beside it, the strings of `design/index.html`'s markup — the splash,
-   the sign-in gate, the install proposal, kept there by decision
+9. **Shell markup text** — the strings of `design/index.html`'s markup — the
+   splash, the sign-in gate, the install proposal, kept there by decision
    (`app/entry.ts`) — are counted as read by no arm, so a green run is never
    cited as having read them (B-390). Body in `nofrench_ratchets.py`.
 10. **Test prose** — the French in `tests/`, counted and held to a baseline.
@@ -145,7 +141,7 @@ from nofrench_scan import (  # noqa: E402
 # Arms 10 and 11 — the two that COUNT rather than refuse. They stay in `ARMS`;
 # only their bodies live next door, where that module's header says why.
 from nofrench_ratchets import (  # noqa: E402
-    check_app_interface_text, check_test_prose, jsx_text,
+    check_shell_markup_text, check_test_prose,
 )
 # Arms 14 and 15 — the backend's two counting ratchets, one module like 10 and 11.
 from nofrench_backend import (  # noqa: E402
@@ -172,7 +168,6 @@ from nofrench_dictionary import check_dictionary  # noqa: E402
 from nofrench_shell import check_shell_scripts  # noqa: E402
 from nofrench_lexicon import (  # noqa: E402
     walk,
-    EXTRACTED_CSS,
     FRENCH_TOKENS, FROZEN_IDENTIFIERS, FROZEN_PATH_SEGMENTS, HARNESS, MAQUETTE,
     REGIONS, ROOT, SCRIPTS, SHELL, deaccent, french_tokens_in,
     french_tokens_in_flat, has_accent, read, relative, scope_of,
@@ -309,11 +304,6 @@ def check_identifiers(violations: list[str]) -> None:
               + sorted(walk(HARNESS, "*.py", recursive=False))
               + [p for p in sorted(walk(SCRIPTS, "*.py"))
                  if p.name not in SELF]
-              # `frontend/scripts/` is not `scripts/`, and that one letter of
-              # scope left an entire tool — 18 French names, `SORTIE`, `JAUNE`,
-              # `anneau_depuis_staging` — outside every arm while the gate
-              # reported no violation.
-              + sorted(walk((ROOT / "frontend" / "scripts"), "*.py", recursive=False))
               + sorted(walk((ROOT / "personalscraper"), "*.py"))
               + sorted(walk((ROOT / "tests"), "*.py")))
     for path in python:
@@ -331,8 +321,6 @@ def check_identifiers(violations: list[str]) -> None:
 
     web = [p for p in walk(SHELL, "*") if p.is_file() and p.suffix in {".ts", ".tsx"}]
     web += sorted(walk(HARNESS, "*.mjs", recursive=False))
-    web += [p for p in walk((ROOT / "frontend" / "src"), "*")
-            if p.is_file() and p.suffix in {".ts", ".tsx"}]
     for path in sorted(web):
         if "i18n" in path.parts:
             continue
@@ -397,8 +385,6 @@ def check_class_names(violations: list[str]) -> None:
     code_class = re.compile(r"\bclass\s+(?P<name>[A-Za-z_$][\w$À-ɏ]*)")
     typescript = [p for p in walk(SHELL, "*")
                   if p.is_file() and p.suffix in {".ts", ".tsx"}]
-    typescript += [p for p in walk((ROOT / "frontend" / "src"), "*")
-                   if p.is_file() and p.suffix in {".ts", ".tsx"}]
     for path in sorted(typescript):
         source = read(path)
         for match in code_class.finditer(source):
@@ -411,13 +397,6 @@ def check_class_names(violations: list[str]) -> None:
                     f"{relative(path)}:{line_no}: French class name {name!r} "
                     f"({', '.join(hits) or 'accented'})")
 
-    # `rglob`, and the whole styles tree: `ps/tokens/` holds six real
-    # stylesheets and `globals.css` sits beside `ps/`, all of them unread while
-    # the arm globbed one directory one level deep.
-    # Every stylesheet under `frontend/src`, not only those under `styles/`:
-    # four sit beside the component they dress (`ds/LogLine.css`,
-    # `ds/StatPanel.css`, `ds/StatusDot.css`, `pipeline/PipelineStepper.css`)
-    # and declared 49 class names no arm read.
     # THE MAQUETTE'S STYLESHEETS, ALL OF THEM. This read `refonte.html` alone,
     # which was the whole of the prototype's CSS until L07 converted it — the
     # fragment is gone, and the classes that remain declared live in
@@ -426,21 +405,18 @@ def check_class_names(violations: list[str]) -> None:
     # violation` means nothing » is this guard working, not failing.
     maquette_styles = sorted(
         walk((DESIGN_SRC / "styles"), "*.css", recursive=False))
-    sheets = (maquette_styles
-              + sorted(walk((ROOT / "frontend" / "src"), "*.css")))
-    for path in sheets:
+    for path in maquette_styles:
         if not path.is_file():
             continue
         source = read(path)
         declared = declared_css_classes(source)
-        scope = "maquette" if path in maquette_styles else "app"
         # REGISTERED UNCONDITIONALLY. Guarding this with `if declared:` is what
         # a scope needs in order to disappear quietly, and a scope that
         # disappears is exactly what the vacuity check exists to catch: move
         # `src/styles/` one directory down and the glob stops matching, the
         # counter stays at zero, and the arm reports « no violation » over a
         # tree it never opened.
-        examined["declared CSS classes / " + scope] += len(declared)
+        examined["declared CSS classes / maquette"] += len(declared)
         for name, line_no in declared.items():
             if allowed_class(name, allowed):
                 continue
@@ -627,7 +603,7 @@ ARMS: tuple[tuple[object, str], ...] = (
     (check_data_attributes, "`data-*` names"),
     (check_shell_scripts, "Shell scripts"),
     (check_dictionary, "Dictionary"),
-    (check_app_interface_text, "App interface text"),
+    (check_shell_markup_text, "Shell markup text"),
     (check_test_prose, "Test prose"),
     (check_custom_properties, "Custom-property names"),
     (check_state_identifiers, "Named-state ids"),

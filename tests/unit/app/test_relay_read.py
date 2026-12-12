@@ -9,10 +9,34 @@ from typing import Any
 import fakeredis
 import pytest
 
-from personalscraper.app.relay import ConnectionRegistry, init_redis_pool, read_stream_loop
+from personalscraper.app.relay import init_redis_pool, read_stream_loop
 from personalscraper.conf.models.web import WebConfig
 
 STREAM_KEY = "personalscraper:events"
+
+
+class _Sockets:
+    """A broadcaster fanning each message out to the sockets added to it."""
+
+    def __init__(self) -> None:
+        self._sockets: list[Any] = []
+
+    def add(self, socket: Any) -> None:
+        """Add a socket.
+
+        Args:
+            socket: Anything with an async ``send_json``.
+        """
+        self._sockets.append(socket)
+
+    async def broadcast(self, msg: dict[str, Any]) -> None:
+        """Send *msg* to every socket.
+
+        Args:
+            msg: The message.
+        """
+        for socket in self._sockets:
+            await socket.send_json(msg)
 
 
 @pytest.mark.real_redis
@@ -32,7 +56,7 @@ def test_the_relays_client_waits_longer_than_one_read() -> None:
 
     async def _run() -> float | None:
         with pytest.raises(asyncio.CancelledError):
-            await read_stream_loop(_OneRead(), ConnectionRegistry(), STREAM_KEY)  # type: ignore[arg-type]
+            await read_stream_loop(_OneRead(), _Sockets(), STREAM_KEY)  # type: ignore[arg-type]
         pool = await init_redis_pool(WebConfig())
         return pool.connection_pool.make_connection().socket_timeout
 
@@ -71,7 +95,7 @@ def test_an_entry_added_while_no_read_waits_is_delivered(fails: bool) -> None:
             return None
 
         redis.xread = _first_read_misses_the_entry  # type: ignore[method-assign]
-        registry = ConnectionRegistry()
+        registry = _Sockets()
         socket = _Socket()
         registry.add(socket)
         task = asyncio.create_task(read_stream_loop(redis, registry, STREAM_KEY))

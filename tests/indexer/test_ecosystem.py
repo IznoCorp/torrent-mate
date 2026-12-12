@@ -1,12 +1,11 @@
 """Static drift guards for PM2 ecosystem.config.js (Phase 8 cutover).
 
 Validates that the PM2 ecosystem file at the repo root stays in sync with the
-design: prod's apps (watch daemon + nine scheduled jobs + web + autodeploy) and the preprod's
-(its web + its watcher, which runs the supervisor that fires its scheduled jobs: K8, DESIGN § 2.2),
-correct ``interpreter`` / ``script`` / ``cwd``, scheduled jobs on the self-managed
-``schedule`` loop (never PM2's ``cron_restart``, which fires twice at a boundary and kills
-the run it just started), valid cron expressions, and the ENV-SEP invariant that
-every daemon/cron runs from the PROD clone — never the dev checkout.
+design: prod's apps (v1's web + supervisor + autodeploy) and the preprod's (its web + its
+watcher, which runs the supervisor that fires its scheduled jobs: K8, DESIGN § 2.2), correct
+``interpreter`` / ``script`` / ``cwd``, never PM2's ``cron_restart`` (which fires twice at a
+boundary and kills the run it just started), and the ENV-SEP invariant that no app runs from
+the dev checkout.
 
 Test strategy:
     Parse ``ecosystem.config.js`` pragmatically from Python — regex-based
@@ -20,14 +19,9 @@ Test strategy:
 from __future__ import annotations
 
 import re
-import shlex
 from pathlib import Path
 
 import pytest
-
-from personalscraper.app.schedulers.jobs import JOBS
-from personalscraper.conf.models.schedules import JobId
-from personalscraper.scheduler import _parse as scheduler_parse
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -40,17 +34,6 @@ _HOME = str(Path.home())
 
 _EXPECTED_APP_NAMES = frozenset(
     {
-        "personalscraper-watch",
-        "personalscraper-index-full",
-        "personalscraper-index-enrich",
-        "personalscraper-backfill-ids",
-        "personalscraper-suggestions-refresh",
-        "personalscraper-follow-detect",
-        "personalscraper-search",
-        "personalscraper-grab",
-        "personalscraper-health-check",
-        "personalscraper-seed-sweep",
-        "torrentmate-web",
         "torrentmate-web-staging",
         "torrentmate-autodeploy",
         "personalscraper-preprod-watch",
@@ -62,29 +45,6 @@ _EXPECTED_APP_NAMES = frozenset(
 #: Apps whose ``script`` is NOT the personalscraper Python CLI (so their
 #: ``interpreter`` is not ``"none"``). The autodeploy poller is a bash script.
 _NON_PYTHON_APP_NAMES = frozenset({"torrentmate-autodeploy"})
-
-#: ENV-SEP canonical paths — every daemon/cron runs from the PROD clone, decoupled
-#: from the dev checkout (so a cron never executes an in-flight feature branch).
-_PROD_CLONE = f"{_HOME}/deploy/torrentmate"
-_PROD_BIN = f"{_HOME}/deploy/torrentmate-venv/bin/personalscraper"
-_CANONICAL_CONFIG = f"{_HOME}/.torrentmate/config"
-
-#: Python daemon/cron apps — all run the prod-clone venv binary from the prod-clone
-#: cwd with the canonical config dir passed explicitly (ENV-SEP). The web apps run
-#: from their OWN clones (tested in :func:`test_web_apps_run_from_their_deploy_clones`).
-_SCHEDULED_JOB_NAMES = frozenset(
-    {
-        "personalscraper-index-full",
-        "personalscraper-index-enrich",
-        "personalscraper-backfill-ids",
-        "personalscraper-suggestions-refresh",
-        "personalscraper-follow-detect",
-        "personalscraper-search",
-        "personalscraper-grab",
-        "personalscraper-health-check",
-        "personalscraper-seed-sweep",
-    }
-)
 
 #: The preprod's watcher daemon: triages the preprod's own grabs, scoped to its qBittorrent category.
 _PREPROD_WATCH = "personalscraper-preprod-watch"
@@ -110,22 +70,6 @@ _APP_CONFIG = f"{_HOME}/.torrentmate/config-prod"
 _APP_ENV_FILE = f"{_HOME}/.torrentmate/.env-prod"
 _APP_WEB = "torrentmate-app"
 _APP_SUPERVISOR = "torrentmate-supervisor"
-
-_PROD_PYTHON_APP_NAMES = frozenset(
-    {
-        "personalscraper-watch",
-        "personalscraper-index-full",
-        "personalscraper-index-enrich",
-        "personalscraper-backfill-ids",
-        "personalscraper-suggestions-refresh",
-        "personalscraper-follow-detect",
-        "personalscraper-search",
-        "personalscraper-grab",
-        "personalscraper-health-check",
-        "personalscraper-seed-sweep",
-    }
-)
-
 
 # ---------------------------------------------------------------------------
 # Parsing helpers
@@ -259,28 +203,6 @@ def _get_app_by_name(apps: list[dict[str, object]], name: str) -> dict[str, obje
     return next(a for a in apps if a["name"] == name)
 
 
-def _job_schedule(app: dict[str, object]) -> tuple[str, list[str]]:
-    """Split a scheduled job's ``args`` into its cron expression and the CLI job it runs.
-
-    A scheduled job is ``schedule --cron '<expr>' -- <job args>``: the self-managed loop
-    (``personalscraper/scheduler.py``) that replaced PM2's ``cron_restart``.
-
-    Args:
-        app: A parsed app dict.
-
-    Returns:
-        ``(cron expression, job argv)``.
-
-    Raises:
-        AssertionError: If the args are not in the ``schedule`` shape.
-    """
-    argv = shlex.split(str(app.get("args", "")))
-    name = app["name"]
-    assert argv[:2] == ["schedule", "--cron"], f"{name}: args must start with 'schedule --cron', got {app['args']!r}"
-    assert argv[3] == "--", f"{name}: the job must follow '--', got {app.get('args')!r}"
-    return argv[2], argv[4:]
-
-
 # ---------------------------------------------------------------------------
 # Tests — file-level existence & structure
 # ---------------------------------------------------------------------------
@@ -323,30 +245,6 @@ def test_every_app_has_interpreter_none(app_name: str) -> None:
     apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
     app = _get_app_by_name(apps, app_name)
     assert app.get("interpreter") == "none", f"{app_name}: interpreter must be 'none', got {app.get('interpreter')!r}"
-
-
-@pytest.mark.parametrize("app_name", sorted(_PROD_PYTHON_APP_NAMES))
-def test_python_daemons_run_from_prod_clone(app_name: str) -> None:
-    """ENV-SEP: every python daemon/cron runs the PROD clone's venv binary + cwd.
-
-    The crons/watch used to run from the dev checkout via the pyenv editable install
-    (``cwd: __dirname``), so they executed whatever feature branch dev happened to be
-    on — a version-skew hazard against the shared ``library.db``. They now run the prod
-    clone binary + cwd with the canonical config dir passed explicitly.
-
-    Args:
-        app_name: Name of the app under test.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    app = _get_app_by_name(apps, app_name)
-    assert app.get("script") == _PROD_BIN, (
-        f"{app_name}: script must be the prod-clone venv binary, got {app.get('script')!r}"
-    )
-    assert app.get("cwd") == _PROD_CLONE, f"{app_name}: cwd must be the prod clone, got {app.get('cwd')!r}"
-    assert app.get("PERSONALSCRAPER_CONFIG") == _CANONICAL_CONFIG, (
-        f"{app_name}: PERSONALSCRAPER_CONFIG must be the canonical config dir, "
-        f"got {app.get('PERSONALSCRAPER_CONFIG')!r}"
-    )
 
 
 def test_no_app_runs_from_the_dev_checkout() -> None:
@@ -409,232 +307,6 @@ def test_every_engine_app_names_prod_explicitly() -> None:
     assert missing == [], f"app(s) that do not set PERSONALSCRAPER_ENV=prod: {missing}"
 
 
-# ---------------------------------------------------------------------------
-# Tests — watch daemon specifics
-# ---------------------------------------------------------------------------
-
-
-def test_watch_app_args() -> None:
-    """``personalscraper-watch`` must have ``args: "watch"``."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    watch = _get_app_by_name(apps, "personalscraper-watch")
-    assert watch.get("args") == "watch", f"watch app: expected args 'watch', got {watch.get('args')!r}"
-
-
-def test_watch_app_autorestart_true() -> None:
-    """``personalscraper-watch`` must have ``autorestart: true``."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    watch = _get_app_by_name(apps, "personalscraper-watch")
-    assert watch.get("autorestart") is True, f"watch app: expected autorestart=true, got {watch.get('autorestart')!r}"
-
-
-def test_watch_app_no_cron_restart() -> None:
-    """``personalscraper-watch`` must NOT have ``cron_restart`` (it is a daemon)."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    watch = _get_app_by_name(apps, "personalscraper-watch")
-    assert "cron_restart" not in watch, "watch app must not have cron_restart (it is a daemon, not a cron job)"
-
-
-def test_watch_app_has_kill_timeout_30000() -> None:
-    """``personalscraper-watch`` must have ``kill_timeout: 30000`` for graceful SIGTERM shutdown.
-
-    The 30 s grace window covers the 1 s interruptible-sleep slice granularity
-    plus the ``finally`` block (context close + shutdown log) before PM2
-    escalates to SIGKILL.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    watch = _get_app_by_name(apps, "personalscraper-watch")
-    assert watch.get("kill_timeout") == 30000, (
-        f"watch app: expected kill_timeout=30000, got {watch.get('kill_timeout')!r}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Tests — full-scan cron specifics
-# ---------------------------------------------------------------------------
-#
-# `full` is the ONLY mode that retires a file the filesystem no longer has: miss
-# strikes are raised there alone, and three of them tombstone a row. Nothing
-# scheduled it until 2026-09-04, so rows for paths deleted or renamed months ago
-# sat in the index indefinitely. Each argument below is a decision, and each is
-# pinned because losing it silently un-does the schedule.
-
-
-@pytest.mark.parametrize("app_name", sorted(_SCHEDULED_JOB_NAMES))
-def test_scheduled_job_runs_on_the_self_managed_loop(app_name: str) -> None:
-    """A scheduled job never uses PM2's ``cron_restart``: it is one long-lived ``schedule`` loop.
-
-    PM2 6.0.8's ``cron_restart`` ticks twice around a boundary (10:59:59 then 11:00:00)
-    and the second tick SIGINT-kills the run the first started — 25 health-check, 4
-    search, 4 grab and 1 follow-detect runs were cut on 2026-10-02. The loop
-    (``personalscraper schedule``) fires once per boundary and never while a run is going,
-    so PM2 only keeps it alive (``autorestart: true``) and must not also schedule it.
-
-    Args:
-        app_name: Name of the scheduled app under test.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    app = _get_app_by_name(apps, app_name)
-    assert "cron_restart" not in app, f"{app_name}: cron_restart double-ticks and kills the run it started"
-    assert app.get("autorestart") is True, f"{app_name}: the loop must be kept alive (autorestart=true)"
-    assert app.get("restart_delay") == 60000, f"{app_name}: a loop that dies at start must not spin"
-    assert app.get("kill_timeout") == 30000, f"{app_name}: stop must let the running job finish its shutdown"
-    cron, job = _job_schedule(app)
-    assert _is_valid_cron_5field(cron), f"{app_name}: '{cron}' is not a valid 5-field cron expression"
-    assert job, f"{app_name}: no job after '--'"
-
-
-def test_index_full_app_cron_is_valid_5field_on_monday() -> None:
-    """Monday small hours: the walk ends long before 03:00, and 05:00 reclaims its memory.
-
-    Measured 2026-09-04: 22 min 00 over 97 672 files. Starting at 01:00 leaves
-    1 h 38 before ``follow-detect``, and the weekly 05:00 reboot reclaims the wired
-    memory the walk grows — which is why Monday beats Sunday evening.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    full = _get_app_by_name(apps, "personalscraper-index-full")
-    cron, _ = _job_schedule(full)
-    assert _is_valid_cron_5field(cron), f"index-full app: cron '{cron}' is not a valid 5-field expression"
-    fields = cron.strip().split()
-    assert fields[4] == "1", f"index-full app: day-of-week must be Monday (1), got '{fields[4]}'"
-    assert fields[1] == "1", f"index-full app: hour must be 01, got '{fields[1]}'"
-
-
-def test_index_full_app_runs_without_a_time_budget() -> None:
-    """``--no-budget`` is load-bearing, not decoration.
-
-    The walk takes 22 min against the 1800 s default — a 27 % margin, and a slower
-    night would truncate it. A truncated walk no longer strikes anything (the
-    run-level guard in ``library_index_command``), so the failure mode is a wasted
-    pass rather than a false tombstone; but a pass that completes is the entire
-    point of scheduling one.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    full = _get_app_by_name(apps, "personalscraper-index-full")
-    args = " ".join(_job_schedule(full)[1])
-    assert isinstance(args, str), f"index-full args must be str, got {type(args)}"
-    assert "library-index" in args, f"index-full app: args must contain 'library-index', got {args!r}"
-    assert "--mode full" in args, f"index-full app: args must contain '--mode full', got {args!r}"
-    assert "--no-budget" in args, (
-        f"index-full app: args must contain '--no-budget' — the 1800 s default would "
-        f"truncate a 22-minute walk on a slow night. Got {args!r}"
-    )
-
-
-def test_index_full_app_waits_for_the_writer_lock() -> None:
-    """The watch daemon's post-dispatch scans hold the indexer lock at unpredictable times.
-
-    With the default ``--wait-for-lock 0`` the weekly run would abandon rather than
-    wait, and a week's retirement would be skipped in silence.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    full = _get_app_by_name(apps, "personalscraper-index-full")
-    args = " ".join(_job_schedule(full)[1])
-    assert "--wait-for-lock" in args, f"index-full app: args must contain '--wait-for-lock', got {args!r}"
-    waited = int(args.split("--wait-for-lock", 1)[1].split()[0])
-    assert waited > 0, f"index-full app: --wait-for-lock must be > 0 (0 abandons on a busy lock), got {waited}"
-
-
-# ---------------------------------------------------------------------------
-# Tests — enrich cron specifics
-# ---------------------------------------------------------------------------
-
-
-def test_enrich_app_cron_is_valid_5field_with_sunday() -> None:
-    """``personalscraper-index-enrich`` cron must be valid 5-field with Sunday (0/7)."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    enrich = _get_app_by_name(apps, "personalscraper-index-enrich")
-    cron, _ = _job_schedule(enrich)
-    assert _is_valid_cron_5field(cron), f"enrich app: cron '{cron}' is not a valid 5-field cron expression"
-    dow = cron.strip().split()[4]
-    assert dow in ("0", "7"), f"enrich app: cron day-of-week must be Sunday (0 or 7), got '{dow}'"
-
-
-def test_enrich_app_args_contains_mode_enrich() -> None:
-    """``personalscraper-index-enrich`` args must contain ``library-index --mode enrich``."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    enrich = _get_app_by_name(apps, "personalscraper-index-enrich")
-    args = " ".join(_job_schedule(enrich)[1])
-    assert isinstance(args, str), f"enrich args must be str, got {type(args)}"
-    assert "library-index" in args, f"enrich app: args must contain 'library-index', got {args!r}"
-    assert "--mode enrich" in args, f"enrich app: args must contain '--mode enrich', got {args!r}"
-
-
-# ---------------------------------------------------------------------------
-# Tests — backfill cron specifics
-# ---------------------------------------------------------------------------
-
-
-def test_backfill_app_cron_is_valid_5field_with_sunday() -> None:
-    """``personalscraper-backfill-ids`` cron must be valid 5-field with Sunday (0/7)."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    backfill = _get_app_by_name(apps, "personalscraper-backfill-ids")
-    cron, _ = _job_schedule(backfill)
-    assert _is_valid_cron_5field(cron), f"backfill app: cron '{cron}' is not a valid 5-field cron expression"
-    dow = cron.strip().split()[4]
-    assert dow in ("0", "7"), f"backfill app: cron day-of-week must be Sunday (0 or 7), got '{dow}'"
-
-
-def test_backfill_app_args_contains_backfill() -> None:
-    """``personalscraper-backfill-ids`` args must contain ``library-backfill-ids``."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    backfill = _get_app_by_name(apps, "personalscraper-backfill-ids")
-    args = " ".join(_job_schedule(backfill)[1])
-    assert isinstance(args, str), f"backfill args must be str, got {type(args)}"
-    assert "library-backfill-ids" in args, f"backfill app: args must contain 'library-backfill-ids', got {args!r}"
-
-
-# ---------------------------------------------------------------------------
-# Tests — follow-detect + grab cron specifics (Follow D3 auto-download)
-# ---------------------------------------------------------------------------
-
-
-def test_follow_detect_app_is_valid_cron_job() -> None:
-    """``personalscraper-follow-detect`` runs ``follow detect`` on a valid cron."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    app = _get_app_by_name(apps, "personalscraper-follow-detect")
-    assert _job_schedule(app)[1] == ["follow", "detect"], f"expected job 'follow detect', got {app.get('args')!r}"
-    cron, _ = _job_schedule(app)
-    assert _is_valid_cron_5field(cron), f"invalid cron {cron!r}"
-
-
-def test_grab_app_is_valid_cron_job() -> None:
-    """``personalscraper-grab`` runs ``grab`` on a valid cron (twice daily)."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    app = _get_app_by_name(apps, "personalscraper-grab")
-    assert _job_schedule(app)[1] == ["grab"], f"expected job 'grab', got {app.get('args')!r}"
-    cron, _ = _job_schedule(app)
-    assert _is_valid_cron_5field(cron), f"invalid cron {cron!r}"
-
-
-def test_search_app_is_valid_cron_job() -> None:
-    """``personalscraper-search`` runs ``search`` on a valid cron (twice daily, 10 past)."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    app = _get_app_by_name(apps, "personalscraper-search")
-    assert _job_schedule(app)[1] == ["search"], f"expected job 'search', got {app.get('args')!r}"
-    cron, _ = _job_schedule(app)
-    assert _is_valid_cron_5field(cron), f"invalid cron {cron!r}"
-
-
-def test_seed_sweep_app_is_hourly_and_off_the_acquisition_window() -> None:
-    """``personalscraper-seed-sweep`` runs ``seed sweep`` hourly at :45.
-
-    Hourly because the floors are days long and the release needs the torrent
-    absent over two passes; minute 45 because the acquisition crons fire at
-    :00/:10/:20 of 03h and 15h and the health check at :15.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    app = _get_app_by_name(apps, "personalscraper-seed-sweep")
-    cron, job = _job_schedule(app)
-    assert job == ["seed", "sweep"], f"expected job 'seed sweep', got {app.get('args')!r}"
-    assert cron == "45 * * * *", f"expected hourly at :45, got {cron!r}"
-
-
-# ---------------------------------------------------------------------------
-# Tests — autodeploy poller (torrentmate-autodeploy)
-# ---------------------------------------------------------------------------
-
-
 def test_autodeploy_app_runs_poller_via_bash() -> None:
     """``torrentmate-autodeploy`` runs the poller under ``/bin/bash``, autorestart, 60 s backoff.
 
@@ -666,25 +338,15 @@ def test_autodeploy_app_runs_poller_via_bash() -> None:
 
 
 def test_web_apps_run_from_their_deploy_clones() -> None:
-    """v0's and the preprod's web apps run from their own clone venv + cwd.
+    """The preprod's web app runs from its own clone venv + cwd.
 
-    Prod (``torrentmate-web``) serves 8710 from ``~/deploy/torrentmate`` on the canonical
-    config dir (DESIGN §6); staging (``torrentmate-web-staging``) serves v1 on 8711
-    from ``~/staging/torrentmate`` — the preprod's web, on the
-    preprod's own config (:func:`test_preprod_apps_run_in_the_staging_environment`). Each
-    uses its OWN venv's ``personalscraper`` binary (per-clone isolation) and a 30 s
-    ``kill_timeout`` for graceful uvicorn shutdown.
+    Staging (``torrentmate-web-staging``) serves v1 on 8711 from ``~/staging/torrentmate`` — the
+    preprod's web, on the preprod's own config
+    (:func:`test_preprod_apps_run_in_the_staging_environment`). It uses its OWN venv's
+    ``personalscraper`` binary (per-clone isolation) and a 30 s ``kill_timeout`` for graceful
+    uvicorn shutdown. Prod's web is :func:`test_v1_production_apps_run_beside_v0`'s.
     """
     apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-
-    prod = _get_app_by_name(apps, "torrentmate-web")
-    assert prod.get("script") == _PROD_BIN, (
-        f"prod script must be the deploy-clone venv binary, got {prod.get('script')!r}"
-    )
-    assert prod.get("cwd") == _PROD_CLONE, f"prod cwd must be the deploy clone, got {prod.get('cwd')!r}"
-    assert prod.get("args") == "web", f"prod args must be 'web', got {prod.get('args')!r}"
-    assert prod.get("autorestart") is True, "prod web app must autorestart"
-    assert prod.get("kill_timeout") == 30000, f"prod kill_timeout must be 30000, got {prod.get('kill_timeout')!r}"
 
     staging = _get_app_by_name(apps, "torrentmate-web-staging")
     assert staging.get("script") == _STAGING_BIN, (
@@ -692,19 +354,12 @@ def test_web_apps_run_from_their_deploy_clones() -> None:
     )
     assert staging.get("cwd") == _STAGING_CLONE, f"staging cwd must be the staging clone, got {staging.get('cwd')!r}"
     served = f"{_STAGING_CLONE}/personalscraper/build_stamp/interface"
-    assert staging.get("args") == f"web serve-v1 --port 8711 --interface {served}", (
+    assert staging.get("args") == f"web --port 8711 --interface {served}", (
         f"staging must serve v1 and its published interface on 8711, got {staging.get('args')!r}"
     )
     assert staging.get("autorestart") is True, "staging web app must autorestart"
     assert staging.get("kill_timeout") == 30000, (
         f"staging kill_timeout must be 30000, got {staging.get('kill_timeout')!r}"
-    )
-
-    # The parser flattens nested env keys, so PERSONALSCRAPER_CONFIG surfaces as a
-    # top-level app key.
-    assert prod.get("PERSONALSCRAPER_CONFIG") == _CANONICAL_CONFIG, (
-        f"torrentmate-web: PERSONALSCRAPER_CONFIG must point at the canonical config dir, "
-        f"got {prod.get('PERSONALSCRAPER_CONFIG')!r}"
     )
 
 
@@ -730,7 +385,7 @@ def test_v1_production_web_serves_the_published_interface_on_8710() -> None:
     """The web serves v1 and the published application on v0's port; a restart asked there takes both."""
     app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _APP_WEB)
     served = f"{_APP_CLONE}/personalscraper/build_stamp/interface"
-    assert app.get("args") == f"web serve-v1 --port 8710 --interface {served}"
+    assert app.get("args") == f"web --port 8710 --interface {served}"
     assert app.get("PERSONALSCRAPER_PM2_NAME") == _APP_WEB
     assert app.get("PERSONALSCRAPER_PM2_SUPERVISOR") == _APP_SUPERVISOR
 
@@ -776,7 +431,7 @@ def test_engine_apps_speak_french_explicitly() -> None:
 
 
 def test_web_apps_create_accounts_in_french_explicitly() -> None:
-    """``torrentmate-web`` and ``torrentmate-web-staging`` pin ``PERSONALSCRAPER_LANG: "fr"``.
+    """``torrentmate-app`` and ``torrentmate-web-staging`` pin ``PERSONALSCRAPER_LANG: "fr"``.
 
     The operator, 2026-10-05: a NEW account starts in the project's configured language, French
     here. Accounts are created in the web process (Comptes, a first Plex sign-in), which reads
@@ -785,7 +440,7 @@ def test_web_apps_create_accounts_in_french_explicitly() -> None:
     engine apps.
     """
     apps = {str(a["name"]): a for a in _parse_ecosystem_apps(_ECOSYSTEM_PATH)}
-    web_apps = ("torrentmate-web", "torrentmate-web-staging")
+    web_apps = ("torrentmate-app", "torrentmate-web-staging")
     assert all(name in apps for name in web_apps), "a web app is not parsed — the guard would pass vacuously"
     offenders = {name: apps[name].get("PERSONALSCRAPER_LANG") for name in web_apps}
     assert offenders == dict.fromkeys(web_apps, "fr"), f'web apps without PERSONALSCRAPER_LANG: "fr": {offenders}'
@@ -811,13 +466,6 @@ def test_no_app_uses_pm2_cron_restart() -> None:
     apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
     offenders = [str(a["name"]) for a in apps if "cron_restart" in a]
     assert offenders == [], f"apps on PM2's double-ticking cron_restart: {offenders}"
-
-
-def test_scheduled_jobs_are_exactly_the_schedule_apps() -> None:
-    """Every app running ``schedule`` is a known job and every known job runs ``schedule``."""
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    scheduled = {str(a["name"]) for a in apps if str(a.get("args", "")).startswith("schedule ")}
-    assert scheduled == _SCHEDULED_JOB_NAMES, f"scheduled apps drifted: {sorted(scheduled ^ _SCHEDULED_JOB_NAMES)}"
 
 
 def test_daemon_apps_do_not_have_cron_restart() -> None:
@@ -861,10 +509,10 @@ def test_preprod_watcher_runs_scoped_from_the_staging_clone() -> None:
     """The preprod's watcher is the ``supervise`` daemon of the staging clone, in ``staging`` on its overlay.
 
     The supervisor absorbs the watcher (its poll runs inside it), so the preprod runs the
-    supervisor alone under the watcher's app name; ``watch`` stays the one-line rollback.
+    supervisor alone under the watcher's app name.
     It reads the preprod overlay's client scope (its own qBittorrent category) and writes into
     the preprod's roots: it must never run on prod's config or from prod's clone, or it would
-    triage prod's torrents. Like prod's watcher it is a daemon, not a ``schedule`` loop.
+    triage prod's torrents. It is a daemon.
     """
     app = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _PREPROD_WATCH)
     assert app.get("script") == _STAGING_BIN
@@ -919,79 +567,6 @@ def test_preprod_supervisor_is_left_stopped_by_a_refused_library_migration(app_n
     assert stop_codes is not None, "the supervisor's entry lists the exit codes PM2 must not restart"
     assert LIBRARY_REFUSED_EXIT in [int(code) for code in stop_codes.group(1).split(",") if code.strip()]
     assert 1 not in [int(code) for code in stop_codes.group(1).split(",") if code.strip()]
-
-
-def _week_minutes(cron: str) -> set[tuple[int, int, int]]:
-    """List the minutes of a week a cron fires at, expanded by the scheduler's own parser.
-
-    Wildcards, ranges and steps are expanded, so ``15 * * * *`` and ``15 3 * * *`` share
-    03:15. Day of month and month are not judged: every job of the file leaves them ``*``
-    (asserted), so a clash is a weekday, an hour and a minute in common.
-
-    Args:
-        cron: A five-field cron expression.
-
-    Returns:
-        Its ``(weekday, hour, minute)`` firings, Sunday = 0.
-    """
-    minutes, hours, days, months, weekdays = scheduler_parse(cron)
-    assert (days, months) == scheduler_parse("* * * * *")[2:4], f"{cron!r}: a day of month or month is set"
-    return {(w, h, m) for w in weekdays for h in hours for m in minutes}
-
-
-@pytest.mark.parametrize(
-    ("prod", "preprod"),
-    [("15 * * * *", "15 3 * * *"), ("0 1 * * 1", "0 1 * * *"), ("*/15 * * * *", "45 2 * * 3")],
-)
-def test_a_wildcard_clash_is_seen(prod: str, preprod: str) -> None:
-    """Two crons that fire in the same minute clash, whatever wildcard or step either writes.
-
-    Args:
-        prod: A prod job's cron.
-        preprod: A preprod job's cron firing at one of its minutes.
-    """
-    assert _week_minutes(prod) & _week_minutes(preprod)
-
-
-# The jobs whose preprod times k2-prep DESIGN § 3.5 set. The four the preprod gained with the
-# application's scheduler run half an hour after prod's (K8, O-10 A) and are not judged here.
-_PREPROD_OFFSET_JOBS = (
-    JobId.INDEX_FULL,
-    JobId.FOLLOW_DETECT,
-    JobId.SEARCH,
-    JobId.GRAB,
-    JobId.HEALTH_CHECK,
-    JobId.SEED_SWEEP,
-    JobId.SEED_PURGE,
-)
-
-# The one preprod/prod coincidence the preprod's schedule (k2-prep DESIGN § 3.5) gives:
-# its health check at :20 meets prod's grab at 03:20 and 15:20. A light read-only job,
-# accepted as written; any other clash is refused.
-_ACCEPTED_CLASHES = {(JobId.HEALTH_CHECK, "personalscraper-grab")}
-
-
-def test_no_preprod_cron_fires_with_a_prod_cron() -> None:
-    """No preprod job shares a firing minute with a prod job — the offsets are the load bound.
-
-    Prod's times are its PM2 apps', the preprod's the job catalogue's. Save the clashes
-    ``_ACCEPTED_CLASHES`` names, which must still occur: an allowance that no longer matches
-    is stale and fails too.
-    """
-    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-    prod_fires = {name: _week_minutes(_job_schedule(_get_app_by_name(apps, name))[0]) for name in _SCHEDULED_JOB_NAMES}
-    preprod_fires = {job: _week_minutes(JOBS[job].staging_cron) for job in _PREPROD_OFFSET_JOBS}
-
-    clashes = {
-        (preprod, prod): sorted(minutes & prod_fires[prod])
-        for preprod, minutes in preprod_fires.items()
-        for prod in prod_fires
-        if minutes & prod_fires[prod]
-    }
-    unaccepted = {pair: minutes for pair, minutes in clashes.items() if pair not in _ACCEPTED_CLASHES}
-    assert unaccepted == {}, f"preprod jobs firing with a prod job: {unaccepted}"
-    stale = _ACCEPTED_CLASHES - set(clashes)
-    assert stale == set(), f"accepted clashes that no longer occur: {stale}"
 
 
 def test_only_preprod_apps_name_the_staging_environment() -> None:

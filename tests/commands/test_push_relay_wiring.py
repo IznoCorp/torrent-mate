@@ -204,37 +204,6 @@ def test_the_seed_sweep_pushes_once(tmp_path: Any, test_config: Config, push: _P
     assert push.codes == ["system.service_down"]
 
 
-def test_the_watcher_daemon_pushes_what_its_bus_carries(
-    loaded: Config, push: _Push, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``watch``: attached for the daemon's life, closed at shutdown."""
-    from personalscraper.commands import watch
-
-    config = loaded.model_copy(update={"watch": loaded.watch.model_copy(update={"enabled": True})})
-    context = _context()
-    context.torrent_client = MagicMock()
-    context.acquire = None
-
-    def _poll(*args: object) -> tuple[None, dict[str, str]]:
-        """Trip a breaker during the first cycle, then ask the daemon to stop."""
-        _trip(context.event_bus)
-        monkeypatch.setattr(watch, "_shutdown_requested", True)
-        return None, {}
-
-    monkeypatch.setattr(watch, "_shutdown_requested", False)
-    monkeypatch.setattr(watch, "_poll", _poll)
-    with (
-        patch("personalscraper.conf.loader.load_config", return_value=config),
-        patch("personalscraper.commands.watch.build_app_context", return_value=context),
-        patch("personalscraper.commands.watch.build_redis_publisher", return_value=None),
-        patch("personalscraper.commands.watch.signal.signal"),
-    ):
-        _invoke(["watch"])
-    _trip(context.event_bus, "after")
-
-    assert push.codes == ["system.service_down"]
-
-
 @pytest.mark.parametrize("command", ["library-index", "library-scan"])
 def test_an_index_command_pushes_what_its_scan_trips(loaded: Config, push: _Push, command: str) -> None:
     """``library-index`` (the PM2 cron) and ``library-scan``: the disks' breakers are on their bus."""
@@ -290,30 +259,8 @@ def test_a_trailers_command_pushes_what_its_bus_carries(test_config: Config, pus
     assert push.codes == ["system.service_down"]
 
 
-def test_the_web_daemon_pushes_what_its_bus_carries(loaded: Config, push: _Push) -> None:
-    """``web`` without v1 mounted (``create_app``, faked here): attached for the daemon's life, then closed."""
-    config = loaded.model_copy(update={"web": loaded.web.model_copy(update={"dev_mode": True})})
-    context = _context()
-
-    def _serve(*args: object, **kwargs: object) -> None:
-        """Trip a breaker while serving."""
-        _trip(context.event_bus)
-
-    with (
-        patch("personalscraper.conf.loader.load_config", return_value=config),
-        patch("personalscraper.commands.web.build_app_context", return_value=context),
-        patch("personalscraper.commands.web.create_app"),
-        patch("personalscraper.commands.web.uvicorn.run", _serve),
-        patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
-    ):
-        _invoke(["web"])
-    _trip(context.event_bus, "after")
-
-    assert push.codes == ["system.service_down"]
-
-
-def test_serve_v1_pushes_what_its_contexts_bus_carries(loaded: Config, push: _Push) -> None:
-    """``web serve-v1``: its services' relay listens on the application context's bus, and stops with them."""
+def test_web_pushes_what_its_contexts_bus_carries(loaded: Config, push: _Push) -> None:
+    """``web``: its services' relay listens on the application context's bus, and stops with them."""
     config = loaded.model_copy(
         update={"web": loaded.web.model_copy(update={"plex_forward_url": "https://tm.example.org/"})}
     )
@@ -331,7 +278,7 @@ def test_serve_v1_pushes_what_its_contexts_bus_carries(loaded: Config, push: _Pu
         patch("personalscraper.commands.web.uvicorn.run", _serve),
         patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
     ):
-        _invoke(["web", "serve-v1"])
+        _invoke(["web"])
     _trip(context.event_bus, "after")
 
     assert push.codes == ["system.service_down"]

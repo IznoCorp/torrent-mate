@@ -46,7 +46,6 @@ def maquette_servers():
 SHELL = MAQUETTE / "design" / "src"
 HARNESS = MAQUETTE / "harness"
 REGIONS = MAQUETTE / "regions.json"
-EXTRACTED_CSS = ROOT / "frontend" / "src" / "styles" / "ps"
 SCRIPTS = ROOT / "scripts"
 
 
@@ -117,7 +116,7 @@ FRENCH_TOKENS = {
 # scope — not a word list — is what settles them. Each entry names the reason.
 TOKENS_BY_SCOPE = {
     "verifier": (
-        ("personalscraper/", "tests/", "scripts/", "frontend/src/"),
+        ("personalscraper/", "tests/", "scripts/"),
         "The English NOUN — a thing that verifies, the NFO verifier. It is the "
         "French VERB only in the maquette's harness, where it was renamed to "
         "`check`.",
@@ -359,7 +358,6 @@ examined: dict[str, int] = {
     "declared identifiers / repository tools": 0,
     "declared identifiers / package": 0,
     "declared identifiers / tests": 0,
-    "declared identifiers / app": 0,
     "path segments / repository": 0,
     "class names / python": 0,
     "class names / typescript": 0,
@@ -370,11 +368,9 @@ examined: dict[str, int] = {
     # counter that cannot reach zero is a counter that says nothing, and it
     # printed 241 for 240 while it said so.
     "declared CSS classes / maquette": 0,
-    "declared CSS classes / app": 0,
     "unread javascript / shell": 0,
     "data-* names / markup": 0,
     "lines / shell scripts": 0,
-    "interface text / app (exempt)": 0,
     "name words / dictionary": 0,
     "string literals / tests": 0,
     "custom-property names / css": 0,
@@ -405,8 +401,6 @@ def scope_of(path: Path) -> str:
         return "harness tools" if path.suffix == ".mjs" else "harness"
     if where.startswith("webui/"):
         return "servers"
-    if where.startswith("frontend/src"):
-        return "app"
     if where.startswith("scripts/"):
         return "repository tools"
     if where.startswith("tests/"):
