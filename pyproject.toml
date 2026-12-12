@@ -81,7 +81,7 @@ dev = [
 # The app-e2e lane's browser driver (`tests/app_e2e`, `-m app_e2e`). Pinned here so it lands in
 # `uv.lock` like everything else; the browsers themselves are fetched by `playwright install`.
 e2e = [
-    "playwright==1.65.2",
+    "playwright==1.65.3",
 ]
 
 [project.scripts]
