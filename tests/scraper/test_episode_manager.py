@@ -748,3 +748,26 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
         rename_episodes({video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
 
         assert not stale.exists()
+
+    def test_unknown_identity_keeps_both_sidecars(
+        self, tmp_path: Path, patterns: NamingPatterns, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When identity cannot be established, neither sidecar is deleted nor overwritten."""
+        season_dir = tmp_path / "Saison 01"
+        season_dir.mkdir()
+        video = season_dir / "Show.S01E01.mkv"
+        video.write_text("video")
+        old_nfo = season_dir / "Show.S01E01.nfo"
+        old_nfo.write_text("old stem")
+        new_nfo = season_dir / "S01E01 - Pilot.nfo"
+        new_nfo.write_text("new stem")
+
+        def _boom(self: Path, other: Path) -> bool:
+            """Simulate a failing stat."""
+            raise OSError("stat failed")
+
+        monkeypatch.setattr(Path, "samefile", _boom)
+        rename_episodes({video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
+
+        assert old_nfo.read_text() == "old stem"
+        assert new_nfo.read_text() == "new stem"

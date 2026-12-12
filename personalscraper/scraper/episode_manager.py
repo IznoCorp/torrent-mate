@@ -604,7 +604,8 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, new_video_path: Path,
     name renamed to its NFC spelling, or a case-only rename, keeps one stem,
     and deleting the old name deletes the episode's own NFO. That sibling is
     renamed to the new spelling instead, so the video and its sidecars keep
-    byte-identical stems (the indexer pairs them by exact stem).
+    byte-identical stems (the indexer pairs them by exact stem). When identity
+    cannot be established, both files are left as they are.
 
     Args:
         old_video_path: The source path of the rename.
@@ -618,7 +619,12 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, new_video_path: Path,
         if not candidate.exists():
             continue
         counterpart = new_video_path.parent / f"{new_video_path.stem}{suffix}"
-        if _is_same_file(candidate, counterpart):
+        identity = _sidecar_identity(candidate, counterpart)
+        if identity is None:
+            # Neither delete nor rename what may be the episode's own sidecar.
+            log.warning("episode_sibling_identity_unknown", path=str(candidate), counterpart=str(counterpart))
+            continue
+        if identity:
             if not dry_run and candidate.name != counterpart.name:
                 try:
                     candidate.rename(counterpart)
@@ -640,7 +646,7 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, new_video_path: Path,
             )
 
 
-def _is_same_file(first: Path, second: Path) -> bool:
+def _sidecar_identity(first: Path, second: Path) -> bool | None:
     """Whether *first* and *second* name one file on disk.
 
     Args:
@@ -648,16 +654,16 @@ def _is_same_file(first: Path, second: Path) -> bool:
         second: Any path.
 
     Returns:
-        True when *second* exists and is *first* itself. An identity that cannot
-        be established (an ``OSError``) counts as the same file: keeping a stale
-        sidecar is the safe side of deleting a live one.
+        True when *second* exists and is *first* itself, False when it is absent
+        or another file, None when identity cannot be established (an
+        ``OSError``): the caller then touches neither file.
     """
-    if not second.exists():
-        return False
     try:
+        if not second.exists():
+            return False
         return first.samefile(second)
     except OSError:
-        return True
+        return None
 
 
 def _rename_subtitles(
