@@ -44,7 +44,7 @@ SORTED_OTHER = ["Marvels.Spider-Man.2.v1.526.0.FRENCH-Mephisto", "doc_fr_2026_fi
 DRAWN_TITLES = """()=>[...document.querySelectorAll('#view [data-part="card/title"]')].map(one => one.textContent)"""
 WORDS = json.loads((pathlib.Path(__file__).resolve().parents[1]
                     / "design/src/i18n/fr.json").read_text(encoding="utf-8"))
-IDENTIFIED = WORDS["surfaces"]["ladder"]["rungs"]["identified"] if "ladder" in WORDS["surfaces"] else None
+IDENTIFIED = WORDS["surfaces"]["ladder"]["rungsInProgress"]["identified"] if "ladder" in WORDS["surfaces"] else None
 # The ladder's sixth rung, « identifié », counted from one.
 IDENTIFIED_INDEX = 5
 # RE-AIMED (K4b-G2, ruled 2026-11-29): the card carries no sentence any more. A stopped rung

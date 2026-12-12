@@ -141,7 +141,7 @@ describe("the card of a folder Plex shows no item for", () => {
     await i18next.changeLanguage("fr");
     const words = wordsOf(mediumCardMarkup(card));
     expect(words).toContain(`Plex ne montre aucun élément pour ce dossier. Titre cherché : « ${HELD} ».`); // french-ok: the rendered copy the test asserts, fr.json's words
-    expect(words).toContain("vérifié dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(words).toContain("vérification dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).not.toContain("à confirmer"); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).not.toContain("reconnu");
   });
@@ -158,7 +158,7 @@ describe("the card of a folder Plex shows no item for", () => {
 
   it("never says « vérifié dans Plex » alone on its panel's chip", async () => {
     await i18next.changeLanguage("fr");
-    expect(panelFacts(card).stage).toBe("vérifié dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(panelFacts(card).stage).toBe("vérification dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
   });
 
   it("offers the same two acts in its panel, each under its own words, from the facts really read", async () => {
