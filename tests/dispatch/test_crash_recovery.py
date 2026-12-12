@@ -77,6 +77,36 @@ class TestMediaTreeSweep:
         assert not orphan.exists()
         assert keeper.exists()
 
+    def test_keeps_the_stage_of_a_medium_still_in_staging(self, tmp_path: Path) -> None:
+        """With ``resumable_from``, a stage named after a staged medium survives; any other goes.
+
+        Regression (row 408, review 1): the sweep deleted the half copy a requeued tunnel resumes.
+        """
+        disk = tmp_path / "disk"
+        resumable = disk / _stage_name(DISPATCH_TMP_PREFIX, disk / "movies" / "Movie (2024)")
+        gone = disk / _stage_name(DISPATCH_TMP_PREFIX, disk / "movies" / "Gone (2020)")
+        for stage in (resumable, gone):
+            stage.mkdir(parents=True)
+            (stage / "partial.mkv").write_bytes(b"\x00" * 64)
+        staging = tmp_path / "staging"
+        (staging / "movies" / "Movie (2024)").mkdir(parents=True)
+
+        cleaned = sweep_orphans([_media_tree_root(disk)], dry_run=False, resumable_from=staging)
+
+        assert cleaned == 1
+        assert (resumable / "partial.mkv").exists()
+        assert not gone.exists()
+
+    def test_without_resumable_from_every_stage_goes(self, tmp_path: Path) -> None:
+        """No ``resumable_from``: a stage is swept whatever sits in staging (the historical sweep)."""
+        disk = tmp_path / "disk"
+        stage = disk / _stage_name(DISPATCH_TMP_PREFIX, disk / "movies" / "Movie (2024)")
+        stage.mkdir(parents=True)
+        (tmp_path / "staging" / "movies" / "Movie (2024)").mkdir(parents=True)
+
+        assert sweep_orphans([_media_tree_root(disk)], dry_run=False) == 1
+        assert not stage.exists()
+
     def test_dispatch_stage_dry_run_report_counts_but_keeps(self, tmp_path: Path) -> None:
         """REPORT policy in dry-run counts a ``.tmp_dispatch_*`` stage without deleting it."""
         orphan = tmp_path / f"{DISPATCH_TMP_PREFIX}Test"

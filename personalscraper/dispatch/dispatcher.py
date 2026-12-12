@@ -353,9 +353,10 @@ class Dispatcher:
         dest: Path,
         delete: bool = False,
         capability: FilesystemCapability = NTFS_MACFUSE,
+        resume: bool = False,
     ) -> bool:
         """Delegate to ``_transfer.rsync`` (capability defaults to NTFS-safe)."""
-        return _transfer.rsync(source, dest, delete=delete, capability=capability)
+        return _transfer.rsync(source, dest, delete=delete, capability=capability, resume=resume)
 
     @staticmethod
     def _rsync_merge(
@@ -411,7 +412,8 @@ class Dispatcher:
         beside the category folders, so no Plex section scans it), then
         atomically renames to the final destination. If rsync
         fails, the temp directory is cleaned up and the disk is left
-        in a consistent state.
+        in a consistent state. A temporary directory left by an interrupted attempt
+        is resumed (rsync keeps the bytes already copied), not deleted.
 
         Args:
             source: Source directory.
@@ -428,13 +430,20 @@ class Dispatcher:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
 
-            # Clean orphan tmp from a previous failed attempt
-            if tmp_dir.exists():
-                log.warning("orphan_tmp_found", path=str(tmp_dir))
-                _transfer.force_rmtree(tmp_dir)
+            # A stage left by an interrupted attempt (a restart mid-copy) is resumed, not deleted:
+            # deleting it restarted a 151 GB copy from zero (row 408). The NTFS flags carry --no-times,
+            # so the stage's mtimes never match and a plain rsync would send every file again whole:
+            # resume=True (--append-verify) skips the complete files and appends only the missing end of
+            # the partial one. --delete makes the stage equal to the source, and a file longer than its
+            # source (which --append-verify leaves alone) is dropped first, so no file of another
+            # version ends up in the media folder.
+            resume = tmp_dir.exists()
+            if resume:
+                dropped = _transfer.drop_overlong_files(source, tmp_dir)
+                log.warning("orphan_tmp_resumed", path=str(tmp_dir), overlong_dropped=dropped)
 
             # Stage: rsync to temporary directory
-            if not self._rsync(source, tmp_dir, capability=capability):
+            if not self._rsync(source, tmp_dir, delete=resume, resume=resume, capability=capability):
                 if tmp_dir.exists():
                     _transfer.force_rmtree(tmp_dir)
                 return False

@@ -376,6 +376,42 @@ class TestCrashRecovery:
 
         assert not orphan.exists()
 
+    def test_stage_of_a_staged_medium_survives_boot_recovery(self, tmp_path: Path) -> None:
+        """A ``.tmp_dispatch_*`` stage whose medium is still staged is kept; any other is swept.
+
+        Regression (row 408, review 1): a supervisor restart leaves a half-copied stage and its
+        tunnel requeued; the boot sweep of the next full run deleted the stage before the tunnel's
+        dispatch could resume it. The medium still being in staging is what says a dispatch will
+        come back for it (a queued or running tunnel, or the run's own dispatch step).
+        """
+        disk_path = tmp_path / "Disk1" / "medias"
+        resumable = disk_path / ".tmp_dispatch_6_movies_Movie (2025)"
+        gone = disk_path / ".tmp_dispatch_6_movies_Gone (2020)"
+        for stage in (resumable, gone):
+            stage.mkdir(parents=True)
+            (stage / "file.mkv").write_bytes(b"\x00" * 100)
+        staged = tmp_path / "movies" / "Movie (2025)"
+        staged.mkdir(parents=True)
+        (tmp_path / "097-TEMP").mkdir()
+
+        disk_config = MagicMock()
+        disk_config.path = disk_path
+        config = self._make_config(tmp_path)
+        config.disks = [disk_config]
+        pipeline = Pipeline(
+            AppContext(
+                config=config,
+                settings=MagicMock(),
+                event_bus=EventBus(),
+                provider_registry=MagicMock(spec=ProviderRegistry),
+            )
+        )
+        cleaned = pipeline._recover_from_previous_run(lockout_path=tmp_path / "nonexistent_lockout")
+
+        assert (resumable / "file.mkv").exists()
+        assert not gone.exists()
+        assert cleaned == 1
+
     def test_orphan_ingest_tmp_cleaned(self, tmp_path: Path) -> None:
         """Orphan .ingest_tmp_* dirs in staging should be removed."""
         ingest_dir = tmp_path / "097-TEMP"
