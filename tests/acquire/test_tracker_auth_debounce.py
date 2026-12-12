@@ -24,7 +24,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.acquire.domain import WantedItem
-from personalscraper.acquire.events import WantedAbandoned
+from personalscraper.acquire.events import TrackerAuthFailed, WantedAbandoned
 from personalscraper.acquire.orchestrator import SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -177,3 +177,32 @@ class TestAnInterveningVerdictResetsTheCount:
         assert row is not None
         assert row.status == "pending", "the streak was broken — this is a first occurrence again"
         assert _emitted_abandons(bus) == []
+
+
+class TestAllAuthSearchStillAlerts:
+    """A broken key at search time is signalled once per pass, and costs no attempt."""
+
+    def test_one_signal_per_pass(self, store: ConcreteAcquireStore) -> None:
+        """Three rows refused by every tracker: ONE TrackerAuthFailed, not three."""
+        for _ in range(3):
+            _pending_row(store)
+        bus = MagicMock()
+        service, orchestrator = _service(store, bus)
+
+        _search_with(service, orchestrator, "tracker_auth", store)
+
+        signals = [c.args[0] for c in bus.emit.call_args_list if isinstance(c.args[0], TrackerAuthFailed)]
+        assert len(signals) == 1, "the operator must hear of the broken key, once per pass"
+
+    def test_attempts_are_refunded(self, store: ConcreteAcquireStore) -> None:
+        """An auth refusal concluded nothing: the row's attempt counter does not grow."""
+        rowid = _pending_row(store)
+        bus = MagicMock()
+        service, orchestrator = _service(store, bus)
+
+        _search_with(service, orchestrator, "tracker_auth", store)
+        _search_with(service, orchestrator, "tracker_auth", store)
+
+        row = store.wanted.get(rowid)
+        assert row is not None
+        assert row.attempts == 0

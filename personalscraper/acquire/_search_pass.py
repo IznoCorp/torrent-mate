@@ -24,6 +24,7 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
+    TrackerAuthFailed,
     WantedEnqueued,
 )
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
@@ -97,6 +98,8 @@ class SearchPassMixin(PassGatesMixin):
     _store: AcquireStore
     _orchestrator: GrabOrchestrator
     _event_bus: EventBus
+    #: Per-pass latch: a search-time auth refusal has been signalled this pass.
+    _auth_signalled: bool
 
     def _search_item(
         self,
@@ -326,6 +329,13 @@ class SearchPassMixin(PassGatesMixin):
         # fresh verdict rather than a silently discounted one.
         if verdict.outcome in _REFUNDED_OUTCOMES:
             self._store.wanted.refund_search_attempt(wanted_id)
+
+        # A broken key no longer abandons the row, so this is the operator's only
+        # signal that the credential needs fixing — once per pass, not per row.
+        if verdict.outcome == "tracker_auth" and not self._auth_signalled:
+            self._auth_signalled = True
+            log.warning("acquire.service.search_tracker_auth", wanted_id=wanted_id)
+            self._event_bus.emit(TrackerAuthFailed(tracker="all", media_ref=item.media_ref))
 
         # not_found concluded « nothing yet » (waiting); everything else did not
         # conclude at all (unverified) — never merge the two.

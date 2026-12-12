@@ -234,6 +234,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # F3 run-linkage: the grab-stage run_uid, set per-run at run() entry from the
         # command's CliRunRecorder (grab's ContextVar is a misaligned fresh uuid).
         self._grab_run_uid: str | None = None
+        self._auth_signalled = False  # per-search-pass TrackerAuthFailed latch (run_search)
 
     def run(
         self, *, limit: int | None = None, followed_id: int | None = None, run_uid: str | None = None
@@ -393,6 +394,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         follow_map = self._load_follow_map(queue)
 
         available = waiting = unverified = abandoned = skipped = 0
+        # One search-time TrackerAuthFailed per pass, however many rows it refuses.
+        self._auth_signalled = False
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
@@ -510,9 +513,33 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         if followed_id is not None:
             queue = [item for item in queue if item.followed_id == followed_id]
 
+        # Only the operator stops a request, by pausing or removing its follow
+        # (2026-12-12). Pausing only flips ``active``, and no cutoff ends a row
+        # any more, so the passes themselves skip an inactive follow's rows —
+        # before the limit, so the cap counts rows that will actually run. A row
+        # bound to no follow keeps running.
+        queue = [item for item in queue if self._follow_is_active(item.followed_id)]
+
         if limit is not None:
             queue = queue[:limit]
         return queue
+
+    def _follow_is_active(self, followed_id: int | None) -> bool:
+        """Tell whether a row's follow lets the passes search and grab it.
+
+        Args:
+            followed_id: The row's ``followed_id``, or ``None`` when it is bound
+                to no follow.
+
+        Returns:
+            ``False`` only for a paused follow. A row with no follow, or whose
+            follow row is gone, keeps running: removing a follow deletes its open
+            rows, and the foreign key nulls ``followed_id`` on the rest.
+        """
+        if followed_id is None:
+            return True
+        follow = self._store.follow.get(followed_id)
+        return follow is None or follow.active
 
     def _load_follow_map(self, queue: list[WantedItem]) -> dict[int, FollowedSeries]:
         """Load each queued item's followed series ONCE (DESIGN §7).

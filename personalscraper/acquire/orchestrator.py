@@ -117,7 +117,9 @@ SEARCH_OUTCOMES: frozenset[str] = frozenset(
     }
 )
 
-#: Outcomes meaning « the search did NOT conclude » — outage/circuit/dead swarm.
+#: Outcomes meaning « the search did NOT conclude » — outage/circuit/dead swarm,
+#: or every tracker refusing its credential (the row stays queued since
+#: 2026-12-12, so its searches must not count as concluded ones).
 #: Reporting these as « En attente » would claim knowledge we do not have.
 INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
     {
@@ -126,6 +128,7 @@ INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
         "circuit_open",
         "search_api_error",
         "no_seeders",
+        "tracker_auth",
     }
 )
 

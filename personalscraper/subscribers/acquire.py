@@ -231,7 +231,8 @@ class AcquisitionTelegramSubscriber:
         Args:
             event: The emitted :class:`TrackerAuthFailed`.
         """
-        msg = f"🔐 Tracker auth failed on {event.tracker} (HTTP {event.http_status}) — credential needs fixing"
+        status = f" (HTTP {event.http_status})" if event.http_status is not None else ""
+        msg = f"🔐 Tracker auth failed on {event.tracker}{status} — credential needs fixing"
         self._dispatch(msg, "tracker_auth_failed")
 
     def _on_download_completed(self, event: DownloadCompleted) -> None:
