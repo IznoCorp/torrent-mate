@@ -565,12 +565,17 @@ def test_poll_aired_fail_soft_one_season_raises() -> None:
 
 
 # ---------------------------------------------------------------------------
-# F-G — no-tvdb_id skip (DESIGN §4)
+# F-G — no-series-id skip (DESIGN §4)
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_skips_series_without_tvdb_id() -> None:
-    """LOAD-BEARING (DESIGN §4): series with tvdb_id=None are silently skipped; no crash; valid series still polled."""
+def test_poll_aired_skips_series_with_no_series_id() -> None:
+    """LOAD-BEARING (DESIGN §4): only a series with NEITHER a TVDB nor a TMDB id is skipped.
+
+    No crash, no provider reached for it (not the TVDB chain, not TMDB), and the
+    valid series is still polled. A TMDB-only series is polled through TMDB
+    (``test_poll_catalog_polls_a_tmdb_only_show_through_tmdb``).
+    """
     from datetime import date
 
     from personalscraper.acquire.airing import poll_aired
@@ -579,12 +584,13 @@ def test_poll_aired_skips_series_without_tvdb_id() -> None:
     TODAY = date(2024, 6, 15)
     TVDB_VALID = 81189
 
-    # Build a mock FollowedSeries whose media_ref.tvdb_id is None (cannot use
-    # MediaRef(tvdb_id=None) — it raises ValueError; use MagicMock instead).
-    fs_no_tvdb = MagicMock()
-    fs_no_tvdb.title = "No-TVDB Show"
-    fs_no_tvdb.media_ref = MagicMock()
-    fs_no_tvdb.media_ref.tvdb_id = None
+    # Build a mock FollowedSeries with no provider id at all (cannot use
+    # MediaRef() with every id None — it raises ValueError; use MagicMock instead).
+    fs_no_id = MagicMock()
+    fs_no_id.title = "No-id Show"
+    fs_no_id.media_ref = MagicMock()
+    fs_no_id.media_ref.tvdb_id = None
+    fs_no_id.media_ref.tmdb_id = None
 
     ep = _make_episode(1, 1, "2023-06-01", "Valid Ep")
 
@@ -597,15 +603,53 @@ def test_poll_aired_skips_series_without_tvdb_id() -> None:
     tv_provider.get_tv.return_value = details
 
     registry = _make_registry(tv_provider, ep_fetcher)
-    series = [fs_no_tvdb, _make_series(TVDB_VALID, "Valid Show")]
+    series = [fs_no_id, _make_series(TVDB_VALID, "Valid Show")]
 
     aired = poll_aired(series, registry, today=TODAY)
 
     assert tv_provider.get_tv.call_count == 1, (
         f"Only 1 series must be polled (the valid one); get_tv called {tv_provider.get_tv.call_count} time(s)"
     )
+    tv_provider.get_tv.assert_called_once_with(TVDB_VALID)
+    registry.get.assert_not_called()
     assert len(aired) == 1, f"Only the valid series must contribute episodes; got {len(aired)}"
     assert aired[0].media_ref == MediaRef(tvdb_id=TVDB_VALID)
+
+
+def test_poll_catalog_show_with_both_ids_goes_through_tvdb() -> None:
+    """LOAD-BEARING: a show holding BOTH ids is polled through the TVDB chain with its TVDB id (TVDB-first).
+
+    TMDB is reached only for a show TVDB does not know: a show with both ids
+    keeps TVDB's catalogue and numbering, and TMDB is never asked.
+    """
+    from personalscraper.acquire.airing import poll_catalog
+    from personalscraper.core.identity import MediaRef
+
+    today = date(2024, 6, 15)
+    ref = MediaRef(tvdb_id=81189, tmdb_id=1396)
+    fs = MagicMock()
+    fs.id = 7
+    fs.title = "Breaking Bad"
+    fs.media_ref = ref
+
+    tvdb_side = MagicMock()
+    details = MagicMock()
+    details.seasons = [_make_season(1)]
+    tvdb_side.get_tv.return_value = details
+    tvdb_side.get_episodes.return_value = [_make_episode(1, 1, "2008-01-20", "Pilot")]
+    tmdb = MagicMock()
+    registry = _make_tmdb_only_registry(tmdb, tvdb_side)
+
+    catalogs = poll_catalog([fs], registry, today=today)
+
+    assert len(catalogs) == 1
+    assert [(e.season, e.episode) for e in catalogs[0].episodes] == [(1, 1)]
+    assert catalogs[0].media_ref == ref
+    tvdb_side.get_tv.assert_called_once_with(81189)
+    tvdb_side.get_episodes.assert_called_once_with("81189", 1)
+    registry.get.assert_not_called()
+    tmdb.get_tv.assert_not_called()
+    tmdb.get_episodes.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -871,3 +915,94 @@ def test_poll_aired_still_excludes_futures() -> None:
     aired = poll_aired([_make_series(81189)], registry, today=TODAY)
 
     assert {(e.season, e.episode) for e in aired} == {(1, 1)}, "poll_aired must drop the future"
+
+
+# ---------------------------------------------------------------------------
+# TMDB-only show (L'empire LVMH, follow 55 in prod, TMDB 327645, not on TVDB)
+# ---------------------------------------------------------------------------
+
+
+def _make_tmdb_only_registry(tmdb: MagicMock, tvdb_chain_provider: MagicMock) -> MagicMock:
+    """Build a registry whose chain holds a TVDB-keyed provider and whose ``get("tmdb")`` is *tmdb*."""
+    from personalscraper.api.metadata.registry._errors import UnknownProviderError
+
+    registry = _make_registry(tvdb_chain_provider, tvdb_chain_provider)
+
+    def _get(name: str) -> MagicMock:
+        if name == "tmdb":
+            return tmdb
+        raise UnknownProviderError(name)
+
+    registry.get.side_effect = _get
+    return registry
+
+
+def test_poll_catalog_polls_a_tmdb_only_show_through_tmdb() -> None:
+    """A show with no TVDB id is polled through TMDB with its own TMDB id, never skipped.
+
+    Regression (prod 2026-12-12): L'empire LVMH is on TMDB only, so detect
+    skipped it on ``tvdb_id is None`` and it never got a catalogue nor a
+    wanted row — a requested show was silently abandoned.
+    """
+    from personalscraper.acquire.airing import poll_catalog
+    from personalscraper.core.identity import MediaRef
+
+    today = date(2026, 12, 12)
+    ref = MediaRef(tmdb_id=327645)
+    fs = MagicMock()
+    fs.id = 55
+    fs.title = "L'empire LVMH"
+    fs.media_ref = ref
+
+    tmdb = MagicMock()
+    details = MagicMock()
+    details.seasons = [_make_season(0), _make_season(1)]
+    details.series_status = "Ended"
+    tmdb.get_tv.return_value = details
+    tmdb.get_episodes.return_value = [
+        _make_episode(1, 1, "2026-11-20", "Ep 1"),
+        _make_episode(2, 1, "2026-11-27", "Ep 2"),
+    ]
+    tvdb_side = MagicMock()
+    registry = _make_tmdb_only_registry(tmdb, tvdb_side)
+
+    catalogs = poll_catalog([fs], registry, today=today)
+
+    assert len(catalogs) == 1, "the TMDB-only show must get a catalogue"
+    catalog = catalogs[0]
+    assert catalog.followed_id == 55
+    assert catalog.media_ref == ref
+    assert catalog.series_status == "Ended"
+    assert {(e.season, e.episode) for e in catalog.episodes} == {(1, 1), (1, 2)}
+    assert all(e.media_ref == ref for e in catalog.episodes)
+    tmdb.get_tv.assert_called_once_with(327645)
+    tmdb.get_episodes.assert_called_once_with("327645", 1)
+    # A TMDB id must never reach a provider that reads it as a TVDB id.
+    tvdb_side.get_tv.assert_not_called()
+    tvdb_side.get_episodes.assert_not_called()
+
+
+def test_poll_catalog_tmdb_only_show_without_tmdb_provider_is_fail_soft() -> None:
+    """With no TMDB provider registered, a TMDB-only show is left out and the others are still polled."""
+    from personalscraper.acquire.airing import poll_catalog
+    from personalscraper.api.metadata.registry._errors import UnknownProviderError
+    from personalscraper.core.identity import MediaRef
+
+    today = date(2024, 6, 15)
+    fs_tmdb = MagicMock()
+    fs_tmdb.title = "TMDB only"
+    fs_tmdb.media_ref = MediaRef(tmdb_id=327645)
+
+    tv_provider = MagicMock()
+    details = MagicMock()
+    details.seasons = [_make_season(1)]
+    tv_provider.get_tv.return_value = details
+    ep_fetcher = MagicMock()
+    ep_fetcher.get_episodes.return_value = [_make_episode(1, 1, "2023-06-01", "Valid Ep")]
+    registry = _make_registry(tv_provider, ep_fetcher)
+    registry.get.side_effect = UnknownProviderError("tmdb")
+
+    catalogs = poll_catalog([fs_tmdb, _make_series(81189, "Valid Show")], registry, today=today)
+
+    assert [c.media_ref for c in catalogs] == [MediaRef(tvdb_id=81189)]
+    tv_provider.get_tv.assert_called_once_with(81189)

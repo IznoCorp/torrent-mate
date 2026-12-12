@@ -86,6 +86,17 @@ class ConnectionRegistry:
         return len(self._connections)
 
 
+#: How long, in ms, one relay ``XREAD`` waits for a new entry before it loops.
+XREAD_BLOCK_MS = 5000
+
+#: The pool's socket read timeout, in s. It must OUTLAST the ``XREAD`` block:
+#: redis-py 8 defaults it to 5 s, exactly the block, so an idle stream's empty
+#: answer raced the read timeout and lost (« Timeout reading from
+#: 127.0.0.1:6379 » in the prod web log, the relay dropped and paused). Still
+#: bounded, so a Redis that stops answering is noticed and retried.
+REDIS_READ_TIMEOUT_S = XREAD_BLOCK_MS / 1000 + 5
+
+
 async def init_redis_pool(web_config: WebConfig) -> aioredis.Redis:
     """Create a ``redis.asyncio`` connection pool from the web config.
 
@@ -97,7 +108,11 @@ async def init_redis_pool(web_config: WebConfig) -> aioredis.Redis:
     Returns:
         An async Redis client ready for use (pool connects on first command).
     """
-    return aioredis.from_url(web_config.redis_url, decode_responses=True)
+    return aioredis.from_url(
+        web_config.redis_url,
+        decode_responses=True,
+        socket_timeout=REDIS_READ_TIMEOUT_S,
+    )
 
 
 def _entry_to_message(entry_id: str, fields: dict[str, str]) -> dict[str, Any]:
@@ -166,7 +181,7 @@ async def read_stream_loop(
         try:
             result = cast(
                 "list[tuple[str, list[tuple[str, dict[str, str]]]]] | None",
-                await redis_pool.xread({stream_key: last_id}, block=5000, count=100),
+                await redis_pool.xread({stream_key: last_id}, block=XREAD_BLOCK_MS, count=100),
             )
             warned_down = False  # Redis is reachable — reset warning flag.
 

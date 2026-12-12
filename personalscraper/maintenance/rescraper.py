@@ -523,6 +523,30 @@ def _rescrape_item(
             errors.append(f"NFO generation failed: {exc}")
             log.error("library_rescrape_nfo_failed", title=title, exc_info=True, error=str(exc))
 
+    # Fix episodes (TV shows only)
+    if needs_episodes and media_type == "tvshow":
+        try:
+            _rescrape_episodes(
+                media_dir,
+                api_data,
+                source or "tmdb",
+                api_id,
+                registry,
+                patterns,
+                dry_run,
+            )
+            actions.append(ACTION_EPISODES_RENAMED)
+            log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
+        except Exception as exc:
+            errors.append(f"Episode rename failed: {exc}")
+            log.error("library_rescrape_episodes_failed", title=title, exc_info=True, error=str(exc))
+
+    # The rename above moves videos to new stems and deletes their old-stem sidecars:
+    # the episode NFOs are listed again from the disk as it now is, so each is
+    # written beside the renamed file and nothing deletes it afterwards.
+    if needs_episodes and media_type == "tvshow" and only in (None, "nfo") and not dry_run:
+        episode_nfo_videos = _episodes_needing_nfo(media_dir)
+
     # Fix episode NFOs (absent, empty or unreadable), TV shows only
     if episode_nfo_videos:
         _rescrape_episode_nfos(
@@ -564,24 +588,6 @@ def _rescrape_item(
         except Exception as exc:
             errors.append(f"Artwork download failed: {exc}")
             log.error("library_rescrape_artwork_failed", title=title, exc_info=True, error=str(exc))
-
-    # Fix episodes (TV shows only)
-    if needs_episodes and media_type == "tvshow":
-        try:
-            _rescrape_episodes(
-                media_dir,
-                api_data,
-                source or "tmdb",
-                api_id,
-                registry,
-                patterns,
-                dry_run,
-            )
-            actions.append(ACTION_EPISODES_RENAMED)
-            log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
-        except Exception as exc:
-            errors.append(f"Episode rename failed: {exc}")
-            log.error("library_rescrape_episodes_failed", title=title, exc_info=True, error=str(exc))
 
     return RescrapeAction(
         path=str(media_dir),

@@ -561,7 +561,7 @@ def rename_episodes(
         # confuse the drift validator and the verify checker (the
         # legacy NFO carries an empty ``<uniqueid>`` from before the
         # provider-ids fix).
-        _cleanup_orphan_episode_siblings(video_path, dry_run)
+        _cleanup_orphan_episode_siblings(video_path, dest, dry_run)
 
     return renamed_count
 
@@ -589,7 +589,7 @@ def _destination_taken(source: Path, dest: Path) -> bool:
         return True
 
 
-def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> None:
+def _cleanup_orphan_episode_siblings(old_video_path: Path, new_video_path: Path, dry_run: bool) -> None:
     """Delete the sibling .nfo and -thumb.jpg of a just-renamed video.
 
     The new video lives at a different stem after the rename, so the
@@ -599,18 +599,38 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
     uniqueid shape) stays on disk and re-triggers the drift validator
     on every subsequent run.
 
+    An old sibling that is the same file as the new stem's sibling is not
+    stale: on a normalization- or case-insensitive filesystem (HFS+, APFS) an NFD
+    name renamed to its NFC spelling, or a case-only rename, keeps one stem,
+    and deleting the old name deletes the episode's own NFO. That sibling is
+    renamed to the new spelling instead, so the video and its sidecars keep
+    byte-identical stems (the indexer pairs them by exact stem). When identity
+    cannot be established, both files are left as they are.
+
     Args:
-        old_video_path: The source path of the rename (now non-existent).
-        dry_run: When True, log the actions without unlinking.
+        old_video_path: The source path of the rename.
+        new_video_path: The destination path of the rename.
+        dry_run: When True, log the actions without unlinking or renaming.
     """
     parent = old_video_path.parent
     old_stem = old_video_path.stem
-    candidates = [
-        parent / f"{old_stem}.nfo",
-        parent / f"{old_stem}-thumb.jpg",
-    ]
-    for candidate in candidates:
+    for suffix in (".nfo", "-thumb.jpg"):
+        candidate = parent / f"{old_stem}{suffix}"
         if not candidate.exists():
+            continue
+        counterpart = new_video_path.parent / f"{new_video_path.stem}{suffix}"
+        identity = _sidecar_identity(candidate, counterpart)
+        if identity is None:
+            # Neither delete nor rename what may be the episode's own sidecar.
+            log.warning("episode_sibling_identity_unknown", path=str(candidate), counterpart=str(counterpart))
+            continue
+        if identity:
+            if not dry_run and candidate.name != counterpart.name:
+                try:
+                    candidate.rename(counterpart)
+                except OSError as exc:
+                    log.warning("episode_sibling_rename_failed", path=str(candidate), error=str(exc))
+            log.info("episode_sibling_kept", path=str(counterpart))
             continue
         if dry_run:
             log.info("episode_sibling_would_delete", path=str(candidate))
@@ -624,6 +644,26 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
                 path=str(candidate),
                 error=str(exc),
             )
+
+
+def _sidecar_identity(first: Path, second: Path) -> bool | None:
+    """Whether *first* and *second* name one file on disk.
+
+    Args:
+        first: A path that exists.
+        second: Any path.
+
+    Returns:
+        True when *second* exists and is *first* itself, False when it is absent
+        or another file, None when identity cannot be established (an
+        ``OSError``): the caller then touches neither file.
+    """
+    try:
+        if not second.exists():
+            return False
+        return first.samefile(second)
+    except OSError:
+        return None
 
 
 def _rename_subtitles(

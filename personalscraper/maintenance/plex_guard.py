@@ -24,20 +24,27 @@ Plex has not scanned yet must never break anything — the guard is an
 operator-upkeep layer (maintenance family), not a dispatch gate. Every Plex
 failure degrades to a reported per-item state; nothing raises.
 
-Import direction: maintenance leaf — may import api/ and indexer/, nothing
-imports this.
+One caller is not an operator: the Plex subscriber runs :func:`align_dispatched_movie`
+once per dispatched film, because the Movie agent does not read the ``.plexmatch``
+hint (« L'Odyssée », 2026-12-12) and nothing else compares Plex's guid with the
+folder's id right after a dispatch.
+
+Import direction: maintenance leaf — may import api/ and indexer/; only the Plex
+subscriber imports it (lazily, from the thread that already talks to Plex).
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from personalscraper.api.plex import PlexClient, PlexItem
-from personalscraper.indexer.external_ids import ExternalIds
+from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
 
 log = get_logger("maintenance.plex_guard")
@@ -72,6 +79,20 @@ STATE_NO_IDS = "no_ids"
 STATE_PLEX_ERROR = "plex_error"
 STATE_NO_CANDIDATE = "no_candidate"
 STATE_AMBIGUOUS = "ambiguous"
+
+#: Post-dispatch alignment: how often, how far apart, Plex is asked for the
+#: dispatched folder's item. The refresh is asynchronous — Plex scans the folder
+#: after answering — so the item may not exist yet on the first read. Bounded,
+#: because the caller is the dispatch's own thread and a Plex that never learns
+#: the folder must end in a warning, not a hang.
+_ALIGN_ATTEMPTS = 8
+_ALIGN_DELAY = 5.0
+
+#: The ``.plexmatch`` lines the alignment reads. A movie's file carries a
+#: ``tmdbid`` and no ``tvdbid``; a show's carries a ``tvdbid``. Hint names are
+#: case-insensitive in Plex, and so are these.
+_PLEXMATCH_TMDB = re.compile(r"^\s*tmdbid\s*:\s*(\d+)\s*$", re.IGNORECASE | re.MULTILINE)
+_PLEXMATCH_TVDB = re.compile(r"^\s*tvdbid\s*:", re.IGNORECASE | re.MULTILINE)
 
 
 def _norm_path(path: str) -> str:
@@ -541,3 +562,82 @@ def _check_target(
             time.sleep(_VERIFY_DELAY)
     base.state = STATE_REPAIR_FAILED
     return base
+
+
+def movie_tmdb_hint(folder: Path) -> str | None:
+    """Read the TMDB id a dispatched film folder's ``.plexmatch`` carries.
+
+    Args:
+        folder: The dispatched folder.
+
+    Returns:
+        The id, or ``None`` when the file is absent or unreadable, carries no
+        ``tmdbid``, or carries a ``tvdbid`` (a show's hint — not this fix's).
+    """
+    try:
+        body = (folder / ".plexmatch").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if _PLEXMATCH_TVDB.search(body):
+        return None
+    found = _PLEXMATCH_TMDB.search(body)
+    return found.group(1) if found else None
+
+
+def align_dispatched_movie(
+    client: PlexClient,
+    folder: Path,
+    *,
+    attempts: int = _ALIGN_ATTEMPTS,
+    delay: float = _ALIGN_DELAY,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str | None:
+    """Make Plex's match of a just-dispatched film agree with its folder's TMDB id.
+
+    The Plex Movie agent does not honour the ``tmdbid`` of ``.plexmatch``: its
+    auto-match goes by title and year, and picked another 2026 film for
+    « L'Odyssée » with the file in the folder. The scraper writes that id from the
+    same scrape as the NFO, so the folder is the authority and this re-matches
+    Plex to it over the API — the guard's own sequence (``matches`` →
+    exactly one candidate → ``match`` → verified re-read), without the indexer.
+
+    The item may not exist in Plex right after the refresh (the scan is
+    asynchronous), so a ``not_found`` is retried, bounded. Every outcome other
+    than an aligned or repaired film is logged as ``plex.match_not_aligned``
+    naming the folder and the expected id: an id Plex does not resolve to a
+    single candidate is never guessed, and never silent.
+
+    Args:
+        client: Plex client (fail-soft: none of its methods raises).
+        folder: The dispatched film folder.
+        attempts: Reads of Plex before giving up on ``not_found``.
+        delay: Seconds between two reads.
+        sleep: Injected for tests.
+
+    Returns:
+        The final ``STATE_*``, or ``None`` when the folder carries no movie hint
+        (nothing was asked of Plex).
+    """
+    tmdb_id = movie_tmdb_hint(folder)
+    if tmdb_id is None:
+        return None
+    target = _Target(
+        item_id=0,
+        title=folder.name,
+        kind="movie",
+        dispatch_path=folder,
+        external_ids_json=ExternalIds(tmdb=ProviderIds(series_id=tmdb_id)).model_dump_json(),
+    )
+    finding = PlexGuardFinding(item_id=0, title=folder.name, state=STATE_NOT_FOUND)
+    for attempt in range(attempts):
+        # A fresh index per read: the listing changes while Plex scans.
+        finding = _check_target(client, target, {}, set(), set(), repair=True)
+        if finding.state != STATE_NOT_FOUND:
+            break
+        if attempt < attempts - 1:
+            sleep(delay)
+    if finding.state in (STATE_ALIGNED, STATE_REPAIRED):
+        log.info("plex.match_aligned", path=str(folder), tmdb_id=tmdb_id, state=finding.state)
+    else:
+        log.warning("plex.match_not_aligned", path=str(folder), tmdb_id=tmdb_id, state=finding.state)
+    return finding.state

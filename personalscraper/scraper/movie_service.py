@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import requests
 
+from personalscraper._fs_utils import name_key
 from personalscraper.api.metadata._base import MediaDetails, Notations
 from personalscraper.api.metadata._contracts import MovieDetailsProvider
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
@@ -496,7 +497,10 @@ class MovieServiceMixin:
                     # at the movie root (Plex Local Media Assets) — never unlink it.
                     if is_trailer_filename(entry.name):
                         continue
-                    if entry.name == video_file.name:
+                    # By name key: on HFS+ the rename to the NFC title keeps the stored
+                    # NFD spelling, so the canonical video is listed under a name that
+                    # differs from ``video_file.name`` by normalization only.
+                    if name_key(entry.name) == name_key(video_file.name):
                         continue
                     if self.dry_run:
                         log.info("movie_video_orphan_would_remove", filename=entry.name, parent=movie_dir.name)
