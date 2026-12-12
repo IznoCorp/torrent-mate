@@ -711,10 +711,14 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
 
         assert count == 1
         assert nfo.read_text() == "<episodedetails/>"
-        # The rename normalised the video's spelling: the indexer pairs video and NFO by exact stem.
-        assert sorted(os.listdir(season_dir)) == sorted(
-            unicodedata.normalize("NFC", n) for n in (f"S02E04 - {_METRO}.mkv", f"S02E04 - {_METRO}.nfo")
-        )
+        # Video and NFO carry byte-identical stems (the indexer pairs them by exact stem):
+        # NFC on APFS, which stores the spelling given, NFD on HFS+, which stores NFD.
+        names = os.listdir(season_dir)
+        assert sorted(unicodedata.normalize("NFC", n) for n in names) == [
+            f"S02E04 - {_METRO}.mkv",
+            f"S02E04 - {_METRO}.nfo",
+        ]
+        assert len({Path(n).stem for n in names}) == 1
 
     def test_sibling_that_is_the_new_sidecar_is_not_deleted(self, tmp_path: Path, patterns: NamingPatterns) -> None:
         """Where the old and the new sidecar names are one file, the cleanup leaves it.
