@@ -558,6 +558,10 @@ class ProvenanceSubStore(Protocol):
         """Resolve a staging folder → the info-hashes of the OPEN rows it holds."""
         ...
 
+    def kinds_under(self, folder: str) -> frozenset[str]:
+        """Return the grab kinds of the OPEN rows at or under *folder* (fail-soft: empty)."""
+        ...
+
     def move_path(self, old_path: str, new_path: str) -> None:
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move)."""
         ...

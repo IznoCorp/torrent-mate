@@ -73,6 +73,41 @@ class TestDetectFileType:
         """Files without extension are classified as OTHER."""
         assert detect_file_type(Path("README")) == FileType.OTHER
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            # The Holy Boy (2025), grabbed as a movie on 2026-12-12: the release group
+            # « 9minus5in » carries an ``s5`` the bare season arm read as a season pack.
+            "The.Holy.Boy.2025.1080p.web.h264-9minus5in.mkv",
+            # The audio token ``DTS5.1`` carries an ``S5`` the same way.
+            "Alien.1979.1080p.BluRay.DTS5.1.x264-GRP.mkv",
+            # A resolution ``1920x1080`` carries a ``20x108`` the NxNN arm read as an episode.
+            "Movie.2020.1920x1080.mkv",
+        ],
+    )
+    def test_marker_inside_a_word_is_not_a_tvshow(self, name):
+        """A season or episode marker glued inside another token is not a marker."""
+        assert detect_file_type(Path(name)) == FileType.MOVIE
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "S01E01.mkv",
+            "Show_S01E01.mkv",
+            "Show - S01E01.mkv",
+            "[Grp] Show (S01).mkv",
+            "Show.S01E04v2.mkv",
+            "Show.1x04v2.mkv",
+            "Show.1x04x05.mkv",
+            "Show.1x04E05.mkv",
+            "Show.1x04-1x05.mkv",
+            "[Grp] Show - 1x04 [1080p].mkv",
+        ],
+    )
+    def test_marker_at_the_start_of_a_token_is_a_tvshow(self, name):
+        """A marker that starts a token stays a marker, whatever follows it."""
+        assert detect_file_type(Path(name)) == FileType.TVSHOW
+
     def test_case_insensitive_extension(self):
         """Extension matching is case-insensitive."""
         assert detect_file_type(Path("movie.MKV")) == FileType.MOVIE

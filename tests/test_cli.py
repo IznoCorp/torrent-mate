@@ -244,6 +244,28 @@ def test_sort_dry_run(_mock_run_sort):
     assert call_kwargs.kwargs.get("dry_run") is True
 
 
+def test_sort_passes_the_provenance_registry(_mock_run_sort):
+    """The standalone sort reads the grab kinds too: it hands run_sort the acquire provenance."""
+    import dataclasses
+
+    from personalscraper import cli_helpers
+
+    registry = object()
+    real_build = cli_helpers._build_app_context
+
+    def _with_acquire(*args, **kwargs):
+        ctx = real_build(*args, **kwargs)
+        acquire = MagicMock()
+        acquire.store.provenance = registry
+        return dataclasses.replace(ctx, acquire=acquire)
+
+    with patch.object(cli_helpers, "_build_app_context", side_effect=_with_acquire):
+        result = runner.invoke(app, ["sort"])
+
+    assert result.exit_code == 0, result.output
+    assert _mock_run_sort.call_args.kwargs.get("provenance") is registry
+
+
 def test_sort_lock_blocked(_cli_lock_blocked):
     """Sort command exits with error if lock is held."""
     result = runner.invoke(app, ["sort"])

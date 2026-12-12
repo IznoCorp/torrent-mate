@@ -28,6 +28,15 @@ class StagingProvenanceWriter(Protocol):
         """
         ...
 
+    def kinds_under(self, folder: str) -> frozenset[str]:
+        """Return the grab ``kind`` of every open tracked item at or under *folder*.
+
+        The one READ this port carries: the sort files a follow-driven grab by the kind
+        its grab recorded (``movie`` / ``episode`` / ``season``) instead of guessing it
+        from the release name. Empty for an untracked item; fail-soft (never raises).
+        """
+        ...
+
     def move_path(self, old_path: str, new_path: str) -> None:
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move).
 
