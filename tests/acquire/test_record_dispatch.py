@@ -887,3 +887,49 @@ def test_record_dispatch_announces_a_path_it_writes_on_a_standing_obligation(
     assert [(one.info_hash, one.source_tracker, one.min_seed_time_s, one.dispatched_path) for one in said] == [
         ("abc123def456", "c411", 259200, str(dest))
     ]
+
+
+def test_record_dispatch_backfills_the_path_of_every_hash_the_staging_folder_holds(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """A processed show folder no torrent matches by name+size still gives its seasons' obligations a path.
+
+    Row 412: the 8 The Rookie seasons were merged into one staged show folder, whose name and size
+    are no torrent's, so the name+size correlation missed and every grab-time obligation kept a NULL
+    ``dispatched_path`` — the library delete then found nothing owed. The provenance spine knows which
+    hashes the folder holds; each of their standing obligations gets the filed folder as its path.
+    """
+    staging = tmp_path / "staging" / "002-TVSHOWS" / "The Show (2018)"
+    staging.mkdir(parents=True)
+    (staging / "Saison 01").mkdir()
+    (staging / "Saison 01" / "The.Show.S01E01.mkv").write_bytes(b"x" * 64)
+    dest = tmp_path / "library" / "The Show (2018)"
+    hashes = ["aaaa1111", "bbbb2222"]
+    for index, info_hash in enumerate(hashes):
+        store.seed.add(
+            SeedObligation(
+                info_hash=info_hash,
+                source_tracker="c411",
+                min_seed_time_s=259200,
+                min_ratio=1.0,
+                added_at=1,
+                dispatched_path=None,
+            )
+        )
+        store.provenance.upsert_grab(
+            info_hash, followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="season", grabbed_at=1
+        )
+        store.provenance.set_ingest(info_hash, ingest_path=str(staging), ingested_at=2 + index)
+    # The seasons' torrents carry the release names, not the merged folder's: no name+size match.
+    releases = [
+        _torrent_item(name=f"The.Show.S0{n}.MULTi.1080p", size_bytes=10_000 + n, tags=["c411"], info_hash=h)
+        for n, h in enumerate(hashes, start=1)
+    ]
+    auth = DeleteAuthority(
+        store=store, torrent_client=_client(releases), economy={"c411": _C411_ECONOMY}, event_bus=EventBus()
+    )
+
+    auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
+
+    rows = {row["info_hash"]: row["dispatched_path"] for row in _read_rows(tmp_path / "acquire.db")}
+    assert rows == {"aaaa1111": str(dest), "bbbb2222": str(dest)}
