@@ -710,6 +710,31 @@ def _nfo_facts(nfo_path: Path) -> dict[str, Any]:
     return facts
 
 
+def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | None:
+    """Read the title the NFO names, the one the providers gave the medium.
+
+    The folder's name cannot say it whole: the filesystem refuses a colon, so the folder of
+    « The Rookie : Le Flic de Los Angeles » is « The Rookie Le Flic de Los Angeles ». The row's
+    ``title`` stays the folder's (the dispatch and the scan find the folder by it); the screens
+    say this one (:data:`item_repo._ATTR_DISPLAY_TITLE`).
+
+    Args:
+        media_dir: The media folder.
+        is_tvshow: Whether it is a TV show (``tvshow.nfo``), else a movie (``<folder title>.nfo``).
+        folder_title: The folder-name title (names the movie NFO).
+
+    Returns:
+        The root ``<title>``, ``None`` when the NFO is unreadable or names none.
+    """
+    nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{folder_title}.nfo"
+    try:
+        root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
+    except (ET.ParseError, OSError) as exc:
+        log.debug("indexer.item_stage.nfo_title_unreadable", nfo=str(nfo_path), error=str(exc))
+        return None
+    return (root.findtext("title") or "").strip() or None
+
+
 def idless_reason(nfo_status: NfoStatus) -> str:
     """Name why a media directory gives no provider id.
 
@@ -865,6 +890,10 @@ def scan_and_stage_dir(
         item_repo._ATTR_DISPATCH_DISK: disk_cfg.id,
         item_repo._ATTR_DISPATCH_NORM_TITLE: norm_title,
     }
+    # Only a valid NFO speaks for the medium; the rest keep what the index already says (an NFO-less
+    # re-scan leaves the title it had: its attribute is not written).
+    if nfo_status == "valid":
+        attrs[item_repo._ATTR_DISPLAY_TITLE] = _nfo_title(media_dir, is_tvshow, title)
 
     try:
         item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)

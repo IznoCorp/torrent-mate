@@ -934,6 +934,46 @@ def test_a_job_watched_that_never_ran_is_late(config: Config, store: AppStore, c
     assert (fact.last_at, fact.state) == (None, "late")
 
 
+def test_a_job_first_met_after_its_last_pass_is_not_late_for_the_boundaries_before(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Row 413 (D8): the scheduler began watching the weekly enrichment on Tuesday, long after its last scan.
+
+    The scheduler owes nothing before the day it first met the job (``Scheduler.tick`` only remembers it), so
+    the boundaries of the weeks it was off are no lateness: the job waits for Sunday.
+    """
+    _supervisor_up(store, clock)
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('enrich', 'ok', ?, 1)",
+        int(datetime(2026, 1, 4, 5, 0).timestamp()),
+    )
+    store.schedules.save(ScheduleState("index-enrich", datetime(2026, 3, 17, 8, 28).timestamp()))
+
+    fact = _facts(_reads(config, store, clock))["index-enrich"]
+
+    last_scan = int(datetime(2026, 1, 4, 5, 0).timestamp())
+    assert (fact.last_at, fact.last_run_uid, fact.state) == (last_scan, None, "on_time")
+
+
+def test_a_boundary_the_scheduler_skipped_is_no_lateness_for_a_job_never_asked(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Row 413 (review, doubt 2): the scheduler writes a boundary it chose to skip as passed, asking nothing.
+
+    Follow-detect last ran five days ago and the scheduler wrote today's 03:00 as handled (« scheduler.missed »,
+    never asked): it owes nothing until tomorrow's boundary, so the job reads on time, not late.
+    """
+    _supervisor_up(store, clock)
+    five_days_ago = datetime(2026, 3, 13, 3, 0).timestamp()
+    _run_row(config, "detect", five_days_ago, command="follow-detect")
+    store.schedules.save(ScheduleState("follow-detect", datetime(2026, 3, 18, 3, 0).timestamp()))
+
+    fact = _facts(_reads(config, store, clock))["follow-detect"]
+
+    assert (fact.last_at, fact.last_run_uid, fact.state) == (five_days_ago, "detect", "on_time")
+
+
 def test_a_pass_asked_since_the_boundary_is_on_time(config: Config, store: AppStore, clock: _Clock) -> None:
     """Asked and still waiting: not late, whatever the last run says."""
     _supervisor_up(store, clock)

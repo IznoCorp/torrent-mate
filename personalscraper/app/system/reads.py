@@ -701,10 +701,12 @@ def _late(cron: str, last_at: float | None, state: ScheduleState | None, now: fl
     """
     asked_at = None if state is None else state.last_asked_at
     since = max((at for at in (asked_at, last_at) if at is not None), default=None)
+    if state is not None and asked_at is None:
+        # Never asked: the scheduler owes nothing before the boundary it stands at (it only remembers a job
+        # it meets for the first time), so a last pass from before it watched is no lateness (row 413).
+        since = state.last_boundary if since is None else max(since, state.last_boundary)
     if since is None:
-        if state is None:
-            return False
-        since = state.last_boundary
+        return False
     return next_fire(cron, datetime.fromtimestamp(since)).timestamp() < now - JOB_LATE_AFTER_S
 
 

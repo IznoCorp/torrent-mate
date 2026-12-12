@@ -25,6 +25,7 @@ from personalscraper.indexer.library_view import (
     ListingOrder,
     fold,
     french_key,
+    matches,
     parse_ids,
 )
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
@@ -392,6 +393,38 @@ def test_the_counts_and_the_page_are_one_snapshot(tmp_path: Path) -> None:
     # (« database is locked »; macOS's SQLite says « disk I/O error », SQLITE_IOERR_LOCK).
     assert len(_WriterBetweenReads.refused) == 1
     index.conn.close()
+
+
+def test_search_finds_a_displayed_title_by_the_folders_spelling_too(tmp_path: Path) -> None:
+    """Row 413: the card says « The Rookie : Le Flic », the folder « The Rookie Le Flic »: either finds it."""
+    index = FixtureIndex(tmp_path / "library.db")
+    item_id = index.item("The Rookie Le Flic de Los Angeles", tmdb="79744")
+    index.movie_file(item_id, "films/rookie")
+    index.conn.execute(
+        "INSERT INTO item_attribute(item_id, key, value) VALUES (?, 'display_title', ?)",
+        (item_id, "The Rookie : Le Flic de Los Angeles"),
+    )
+
+    with LibraryIndex(index.path).reader() as reader:
+        found = {
+            query: reader.page(
+                categories=frozenset(), query=query, order=ListingOrder.AZ, reversed_=False, page=0
+            ).items
+            for query in ("the rookie le flic", "the rookie : le flic", "le flic de los angeles ", "nothing like it")
+        }
+    index.conn.close()
+
+    assert {query: [item.item_id for item in items] for query, items in found.items()} == {
+        "the rookie le flic": [item_id],
+        "the rookie : le flic": [item_id],
+        "le flic de los angeles ": [item_id],
+        "nothing like it": [],
+    }
+    shown = found["the rookie : le flic"][0]
+    assert shown.title == "The Rookie : Le Flic de Los Angeles"
+    # The Python search follows the SQL one.
+    assert matches(shown, "the rookie le flic") and matches(shown, "the rookie : le flic")
+    assert not matches(shown, "nothing like it")
 
 
 def test_pinned_expectations_anchor_the_oracle_helpers(tmp_path: Path) -> None:

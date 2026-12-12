@@ -546,6 +546,11 @@ _ATTR_DISPATCH_PATH = "dispatch_path"
 #: and does not perform Unicode NFC normalization).
 _ATTR_DISPATCH_NORM_TITLE = "dispatch_normalized_title"
 
+#: Attribute key for the title the NFO names (the providers' title, colon included): the one every
+#: screen says. ``media_item.title`` stays the folder's, which the filesystem forces to drop
+#: what it refuses (row 413). Read by ``library_view`` ahead of ``title``.
+_ATTR_DISPLAY_TITLE = "display_title"
+
 
 def _merge_external_ids(existing_json: str | None, incoming_json: str | None) -> str:
     """Merge provider-id families, the incoming (NFO-derived) side winning.
