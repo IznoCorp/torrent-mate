@@ -71,6 +71,7 @@ from personalscraper.acquire._filters import (
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
+    season_year_window,
 )
 from personalscraper.acquire._query import build_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
@@ -413,6 +414,7 @@ class GrabOrchestrator:
         year_resolver: "Callable[[WantedItem], int | None] | None" = None,
         original_title_resolver: "Callable[[WantedItem], str | None] | None" = None,
         episode_count_resolver: "Callable[[WantedItem], int | None] | None" = None,
+        season_years_resolver: "Callable[[WantedItem], tuple[int, int] | None] | None" = None,
         bandwidth: "BandwidthConfig",
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
@@ -449,6 +451,12 @@ class GrabOrchestrator:
                 catalog cache) so ``filter_to_season`` can verify a pack's
                 coverage (review F4). ``None`` (or a miss) makes the filter
                 reject any episode-marker release conservatively.
+            season_years_resolver: Resolves a claimed EPISODE or SEASON
+                ``WantedItem`` to its season's year window (from the aired
+                catalog cache, :func:`season_year_window`) so the identity
+                filters drop a release of another season (``Les.Groos.2026.S01``
+                is not the 2022 season 1). ``None`` (or a miss) leaves the
+                release year unchecked.
             bandwidth: Per-torrent and global bandwidth caps for seed safety
                 (O4). Carries per-torrent limits applied at add time and
                 global limits re-asserted at run start.
@@ -461,6 +469,7 @@ class GrabOrchestrator:
         self._year_resolver = year_resolver
         self._original_title_resolver = original_title_resolver
         self._episode_count_resolver = episode_count_resolver
+        self._season_years_resolver = season_years_resolver
         self._bandwidth = bandwidth
         self._limits_unsupported_warned = False
 
@@ -559,9 +568,16 @@ class GrabOrchestrator:
         # « Wicker* » films); keep only releases naming the wanted identity so
         # ranking cannot pick the wrong one. ---
         results = outcome.results
+        year_window = (
+            self._season_years_resolver(item)
+            if self._season_years_resolver is not None and item.kind in ("episode", "season")
+            else None
+        )
         if item.kind == "episode" and item.season is not None and item.episode is not None:
             raw_before_filter = list(results)  # R2: snapshot for season conversion
-            results = filter_to_episode(results, item.season, item.episode, titles=[title, original_title])
+            results = filter_to_episode(
+                results, item.season, item.episode, titles=[title, original_title], year_window=year_window
+            )
             if not results:
                 return _QueryAttempt(
                     empty_verdict=_SearchChainResult(
@@ -575,7 +591,11 @@ class GrabOrchestrator:
             # F4 — coverage against the aired-episode count; None rejects any episode-marker release.
             expected_count = self._episode_count_resolver(item) if self._episode_count_resolver is not None else None
             results = filter_to_season(
-                results, item.season, expected_count=expected_count, titles=[title, original_title]
+                results,
+                item.season,
+                expected_count=expected_count,
+                titles=[title, original_title],
+                year_window=year_window,
             )
             if not results:
                 # A SEASON row's fruitless search states its own outcome —
@@ -701,12 +721,28 @@ class GrabOrchestrator:
         if first.hard_stop is not None:
             return first.hard_stop
 
+        def _rank(attempt: _QueryAttempt) -> "tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]":
+            # Hard-filter → dedup → rank (DESIGN §15 stage order), delegated to
+            # the module-level :func:`rank_candidates` seam so the search pass,
+            # the grab pass AND the ``grab --dry-run`` preview all consume the
+            # SAME ranked result (solidify F4 — a preview that ranks differently
+            # from the run is a lie). Empty ``representatives`` ⇔ empty
+            # hard-filter survivors (``dedup([])`` is ``[]``).
+            return rank_candidates(
+                attempt.results, profile, media_ref, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind
+            )
+
         chosen = first
-        if not first.results and original_title and original_title != title:
-            # #435 — some trackers only match what the release NAME carries
-            # (the original language): one retry with the original-title query,
-            # same narrowing. A hard failure here must not overwrite the first
-            # attempt's honest healthy-empty verdict, so it degrades to empty.
+        chosen_rank = _rank(first) if first.results else None
+        # #435 — some trackers only match what the release NAME carries (the
+        # original language): one retry with the original-title query, same
+        # narrowing, when the first attempt left nothing to take — no release
+        # named the wanted media, or none survived the hard filters (a book or
+        # a soundtrack of the same title, which the identity guard keeps since
+        # it reads titles case- and punctuation-blind, 2026-12-12). A hard
+        # failure here must not overwrite the first attempt's honest verdict,
+        # so it degrades to the first attempt.
+        if (chosen_rank is None or not chosen_rank[0]) and original_title and original_title != title:
             log.info(
                 "acquire.search.retry_original_title",
                 kind=item.kind,
@@ -717,22 +753,18 @@ class GrabOrchestrator:
                 item, build_search_query(item, original_title, year), title, original_title, year
             )
             if second.hard_stop is None and second.results:
-                chosen = second
+                # Nothing was takeable from the first attempt: the second one's
+                # outcome stands (all_filtered either way when it has none).
+                chosen, chosen_rank = second, _rank(second)
 
-        if not chosen.results and chosen.empty_verdict is not None:
-            return chosen.empty_verdict
-        results = chosen.results
-
-        # --- Hard-filter → dedup → rank (DESIGN §15 stage order) ---
-        # Delegated to the module-level :func:`rank_candidates` seam so the
-        # search pass, the grab pass AND the ``grab --dry-run`` preview all
-        # consume the SAME ranked result (solidify F4 — a preview that ranks
-        # differently from the run is a lie). Empty ``representatives`` ⇔ empty
-        # hard-filter survivors (``dedup([])`` is ``[]``), so the two guards
-        # below keep the all_filtered / no_seeders taxonomy bit-for-bit.
-        representatives, ranked = rank_candidates(
-            results, profile, media_ref, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind
-        )
+        if chosen_rank is None:
+            if chosen.empty_verdict is not None:
+                return chosen.empty_verdict
+            # The movie identity filter dropped everything: the empty list
+            # flows to the hard-filter stage → all_filtered (#28).
+            chosen_rank = _rank(chosen)
+        representatives, ranked = chosen_rank
+        # The two guards below keep the all_filtered / no_seeders taxonomy bit-for-bit.
         if not representatives:
             return _SearchChainResult(exit_path="all_filtered", ranked=[], top=None)
         if not ranked:
@@ -1132,4 +1164,5 @@ __all__ = [
     "filter_to_movie",
     "filter_to_season",
     "rank_candidates",
+    "season_year_window",
 ]

@@ -387,6 +387,40 @@ def test_conversion_with_empty_aired_cache_absorbs_triggering_episode(store: Con
     assert absorbed_calls[0][0][0].absorbed_ids == (ep_wid,)
 
 
+def test_conversion_ignores_pack_of_another_season_year(store: ConcreteAcquireStore) -> None:
+    """Prod audit 2026-12-12: a pack of another season's year spawns no season wanted.
+
+    « Les Groos » season 1 aired 2022-2023; ``Les.Groos.2026.S01`` is the 2026
+    season. Seen in an S01E03 search's raw results, it must not convert the
+    episode into a season want the real search would then take it for.
+    """
+    from personalscraper.acquire.domain import FollowedSeries
+
+    store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Les Groos", added_at=1))
+    store.aired.replace_for_followed(
+        1,
+        [(1, 1, "E01", "2022-01-27"), (1, 3, "E03", "2022-02-10"), (1, 13, "E13", "2023-08-04")],
+        now=1_700_000_000,
+    )
+    ep_wid = store.wanted.add(_episode_item(season=1, episode=3))
+
+    orch = MagicMock(spec=GrabOrchestrator)
+    orch.search.return_value = SearchVerdict(
+        disposition="not_found",
+        outcome="no_matching_episode",
+        found=0,
+        raw_results=(_season_pack_result(title="Les.Groos.2026.S01.VFF.1080p.WEBRip.AAC.2.0.H265-LOLOPC"),),
+    )
+    svc = _service(store, orch)
+    with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
+        svc.run_search()
+
+    assert store.wanted.find(followed_id=1, kind="season", season=1, episode=None) is None
+    row = store.wanted.get(ep_wid)
+    assert row is not None
+    assert row.status != "absorbed", "the episode must not be absorbed into a season of another year"
+
+
 def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: ConcreteAcquireStore) -> None:
     """F1 REGRESSION: R6→R2 ping-pong must not starve the season.
 

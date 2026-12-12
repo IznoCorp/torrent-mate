@@ -240,3 +240,64 @@ class TestBuildAcquireContext:
         # TrackerEconomyConfig instance from the provider config.
         assert ctx.delete_authority._economy == {"tr4ker": econ}
         assert "c411" not in ctx.delete_authority._economy
+
+
+class TestSeasonYearsWiring:
+    """The factory hands the orchestrator the season-year guard (review of #1252, finding 4)."""
+
+    def test_out_of_window_pack_is_dropped_through_the_factory(self, tmp_path: Path) -> None:
+        """« Les Groos » S01 aired 2022-2023: the factory-built search drops ``Les.Groos.2026.S01``.
+
+        Every orchestrator test passes its own resolver; only this one proves the
+        production wiring, without which the 2026 pack is taken for season 1 again.
+        """
+        from personalscraper.acquire._dedup import SearchOutcome
+        from personalscraper.acquire._factory import build_acquire_context
+        from personalscraper.acquire.desired import QualityProfile
+        from personalscraper.acquire.domain import FollowedSeries, WantedItem
+        from personalscraper.api._units import ByteSize
+        from personalscraper.api.tracker._base import TrackerResult
+        from personalscraper.core.identity import MediaRef
+
+        config = MagicMock()
+        config.acquire.db_path = tmp_path / "acquire.db"
+        registry = MagicMock()
+        registry.search_candidates.return_value = SearchOutcome(
+            results=[
+                TrackerResult(
+                    provider="c411",
+                    tracker_id="g26",
+                    title="Les.Groos.2026.S01.VFF.1080p.WEBRip.AAC.2.0.H265-LOLOPC",
+                    size=ByteSize(6_000_000_000),
+                    seeders=50,
+                    leechers=0,
+                    resolution="1080p",
+                    info_hash="groos2026",
+                )
+            ],
+            trackers_queried=1,
+            trackers_errored=0,
+        )
+        with patch("personalscraper.acquire._factory.build_tracker_registry", return_value=registry):
+            ctx = build_acquire_context(
+                config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock(), torrent_client=MagicMock()
+            )
+        try:
+            media_ref = MediaRef(tvdb_id=402542)
+            follow_id = ctx.store.follow.add(FollowedSeries(media_ref=media_ref, title="Les Groos", added_at=1))
+            ctx.store.aired.replace_for_followed(
+                follow_id, [(1, 1, "E01", "2022-01-27"), (1, 13, "E13", "2023-08-04")], now=1
+            )
+            item = WantedItem(
+                media_ref=media_ref,
+                kind="season",
+                status="searching",
+                enqueued_at=0,
+                followed_id=follow_id,
+                season=1,
+            )
+            assert ctx.grab is not None
+            verdict = ctx.grab.orchestrator.search(item, QualityProfile())
+            assert verdict.outcome == "no_matching_season"
+        finally:
+            ctx.close()

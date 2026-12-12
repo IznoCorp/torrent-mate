@@ -181,14 +181,20 @@ class SearchPassMixin(PassGatesMixin):
             and current.season is not None
             and verdict.raw_results is not None
         ):
-            from personalscraper.acquire.orchestrator import filter_to_season
+            from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
 
             # F4 — verify pack coverage against the aired-episode count; an
             # empty cache (or a standalone item) yields None and the filter
-            # rejects episode-marker releases conservatively.
+            # rejects episode-marker releases conservatively. The same cache
+            # gives the season's year window: a pack of another season must
+            # not spawn a season wanted (prod audit 2026-12-12).
             expected_count: int | None = None
+            year_window: tuple[int, int] | None = None
             if current.followed_id is not None:
                 expected_count = len(self._aired_episodes_for_season(current.followed_id, current.season)) or None
+                year_window = season_year_window(
+                    self._store.aired.list_for_followed(current.followed_id), current.season
+                )
             # Series-identity guard: the raw results of an episode search can
             # carry a WRONG show's season pack, and the season row this
             # conversion mints would re-run the search — guard the conversion
@@ -198,6 +204,7 @@ class SearchPassMixin(PassGatesMixin):
                 current.season,
                 expected_count=expected_count,
                 titles=self._follow_titles(current.followed_id),
+                year_window=year_window,
             )
             if season_packs:
                 # Record the triggering verdict BEFORE the conversion absorbs
