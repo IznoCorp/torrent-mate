@@ -246,6 +246,26 @@ def test_the_sort_says_where_it_files_the_medium_before_it_moves_it(config: Conf
     assert sort(_tunnel(), medium) == placed
 
 
+def test_the_sort_placement_files_a_grab_by_the_kind_it_recorded(config: Config) -> None:
+    """The dry-run plan agrees with the sort: a movie grab named like a season goes to the movies.
+
+    A plan that types the name alone would announce the shows' folder, and the real sort then
+    files elsewhere.
+    """
+    ingest = config.paths.staging_dir / "097-TEMP"
+    ingest.mkdir(parents=True, exist_ok=True)
+    medium = ingest / "S1m0ne.2002.1080p.WEB.h264-GRP.mkv"
+    medium.write_bytes(b"\x00" * 1024)
+    provenance = MagicMock()
+    provenance.kinds_under.return_value = frozenset({"movie"})
+    kernels = replace(_kernels(config), acquire=SimpleNamespace(store=SimpleNamespace(provenance=provenance)))  # type: ignore[arg-type]
+
+    placed = kernels.sort_placement(_tunnel(), medium)
+
+    assert placed is not None
+    assert placed.parent == config.paths.staging_dir / "001-MOVIES"
+
+
 def _episode(config: Config, name: str) -> Path:
     """Put one episode FILE in the ingest directory, as a single-file release lands there.
 

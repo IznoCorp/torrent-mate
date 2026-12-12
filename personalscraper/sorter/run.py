@@ -298,7 +298,9 @@ def sort_one(
     assert_all_within_sandbox(config, staging_dir, item)
     sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
     event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
-    result = sorter.sort_item(item, staging_dir, admit=admit)
+    # The kind the item's grab recorded types it before its name does, as ``run_sort`` does for a batch.
+    known_type = provenance_type_hint(provenance)(item) if provenance is not None else None
+    result = sorter.sort_item(item, staging_dir, known_type=known_type, admit=admit)
     _record_sort_terminal(StepReport(name="sort"), event_bus, result, staging_dir)
     if not dry_run and result.status == "moved":
         if provenance is not None:
