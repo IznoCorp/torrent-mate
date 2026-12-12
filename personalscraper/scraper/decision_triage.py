@@ -11,11 +11,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from personalscraper.scraper.confidence import AMBIGUITY_DELTA, HIGH_CONFIDENCE, LOW_CONFIDENCE
+from personalscraper.scraper.confidence import AMBIGUITY_DELTA, HIGH_CONFIDENCE, LOW_CONFIDENCE, MatchResult
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from personalscraper.scraper._shared import ScrapeResult
-    from personalscraper.scraper.confidence import MatchResult
     from personalscraper.scraper.decision_candidate import DecisionCandidate
 
 
@@ -61,6 +62,46 @@ def classify_decision_trigger(
         if candidates[1].score >= LOW_CONFIDENCE and candidates[0].score - candidates[1].score < AMBIGUITY_DELTA:
             return "ambiguous"
     return None
+
+
+def settle_tie_by_followed_id(
+    match: MatchResult | None,
+    candidates: list[DecisionCandidate] | None,
+    followed_ids: Collection[tuple[str, int]],
+) -> MatchResult | None:
+    """Return the tied candidate the operator already follows or grabbed, if exactly one.
+
+    An ``"ambiguous"`` tie (several candidates within ``AMBIGUITY_DELTA`` of the
+    top score) is not a question when one of them carries the provider id of an
+    active follow or of a grabbed wanted row: the operator has already named it.
+    Two tied candidates both known leave the tie to the operator.
+
+    Args:
+        match: The best :class:`MatchResult` from the provider chain.
+        candidates: Top-N scored candidates, best first.
+        followed_ids: ``(provider, provider_id)`` pairs the operator follows or
+            grabbed, for the same media kind as the candidates.
+
+    Returns:
+        A :class:`MatchResult` for the single known tied candidate, or ``None``
+        when the match is not an ambiguous tie or no single candidate is known.
+    """
+    if not followed_ids or not candidates or classify_decision_trigger(match, candidates) != "ambiguous":
+        return None
+    top_score = candidates[0].score
+    known = [
+        c for c in candidates if top_score - c.score < AMBIGUITY_DELTA and (c.provider, c.provider_id) in followed_ids
+    ]
+    if len(known) != 1:
+        return None
+    winner = known[0]
+    return MatchResult(
+        api_id=winner.provider_id,
+        api_title=winner.title,
+        api_year=winner.year,
+        confidence=winner.score,
+        source=winner.provider,
+    )
 
 
 def apply_decision_to_result(
