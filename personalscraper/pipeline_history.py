@@ -51,6 +51,20 @@ log = get_logger("pipeline_history")
 #: tail (``output_tail``) keeps the exhaustive detail.
 _MAX_PERSISTED_REASONS = 20
 
+#: Close a ``running`` row now (v1's statements, torrent-mate#1204, plus the optional ``error`` text).
+_CLOSE_NOW_SQL = (
+    "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = COALESCE(error, ?) "
+    "WHERE run_uid = ? AND outcome = 'running'"
+)
+
+#: Close a ``running`` row at its last sign of life: the latest end of its steps, else its start
+#: (``json_each`` refuses a malformed text, hence the ``CASE``).
+_CLOSE_AT_LAST_SIGN_SQL = (
+    "UPDATE pipeline_run SET ended_at = MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at'))"
+    " FROM json_each(CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at)),"
+    " outcome = ?, error = COALESCE(error, ?) WHERE run_uid = ? AND outcome = 'running'"
+)
+
 
 class PipelineRunWriter:
     """Durable run-history writer for the ``pipeline_run`` table.
@@ -333,3 +347,78 @@ class PipelineRunWriter:
                 conn.close()
             except Exception:
                 pass
+
+    def running_runs(self) -> list[tuple[str, int | None]]:
+        """Read every row still ``running`` with the process that wrote it.
+
+        A read that RAISES, unlike the fail-soft writes: the caller (the stale-run reaper) must tell
+        « nothing is running » from « the store cannot be read now ». It never creates the file.
+
+        Returns:
+            ``(run_uid, pid)`` per row, oldest first; ``pid`` is ``None`` when the row names none.
+            Empty when the store does not exist.
+
+        Raises:
+            sqlite3.Error: If the store cannot be read (locked past the busy timeout, corrupt,
+                no ``pipeline_run`` table).
+        """
+        if not self._db_path.exists():
+            return []
+        conn = sqlite3.connect(str(self._db_path), isolation_level=None)
+        try:
+            apply_pragmas(conn)
+            rows = conn.execute(
+                "SELECT run_uid, pid FROM pipeline_run WHERE outcome = 'running' ORDER BY started_at, id"
+            ).fetchall()
+        finally:
+            conn.close()
+        return [(str(run_uid), None if pid is None else int(pid)) for run_uid, pid in rows]
+
+    def close_abandoned(
+        self,
+        run_uid: str,
+        outcome: str,
+        *,
+        at_last_sign: bool = False,
+        error: str | None = None,
+    ) -> bool:
+        """Close the row of a run whose process died before finalizing it.
+
+        Only a row still ``running`` is written: what the process recorded itself stands. The same
+        name and contract as v1's writer (torrent-mate#1204).
+
+        Args:
+            run_uid: Unique run identifier.
+            outcome: Final outcome (``'killed'`` for a process that is gone).
+            at_last_sign: End it at its last sign of life — the latest end of its steps, else its
+                start — instead of now: a row found long after its process died would otherwise
+                read a run of days.
+            error: Optional text recorded in the row's ``error`` column.
+
+        Returns:
+            ``True`` when this call closed the row.
+        """
+        if not self._db_path.exists():
+            return False
+        if at_last_sign:
+            statement = _CLOSE_AT_LAST_SIGN_SQL
+            params: tuple[object, ...] = (outcome, error, run_uid)
+        else:
+            statement = _CLOSE_NOW_SQL
+            params = (time.time(), outcome, error, run_uid)
+        conn = None
+        try:
+            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
+            apply_pragmas(conn)
+            closed = conn.execute(statement, params).rowcount
+            conn.commit()
+            return closed > 0
+        except Exception:
+            log.warning("pipeline_history.close_abandoned_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
