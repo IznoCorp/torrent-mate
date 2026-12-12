@@ -105,6 +105,26 @@ def _looks_like_video_release(name: str) -> bool:
     return bool(_VIDEO_RELEASE_PATTERN.search(name))
 
 
+def _has_season_subdir_with_episodes(path: Path) -> bool:
+    """Whether *path* has a season-named subfolder that holds episode video files.
+
+    Only one level down, and both signals are required (the subfolder's name
+    carries a season marker AND a video file in it carries an episode marker), so
+    a collection with an ``Extras/`` folder is not mistaken for a show.
+
+    Args:
+        path: Path to an existing directory.
+
+    Returns:
+        True when a direct subdirectory is season-named and holds an episode video.
+    """
+    for child in path.iterdir():
+        if child.is_dir() and _has_tvshow_markers(child.name):
+            if any(f.is_file() and detect_file_type(f) is FileType.TVSHOW for f in child.iterdir()):
+                return True
+    return False
+
+
 def detect_file_type(path: Path) -> FileType:
     """Detect media type from a single file's extension and name patterns.
 
@@ -176,6 +196,11 @@ def detect_dir_type(path: Path) -> FileType:
                 type_counts[ft] = type_counts.get(ft, 0) + 1
 
     if not type_counts:
+        # A show folder wrapping only season folders ("Show/Saison 1/Show.S01E01.mkv"):
+        # no direct video child and no marker in its own name, yet unmistakably a show.
+        if _has_season_subdir_with_episodes(path):
+            return FileType.TVSHOW
+
         # No direct video child. If the release is archive-packed (RAR set) AND its
         # name carries a video-release signal (resolution/source/codec), the video is
         # hidden inside the archive — fall back to name-based typing via guessit (the
