@@ -74,7 +74,8 @@ def settle_tie_by_followed_id(
     An ``"ambiguous"`` tie (several candidates within ``AMBIGUITY_DELTA`` of the
     top score) is not a question when one of them carries the provider id of an
     active follow or of a grabbed wanted row: the operator has already named it.
-    Two tied candidates both known leave the tie to the operator.
+    Two tied candidates both known, or a known one under ``HIGH_CONFIDENCE``,
+    leave the tie to the operator.
 
     Args:
         match: The best :class:`MatchResult` from the provider chain.
@@ -89,8 +90,14 @@ def settle_tie_by_followed_id(
     if not followed_ids or not candidates or classify_decision_trigger(match, candidates) != "ambiguous":
         return None
     top_score = candidates[0].score
+    # A known candidate under HIGH_CONFIDENCE would re-classify as a mid_band
+    # decision and lose the tie's candidate list: it stays the operator's tie.
     known = [
-        c for c in candidates if top_score - c.score < AMBIGUITY_DELTA and (c.provider, c.provider_id) in followed_ids
+        c
+        for c in candidates
+        if top_score - c.score < AMBIGUITY_DELTA
+        and c.score >= HIGH_CONFIDENCE
+        and (c.provider, c.provider_id) in followed_ids
     ]
     if len(known) != 1:
         return None
