@@ -636,12 +636,14 @@ class DetectService:
         # duplicate (the passes absorb it); only a write is refused here.
         cover = self._season_recovery.covering(fs.id, ep.season)
         if existing is not None:
-            if cover is not None and existing.status == "abandoned":
-                self._record_covered(ep, fs, cover, actions, counts)
-                return
             reopen = self._abandoned_to_reopen(
                 existing, followed_id=fs.id, kind="episode", season=ep.season, episode=ep.episode
             )
+            # The guard judges the row a reopen would write: ``existing`` is the OLDEST row, which
+            # can be an older closed one while the abandoned row sits behind it.
+            if cover is not None and reopen is not None:
+                self._record_covered(ep, fs, cover, actions, counts)
+                return
             if (
                 reopen is not None
                 and reopen.id is not None

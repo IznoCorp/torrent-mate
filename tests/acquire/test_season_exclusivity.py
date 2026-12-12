@@ -554,6 +554,32 @@ def test_detect_does_not_resurrect_an_abandoned_episode_of_a_covered_season(stor
     assert result.summary.skipped_covered == 1
 
 
+def test_detect_does_not_reopen_the_abandoned_row_behind_an_older_absorbed_one_under_a_covered_season(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The cover guard judges the row that would be reopened, not the oldest row of the episode.
+
+    An episode holds an older ``absorbed`` row and a newer ``abandoned`` one: the status-agnostic
+    lookup returns the absorbed one, and the abandoned row is the one a reopen would write.
+    """
+    fid = _follow(store)
+    older_id = _episode_row(store, fid, 2, 3)
+    store.wanted.set_status(older_id, "absorbed")
+    newer_id = _episode_row(store, fid, 2, 3)
+    store.wanted.set_status(newer_id, "abandoned")
+    _season_row(store, fid, 2)
+    today = date(2024, 6, 15)
+    episodes = [AiredEpisode(media_ref=_REF, season=2, episode=3, air_date=today - timedelta(days=2), title="E3")]
+
+    result = _detect(store, episodes, today=today)
+
+    row = store.wanted.get(newer_id)
+    assert row is not None and row.status == "abandoned"
+    assert [a.outcome for a in result.actions if a.season == 2 and a.episode == 3] == [DetectOutcome.SKIPPED_COVERED]
+    assert result.summary.resurrected == 0
+    assert result.summary.skipped_covered == 1
+
+
 # --- a terminal verdict never abandons a season: its absorbed episodes stay absorbed ----------
 
 
