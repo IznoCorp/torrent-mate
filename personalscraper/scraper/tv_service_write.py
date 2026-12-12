@@ -12,6 +12,7 @@ NFO-only write that left episodes unrenamed and ``verify`` blocking dispatch.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +45,9 @@ if TYPE_CHECKING:
     from personalscraper.scraper.nfo_generator import NFOGenerator
 
 log = get_logger("scraper")
+
+# A file this scraper already renamed: ``S01E01 - Title.mkv`` (or a ranged ``S01E01-E10 - ...``).
+_CANONICAL_EPISODE_RE = re.compile(r"^S\d{2}E\d{2,}", re.IGNORECASE)
 
 
 class TvServiceWriteMixin:
@@ -222,7 +226,15 @@ class TvServiceWriteMixin:
         # no fix). ``rename_episodes`` is idempotent (skips files
         # already at their destination), so the wider sweep is safe.
         def _is_in_season_dir(path: Path) -> bool:
-            return bool(SEASON_DIR_RE.match(path.parent.name))
+            # Already organized = a canonically named episode in a season folder
+            # directly under the show root. Raw names in a season-named folder
+            # (``Show/Saison 1/Show.S01E01.mkv``, or one nested in a wrapper) still
+            # need the rename and the move into ``Saison NN/``.
+            return (
+                bool(SEASON_DIR_RE.match(path.parent.name))
+                and path.parent.parent == show_dir
+                and _CANONICAL_EPISODE_RE.match(path.name) is not None
+            )
 
         video_files = sorted(
             f
