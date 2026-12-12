@@ -952,7 +952,8 @@ def test_a_job_first_met_after_its_last_pass_is_not_late_for_the_boundaries_befo
 
     fact = _facts(_reads(config, store, clock))["index-enrich"]
 
-    assert (fact.last_at, fact.last_run_uid, fact.state) == (int(datetime(2026, 1, 4, 5, 0).timestamp()), None, "on_time")
+    last_scan = int(datetime(2026, 1, 4, 5, 0).timestamp())
+    assert (fact.last_at, fact.last_run_uid, fact.state) == (last_scan, None, "on_time")
 
 
 def test_a_pass_asked_since_the_boundary_is_on_time(config: Config, store: AppStore, clock: _Clock) -> None:

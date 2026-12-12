@@ -1497,3 +1497,38 @@ def test_unreadable_nfo_yields_no_provider_read_date(tmp_path: Path, monkeypatch
     monkeypatch.setattr("personalscraper.indexer.scanner._modes._item_stage.ET.parse", _raise)
 
     assert _nfo_facts(movie / "Arrival.nfo") == {"overview": None, "poster_url": None, "date_provider_read": None}
+
+
+# ---------------------------------------------------------------------------
+# The title every screen says (row 413): the NFO's, not the folder's.
+# ---------------------------------------------------------------------------
+
+
+def test_a_filed_show_reads_back_under_the_title_its_nfo_names_not_its_folders(tmp_path: Path) -> None:
+    """The folder drops the colon the filesystem refuses; the library, its search and the sheet's row keep it.
+
+    Row 413: the follow and the sheet before filing said « The Rookie : Le Flic de Los Angeles », the library
+    and the filed sheet « The Rookie Le Flic de Los Angeles » (the folder's title). One medium, one title.
+    """
+    from personalscraper.indexer.db import ensure_library_schema
+    from personalscraper.indexer.library_view import LibraryIndex
+
+    db_path = tmp_path / "library.db"
+    ensure_library_schema(db_path)
+    conn = sqlite3.connect(db_path)
+    disk_cfg = DiskConfig(id="drive_a", path=tmp_path / "drive_a", categories=[CID.TV_SHOWS])
+    show = tmp_path / "series" / "The Rookie Le Flic de Los Angeles (2018)"
+    (show / "Saison 01").mkdir(parents=True)
+    (show / "tvshow.nfo").write_text(
+        '<tvshow><title>The Rookie : Le Flic de Los Angeles</title><uniqueid type="tvdb">350665</uniqueid>'
+        "<plot>A man starts over.</plot></tvshow>"
+    )
+    item_id = scan_and_stage_dir(conn, show, disk_cfg, CID.TV_SHOWS, "show", now_s=_SCAN_STAMP)
+    assert item_id is not None
+    conn.commit()
+    conn.close()
+
+    with LibraryIndex(db_path).reader() as reader:
+        holders = reader.holders("tvdb", "350665", "show")
+
+    assert [holder.title for holder in holders] == ["The Rookie : Le Flic de Los Angeles"]
