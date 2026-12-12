@@ -411,7 +411,8 @@ class Dispatcher:
         beside the category folders, so no Plex section scans it), then
         atomically renames to the final destination. If rsync
         fails, the temp directory is cleaned up and the disk is left
-        in a consistent state.
+        in a consistent state. A temporary directory left by an interrupted attempt
+        is resumed (rsync reuses its partial files), not deleted.
 
         Args:
             source: Source directory.
@@ -428,13 +429,16 @@ class Dispatcher:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
 
-            # Clean orphan tmp from a previous failed attempt
-            if tmp_dir.exists():
-                log.warning("orphan_tmp_found", path=str(tmp_dir))
-                _transfer.force_rmtree(tmp_dir)
+            # A stage left by an interrupted attempt (a restart mid-copy) is resumed, not deleted:
+            # rsync's --inplace --partial reuses what it holds, where deleting it restarted a 151 GB
+            # copy from zero (row 408). --delete makes the stage equal to the source, so a file the
+            # source no longer holds does not end up in the media folder.
+            resume = tmp_dir.exists()
+            if resume:
+                log.warning("orphan_tmp_resumed", path=str(tmp_dir))
 
             # Stage: rsync to temporary directory
-            if not self._rsync(source, tmp_dir, capability=capability):
+            if not self._rsync(source, tmp_dir, delete=resume, capability=capability):
                 if tmp_dir.exists():
                     _transfer.force_rmtree(tmp_dir)
                 return False

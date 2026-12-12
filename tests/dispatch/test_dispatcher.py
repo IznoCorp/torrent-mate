@@ -759,6 +759,44 @@ class TestMoveNew:
         assert result is True
         assert not tmp_dir.exists()
 
+    def test_move_new_resumes_an_interrupted_copy_instead_of_deleting_it(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A stage left by an interrupted copy is handed to rsync as it stands, never deleted.
+
+        Regression (row 408): tm-design-follow restarted the dev supervisor mid-dispatch, the
+        requeued tunnel found its stage, logged ``orphan_tmp_found`` and removed it, so a 151 GB
+        rsync restarted from zero. rsync already resumes (``--inplace --partial``); the stage must
+        reach it intact, with ``--delete`` so a file the source no longer holds does not linger.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+        tmp_dir = dispatch_tmp_dir(dest)
+        tmp_dir.mkdir(parents=True)
+        (tmp_dir / "file.mkv").write_bytes(b"\x00" * 512)
+        seen: dict[str, object] = {}
+
+        def mock_rsync(src, dst, **kwargs):
+            seen["partial"] = (dst / "file.mkv").exists()
+            seen["delete"] = kwargs.get("delete")
+            (dst / "file.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        with patch.object(d, "_rsync", side_effect=mock_rsync), patch.object(d, "_verify_transfer", return_value=True):
+            result = d._move_new(source, dest)
+
+        assert result is True
+        assert seen == {"partial": True, "delete": True}
+        assert (dest / "file.mkv").stat().st_size == 1024
+
     def test_move_new_leftover_of_a_same_named_item_in_another_category_survives(
         self,
         test_config,
