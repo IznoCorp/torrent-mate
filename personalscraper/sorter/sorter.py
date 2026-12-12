@@ -29,6 +29,9 @@ from personalscraper.sorter.strategies import (
 
 log = get_logger("sorter")
 
+#: The types the name markers decide between, the only ones a grab's kind may correct.
+_VIDEO_TYPES = frozenset({FileType.MOVIE, FileType.TVSHOW})
+
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
     """Return the appropriate strategy for a file type.
@@ -173,8 +176,9 @@ class Sorter:
             item: Path to the file or directory to sort.
             dest_root: Root directory where category subdirectories live.
             known_type: The type the item is known to be (its grab's kind). When given
-                it is filed as that type; a disagreement with the name detection is
-                logged, since it is the name that was wrong.
+                and the detection reads a movie or a show, it is filed as that type; a
+                disagreement is logged, since it is the name that was wrong. A type read
+                from the extension (app, ebook, audio, other) stands.
 
         Returns:
             SortResult with source, destination, type, and status.
@@ -185,7 +189,9 @@ class Sorter:
                 file_type = detect_dir_type(item)
             else:
                 file_type = detect_file_type(item)
-            if known_type is not None and known_type != file_type:
+            # The grab kind only settles movie against show, the call the name markers
+            # make: a type read from the extension (an installer, a book) stands.
+            if known_type is not None and file_type in _VIDEO_TYPES and known_type != file_type:
                 log.info(
                     "sort_type_from_provenance",
                     source=str(item),

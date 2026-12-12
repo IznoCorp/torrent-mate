@@ -89,6 +89,25 @@ class TestDetectFileType:
         """A season or episode marker glued inside another token is not a marker."""
         assert detect_file_type(Path(name)) == FileType.MOVIE
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "S01E01.mkv",
+            "Show_S01E01.mkv",
+            "Show - S01E01.mkv",
+            "[Grp] Show (S01).mkv",
+            "Show.S01E04v2.mkv",
+            "Show.1x04v2.mkv",
+            "Show.1x04x05.mkv",
+            "Show.1x04E05.mkv",
+            "Show.1x04-1x05.mkv",
+            "[Grp] Show - 1x04 [1080p].mkv",
+        ],
+    )
+    def test_marker_at_the_start_of_a_token_is_a_tvshow(self, name):
+        """A marker that starts a token stays a marker, whatever follows it."""
+        assert detect_file_type(Path(name)) == FileType.TVSHOW
+
     def test_case_insensitive_extension(self):
         """Extension matching is case-insensitive."""
         assert detect_file_type(Path("movie.MKV")) == FileType.MOVIE
