@@ -24,7 +24,7 @@ import qbittorrentapi
 import requests
 
 from personalscraper.api._contracts import ApiError, ProviderName
-from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource, _bencode_info_hash
+from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource, _bencode_info_hash, in_sandbox
 from personalscraper.api.torrent._contracts import (
     AuthenticatedClient,
     CategoryLister,
@@ -51,6 +51,12 @@ from personalscraper.logger import get_logger
 log = get_logger("api.torrent.qbittorrent")
 
 _LOCKOUT_DURATION_SECONDS = 3600
+
+# The categories of the dev and preprod sandboxes that share prod's qBittorrent (their
+# ``torrent.clients.qbittorrent.scope``). An instance with no scope of its own (prod) never lists
+# them, whatever its config says: a sandbox's download must not hold prod's quiescence gate, nor
+# its completions enter prod's work set, its ingest or its web's torrent list (hotfix #1221).
+_SANDBOX_CATEGORIES: tuple[str, ...] = ("tm-dev", "tm-preprod")
 
 
 def lockout_path(env: Environment | None = None) -> Path:
@@ -129,7 +135,15 @@ class QBitClient(
     REQUIRED_CREDS: ClassVar[list[str]] = ["QBIT_USERNAME", "QBIT_PASSWORD"]
     provider_name = ProviderName.QBITTORRENT.value
 
-    def __init__(self, host: str, port: int, username: str, password: str) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        username: str,
+        password: str,
+        *,
+        hidden_categories: tuple[str, ...] = (),
+    ) -> None:
         """Initialize the qBittorrent API client.
 
         Args:
@@ -137,9 +151,12 @@ class QBitClient(
             port: qBittorrent Web UI port.
             username: Login username.
             password: Login password.
+            hidden_categories: Categories (and their subcategories) the listings leave out: the
+                sandboxes' torrents, for an instance that has no scope of its own.
         """
         self._host = host
         self._port = port
+        self._hidden_categories = hidden_categories
         self._client = qbittorrentapi.Client(
             host=host,
             port=port,
@@ -165,7 +182,7 @@ class QBitClient(
             raw = self._client.torrents_info(status_filter="completed")
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_completed", exc)
-        return [_torrent_item(t) for t in raw]
+        return [_torrent_item(t) for t in raw if not self._hidden(t)]
 
     def get_all_hashes(self) -> set[str]:
         """Return the set of all torrent info hashes in qBittorrent.
@@ -181,7 +198,7 @@ class QBitClient(
             raw = self._client.torrents_info()
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_all_hashes", exc)
-        return {t.hash for t in raw}
+        return {t.hash for t in raw if not self._hidden(t)}
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the :class:`TorrentItem` records for a specific hash set.
@@ -207,7 +224,19 @@ class QBitClient(
             raw = self._client.torrents_info(torrent_hashes=list(hashes))
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_by_hashes", exc)
-        return [_torrent_item(t) for t in raw]
+        return [_torrent_item(t) for t in raw if not self._hidden(t)]
+
+    def _hidden(self, torrent: qbittorrentapi.TorrentDictionary) -> bool:
+        """Tell whether the listings leave *torrent* out, as a sandbox's.
+
+        Args:
+            torrent: A raw qBittorrent torrent record.
+
+        Returns:
+            True when its category is a hidden one or a subcategory of one.
+        """
+        category = getattr(torrent, "category", None)
+        return in_sandbox(category if isinstance(category, str) else None, self._hidden_categories)
 
     def get_by_category(self, category: str) -> list[TorrentItem]:
         """Return the torrents qBittorrent files under *category*, in any state.
@@ -815,7 +844,11 @@ def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -
             message=f"qBittorrent unreachable at {entry.host}:{entry.port}: {exc}",
         ) from exc
 
-    client = QBitClient(entry.host, entry.port, username, password)
+    # A sandbox lists only its own category through its scope; an instance without one (prod)
+    # leaves the sandboxes out at the source, configured or not.
+    configured = entry.production_scope.sandbox_categories if entry.production_scope else entry.sandbox_categories
+    hidden = () if entry.scope is not None else tuple(dict.fromkeys((*_SANDBOX_CATEGORIES, *configured)))
+    client = QBitClient(entry.host, entry.port, username, password, hidden_categories=hidden)
     client.login()
     return client
 

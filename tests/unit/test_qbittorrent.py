@@ -20,7 +20,7 @@ from personalscraper.api.torrent.qbittorrent import (
     _torrent_item,
     build_client,
 )
-from personalscraper.conf.models.api_config import TorrentClientEntry
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentScope
 
 
 class TestTorrentItemMapping:
@@ -260,6 +260,29 @@ class TestTorrentItemTagsField:
         assert _torrent_item(mock).tags == []
 
 
+def _raw_torrent(info_hash: str, category: str) -> MagicMock:
+    """Build a raw qBittorrent torrent record of *category*.
+
+    Args:
+        info_hash: The torrent's hash, also its name.
+        category: Its qBittorrent category.
+
+    Returns:
+        A mock with the fields ``_torrent_item`` reads.
+    """
+    t = MagicMock()
+    t.hash = info_hash
+    t.name = info_hash
+    t.total_size = 1000
+    t.progress = 1.0
+    t.state = "uploading"
+    t.content_path = "/data"
+    t.category = category
+    t.added_on = 1712345678
+    t.tags = ""
+    return t
+
+
 class TestBuildClient:
     """build_client() factory function."""
 
@@ -282,6 +305,39 @@ class TestBuildClient:
 
         assert isinstance(result, QBitClient)
         mock_client.auth_log_in.assert_called_once()
+
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_an_unscoped_instance_never_lists_the_sandboxes_torrents(
+        self, mock_client_cls: MagicMock, mock_get: MagicMock
+    ) -> None:
+        """Prod (no scope) leaves the dev and preprod torrents out, with no config key (#1221).
+
+        The sandboxes file their torrents under ``tm-dev`` / ``tm-preprod`` or a subcategory;
+        listed, they would hold prod's quiescence gate, enter its ingest and its web's torrent list.
+        A sandbox still lists its own category.
+        """
+        mock_get.return_value.status_code = 200
+        mock_client_cls.return_value.torrents_info.return_value = [
+            _raw_torrent("prod", ""),
+            _raw_torrent("own", "movies"),
+            _raw_torrent("near", "tm-devx"),
+            _raw_torrent("dev", "tm-dev"),
+            _raw_torrent("preprod", "tm-preprod"),
+            _raw_torrent("sub", "tm-dev/c411"),
+        ]
+
+        prod = build_client("qbittorrent", self._entry(), self._env())
+        kept = {"prod", "own", "near"}
+        assert {t.hash for t in prod.get_completed()} == kept
+        assert prod.get_all_hashes() == kept
+        assert {t.hash for t in prod.get_by_hashes({"prod", "dev", "preprod"})} == kept
+
+        sandbox_entry = TorrentClientEntry(
+            scope=TorrentScope(category="tm-dev", download_root=Path("/sandbox"), instance_tags=("tm-dev",))
+        )
+        sandbox = build_client("qbittorrent", sandbox_entry, self._env())
+        assert "dev" in sandbox.get_all_hashes()
 
     def test_missing_credentials_raises(self) -> None:
         """Empty env → ApiError for missing credentials."""
