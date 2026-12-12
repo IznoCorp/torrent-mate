@@ -192,6 +192,52 @@ def test_detect_service_replaces_an_owned_film_when_authorised(store: ConcreteAc
     assert follow is not None and follow.replace_owned is False
 
 
+def test_detect_service_reopens_an_abandoned_film_of_an_active_follow(store: ConcreteAcquireStore) -> None:
+    """A followed film whose wanted row aged out is searched again, whatever its age.
+
+    The prod shape (L'Odyssée, 2026-12-12): followed while only CAMs existed, its
+    row reached the 30-day cutoff and went 'abandoned'; the status-agnostic dedup
+    then skipped the film every night while C411 had its releases for months.
+    """
+    ref = MediaRef(tmdb_id=1368337)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="L'Odyssée", added_at=1, kind="movie"))
+    wid = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
+    store.wanted.set_status(wid, "abandoned")
+    now = 100 * 86_400
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        result = _service(store, _StubOwnership(set()), EventBus()).run(
+            series=None, dry_run=False, today=date(2024, 1, 1), now=now
+        )
+
+    assert [a.outcome for a in result.actions] == [DetectOutcome.RESURRECTED]
+    row = store.wanted.get(wid)
+    assert row is not None and row.status == "pending" and row.enqueued_at == now
+
+
+def test_detect_service_leaves_abandoned_the_film_of_an_owned_or_paused_follow(store: ConcreteAcquireStore) -> None:
+    """An owned film closes its follow, a paused follow is not polled: neither row reopens."""
+    owned_ref, paused_ref = MediaRef(tmdb_id=101), MediaRef(tmdb_id=102)
+    owned_fid = store.follow.add(FollowedSeries(media_ref=owned_ref, title="Film A", added_at=1, kind="movie"))
+    paused_fid = store.follow.add(
+        FollowedSeries(media_ref=paused_ref, title="Film B", added_at=1, kind="movie", active=False)
+    )
+    wids = []
+    for ref, fid in ((owned_ref, owned_fid), (paused_ref, paused_fid)):
+        row = WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid)
+        wid = store.wanted.add(row)
+        store.wanted.set_status(wid, "abandoned")
+        wids.append(wid)
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        result = _service(store, _StubOwnership({owned_ref}), EventBus()).run(
+            series=None, dry_run=False, today=date(2024, 1, 1), now=100 * 86_400
+        )
+
+    assert DetectOutcome.RESURRECTED not in [a.outcome for a in result.actions]
+    assert [store.wanted.get(w).status for w in wids] == ["done", "abandoned"]  # type: ignore[union-attr]
+
+
 def test_detect_service_resurrects_abandoned_within_cutoff(store: ConcreteAcquireStore) -> None:
     """An abandoned aired-unowned episode within cutoff → RESURRECTED (cadence gate)."""
     ref = MediaRef(tvdb_id=99)

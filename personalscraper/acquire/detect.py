@@ -105,7 +105,7 @@ class DetectSummary:
         skipped_owned: Items skipped because the library owns them (includes
             retired films).
         skipped_dup: Items skipped because a live wanted row already exists.
-        resurrected: Wrongfully-abandoned episode rows re-opened to pending.
+        resurrected: Wrongfully-abandoned episode or film rows re-opened to pending.
         closed_owned: Grabbed rows closed ``done`` by the pre-pass reconcile.
     """
 
@@ -509,7 +509,21 @@ class DetectService:
             return
 
         # Dedup: one live wanted row per movie follow (NULL season/episode).
-        if self._store.wanted.find(followed_id=mf.id, kind="movie", season=None, episode=None) is not None:
+        existing = self._store.wanted.find(followed_id=mf.id, kind="movie", season=None, episode=None)
+        # A followed film is wanted until it is acquired (§5): a row the cadence
+        # cutoff abandoned (typically followed while only CAMs existed) is
+        # reopened with a fresh clock, never left to skip the film for life.
+        if (
+            existing is not None
+            and existing.status == "abandoned"
+            and existing.id is not None
+            and (dry_run or self._store.wanted.resurrect(existing.id, now))
+        ):
+            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.RESURRECTED))
+            counts.resurrected += 1
+            log.info("acquire.detect.resurrected", series=mf.title, kind="movie", dry_run=dry_run)
+            return
+        if existing is not None:
             actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
             counts.skipped_dup += 1
             return
