@@ -13,6 +13,7 @@
 // THE PARTS' OWN FACTORIES, class for class, so the two spellings of one card
 // cannot drift apart: what `ui/card.tsx` draws as an element this draws as text.
 import { stripColumns, type StripCell } from "./card";
+import { breakableMarkup } from "./breakable";
 import { escapeMarkup } from "./markup";
 import { attributesMarkup, type MarkupAttributes } from "./tile";
 import {
@@ -198,7 +199,7 @@ export function cardMarkup(content: CardMarkupContent): string {
     <div class="${cardContent()}">
     <div class="${cardTop()}" data-part="card/top">
       <button class="${cardBody()}" data-part="card/body"${attributesMarkup(content.body)}>
-        <span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(content.title)}">${escapeMarkup(content.title)}</span>
+        <span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(content.title)}">${breakableMarkup(content.title)}</span>
         ${content.subtitle ? `<span class="${cardSubtitle()}" data-part="card/subtitle">${escapeMarkup(content.subtitle)}</span>` : ""}
         ${content.reason ? `<span class="${cardReason()}" data-part="card/reason">${content.reason}</span>` : ""}
         ${content.overview ? `<span class="${cardOverview()}" data-part="card/overview">${escapeMarkup(content.overview)}</span>` : ""}
