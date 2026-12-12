@@ -8,6 +8,7 @@ Returns a list of SortResult for reporting and downstream pipeline steps.
 
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from personalscraper.conf.models.config import Config
@@ -27,6 +28,9 @@ from personalscraper.sorter.strategies import (
 )
 
 log = get_logger("sorter")
+
+#: The types the name markers decide between, the only ones a grab's kind may correct.
+_VIDEO_TYPES = frozenset({FileType.MOVIE, FileType.TVSHOW})
 
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
@@ -77,6 +81,7 @@ class Sorter:
         *,
         skip_names: frozenset[str] = frozenset(),
         bus: EventBus,
+        type_hint: Callable[[Path], FileType | None] | None = None,
     ) -> list[SortResult]:
         """Sort all items from source_dir into type subdirectories under dest_root.
 
@@ -104,6 +109,9 @@ class Sorter:
                 behavior for callers that do not opt into the guard.
             bus: Required in-process EventBus. Each processed item emits its
                 ``started`` event here before its work executes.
+            type_hint: Optional lookup of the type an item is KNOWN to be (the kind
+                its grab recorded). A non-None answer is filed as is, over the name
+                heuristics; ``None`` (or no lookup) leaves the detection to decide.
 
         Returns:
             List of SortResult for each processed item.
@@ -149,12 +157,16 @@ class Sorter:
                     )
                 )
                 continue
-            result = self.sort_item(item, dest_root)
+            known_type = type_hint(item) if type_hint is not None else None
+            if known_type is None:
+                result = self.sort_item(item, dest_root)
+            else:
+                result = self.sort_item(item, dest_root, known_type=known_type)
             results.append(result)
 
         return results
 
-    def sort_item(self, item: Path, dest_root: Path) -> SortResult:
+    def sort_item(self, item: Path, dest_root: Path, *, known_type: FileType | None = None) -> SortResult:
         """Sort a single file or directory.
 
         Detects type, determines destination via strategy, then moves
@@ -163,6 +175,10 @@ class Sorter:
         Args:
             item: Path to the file or directory to sort.
             dest_root: Root directory where category subdirectories live.
+            known_type: The type the item is known to be (its grab's kind). When given
+                and the detection reads a movie or a show, it is filed as that type; a
+                disagreement is logged, since it is the name that was wrong. A type read
+                from the extension (app, ebook, audio, other) stands.
 
         Returns:
             SortResult with source, destination, type, and status.
@@ -173,6 +189,16 @@ class Sorter:
                 file_type = detect_dir_type(item)
             else:
                 file_type = detect_file_type(item)
+            # The grab kind only settles movie against show, the call the name markers
+            # make: a type read from the extension (an installer, a book) stands.
+            if known_type is not None and file_type in _VIDEO_TYPES and known_type != file_type:
+                log.info(
+                    "sort_type_from_provenance",
+                    source=str(item),
+                    detected=file_type.value,
+                    known=known_type.value,
+                )
+                file_type = known_type
             return self._place_item(item, dest_root, file_type)
         except Exception as exc:
             log.error("sort_item_error", source=str(item), exc_info=True, error=str(exc))

@@ -20,7 +20,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EventStreamContext } from "@/hooks/useEventStreamContext";
 import type { EventStreamState } from "@/hooks/useEventStream";
-import { useWsInvalidation } from "@/hooks/useWsInvalidation";
+import {
+  WS_INVALIDATION_WINDOW_MS,
+  useWsInvalidation,
+} from "@/hooks/useWsInvalidation";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -215,5 +218,140 @@ describe("useWsInvalidation", () => {
       expect(spy).toHaveBeenCalledWith({ queryKey: ["kb"] });
     });
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ["ka"] });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Replay bursts and the full ring (prod 2026-12-12)
+// ---------------------------------------------------------------------------
+
+/** Wrapper whose ring keeps only the newest ``cap`` events, like the real one. */
+function makeCappedWrapper(
+  client: QueryClient,
+  cap: number,
+): (props: { children: ReactNode }) => ReactElement {
+  return function CappedWrapper({
+    children,
+  }: {
+    children: ReactNode;
+  }): ReactElement {
+    const [events, setEvents] = useState<readonly TestEvent[]>([]);
+    const state: EventStreamState = {
+      events,
+      connectionState: "connected",
+      buildCommit: "test-commit",
+      lastEventId: null,
+    };
+    const push = (types: string | readonly string[]): void => {
+      const list = typeof types === "string" ? [types] : types;
+      setEvents((prev) => {
+        const appended = [
+          ...prev,
+          ...list.map((type) => {
+            idSeq += 1;
+            return { id: `${String(idSeq)}-0`, type, data: {} };
+          }),
+        ];
+        return appended.length > cap
+          ? appended.slice(appended.length - cap)
+          : appended;
+      });
+    };
+    return (
+      <QueryClientProvider client={client}>
+        <EventStreamContext.Provider value={state}>
+          <PushContext.Provider value={{ push }}>
+            {children}
+          </PushContext.Provider>
+        </EventStreamContext.Provider>
+      </QueryClientProvider>
+    );
+  };
+}
+
+/** Count the invalidations of one exact query key. */
+function callsFor(
+  spy: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } },
+  key: readonly unknown[],
+): number {
+  return spy.mock.calls.filter(
+    (call: readonly unknown[]) =>
+      JSON.stringify((call[0] as { queryKey?: unknown } | undefined)?.queryKey) ===
+      JSON.stringify(key),
+  ).length;
+}
+
+describe("useWsInvalidation — replay bursts", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("invalidates a key once per window across a replay burst, then once more for the tail", () => {
+    // Prod, 2026-12-12: a tab waking after an hour reconnected with its old
+    // cursor and the server replayed ~2,000 events, one frame each. Every
+    // frame re-rendered and re-invalidated the same keys, and every
+    // invalidation started a new request: ~1,000 GET /followed in two
+    // minutes, until the browser's 15 s budget ran out.
+    vi.useFakeTimers();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const spy = vi.spyOn(client, "invalidateQueries");
+
+    const { result } = renderHook(
+      () => {
+        const { push } = usePush();
+        useWsInvalidation([{ types: new Set(["SeriesFollowed"]), keys: [["a"]] }]);
+        return { push };
+      },
+      { wrapper: makeWrapper(client) },
+    );
+    spy.mockClear();
+
+    for (let i = 0; i < 50; i += 1) {
+      act(() => {
+        result.current.push("SeriesFollowed");
+      });
+    }
+
+    // The first event invalidates at once; the rest of the burst is held.
+    expect(callsFor(spy, ["a"])).toBe(1);
+
+    act(() => {
+      vi.advanceTimersByTime(WS_INVALIDATION_WINDOW_MS);
+    });
+
+    // The held events are not lost: one trailing invalidation covers them.
+    expect(callsFor(spy, ["a"])).toBe(2);
+  });
+
+  it("still invalidates once the ring is full and its length stops growing", () => {
+    vi.useFakeTimers();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const spy = vi.spyOn(client, "invalidateQueries");
+
+    const { result } = renderHook(
+      () => {
+        const { push } = usePush();
+        useWsInvalidation([{ types: new Set(["Hit"]), keys: [["k"]] }]);
+        return { push };
+      },
+      { wrapper: makeCappedWrapper(client, 3) },
+    );
+
+    act(() => {
+      result.current.push(["Noise", "Noise", "Noise"]);
+    });
+    spy.mockClear();
+
+    // The ring is at its cap: the new event evicts the oldest, the length
+    // stays 3, and a cursor that counted positions saw nothing new.
+    act(() => {
+      result.current.push("Hit");
+    });
+
+    expect(callsFor(spy, ["k"])).toBe(1);
   });
 });

@@ -130,7 +130,7 @@ def _backfill_from_indexer(
 
 
 #: Temperature ranks used to pick a series' governing (hottest) tier.
-_TIER_RANK: dict[str, int] = {"hot": 0, "warm": 1, "cold": 2, "cutoff": 3}
+_TIER_RANK: dict[str, int] = {"hot": 0, "warm": 1, "cold": 2}
 
 
 def _cadence_readout(
@@ -142,7 +142,7 @@ def _cadence_readout(
 
     The next automatic search for the series is the soonest next-due among its
     pending wanted items; the reported tier is the hottest (most-active) tier
-    across them. Past-cutoff items are ignored. Returns ``(None, None)`` when the
+    across them. Returns ``(None, None)`` when the
     series has no pending/searchable item (it is up to date).
 
     Args:
@@ -159,8 +159,6 @@ def _cadence_readout(
     best_rank = 99
     for enqueued_at, last_search_at in timings:
         due = next_search_at(cadence, now=now, enqueued_at=enqueued_at, last_search_at=last_search_at)
-        if due is None:  # past cutoff — no longer searched
-            continue
         if soonest is None or due < soonest:
             soonest = due
         tier = tier_name(cadence, now=now, enqueued_at=enqueued_at)
