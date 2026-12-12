@@ -291,7 +291,7 @@ class TestQueryApostrophe:
 
     @pytest.mark.parametrize("apostrophe", ["'", "’", "‘", "ʼ", "`", "´"])
     def test_every_apostrophe_form(self, apostrophe: str) -> None:
-        """Straight, typographic and modifier apostrophes are all dropped."""
+        """Every apostrophe form is dropped: straight, curly, spacing letter, grave, acute."""
         query = build_search_query(_item("season", season=1), f"L{apostrophe}empire LVMH")
         assert query == "Lempire LVMH S01"
 
