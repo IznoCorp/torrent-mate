@@ -1,6 +1,7 @@
-// The acquisition card's ladder chip names its current rung in the present while the rung has not
-// run yet or is running (« 5 sur 8 · arrive », « 7 sur 8 · rangement ») and in the past once it is done
-// (« arrivé », « rangé ») — operator, 2026-12-12, ruling A of row 415.
+// The acquisition card's ladder chip names its current rung in the present while the rung is not done —
+// to run, running, waiting, blocked or set aside (« 5 sur 8 · arrive », « 6 sur 8 · identification »,
+// blocked) — and in the past once it is done (« arrivé », « rangé »): operator, 2026-12-12, ruling A of
+// row 415, both parts.
 //
 // WHAT MAKES THIS NON-VACUOUS. The card is rendered, not its helpers, and the chip's words are read from
 // the markup it draws: before the fix the chip read « arrivé » whatever the rung's state.
@@ -53,9 +54,10 @@ describe("the ladder chip's tense", () => {
     expect(chipOf(cardAt(6, "now"))).toBe("rangement");
   });
 
-  it("keeps the past-tense name of a rung stopped or waiting, neither running nor finished", () => {
-    expect(chipOf(cardAt(5, "blocked"))).toBe(i18next.t("surfaces.ladder.rungs.identified"));
-    expect(chipOf(cardAt(7, "waiting"))).toBe(i18next.t("surfaces.ladder.rungs.verified"));
+  it("names a rung stopped, waiting or set aside in the present too: only a finished rung is past", () => {
+    for (const [done, state, rung] of [[5, "blocked", "identified"], [4, "waiting", "arrived"], [6, "aside", "shelved"]] as const) {
+      expect(chipOf(cardAt(done, state))).toBe(i18next.t(`surfaces.ladder.rungsInProgress.${rung}`));
+    }
   });
 
   it("names a finished rung in the past", () => {

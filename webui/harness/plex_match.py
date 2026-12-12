@@ -67,7 +67,7 @@ CARD = """(title) => {
 WORDS = json.loads((pathlib.Path(__file__).resolve().parents[1]
                     / "design/src/i18n/fr.json").read_text(encoding="utf-8"))
 TO_CONFIRM = WORDS["surfaces"]["ladder"].get("toConfirm", "").replace(
-    "{{rung}}", WORDS["surfaces"]["ladder"]["rungs"]["verified"])
+    "{{rung}}", WORDS["surfaces"]["ladder"]["rungsInProgress"]["verified"])
 
 # Every body the page sends to the match's operation, recorded where it is sent.
 RECORD_SENT = """() => { if (window.__plexSent) return; window.__plexSent = [];

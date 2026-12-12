@@ -389,7 +389,9 @@ async def main():
         # no follow and in no library — reached the panel from its « En cours »
         # card as « Série · — épisodes » with the no-season note, while its
         # Médiathèque sheet said « Film · 115 min »: the card carried no kind.
-        rung_words = set(await page.evaluate("()=>Object.values(window.__i18n.t('surfaces.ladder.rungs', {returnObjects: true}))"))
+        # A RUNG NOT DONE IS NAMED IN THE PRESENT, a done one in the past (operator, 2026-12-12): either list.
+        rung_words = set(await page.evaluate(
+            "()=>['rungs','rungsInProgress'].flatMap(list=>Object.values(window.__i18n.t('surfaces.ladder.'+list, {returnObjects: true})))"))
         await page.evaluate("()=>window.__go('acq-now-loaded')")
         await page.wait_for_timeout(SETTLED)
         for title in ("Conclave", "The Alabama Solution"):

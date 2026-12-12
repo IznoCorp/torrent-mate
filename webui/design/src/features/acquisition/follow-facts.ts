@@ -19,7 +19,7 @@ import { membershipQuery, type Membership } from "../../lib/membership";
 import { completenessHeld, completenessQuery, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { queueKey, queueNow, type AcquisitionQueue } from "../../lib/queue";
 import { store } from "../../lib/store-access";
-import { currentRung } from "../../lib/current-rung";
+import { currentRung, rungName } from "../../lib/current-rung";
 import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -188,7 +188,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // rung is passed it is being acquired, at the rung its card stands on.
   const ladder = (acquisition ?? arrival)?.ladder;
   const standing = ladder !== undefined && ladder.length > 0
-    ? i18next.t(`surfaces.ladder.rungs.${ladder[currentRung(ladder)].rung}`)
+    ? rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";

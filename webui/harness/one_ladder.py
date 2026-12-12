@@ -188,11 +188,11 @@ def chip_name(key, state):
         state: The rung's state on the card or the sheet.
 
     Returns:
-        The present-tense name of a rung to run or running, the past-tense one of any other.
+        The past-tense name of a finished rung, the present-tense one of any other.
     """
-    if state in ("now", PENDING):
-        return LADDER["rungsInProgress"].get(key, key)
-    return rung_name(key)
+    if state == "done":
+        return rung_name(key)
+    return LADDER["rungsInProgress"].get(key, key)
 
 
 def step_name(key):
