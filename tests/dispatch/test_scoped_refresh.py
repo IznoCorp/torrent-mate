@@ -445,7 +445,9 @@ def test_stopped_walk_rolls_back_and_is_reported(library, monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("failing", "event", "step"),
     [
+        ("_run_realign_moved_files", "scoped_refresh_realign_exception", "realign"),
         ("_run_relink", "scoped_refresh_relink_exception", "relink"),
+        ("_run_recount_season_files", "scoped_refresh_recount_season_files_exception", "recount-season-files"),
         ("_run_fix_season_counts", "scoped_refresh_fix_season_counts_exception", "fix-season-counts"),
         ("_run_repair_drain", "scoped_refresh_repair_drain_exception", "repair-drain"),
     ],
@@ -758,3 +760,93 @@ def test_an_unreadable_given_folder_gets_no_path_row(library) -> None:
 
     assert report.unreadable == [new]
     assert _path_rows(db_path, "series/New%") == []
+
+
+# ---------------------------------------------------------------------------
+# Hotfix prod-library-nfd: files moved to another season follow it in the index
+# ---------------------------------------------------------------------------
+
+
+def _seed_show_item(db_path: Path, show_dir: Path) -> int:
+    """A show ``media_item`` the linker finds through its ``dispatch_path``."""
+    conn = sqlite3.connect(db_path)
+    try:
+        item_id = conn.execute(
+            "INSERT INTO media_item (kind, title, title_sort, year, category_id, date_created, date_modified,"
+            " preferred_lang) VALUES ('show', 'Les Groos', 'Les Groos', 2022, 'tv_shows', 1, 1, 'fr')"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)", (item_id, str(show_dir))
+        )
+        conn.commit()
+        return int(item_id)
+    finally:
+        conn.close()
+
+
+def _episode_of(db_path: Path, filename: str) -> tuple[int, int] | None:
+    """``(season number, episode number)`` of the release a live file is linked to."""
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute(
+            "SELECT s.number, e.number FROM media_file mf JOIN media_release mr ON mr.id = mf.release_id "
+            "JOIN episode e ON e.id = mr.episode_id JOIN season s ON s.id = e.season_id "
+            "WHERE mf.filename = ? AND mf.deleted_at IS NULL",
+            (filename,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+def _move_season(show: Path, renames: dict[str, str]) -> Path:
+    """Move every file of ``Season 01`` to ``Saison 02`` under its new name; return the new season dir."""
+    old_season = show / "Season 01"
+    new_season = show / "Saison 02"
+    new_season.mkdir()
+    for old_name, new_name in renames.items():
+        (old_season / old_name).rename(new_season / new_name)
+    old_season.rmdir()
+    return new_season
+
+
+def test_files_moved_to_another_season_follow_it(library) -> None:
+    """Les Groos: mkvs moved from season 1 to season 2 are linked to the season 2 episodes."""
+    cfg, label, _disk_id, mount, db_path = library
+    show = _distinct_show(mount, "Les Groos (2022)", ["Les.Groos.S01E01.mkv", "Les.Groos.S01E02.mkv"])
+    _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show])
+    assert _episode_of(db_path, "Les.Groos.S01E01.mkv") == (1, 1)
+
+    _move_season(show, {"Les.Groos.S01E01.mkv": "S02E01 - Moisi.mkv", "Les.Groos.S01E02.mkv": "S02E02 - Gala.mkv"})
+    run_scoped_refresh(cfg, label, [show])
+
+    assert _episode_of(db_path, "S02E01 - Moisi.mkv") == (2, 1)
+    assert _episode_of(db_path, "S02E02 - Gala.mkv") == (2, 2)
+
+
+def test_refresh_recounts_the_seasons_nfos_and_poster(library) -> None:
+    """The seasons of a refreshed show carry the NFO count and the poster flag of the disk."""
+    cfg, label, _disk_id, mount, db_path = library
+    show = _distinct_show(mount, "Les Groos (2022)", ["Les.Groos.S01E01.mkv", "Les.Groos.S01E02.mkv"])
+    item_id = _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show])
+
+    new_season = _move_season(
+        show, {"Les.Groos.S01E01.mkv": "S02E01 - Moisi.mkv", "Les.Groos.S01E02.mkv": "S02E02 - Gala.mkv"}
+    )
+    (new_season / "S02E01 - Moisi.nfo").write_text("<episodedetails><title>Moisi</title></episodedetails>")
+    (new_season / "S02E02 - Gala.nfo").write_text("<episodedetails><title>Gala</title></episodedetails>")
+    (show / "season02-poster.jpg").write_bytes(b"jpg")
+    run_scoped_refresh(cfg, label, [show])
+
+    conn = sqlite3.connect(db_path)
+    seasons = {
+        number: (with_nfo, has_poster)
+        for number, with_nfo, has_poster in conn.execute(
+            "SELECT number, episodes_with_nfo, has_poster FROM season WHERE item_id = ?", (item_id,)
+        )
+    }
+    conn.close()
+    assert seasons[2] == (2, 1)
+    # Season 1 is gone from the disk: nothing of it is counted any more.
+    assert seasons.get(1, (0, 0)) == (0, 0)
