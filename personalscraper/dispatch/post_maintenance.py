@@ -415,7 +415,8 @@ def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
     refresh walks files only, so a season made or emptied by a manual move kept the
     counts of its creation. Every season row of the shows owning an episode file under
     *scopes* is set from its show folder, as the full index would: a season with no
-    folder left counts neither NFO nor poster.
+    folder left counts neither NFO nor poster. A show whose folder cannot be read
+    keeps its counts, the others are committed, and the pass then raises.
 
     Args:
         config: Validated application Config.
@@ -423,6 +424,9 @@ def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
 
     Returns:
         Number of season rows whose counts changed.
+
+    Raises:
+        OSError: A show folder could not be read (after the other shows are committed).
     """
     from personalscraper.indexer.db import _apply_pragmas
     from personalscraper.indexer.scanner._modes._item_stage import _scan_seasons
@@ -455,14 +459,20 @@ def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
                 show_dirs.setdefault(int(item_id), set()).add(season_dir.parent)
 
         changed = 0
+        unreadable: list[str] = []
         for item_id, dirs in show_dirs.items():
             on_disk: dict[int, tuple[int, int]] = {}
-            for show_dir in dirs:
+            scans = []
+            for show_dir in sorted(dirs):
                 try:
-                    scanned = _scan_seasons(show_dir)
+                    scans.append(_scan_seasons(show_dir))
                 except OSError as exc:
                     _log.warning("post_maintenance_recount_unreadable", show_dir=str(show_dir), error=str(exc))
-                    continue
+                    unreadable.append(str(show_dir))
+            if len(scans) != len(dirs):
+                # A folder that cannot be read says nothing of its seasons: the item keeps its counts.
+                continue
+            for scanned in scans:
                 for _, season in scanned:
                     previous = on_disk.get(season.number, (0, 0))
                     on_disk[season.number] = (
@@ -480,12 +490,14 @@ def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
                 )
                 changed += max(cur.rowcount, 0)
         conn.commit()
-        _log.info("post_maintenance_recount_season_files_done", changed=changed)
+        _log.info("post_maintenance_recount_season_files_done", changed=changed, unreadable=len(unreadable))
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+    if unreadable:
+        raise OSError(f"show folder(s) unreadable, their seasons were not recounted: {', '.join(unreadable)}")
     return changed
 
 

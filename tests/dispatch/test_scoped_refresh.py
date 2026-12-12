@@ -20,6 +20,7 @@ import pytest
 from personalscraper.dispatch.post_maintenance import (
     ScopedRefreshIncomplete,
     _run_fix_season_counts,
+    _run_realign_moved_files,
     _run_relink,
     _run_repair_drain,
     _Scope,
@@ -850,3 +851,92 @@ def test_refresh_recounts_the_seasons_nfos_and_poster(library) -> None:
     assert seasons[2] == (2, 1)
     # Season 1 is gone from the disk: nothing of it is counted any more.
     assert seasons.get(1, (0, 0)) == (0, 0)
+
+
+def _season_counts(db_path: Path, item_id: int) -> dict[int, tuple[int, int]]:
+    """``season number -> (episodes_with_nfo, has_poster)`` of an item."""
+    conn = sqlite3.connect(db_path)
+    try:
+        return {
+            number: (with_nfo, has_poster)
+            for number, with_nfo, has_poster in conn.execute(
+                "SELECT number, episodes_with_nfo, has_poster FROM season WHERE item_id = ?", (item_id,)
+            )
+        }
+    finally:
+        conn.close()
+
+
+def test_a_season_with_no_folder_left_is_recounted_to_zero(library) -> None:
+    """A season emptied by a move loses the NFO count and the poster flag it held."""
+    cfg, label, _disk_id, mount, db_path = library
+    show = _distinct_show(mount, "Les Groos (2022)", ["Les.Groos.S01E01.mkv", "Les.Groos.S01E02.mkv"])
+    item_id = _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show])
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE season SET episodes_with_nfo = 2, has_poster = 1 WHERE item_id = ? AND number = 1", (item_id,))
+    conn.commit()
+    conn.close()
+
+    _move_season(show, {"Les.Groos.S01E01.mkv": "S02E01 - Moisi.mkv", "Les.Groos.S01E02.mkv": "S02E02 - Gala.mkv"})
+    run_scoped_refresh(cfg, label, [show])
+
+    assert _season_counts(db_path, item_id)[1] == (0, 0)
+
+
+def test_an_unreadable_show_folder_keeps_its_counts_and_fails_the_step(library, monkeypatch) -> None:
+    """A show folder that cannot be listed leaves its seasons as they are and reports the step failed."""
+    cfg, label, _disk_id, mount, db_path = library
+    show = _distinct_show(mount, "Les Groos (2022)", ["Les.Groos.S01E01.mkv"])
+    item_id = _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show])
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE season SET episodes_with_nfo = 3, has_poster = 1 WHERE item_id = ?", (item_id,))
+    conn.commit()
+    conn.close()
+
+    def unreadable(show_dir: Path) -> list:
+        raise PermissionError(13, "Permission denied", str(show_dir))
+
+    monkeypatch.setattr("personalscraper.indexer.scanner._modes._item_stage._scan_seasons", unreadable)
+    report = run_scoped_refresh(cfg, label, [show])
+
+    assert _season_counts(db_path, item_id) == {1: (3, 1)}
+    assert "recount-season-files" in report.failed_steps
+
+
+def _releases(db_path: Path) -> dict[str, int | None]:
+    """``filename -> release_id`` of every live file."""
+    conn = sqlite3.connect(db_path)
+    try:
+        return dict(conn.execute("SELECT filename, release_id FROM media_file WHERE deleted_at IS NULL"))
+    finally:
+        conn.close()
+
+
+def test_realign_leaves_correctly_linked_files_alone(library) -> None:
+    """Files whose folder and marker agree with their release, or make no claim, are not unlinked."""
+    cfg, label, disk_id, mount, db_path = library
+    show = _distinct_show(mount, "Les Groos (2022)", ["S01E01-E02 - Pilot.mkv", "S01E03 - Gala.mkv", "Bonus.mkv"])
+    specials = show / "Specials"
+    specials.mkdir()
+    (specials / "S00E01 - Making of.mkv").write_bytes(b"s" * 80_000)
+    _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show])
+    # A file with no episode marker, linked to an episode: its name makes no claim, it stays.
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "UPDATE media_file SET release_id = (SELECT release_id FROM media_file WHERE filename = ?) WHERE filename = ?",
+        ("S01E03 - Gala.mkv", "Bonus.mkv"),
+    )
+    conn.commit()
+    conn.close()
+    before = _releases(db_path)
+    assert all(release is not None for release in before.values())
+    assert _episode_of(db_path, "S01E01-E02 - Pilot.mkv") == (1, 1)
+    assert _episode_of(db_path, "S00E01 - Making of.mkv") == (0, 1)
+
+    unlinked = _run_realign_moved_files(cfg, scopes=[_scope_for(db_path, mount, "series/Les Groos (2022)")])
+
+    assert unlinked == 0
+    assert _releases(db_path) == before
