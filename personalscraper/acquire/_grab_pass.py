@@ -49,12 +49,11 @@ class GrabPassMixin(PassGatesMixin):
         Extracted so :meth:`run` can wrap each item in error isolation
         (DESIGN §6.2) without an over-broad try around the whole loop body.
 
-        Before claiming, ONE gate runs (:meth:`_apply_cutoff_gate`): past the
-        cadence cutoff → abandon and return ``"abandoned"``, NO claim. There is
-        deliberately NO cadence gate here (it belongs to the search pass) and NO
-        attempts cap (``attempts`` counts cadence-paced searches; capping the
-        grab pass on it would abandon a known-available item after one flaky
-        add).
+        Before claiming, ONE gate runs (:meth:`_apply_cutoff_gate`): a season
+        past the cadence cutoff falls back to its episodes → ``"abandoned"``,
+        NO claim. There is deliberately NO cadence gate here (it belongs to the
+        search pass) and NO attempts cap: no request is abandoned for its age
+        or its attempts (operator, 2026-12-12).
 
         Args:
             item: The queued :class:`WantedItem` (``item.id`` is non-None — the
@@ -73,7 +72,7 @@ class GrabPassMixin(PassGatesMixin):
             sqlite3.OperationalError: On a DB lock (RETRYABLE — :meth:`run`
                 isolates it and leaves the row for the stale-searching sweep).
             json.JSONDecodeError: On corrupt criteria/profile JSON (:meth:`run`
-                isolates it and abandons the row).
+                isolates it and leaves the row queued).
         """
         assert item.id is not None  # noqa: S101 — ensured by the SELECTs in run()
         wanted_id = item.id
@@ -157,13 +156,14 @@ class GrabPassMixin(PassGatesMixin):
             self._store.wanted.record_grab_failure(wanted_id, outcome.reason or outcome.disposition, int(time.time()))
 
         if outcome.disposition == "terminal":
-            # The orchestrator already emitted WantedAbandoned on this path, so
-            # the service only persists: verdict first, then the status (same
-            # order as the search pass — a crash in between leaves a row the
-            # stale sweep re-processes, never a status contradicting its verdict).
+            # A terminal grab (broken tracker credential, already signalled by
+            # the orchestrator's TrackerAuthFailed) does not drop the request:
+            # only the operator does (2026-12-12). Verdict first, then the row
+            # goes back to 'pending' to be searched again once the credential
+            # is fixed (same write order as the search pass).
             self._store.wanted.record_search_outcome(wanted_id, outcome.reason or "terminal", None)
-            self._store.wanted.set_status(wanted_id, "abandoned")
-            return "abandoned"
+            self._store.wanted.set_status(wanted_id, "pending")
+            return "retried"
         if outcome.disposition == "not_found":
             # The torrent vanished between the two passes: the grab's own
             # re-search concluded with nothing takeable. Revert honestly to
