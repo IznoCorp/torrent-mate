@@ -182,9 +182,14 @@ class GrabPassMixin(PassGatesMixin):
         # name the wrong thing.
         if outcome.disposition != "not_found":
             reason = outcome.reason or outcome.disposition
-            if release is not None and outcome.disposition == "retryable" and reason != CHOSEN_RELEASE_GONE:
-                # A person's pick that ended any other way (an outage, a dead swarm, an add failure) is still
-                # unmet: hold the row as for a gone release, the cause stays in the grab's own log and event.
+            if (
+                release is not None
+                and outcome.disposition in ("retryable", "terminal")
+                and reason != CHOSEN_RELEASE_GONE
+            ):
+                # A person's pick that ended any other way (an outage, a dead swarm, an add failure, a refused
+                # key) is still unmet: hold the row as for a gone release, the cause stays in the grab's own
+                # log and event. A terminal grab no longer abandons the row, so it must be held here too.
                 log.warning("acquire.service.chosen_release_failed", wanted_id=wanted_id, reason=reason)
                 reason = CHOSEN_RELEASE_FAILED
             self._store.wanted.record_grab_failure(wanted_id, reason, int(time.time()))
