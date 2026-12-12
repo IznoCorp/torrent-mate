@@ -9,7 +9,7 @@ See docs/features/tm-shell/DESIGN.md §4.4.
 
 from __future__ import annotations
 
-from personalscraper.app.accounts.ratelimit import SlidingWindowRateLimiter
+from personalscraper.app.accounts.ratelimit import SlidingWindowRateLimiter, rate_limit_key
 
 
 class _FakeClock:
@@ -97,3 +97,29 @@ class TestWindowExpiry:
         # Advance past the window — all recorded failures expire.
         clock.now += 61.0
         assert limiter.allow(key) is True
+
+
+class TestClientKeyXffSpoofing:
+    """The limiter key is the RIGHTMOST ``X-Forwarded-For`` entry behind the loopback proxy.
+
+    Behind Caddy the app's peer is always loopback, and Caddy APPENDS the real client address to any
+    client-supplied ``X-Forwarded-For``. Keying on the leftmost entry let an attacker rotate a fake
+    value per POST and get a fresh window every time, which made the login cap unenforceable.
+    """
+
+    def test_loopback_peer_keys_on_rightmost_xff(self) -> None:
+        """The proxy-appended (rightmost) address is the limiter key."""
+        assert rate_limit_key("127.0.0.1", "6.6.6.6, 203.0.113.7") == "203.0.113.7"
+
+    def test_spoofed_leftmost_xff_does_not_create_new_limiter_key(self) -> None:
+        """Rotating the client-controlled leftmost entry never changes the key."""
+        keys = {rate_limit_key("127.0.0.1", f"fake-{i}.invalid, 203.0.113.7") for i in range(5)}
+        assert keys == {"203.0.113.7"}
+
+    def test_non_loopback_peer_ignores_xff(self) -> None:
+        """A direct (non-proxy) peer is keyed on its own address, the header ignored."""
+        assert rate_limit_key("198.51.100.2", "6.6.6.6, 203.0.113.7") == "198.51.100.2"
+
+    def test_loopback_peer_without_xff_keys_on_peer(self) -> None:
+        """A loopback peer with no header falls back to the peer address."""
+        assert rate_limit_key("127.0.0.1", None) == "127.0.0.1"

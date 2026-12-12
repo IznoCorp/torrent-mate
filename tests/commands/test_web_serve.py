@@ -26,7 +26,7 @@ from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.passwords import hash_password
 from personalscraper.app.build_info import BUILD_INFO
-from personalscraper.app.composition import build_app_context
+from personalscraper.app.composition import ONE_ATTEMPT, build_app_context
 from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.store import build_app_store
@@ -369,6 +369,36 @@ def test_dev_serves_on_the_loopback_port_8713(
     assert (kwargs["host"], kwargs["port"], kwargs["log_config"]) == ("127.0.0.1", 8713, None)
     # The app's own proxy-headers middleware is the only trust decision.
     assert kwargs["proxy_headers"] is False
+
+
+def test_the_process_context_makes_one_provider_attempt_and_is_handed_to_the_app(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process's one context is built with ``provider_retry=ONE_ATTEMPT``, and its bus and registry are the app's.
+
+    A request that waits on a provider makes one attempt, never the pipeline's four with backoff.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    context = MagicMock()
+    context.acquire = None
+
+    with (
+        patch("personalscraper.commands.web.build_app_context", return_value=context) as build_context,
+        patch("personalscraper.commands.web.build_standalone_v1_app") as build_app,
+    ):
+        result, _ = _invoke(cli_runner, test_config, [])
+
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    build_context.assert_called_once()
+    assert build_context.call_args.kwargs["provider_retry"] is ONE_ATTEMPT
+    handed = (*build_app.call_args.args, *build_app.call_args.kwargs.values())
+    assert context.event_bus in handed
+    assert context.provider_registry in handed
 
 
 def test_serving_records_what_the_web_process_loaded(
