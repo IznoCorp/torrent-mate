@@ -273,7 +273,7 @@ class WantedSubStore(Protocol):
         ...
 
     def resurrect(self, wanted_id: int, now: int) -> bool:
-        """Re-open an ``abandoned`` row for a still-missing aired episode (B.4)."""
+        """Re-open an ``abandoned`` row of an active follow's still-missing request (B.4)."""
         ...
 
     def list_stale_searching(self, older_than: int) -> list[WantedItem]:

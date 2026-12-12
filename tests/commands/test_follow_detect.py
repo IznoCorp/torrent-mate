@@ -98,14 +98,17 @@ def _make_ctx(
     Args:
         series: Active followed series returned by ``store.follow.list_active``.
         owned: Whether ``ownership.owns`` reports the episode as owned.
-        existing: A duplicate wanted row returned by ``store.wanted.find``.
+        existing: A duplicate wanted row returned by ``store.wanted.find``
+            (a lookup restricted to ``statuses`` matches it only in one of them).
 
     Returns:
         A ``(app_context, store, bus)`` triple.
     """
     store = MagicMock()
     store.follow.list_active.return_value = series
-    store.wanted.find.return_value = existing
+    store.wanted.find.side_effect = lambda **kw: (
+        existing if existing is not None and existing.status in kw.get("statuses", (existing.status,)) else None
+    )
     store.wanted.add.return_value = 42
 
     ownership = MagicMock()
@@ -525,6 +528,29 @@ def test_detect_row_renders_season_action_without_none() -> None:
     )
 
 
+def _episode_row_with_live_season(episode_row: WantedItem) -> Any:
+    """``wanted.find`` stub: ``episode_row`` for its episode, a live pending row for its season.
+
+    The season pack of the episode is already queued, so the season pass
+    neither mints nor reopens one and the test reads the episode path alone.
+    """
+    season_row = WantedItem(
+        id=99,
+        media_ref=episode_row.media_ref,
+        kind="season",
+        status="pending",
+        enqueued_at=episode_row.enqueued_at,
+        followed_id=episode_row.followed_id,
+        season=episode_row.season,
+    )
+
+    def _find(**kw: Any) -> WantedItem | None:
+        row = episode_row if kw["kind"] == "episode" else season_row
+        return row if row.status in kw.get("statuses", (row.status,)) else None
+
+    return _find
+
+
 def test_detect_resurrects_wrongfully_abandoned_episode() -> None:
     """B.4: an abandoned aired-unowned episode within cutoff goes back to pending.
 
@@ -551,6 +577,7 @@ def test_detect_resurrects_wrongfully_abandoned_episode() -> None:
     )
     app_context, store, bus = _make_ctx([fs], owned=False, existing=abandoned)
     store.wanted.resurrect.return_value = True
+    store.wanted.find.side_effect = _episode_row_with_live_season(abandoned)
 
     from contextlib import contextmanager
 
@@ -573,8 +600,12 @@ def test_detect_resurrects_wrongfully_abandoned_episode() -> None:
     store.wanted.add.assert_not_called()
 
 
-def test_detect_past_cutoff_abandoned_stays_abandoned() -> None:
-    """An abandoned row past its cadence cutoff is NOT resurrected (no flip-flop)."""
+def test_detect_past_cutoff_abandoned_is_resurrected() -> None:
+    """An abandoned aired-unowned episode is reopened whatever its age.
+
+    Operator, 2026-12-12: only pausing or removing a follow stops a request;
+    an age-out was never his decision.
+    """
     from personalscraper.conf.models.acquire import CadenceConfig
 
     fs = _fs(followed_id=1, tvdb_id=99)
@@ -590,6 +621,7 @@ def test_detect_past_cutoff_abandoned_stays_abandoned() -> None:
         episode=4,
     )
     app_context, store, _bus = _make_ctx([fs], owned=False, existing=abandoned)
+    store.wanted.find.side_effect = _episode_row_with_live_season(abandoned)
 
     from contextlib import contextmanager
 
@@ -607,7 +639,7 @@ def test_detect_past_cutoff_abandoned_stays_abandoned() -> None:
     ):
         follow_detect(ctx, dry_run=False, series=None)
 
-    store.wanted.resurrect.assert_not_called()
+    store.wanted.resurrect.assert_called_once()
     store.wanted.add.assert_not_called()
 
 
