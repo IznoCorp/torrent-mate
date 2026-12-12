@@ -681,3 +681,28 @@ def test_read_stream_loop_updates_projection() -> None:
             await task
 
     asyncio.run(_run())
+
+
+def test_redis_pool_read_timeout_outlasts_the_xread_block() -> None:
+    """The pool's read timeout must outlast the relay's blocking ``XREAD``.
+
+    Regression (prod, 2026-12-12): redis-py 8 gives every connection a 5 s
+    read timeout by default, exactly the relay's 5 s ``XREAD`` block. An idle
+    stream answers after 5 s, the socket read gives up at 5 s: the prod web
+    log held « TimeoutError: Timeout reading from 127.0.0.1:6379 » over and
+    over, each one dropping the connection and pausing the relay for 2 s.
+    """
+    from personalscraper.conf.models.web import WebConfig
+    from personalscraper.web.ws.relay import XREAD_BLOCK_MS, init_redis_pool
+
+    async def _effective_read_timeout() -> float | None:
+        client = await init_redis_pool(WebConfig())
+        try:
+            return client.connection_pool.make_connection().socket_timeout
+        finally:
+            await client.aclose()
+
+    read_timeout = asyncio.run(_effective_read_timeout())
+
+    assert read_timeout is not None, "an unbounded read would hang the relay on a dead Redis"
+    assert read_timeout > XREAD_BLOCK_MS / 1000
