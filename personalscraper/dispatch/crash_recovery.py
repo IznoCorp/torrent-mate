@@ -215,6 +215,7 @@ def sweep_orphans(
     artifacts: Sequence[OrphanArtifact] = ARTIFACT_TABLE,
     dry_run: bool,
     config: Config | None = None,
+    resumable_from: Path | None = None,
 ) -> int:
     """Sweep crash-recovery orphans across *roots* (the single-owner sweep).
 
@@ -234,6 +235,11 @@ def sweep_orphans(
             a sandbox, where it is required: a directory-walking root (a storage
             disk, the staging tree or the ingest dir) outside the marked, mounted
             roots is skipped with an error log, before anything under it is touched.
+        resumable_from: The staging root whose media a dispatch will come back for. A
+            ``.tmp_dispatch_*`` stage named after a medium still at ``<resumable_from>/<category>/<name>``
+            is kept: it is the half of a copy a requeued tunnel (or the run's own dispatch step)
+            resumes (:meth:`Dispatcher._move_new`), and sweeping it restarted the copy from zero
+            (row 408). ``None`` keeps nothing.
 
     Returns:
         Number of orphan artifacts cleaned (or, for ``REPORT`` roots in dry-run,
@@ -245,6 +251,7 @@ def sweep_orphans(
     if is_sandboxed() and config is None:
         raise SandboxGuardError("cannot sweep orphans: a sandbox needs the config to know its roots")
     total = 0
+    staged = _staged_media_names(resumable_from) if resumable_from is not None else frozenset()
     for root in roots:
         if config is not None and root.kind is not RootKind.LOCKOUT_FILE:
             try:
@@ -254,7 +261,7 @@ def sweep_orphans(
                 continue
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run)
+            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged)
         elif root.kind is RootKind.INGEST_DIR:
             total += _sweep_ingest_dir(root, rules, dry_run=dry_run)
         elif root.kind is RootKind.LOCKOUT_FILE:
@@ -290,13 +297,39 @@ def _remove_dir(target: Path, root: SweepRoot, *, dry_run: bool, kind: str) -> i
     return 1
 
 
-def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_run: bool) -> int:
+def _staged_media_names(staging: Path) -> frozenset[str]:
+    """Name the media folders sitting in a staging tree, ``<staging>/<category>/<name>``.
+
+    Args:
+        staging: The staging root.
+
+    Returns:
+        The media folder names, whatever their category; empty when the tree cannot be read.
+    """
+    names: set[str] = set()
+    try:
+        for category in staging.iterdir():
+            if category.is_dir():
+                names.update(media.name for media in category.iterdir() if media.is_dir())
+    except OSError as exc:
+        log.warning("orphan_scan_failed", path=str(staging), error=str(exc))
+    return frozenset(names)
+
+
+def _sweep_media_tree(
+    root: SweepRoot,
+    rules: Sequence[OrphanArtifact],
+    *,
+    dry_run: bool,
+    staged: frozenset[str] = frozenset(),
+) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
     Args:
         root: The media-tree root (a storage disk or the staging root).
         rules: Artifact rows applicable to :attr:`RootKind.MEDIA_TREE`.
         dry_run: Whether the sweep is in dry-run mode.
+        staged: Names of the media still in staging: a ``.tmp_dispatch_*`` stage named after one is kept.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -314,8 +347,13 @@ def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_r
     for category in categories:
         if not category.is_dir():
             continue
-        if any(category.name.startswith(r.marker) for r in top_level):
-            # A dispatch stage beside the categories: removed whole, never walked as a category.
+        stage_rule = next((r for r in top_level if category.name.startswith(r.marker)), None)
+        if stage_rule is not None:
+            # A dispatch stage beside the categories: removed whole, never walked as a category,
+            # unless its medium is still staged (a dispatch will resume the copy).
+            if stage_medium_name(category.name, stage_rule.marker) in staged:
+                log.info("orphan_kept", path=str(category), kind="tmp_dispatch")
+                continue
             count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch")
             continue
         try:

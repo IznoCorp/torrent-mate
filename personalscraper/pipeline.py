@@ -218,7 +218,8 @@ class Pipeline:
 
         1. Every storage disk AND the staging tree — ``.tmp_dispatch_*`` staging
            dirs (and their legacy ``_tmp_dispatch_*`` form) and ``.merge_backup/``
-           restore snapshots.
+           restore snapshots. A ``.tmp_dispatch_*`` stage whose medium is still in
+           staging is kept: a dispatch (a requeued tunnel, or this run's) resumes it.
         2. The ingest directory — ``.ingest_tmp_*`` copy stages.
         3. The stale qBit auth-lockout file (>1 hour).
 
@@ -252,7 +253,7 @@ class Pipeline:
 
         # Boot recovery always applies real cleanup (guarded to non-dry-run runs
         # by the caller); dry_run=False.
-        cleaned = sweep_orphans(roots, dry_run=False, config=self.config)
+        cleaned = sweep_orphans(roots, dry_run=False, config=self.config, resumable_from=self.config.paths.staging_dir)
         if cleaned:
             self._log.info("crash_recovery_done", cleaned=cleaned)
         return cleaned

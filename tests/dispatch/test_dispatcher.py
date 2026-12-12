@@ -37,6 +37,7 @@ DiskConfig uses ``id`` field (Pydantic) rather than ``name`` (dataclass).
 """
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -735,7 +736,7 @@ class TestMoveNew:
         mock_settings: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """Existing orphan .tmp_dispatch_* stage is cleaned before new attempt."""
+        """An existing .tmp_dispatch_* stage is resumed, then renamed to dest: no stage remains."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
@@ -796,6 +797,60 @@ class TestMoveNew:
         assert result is True
         assert seen == {"partial": True, "delete": True}
         assert (dest / "file.mkv").stat().st_size == 1024
+
+    @pytest.mark.skipif(shutil.which("rsync") is None, reason="needs the rsync binary")
+    def test_move_new_resume_keeps_the_bytes_already_copied_with_the_ntfs_flags(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A resumed stage sends only what is missing, under the NTFS flag set the disks use.
+
+        Regression (row 408, review 1): ``--no-times`` leaves the stage's mtimes at write time, so
+        rsync's size-and-mtime check never matched and every complete file was sent again whole,
+        a half-written one from byte 0. A real rsync runs over a stage holding a complete file,
+        the head of another, a file longer than its source and one the source no longer has.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        source.mkdir()
+        sizes = {"full.bin": 40_000, "half.bin": 60_000, "none.bin": 10_000, "short.bin": 20_000}
+        payload = {name: os.urandom(size) for name, size in sizes.items()}
+        for name, data in payload.items():
+            (source / name).write_bytes(data)
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        stage = dispatch_tmp_dir(dest)
+        stage.mkdir(parents=True)
+        (stage / "full.bin").write_bytes(payload["full.bin"])
+        (stage / "half.bin").write_bytes(payload["half.bin"][:25_000])
+        (stage / "short.bin").write_bytes(os.urandom(30_000))
+        (stage / "extra.txt").write_text("not in the source")
+        long_ago = 1_000_000_000 * 10**9
+        os.utime(stage / "full.bin", ns=(long_ago, long_ago))
+        sent: list[int] = []
+        real_run = subprocess.run
+
+        def run_with_stats(cmd, **kwargs):
+            proc = real_run([*cmd[:-2], "--stats", *cmd[-2:]], **kwargs)
+            match = re.search(r"Literal data: ([\d.,\s\u202f]+) bytes", proc.stdout)
+            sent.append(int("".join(ch for ch in match.group(1) if ch.isdigit())))
+            return proc
+
+        with (
+            patch("personalscraper.dispatch._transfer.subprocess.run", side_effect=run_with_stats),
+            patch.object(d, "_verify_transfer", return_value=True),
+        ):
+            result = d._move_new(source, dest)
+
+        assert result is True
+        assert sorted(p.name for p in dest.iterdir()) == sorted(payload)
+        assert all((dest / name).read_bytes() == data for name, data in payload.items())
+        assert (dest / "full.bin").stat().st_mtime_ns == long_ago
+        # Only the missing end of half.bin, none.bin whole, and short.bin whole (its stage copy was longer).
+        assert sent == [(60_000 - 25_000) + 10_000 + 20_000]
 
     def test_move_new_leftover_of_a_same_named_item_in_another_category_survives(
         self,
