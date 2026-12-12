@@ -676,12 +676,17 @@ class TestDestinationTaken:
 # ---------------------------------------------------------------------------
 
 
+# The accented title of Les Groos S02E04, written as a code point: its NFC and NFD
+# spellings are the case under test, and the escape keeps the source in English.
+_METRO = "M\u00e9tro"
+
+
 def _normalization_insensitive(directory: Path) -> bool:
     """Whether *directory*'s filesystem treats NFC and NFD spellings as one name (APFS does)."""
-    probe = directory / unicodedata.normalize("NFD", "é-probe")
+    probe = directory / unicodedata.normalize("NFD", "\u00e9-probe")
     probe.write_text("probe")
     try:
-        return (directory / unicodedata.normalize("NFC", "é-probe")).exists()
+        return (directory / unicodedata.normalize("NFC", "\u00e9-probe")).exists()
     finally:
         probe.unlink()
 
@@ -697,18 +702,18 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
         """Les Groos E04 « Métro »: the NFD mkv and the NFC NFO are one stem; the NFO survives the rename."""
         season_dir = tmp_path / "Saison 02"
         season_dir.mkdir()
-        video = season_dir / unicodedata.normalize("NFD", "S02E04 - Métro.mkv")
+        video = season_dir / unicodedata.normalize("NFD", f"S02E04 - {_METRO}.mkv")
         video.write_text("video")
-        nfo = season_dir / unicodedata.normalize("NFC", "S02E04 - Métro.nfo")
+        nfo = season_dir / unicodedata.normalize("NFC", f"S02E04 - {_METRO}.nfo")
         nfo.write_text("<episodedetails/>")
 
-        count = rename_episodes({video: {"season": 2, "episode": 4, "api_title": "Métro"}}, tmp_path, patterns)
+        count = rename_episodes({video: {"season": 2, "episode": 4, "api_title": _METRO}}, tmp_path, patterns)
 
         assert count == 1
         assert nfo.read_text() == "<episodedetails/>"
         # The rename normalised the video's spelling: the indexer pairs video and NFO by exact stem.
         assert sorted(os.listdir(season_dir)) == sorted(
-            unicodedata.normalize("NFC", n) for n in ("S02E04 - Métro.mkv", "S02E04 - Métro.nfo")
+            unicodedata.normalize("NFC", n) for n in (f"S02E04 - {_METRO}.mkv", f"S02E04 - {_METRO}.nfo")
         )
 
     def test_sibling_that_is_the_new_sidecar_is_not_deleted(self, tmp_path: Path, patterns: NamingPatterns) -> None:
@@ -720,16 +725,16 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
         """
         season_dir = tmp_path / "Saison 01"
         season_dir.mkdir()
-        video = season_dir / "S01E03 - La Cremaillere.mkv"
+        video = season_dir / "S01E03 - Housewarming.mkv"
         video.write_text("video")
-        new_nfo = season_dir / "S01E03 - La Crémaillère.nfo"
+        new_nfo = season_dir / "S01E03 - The Housewarming.nfo"
         new_nfo.write_text("<episodedetails/>")
-        old_nfo = season_dir / "S01E03 - La Cremaillere.nfo"
+        old_nfo = season_dir / "S01E03 - Housewarming.nfo"
         old_nfo.hardlink_to(new_nfo)
 
-        rename_episodes({video: {"season": 1, "episode": 3, "api_title": "La Crémaillère"}}, tmp_path, patterns)
+        rename_episodes({video: {"season": 1, "episode": 3, "api_title": "The Housewarming"}}, tmp_path, patterns)
 
-        assert (season_dir / "S01E03 - La Crémaillère.mkv").exists()
+        assert (season_dir / "S01E03 - The Housewarming.mkv").exists()
         assert new_nfo.read_text() == "<episodedetails/>"
         assert old_nfo.exists()
 
