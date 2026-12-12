@@ -61,6 +61,19 @@ class TestExtractSeasonEpisode:
         """Should parse already-renamed format: S01E01 - Title."""
         assert _extract_season_episode("S01E01 - La Fin.mkv") == (1, 1)
 
+    def test_spelled_out_season_episode(self) -> None:
+        """Should parse spelled-out French and English season/episode names.
+
+        Regression: a release naming its episodes "<Show> - Saison 1 <E-acute>pisode 1.mkv"
+        matched no pattern, so the scrape never laid out Saison 01/ and verify blocked it.
+        """
+        # \u00c9 / \u00e9 are the accented E of the French word for "episode".
+        assert _extract_season_episode("Show - Saison 1 \u00c9pisode 1.mkv") == (1, 1)
+        assert _extract_season_episode("SHOW - SAISON 1 \u00c9PISODE 4.mkv") == (1, 4)
+        assert _extract_season_episode("Show.Saison.02.\u00e9pisode.12.mkv") == (2, 12)
+        assert _extract_season_episode("Show - Saison 1 Episode 4.mkv") == (1, 4)
+        assert _extract_season_episode("Show - Season 3 Episode 7.mkv") == (3, 7)
+
 
 # ---------------------------------------------------------------------------
 # Season directory creation tests
