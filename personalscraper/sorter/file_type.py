@@ -40,11 +40,14 @@ APP_EXTENSIONS: frozenset[str] = frozenset(
 
 # Regex for season/episode markers in filenames (case-insensitive)
 # Matches: S01E04, s01e04, S03, 1x04, Saison 1, Season 1
+# The S and NxNN arms only match at the start of a token: glued inside one, a letter-digit
+# pair is part of a word (the release group « 9minus5in », the audio token « DTS5.1 », the
+# resolution « 1920x1080 »), and reading it as a marker filed a movie with the shows.
 _TVSHOW_PATTERN: re.Pattern[str] = re.compile(
     r"(?i)"
-    r"(?:s\d{1,2}e\d{1,2})"  # S01E04
-    r"|(?:s\d{1,2}(?!\d))"  # S03 (season pack, not followed by digit)
-    r"|(?:\d{1,2}x\d{2,3})"  # 1x04
+    r"(?:(?<![a-z0-9])s\d{1,2}e\d{1,2})"  # S01E04
+    r"|(?:(?<![a-z0-9])s\d{1,2}(?!\d))"  # S03 (season pack, not followed by digit)
+    r"|(?:(?<![a-z0-9])\d{1,2}x\d{2,3}(?![a-z0-9]))"  # 1x04
     r"|(?:saison[\s.]*\d{1,2})"  # Saison 01, Saison.01
     r"|(?:season[\s.]*\d{1,2})"  # Season 01, Season.01
 )
