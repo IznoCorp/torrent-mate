@@ -290,7 +290,7 @@ C411 Torznab errors follow the Newznab convention — XML body with an `<error>`
 | ------------------- | ------------------------------ | ------------------------------------------------------------- |
 | `200` + `<rss>`     | Success                        | Parse + return                                                |
 | `200` + `<error>`   | API error (auth, rate, syntax) | Raise `ApiError`; no retry on auth/syntax, retry on transient |
-| `429`               | Rate limit                     | Tenacity retry with backoff                                   |
+| `429`               | Rate limit                     | Tenacity retry after the « Retry in N seconds » it names (≤ 60 s) |
 | `5xx`               | Server error                   | Tenacity retry; circuit opens at 3 hits                       |
 
 The `<error>` body wins over HTTP status: a `200` response containing `<error>`

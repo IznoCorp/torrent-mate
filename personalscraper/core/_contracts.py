@@ -82,12 +82,16 @@ class ApiError(Exception):
         http_status: HTTP status code from the response.
         provider_code: Provider-specific error code, if any.
         message: Human-readable error message.
+        retry_after: Seconds the provider asked the caller to wait before retrying
+            (``Retry-After`` header, or a « Retry in N seconds » body), or ``None``
+            when it named no delay.
     """
 
     provider: str
     http_status: int
     provider_code: int = 0
     message: str = ""
+    retry_after: float | None = None
 
     def __str__(self) -> str:
         """Return a concise error string."""
