@@ -35,10 +35,10 @@ import pytest
 import requests
 
 from personalscraper.api._contracts import ApiError, CircuitOpenError
-from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.api.tracker._registry import TrackerRegistry
+from personalscraper.core.units import ByteSize
 
 
 def _result(provider: str, title: str, *, seeders: int = 10) -> TrackerResult:
@@ -84,8 +84,8 @@ class _OkTracker:
 @pytest.mark.parametrize(
     "exc",
     [
-        ApiError(provider="tr4ker", http_status=503, message="upstream down"),
-        CircuitOpenError("tr4ker", 287.4),
+        ApiError(provider="draupnirr", http_status=503, message="upstream down"),
+        CircuitOpenError("draupnirr", 287.4),
         requests.ConnectionError("dns failure"),
         requests.Timeout("read timeout"),
         ValueError("bad json"),
@@ -96,8 +96,8 @@ class _OkTracker:
 def test_operational_failure_is_swallowed(exc: BaseException) -> None:
     """Operational failures must not abort the multi-tracker search."""
     registry = TrackerRegistry(
-        trackers={"tr4ker": _RaisingTracker(exc), "c411": _OkTracker("c411")},  # type: ignore[dict-item]
-        priority=["tr4ker", "c411"],
+        trackers={"draupnirr": _RaisingTracker(exc), "c411": _OkTracker("c411")},  # type: ignore[dict-item]
+        priority=["draupnirr", "c411"],
         ranking=RankingConfig(min_seeders=0),
     )
 
@@ -122,8 +122,8 @@ def test_operational_failure_is_swallowed(exc: BaseException) -> None:
 def test_programming_error_propagates(exc_type: type[BaseException], exc_args: tuple[object, ...]) -> None:
     """Programming bugs (KeyError, AttributeError, RuntimeError…) must NOT be swallowed."""
     registry = TrackerRegistry(
-        trackers={"tr4ker": _RaisingTracker(exc_type(*exc_args))},  # type: ignore[dict-item]
-        priority=["tr4ker"],
+        trackers={"draupnirr": _RaisingTracker(exc_type(*exc_args))},  # type: ignore[dict-item]
+        priority=["draupnirr"],
         ranking=RankingConfig(min_seeders=0),
     )
 
@@ -139,7 +139,7 @@ class TestOpenCircuitNeverDiscardsOtherTrackers:
 
     Ordering is the whole point: the healthy tracker is queried FIRST and the
     circuit-open one SECOND, mirroring the production
-    ``priority: ["c411", "tr4ker"]``. Before the fix, the second tracker's
+    ``priority: ["c411", "draupnirr"]``. Before the fix, the second tracker's
     ``CircuitOpenError`` escaped the loop and took the first tracker's
     already-collected results with it, so both search paths returned nothing at
     all while c411 was perfectly healthy.
@@ -151,14 +151,14 @@ class TestOpenCircuitNeverDiscardsOtherTrackers:
         return TrackerRegistry(
             trackers={
                 "c411": _OkTracker("c411"),  # type: ignore[dict-item]
-                "tr4ker": _RaisingTracker(CircuitOpenError("tr4ker", 287.4)),  # type: ignore[dict-item]
+                "draupnirr": _RaisingTracker(CircuitOpenError("draupnirr", 287.4)),  # type: ignore[dict-item]
             },
-            priority=["c411", "tr4ker"],
+            priority=["c411", "draupnirr"],
             ranking=RankingConfig(min_seeders=0),
         )
 
     def test_search_all_keeps_the_healthy_trackers_results(self) -> None:
-        """``search_all`` still ranks c411's result when tr4ker's breaker is OPEN."""
+        """``search_all`` still ranks c411's result when draupnirr's breaker is OPEN."""
         ranked = self._registry().search_all("Inception")
 
         assert [r.provider for r, _ in ranked] == ["c411"]
@@ -170,7 +170,7 @@ class TestOpenCircuitNeverDiscardsOtherTrackers:
         assert [r.provider for r in outcome.results] == ["c411"]
         assert outcome.trackers_queried == 2
         assert outcome.trackers_errored == 1
-        assert outcome.errored_names == ["tr4ker"]
+        assert outcome.errored_names == ["draupnirr"]
         # One tracker survived, so this is NOT an outage — the caller must not
         # read it as retryable-everything.
         assert outcome.all_errored is False
@@ -186,9 +186,9 @@ class TestOpenCircuitNeverDiscardsOtherTrackers:
         registry = TrackerRegistry(
             trackers={
                 "c411": _RaisingTracker(CircuitOpenError("c411", 12.0)),  # type: ignore[dict-item]
-                "tr4ker": _RaisingTracker(CircuitOpenError("tr4ker", 287.4)),  # type: ignore[dict-item]
+                "draupnirr": _RaisingTracker(CircuitOpenError("draupnirr", 287.4)),  # type: ignore[dict-item]
             },
-            priority=["c411", "tr4ker"],
+            priority=["c411", "draupnirr"],
             ranking=RankingConfig(min_seeders=0),
         )
 
@@ -196,4 +196,4 @@ class TestOpenCircuitNeverDiscardsOtherTrackers:
 
         assert outcome.results == []
         assert outcome.all_errored is True
-        assert outcome.errored_names == ["c411", "tr4ker"]
+        assert outcome.errored_names == ["c411", "draupnirr"]

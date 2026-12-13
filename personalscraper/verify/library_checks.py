@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
 from personalscraper.conf.ids import TV_CATEGORY_IDS
+from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE, record_destruction
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import parse_title_year
@@ -169,7 +172,7 @@ def validate_from_index(
     Returns:
         :class:`LibraryValidationResult` populated from the index.
     """
-    start = datetime.now(tz=timezone.utc).isoformat()
+    start = datetime.now(tz=UTC).isoformat()
     conn.row_factory = sqlite3.Row
 
     rows = conn.execute(
@@ -258,6 +261,9 @@ def validate_library(
     fix: bool = False,
     apply: bool = False,
     only: frozenset[str] | None = None,
+    deletions: list[str] | None = None,
+    unread: list[Unread] | None = None,
+    run_uid: str | None = None,
 ) -> LibraryValidationResult:
     """Validate all library items on storage disks.
 
@@ -274,11 +280,16 @@ def validate_library(
         only: Optional allow-set of check names restricting the run to the
             named DISPATCH-stage checks. ``None`` (default) runs every check —
             byte-identical to the pre-filter behavior.
+        deletions: When given, receives the folders the ``no_empty_dirs`` fix removes — those it
+            would remove unless the run fixes and applies, with or without ``fix``.
+        unread: When given, receives the disks and folders the walk could not read.
+        run_uid: The ``pipeline_run`` uid of the run that asked the fixes, written on every journal
+            row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
 
     Returns:
         LibraryValidationResult with per-item validation status.
     """
-    from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk  # noqa: PLC0415
+    from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk
 
     patterns = NamingPatterns()
     checker = MediaChecker(patterns, config)
@@ -286,24 +297,40 @@ def validate_library(
     valid_count = 0
     fixed_count = 0
     issues_count = 0
-    start = datetime.now(tz=timezone.utc).isoformat()
+    start = datetime.now(tz=UTC).isoformat()
+
+    unread = [] if unread is None else unread
 
     for disk in config.disks:
         if disk_filter and disk.id != disk_filter:
             continue
-        if not disk.path.exists():
+        if not is_mounted(disk.path):
             log.warning("library_validate_disk_not_mounted", disk=disk.id, path=str(disk.path))
+            unread.append(Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED))
             continue
 
         # A disk's ``categories`` gate where NEW media go, not what exists on it: walk
         # every video category folder present, as the scan does.
-        for category_id, category_dir in _category_dirs_on_disk(config, disk):
+        try:
+            category_dirs = _category_dirs_on_disk(config, disk)
+        except OSError as exc:
+            log.warning("library_validate_fs_error", path=str(disk.path), error=str(exc))
+            unread.append(Unread(str(disk.path), UnreadReason.FOLDER))
+            continue
+        for category_id, category_dir in category_dirs:
             if category_filter and category_id != category_filter:
                 continue
 
             is_series = category_id in TV_CATEGORY_IDS
 
-            for media_dir in sorted(category_dir.iterdir()):
+            try:
+                media_dirs = sorted(category_dir.iterdir())
+            except OSError as exc:
+                log.warning("library_validate_fs_error", media_dir=str(category_dir), exc_info=True, error=str(exc))
+                unread.append(Unread(str(category_dir), UnreadReason.FOLDER))
+                continue
+
+            for media_dir in media_dirs:
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
 
@@ -316,6 +343,7 @@ def validate_library(
                         checks = checker.check_movie(media_dir, only)
                 except OSError as exc:
                     log.warning("library_validate_fs_error", media_dir=str(media_dir), exc_info=True, error=str(exc))
+                    unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
                     items.append(
                         ValidationItem(
                             path=str(media_dir),
@@ -341,14 +369,14 @@ def validate_library(
                 # governed by _LIBRARY_FIX_POLICY. Fixes run per failed check so
                 # we can bind each FixAction back to its originating check name
                 # for the remaining_errors filter (legacy used check NAMES).
-                if fix and errors:
+                if errors and (fix or deletions is not None):
                     ctx = CheckContext(
                         media_dir=media_dir,
                         media_type="tvshow" if is_series else "movie",
                         stage=CheckStage.DISPATCH,
                         config=config,
                         patterns=patterns,
-                        dry_run=not apply,
+                        dry_run=not (fix and apply),
                     )
                     # Isolate the fix loop per-item: an unexpected OSError while
                     # applying a fix (e.g. a rename racing a concurrent mount
@@ -361,10 +389,38 @@ def validate_library(
                         for c in checks:
                             if c.passed or not c.fixable or c.name not in _LIBRARY_FIX_POLICY:
                                 continue
+                            # Without ``fix`` the report still names what the fix would delete, by
+                            # the fix's own selection; its renames delete nothing and are not run.
+                            if not fix and c.name != "no_empty_dirs":
+                                continue
                             actions = apply_fixes(ctx, [c], _LIBRARY_FIX_POLICY)
-                            if not actions:
+                            if deletions is not None and c.name == "no_empty_dirs":
+                                deletions.extend(str(a.old_path) for a in actions)
+                            if not fix or not actions:
                                 continue
                             fixes_applied.extend(a.description for a in actions)
+                            journal_db = config.indexer.db_path
+                            if apply and c.name == "no_empty_dirs" and journal_db is not None:
+                                for a in actions:
+                                    record_destruction(
+                                        journal_db,
+                                        op=OP_DELETE,
+                                        path=a.old_path,
+                                        actor="maintenance",
+                                        detail="library-validate: empty folder removed",
+                                        run_uid=run_uid,
+                                    )
+                            # The other two fixes rename; a rename left undone yields no action.
+                            elif apply and journal_db is not None:
+                                for a in actions:
+                                    record_destruction(
+                                        journal_db,
+                                        op=OP_MOVE,
+                                        path=a.old_path,
+                                        actor="maintenance",
+                                        detail=f"library-validate: {a.old_path} -> {a.new_path}",
+                                        run_uid=run_uid,
+                                    )
                             # A name is "fixed" only when its check produced ≥1 action
                             # (mirrors the legacy ``if empty_fixes:`` / per-action guards).
                             fixed_error_names.add(c.name)
@@ -382,6 +438,7 @@ def validate_library(
                             exc_info=True,
                             error=str(exc),
                         )
+                        unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
                         items.append(
                             ValidationItem(
                                 path=str(media_dir),

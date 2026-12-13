@@ -7,7 +7,7 @@ Real model (supersedes the plan's scenario 3 wording):
 - Store is lazy-open (build_acquire_store is inert; no connection/lock/migration
   until first sub-store access).
 - Cross-process single-writer is SQLite-native: WAL + BEGIN IMMEDIATE +
-  busy_timeout=5000 (DESIGN §6.3). No lifetime FileLock.
+  busy_timeout=5000 (DESIGN §6.3). No lifetime flock.
 - Reads are lock-free (WAL). No lock on the read path — the delete-permit reader
   never blocks on or contends for a writer lock.
 - Write-before-move: record_dispatch writes the obligation BEFORE the FS move
@@ -46,6 +46,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.delete_permit import ALLOW
+from personalscraper.core.event_bus import EventBus
 
 # Per-tracker economy matching the record_dispatch test pattern: c411, 72h min
 # seed time, ratio floor 1.0.
@@ -185,7 +186,7 @@ def test_scenario1_no_obligation_after_move_allows(store: ConcreteAcquireStore, 
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("fake media content")
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # No obligation was ever written — simulates crash before record_dispatch.
     decision = auth.may_delete(dest)
@@ -228,6 +229,7 @@ def test_scenario2_stale_obligation_inert_via_path_guard(store: ConcreteAcquireS
         store=store,
         torrent_client=client,
         economy={"c411": _C411_ECONOMY},
+        event_bus=EventBus(),
     )
 
     # record_dispatch writes the obligation (write-before-move).
@@ -284,6 +286,7 @@ def test_scenario2_re_runnable_dispatch_after_crash(store: ConcreteAcquireStore,
         store=store,
         torrent_client=client,
         economy={"c411": _C411_ECONOMY},
+        event_bus=EventBus(),
     )
 
     # First dispatch attempt (crashes before move).
@@ -312,7 +315,7 @@ def test_scenario2_re_runnable_dispatch_after_crash(store: ConcreteAcquireStore,
 # ---------------------------------------------------------------------------
 
 # NOTE — this scenario SUPERSEDES the plan's stale "concurrent acquire writer
-# holds the lock" scenario.  Sub-phase 3.4 dropped the lifetime FileLock; the
+# holds the lock" scenario.  Sub-phase 3.4 dropped the lifetime flock; the
 # real store uses lazy-open + SQLite-native single-writer via BEGIN IMMEDIATE +
 # busy_timeout + lock-free reads (DESIGN §6.3).  No lifetime lock exists to
 # contend on — two handles on the same db_path both open, read, and write
@@ -326,7 +329,7 @@ def test_scenario3_two_stores_same_db_no_deadlock(
 
     This is the REAL model (DESIGN §6.3): cross-process single-writer is
     SQLite-native (WAL + BEGIN IMMEDIATE + busy_timeout=5000).  Reads are
-    lock-free.  No lifetime FileLock exists to cause contention.
+    lock-free.  No lifetime flock exists to cause contention.
 
     Store A writes an obligation; store B (separate handle, same db_path)
     immediately reads it back via find_active_under (lock-free read sees A's
@@ -422,6 +425,7 @@ def test_scenario4_write_before_move_ordering(store: ConcreteAcquireStore, tmp_p
         store=store,
         torrent_client=client,
         economy={"c411": _C411_ECONOMY},
+        event_bus=EventBus(),
     )
 
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)

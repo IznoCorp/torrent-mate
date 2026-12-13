@@ -28,10 +28,11 @@ with open(os.environ["TM_TEST_GH_LOG"], "a", encoding="utf-8") as log:
 answers = json.load(open(os.environ["TM_TEST_GH"], encoding="utf-8"))
 if args[:1] == ["api"]:
     path = args[1]
-    if path in answers:
+    if "--slurp" in args:
+        pages = answers.get(path, {"check_runs": []})
+        print(json.dumps(pages if isinstance(pages, list) else [pages]))
+    elif path in answers:
         print(json.dumps(answers[path]))
-    elif path.endswith("/check-runs?per_page=100"):
-        print(json.dumps({"check_runs": []}))
     else:
         print("[]")
 elif args[:2] == ["pr", "create"]:
@@ -120,6 +121,7 @@ class Flow:
             ]
         }
         self._next_pr = 100
+        self.env: dict[str, str] = {}
 
     def commit(self, branch: str, version: str, message: str, files: dict[str, str] | None = None) -> str:
         """Commits a version on `branch` in the seed clone and pushes it.
@@ -184,7 +186,7 @@ class Flow:
                 "head": {"sha": head},
             }
         ]
-        self.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"] = {
+        self.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"] = {
             "check_runs": [{"name": c, "conclusion": checks} for c in _REQUIRED]
         }
         return sha
@@ -223,6 +225,7 @@ class Flow:
             "GH": str(stub),
             "TM_TEST_GH": str(answers),
             "TM_TEST_GH_LOG": str(self.root / "gh.log"),
+            **self.env,
         }
         return subprocess.run(
             ["bash", str(_SCRIPT), *args], cwd=self.work, env=env, capture_output=True, text=True, timeout=60
@@ -351,6 +354,67 @@ def test_rule_3_refuses_a_commit_with_no_pr(flow: Flow) -> None:
     assert flow.tip("main") == flow.base
 
 
+def _exemptions(flow: Flow, content: str) -> None:
+    """Points the script at an exemption list holding `content`.
+
+    Args:
+        flow: The flow whose next promotion reads the list.
+        content: The list's text.
+    """
+    path = flow.root / "exemptions.txt"
+    path.write_text(content, encoding="utf-8")
+    flow.env["TM_PROMOTE_EXEMPTIONS"] = str(path)
+
+
+def test_rule_3_lets_through_a_listed_pr_and_names_it(flow: Flow) -> None:
+    """A listed PR with a red required check passes, and its exemption is printed with its reason."""
+    sha = flow.merged_pr("0.1.1", checks="failure")
+    _exemptions(flow, "# a comment\n\n101 | docs-only, red at its head\n")
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
+    assert "promote: #101 exempt — docs-only, red at its head\n" in done.stdout
+    assert flow.tip("main") == sha
+
+
+def test_rule_3_still_refuses_an_unlisted_pr_beside_a_listed_one(flow: Flow) -> None:
+    """The exemption covers its own PR only: another PR with a red check is refused."""
+    flow.merged_pr("0.1.1", checks="failure")
+    flow.merged_pr("0.1.2", checks="failure")
+    _exemptions(flow, "101 | docs-only, red at its head\n")
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "PR #102" in done.stderr and "not green" in done.stderr
+    assert flow.tip("main") == flow.base
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["101\n", "101 |   \n", "101 | \n", "abc | a reason\n"],
+    ids=["bare", "blank", "empty", "no-number"],
+)
+def test_rule_3_refuses_an_exemption_without_a_reason(flow: Flow, entry: str) -> None:
+    """A malformed entry stops the script, even when its PR would pass on its own."""
+    flow.merged_pr("0.1.1")
+    _exemptions(flow, entry)
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "exemption" in done.stderr
+    assert flow.tip("main") == flow.base
+
+
+def test_rule_3_exemption_list_is_versioned_with_its_first_entry() -> None:
+    """The shipped list holds #762 with its reason, and nothing else."""
+    lines = [
+        line
+        for line in (_SCRIPT.parent / "promote-exemptions.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert lines == [
+        "762 | docs-only PR; harness-full red at its head 4cc2a9a7e, deterministic, "
+        "merged before the rule could refuse it"
+    ]
+
+
 def test_rule_3_refuses_a_pr_whose_checks_were_not_green(flow: Flow) -> None:
     """A PR merged with a required check failing at its head is refused, with the check named."""
     flow.merged_pr("0.1.1", checks="failure")
@@ -402,8 +466,8 @@ def test_rule_4_refuses_a_version_already_tagged(flow: Flow) -> None:
     assert flow.tip("prod") == flow.base
 
 
-def test_rule_4_says_an_unbumped_change_ships_with_the_next_bump(flow: Flow) -> None:
-    """A `no-version-bump` PR carries its base's version: it waits for the next bumped PR, nothing to bump by hand."""
+def test_rule_4_names_the_release_bump(flow: Flow) -> None:
+    """A PR leaves the version alone: a released version is raised by `release`, which the refusal names."""
     flow.merged_pr("0.1.1")
     assert flow.promote("main").returncode == 0
     assert flow.promote("staging").returncode == 0
@@ -413,8 +477,7 @@ def test_rule_4_says_an_unbumped_change_ships_with_the_next_bump(flow: Flow) -> 
     assert flow.promote("staging").returncode == 0
     done = flow.promote("prod")
     assert done.returncode == 1, _out(done)
-    assert "ships with the next version bump to develop" in done.stderr
-    assert "bump the version" not in done.stderr
+    assert "run scripts/promote.sh release" in done.stderr
 
 
 # ── dry run ──────────────────────────────────────────────────────────────────
@@ -463,15 +526,15 @@ def test_backport_pushes_prod_and_opens_a_merge_pr_into_develop(flow: Flow) -> N
     assert "--auto" in merge and "--merge" in merge and "--squash" not in merge
 
 
-def test_backport_resolves_the_version_conflict_to_develops_next_patch(flow: Flow) -> None:
-    """Prod's X.Y.Z.1 against develop's X.Y.(Z+n): the branch carries develop's version bumped, and the hotfix."""
+def test_backport_resolves_the_version_conflict_to_develops_version(flow: Flow) -> None:
+    """Prod's X.Y.Z.1 against develop's X.Y.(Z+n): the branch carries develop's version as it is, and the hotfix."""
     flow.merged_pr("0.1.4")
     flow.commit("prod", "0.1.0.1", "fix: urgent (#7)")
     done = flow.promote("backport", "urgent")
     assert done.returncode == 0, _out(done)
     backport = flow.tip("backport/urgent")
     init = _git(flow.origin, "show", f"{backport}:personalscraper/__init__.py")
-    assert init == '__version__ = "0.1.5"'
+    assert init == '__version__ = "0.1.4"'
     assert _git(flow.origin, "show", f"{backport}:fix-0.1.0.1.txt") == "fix: urgent (#7)"
     assert _git(flow.origin, "show", f"{backport}:feat-0.1.4.txt") == "feat: change 0.1.4 (#101)"
     assert len(_git(flow.work, "worktree", "list").splitlines()) == 1
@@ -520,7 +583,7 @@ def test_rule_3_refuses_a_required_check_that_never_ran(flow: Flow) -> None:
     """A required check absent from the head's runs proves nothing: refused."""
     sha = flow.merged_pr("0.1.1")
     head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
-    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"] = {
+    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"] = {
         "check_runs": [{"name": "lint", "conclusion": "success"}]
     }
     done = flow.promote("main")
@@ -537,7 +600,7 @@ def _check_runs(flow: Flow, sha: str, runs: list[dict[str, object]]) -> None:
         runs: The check runs to report, each with `name`, `conclusion`, `completed_at`, `id`.
     """
     head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
-    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"] = {"check_runs": runs}
+    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"] = {"check_runs": runs}
 
 
 def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
@@ -551,7 +614,13 @@ def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
         The runs, newest first, each completed a minute after the previous one.
     """
     runs: list[dict[str, object]] = [
-        {"name": name, "conclusion": c, "completed_at": f"2026-10-01T00:0{i}:00Z", "id": 1000 + i}
+        {
+            "name": name,
+            "conclusion": c,
+            "completed_at": f"2026-10-01T00:0{i}:00Z",
+            "id": 1000 + i,
+            "check_suite": {"id": f"{name}-{i}"},
+        }
         for i, c in enumerate(conclusions)
     ]
     return list(reversed(runs))
@@ -573,6 +642,86 @@ def test_rule_3_reads_the_latest_run_of_each_check(flow: Flow, lint_runs: tuple[
     done = flow.promote("main")
     assert (done.returncode == 0) is passes, _out(done)
     assert (flow.tip("main") == sha) is passes
+
+
+def _suite(suite_id: int, **conclusions: str) -> list[dict[str, object]]:
+    """The check runs of one suite attempt, completed `suite_id` minutes past the hour.
+
+    Args:
+        suite_id: The suite's id, which also orders it among the others.
+        **conclusions: Each check's conclusion, `_` standing for `-` in its name.
+
+    Returns:
+        One run per check.
+    """
+    return [
+        {
+            "name": name.replace("_", "-"),
+            "conclusion": conclusion,
+            "completed_at": f"2026-10-01T00:0{suite_id}:00Z",
+            "id": 100 * suite_id + i,
+            "check_suite": {"id": suite_id},
+        }
+        for i, (name, conclusion) in enumerate(conclusions.items())
+    ]
+
+
+_GREEN = {"changes": "success", "lint": "success", "test": "success"}
+_CUT = {"changes": "success", "lint": "cancelled", "test": "skipped"}
+
+
+@pytest.mark.parametrize(
+    ("suites", "passes"),
+    [
+        pytest.param([_GREEN, _CUT], True, id="cancelled after the green one"),
+        pytest.param([_GREEN, _CUT, _CUT], True, id="two cancelled after the green one"),
+        pytest.param([{**_GREEN, "test": "failure"}, _CUT], False, id="a job it skipped had failed"),
+        pytest.param([_GREEN, {**_GREEN, "test": "failure"}, _CUT], False, id="failed between"),
+        pytest.param([_GREEN, {**_CUT, "lint": "failure", "test": "cancelled"}], False, id="failed while cancelled"),
+        pytest.param([{**_GREEN, "changes": "skipped"}, _CUT], False, id="the green one is a draft's empty run"),
+        pytest.param([dict.fromkeys(_GREEN, "skipped"), _CUT], False, id="a draft's skipped run"),
+        pytest.param([_CUT], False, id="cancelled alone"),
+    ],
+)
+def test_rule_3_leaves_out_a_cancelled_suite(flow: Flow, suites: list[dict[str, str]], passes: bool) -> None:
+    """A suite cancelled after a green one refuses nothing, and hides no failure nor an empty run."""
+    sha = flow.merged_pr("0.1.1")
+    _check_runs(flow, sha, [run for i, s in enumerate(suites) for run in _suite(i, **s)])
+    done = flow.promote("main")
+    assert (done.returncode == 0) is passes, _out(done)
+
+
+def test_rule_3_a_cancelled_suite_rerun_green_passes(flow: Flow) -> None:
+    """A suite cancelled, then re-run green to its end, has passed."""
+    sha = flow.merged_pr("0.1.1")
+    rerun = [{**run, "check_suite": {"id": 1}} for run in _suite(2, **_GREEN)]
+    _check_runs(flow, sha, [*_suite(1, **_CUT), *rerun])
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
+
+
+def test_rule_3_a_rerun_cancelled_hides_no_failure(flow: Flow) -> None:
+    """A suite that failed, then was re-run and cancelled, still stands over an older green one."""
+    sha = flow.merged_pr("0.1.1")
+    first = _suite(1, changes="success", lint="failure", test="success")
+    rerun = [{**run, "check_suite": {"id": 1}} for run in _suite(2, lint="success", test="cancelled")]
+    _check_runs(flow, sha, [*_suite(0, **_GREEN), *first, *rerun])
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "not green at its head: test" in done.stderr
+    assert any("filter=all" in arg for call in flow.gh_calls() for arg in call)
+
+
+def test_rule_3_reads_every_page_of_the_runs(flow: Flow) -> None:
+    """A later failure on the second page of the head's runs refuses."""
+    sha = flow.merged_pr("0.1.1")
+    _check_runs(flow, sha, [*_runs("lint", "success"), *_runs("test", "success")])
+    head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
+    path = f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"
+    flow.answers[path] = [flow.answers[path], {"check_runs": _runs("lint", "success", "failure")[:1]}]
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "not green at its head: lint" in done.stderr
 
 
 def test_rule_3_breaks_a_completion_tie_by_run_id(flow: Flow) -> None:
@@ -602,3 +751,46 @@ def test_rule_3_refuses_a_check_still_running_after_a_success(flow: Flow) -> Non
     done = flow.promote("main")
     assert done.returncode == 1, _out(done)
     assert "not green at its head: lint" in done.stderr
+
+
+# ── the release bump ─────────────────────────────────────────────────────────
+
+
+def test_release_opens_the_one_pr_that_raises_a_released_version(flow: Flow) -> None:
+    """Develop's version is tagged: release/<next> carries develop plus one patch, its PR into develop is armed."""
+    develop = flow.merged_pr("0.1.1")
+    _git(flow.seed, "push", "-q", "origin", f"{develop}:refs/tags/v0.1.1")
+    done = flow.promote("release")
+    assert done.returncode == 0, _out(done)
+    assert "auto-merge armed" in done.stdout
+    branch = flow.tip("release/0.1.2")
+    assert _git(flow.origin, "rev-parse", f"{branch}^") == develop
+    assert _git(flow.origin, "show", f"{branch}:personalscraper/__init__.py") == '__version__ = "0.1.2"'
+    calls = flow.gh_calls()
+    create = next(c for c in calls if c[:2] == ["pr", "create"])
+    assert create[create.index("--base") + 1] == "develop"
+    assert create[create.index("--head") + 1] == "release/0.1.2"
+    merge = next(c for c in calls if c[:2] == ["pr", "merge"])
+    assert "--auto" in merge and "--squash" in merge
+    assert len(_git(flow.work, "worktree", "list").splitlines()) == 1
+
+
+def test_release_leaves_an_unreleased_version_as_it_is(flow: Flow) -> None:
+    """Develop's version has no tag yet: nothing to raise, no branch, no PR."""
+    flow.merged_pr("0.1.1")
+    done = flow.promote("release")
+    assert done.returncode == 0, _out(done)
+    assert "not released yet" in done.stdout
+    assert flow.tip("release/0.1.2") == ""
+    assert not any(c[:1] == ["pr"] for c in flow.gh_calls())
+
+
+def test_release_dry_run_pushes_nothing(flow: Flow) -> None:
+    """--dry-run says the bump and leaves origin untouched."""
+    develop = flow.merged_pr("0.1.1")
+    _git(flow.seed, "push", "-q", "origin", f"{develop}:refs/tags/v0.1.1")
+    before = _git(flow.origin, "for-each-ref", "--format=%(refname) %(objectname)")
+    done = flow.promote("release", "--dry-run")
+    assert done.returncode == 0, _out(done)
+    assert "0.1.1 → 0.1.2" in done.stdout
+    assert _git(flow.origin, "for-each-ref", "--format=%(refname) %(objectname)") == before

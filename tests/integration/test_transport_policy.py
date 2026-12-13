@@ -23,7 +23,8 @@ def _make_policy(**overrides: Any) -> TransportPolicy:
         "base_url": BASE,
         "auth": ApiKeyAuth("test-key", location="query"),
         "retry": RetryPolicy(max_attempts=3, initial_wait=0.001, max_wait=0.01),
-        "circuit": CircuitPolicy(failure_threshold=2, cooldown_seconds=0.1, count_retries=False),
+        # Far longer than the test: a short cooldown elapses on a slow runner and lets the next call through.
+        "circuit": CircuitPolicy(failure_threshold=2, cooldown_seconds=300.0, count_retries=False),
     }
     kwargs.update(overrides)
     return TransportPolicy(**kwargs)

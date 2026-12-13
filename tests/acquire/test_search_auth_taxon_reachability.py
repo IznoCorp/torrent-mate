@@ -14,7 +14,7 @@ TrackerAuthError`` clause was dead code and the D4 verdict was unreachable, for
 100 % of the configured trackers.
 
 These tests therefore drive the REAL :class:`C411Client` and
-:class:`Tr4kerClient` — the two enabled trackers — with the auth responses the
+:class:`DraupnirrClient` — the two enabled trackers — with the auth responses the
 trackers really return, and assert the taxon and the exit path. A stub whose
 ``search()`` raises :exc:`TrackerAuthError` directly cannot prove this: it
 asserts the classification of an exception nothing produced.
@@ -33,9 +33,9 @@ from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.api.tracker.c411 import C411Client
-from personalscraper.api.tracker.tr4ker import Tr4kerClient
+from personalscraper.api.tracker.draupnirr import DraupnirrClient
 
-#: The document C411 / Tr4ker return on a broken API key, as ``HttpTransport``
+#: The document C411 / Draupnirr return on a broken API key, as ``HttpTransport``
 #: hands it over (xmltodict-decoded ``<error code="100" description="..."/>``).
 _AUTH_ERROR_DOC = {"error": {"@code": "100", "@description": "Invalid API Key"}}
 
@@ -62,7 +62,7 @@ def _registry(**trackers: object) -> TrackerRegistry:
 class TestRealClientsRaiseTheAuthError:
     """A broken key must surface as :exc:`TrackerAuthError` from ``search()``."""
 
-    @pytest.mark.parametrize("cls", [C411Client, Tr4kerClient], ids=["c411", "tr4ker"])
+    @pytest.mark.parametrize("cls", [C411Client, DraupnirrClient], ids=["c411", "draupnirr"])
     def test_auth_error_document(self, cls: type) -> None:
         """The ``<error code="100"/>`` document is an AUTH failure, not a generic one."""
         client = _client(cls, returns=_AUTH_ERROR_DOC)
@@ -101,41 +101,41 @@ class TestUnanimousAuthReachesTheTerminalVerdict:
         """The D4 headline, proven on the two enabled trackers."""
         registry = _registry(
             c411=_client(C411Client, returns=_AUTH_ERROR_DOC),
-            tr4ker=_client(Tr4kerClient, returns=_AUTH_ERROR_DOC),
+            draupnirr=_client(DraupnirrClient, returns=_AUTH_ERROR_DOC),
         )
 
         outcome = registry.search_candidates("Inception", MediaType.MOVIE, None)
 
         assert outcome.all_errored is True
-        assert outcome.errors == {"c411": "auth", "tr4ker": "auth"}
+        assert outcome.errors == {"c411": "auth", "draupnirr": "auth"}
         assert _all_errored_exit_path(outcome) == "tracker_auth"
 
     def test_a_mixed_failure_set_is_not_a_diagnosis(self) -> None:
         """One broken key plus one outage stays the historical label."""
         registry = _registry(
             c411=_client(C411Client, returns=_AUTH_ERROR_DOC),
-            tr4ker=_client(
-                Tr4kerClient,
-                raises=ApiError(provider="tr4ker", http_status=500, message="Boom"),
+            draupnirr=_client(
+                DraupnirrClient,
+                raises=ApiError(provider="draupnirr", http_status=500, message="Boom"),
             ),
         )
 
         outcome = registry.search_candidates("Inception", MediaType.MOVIE, None)
 
-        assert outcome.errors == {"c411": "auth", "tr4ker": "api"}
+        assert outcome.errors == {"c411": "auth", "draupnirr": "api"}
         assert _all_errored_exit_path(outcome) == "trackers_unavailable"
 
     def test_errored_names_still_carries_both(self) -> None:
         """The historical view its consumers use (cross_seed) is unchanged."""
         registry = _registry(
             c411=_client(C411Client, returns=_AUTH_ERROR_DOC),
-            tr4ker=_client(Tr4kerClient, returns=_AUTH_ERROR_DOC),
+            draupnirr=_client(DraupnirrClient, returns=_AUTH_ERROR_DOC),
         )
 
         outcome = registry.search_candidates("Inception", MediaType.MOVIE, None)
 
-        assert sorted(outcome.errored_names) == ["c411", "tr4ker"]
-        assert sorted(outcome.queried_names) == ["c411", "tr4ker"]
+        assert sorted(outcome.errored_names) == ["c411", "draupnirr"]
+        assert sorted(outcome.queried_names) == ["c411", "draupnirr"]
         assert outcome.trackers_errored == 2
 
 

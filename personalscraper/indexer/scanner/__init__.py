@@ -19,15 +19,18 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from personalscraper.indexer._throttle import TokenBucket, set_active_bucket
+from personalscraper.core.read_throttle import TokenBucket
+from personalscraper.indexer._throttle import set_active_bucket
 from personalscraper.indexer.breaker import DiskCircuitBreaker
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.indexer.scanner._modes.backfill_ids import run_backfill_ids as run_backfill_ids
 from personalscraper.indexer.merkle import (
     DiskBulkChangeDetected,
     guard_disk_mounted,
@@ -36,7 +39,7 @@ from personalscraper.indexer.merkle import (
 from personalscraper.indexer.scanner import _scan_orchestrator as _orch
 from personalscraper.indexer.scanner._checkpoint import _check_crash_resume
 from personalscraper.indexer.scanner._concurrency import (
-    _run_disks_in_parallel,  # noqa: F401 — re-export so tests/library/test_integration.py + scan_completed_events patches resolve
+    _run_disks_in_parallel,  # re-export so tests/library/test_integration.py + scan_completed_events patches resolve
 )
 from personalscraper.indexer.scanner._exclusions import (
     EXCLUDED_NAMES,
@@ -45,16 +48,18 @@ from personalscraper.indexer.scanner._exclusions import (
 )
 from personalscraper.indexer.scanner._modes import (
     _purge_non_video_stream_rows,
-    _scan_disk_enrich,  # noqa: F401 — re-export so patches at scanner._scan_disk_enrich resolve via the package namespace lookup performed inside the orchestrator (also kept in __all__)
-    _scan_disk_enrich_backfill,  # noqa: F401 — re-export for patch dispatch via the package namespace
-    _scan_disk_full,  # noqa: F401 — re-export for patch dispatch via the package namespace
-    _scan_disk_incremental,  # noqa: F401 — re-export for patch dispatch + __all__
-    _scan_disk_quick,  # noqa: F401 — re-export for patch dispatch via the package namespace
-    _scan_disk_verify,  # noqa: F401 — re-export for patch dispatch via the package namespace
+    # re-export so patches at scanner._scan_disk_enrich resolve via the package namespace lookup performed inside
+    # the orchestrator (also kept in __all__)
+    _scan_disk_enrich,
+    _scan_disk_enrich_backfill,  # re-export for patch dispatch via the package namespace
+    _scan_disk_full,  # re-export for patch dispatch via the package namespace
+    _scan_disk_incremental,  # re-export for patch dispatch + __all__
+    _scan_disk_quick,  # re-export for patch dispatch via the package namespace
+    _scan_disk_verify,  # re-export for patch dispatch via the package namespace
 )
 from personalscraper.indexer.scanner._scan_orchestrator import (
-    _RECOMMENDED_MOUNT_FLAGS,  # noqa: F401 — re-export for tests importing it from the package (also in __all__)
-    _check_mount_flags,  # noqa: F401 — re-export for tests importing it from the package (also in __all__)
+    _RECOMMENDED_MOUNT_FLAGS,  # re-export for tests importing it from the package (also in __all__)
+    _check_mount_flags,  # re-export for tests importing it from the package (also in __all__)
     _DiskWalkContext,
     _emit_completion,
     _finalize_ok_scan_run,
@@ -582,6 +587,23 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
             mode=mode,
             state=state,
         )
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve ``run_backfill_ids`` on first access (PEP 562), from the module that defines it.
+
+    Args:
+        name: The attribute looked up on the package.
+
+    Returns:
+        The backfill driver, read from its module at each access.
+
+    Raises:
+        AttributeError: ``name`` is not one of this package's names.
+    """
+    if name == "run_backfill_ids":
+        return import_module("personalscraper.indexer.scanner._modes.backfill_ids").run_backfill_ids
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [

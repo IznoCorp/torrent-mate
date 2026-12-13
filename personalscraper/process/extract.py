@@ -37,6 +37,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
 
 log = get_logger("process.extract")
 
@@ -191,6 +192,7 @@ def extract_release_archives(
             log.info("process_extract_would_extract", archive=entry.name, directory=release_dir.name)
             report.success_count += 1
             report.details.append(f"[DRY-RUN] extract {entry.name}")
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_EXTRACT, {"name": entry.name}))
             continue
 
         base = _archive_set_base(entry.name)
@@ -212,6 +214,9 @@ def extract_release_archives(
             )
             report.error_count += 1
             report.warnings.append(f"Extract failed for {entry.name}: {exc}")
+            report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__})
+            )
             continue
 
         # Only delete the archives once a real video is verified present.
@@ -219,19 +224,40 @@ def extract_release_archives(
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
             report.warnings.append(f"Extract produced no video for {entry.name}")
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
             continue
 
         _remove_extracted_set(volumes, base, release_dir)
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
         report.details.append(f"extracted {entry.name}")
+        report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": entry.name}))
 
     return report
+
+
+def _record_strip_failure(report: StepReport, rel: Path, params: dict[str, ReasonParam], exc: OSError) -> None:
+    """Count and name a sample artifact that could not be removed.
+
+    Args:
+        report: The strip's report, updated in place.
+        rel: The artifact, relative to the directory being stripped.
+        params: The reason's parameters naming the artifact.
+        exc: Why the removal failed.
+    """
+    log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
+    report.error_count += 1
+    report.warnings.append(f"Failed to remove sample {rel}: {exc}")
+    report.reasons.append(
+        StepReason(StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED, {**params, "errorClass": type(exc).__name__})
+    )
 
 
 def strip_sample_artifacts(
     category_dir: Path,
     dry_run: bool = False,
+    *,
+    staging_dir: Path | None = None,
 ) -> StepReport:
     """Remove scene ``Sample/`` directories and ``*-sample.*`` clips (DEV #1 A).
 
@@ -243,14 +269,17 @@ def strip_sample_artifacts(
     Args:
         category_dir: Movies or TV-shows staging directory.
         dry_run: If True, log intended removals without deleting.
+        staging_dir: The staging root a reason names a removed path from;
+            ``category_dir``'s parent when not given.
 
     Returns:
         StepReport with ``success_count`` = sample artifacts removed (or that
-        would be removed in dry-run).
+        would be removed in dry-run) and ``error_count`` = removals that failed.
     """
     report = StepReport(name="sample_strip")
     if not category_dir.exists():
         return report
+    root = staging_dir or category_dir.parent
 
     # Remove sample directories first (deepest-first so nested cases are safe).
     sample_dirs = sorted(
@@ -262,19 +291,21 @@ def strip_sample_artifacts(
         if not sample_dir.exists():
             continue
         rel = sample_dir.relative_to(category_dir)
+        params: dict[str, ReasonParam] = {"path": staging_relative(sample_dir, root)}
         if dry_run:
             log.info("process_sample_would_strip", path=str(rel))
             report.success_count += 1
             report.details.append(f"[DRY-RUN] {rel}")
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_STRIP_SAMPLE, params))
             continue
         try:
             shutil.rmtree(sample_dir)
             log.info("process_sample_stripped", path=str(rel))
             report.success_count += 1
             report.details.append(str(rel))
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
         except OSError as exc:
-            log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
-            report.error_count += 1
+            _record_strip_failure(report, rel, params, exc)
 
     # Remove loose ``*-sample.*`` files not inside a Sample/ dir (those are
     # already handled by the directory removal above — skip them so dry-run does
@@ -287,18 +318,20 @@ def strip_sample_artifacts(
         if not f.exists():
             continue
         rel = f.relative_to(category_dir)
+        params = {"path": staging_relative(f, root)}
         if dry_run:
             log.info("process_sample_would_strip", path=str(rel))
             report.success_count += 1
             report.details.append(f"[DRY-RUN] {rel}")
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_STRIP_SAMPLE, params))
             continue
         try:
             f.unlink()
             log.info("process_sample_stripped", path=str(rel))
             report.success_count += 1
             report.details.append(str(rel))
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
         except OSError as exc:
-            log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
-            report.error_count += 1
+            _record_strip_failure(report, rel, params, exc)
 
     return report
