@@ -433,3 +433,15 @@ def test_show_for_folder_matches_a_folder_whose_case_differs_from_plexs_paths() 
 
     assert show is not None
     assert show.rating_key == "215017"
+
+
+def test_show_for_folder_matches_episode_paths_plex_returns_decomposed() -> None:
+    """Episode paths coming back in NFD still sit under the NFC folder (both sides folded on the cut)."""
+    stored_nfd = unicodedata.normalize("NFD", f"{_ACCENTED_NFC}/Saison 01/S01E01.mp4")
+    assert stored_nfd != f"{_ACCENTED_NFC}/Saison 01/S01E01.mp4"
+    session = _Session([_episode("215017", stored_nfd)])
+
+    show = _plex_client(session).show_for_folder(Path(_ACCENTED_NFC))
+
+    assert show is not None
+    assert show.rating_key == "215017"
