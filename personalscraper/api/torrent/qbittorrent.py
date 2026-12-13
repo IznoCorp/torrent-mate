@@ -24,7 +24,14 @@ import qbittorrentapi
 import requests
 
 from personalscraper.api._contracts import ApiError, ProviderName
-from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource, _bencode_info_hash, in_sandbox
+from personalscraper.api.torrent._base import (
+    TorrentItem,
+    TorrentLimits,
+    TorrentSource,
+    _bencode_info_hash,
+    in_sandbox,
+    is_own,
+)
 from personalscraper.api.torrent._contracts import (
     AuthenticatedClient,
     CategoryLister,
@@ -46,7 +53,7 @@ from personalscraper.api.torrent._errors import (
     TorrentUnreachableError,
 )
 from personalscraper.conf.environment import Environment, current_environment
-from personalscraper.conf.models.api_config import TorrentClientEntry
+from personalscraper.conf.models.api_config import ClientScope, ProductionScope, TorrentClientEntry
 from personalscraper.logger import get_logger
 
 log = get_logger("api.torrent.qbittorrent")
@@ -136,6 +143,8 @@ class QBitClient(
 
     REQUIRED_CREDS: ClassVar[list[str]] = ["QBIT_USERNAME", "QBIT_PASSWORD"]
     provider_name = ProviderName.QBITTORRENT.value
+    # No scope until ``__init__`` gives one: a client made without it (a test double) writes whole-client.
+    _scope: ClientScope | None = None
 
     def __init__(
         self,
@@ -145,6 +154,7 @@ class QBitClient(
         password: str,
         *,
         hidden_categories: tuple[str, ...] = (),
+        scope: ClientScope | None = None,
     ) -> None:
         """Initialize the qBittorrent API client.
 
@@ -155,10 +165,14 @@ class QBitClient(
             password: Login password.
             hidden_categories: Categories (and their subcategories) the listings leave out: the
                 sandboxes' torrents, for an instance that has no scope of its own.
+            scope: A sandbox's scope: every listing keeps the torrents it owns (:func:`is_own`), so
+                the client is scoped by construction and a call site that forgets ``scoped()`` cannot
+                leak another instance's torrents. :meth:`held_category` stays whole-client.
         """
         self._host = host
         self._port = port
         self._hidden_categories = hidden_categories
+        self._scope = scope
         self._client = qbittorrentapi.Client(
             host=host,
             port=port,
@@ -220,13 +234,50 @@ class QBitClient(
             TorrentAuthError: qBittorrent rejected the session (401/403).
             TorrentUnreachableError: qBittorrent could not be reached.
         """
+        return self._by_hashes("get_by_hashes", hashes, own_only=True)
+
+    def get_by_hashes_whole(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the torrents matching *hashes* whoever's they are, scope aside.
+
+        A guard that must tell « another instance holds it » from « the client lost it »
+        (:func:`~personalscraper.api.torrent._base.lookup_scoped`) reads through this: a scoped client's
+        :meth:`get_by_hashes` leaves the other instances' torrents out, which would read as absent. The
+        hidden categories still apply. The result is for reading, never for acting on.
+
+        Args:
+            hashes: Info hashes to fetch; an empty set answers ``[]``.
+
+        Returns:
+            The matching torrents, the other instances' included.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        return self._by_hashes("get_by_hashes_whole", hashes, own_only=False)
+
+    def _by_hashes(self, op: str, hashes: set[str], *, own_only: bool) -> list[TorrentItem]:
+        """Look torrents up by hash, with or without the scope's filter.
+
+        Args:
+            op: The public method's name, for the neutral error.
+            hashes: Info hashes to fetch.
+            own_only: Keep to the scope's own torrents (a scoped client's listings).
+
+        Returns:
+            The matching torrents, the hidden categories left out.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
         if not hashes:
             return []
         try:
             raw = self._client.torrents_info(torrent_hashes=list(hashes))
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
-            _raise_neutral_torrent_error("get_by_hashes", exc)
-        return [_torrent_item(t) for t in raw if not self._hidden(t)]
+            _raise_neutral_torrent_error(op, exc)
+        return [_torrent_item(t) for t in raw if not (self._hidden(t) if own_only else self._hidden_category(t))]
 
     def held_category(self, info_hash: str) -> str | None:
         """Return the category under which qBittorrent holds *info_hash*, hidden categories included.
@@ -254,7 +305,19 @@ class QBitClient(
         return None
 
     def _hidden(self, torrent: qbittorrentapi.TorrentDictionary) -> bool:
-        """Tell whether the listings leave *torrent* out, as a sandbox's.
+        """Tell whether the listings leave *torrent* out: a sandbox's, or not the scope's own.
+
+        Args:
+            torrent: A raw qBittorrent torrent record.
+
+        Returns:
+            True when its category is a hidden one or a subcategory of one, or when the client has
+            a scope and the torrent is not its own.
+        """
+        return self._hidden_category(torrent) or self._not_own(torrent)
+
+    def _hidden_category(self, torrent: qbittorrentapi.TorrentDictionary) -> bool:
+        """Tell whether *torrent* sits in a hidden category, as a sandbox's.
 
         Args:
             torrent: A raw qBittorrent torrent record.
@@ -264,6 +327,49 @@ class QBitClient(
         """
         category = getattr(torrent, "category", None)
         return in_sandbox(category if isinstance(category, str) else None, self._hidden_categories)
+
+    def _not_own(self, torrent: qbittorrentapi.TorrentDictionary) -> bool:
+        """Tell whether a scoped client leaves *torrent* out as another instance's.
+
+        Args:
+            torrent: A raw qBittorrent torrent record.
+
+        Returns:
+            True when the client has a scope and the torrent is not its own; never without a scope.
+        """
+        return self._scope is not None and not is_own(_torrent_item(torrent), self._scope)
+
+    def _foreign(self, op: str, info_hash: str) -> bool:
+        """Tell whether a by-hash write would reach another instance's torrent, and say so.
+
+        A scoped client writes only what is its own: a hash another instance's category holds is
+        refused with a warning, as :func:`~personalscraper.api.torrent._base.lookup_scoped` logs a
+        foreign hash it skips. A hash the client does not hold is left to the write, which does
+        nothing to it.
+
+        Args:
+            op: The write's name, for the neutral error.
+            info_hash: The torrent's info hash.
+
+        Returns:
+            True when the client has a scope and holds the hash outside it; never without a scope.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        if self._scope is None:
+            return False
+        try:
+            raw = self._client.torrents_info(torrent_hashes=[info_hash])
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error(op, exc)
+        for torrent in raw:
+            if str(torrent.hash).lower() == info_hash.lower() and self._not_own(torrent):
+                category = None if isinstance(self._scope, ProductionScope) else self._scope.category
+                log.warning("torrent.scope.foreign_hash_skipped", info_hash=info_hash.lower(), category=category, op=op)
+                return True
+        return False
 
     def get_by_category(self, category: str) -> list[TorrentItem]:
         """Return the torrents qBittorrent files under *category*, in any state.
@@ -289,7 +395,7 @@ class QBitClient(
             raw = self._client.torrents_info(category=category)
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
             _raise_neutral_torrent_error("get_by_category", exc)
-        return [_torrent_item(t) for t in raw]
+        return [_torrent_item(t) for t in raw if not self._not_own(t)]
 
     def get_categories(self) -> dict[str, str]:
         """Return the categories qBittorrent defines, with their save paths.
@@ -437,6 +543,8 @@ class QBitClient(
         Args:
             hash: Torrent info hash.
         """
+        if self._foreign("pause", hash):
+            return
         self._client.torrents_pause(torrent_hashes=hash)
 
     def resume(self, hash: str) -> None:
@@ -448,6 +556,8 @@ class QBitClient(
         Raises:
             ApiError: Provider-uniform error on auth/connection failure.
         """
+        if self._foreign("resume", hash):
+            return
         try:
             self._client.torrents_resume(torrent_hashes=hash)
         except qbittorrentapi.APIError as exc:
@@ -463,6 +573,8 @@ class QBitClient(
         Raises:
             ApiError: Provider-uniform error on auth/connection failure.
         """
+        if self._foreign("delete", hash):
+            return
         try:
             self._client.torrents_delete(torrent_hashes=hash, delete_files=delete_files)
         except qbittorrentapi.APIError as exc:
@@ -706,6 +818,8 @@ class QBitClient(
             info_hash: Lowercase hex info_hash of the target torrent.
             limits: Limits to apply.
         """
+        if self._foreign("apply_limits", info_hash):
+            return
         share_kwargs: dict[str, object] = {}
         if limits.ratio is not None:
             share_kwargs["ratio_limit"] = limits.ratio
@@ -756,7 +870,7 @@ class QBitClient(
             info_hash: Lowercase-hex info hash of the target torrent.
             tags: Tag strings to add.
         """
-        if not tags:
+        if not tags or self._foreign("add_tags", info_hash):
             return
         try:
             self._client.torrents_addTags(torrent_hashes=info_hash, tags=",".join(tags))
@@ -778,7 +892,7 @@ class QBitClient(
             info_hash: Lowercase-hex info hash of the target torrent.
             tags: Tag strings to remove.
         """
-        if not tags:
+        if not tags or self._foreign("remove_tags", info_hash):
             return
         try:
             self._client.torrents_removeTags(torrent_hashes=info_hash, tags=",".join(tags))
@@ -875,7 +989,7 @@ def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -
     # leaves the sandboxes out at the source, configured or not.
     configured = entry.production_scope.sandbox_categories if entry.production_scope else entry.sandbox_categories
     hidden = () if entry.scope is not None else tuple(dict.fromkeys((*_SANDBOX_CATEGORIES, *configured)))
-    client = QBitClient(entry.host, entry.port, username, password, hidden_categories=hidden)
+    client = QBitClient(entry.host, entry.port, username, password, hidden_categories=hidden, scope=entry.scope)
     client.login()
     return client
 

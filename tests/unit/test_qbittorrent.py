@@ -1,5 +1,6 @@
 """Tests for api/torrent/qbittorrent.py."""
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -9,7 +10,7 @@ import qbittorrentapi
 
 from personalscraper.acquire.orchestrator import _sandbox_refusal
 from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent._base import TorrentItem, TorrentSource
+from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource, lookup_scoped
 from personalscraper.api.torrent._errors import (
     QBitAuthLockoutError,
     TorrentAuthError,
@@ -367,6 +368,113 @@ class TestBuildClient:
         )
         sandbox = build_client("qbittorrent", sandbox_entry, self._env())
         assert "dev" in sandbox.get_all_hashes()
+
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_a_sandbox_client_is_scoped_by_construction(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> None:
+        """A sandbox's client lists its own category alone, with no ``scoped()`` at the call site.
+
+        Every listing of the shared client answers the other sandbox's and prod's torrents too (the
+        raw ``torrents_info``); the client built from a sandbox's scope drops them itself, so a new
+        call site that forgets ``scoped()`` cannot leak (row 427).
+        """
+        mock_get.return_value.status_code = 200
+        mock_client_cls.return_value.torrents_info.return_value = [
+            _raw_torrent("prod", ""),
+            _raw_torrent("movies", "movies"),
+            _raw_torrent("dev", "tm-dev"),
+            _raw_torrent("preprod", "tm-preprod"),
+            _raw_torrent("sub", "tm-preprod/c411"),
+        ]
+        entry = TorrentClientEntry(
+            scope=TorrentScope(category="tm-preprod", download_root=Path("/sandbox"), instance_tags=("tm-preprod",))
+        )
+
+        sandbox = build_client("qbittorrent", entry, self._env())
+
+        assert {t.hash for t in sandbox.get_completed()} == {"preprod"}
+        assert sandbox.get_all_hashes() == {"preprod"}
+        assert {t.hash for t in sandbox.get_by_hashes({"prod", "dev", "preprod"})} == {"preprod"}
+        assert {t.hash for t in sandbox.get_by_category("tm-preprod")} == {"preprod"}
+
+    def _scoped_sandbox(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> tuple[QBitClient, MagicMock]:
+        """Build a preprod sandbox client over a shared instance holding one torrent of each owner.
+
+        Args:
+            mock_client_cls: The patched ``qbittorrentapi.Client`` class.
+            mock_get: The patched pre-check request.
+
+        Returns:
+            The scoped client and the mock of the underlying API client.
+        """
+        mock_get.return_value.status_code = 200
+        torrents = [_raw_torrent("prod", ""), _raw_torrent("dev", "tm-dev"), _raw_torrent("preprod", "tm-preprod")]
+
+        def torrents_info(torrent_hashes: list[str] | None = None, **_: object) -> list[MagicMock]:
+            return [t for t in torrents if torrent_hashes is None or t.hash in torrent_hashes]
+
+        api = mock_client_cls.return_value
+        api.torrents_info.side_effect = torrents_info
+        entry = TorrentClientEntry(
+            scope=TorrentScope(category="tm-preprod", download_root=Path("/sandbox"), instance_tags=("tm-preprod",))
+        )
+        return build_client("qbittorrent", entry, self._env()), api
+
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_a_scoped_client_still_tells_a_foreign_hash_from_an_absent_one(
+        self, mock_client_cls: MagicMock, mock_get: MagicMock
+    ) -> None:
+        """``lookup_scoped`` hands back the other instances' hashes as ``foreign``, not as absent.
+
+        The guards that leave « held by another instance » alone (the cross-seed delete, the obligations,
+        the reconciliation, the publication) read ``foreign``; a scoped client that listed its own torrents
+        alone would empty it and have them act on what is not theirs.
+        """
+        sandbox, _api = self._scoped_sandbox(mock_client_cls, mock_get)
+        scope = TorrentScope(category="tm-preprod", download_root=Path("/sandbox"), instance_tags=("tm-preprod",))
+
+        own, foreign = lookup_scoped(sandbox, {"prod", "dev", "preprod", "gone"}, scope)
+
+        assert {t.hash for t in own} == {"preprod"}
+        assert foreign == {"prod", "dev"}
+
+    @pytest.mark.parametrize(
+        "write",
+        [
+            lambda c, h: c.pause(h),
+            lambda c, h: c.resume(h),
+            lambda c, h: c.delete(h, delete_files=True),
+            lambda c, h: c.add_tags(h, ["x"]),
+            lambda c, h: c.remove_tags(h, ["x"]),
+            lambda c, h: c.apply_limits(h, TorrentLimits(ratio=1.0, up_bytes_per_s=1, down_bytes_per_s=1)),
+        ],
+        ids=["pause", "resume", "delete", "add_tags", "remove_tags", "apply_limits"],
+    )
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_a_scoped_client_writes_only_its_own_torrents(
+        self, mock_client_cls: MagicMock, mock_get: MagicMock, write: Callable[[QBitClient, str], None]
+    ) -> None:
+        """A write by hash on another instance's torrent reaches nothing, an own one reaches the API."""
+        sandbox, api = self._scoped_sandbox(mock_client_cls, mock_get)
+        mutators = [
+            api.torrents_pause,
+            api.torrents_resume,
+            api.torrents_delete,
+            api.torrents_addTags,
+            api.torrents_removeTags,
+            api.torrents_set_share_limits,
+            api.torrents_set_upload_limit,
+            api.torrents_set_download_limit,
+        ]
+
+        write(sandbox, "prod")
+        write(sandbox, "dev")
+        assert not any(m.called for m in mutators)
+
+        write(sandbox, "preprod")
+        assert any(m.called for m in mutators)
 
     @patch("personalscraper.api.torrent.qbittorrent.requests.get")
     @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
