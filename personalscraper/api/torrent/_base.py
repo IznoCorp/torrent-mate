@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.api.torrent._layout import TorrentLayout
 from personalscraper.conf.models.api_config import ProductionScope
@@ -328,6 +328,19 @@ class HashLookup(Protocol):
         ...
 
 
+class WholeHashLookup(Protocol):
+    """Capability: a by-hash lookup that leaves the client's own scope aside.
+
+    A client built scoped answers :meth:`HashLookup.get_by_hashes` with its own torrents alone, so a
+    hash another instance holds would read as absent. :func:`lookup_scoped` reads through this
+    instead, to tell the two apart.
+    """
+
+    def get_by_hashes_whole(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the torrents matching *hashes*, whoever's they are."""
+        ...
+
+
 def lookup_scoped(
     client: HashLookup, hashes: set[str], scope: ClientScope | None
 ) -> tuple[list[TorrentItem], set[str]]:
@@ -348,7 +361,10 @@ def lookup_scoped(
         in the client that are not this instance's. With *scope* ``None`` it is
         ``(client.get_by_hashes(hashes), set())`` and nothing is logged.
     """
-    items = client.get_by_hashes(hashes)
+    # A scoped client lists its own torrents alone: the whole-client read is what shows a foreign one.
+    # Looked up on the class: a mock answers any attribute, a real client declares it.
+    whole = scope is not None and callable(getattr(type(client), "get_by_hashes_whole", None))
+    items = cast("WholeHashLookup", client).get_by_hashes_whole(hashes) if whole else client.get_by_hashes(hashes)
     if scope is None:
         return list(items), set()
     own = scoped(items, scope)
