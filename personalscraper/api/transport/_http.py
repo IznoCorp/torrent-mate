@@ -6,6 +6,7 @@ rate-limit/auth uniformly, and returns parsed responses based on response_format
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -13,7 +14,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import requests
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
+from tenacity import RetryCallState, retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
+from tenacity.wait import wait_base
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 
 from personalscraper.api._contracts import ApiError
@@ -22,6 +24,7 @@ from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.api.transport._policy import TransportPolicy
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.core.circuit import CircuitBreaker
+from personalscraper.core.http_helpers import _parse_retry_after
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -32,9 +35,62 @@ if TYPE_CHECKING:
 # tracker streaming an unbounded HTML error page in place of a ``.torrent``.
 _DEFAULT_MAX_BYTES = 10_485_760
 
+# « Retry in 29 seconds » — how C411 words its 429 in the body of an XML ``<error/>``,
+# with no ``Retry-After`` header.
+_RETRY_IN_BODY = re.compile(r"retry in (\d+(?:\.\d+)?) ?s", re.IGNORECASE)
+
+# Slack added to a delay the provider named: its countdown is rounded down, so the
+# very second it names is still refused.
+_RETRY_AFTER_MARGIN = 1.0
+
 # Return type of the ``response_mapper`` threaded through ``_request_outer`` —
 # ``dict | str`` for the search path, ``bytes`` for the download path.
 _T = TypeVar("_T")
+
+
+def _retry_after_of(resp: requests.Response) -> float | None:
+    """Read the delay a provider asks for before a retry, from a failed response.
+
+    Looks at the ``Retry-After`` header first, then at a « Retry in N seconds »
+    sentence in the body (C411 sends only the latter).
+
+    Args:
+        resp: The non-2xx response.
+
+    Returns:
+        The delay in seconds, or ``None`` when the provider named none.
+    """
+    header = resp.headers.get("Retry-After")
+    if isinstance(header, str):
+        parsed = _parse_retry_after(header)
+        if parsed is not None:
+            return parsed
+    body = resp.text
+    if isinstance(body, str) and (found := _RETRY_IN_BODY.search(body)):
+        return float(found.group(1))
+    return None
+
+
+class _wait_honouring_retry_after(wait_base):  # noqa: N801 — tenacity's own naming style
+    """Tenacity wait that sleeps the delay the provider asked for, else backs off.
+
+    Args:
+        fallback: Strategy used when the failure names no delay.
+        max_retry_after: Ceiling on the delay honoured; a longer one never reaches
+            this wait, ``HttpTransport._is_retryable`` refuses it first.
+    """
+
+    def __init__(self, fallback: wait_base, max_retry_after: float) -> None:
+        """Store the fallback strategy and the ceiling."""
+        self._fallback = fallback
+        self._max_retry_after = max_retry_after
+
+    def __call__(self, retry_state: RetryCallState) -> float:
+        """Return the seconds to sleep before the next attempt."""
+        exc = retry_state.outcome.exception() if retry_state.outcome else None
+        if isinstance(exc, ApiError) and exc.retry_after is not None:
+            return min(exc.retry_after, self._max_retry_after) + _RETRY_AFTER_MARGIN
+        return float(self._fallback(retry_state))
 
 
 @dataclass(frozen=True)
@@ -584,10 +640,13 @@ class HttpTransport:
 
         retry_decorator = retry(
             retry=retry_if_exception(self._is_retryable),
-            wait=wait_exponential_jitter(
-                initial=self._policy.retry.initial_wait,
-                max=self._policy.retry.max_wait,
-                jitter=0.5,
+            wait=_wait_honouring_retry_after(
+                wait_exponential_jitter(
+                    initial=self._policy.retry.initial_wait,
+                    max=self._policy.retry.max_wait,
+                    jitter=0.5,
+                ),
+                self._policy.retry.max_retry_after,
             ),
             stop=stop_after_attempt(self._policy.retry.max_attempts),
             reraise=True,
@@ -720,11 +779,14 @@ class HttpTransport:
                     status=resp.status_code,
                     body_preview=resp.text[:200],
                 )
+            # Only a status we would retry carries a delay: it is what the wait sleeps.
+            retryable = resp.status_code in self._policy.retry.retryable_statuses
             raise ApiError(
                 provider=self._policy.provider_name,
                 http_status=resp.status_code,
                 provider_code=err.get("status_code", err.get("code", 0)),
                 message=err.get("status_message", err.get("message", err.get("Error", resp.reason))),
+                retry_after=_retry_after_of(resp) if retryable else None,
             )
 
         return response_mapper(resp)
@@ -767,6 +829,10 @@ class HttpTransport:
         retryable = self._policy.retry.retryable_statuses
 
         if isinstance(exc, ApiError):
+            if exc.retry_after is not None and exc.retry_after > self._policy.retry.max_retry_after:
+                # Asked to wait longer than the ceiling: sleeping that long would
+                # stall the caller, and retrying sooner is refused again.
+                return False
             return exc.http_status in retryable
 
         if isinstance(exc, requests.exceptions.HTTPError) and exc.response is not None:

@@ -19,6 +19,8 @@ from __future__ import annotations
 import unicodedata
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from rapidfuzz import fuzz
+
 from personalscraper.api._contracts import TVDB_BOOTSTRAP, ApiError, MediaType, ProviderName
 from personalscraper.api.metadata._base import (
     ArtworkItem,
@@ -55,6 +57,7 @@ from personalscraper.api.transport._policy import (
     TransportPolicy,
 )
 from personalscraper.logger import get_logger
+from personalscraper.text_utils import media_processor
 
 if TYPE_CHECKING:
     from personalscraper.core.circuit import CircuitBreaker
@@ -65,6 +68,11 @@ log = get_logger("api.tvdb")
 _DEFAULT_CIRCUIT = CircuitPolicy(failure_threshold=5, cooldown_seconds=300.0)
 _DEFAULT_RATE = RateLimitPolicy(requests_per_second=20.0)
 _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
+
+# Minimum rapidfuzz WRatio (0-100) between the expected title and a title TVDB holds for the series
+# for ``TVDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
+# (``HIGH_CONFIDENCE`` 0.8 in ``scraper/_match_score.py``, not imported: the API layer never imports the scraper).
+_TITLE_CONFIRM_SCORE = 80.0
 
 
 class TVDBClient(
@@ -89,7 +97,9 @@ class TVDBClient(
     :class:`VideoProvider`. Does *not* compose :class:`KeywordProvider`
     (TVDB has no equivalent endpoint — :meth:`get_keywords` raises
     NotImplementedError) nor :class:`IDValidator` (cross-provider ID
-    validation flows through :mod:`personalscraper.scraper._xref`).
+    validation flows through :mod:`personalscraper.scraper._xref`, which
+    calls :meth:`validate_id` — provided structurally, not inherited — to
+    confirm a TVDB id another provider supplied).
     """
 
     REQUIRED_CREDS: ClassVar[list[str]] = ["TVDB_API_KEY"]
@@ -475,6 +485,87 @@ class TVDBClient(
                 message=f"Non-numeric TVDB id rejected: {provider_id!r}",
             ) from exc
         return self.get_series(numeric_id, include_episodes=True)
+
+    def validate_id(
+        self,
+        provider_id: str,
+        expected_title: str,
+        expected_year: int | None,
+    ) -> bool:
+        """Confirm that TVDB serves ``provider_id`` as the series the scraper expects (Q5=B).
+
+        Called by the external-ids pass (:func:`personalscraper.scraper._xref.resolve_external_ids`)
+        for a TVDB id that another provider supplied (TMDB's ``external_ids``), so a retired or
+        wrong id never reaches the NFO. The id is confirmed only when all of these hold:
+
+        - TVDB answers the series (a 404 means « this id does not exist »: ``False``);
+        - the series TVDB returns carries the requested id (a redirect to another record is not
+          the requested series);
+        - one title of the series (its name in the client's language, its default name, its
+          aliases) matches ``expected_title`` with a rapidfuzz WRatio of at least
+          ``_TITLE_CONFIRM_SCORE`` (the scraper's auto-accept bar, 0.8), accents and case ignored;
+        - when TVDB and the caller both know a year, they are at most one year apart. An unknown
+          year on either side does not refuse the id: the title decides.
+
+        A non-numeric id is ``False``. Any other failure (outage, open breaker, bad key, 5xx) is
+        NOT an answer about the id: the exception propagates, so the caller logs its
+        ``xref_validate_id_failed`` warning and keeps its previous behaviour for that case.
+
+        The class does not inherit :class:`IDValidator` (see the class docstring): the method is
+        the structural contract the pass relies on, nothing else dispatches by that capability.
+
+        Args:
+            provider_id: TVDB series id as supplied by the other provider.
+            expected_title: Title the scraper believes the id points at.
+            expected_year: Release year to compare within one year, or ``None`` to skip.
+
+        Returns:
+            ``True`` iff TVDB serves that very series under a matching title (and year when known).
+
+        Raises:
+            ApiError: TVDB failed for a reason other than 404 (the id is neither confirmed nor refused).
+        """
+        try:
+            series_id = int(provider_id)
+        except (TypeError, ValueError):
+            return False
+        try:
+            raw = self._get_dict(f"/series/{series_id}/extended")
+        except ApiError as exc:
+            if exc.http_status != 404:
+                raise
+            log.info("tvdb_id_not_served", series_id=series_id)
+            return False
+        served_id = raw.get("id")
+        if served_id is not None and str(served_id) != str(series_id):
+            log.info("tvdb_id_served_other_record", series_id=series_id, served_id=served_id)
+            return False
+        # Default-language name and aliases first: ``_apply_translation`` overwrites ``name`` in place.
+        titles = [raw.get("name")]
+        titles.extend(a.get("name") for a in raw.get("aliases") or [] if isinstance(a, dict))
+        raw = self._apply_translation(raw, f"/series/{series_id}/translations/{self._tvdb_lang}")
+        titles.append(raw.get("name"))
+        year = parse_media_details(raw, "tvdb").year
+        if expected_year is not None and year is not None and abs(year - expected_year) > 1:
+            log.info("tvdb_id_year_mismatch", series_id=series_id, tvdb_year=year, expected_year=expected_year)
+            return False
+        best = max(
+            (
+                fuzz.WRatio(expected_title, title, processor=media_processor)
+                for title in titles
+                if isinstance(title, str) and title.strip()
+            ),
+            default=0.0,
+        )
+        if best < _TITLE_CONFIRM_SCORE:
+            log.info(
+                "tvdb_id_title_mismatch",
+                series_id=series_id,
+                expected_title=expected_title,
+                best_score=round(best, 1),
+            )
+            return False
+        return True
 
     def get_movie(self, movie_id: str | int) -> MediaDetails:
         """Fetch extended movie details.
