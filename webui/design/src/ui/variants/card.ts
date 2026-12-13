@@ -27,8 +27,21 @@ export const card = cva(
     "data-[landed]:[outline:2px_solid_var(--color-primary)] data-[landed]:[outline-offset:2px]",
 );
 
-/** The column beside the poster: the top, then the strip, then the foot. */
-export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4");
+/**
+ * The column beside the poster: the top, then the strip, then the foot.
+ *
+ * `centred` IS A TORRENT ROW'S (`[&>.ctop:last-child]:my-auto`): a card with no strip and no foot is
+ * at least as tall as its poster or folder (126 px), and on a wide window a torrent's few lines fall
+ * short of that; left at the top, the difference was a blank band UNDER the last line (row 440).
+ * Centred, the spare height is shared above and below, as the strip's is. It is the caller's to ask:
+ * the library, follows, discover and season cards keep their text at the top. It is the column's
+ * rule, not the top's: a resolution card draws its top straight in the card, a grid item beside its
+ * poster, which an auto margin would shrink to its content.
+ */
+export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4", {
+  variants: { centred: { true: "[&>.ctop:last-child]:my-auto", false: "" } },
+  defaultVariants: { centred: false },
+});
 
 /**
  * The card's top row: the body, and whatever sits at its right edge.
