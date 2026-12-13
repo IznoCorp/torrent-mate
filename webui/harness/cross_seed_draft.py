@@ -177,6 +177,13 @@ async def main():
                           "target": "_blank", "rel": "noopener noreferrer", "words": worded(PANEL["draftSee"])}
                       and draft["acts"] == ["cross-seed-draft-published", "cross-seed-draft-discard"]
                       and not draft["overflows"], repr(draft))
+        # A draft the list found by its title alone has no recorded id: the service refuses to delete it.
+        answer = await enter(page, "torrents-cross-seed-draft-found")
+        found = await page.evaluate(LINE)
+        journal.check("5 a draft found by its title alone: its page and « Je l'ai publié », no « Supprimer »",
+                      answer is None and found is not None and found["acts"] == ["cross-seed-draft-published"]
+                      and found["see"] is not None, repr(answer or found))
+        await enter(page, "torrents-cross-seed-draft")
         counted = await page.evaluate(FAILED)
         await enter(page, "torrents-cross-seed-draft-missing")
         counted_missing = await page.evaluate(FAILED)

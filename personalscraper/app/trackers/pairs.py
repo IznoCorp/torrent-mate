@@ -97,12 +97,16 @@ class PublicationView:
             draft was first not found.
         draft_at: When the draft was sent; ``None`` for a publication never drafted.
         draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.
+        discardable: Whether the draft's identifier is recorded, which ``discardCrossSeedDraft`` deletes by;
+            a draft the list found by its title alone has none (K7 DESIGN § 2.13), and ``False`` for a
+            publication never drafted.
     """
 
     status: PublicationStatus
     sent_at: float | None = None
     draft_at: float | None = None
     draft_url: str | None = None
+    discardable: bool = False
 
 
 @dataclass(frozen=True)
@@ -301,6 +305,7 @@ class PairsRead:
             sent_at=row.sent_at,
             draft_at=row.draft_at,
             draft_url=None if row.draft_at is None else self._draft_url(row.tracker, row.draft_id),
+            discardable=row.draft_at is not None and row.draft_id is not None,
         )
 
 

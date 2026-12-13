@@ -405,7 +405,13 @@ class TestReadDownloads:
         assert response.status_code == 200, response.text
         origin, copy = response.json()["downloads"]
         [pair] = origin["crossSeed"]["pairs"]
-        assert pair["publication"] == {"status": "pending", "sentAt": NOW - 10, "draftAt": None, "draftUrl": None}
+        assert pair["publication"] == {
+            "status": "pending",
+            "sentAt": NOW - 10,
+            "draftAt": None,
+            "draftUrl": None,
+            "discardable": False,
+        }
         assert (origin["provenance"], copy["provenance"]) == ("downloaded", "published")
 
     def test_a_drafts_page_is_served_as_its_publisher_names_it(
@@ -436,6 +442,7 @@ class TestReadDownloads:
             "sentAt": None,
             "draftAt": NOW - 10,
             "draftUrl": "https://tracker.invalid/drafts/d1",
+            "discardable": True,
         }
 
     def test_a_hand_search_being_run_still_reads_searching(

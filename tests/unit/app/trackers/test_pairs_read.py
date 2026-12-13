@@ -320,10 +320,12 @@ def test_a_publication_nothing_was_sent_of_says_why(test_config: Config, stores:
         ("sent", PublicationView("pending", sent_at=NOW - 100)),
         ("listed", PublicationView("listed", sent_at=NOW - 100)),
         ("unanswered", PublicationView("unanswered", sent_at=NOW - 100)),
-        ("draft", PublicationView("draft", draft_at=NOW - 100, draft_url="page:v3x:d1")),
+        ("draft", PublicationView("draft", draft_at=NOW - 100, draft_url="page:v3x:d1", discardable=True)),
         (
             "draft_missing",
-            PublicationView("draft_missing", sent_at=NOW - 40, draft_at=NOW - 100, draft_url="page:v3x:d1"),
+            PublicationView(
+                "draft_missing", sent_at=NOW - 40, draft_at=NOW - 100, draft_url="page:v3x:d1", discardable=True
+            ),
         ),
     ],
 )
@@ -338,6 +340,25 @@ def test_a_pair_says_the_publication_that_may_be_online_or_its_draft(
     pairs = read.read(_config(test_config), stores.seeding, [_origin()])  # type: ignore[list-item]
 
     assert _by_tracker(pairs[HASH_A])["v3x"].publication == publication
+
+
+@pytest.mark.parametrize(("draft_id", "discardable"), [("d1", True), (None, False)])
+def test_only_a_draft_whose_id_is_recorded_is_offered_for_deletion(
+    test_config: Config, stores: Stores, draft_id: str | None, discardable: bool
+) -> None:
+    """``discardable`` says the id is recorded: ``discardCrossSeedDraft`` refuses a draft without one.
+
+    A draft the list found after a worker kill carries no id (K7 P14 F1): the panel must not offer a
+    deletion the service answers ``cross_seed.no_draft``.
+    """
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="noMatch", at=NOW)
+    stores.publication("draft", draft_id=draft_id)
+    read = PairsRead(NoTunnels(), lambda: (), draft_url=lambda tracker, draft: f"page:{tracker}:{draft}")
+
+    pairs = read.read(_config(test_config), stores.seeding, [_origin()])  # type: ignore[list-item]
+
+    publication = _by_tracker(pairs[HASH_A])["v3x"].publication
+    assert publication is not None and publication.discardable is discardable
 
 
 def test_a_publication_outlives_a_cut_and_a_later_search(test_config: Config, stores: Stores) -> None:

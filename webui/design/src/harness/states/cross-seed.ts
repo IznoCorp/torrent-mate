@@ -234,6 +234,12 @@ export function crossSeedStates(): NamedState[] {
       () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "draft")),
     ],
     [
+      "torrents-cross-seed-draft-found",
+      "Torrents — un brouillon retrouvé par son titre après l'arrêt d'un worker : son lien et « Je l'ai publié », pas de suppression (INVENTÉ, POSÉ, K7 P14 F1)",
+      () => torrentPanel(`${UPLOADABLE}:c411`,
+        () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "draft", false)),
+    ],
+    [
       "torrents-cross-seed-draft-missing",
       "Torrents — le brouillon est introuvable : publié ou supprimé sur le site ? (INVENTÉ, POSÉ, K7)",
       () => torrentPanel(`${UPLOADABLE}:c411`,

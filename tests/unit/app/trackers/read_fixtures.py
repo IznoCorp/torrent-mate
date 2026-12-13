@@ -229,10 +229,11 @@ class Stores:
         tracker: str = "v3x",
         info_hash: str = HASH_B,
         site_hash: str | None = None,
+        draft_id: str | None = "d1",
     ) -> None:
         """Bring a publication to a state by the store's own moves, sent at ``NOW - 100``.
 
-        A draft state is saved at ``NOW - 100`` as ``d1``, and not found at ``NOW - 40``.
+        A draft state is saved at ``NOW - 100`` as ``draft_id``, and not found at ``NOW - 40``.
 
         Args:
             state: Where it ends.
@@ -240,6 +241,7 @@ class Stores:
             tracker: The tracker.
             info_hash: The built torrent's hash.
             site_hash: The tracker's own hash, once it took it.
+            draft_id: The draft's identifier a draft state records, ``None`` when nothing gave it.
         """
         drafted = state in ("draft", "draft_missing")
         rows = self.seeding.publications
@@ -265,7 +267,7 @@ class Stores:
             if state == "listed":
                 assert rows.listed(source, tracker)
         elif drafted:
-            assert rows.drafted(source, tracker, draft_id="d1")
+            assert rows.drafted(source, tracker, draft_id=draft_id)
             if state == "draft_missing":
                 assert rows.draft_missing(source, tracker, NOW - 40)
 

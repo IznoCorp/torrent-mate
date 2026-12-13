@@ -1054,8 +1054,12 @@
       },
       "CrossSeedPublicationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.",
+        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.\n    discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.",
         "properties": {
+          "discardable": {
+            "title": "Discardable",
+            "type": "boolean"
+          },
           "draftAt": {
             "anyOf": [
               {
@@ -1105,7 +1109,8 @@
           "status",
           "sentAt",
           "draftAt",
-          "draftUrl"
+          "draftUrl",
+          "discardable"
         ],
         "title": "CrossSeedPublicationModel",
         "type": "object"

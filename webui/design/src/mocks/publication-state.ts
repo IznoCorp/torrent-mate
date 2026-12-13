@@ -159,6 +159,7 @@ export function publishPair(
     publication: {
       status, sentAt: pair.publication?.sentAt ?? at,
       draftAt: pair.publication?.draftAt ?? null, draftUrl: pair.publication?.draftUrl ?? null,
+      discardable: false,
     },
     via: "upload",
     candidate: null, waitReason: null, stoppedAt: null, stopCause: null, entryHash, excluded: false, at,
@@ -174,8 +175,11 @@ export function publishPair(
  * @param infoHash The origin's hash.
  * @param pair The pair.
  * @param status Kept by the tracker, or no longer in its list.
+ * @param discardable Whether the draft's id is recorded; false for one the list found by its title alone (K7 P14 F1).
  */
-export function draftPair(infoHash: string, pair: Schemas["CrossSeedPair"], status: "draft" | "draft_missing"): void {
+export function draftPair(
+  infoHash: string, pair: Schemas["CrossSeedPair"], status: "draft" | "draft_missing", discardable = true,
+): void {
   addPublishedEntry(infoHash, pair.tracker, "draft");
   const at = nowSeconds();
   const draftAt = pair.publication?.draftAt ?? at;
@@ -183,7 +187,7 @@ export function draftPair(infoHash: string, pair: Schemas["CrossSeedPair"], stat
     state: "noMatch", reason: null, trackerReason: null, uploadIssue: null,
     publication: {
       status, sentAt: status === "draft" ? null : at, draftAt,
-      draftUrl: CROSS_SEED.draftUrl.replace("{tracker}", pair.tracker),
+      draftUrl: CROSS_SEED.draftUrl.replace("{tracker}", pair.tracker), discardable,
     },
     via: null, candidate: null, waitReason: null, stoppedAt: null, stopCause: null, entryHash: null, at: draftAt,
     uploading: false,
@@ -192,16 +196,16 @@ export function draftPair(infoHash: string, pair: Schemas["CrossSeedPair"], stat
 
 /** The dial a named state turns to reach a publication no verb produces at once. */
 export type PublicationDials = {
-  posePublication: (infoHash: string, tracker: string, status: Status) => void;
+  posePublication: (infoHash: string, tracker: string, status: Status, discardable?: boolean) => void;
 };
 
 /** That dial. */
 export const publicationDials: PublicationDials = {
   // A DERIVATION, SHOWN AS ONE: a publication waiting, listed or unanswered, or a draft, its torrent in the client.
-  posePublication: (infoHash, tracker, status) => {
+  posePublication: (infoHash, tracker, status, discardable = true) => {
     const pair = crossSeedState().torrents[infoHash]?.pairs.find((one) => one.tracker === tracker);
     if (pair === undefined) return;
-    if (status === "draft" || status === "draft_missing") draftPair(infoHash, pair, status);
+    if (status === "draft" || status === "draft_missing") draftPair(infoHash, pair, status, discardable);
     else publishPair(infoHash, pair, status);
   },
 };
