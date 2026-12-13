@@ -22,6 +22,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
+from contextlib import nullcontext
 
 import typer
 from rich.console import Console
@@ -31,10 +32,16 @@ from personalscraper import cli_helpers
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S, sweep_obligations
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
+from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.logger import get_logger
 
 log = get_logger("cli.seed")
+
+
+class _SweepFailedError(RuntimeError):
+    """A sweep that wrote nothing: its message closes the run row ``error``, then exit 1."""
+
 
 # Typer sub-group for the ``seed`` command.
 seed_app = typer.Typer(help="Tag torrents as seed-only (seed-pure) or inspect the list.")
@@ -174,26 +181,42 @@ def seed_sweep(
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
-    with per_step_boundary(config, settings, build_torrent_client=True) as app_context:
-        store = app_context.acquire.store if app_context.acquire is not None else None
-        if app_context.torrent_client is None or store is None:
-            log.error(
-                "seed_sweep_not_configured",
-                has_client=app_context.torrent_client is not None,
-                has_store=store is not None,
+    # §1/§5: the cron's run is a pipeline_run row with its counts, like grab/search/follow, so a
+    # failing sweep is visible outside the PM2 log. A dry run stays silent (library/analyze.py).
+    run_row_cm = cli_run_row(config, "seed-sweep") if not dry_run else nullcontext(None)
+    try:
+        with run_row_cm as run_rec, per_step_boundary(config, settings, build_torrent_client=True) as app_context:
+            store = app_context.acquire.store if app_context.acquire is not None else None
+            if app_context.torrent_client is None or store is None:
+                log.error(
+                    "seed_sweep_not_configured",
+                    has_client=app_context.torrent_client is not None,
+                    has_store=store is not None,
+                )
+                console.print("[red]Error:[/red] No torrent client or acquire store configured.")
+                raise _SweepFailedError("no torrent client or acquire store configured")
+            report = sweep_obligations(
+                store,
+                app_context.torrent_client,
+                now=int(time.time()),
+                confirm_absent_after_s=confirm_absent_after,
+                dry_run=dry_run,
             )
-            console.print("[red]Error:[/red] No torrent client or acquire store configured.")
-            raise typer.Exit(code=1)
-        report = sweep_obligations(
-            store,
-            app_context.torrent_client,
-            now=int(time.time()),
-            confirm_absent_after_s=confirm_absent_after,
-            dry_run=dry_run,
-        )
-        typer.echo(json.dumps(dataclasses.asdict(report)))
-        if report.client_error:
-            raise typer.Exit(code=1)
+            typer.echo(json.dumps(dataclasses.asdict(report)))
+            if report.client_error:
+                # Raised inside the run row so it closes ``error`` with this message.
+                raise _SweepFailedError("torrent client error, nothing written")
+            if run_rec is not None:
+                run_rec.record_counts(
+                    {
+                        "open": report.open,
+                        "satisfied": report.satisfied,
+                        "marked_absent": report.marked_absent,
+                        "released": report.released,
+                    }
+                )
+    except _SweepFailedError:
+        raise typer.Exit(code=1) from None
 
 
 # Register the seed sub-group on the root Typer app (import side-effect, called by cli.py).

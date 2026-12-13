@@ -542,6 +542,15 @@ def test_search_app_is_valid_cron_job() -> None:
     assert isinstance(cron, str) and _is_valid_cron_5field(cron), f"invalid cron_restart {cron!r}"
 
 
+def test_seed_sweep_app_is_valid_cron_job() -> None:
+    """``personalscraper-seed-sweep`` runs ``seed sweep`` hourly at :45, off the acquisition crons, no autorestart."""
+    apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
+    app = _get_app_by_name(apps, "personalscraper-seed-sweep")
+    assert app.get("args") == "seed sweep", f"expected args 'seed sweep', got {app.get('args')!r}"
+    assert app.get("autorestart") is False, f"expected autorestart=false, got {app.get('autorestart')!r}"
+    assert app.get("cron_restart") == "45 * * * *", f"expected hourly at :45, got {app.get('cron_restart')!r}"
+
+
 # ---------------------------------------------------------------------------
 # Tests — autodeploy poller (torrentmate-autodeploy)
 # ---------------------------------------------------------------------------
