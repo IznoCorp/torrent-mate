@@ -7,7 +7,7 @@ DESIGN maquette-l18 § 3.8, § 5 (R-L18-p, R-L18-z).
    names — and Profil draws no place for the other accounts.
 2. R-L18-z — THE LIST IS THE MODEL'S: the rights listed as held are exactly the role's; every
    right lacking is listed with who holds it by default, never a role compared.
-3. THE CEILING, ON PROFIL: under preprod's list the deletion is lacking « on this instance »,
+3. THE CEILING, ON PROFIL: under a partial list the deletion is lacking « on this instance »,
    named, and the rest is held.
 """
 import asyncio
@@ -69,14 +69,14 @@ async def main():
         journal.check("R-L18-p: two identities, two role names — nothing printed as a constant",
                       len(set(names)) == 2, str(names))
 
-        await page.evaluate("()=>window.__go('profile-preprod')")
+        await page.evaluate("()=>window.__go('profile-ceiling-some')")
         await page.wait_for_timeout(SETTLED)
         read = await page.evaluate(READ)
         removal = await label("library.delete")
         lacking = {one["name"]: one["why"] for one in read["lacking"]}
-        journal.check("preprod: deleting from the library is lacking, on this instance, for everyone",
+        journal.check("partial ceiling: deleting from the library is lacking, on this instance, for everyone",
                       "instance" in lacking.get(removal, ""), str(lacking))
-        journal.check("preprod: every other right is held", len(read["held"]) == len(SEEDS["roles"][0]["rights"]) or
+        journal.check("partial ceiling: every other right is held", len(read["held"]) == len(SEEDS["roles"][0]["rights"]) or
                       len(read["lacking"]) == 1, f"{len(read['held'])} held, {len(read['lacking'])} lacking")
 
         journal.check("no JS error", not errors, str(errors))

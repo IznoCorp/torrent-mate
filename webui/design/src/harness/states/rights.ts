@@ -225,8 +225,8 @@ export function rightsStates(): NamedState[] {
       },
     ],
     [
-      "ceiling-preprod",
-      "Droits — la préproduction : seule la suppression de la médiathèque est interdite, et nommée",
+      "ceiling-some",
+      "Droits — une instance qui interdit une partie des écritures : la suppression de la médiathèque, nommée",
       () => {
         window.__mocks?.setForbiddenWrites(["library.delete"]);
         reread();
@@ -287,8 +287,8 @@ export function rightsStates(): NamedState[] {
       },
     ],
     [
-      "profile-preprod",
-      "Droits — Profil de l'Admin en préproduction : la suppression nommée, le reste permis",
+      "profile-ceiling-some",
+      "Droits — Profil de l'Admin sur une instance qui interdit une partie des écritures : la suppression nommée, le reste permis",
       () => {
         window.__mocks?.setForbiddenWrites(["library.delete"]);
         reread();
