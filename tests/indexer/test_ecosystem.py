@@ -38,6 +38,7 @@ _EXPECTED_APP_NAMES = frozenset(
         "personalscraper-search",
         "personalscraper-grab",
         "personalscraper-health-check",
+        "personalscraper-seed-sweep",
         "torrentmate-web",
         "torrentmate-web-staging",
         "torrentmate-autodeploy",
@@ -67,6 +68,7 @@ _PROD_PYTHON_APP_NAMES = frozenset(
         "personalscraper-search",
         "personalscraper-grab",
         "personalscraper-health-check",
+        "personalscraper-seed-sweep",
     }
 )
 
