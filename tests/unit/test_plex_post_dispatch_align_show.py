@@ -21,6 +21,7 @@ What these tests pin, through the subscriber the dispatch really wires:
 from __future__ import annotations
 
 import logging
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,8 @@ import pytest
 from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.maintenance import plex_guard
+from personalscraper.maintenance.plex_guard import STATE_NOT_FOUND, STATE_REPAIR_FAILED, align_dispatched_show
 from personalscraper.subscribers.plex import PlexSubscriber
 
 _EXPECTED_TVDB = "431093"
@@ -51,12 +54,26 @@ class _FakePlex:
         folder: The dispatched show folder.
         guids: The guids Plex reports for the show.
         candidates: What the tvdb id resolves to.
+        listed_from_read: The 1-based ``show_for_folder`` read from which the show is found
+            (before that Plex has no episode under the folder, like a scan still running).
+        match_takes: Whether the match PUT changes the show's guids (False: accepted, never applied).
     """
 
-    def __init__(self, folder: Path, guids: list[str], candidates: list[PlexMatchCandidate]) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        guids: list[str],
+        candidates: list[PlexMatchCandidate],
+        *,
+        listed_from_read: int = 1,
+        match_takes: bool = True,
+    ) -> None:
         self._folder = folder
         self._guids = list(guids)
         self._candidates = candidates
+        self._listed_from_read = listed_from_read
+        self._match_takes = match_takes
+        self.show_reads = 0
         self._section = PlexSection("5", "Series", [str(folder.parent)])
         self.matched: list[tuple[str, PlexMatchCandidate]] = []
         self.calls: list[str] = []
@@ -82,6 +99,9 @@ class _FakePlex:
     def show_for_folder(self, folder: Path) -> PlexItem | None:
         """The show whose episodes live under the folder, with its guids."""
         self.calls.append("show_for_folder")
+        self.show_reads += 1
+        if self.show_reads < self._listed_from_read:
+            return None
         return PlexItem("91438", "Pluto", list(self._guids), [], [str(self._folder)])
 
     def item(self, rating_key: str) -> PlexItem | None:
@@ -99,7 +119,8 @@ class _FakePlex:
         """Apply the candidate: the show then carries the right guids."""
         self.calls.append("match")
         self.matched.append((rating_key, candidate))
-        self._guids = list(_RIGHT_GUIDS)
+        if self._match_takes:
+            self._guids = list(_RIGHT_GUIDS)
         return True
 
 
@@ -210,6 +231,65 @@ def test_a_folder_without_a_tvdb_id_in_its_nfo_asks_nothing_of_plex(tmp_path: Pa
 
 
 # ---------------------------------------------------------------------------
+# The show half's own poll: a show Plex has not listed yet, and a match that never takes
+# ---------------------------------------------------------------------------
+
+
+def test_the_poll_reads_until_the_show_is_listed_and_sleeps_between_reads(tmp_path: Path) -> None:
+    """Found from the 3rd read: three reads, two sleeps, then the re-match."""
+    folder = _show_folder(tmp_path)
+    client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], listed_from_read=3)
+    sleeps: list[float] = []
+
+    state = align_dispatched_show(client, folder, attempts=8, delay=5.0, sleep=sleeps.append)  # type: ignore[arg-type]
+
+    assert state == "repaired"
+    assert client.show_reads == 3
+    assert sleeps == [5.0, 5.0]
+    assert client.matched == [("91438", _CANDIDATE)]
+
+
+def test_the_poll_is_bounded_and_ends_in_a_not_found_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A show Plex never lists: ``attempts`` reads, ``attempts - 1`` sleeps, one warning naming folder and id."""
+    folder = _show_folder(tmp_path)
+    client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], listed_from_read=10_000)
+    sleeps: list[float] = []
+
+    with caplog.at_level(logging.INFO):
+        state = align_dispatched_show(client, folder, attempts=4, delay=2.0, sleep=sleeps.append)  # type: ignore[arg-type]
+
+    assert state == STATE_NOT_FOUND
+    assert client.show_reads == 4
+    assert sleeps == [2.0, 2.0, 2.0]
+    assert client.matched == []
+    warnings = _events(caplog, "plex.match_not_aligned")
+    assert [(entry["path"], entry["tvdb_id"], entry["state"]) for entry in warnings] == [
+        (str(folder), _EXPECTED_TVDB, STATE_NOT_FOUND)
+    ]
+    assert _events(caplog, "plex.match_aligned") == []
+
+
+def test_a_match_plex_accepts_but_never_applies_ends_in_repair_failed_and_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The PUT is accepted, the guids never change (the agent won the race): repair_failed, logged, never aligned."""
+    monkeypatch.setattr(plex_guard.time, "sleep", lambda _seconds: None)
+    folder = _show_folder(tmp_path)
+    client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], match_takes=False)
+
+    with caplog.at_level(logging.INFO):
+        state = align_dispatched_show(client, folder, attempts=1, delay=0.0)  # type: ignore[arg-type]
+
+    assert state == STATE_REPAIR_FAILED
+    assert client.matched == [("91438", _CANDIDATE)]
+    warnings = _events(caplog, "plex.match_not_aligned")
+    assert [(entry["path"], entry["tvdb_id"], entry["state"]) for entry in warnings] == [
+        (str(folder), _EXPECTED_TVDB, STATE_REPAIR_FAILED)
+    ]
+    assert _events(caplog, "plex.match_aligned") == []
+
+
+# ---------------------------------------------------------------------------
 # PlexClient.show_for_folder: the one small read that locates the show
 # ---------------------------------------------------------------------------
 
@@ -244,7 +324,7 @@ class _Session:
             return _Response(
                 payload={
                     "MediaContainer": {
-                        "Directory": [{"key": "5", "title": "Series", "Location": [{"path": str(_FOLDER.parent)}]}]
+                        "Directory": [{"key": "5", "title": "Series", "Location": [{"path": "/Volumes/Disk1/medias"}]}]
                     }
                 }
             )
@@ -293,10 +373,63 @@ def test_show_for_folder_ignores_a_sibling_folder_sharing_the_prefix() -> None:
     assert _plex_client(session).show_for_folder(_FOLDER) is None
 
 
-def test_show_for_folder_refuses_two_shows_and_a_failed_listing() -> None:
-    """Episodes of two shows under one folder, or a 500: no show is guessed."""
-    two = _Session([_episode("1", f"{_FOLDER}/a.mkv"), _episode("2", f"{_FOLDER}/b.mkv")])
-    failed = _Session([], listing_status=500)
+def test_show_for_folder_refuses_two_shows() -> None:
+    """Episodes of two shows under one folder: no show is guessed."""
+    session = _Session([_episode("1", f"{_FOLDER}/a.mkv"), _episode("2", f"{_FOLDER}/b.mkv")])
 
-    assert _plex_client(two).show_for_folder(_FOLDER) is None
-    assert _plex_client(failed).show_for_folder(_FOLDER) is None
+    assert _plex_client(session).show_for_folder(_FOLDER) is None
+
+
+def test_show_for_folder_refuses_a_failed_listing_whatever_its_body_carries(caplog: pytest.LogCaptureFixture) -> None:
+    """A 500 whose body holds the show's episodes is still refused: only the status check can say so."""
+    session = _Session([_episode("91438", f"{_FOLDER}/Saison 01/S01E01.mkv")], listing_status=500)
+
+    with caplog.at_level(logging.INFO):
+        show = _plex_client(session).show_for_folder(_FOLDER)
+
+    assert show is None
+    assert [entry["status"] for entry in _events(caplog, "plex.show_for_folder_http_error")] == [500]
+    assert not any(url.startswith(f"{_BASE}/library/metadata/") for url, _params in session.calls)
+
+
+def test_show_for_folder_survives_an_unreachable_plex(caplog: pytest.LogCaptureFixture) -> None:
+    """A transport error on the listing is a warning and ``None``, never an exception."""
+
+    class _Unreachable(_Session):
+        def get(self, url: str, **kwargs: Any) -> _Response:
+            if url.endswith("/sections/5/all"):
+                raise ConnectionError("boom")
+            return super().get(url, **kwargs)
+
+    with caplog.at_level(logging.INFO):
+        show = _plex_client(_Unreachable([])).show_for_folder(_FOLDER)
+
+    assert show is None
+    assert [entry["error"] for entry in _events(caplog, "plex.show_for_folder_unreachable")] == ["ConnectionError"]
+
+
+_ACCENTED_NFC = "/Volumes/Disk1/medias/emissions/Nus & Culottés"
+
+
+def test_show_for_folder_matches_a_decomposed_folder_against_the_composed_paths_plex_stores() -> None:
+    """A folder handed decomposed (NFD) finds the NFC paths Plex stores: sent NFC, cut on both folded."""
+    nfd = unicodedata.normalize("NFD", _ACCENTED_NFC)
+    assert nfd != _ACCENTED_NFC
+    session = _Session([_episode("215017", f"{_ACCENTED_NFC}/Saison 01/S01E01.mp4")])
+
+    show = _plex_client(session).show_for_folder(Path(nfd))
+
+    assert show is not None
+    assert show.rating_key == "215017"
+    sent = [params for url, params in session.calls if url.endswith("/sections/5/all")]
+    assert sent == [{"type": "4", "file": _ACCENTED_NFC}]
+
+
+def test_show_for_folder_matches_a_folder_whose_case_differs_from_plexs_paths() -> None:
+    """A folder renamed in case after Plex scanned it still finds its show (casefold on the cut)."""
+    session = _Session([_episode("215017", f"{_ACCENTED_NFC}/Saison 01/S01E01.mp4")])
+
+    show = _plex_client(session).show_for_folder(Path("/Volumes/Disk1/medias/emissions/NUS & CULOTTÉS"))
+
+    assert show is not None
+    assert show.rating_key == "215017"
