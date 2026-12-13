@@ -276,6 +276,8 @@ export function torrentItemMarkup(
   const linked = entry.ids !== null;
   const card = cardMarkup({
     title: entry.name,
+    // A TORRENT'S LINES ARE FEW AND ITS CARD HAS NO FOOT: they stand in the middle, never over a band.
+    centred: true,
     // french-ok: the non-medium marker the card contract reads, a contract value
     attributes: linked ? {} : { "data-nonmedia": "dossier" },
     side: linked

@@ -11,6 +11,11 @@ at both widths: for every row, the space between the bottom of the content colum
 card's bottom edge, against the space above the column's first child. A row is at fault when more than a
 pixel more stands under the last line than above the first: the card's spare height is shared evenly,
 never left under the text.
+
+THE CENTRING IS THE TORRENT ROW'S ALONE. On `lib-list` (poster cards), `lib-incomplete-yearless`,
+`acq-follows-list` and `discover-full`, at both widths, a card outside a torrent row whose column ends on
+its top keeps the top where it was: a margin-top of zero. A rule widened to the shared column moved all
+of them (review of the first version of this fix).
 """
 import asyncio
 
@@ -18,6 +23,8 @@ from common import SETTLED, Journal, open_desktop, open_page, browser_channel, c
 from playwright.async_api import async_playwright
 
 STATES = ("torrents-list", "torrent-card-unlinked", "torrent-card-film")
+# The families that keep their text at the top: library, follows and discover cards.
+KEPT_STATES = ("lib-list", "lib-incomplete-yearless", "acq-follows-list", "discover-full")
 WIDTHS = {"desktop": {"width": 1440, "height": 900}, "390": {"width": 390, "height": 844}}
 # A sub-pixel layout rounds; more than this is a band.
 TOLERANCE_PX = 1
@@ -42,6 +49,23 @@ READ = """() => {
   return {rows, faults};
 }""" % TOLERANCE_PX
 
+READ_KEPT = """() => {
+  const moved = [];
+  let cards = 0;
+  for (const card of document.querySelectorAll('#view [data-part="card"]')) {
+    if (card.closest('[data-part="torrents/row"]') || card.getClientRects().length === 0) continue;
+    const top = card.querySelector('.ccol')?.lastElementChild;
+    if (!top || !top.classList.contains('ctop')) continue;
+    cards += 1;
+    const margin = parseFloat(getComputedStyle(top).marginTop);
+    if (margin !== 0) {
+      const title = card.querySelector('[data-part="card/title"]')?.textContent.trim().slice(0, 40);
+      moved.push(`${title}: margin-top ${margin.toFixed(1)}px`);
+    }
+  }
+  return {cards, moved};
+}"""
+
 
 async def main():
     journal = Journal("R-row440 — a torrent's row draws no blank band under its last line")
@@ -58,6 +82,14 @@ async def main():
                 journal.check(f"{name} · {state}: the rows were read", read["rows"] > 0, f"{read['rows']} rows")
                 journal.check(f"{name} · {state}: no row draws a band under its last line",
                               read["faults"] == [], "\n      ".join(read["faults"]))
+            for state in KEPT_STATES:
+                await page.evaluate("(id)=>window.__go(id)", state)
+                await page.wait_for_timeout(SETTLED)
+                read = await page.evaluate(READ_KEPT)
+                journal.check(f"{name} · {state}: the cards with a lone top were read", read["cards"] > 0,
+                              f"{read['cards']} cards")
+                journal.check(f"{name} · {state}: no card outside a torrent row has its top moved",
+                              read["moved"] == [], "\n      ".join(read["moved"][:5]))
             await context.close()
         await browser.close()
     journal.summary(errors)

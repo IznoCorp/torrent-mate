@@ -92,6 +92,8 @@ export type CardMarkupContent = {
   /** Who asked for it — the card's last text line (§12). */
   requester?: string;
   strip?: StripCell[];
+  /** Whether the lines stand in the middle of a card taller than they are (a torrent's row). */
+  centred?: boolean;
   /** The option a section offers at the card's foot — or several, in order. */
   foot?: CardFoot | CardFoot[];
   /** The class several feet are laid on ONE line with, the caller's own; without
@@ -196,7 +198,7 @@ export function cardMarkup(content: CardMarkupContent): string {
     : content.footRow && options.length > 1 ? `<div class="${content.footRow}">${foot}</div>` : foot;
   return `<div class="${card()}${content.fresh ? " fresh" : ""}" data-part="card"${attributesMarkup(content.attributes ?? {})}>
     ${sideMarkup(content.side)}
-    <div class="${cardContent()}">
+    <div class="${cardContent({ centred: content.centred === true })}">
     <div class="${cardTop()}" data-part="card/top">
       <button class="${cardBody()}" data-part="card/body"${attributesMarkup(content.body)}>
         <span class="${cardTitle()}" data-part="card/title" title="${escapeMarkup(content.title)}">${breakableMarkup(content.title)}</span>
