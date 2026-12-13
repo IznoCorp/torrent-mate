@@ -25,7 +25,7 @@
 // is the one that can move at any time, and moving it is forty lines of copy
 // into `fr.json` for no property this lot owes. WHO IS PROPOSED IT, AND WHEN, is
 // `install-state.ts`'s: once, right after the first sign-in.
-import { forgetPlace, installGate, keepPlace, restGate, sayReason } from "./gate";
+import { forgetPlace, installGate, keepPlace, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
 import i18next from "../i18n";
 import { forgetOutbox } from "./outbox";
 import { store } from "../lib/store-access";
@@ -34,7 +34,7 @@ import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
-import { rememberSignedOut } from "../features/account/push-device";
+import { rememberSignedOut, revokeThisDevice } from "../features/account/push-device";
 import {
   alreadyInstalled,
   captureInstallEvent,
@@ -206,23 +206,23 @@ export function hideSignIn(silent = false): void {
  * Ends the session and lands on the entry screen.
  *
  * The session is v1's cookie and v1's to end, so v1 is asked to drop it FIRST
- * (`signOut`) and the screen only reflects what has already happened. Showing
- * the entry form over a session that is still valid would be a lie the next
- * reload exposes. A failure is swallowed on purpose: with v1 unreachable — a
- * static server, a design reference with no server behind it — the gate must
- * still come up, and a reference that dead-ends on a refused sign-out teaches
- * nothing about the design.
+ * and the screen only reflects what has already happened. Showing the entry
+ * form over a session that is still valid would be a lie the next reload
+ * exposes — so when v1 never confirms (no answer twice, or a refusal), the
+ * entry form still comes up, because a design reference with no server behind
+ * it must not dead-end on a refused sign-out, but it SAYS the sign-out is not
+ * confirmed (`SIGN_OUT_UNCONFIRMED`) instead of pretending.
  */
 export async function signOut(): Promise<void> {
   panel.close();
   // WHICH DEVICE THIS BROWSER WAS, before the session and the worker go: v1 stops sending to it with
   // the session, and the next sign-in registers it again (`features/account/push-device.ts`).
   rememberSignedOut();
-  try {
-    await fetch("/api/v1/auth/logout", { method: "POST" });
-  } catch (error) {
-    void error;
-  }
+  // THIS DEVICE'S PUSH GOES BEFORE THE LOGOUT, while the session can still ask for it: a logout that
+  // never reaches v1 (row 459: an iPhone standalone PWA sent nothing) would otherwise leave the
+  // subscription live for notifications nobody signed in is meant to receive. Best-effort and bounded.
+  await revokeThisDevice();
+  const confirmed = await endServerSession();
   // AND THE CACHED SHELL GOES WITH THE SESSION. Before L11 the worker cached
   // one page — the offline notice — and signing out left nothing behind. It now
   // caches the DOCUMENT and every bundle, taken from an AUTHENTICATED context,
@@ -244,10 +244,31 @@ export async function signOut(): Promise<void> {
   // entry is left as it is: emptied, the frame behind the gate would read it
   // again, and the server's 401 would put « session expired » on a sign-out.
   speakAsNobody();
-  showSignIn(false);
+  showSignIn(false, false, confirmed ? undefined : SIGN_OUT_UNCONFIRMED);
   // A SIGN-OUT IS A LEAVE, not a lost session: whoever signs in next starts at
   // their own entry page, not at the place the previous person left.
   forgetPlace();
+}
+
+/**
+ * Asks v1 to end the session, once more when the network dropped the request.
+ *
+ * `keepalive` lets the request outlive the page, which an installed iPhone application can be
+ * closed or suspended under. A refusal is not retried: the server answered. A 401 counts as
+ * ended: there is no session left to close.
+ *
+ * @returns True when v1 confirmed the session is over.
+ */
+async function endServerSession(): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const answer = await fetch("/api/v1/auth/logout", { method: "POST", keepalive: true });
+      return answer.ok || answer.status === 401;
+    } catch (error) {
+      void error;
+    }
+  }
+  return false;
 }
 
 /**

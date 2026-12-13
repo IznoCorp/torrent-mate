@@ -1997,6 +1997,7 @@
       "submit": "Sign in",
       "reasonExpired": "Session expired: sign in again.",
       "reasonDisabled": "Access disabled by an administrator.",
+      "reasonSignOutUnconfirmed": "Sign-out not confirmed: the server did not answer. Your session may still be open.",
       "plex": "Sign in with Plex",
       "plexUnreachable": "Plex is not answering: sign in with a password.",
       "showPassword": "Show password",

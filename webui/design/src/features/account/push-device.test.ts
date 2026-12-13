@@ -10,6 +10,7 @@ import {
   refreshRegistration,
   registeredHere,
   rememberSignedOut,
+  revokeThisDevice,
 } from "./push-device";
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
@@ -325,5 +326,60 @@ describe("after a sign-out, which takes the push subscription with the worker", 
   it("registers nothing on a browser that held no registration", async () => {
     const { token } = await reopen("account-1", "granted", false);
     expect(token).not.toHaveBeenCalled();
+  });
+});
+
+describe("revokeThisDevice, as a sign-out begins", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /**
+   * A granted device registered for `account-1`, signing out.
+   *
+   * @param subscribed Whether the browser still holds a push subscription.
+   * @param registered Whether this browser remembers a registration.
+   * @returns What the network was asked, and what the SDK did.
+   */
+  async function signOutOf(subscribed = true, registered = true) {
+    vi.stubGlobal("localStorage", storage());
+    if (registered) localStorage.setItem("tm-push-registered", "account-1");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+      asked.push(`${init.method ?? "GET"} ${path}`);
+      const body = path.endsWith("web-config") ? { web: SERVED } : { ok: true };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const forget = vi.fn<MessagingSdk["forget"]>(async () => undefined);
+    const registration = { pushManager: { getSubscription: async () => (subscribed ? {} : null) } };
+    const channel = {
+      sdk: { token: async () => "fcm token/1", forget },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    await revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }));
+    return { asked, forget };
+  }
+
+  it("has the server forget this device's token, then the SDK delete it", async () => {
+    const { asked, forget } = await signOutOf();
+    expect(asked).toEqual(["GET /api/v1/notifications/web-config", "DELETE /api/v1/notifications/devices/fcm%20token%2F1"]);
+    expect(forget).toHaveBeenCalledOnce();
+  });
+
+  it("asks nothing of a browser that holds no registration or no subscription: it would mint a token to delete it", async () => {
+    expect((await signOutOf(true, false)).asked).toEqual([]);
+    const unsubscribed = await signOutOf(false);
+    expect(unsubscribed.asked).toEqual([]);
+    expect(unsubscribed.forget).not.toHaveBeenCalled();
+  });
+
+  it("gives up after its budget when the SDK never answers", async () => {
+    vi.stubGlobal("localStorage", storage());
+    localStorage.setItem("tm-push-registered", "account-1");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ web: SERVED }), { status: 200 }));
+    const registration = { pushManager: { getSubscription: async () => ({}) } };
+    const channel = {
+      sdk: { token: () => new Promise<string>(() => undefined), forget: async () => undefined },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    await expect(revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }), 20)).resolves.toBeUndefined();
   });
 });
