@@ -286,6 +286,11 @@ class SeedObligation:
         satisfied_at: Unix epoch seconds when obligation was satisfied (nullable).
         breached_at: Unix epoch seconds when obligation was breached (nullable).
         released_at: Unix epoch seconds when tracker released the obligation (nullable).
+        id: ``seed_obligation`` row id, set on rows read by
+            :meth:`~personalscraper.acquire.store._SeedSubStore.list_unreleased` and
+            ``None`` elsewhere (the other readers do not select it).
+        absent_since: Unix epoch seconds of the first sweep that did not find the
+            torrent in the client (nullable); cleared when the torrent is seen again.
     """
 
     info_hash: str
@@ -297,6 +302,8 @@ class SeedObligation:
     satisfied_at: int | None = None
     breached_at: int | None = None
     released_at: int | None = None
+    id: int | None = None
+    absent_since: int | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.

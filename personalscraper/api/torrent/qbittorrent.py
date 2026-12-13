@@ -852,6 +852,12 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
     download_speed: int | None = (
         int(dlspeed_raw) if isinstance(dlspeed_raw, (int, float)) and dlspeed_raw >= 0 else None
     )
+    # seeding_time: seconds really spent seeding, the seed obligation's time arm.
+    # Absent or negative is « the client did not say », never 0.
+    seeding_raw = getattr(t, "seeding_time", None)
+    seeding_time_s: int | None = (
+        int(seeding_raw) if isinstance(seeding_raw, (int, float)) and seeding_raw >= 0 else None
+    )
     return TorrentItem(
         hash=t.hash,
         name=t.name,
@@ -869,6 +875,7 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
         swarm_seeds=swarm_seeds,
         eta_seconds=eta_seconds,
         download_speed=download_speed,
+        seeding_time_s=seeding_time_s,
     )
 
 
