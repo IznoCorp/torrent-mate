@@ -370,6 +370,34 @@ class TestBuildClient:
 
     @patch("personalscraper.api.torrent.qbittorrent.requests.get")
     @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_a_sandbox_client_is_scoped_by_construction(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> None:
+        """A sandbox's client lists its own category alone, with no ``scoped()`` at the call site.
+
+        Every listing of the shared client answers the other sandbox's and prod's torrents too (the
+        raw ``torrents_info``); the client built from a sandbox's scope drops them itself, so a new
+        call site that forgets ``scoped()`` cannot leak (row 427).
+        """
+        mock_get.return_value.status_code = 200
+        mock_client_cls.return_value.torrents_info.return_value = [
+            _raw_torrent("prod", ""),
+            _raw_torrent("movies", "movies"),
+            _raw_torrent("dev", "tm-dev"),
+            _raw_torrent("preprod", "tm-preprod"),
+            _raw_torrent("sub", "tm-preprod/c411"),
+        ]
+        entry = TorrentClientEntry(
+            scope=TorrentScope(category="tm-preprod", download_root=Path("/sandbox"), instance_tags=("tm-preprod",))
+        )
+
+        sandbox = build_client("qbittorrent", entry, self._env())
+
+        assert {t.hash for t in sandbox.get_completed()} == {"preprod"}
+        assert sandbox.get_all_hashes() == {"preprod"}
+        assert {t.hash for t in sandbox.get_by_hashes({"prod", "dev", "preprod"})} == {"preprod"}
+        assert {t.hash for t in sandbox.get_by_category("tm-preprod")} == {"preprod"}
+
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
     def test_prod_still_refuses_a_hash_a_sandbox_holds(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> None:
         """The listings hide the sandbox's torrent, yet prod's grab guard still sees it and refuses its hash.
 
