@@ -1006,3 +1006,63 @@ def test_poll_catalog_tmdb_only_show_without_tmdb_provider_is_fail_soft() -> Non
 
     assert [c.media_ref for c in catalogs] == [MediaRef(tvdb_id=81189)]
     tv_provider.get_tv.assert_called_once_with(81189)
+
+
+def test_poll_catalog_keys_each_chain_provider_by_its_own_namespace_id() -> None:
+    """A TVDB id is never handed to the TMDB provider of the chains (prod 2026-12-13).
+
+    Regression: follow-detect logged ``acquire.airing.season_provider_error « tmdb
+    API 404 »`` every cycle — TVDB returned an empty season, the fall-through gave
+    TMDB the show's TVDB id, and TMDB read it as a TMDB id (a 404 at best, another
+    show's episodes at worst). The same held for the series details when TVDB's
+    circuit was open: TMDB, first in the chain, got the TVDB id.
+    """
+    from personalscraper.acquire.airing import poll_catalog
+    from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
+    from personalscraper.core.identity import MediaRef
+
+    def _provider(name: str) -> MagicMock:
+        provider = MagicMock()
+        provider.provider_name = name
+        details = MagicMock()
+        details.seasons = [_make_season(1)]
+        provider.get_tv.return_value = details
+        provider.get_episodes.return_value = []
+        return provider
+
+    def _registry(tv_chain: list[MagicMock], ep_chain: list[MagicMock]) -> MagicMock:
+        registry = MagicMock()
+        registry.chain.side_effect = lambda cap: (
+            tv_chain if cap is TvDetailsProvider else (ep_chain if cap is EpisodeFetcher else [])
+        )
+        return registry
+
+    def _follow(ref: MediaRef) -> MagicMock:
+        fs = MagicMock()
+        fs.id = 1
+        fs.title = "Show"
+        fs.media_ref = ref
+        return fs
+
+    today = date(2026, 12, 13)
+
+    # TVDB answers but holds no episode for the season; the show has no TMDB id.
+    tvdb, tmdb = _provider("tvdb"), _provider("tmdb")
+    poll_catalog([_follow(MediaRef(tvdb_id=468000))], _registry([tvdb], [tvdb, tmdb]), today=today)
+    tvdb.get_episodes.assert_called_once_with("468000", 1)
+    tmdb.get_episodes.assert_not_called()
+
+    # Same show with both ids: TMDB's fall-through takes ITS id.
+    tvdb, tmdb = _provider("tvdb"), _provider("tmdb")
+    poll_catalog([_follow(MediaRef(tvdb_id=468000, tmdb_id=777))], _registry([tvdb], [tvdb, tmdb]), today=today)
+    tmdb.get_episodes.assert_called_once_with("777", 1)
+
+    # TVDB's circuit is open (TMDB alone in the chains): the details take the TMDB id,
+    # and a show with no TMDB id is left out rather than handed a TVDB id.
+    tmdb = _provider("tmdb")
+    poll_catalog([_follow(MediaRef(tvdb_id=468000, tmdb_id=777))], _registry([tmdb], [tmdb]), today=today)
+    tmdb.get_tv.assert_called_once_with(777)
+    tmdb = _provider("tmdb")
+    poll_catalog([_follow(MediaRef(tvdb_id=468000))], _registry([tmdb], [tmdb]), today=today)
+    tmdb.get_tv.assert_not_called()
+    tmdb.get_episodes.assert_not_called()
