@@ -203,3 +203,32 @@ class TestFollowWithOnlyFutureEpisodes:
             series_status="Continuing",
         )
         assert status == "announced"
+
+    def test_a_paused_follow_of_an_unaired_show_stays_disabled(self) -> None:
+        """Paused wins over announced: the pause is the first rule of the derivation."""
+        status = derive_follow_status(
+            active=False,
+            aired_count=None,
+            to_grab_count=None,
+            acquiring_count=None,
+            pending_count=None,
+            unverified_count=None,
+            announced_count=8,
+            series_status="Continuing",
+        )
+        assert status == "disabled"
+
+    @pytest.mark.parametrize("announced", [0, None], ids=["zero", "none"])
+    def test_nothing_announced_and_nothing_aired_stays_unverified(self, announced: int | None) -> None:
+        """No catalogue at all is still no knowledge: only a positive announced count reads « Annoncé »."""
+        status = derive_follow_status(
+            active=True,
+            aired_count=None,
+            to_grab_count=None,
+            acquiring_count=None,
+            pending_count=None,
+            unverified_count=None,
+            announced_count=announced,
+            series_status=None,
+        )
+        assert status == "unverified"
