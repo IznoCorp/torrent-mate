@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -255,6 +255,19 @@ def _season(options_json: str | None) -> int | None:
     return season if isinstance(season, int) else None
 
 
+def _titled(subject: str | None, titles: Mapping[str, str]) -> str | None:
+    """A subject in the title every screen says: a passage records the folder it was filed in.
+
+    Args:
+        subject: The subject as the run recorded it.
+        titles: The display title of each folder name (:func:`_display_titles`).
+
+    Returns:
+        The medium's display title when the subject is the name of its folder, else the subject.
+    """
+    return titles.get(subject, subject) if subject is not None else None
+
+
 def _duration(row: RunRow) -> float | None:
     """How long a run lasted: a tunnel's passage, the time spent on its rungs.
 
@@ -275,11 +288,12 @@ def _duration(row: RunRow) -> float | None:
     return row.ended_at - row.started_at
 
 
-def _summary(row: RunRow) -> RunSummary:
+def _summary(row: RunRow, titles: Mapping[str, str]) -> RunSummary:
     """One row as the list answers it.
 
     Args:
         row: The run.
+        titles: The display title of each folder name a subject may be (:func:`_display_titles`).
 
     Returns:
         The summary.
@@ -297,7 +311,7 @@ def _summary(row: RunRow) -> RunSummary:
         steps=row.steps,
         failed_step=failed_step(row.steps),
         blocked_count=sum((step.counts or {}).get("blocked", 0) for step in row.steps),
-        subject=_subject(row.options_json),
+        subject=_titled(_subject(row.options_json), titles),
         season=_season(row.options_json),
         release=_release(row.options_json),
     )
@@ -373,7 +387,34 @@ class RunHistory:
             start = max(0, offset - total)
             tail = running[start : start + limit - len(rows)]
         listed = (*head, *rows, *tail)
-        return HistoryPage(runs=tuple(_summary(row) for row in listed), total=total + len(running), degraded=degraded)
+        titles = self._display_titles({_subject(row.options_json) for row in listed})
+        return HistoryPage(
+            runs=tuple(_summary(row, titles) for row in listed), total=total + len(running), degraded=degraded
+        )
+
+    def _display_titles(self, subjects: set[str | None]) -> dict[str, str]:
+        """Read the display title of the media whose folder a run recorded as its subject.
+
+        The library says a medium by the title its NFO names; a passage's subject is the folder it was
+        filed in, which cannot spell a colon, so the history would name the medium otherwise than every
+        other screen (row 426). A subject that is no folder of the library stays as recorded, and so does
+        every subject when the index cannot be read: the list is never refused for its titles.
+
+        Args:
+            subjects: The subjects of the runs read; ``None`` for a run with none.
+
+        Returns:
+            ``{folder name: title}`` for the subjects naming the folder of exactly one medium.
+        """
+        names = {subject for subject in subjects if subject}
+        if not names:
+            return {}
+        try:
+            with self._index.reader() as reader:
+                return reader.titles_of_folder_names(names)
+        except (IndexUnavailable, sqlite3.Error) as exc:
+            log.warning("app.history.titles_unreadable", error=type(exc).__name__, reason=str(exc))
+            return {}
 
     def run(self, run_uid: str) -> RunDetail | None:
         """Read one run in full.
@@ -416,5 +457,5 @@ class RunHistory:
             error=row.error,
             options_json=row.options_json,
             output_tail=row.output_tail,
-            subject=_subject(row.options_json),
+            subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),
         )

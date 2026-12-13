@@ -1271,6 +1271,46 @@ class LibraryReader:
         )
         return {path: str(titles[holders[folder]]) for path, folder in folders.items() if folder in holders}
 
+    def titles_of_folder_names(self, names: Iterable[str]) -> dict[str, str]:
+        """Name the medium held by each media folder name, on the disks the index says are mounted.
+
+        A record that kept a medium by the folder it was filed in (a run's subject) is told in the title
+        every screen says (the NFO's, else the stored one), which the folder cannot spell.
+
+        Args:
+            names: Media folder names, as spelt on disk (``The Rookie (2018)``).
+
+        Returns:
+            ``{name: title}`` for the names exactly one item holds live files under; a name nothing holds,
+            or that two items hold, is absent.
+        """
+        wanted = {unicodedata.normalize("NFC", name): name for name in names if name}
+        if not wanted:
+            return {}
+        # The path column is matched as written (macOS lists in NFD, the index may hold either form), then
+        # the segment is compared exactly in NFC.
+        spellings = sorted({form for name in wanted for form in (name, unicodedata.normalize("NFD", name))})
+        marks = " OR ".join("instr(p.rel_path, ?) > 0" for _ in spellings)
+        holders: dict[str, set[ItemId]] = {}
+        for item_id, rel_path in self._conn.execute(
+            f"SELECT DISTINCT x.item_id, p.rel_path FROM ({_ALL_LIVE_FOLDERS_SQL}) x"
+            f" JOIN path p ON p.id = x.path_id JOIN disk d ON d.id = p.disk_id WHERE d.is_mounted = 1 AND ({marks})",
+            spellings,
+        ):
+            parts = unicodedata.normalize("NFC", rel_path).strip("/").split("/")
+            if len(parts) >= MEDIA_FOLDER_DEPTH and parts[MEDIA_FOLDER_DEPTH - 1] in wanted:
+                holders.setdefault(parts[MEDIA_FOLDER_DEPTH - 1], set()).add(item_id)
+        single = {name: next(iter(items)) for name, items in holders.items() if len(items) == 1}
+        if not single:
+            return {}
+        ids = ", ".join("?" for _ in single)
+        titles = dict(
+            self._conn.execute(
+                f"SELECT m.id, {_TITLE_SQL} FROM media_item m WHERE m.id IN ({ids})", list(single.values())
+            )
+        )
+        return {wanted[name]: str(titles[item_id]) for name, item_id in single.items()}
+
 
 class LibraryIndex:
     """``library.db``, opened read-only for each read (a WAL read takes no lock)."""

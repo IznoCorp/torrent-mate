@@ -16,6 +16,7 @@ from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.library_view import PipelineStepRecord, RunRow
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests.unit.app.library.world import FixtureIndex
 
 
 @pytest.fixture
@@ -366,3 +367,55 @@ def test_an_unreadable_app_db_still_lists_the_rows_and_refuses_one_run_it_would_
     assert history.run("a") is not None
     with pytest.raises(AppUnavailable):
         history.run("live")
+
+
+def test_a_passage_names_its_medium_by_the_display_title_not_the_folder_it_was_filed_in(tmp_path: Path) -> None:
+    """Row 426: the subject a passage recorded is a folder name; the history says the title every screen says.
+
+    The folder cannot spell the colon the NFO's title holds, so the same medium read two ways. The list, one
+    run and a running line are told alike, a past run's recorded folder included; a subject that is no folder
+    (a follow's title, a release's name) and a folder two media hold stay as recorded.
+    """
+    folder = "The Rookie Le Flic de Los Angeles (2018)"
+    index = FixtureIndex(tmp_path / "library.db")
+    rookie = index.item("The Rookie Le Flic de Los Angeles", tmdb="79744")
+    index.movie_file(rookie, f"series/{folder}")
+    index.conn.execute(
+        "INSERT INTO item_attribute(item_id, key, value) VALUES (?, 'display_title', ?)",
+        (rookie, "The Rookie : Le Flic de Los Angeles"),
+    )
+    for number in (1, 2):
+        twin = index.item(f"Twin {number}", tmdb=str(number))
+        index.movie_file(twin, "films/Twin (2020)", disk=number)
+    index.conn.close()
+    for uid, subject, at in (
+        ("rookie", folder, 1000.0),
+        ("follow", "Pluto", 1001.0),
+        ("twin", "Twin (2020)", 1002.0),
+    ):
+        _row(index.path, uid, started_at=at, command="tunnel", options_json=json.dumps({"subject": subject}))
+
+    def climbing() -> tuple[RunRow, ...]:
+        """The one tunnel request still climbing, filed in the same folder.
+
+        Returns:
+            Its running line.
+        """
+        return (
+            RunRow(
+                "live", "web", False, 2000.0, None, "running", "pipeline", "tunnel", json.dumps({"subject": folder}), ()
+            ),
+        )
+
+    history = RunHistory(index.path, running=climbing)
+
+    subjects = {run.run_uid: run.subject for run in history.page().runs}
+    assert subjects == {
+        "live": "The Rookie : Le Flic de Los Angeles",
+        "rookie": "The Rookie : Le Flic de Los Angeles",
+        "follow": "Pluto",
+        "twin": "Twin (2020)",
+    }
+    detail = history.run("rookie")
+    assert detail is not None
+    assert detail.subject == "The Rookie : Le Flic de Los Angeles"
