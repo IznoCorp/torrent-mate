@@ -10,8 +10,9 @@ Design: §5.3 (D4).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, TypeVar
 
 from personalscraper.api._contracts import ApiError
 
@@ -47,6 +48,31 @@ class TrackerAuthError(ApiError):
     Inherits ``ApiError``'s ``__init__``: ``provider``, ``http_status``,
     ``provider_code``, ``message``.
     """
+
+
+_T = TypeVar("_T")
+
+
+def raising_auth_error(provider: str, call: Callable[[], _T]) -> _T:
+    """Run a tracker request, raising a refused credential as :exc:`TrackerAuthError`.
+
+    Args:
+        provider: Provider identifier embedded in the error.
+        call: Zero-arg callable that makes the request.
+
+    Returns:
+        What ``call`` returned.
+
+    Raises:
+        TrackerAuthError: The tracker answered one of :data:`AUTH_HTTP_STATUSES`.
+        ApiError: Any other transport failure, unchanged.
+    """
+    try:
+        return call()
+    except ApiError as exc:
+        if exc.http_status in AUTH_HTTP_STATUSES:
+            raise TrackerAuthError(provider=provider, http_status=exc.http_status, message=exc.message) from exc
+        raise
 
 
 class TorrentFetchError(ApiError):
@@ -147,6 +173,7 @@ class TrackerConfigError(TrackerError):
 __all__ = [
     "AUTH_HTTP_STATUSES",
     "TrackerAuthError",
+    "raising_auth_error",
     "TorrentFetchError",
     "TrackerError",
     "TrackerConfigIssue",

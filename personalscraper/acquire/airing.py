@@ -23,9 +23,10 @@ Logging: ``personalscraper.logger.get_logger`` (NEVER ``structlog.get_logger``).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from functools import partial
-from typing import TYPE_CHECKING, Callable, Protocol, Sequence, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
 from personalscraper.api._contracts import ApiError, CircuitOpenError
@@ -45,7 +46,7 @@ class TmdbTvPoller(TvDetailsProvider, EpisodeFetcher, Protocol):
     """The two capabilities the poll asks of the TMDB provider for a TMDB-only show."""
 
 
-def _id_for_provider(provider: object, media_ref: "MediaRef") -> int | None:
+def _id_for_provider(provider: object, media_ref: MediaRef) -> int | None:
     """Return the id of *media_ref* in *provider*'s own namespace.
 
     The chains hold TVDB and TMDB, whose ids are unrelated numbers: a TVDB id
@@ -116,7 +117,7 @@ def _is_aired(air_date: str, today: date) -> bool:
 
 def poll_known(
     series: Sequence[FollowedSeries],
-    registry: "ProviderRegistry",
+    registry: ProviderRegistry,
     *,
     today: date,
 ) -> list[AiredEpisode]:
@@ -141,10 +142,10 @@ def poll_known(
 
 def poll_catalog(
     series: Sequence[FollowedSeries],
-    registry: "ProviderRegistry",
+    registry: ProviderRegistry,
     *,
     today: date,
-) -> list["SeriesCatalog"]:
+) -> list[SeriesCatalog]:
     """Return one :class:`SeriesCatalog` per successfully polled series.
 
     The widest view over the single provider poll: the episodes AND the series'
@@ -244,7 +245,7 @@ def poll_catalog(
         except (ApiError, CircuitOpenError) as exc:
             log.warning("acquire.airing.poll_failed", tvdb_id=tvdb_id, tmdb_id=tmdb_id, title=fs.title, error=str(exc))
             continue
-        except Exception as exc:  # noqa: BLE001 — fail-soft: one bad series must not block others
+        except Exception as exc:  # fail-soft: one bad series must not block others
             log.warning(
                 "acquire.airing.poll_failed",
                 tvdb_id=tvdb_id,
@@ -301,7 +302,7 @@ def poll_catalog(
 
 def poll_aired(
     series: Sequence[FollowedSeries],
-    registry: "ProviderRegistry",
+    registry: ProviderRegistry,
     *,
     today: date,
 ) -> list[AiredEpisode]:
@@ -325,7 +326,7 @@ def poll_aired(
     return [ep for ep in poll_known(series, registry, today=today) if ep.air_date <= today]
 
 
-def _fetch_tmdb_season(tmdb: "TmdbTvPoller", tmdb_id: str, season: int) -> list[EpisodeInfo]:
+def _fetch_tmdb_season(tmdb: TmdbTvPoller, tmdb_id: str, season: int) -> list[EpisodeInfo]:
     """Fetch one season of a TMDB-only show from TMDB, with its TMDB id.
 
     No chain fall-through: the other providers of the ``EpisodeFetcher`` chain
@@ -344,9 +345,9 @@ def _fetch_tmdb_season(tmdb: "TmdbTvPoller", tmdb_id: str, season: int) -> list[
 
 
 def _fetch_season_with_fallback(
-    media_ref: "MediaRef",
+    media_ref: MediaRef,
     season: int,
-    registry: "ProviderRegistry",
+    registry: ProviderRegistry,
 ) -> list[EpisodeInfo]:
     """Fetch episode list for one season, falling back through the provider chain.
 
@@ -385,7 +386,7 @@ def _fetch_season_with_fallback(
                 season=season,
                 error=str(exc),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning(
                 "acquire.airing.season_provider_error",
                 tvdb_id=tvdb_id,

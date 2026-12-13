@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Name the earlier harness-full run a label's run may rely on, if one stands.
+
+`.github/workflows/harness-full.yml` calls this on a `labeled` event, whose head may
+already have passed. It writes `proof=<run url>` to the step output only when a run of
+that workflow at the same head passed all four shards and nothing since contradicts it.
+Anything else (no such run, one still running, a later red or cancelled one, an answer
+it cannot read) writes nothing, and the shards run: the check is required, so a doubt
+is never green.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.request
+from collections.abc import Callable
+from typing import Any
+
+SHARDS = tuple(f"harness-full (shard {n}/4)" for n in range(1, 5))
+
+
+def read_api(path: str) -> Any:
+    """Read one GitHub API resource with the job's token.
+
+    Args:
+        path: The path under the API root, query included.
+
+    Returns:
+        The decoded answer.
+    """
+    request = urllib.request.Request(
+        f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/{path}",
+        headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def whole_list(answer: Any, key: str) -> list[dict[str, Any]]:
+    """The list an answer carries, refused when it is only a page of it.
+
+    Args:
+        answer: A listing answer.
+        key: The field holding the list.
+
+    Returns:
+        The list.
+
+    Raises:
+        ValueError: The answer holds fewer entries than it counts.
+    """
+    entries = answer[key]
+    if len(entries) != answer["total_count"]:
+        raise ValueError(f"{key}: {len(entries)} read of {answer['total_count']}")
+    return entries
+
+
+def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:
+    """The latest run at this head whose shards passed, unless something since contradicts it.
+
+    Each run is read at its latest attempt. A run that succeeded without running a shard
+    (a draft's, a maquette that did not move, a label that relied on another run) proves
+    nothing and contradicts nothing. « Since » is the start of the oldest result the proof
+    rests on: a partial re-run moves the run's own start, not that of the jobs it carries
+    over.
+
+    Args:
+        get: Reads an API path.
+        repository: `owner/name`.
+        head: The pull request's head sha.
+        current: This run's id, which is not its own proof.
+
+    Returns:
+        The run, or None when the shards must run.
+
+    Raises:
+        ValueError: The listing is partial, or is not the one asked for.
+    """
+    runs = whole_list(
+        get(f"repos/{repository}/actions/workflows/harness-full.yml/runs?head_sha={head}&per_page=100"),
+        "workflow_runs",
+    )
+    # A listing without the run that is reading it is stale: a newer red could be missing too.
+    if current not in [run["id"] for run in runs] or any(run["head_sha"] != head for run in runs):
+        raise ValueError("the run list is not this head's")
+    others = [run for run in runs if run["id"] != current]
+    if any(run["status"] != "completed" for run in others):
+        return None
+    passed = [run for run in others if run["conclusion"] == "success"]
+    for run in sorted(passed, key=lambda run: run["run_started_at"], reverse=True):
+        jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
+        conclusions = {job["name"]: job["conclusion"] for job in jobs}
+        if all(conclusions.get(shard) == "success" for shard in SHARDS):
+            since = min(job["started_at"] for job in jobs)
+            contradicted = any(other["conclusion"] != "success" and other["updated_at"] >= since for other in others)
+            return None if contradicted else run
+    return None
+
+
+def main(get: Callable[[str], Any] = read_api) -> int:
+    """Write the run relied on to the step output, or nothing.
+
+    Args:
+        get: Reads an API path.
+
+    Returns:
+        Always 0: a failure to read means the shards run, not that the job fails.
+    """
+    # « Re-run all jobs » asks for a real run, and this run's own red attempt is not listed apart.
+    if os.environ["GITHUB_RUN_ATTEMPT"] != "1":
+        print("This is a re-run: the shards run.")
+        return 0
+    try:
+        run = standing_success(
+            get, os.environ["GITHUB_REPOSITORY"], os.environ["HEAD_SHA"], int(os.environ["GITHUB_RUN_ID"])
+        )
+        url = run and run["html_url"]
+    except Exception as error:  # whatever the API answered, a doubt replays
+        print(f"The earlier runs could not be read ({error!r}): the shards run.")
+        return 0
+    if not url:
+        print("No harness-full success stands at this head: the shards run.")
+        return 0
+    print(f"This head already passed harness-full: {url}")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"proof={url}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

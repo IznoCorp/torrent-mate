@@ -1,0 +1,39 @@
+{
+  "rung": "shelved",
+  "at": 1786329060,
+  "state": "now",
+  "steps": [
+    {
+      "rung": "sorted",
+      "at": 1786329060,
+      "state": "done"
+    },
+    {
+      "rung": "enriched",
+      "at": 1786329120,
+      "state": "now",
+      "steps": [
+        {
+          "rung": "metadata",
+          "at": 1786329120,
+          "state": "done"
+        },
+        {
+          "rung": "posters",
+          "at": 1786329180,
+          "state": "now"
+        },
+        {
+          "rung": "trailer",
+          "at": null,
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "rung": "shelved",
+      "at": null,
+      "state": "pending"
+    }
+  ]
+}

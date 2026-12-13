@@ -26,14 +26,17 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
+from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
-from personalscraper.dispatch._types import DispatchError, DispatchResult
+from personalscraper.dispatch._types import DispatchError, DispatchResult, FilingPrecedencePort
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
+from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import _NTFS_ILLEGAL
 from personalscraper.verify.verifier import VerifyResult
 
@@ -165,6 +168,7 @@ class Dispatcher:
                         source=vr.media_path,
                         action="skipped",
                         reason="No category assigned",
+                        step_reason=StepReason(StepReasonCode.DISPATCH_NO_CATEGORY, {"name": vr.media_path.name}),
                     )
                 )
                 continue
@@ -227,7 +231,7 @@ class Dispatcher:
                 candidate_names.append(entry_name)
 
         for disk_cfg in self._disk_configs:
-            if not disk_cfg.path.exists():
+            if not is_mounted(disk_cfg.path):
                 continue
             try:
                 category_dirs = [p for p in disk_cfg.path.iterdir() if p.is_dir()]
@@ -274,7 +278,14 @@ class Dispatcher:
     # Dispatch dispatchers (delegates to extracted sub-modules)
     # ------------------------------------------------------------------
 
-    def dispatch_movie(self, movie_dir: Path, category_id: str) -> DispatchResult:
+    def dispatch_movie(
+        self,
+        movie_dir: Path,
+        category_id: str,
+        *,
+        disk_lock: bool = False,
+        precedence: FilingPrecedencePort | None = None,
+    ) -> DispatchResult:
         """Dispatch a movie: replace if exists, move to best disk if new.
 
         Delegates to :func:`_movie.dispatch_movie`.
@@ -282,13 +293,22 @@ class Dispatcher:
         Args:
             movie_dir: Source movie directory.
             category_id: Category ID (e.g. ``"movies"``) from the classifier.
+            disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
+            precedence: The last chosen wins, bound to the release being filed (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _movie.dispatch_movie(self, movie_dir, category_id)
+        return _movie.dispatch_movie(self, movie_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
-    def dispatch_tvshow(self, show_dir: Path, category_id: str) -> DispatchResult:
+    def dispatch_tvshow(
+        self,
+        show_dir: Path,
+        category_id: str,
+        *,
+        disk_lock: bool = False,
+        precedence: FilingPrecedencePort | None = None,
+    ) -> DispatchResult:
         """Dispatch a TV show: merge if exists, move to best disk if new.
 
         Delegates to :func:`_tv.dispatch_tvshow`.
@@ -296,11 +316,13 @@ class Dispatcher:
         Args:
             show_dir: Source TV show directory.
             category_id: Category ID (e.g. ``"tv_shows"``) from the classifier.
+            disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
+            precedence: The last chosen wins, bound to the release being filed (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _tv.dispatch_tvshow(self, show_dir, category_id)
+        return _tv.dispatch_tvshow(self, show_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
     # ------------------------------------------------------------------
     # Delegator methods (kept so ``_move_new`` and tests still work)
@@ -331,9 +353,10 @@ class Dispatcher:
         dest: Path,
         delete: bool = False,
         capability: FilesystemCapability = NTFS_MACFUSE,
+        resume: bool = False,
     ) -> bool:
         """Delegate to ``_transfer.rsync`` (capability defaults to NTFS-safe)."""
-        return _transfer.rsync(source, dest, delete=delete, capability=capability)
+        return _transfer.rsync(source, dest, delete=delete, capability=capability, resume=resume)
 
     @staticmethod
     def _rsync_merge(
@@ -389,7 +412,8 @@ class Dispatcher:
         beside the category folders, so no Plex section scans it), then
         atomically renames to the final destination. If rsync
         fails, the temp directory is cleaned up and the disk is left
-        in a consistent state.
+        in a consistent state. A temporary directory left by an interrupted attempt
+        is resumed (rsync keeps the bytes already copied), not deleted.
 
         Args:
             source: Source directory.
@@ -406,13 +430,20 @@ class Dispatcher:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
 
-            # Clean orphan tmp from a previous failed attempt
-            if tmp_dir.exists():
-                log.warning("orphan_tmp_found", path=str(tmp_dir))
-                _transfer.force_rmtree(tmp_dir)
+            # A stage left by an interrupted attempt (a restart mid-copy) is resumed, not deleted:
+            # deleting it restarted a 151 GB copy from zero (row 408). The NTFS flags carry --no-times,
+            # so the stage's mtimes never match and a plain rsync would send every file again whole:
+            # resume=True (--append-verify) skips the complete files and appends only the missing end of
+            # the partial one. --delete makes the stage equal to the source, and a file longer than its
+            # source (which --append-verify leaves alone) is dropped first, so no file of another
+            # version ends up in the media folder.
+            resume = tmp_dir.exists()
+            if resume:
+                dropped = _transfer.drop_overlong_files(source, tmp_dir)
+                log.warning("orphan_tmp_resumed", path=str(tmp_dir), overlong_dropped=dropped)
 
             # Stage: rsync to temporary directory
-            if not self._rsync(source, tmp_dir, capability=capability):
+            if not self._rsync(source, tmp_dir, delete=resume, resume=resume, capability=capability):
                 if tmp_dir.exists():
                     _transfer.force_rmtree(tmp_dir)
                 return False
@@ -422,6 +453,7 @@ class Dispatcher:
 
             # Verify and clean source
             if self._verify_transfer(source, dest):
+                announce_filed()
                 _transfer.force_rmtree(source)
                 return True
 

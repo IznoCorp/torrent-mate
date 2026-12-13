@@ -1,7 +1,7 @@
 # maquette-conformity — one need, one component; every state at every width · PLAN
 
-Design: the conformity reading, `/Users/izno/dev/review-archive/conformity-80/REPORT.md` (§ B, § D), and the
-operator's rulings, `/Users/izno/dev/review-archive/conformity-80/rulings-2026-09-29.md` — cited, never copied. The
+Design: the conformity reading, `~/dev/review-archive/conformity-80/REPORT.md` (§ B, § D), and the
+operator's rulings, `~/dev/review-archive/conformity-80/rulings-2026-09-29.md` — cited, never copied. The
 implementer is held to `docs/reference/implementer-office.md`, AMENDED by the auditor's orders 98 and 99 (below).
 Orders served: 80 (one need, one component), 85 (the responsive rule), 89 (the iPhone's engine).
 

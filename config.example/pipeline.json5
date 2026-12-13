@@ -1,0 +1,11 @@
+{
+  // The pipeline's tunnels (K4b): one release carried from its completion to its Plex match.
+  // Off by default: the batch run stays the pipeline.
+  pipeline: {
+    tunnels: {
+      enabled: false,
+      // max_parallel: 2,
+      // settle_s: null,  // null = watch.debounce_s
+    },
+  },
+}

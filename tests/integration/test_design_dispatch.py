@@ -19,6 +19,7 @@ from personalscraper.conf.resolver import pick_disk_for
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._movie import replace
 from personalscraper.dispatch._tv import purge_episode_conflicts
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -62,9 +63,9 @@ class TestMovieReplaceContract:
         rule prescribes.
         """
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "movie.mkv").write_bytes(b"new")
         (dest / "movie.mkv").write_bytes(b"old")
 
@@ -81,16 +82,16 @@ class TestMovieReplaceContract:
         Design: docs/production/storage.md#move-rules-dispatch
         Contract: When Phase 1 (rsync transfer) fails, ``replace`` returns
         ``False`` and rolls back: the original destination keeps its
-        content, the source is NOT consumed, and no ``.new.tmp`` /
-        ``.old.tmp`` sibling is left behind. This is the load-bearing
+        content, the source is NOT consumed, and neither the new copy nor
+        the parked original (``replace_tmp_dirs``) is left behind. This is the load-bearing
         invariant for the "atomic swap" claim — a partial swap that
         leaves either side in an inconsistent state would silently lose
         data on the next dispatch run.
         """
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "movie.mkv").write_bytes(b"new")
         (dest / "movie.mkv").write_bytes(b"old")
 
@@ -107,15 +108,14 @@ class TestMovieReplaceContract:
         # Source preserved (not consumed by Phase 3 cleanup).
         assert (source / "movie.mkv").read_bytes() == b"new"
         # No staging siblings leaked.
-        assert not (dest.parent / f"{dest.name}.new.tmp").exists()
-        assert not (dest.parent / f"{dest.name}.old.tmp").exists()
+        assert not any(p.exists() for p in replace_tmp_dirs(dest))
 
     def test_replace_restores_original_when_swap_fails_mid_way(self, tmp_path: Path) -> None:
         """Mid-swap failure restores the original destination from backup.
 
         Design: docs/production/storage.md#move-rules-dispatch
         Contract: If Phase 2 fails AFTER the original ``dest`` was
-        renamed to ``dest.old.tmp`` but BEFORE ``dest.new.tmp`` was
+        parked as the old copy but BEFORE the new copy was
         renamed to ``dest``, ``replace`` rolls the backup back to
         ``dest`` so the on-disk view is identical to the pre-call
         state. Without this rollback, a swap failure would leave the
@@ -124,9 +124,9 @@ class TestMovieReplaceContract:
         contract exists to prevent.
         """
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "movie.mkv").write_bytes(b"new")
         (dest / "movie.mkv").write_bytes(b"old")
 
@@ -134,7 +134,7 @@ class TestMovieReplaceContract:
         rename_count = 0
 
         def fake_rename(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
-            """Allow first rename (dest → dest.old.tmp), fail the second.
+            """Allow first rename (dest → the parked original), fail the second.
 
             This recreates the exact mid-swap state Phase 2's rollback
             block is designed to recover from.
@@ -145,7 +145,7 @@ class TestMovieReplaceContract:
                 raise OSError(28, "simulated swap failure")  # ENOSPC
             real_rename(src, dst)
 
-        # rsync writes a real .new.tmp so the second rename has something
+        # rsync writes a real new copy so the second rename has something
         # to act on; only os.rename is patched.
         with patch("personalscraper.dispatch._movie.os.rename", side_effect=fake_rename):
             ok = replace(source, dest)
@@ -154,10 +154,9 @@ class TestMovieReplaceContract:
         # Pre-call view restored: dest exists with original content.
         assert dest.exists()
         assert (dest / "movie.mkv").read_bytes() == b"old"
-        # No staging siblings leaked after rollback — both .old.tmp (backup)
-        # and .new.tmp (successful Phase 1 transfer) must be cleaned up.
-        assert not (dest.parent / f"{dest.name}.old.tmp").exists()
-        assert not (dest.parent / f"{dest.name}.new.tmp").exists()
+        # No staging dirs leaked after rollback — both the parked original
+        # (backup) and the new copy (successful Phase 1 transfer) must be cleaned up.
+        assert not any(p.exists() for p in replace_tmp_dirs(dest))
 
 
 class TestTvShowMergeContract:
@@ -250,11 +249,11 @@ class TestStagingCommitContract:
     """Two-phase staging→commit pattern — DESIGN pipeline-internals.md §Staging→commit."""
 
     def test_move_new_writes_to_tmp_then_atomic_rename(self, tmp_path: Path) -> None:
-        """Rsync to ``.tmp_dispatch_{name}``, then atomic ``os.rename``.
+        """Rsync to ``.tmp_dispatch_<len>_<category>_<name>``, then atomic ``os.rename``.
 
         Design: docs/production/pipeline-internals.md#stagingcommit-pattern
         Contract: ``_move_new`` rsyncs the source into a hidden temporary
-        directory ``.tmp_dispatch_{name}`` beside the category folder (outside
+        directory ``.tmp_dispatch_<len>_<category>_<name>`` beside the category folder (outside
         any library section rooted at it, row 131), then
         atomically renames it to the destination. After a successful call,
         the destination exists with the source's content, the source is
@@ -288,14 +287,14 @@ class TestStagingCommitContract:
         assert dest.exists()
         assert (dest / "movie.mkv").read_bytes() == b"payload"
         assert not source.exists()
-        assert not dest_parent.parent.joinpath(".tmp_dispatch_Movie (2024)").exists()
+        assert not dispatch_tmp_dir(dest).exists()
 
     def test_move_new_cleans_orphan_tmp_from_previous_crash(self, tmp_path: Path) -> None:
         """Leftover ``.tmp_dispatch_*`` from a previous crash is cleaned first.
 
         Design: docs/production/pipeline-internals.md#stagingcommit-pattern
         Contract: When ``_move_new`` finds an existing
-        ``.tmp_dispatch_{name}`` directory before starting the transfer,
+        ``.tmp_dispatch_<len>_<category>_<name>`` directory before starting the transfer,
         it removes it first (crash residue), then proceeds with the fresh
         rsync. This guarantees that a partial transfer from a previous
         failed run cannot contaminate the current dispatch.
@@ -310,7 +309,7 @@ class TestStagingCommitContract:
         dest = dest_parent / "Movie (2024)"
 
         # Simulate a crash leftover: a stale tmp dir with stale content.
-        orphan = dest_parent.parent / ".tmp_dispatch_Movie (2024)"
+        orphan = dispatch_tmp_dir(dest)
         orphan.mkdir()
         (orphan / "stale.partial").write_bytes(b"corrupt")
 
@@ -354,7 +353,7 @@ class TestStagingCommitContract:
         assert source.exists(), "source must be preserved on rsync failure"
         assert (source / "movie.mkv").read_bytes() == b"unchanged"
         assert not dest.exists()
-        tmp = dest_parent.parent / ".tmp_dispatch_Movie (2024)"
+        tmp = dispatch_tmp_dir(dest)
         assert not tmp.exists(), "tmp must be cleaned after rsync failure"
 
 

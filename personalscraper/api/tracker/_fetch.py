@@ -235,7 +235,7 @@ def resolve_source(
     """Resolve a :class:`TrackerResult` to a :class:`TorrentSource` (D6/D8).
 
     Routes by ``result.provider`` (the lowercase wire key, e.g. ``"c411"`` /
-    ``"tr4ker"``) over a caller-supplied transport map, then delegates to
+    ``"v3x"``) over a caller-supplied transport map, then delegates to
     :func:`fetch_torrent_source`.
 
     Resolution order:

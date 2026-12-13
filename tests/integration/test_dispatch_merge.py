@@ -19,6 +19,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import run_dispatch
 from tests._media_files import write_placeholder_media
+from tests._provider_ids import write_id_nfo
 
 # Small but non-zero bytes for episode files in this test.
 # The TV show checker warns about sample-sized files (< 100 MB) but does NOT
@@ -147,6 +148,7 @@ def test_dispatch_merges_tvshow_new_episodes(
     (existing_show_dir / "Saison 01").mkdir(parents=True, exist_ok=True)
     existing_ep = existing_show_dir / "Saison 01" / "episode1.mkv"
     existing_ep.write_bytes(_SMALL_BYTES)
+    write_id_nfo(existing_show_dir, "show", "327417")  # the staging show's TVDB id
 
     # Ensure data_dir exists — MediaIndex requires the parent directory.
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)

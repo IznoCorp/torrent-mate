@@ -8,8 +8,10 @@ ranking share one source of truth.
 """
 
 import math
+from pathlib import Path
+from typing import Final
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from personalscraper.conf.models._base import _StrictModel
 from personalscraper.conf.models._duration import parse_duration
@@ -19,8 +21,12 @@ from personalscraper.conf.models._ranking import (
     RankingCriterion,
     ThresholdEntry,
 )
+from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 
 __all__ = [
+    "DEFAULT_ALERT_THRESHOLD",
+    "FcmConfig",
+    "FcmWebConfig",
     "MetadataConfig",
     "MetadataDefaults",
     "MetadataEpisodeScrapingPolicy",
@@ -29,15 +35,20 @@ __all__ = [
     "MetadataSeasonPackPolicy",
     "NotifyConfig",
     "NotifyProviderConfig",
+    "PushConfig",
     "RankingBonuses",
     "RankingConfig",
     "RankingCriterion",
     "ThresholdEntry",
     "TorrentClientEntry",
     "TorrentConfig",
+    "TorrentScope",
+    "ProductionScope",
+    "ClientScope",
     "TrackerConfig",
     "TrackerEconomyConfig",
     "TrackerProviderConfig",
+    "alert_threshold_of",
 ]
 
 # ---------------------------------------------------------------------------
@@ -182,6 +193,246 @@ class MetadataConfig(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
+def _checked_instance_tags(tags: tuple[str, ...]) -> tuple[str, ...]:
+    """Refuse no instance tag, an empty tag, and a triage tag among the instance tags.
+
+    An empty tag filter lists every torrent of the client, so one empty tag
+    would put the whole client in scope. Without a tag the instance would own
+    no torrent. A triage tag (``seed-pure``, ``seed-only``) on every grab would
+    hide the grabs from this instance's or prod's triage: those tags are added
+    per kind of torrent (``grab_tags``, ``cross_seed_tags``), never configured.
+
+    Args:
+        tags: The instance tags as configured.
+
+    Returns:
+        The tags, unchanged.
+
+    Raises:
+        ValueError: No tag, a tag is empty, or a tag is ``seed-pure`` or ``seed-only``.
+    """
+    if not tags:
+        raise ValueError("instance_tags: an instance tag is required")
+    if any(not tag.strip() for tag in tags):
+        raise ValueError("instance_tags: a tag is empty")
+    for triage_tag in (SEED_PURE, SEED_ONLY):
+        if triage_tag in tags:
+            raise ValueError(f"instance_tags: {triage_tag!r} is a triage tag, not an instance tag")
+    return tags
+
+
+def _checked_sandbox_categories(categories: tuple[str, ...]) -> tuple[str, ...]:
+    """Refuse a blank or padded sandbox category.
+
+    A blank category would match every uncategorised torrent, i.e. prod's own; a padded one
+    (``" tm-dev"``) matches nothing, qBittorrent categories being exact, so prod would fail open.
+
+    Args:
+        categories: The categories as configured.
+
+    Returns:
+        The categories, unchanged.
+
+    Raises:
+        ValueError: A category is blank or padded.
+    """
+    if any(not category.strip() for category in categories):
+        raise ValueError("sandbox_categories: a category is empty")
+    if any(category != category.strip() for category in categories):
+        raise ValueError("sandbox_categories: a category has surrounding whitespace")
+    return categories
+
+
+class TorrentScope(_StrictModel):
+    """What a sandbox owns in a shared client. Absent = the whole client (today).
+
+    Two instances may share one client: each keeps to its own category and save
+    path, and tags every torrent it adds with its instance tags. Its triage
+    (ingest, sort, watcher, cross-seed) takes a torrent of its category that
+    carries every instance tag, and skips one also tagged ``seed-only`` (its
+    cross-seeds); it never reads ``seed-pure``. An unscoped instance (v0 prod)
+    keeps skipping ``seed-pure``, which every torrent added here also carries
+    while ``v0_seed_pure`` is on.
+
+    Attributes:
+        category: Client category of every torrent this instance adds and reads.
+        download_root: Save path root of this instance's torrents.
+        instance_tags: Tags naming this instance, added to every torrent it adds.
+        v0_seed_pure: Deprecated: add seed-pure so v0 prod skips this torrent; set
+            false, then remove, once v1 replaces v0 in prod.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    category: str = Field(min_length=1)
+    download_root: Path
+    instance_tags: tuple[str, ...] = ("tm-preprod",)
+    v0_seed_pure: bool = Field(
+        default=True,
+        description=(
+            "Deprecated: add seed-pure so v0 prod skips this torrent; "
+            "set false, then remove, once v1 replaces v0 in prod"
+        ),
+    )
+
+    @property
+    def grab_tags(self) -> tuple[str, ...]:
+        """Return the tags of a torrent this instance grabs (the provider tag aside).
+
+        Returns:
+            The instance tags, then ``seed-pure`` while ``v0_seed_pure`` is on.
+        """
+        return (*self.instance_tags, *self._v0_tags())
+
+    @property
+    def cross_seed_tags(self) -> tuple[str, ...]:
+        """Return the tags of a torrent this instance cross-seeds.
+
+        Returns:
+            The instance tags, ``seed-only``, then ``seed-pure`` while ``v0_seed_pure`` is on.
+        """
+        return (*self.instance_tags, SEED_ONLY, *self._v0_tags())
+
+    def _v0_tags(self) -> tuple[str, ...]:
+        """Return the tag v0 prod needs to skip this instance's torrents.
+
+        Returns:
+            ``(seed-pure,)`` while ``v0_seed_pure`` is on, else ``()``.
+        """
+        return (SEED_PURE,) if self.v0_seed_pure else ()
+
+    @field_validator("category")
+    @classmethod
+    def _category_not_blank(cls, v: str) -> str:
+        """Refuse a whitespace-only category, as a blank tag is refused.
+
+        ``min_length`` counts spaces, so ``"   "`` would pass it and scope nothing.
+
+        Args:
+            v: The category as configured.
+
+        Returns:
+            The category, unchanged.
+
+        Raises:
+            ValueError: The category is blank.
+        """
+        if not v.strip():
+            raise ValueError("category: the category is empty")
+        return v
+
+    @field_validator("download_root")
+    @classmethod
+    def _download_root_absolute(cls, v: Path) -> Path:
+        """Refuse a relative download root.
+
+        A relative path would resolve against each process's working directory,
+        and the web server and the cron jobs do not share one.
+
+        Args:
+            v: The download root as configured.
+
+        Returns:
+            The download root, unchanged.
+
+        Raises:
+            ValueError: The download root is relative.
+        """
+        if not v.is_absolute():
+            raise ValueError(f"download_root: {v} is not an absolute path")
+        return v
+
+    @field_validator("instance_tags")
+    @classmethod
+    def _instance_tags_valid(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse what :func:`_checked_instance_tags` refuses.
+
+        Args:
+            v: The instance tags as configured.
+
+        Returns:
+            The tags, unchanged.
+
+        Raises:
+            ValueError: No tag, a tag is empty, or a tag is ``seed-pure`` or ``seed-only``.
+        """
+        return _checked_instance_tags(v)
+
+
+class ProductionScope(_StrictModel):
+    """Production's part of a shared client: the whole of it, less the sandboxes' categories.
+
+    A torrent of a sandbox category, or of a subcategory of one, is never production's: no
+    reader takes, judges, tags or removes it. Every other one is, uncategorised and added by
+    hand included. Production tags what it adds and what its ingest takes with its instance
+    tags, files it under no category, and skips its own ``seed-only`` torrents;
+    ``seed-pure`` is not read.
+
+    Attributes:
+        sandbox_categories: The categories of the sandboxes sharing the client.
+        instance_tags: Tags naming production.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sandbox_categories: tuple[str, ...] = Field(min_length=1)
+    instance_tags: tuple[str, ...] = ("tm-prod",)
+
+    @property
+    def grab_tags(self) -> tuple[str, ...]:
+        """Return the tags of a torrent production grabs (the provider tag aside).
+
+        Returns:
+            The instance tags.
+        """
+        return self.instance_tags
+
+    @property
+    def cross_seed_tags(self) -> tuple[str, ...]:
+        """Return the tags of a torrent production cross-seeds.
+
+        Returns:
+            The instance tags, then ``seed-only``.
+        """
+        return (*self.instance_tags, SEED_ONLY)
+
+    @field_validator("sandbox_categories")
+    @classmethod
+    def _sandbox_categories_valid(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse what :func:`_checked_sandbox_categories` refuses.
+
+        Args:
+            v: The categories as configured.
+
+        Returns:
+            The categories, unchanged.
+
+        Raises:
+            ValueError: A category is blank or padded.
+        """
+        return _checked_sandbox_categories(v)
+
+    @field_validator("instance_tags")
+    @classmethod
+    def _instance_tags_valid(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse what :func:`_checked_instance_tags` refuses.
+
+        Args:
+            v: The instance tags as configured.
+
+        Returns:
+            The tags, unchanged.
+
+        Raises:
+            ValueError: No tag, a tag is empty, or a tag is ``seed-pure`` or ``seed-only``.
+        """
+        return _checked_instance_tags(v)
+
+
+#: What an instance owns in a shared client: a sandbox's category, or production's whole client.
+type ClientScope = TorrentScope | ProductionScope
+
+
 class TorrentClientEntry(_StrictModel):
     """Configuration for a single torrent client.
 
@@ -189,11 +440,43 @@ class TorrentClientEntry(_StrictModel):
         enabled: Whether this client is available.
         host: Hostname or IP address.
         port: WebUI port number.
+        scope: The category a sandbox owns in the client; ``None`` = the whole client.
+        production_scope: Production's share of a client with sandboxes: the whole of it less
+            their categories. Never beside ``scope``.
+        sandbox_categories: For an UNSCOPED instance (v0 prod) sharing the client with sandboxes: the
+            categories that belong to them. It refuses to grab a hash held there and does not
+            count their downloads in its watcher's quiescence gate. Empty = today's behaviour.
     """
 
     enabled: bool = True
     host: str = "localhost"
     port: int = 8080
+    scope: TorrentScope | None = None
+    production_scope: ProductionScope | None = None
+    sandbox_categories: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> "TorrentClientEntry":
+        """Refuse a bad sandbox category, two shapes on one client, or two lists of sandboxes.
+
+        A sandbox (``scope``) owns one category and lists no other's; production
+        (``production_scope``) holds its own list, so the entry's would be a second answer.
+
+        Returns:
+            The entry, unchanged.
+
+        Raises:
+            ValueError: A category is blank or padded, both shapes are set, or the entry's sandbox
+                categories sit beside a shape.
+        """
+        _checked_sandbox_categories(self.sandbox_categories)
+        if self.scope is not None and self.production_scope is not None:
+            raise ValueError("production_scope: a client is a sandbox's (scope) or production's, never both")
+        if self.scope is not None and self.sandbox_categories:
+            raise ValueError("sandbox_categories: only an unscoped instance lists the sandboxes' categories")
+        if self.production_scope is not None and self.sandbox_categories:
+            raise ValueError("sandbox_categories: production_scope already holds the sandboxes' categories")
+        return self
 
 
 class TorrentConfig(_StrictModel):
@@ -207,10 +490,55 @@ class TorrentConfig(_StrictModel):
     active: str = ""
     clients: dict[str, TorrentClientEntry] = Field(default_factory=dict)
 
+    def active_scope(self) -> ClientScope | None:
+        """Return the scope of the active client.
+
+        Returns:
+            The active client's ``scope`` or ``production_scope``; ``None`` when no client is active,
+            the active one is not configured, or it has neither (the whole client, as today).
+        """
+        entry = self.clients.get(self.active)
+        if entry is None:
+            return None
+        return entry.scope or entry.production_scope
+
+    def active_sandbox_categories(self) -> tuple[str, ...]:
+        """Return the sandbox categories this instance keeps out of.
+
+        Returns:
+            The active client's ``production_scope`` list, else its ``sandbox_categories``; empty
+            when no client is active or the active one is not configured.
+        """
+        entry = self.clients.get(self.active)
+        if entry is None:
+            return ()
+        if entry.production_scope is not None:
+            return entry.production_scope.sandbox_categories
+        return entry.sandbox_categories
+
+    def active_client_disabled(self) -> bool:
+        """Tell whether the active client is configured but switched off.
+
+        The one decision behind « a disabled active client means no client »: the composition root
+        builds no client for it, so the supervisor admits runs without its watcher and a worker
+        starts. An empty or unknown ``active`` is not « disabled »: the first is no client already,
+        the second stays the factory's loud misconfiguration.
+
+        Returns:
+            True when ``active`` names a configured client whose ``enabled`` is false.
+        """
+        entry = self.clients.get(self.active)
+        return entry is not None and not entry.enabled
+
 
 # ---------------------------------------------------------------------------
 # Tracker config (DESIGN S8.4)
 # ---------------------------------------------------------------------------
+
+
+#: Ratio under which a tracker's account raises the ratio alert, for every tracker with no
+#: custom value (DESIGN O-5 A). An explicit ``alert_threshold: null`` switches the alert off.
+DEFAULT_ALERT_THRESHOLD = 1.2
 
 
 class TrackerEconomyConfig(_StrictModel):
@@ -222,12 +550,18 @@ class TrackerEconomyConfig(_StrictModel):
         min_seed_time: Minimum seed obligation, stored as integer seconds.
             Accepts a humanized string (e.g. "72h") or a bare int at config load.
         hit_and_run_grace: Grace seconds after download before H&R counting. Default 0.
+        alert_threshold: Account ratio under which the ratio alert fires. Default
+            :data:`DEFAULT_ALERT_THRESHOLD`; an explicit ``null`` switches the alert off (the
+            key given as ``None`` is told apart from the absent key by ``model_fields_set``).
+            Finite and >= 0 when set.
     """
 
     target_ratio: float
     min_ratio: float = 1.0
-    min_seed_time: int
-    hit_and_run_grace: int = 0
+    # Marked ``duration``, the setting type Réglages reads: the file writes them with a unit.
+    min_seed_time: int = Field(json_schema_extra={"duration": True})
+    hit_and_run_grace: int = Field(default=0, json_schema_extra={"duration": True})
+    alert_threshold: float | None = DEFAULT_ALERT_THRESHOLD
 
     @field_validator("min_seed_time", "hit_and_run_grace", mode="before")
     @classmethod
@@ -265,6 +599,12 @@ class TrackerEconomyConfig(_StrictModel):
             value = getattr(self, name)
             if not math.isfinite(value):
                 raise ValueError(f"{name} must be finite, got {value}")
+        # An explicit null is legal (alert off); a value must be finite and non-negative.
+        if self.alert_threshold is not None:
+            if not math.isfinite(self.alert_threshold):
+                raise ValueError(f"alert_threshold must be finite, got {self.alert_threshold}")
+            if self.alert_threshold < 0:
+                raise ValueError(f"alert_threshold must be >= 0, got {self.alert_threshold}")
         if self.target_ratio < self.min_ratio:
             raise ValueError(f"target_ratio ({self.target_ratio}) must be >= min_ratio ({self.min_ratio})")
         for name in ("target_ratio", "min_ratio", "min_seed_time", "hit_and_run_grace"):
@@ -281,11 +621,30 @@ class TrackerProviderConfig(_StrictModel):
         economy: Optional seeding economy policy. None = activation-only mode.
         cross_seed: Allow this tracker to receive cross-seed injections.
             Defaults to False — trackers must opt in (D9).
+        accepts_uploads: Whether the operator uploads to this tracker. Defaults to False —
+            opt-in, like ``cross_seed``.
     """
 
     enabled: bool = False
     economy: TrackerEconomyConfig | None = None
     cross_seed: bool = False
+    accepts_uploads: bool = False
+
+
+def alert_threshold_of(provider_cfg: TrackerProviderConfig) -> float | None:
+    """Resolve the ratio alert threshold of one tracker (DESIGN O-5 A).
+
+    Args:
+        provider_cfg: The tracker's ``tracker.providers.<name>`` block.
+
+    Returns:
+        :data:`DEFAULT_ALERT_THRESHOLD` when the tracker has no economy block or the block has no
+        ``alert_threshold`` key; the configured value otherwise; ``None`` when the key is an
+        explicit ``null`` (the alert is off).
+    """
+    if provider_cfg.economy is None:
+        return DEFAULT_ALERT_THRESHOLD
+    return provider_cfg.economy.alert_threshold
 
 
 class TrackerConfig(_StrictModel):
@@ -335,6 +694,10 @@ class TrackerConfig(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
+#: Keys of ``notify.json5`` that are no longer read: the removed Telegram channel's.
+_RETIRED_NOTIFY_KEYS: Final = frozenset({"telegram", "acquire_notify_enabled"})
+
+
 class NotifyProviderConfig(_StrictModel):
     """Per-notifier toggle in notify.json5.
 
@@ -349,17 +712,72 @@ class NotifyConfig(_StrictModel):
     """Top-level notify.json5 model.
 
     Attributes:
-        telegram: Telegram bot configuration.
         healthchecks: Healthchecks ping configuration.
-        acquire_notify_enabled: Whether the muted acquisition Telegram subscriber
-            is allowed to send messages. Default ``False`` (muted) until producers
-            arrive in waves 4–5.
     """
 
-    telegram: NotifyProviderConfig = Field(default_factory=NotifyProviderConfig)
     healthchecks: NotifyProviderConfig = Field(default_factory=NotifyProviderConfig)
-    acquire_notify_enabled: bool = Field(
-        default=False,
-        description="Enable Telegram notifications for acquisition events (RP4+). "
-        "Default False — muted until wave-4/5 producers are active.",
-    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired_keys(cls, data: object) -> object:
+        """Drop the keys of the removed Telegram channel, which overlays written before it still hold.
+
+        Args:
+            data: The raw section.
+
+        Returns:
+            The section without the retired keys; anything else, an unknown key included, is left to
+            validation.
+        """
+        if not isinstance(data, dict):
+            return data
+        return {key: value for key, value in data.items() if key not in _RETIRED_NOTIFY_KEYS}
+
+
+# ---------------------------------------------------------------------------
+# Push config (public FCM web values, K5 P6)
+# ---------------------------------------------------------------------------
+
+
+class FcmWebConfig(_StrictModel):
+    """The PWA's public Firebase web config and VAPID key.
+
+    Every value is public by design (it ships in the web app's bundle), so none is a secret;
+    the one secret of the push channel is the service-account file, kept out of config. All
+    fields are optional: the operator fills them in his own overlay.
+
+    Attributes:
+        api_key: Firebase web ``apiKey`` (public).
+        auth_domain: Firebase ``authDomain``.
+        project_id: Firebase ``projectId``.
+        messaging_sender_id: Firebase ``messagingSenderId``.
+        app_id: Firebase web ``appId``.
+        vapid_key: The public VAPID key the browser passes to ``getToken``.
+    """
+
+    api_key: str | None = None
+    auth_domain: str | None = None
+    project_id: str | None = None
+    messaging_sender_id: str | None = None
+    app_id: str | None = None
+    vapid_key: str | None = None
+
+
+class FcmConfig(_StrictModel):
+    """The ``push.fcm`` block.
+
+    Attributes:
+        web: The public web config; ``None`` while the operator has not set it.
+    """
+
+    web: FcmWebConfig | None = None
+
+
+class PushConfig(_StrictModel):
+    """The ``push`` block of the notify overlay.
+
+    Attributes:
+        fcm: The FCM settings.
+    """
+
+    fcm: FcmConfig = Field(default_factory=FcmConfig)

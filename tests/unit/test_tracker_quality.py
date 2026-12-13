@@ -1,4 +1,4 @@
-"""Shared tracker title-quality parser — symmetry across c411/tr4ker.
+"""Shared tracker title-quality parser — symmetry across c411/draupnirr.
 
 TORRENT-TRACKERS-03: every tracker client encodes quality markers
 (resolution, codec, source, audio, container format) in the release *title*,
@@ -20,7 +20,7 @@ import pytest
 
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker.c411 import C411Client
-from personalscraper.api.tracker.tr4ker import Tr4kerClient
+from personalscraper.api.tracker.draupnirr import DraupnirrClient
 
 # Shared title fixtures spanning the token families the ranker consumes.
 _SHARED_TITLES = [
@@ -36,8 +36,8 @@ _SHARED_TITLES = [
 _QUALITY_FIELDS = ("resolution", "codec", "source", "audio", "language", "format")
 
 
-def _tr4ker_result_quality(title: str) -> dict[str, str | None]:
-    client = Tr4kerClient(MagicMock())
+def _draupnirr_result_quality(title: str) -> dict[str, str | None]:
+    client = DraupnirrClient(MagicMock())
     r = client._parse_item({"title": title, "guid": "hash"})
     return {f: getattr(r, f) for f in _QUALITY_FIELDS}
 
@@ -161,13 +161,13 @@ class TestLiveReleaseTitleSamples:
 
 
 class TestTrackerQualitySymmetry:
-    """c411/tr4ker surface the SAME quality tokens on a shared title."""
+    """c411/draupnirr surface the SAME quality tokens on a shared title."""
 
     @pytest.mark.parametrize("title", _SHARED_TITLES)
     def test_all_clients_agree_with_shared_parser(self, title: str) -> None:
         """Each client's _parse_item surfaces the same tokens as the shared parser."""
         expected = {f: parse_title_quality(title).get(f) for f in _QUALITY_FIELDS}
-        assert _tr4ker_result_quality(title) == expected
+        assert _draupnirr_result_quality(title) == expected
         assert _c411_result_quality(title) == expected
 
     def test_every_client_parses_quality_tokens(self) -> None:
@@ -176,7 +176,7 @@ class TestTrackerQualitySymmetry:
         The historical regression (one client dropped every quality token,
         silently starving the ranker) is pinned here on the newest client.
         """
-        quality = _tr4ker_result_quality(_SHARED_TITLES[0])
+        quality = _draupnirr_result_quality(_SHARED_TITLES[0])
         assert quality["resolution"] == "2160p"
         assert quality["codec"] == "H265"
         assert quality["source"] is not None
