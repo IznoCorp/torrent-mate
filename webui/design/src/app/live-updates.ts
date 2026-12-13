@@ -17,7 +17,7 @@
 // WHY THE INVALIDATION IS APPLIED HERE AND NOT IN `lib/relay.ts`. A relay that
 // knew what a query key was would be a relay coupled to the cache library. It
 // hands out events; this decides what they mean.
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 
 import type { LiveRule } from "../lib/live-rule";
 import { subscribeToEvents, type RelayEvent } from "../lib/relay-events";
@@ -42,6 +42,12 @@ import { trackersLiveRules } from "../features/trackers/live";
 // library, and this is an installed application nobody reloads for days.
 // A diagnostic bounded to nothing is a leak.
 const UNMATCHED_KEPT = 200;
+
+// HOW LONG A REPLAY MUST BE QUIET BEFORE WHAT IT COLLECTED IS ASKED. The end of
+// a replay is the hello's head, but the server may not send that entry (rights
+// filter it), so quiet is the backstop: a read is never held longer than this
+// after the last replayed event. A frame arrives in well under it.
+const REPLAY_QUIET_MS = 250;
 
 /** The most recent events that arrived and matched no rule. */
 let unmatched: string[] = [];
@@ -97,7 +103,26 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     }
   }
 
+  // WHAT A REPLAY HAS ASKED FOR, once per key. Asking the same read again
+  // CANCELS the request in flight and starts another, so a reconnect replaying
+  // N events used to cost N requests per key (prod, 2026-12-12: ~1,000 in two
+  // minutes, until the request budget ran out). A replayed event is idempotent
+  // work — what it changed is already on the server — so the burst is answered
+  // once, when it is over.
+  const replayed = new Map<string, readonly unknown[]>();
+  let quiet: ReturnType<typeof setTimeout> | null = null;
+  const settleReplay = (): void => {
+    if (quiet !== null) clearTimeout(quiet);
+    quiet = null;
+    const keys = [...replayed.values()];
+    replayed.clear();
+    for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
+  };
+
   subscribeToEvents((event: RelayEvent) => {
+    // A LIVE EVENT ENDS THE REPLAY: what the replay collected is asked first,
+    // so the order the server wrote them in is the order of the requests.
+    if (event.replay !== true && replayed.size > 0) settleReplay();
     const matched = byType.get(event.type);
     let claimed = false;
     for (const rule of matched ?? []) {
@@ -105,8 +130,13 @@ export function installLiveUpdates(queryClient: QueryClient): void {
       if (rule.when !== undefined && !rule.when(event.data)) continue;
       claimed = true;
       for (const key of rule.keys) {
-        void queryClient.invalidateQueries({ queryKey: key });
+        if (event.replay === true) replayed.set(hashKey(key), key);
+        else void queryClient.invalidateQueries({ queryKey: key });
       }
+    }
+    if (event.replay === true && replayed.size > 0) {
+      if (quiet !== null) clearTimeout(quiet);
+      quiet = setTimeout(settleReplay, REPLAY_QUIET_MS);
     }
     // AN EVENT EVERY PREDICATE REFUSED IS AS UNCLAIMED AS ONE NO RULE NAMES,
     // and it used to be counted as neither. The count answered for the

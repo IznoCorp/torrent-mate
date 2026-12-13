@@ -39,6 +39,7 @@ const PONG_FRAME = "pong";
 // which is what makes this branch reachable at all. Closing before accept would
 // give a browser an opaque 1006 and this code would be dead in production.
 import { SERVER_BASE } from "./server-base";
+import { isNewerCursor } from "./stream-cursor";
 import {
   backoffFor,
   isLost,
@@ -53,6 +54,7 @@ export { readLimits, setLimits };
 import {
   adoptCursor,
   announce,
+  beginReplay,
   readCursor,
   resetCursor,
   unblockCursor,
@@ -177,7 +179,13 @@ function receive(raw: string): void {
     // A FRESH CONNECTION IS ABOUT TO REPLAY from wherever the cursor stopped,
     // so a freeze from the previous one is spent.
     unblockCursor();
-    if (typeof data.last_id === "string") adoptCursor(data.last_id);
+    if (typeof data.last_id === "string") {
+      // WHAT FOLLOWS UP TO THE HEAD IS A REPLAY when a cursor is held and the
+      // head is past it; listeners are told, so they answer a burst once.
+      const held = readCursor();
+      if (held !== null && isNewerCursor(data.last_id, held)) beginReplay(data.last_id);
+      adoptCursor(data.last_id);
+    }
     reportCondition({
       condition: "connected",
       attempts: 0,
