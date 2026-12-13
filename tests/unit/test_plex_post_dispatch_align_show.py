@@ -194,9 +194,10 @@ def test_a_tvdb_id_plex_resolves_to_two_candidates_is_never_guessed_and_is_logge
         None,
         "<tvshow><title>X</title></tvshow>",
         '<tvshow><uniqueid type="tmdb" default="true">299939</uniqueid></tvshow>',
+        '<tvshow><uniqueid type="tvdb" default="true">0</uniqueid></tvshow>',
         "<tvshow><uniqueid type=",
     ],
-    ids=["no-nfo", "no-id", "tmdb-only", "unparseable"],
+    ids=["no-nfo", "no-id", "tmdb-only", "zero-id", "unparseable"],
 )
 def test_a_folder_without_a_tvdb_id_in_its_nfo_asks_nothing_of_plex(tmp_path: Path, nfo: str | None) -> None:
     """No NFO tvdb id (even with a ``.plexmatch`` naming one): nothing beyond the refresh is asked."""
