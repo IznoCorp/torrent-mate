@@ -14,6 +14,11 @@ export type RelayEvent = {
   id: string;
   type: string;
   data: Record<string, unknown>;
+  /**
+   * Set by `announce`, never by the transport: the event is part of the replay a
+   * reconnect asked for, not something that happened since the hello.
+   */
+  replay?: true;
 };
 
 /** What a listener is handed for every event that arrives. */
@@ -26,6 +31,9 @@ let cursor: string | null = null;
 // Whether an event has failed to reach every listener. Once one has, the cursor
 // STOPS — see `announce`.
 let blocked = false;
+// The newest entry the server named at the hello of a connection that is
+// replaying: an event up to it is part of the replay, one after it is live.
+let replayUntil: string | null = null;
 
 /**
  * Hands one event to everyone listening, then records where we got to.
@@ -62,10 +70,16 @@ let blocked = false;
  * @param event What arrived.
  */
 export function announce(event: RelayEvent): void {
+  // A REPLAY IS TOLD APART HERE, where the cursor is, so no listener has to
+  // know what a hello is. Listeners still see every event once; they may now
+  // also see that it is a replayed one, which is the fact that lets a burst of
+  // thousands be answered once per read instead of once per event.
+  const stamped: RelayEvent =
+    replayUntil !== null && !isNewerCursor(event.id, replayUntil) ? { ...event, replay: true } : event;
   let delivered = true;
   for (const listener of [...listeners]) {
     try {
-      listener(event);
+      listener(stamped);
     } catch {
       delivered = false;
     }
@@ -109,6 +123,19 @@ export function adoptCursor(position: string): void {
 }
 
 /**
+ * Says that the events now arriving, up to a position, are a replay.
+ *
+ * Called at a hello, and only when this client held a cursor older than the
+ * position the hello names: a client with none is not replayed, it is told
+ * where the stream stands.
+ *
+ * @param head The id of the stream's newest entry, as the hello names it.
+ */
+export function beginReplay(head: string): void {
+  replayUntil = head;
+}
+
+/**
  * Lets the cursor advance again, because a fresh connection is replaying.
  *
  * Called when a hello arrives. The replay from the frozen id re-delivers the
@@ -123,6 +150,7 @@ export function unblockCursor(): void {
 export function resetCursor(): void {
   cursor = null;
   blocked = false;
+  replayUntil = null;
 }
 
 /**
