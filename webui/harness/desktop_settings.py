@@ -33,7 +33,7 @@ STATES = (
     "settings-read-only", "settings-restart",
     "ranking-editor", "ranking-editor-loading", "ranking-editor-error", "ranking-editor-saving",
     "ranking-editor-save-conflict",
-    "profile", "screen-profile", "profile-household", "profile-guest", "profile-ceiling", "profile-preprod",
+    "profile", "screen-profile", "profile-household", "profile-guest", "profile-ceiling", "profile-ceiling-some",
     "accounts-roster", "accounts-roles", "accounts-forbidden", "no-access", "not-found",
 )
 PANELS = (

@@ -8,7 +8,7 @@ DESIGN maquette-l18 § 3.7, § 5 (R-L18-o, R-L18-b's source holds).
    « ＋ », no lever in Système, no selection in the Médiathèque, no switch on Trackers, no field
    in Réglages, no « Corriger » on a settled decision; forcing a run answers 403; the page says
    « lecture seule » once.
-3. PREPROD — ONLY WHAT THE LIST NAMES: with `library.delete` alone forbidden, the media sheet
+3. A PARTIAL CEILING — ONLY WHAT THE LIST NAMES: with `library.delete` alone forbidden, the media sheet
    keeps « Re-scraper » and loses « Supprimer », forcing the delete answers 403 and the rescrape
    does not, and the notice names the forbidden right rather than saying « lecture seule ».
 """
@@ -98,18 +98,18 @@ async def main():
         journal.check("R-L18-o: a setting offers no field on the read-only instance",
                       not await page.evaluate(PRESENT, '#sheet [data-part="field"]:not([data-read-only])'))
 
-        await go("ceiling-preprod")
+        await go("ceiling-some")
         sheet = await page.evaluate("""() => ({ rescrape: !!document.querySelector('[data-rescrape]'),
           remove: !!document.querySelector('[data-part="sheet/action"][data-del]') })""")
-        journal.check("preprod: the sheet keeps « Re-scraper » and loses « Supprimer »",
+        journal.check("partial ceiling: the sheet keeps « Re-scraper » and loses « Supprimer »",
                       sheet["rescrape"] and not sheet["remove"], str(sheet))
         notice = await page.evaluate(NOTICE)
-        journal.check("preprod: the notice names the forbidden right, not « lecture seule »",
+        journal.check("partial ceiling: the notice names the forbidden right, not « lecture seule »",
                       notice and "supprimer de la médiathèque" in notice and "lecture seule" not in notice, str(notice))
         statuses = await page.evaluate("""async () => ({
           remove: (await fetch('/api/v1/library/items', { method: 'DELETE', body: JSON.stringify({ titles: [] }) })).status,
           rescrape: (await fetch('/api/v1/media/tmdb/1/rescrape', { method: 'POST', body: '{}' })).status })""")
-        journal.check("preprod: forcing the delete answers 403, the rescrape does not",
+        journal.check("partial ceiling: forcing the delete answers 403, the rescrape does not",
                       statuses["remove"] == 403 and statuses["rescrape"] != 403, str(statuses))
 
         journal.check("no JS error", not errors, str(errors))
