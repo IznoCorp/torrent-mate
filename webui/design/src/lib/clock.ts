@@ -208,3 +208,17 @@ export function epochOfDay(date: string): number {
   const [year, month, day] = date.split("-").map(Number);
   return Date.UTC(year, month - 1, day, NOON_UTC) / 1000;
 }
+
+/**
+ * A calendar date as the sheet writes it: the day, the month's short name, the year.
+ *
+ * @param iso The date, as `YYYY-MM-DD`.
+ * @returns The written date, or null when there is none — an announced episode
+ *     often has no air date yet, and the caller decides what to show instead.
+ */
+export function dateLabel(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const [year, month, day] = iso.split("-").map(Number);
+  const names = i18next.t("common.monthsShort", { returnObjects: true }) as string[];
+  return `${day} ${names[month - 1]} ${year}`;
+}

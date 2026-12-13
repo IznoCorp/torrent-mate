@@ -7,7 +7,7 @@
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
-import { dateLabel } from "../media/format";
+import { dateLabel } from "../../lib/clock";
 import type { FollowSubject } from "./types";
 
 /** The tone of a status chip, by status token. */
