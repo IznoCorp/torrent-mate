@@ -464,11 +464,12 @@ def _to_search_result(candidate: "RankedResult") -> MediaSearchResult:
 
 
 def _derive_tvdb_unresolved(fs: FollowedSeries) -> bool:
-    """Whether an active show is inert for lack of a TVDB id.
+    """Whether an active show is inert for lack of any series id.
 
-    Episode detection (``poll_known``) skips any series without a ``tvdb_id``, so
-    an ACTIVE show whose ``media_ref`` has none is inert — it will never detect an
-    episode. Derived from state (not a create-time flag) so it is honest on EVERY
+    Episode detection (``poll_catalog``) polls a show through TVDB with its
+    ``tvdb_id``, or through TMDB with its ``tmdb_id`` when it has no TVDB id (a
+    show TMDB alone knows). Only an ACTIVE show whose ``media_ref`` holds neither
+    id is inert — it will never detect an episode. Derived from state (not a create-time flag) so it is honest on EVERY
     surface — create, reactivate, the pause/resume toggle, and the list — never a
     silently inert follow (§méthode). Movies and paused follows are never flagged.
 
@@ -476,9 +477,9 @@ def _derive_tvdb_unresolved(fs: FollowedSeries) -> bool:
         fs: The followed-series domain object.
 
     Returns:
-        ``True`` iff *fs* is an active show with no TVDB id.
+        ``True`` iff *fs* is an active show with neither a TVDB nor a TMDB id.
     """
-    return fs.kind == "show" and fs.active and fs.media_ref.tvdb_id is None
+    return fs.kind == "show" and fs.active and fs.media_ref.tvdb_id is None and fs.media_ref.tmdb_id is None
 
 
 def _build_followed_item(fs: FollowedSeries, wanted_pending: int) -> FollowedSeriesItem:

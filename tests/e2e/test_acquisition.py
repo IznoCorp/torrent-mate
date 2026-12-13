@@ -733,7 +733,7 @@ class TestFollowByIdTvdbResolution:
     def test_series_unresolved_is_flagged_not_silent(
         self, authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A show whose TVDB can't be resolved is created but flagged (§méthode)."""
+        """A show whose TVDB can't be resolved is created, polled through TMDB, so not flagged."""
         from unittest.mock import MagicMock
 
         tmdb = MagicMock()
@@ -756,7 +756,7 @@ class TestFollowByIdTvdbResolution:
         )
         assert resp.status_code == 201, resp.text
         data = resp.json()
-        assert data["tvdb_unresolved"] is True
+        assert data["tvdb_unresolved"] is False  # TMDB id held: detect polls it through TMDB
         assert data["media_ref"]["tvdb_id"] is None
 
     def test_film_by_tmdb_skips_resolution(self, authed_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
