@@ -2178,8 +2178,13 @@ and sends a single Telegram alert when something is wrong:
    within the lookback window (minus known-benign events).
 3. **Stuck pipeline** — `pipeline.lock` held longer than a run should take.
 
-**Side effects**: `network` (best-effort Telegram alert) — all checks are read-only
-and fail-soft.
+It also keeps the run journal true: a `pipeline_run` row still `running` whose
+process is gone (SIGKILLed, so it finalized nothing) is closed `killed`, ended at its
+last sign of life, with an `error` text naming the reaper
+(`personalscraper/run_reaper.py`). Housekeeping, not an anomaly: no alert, same exit code.
+
+**Side effects**: `network` (best-effort Telegram alert) and `mutate DB` (the stale-run
+sweep above) — the three checks are read-only and fail-soft.
 
 **Exit code**: `0` healthy, `1` when any anomaly is found (so healthchecks.io / PM2
 surface it too).
@@ -2191,7 +2196,13 @@ surface it too).
 **Related**: `watch`
 
 > **PM2 scheduling** (`ecosystem.config.js`): `personalscraper-health-check` runs
-> `health-check` hourly at :15 through [`schedule`](#personalscraper-schedule) (#218).
+> `health-check` hourly (#218).
+>
+> **PM2 cron double fire**: PM2 6's `cron_restart` fires 1–10 s before the minute, re-registers
+> the job and fires again on the minute, stopping the instance the first fire started. Every
+> command the CLI runs for a PM2 cron (env `cron_restart` set by PM2) therefore waits out the
+> minute boundary before it opens a run row (`personalscraper/cron_align.py`), so the second
+> fire stops it asleep and row-less. A cron stopped by SIGINT closes its row `killed`.
 
 ## `personalscraper schedule`
 

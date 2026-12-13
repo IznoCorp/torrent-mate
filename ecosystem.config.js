@@ -83,6 +83,16 @@ module.exports = {
       restart_delay: 60000,
     },
 
+    // PM2 6's cron_restart (croner) DOUBLE-FIRES: the timer fires 1-10 s before the minute
+    // (measured: 1 s in 98 % of 2 692 early starts), the job is re-registered, and its next
+    // occurrence being the very same minute it fires again at :00, stopping the instance the
+    // first fire started (SIGINT, SIGKILL after the 1.6 s default kill_timeout). autorestart
+    // plays no part: it is false and the app has exited. No app below uses cron_restart (the
+    // scheduled jobs run through the supervisor); prod's PM2 crons are guarded in the CLI: a
+    // process PM2 started for a cron (env `cron_restart` set) waits out the minute before it
+    // opens a run row — personalscraper/cron_align.py. Rows an interruption still leaves
+    // `running` are closed `killed` by the hourly health-check — personalscraper/run_reaper.py.
+
     // ---- PREPROD daemon ----
     // The preprod's watcher daemon: triages the preprod's own grabs (ingest, sort, scrape, dispatch
     // into the preprod's roots); reads only the preprod's qBittorrent category (torrent scope).

@@ -19,12 +19,18 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    ``DiskFullWarning`` on the process's bus until its push was asked, once per
    crossing; it is not an anomaly of this report.
 
+It also keeps the run journal true: a ``pipeline_run`` row still ``running`` whose process is
+gone (SIGKILLed, so it finalized nothing) is closed ``killed`` — see
+:mod:`personalscraper.run_reaper`. That is housekeeping, never an anomaly: it does not alert and
+does not change the exit code.
+
 Exit code is 0 when healthy, 1 when any anomaly was found (so healthchecks.io /
 PM2 can surface it too). The push is best-effort and never affects the exit code.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import typer
@@ -34,10 +40,12 @@ from personalscraper.app.jobs import health_check as health_check_job
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import t
-from personalscraper.logger import LOGS_DIR
+from personalscraper.logger import LOGS_DIR, get_logger
 
 if TYPE_CHECKING:
     from personalscraper.cli_state import AppCtx
+
+log = get_logger("health_check")
 
 _check_daemons = health_check_job.check_daemons
 
@@ -68,6 +76,31 @@ def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
     return health_check_job.check_stuck_lock(state.config, max_run_minutes)
 
 
+def _reap_stale_runs(state: AppCtx) -> int:
+    """Close the ``running`` journal rows whose process is gone (never an anomaly).
+
+    Args:
+        state: CLI state carrying the loaded config.
+
+    Returns:
+        The number of rows closed (``0`` on any failure: the sweep is housekeeping, fail-soft).
+    """
+    from personalscraper.run_reaper import reap_stale_runs  # noqa: PLC0415
+
+    config = state.config
+    db_path = getattr(getattr(config, "indexer", None), "db_path", None)
+    if not isinstance(db_path, Path):
+        return 0
+    try:
+        reaped = reap_stale_runs(db_path)
+    except Exception as exc:  # noqa: BLE001 - housekeeping must never crash the health check
+        log.warning("health_check_reap_failed", error=str(exc), exc_info=True)
+        return 0
+    if reaped:
+        log.info("health_check_reaped_runs", count=len(reaped), runs=[r.run_uid for r in reaped])
+    return len(reaped)
+
+
 def _say(anomalies: list[str]) -> None:
     """Print the run's verdict.
 
@@ -93,6 +126,8 @@ def health_check(
 ) -> None:
     """Check daemon liveness + recent log errors + stuck lock; alert on anomalies.
 
+    Also closes the journal rows of runs whose process is gone (housekeeping, no alert).
+
     Exits 0 when healthy, 1 when any anomaly is found (a push sent unless
     ``--no-alert``). Intended to run under PM2 on an hourly cron.
 
@@ -103,6 +138,10 @@ def health_check(
         no_alert: Suppress the push (still logs + exits non-zero).
     """
     state: AppCtx = ctx.obj
+
+    reaped = _reap_stale_runs(state)
+    if reaped:
+        typer.echo(t("cli_core.health_check.reaped", count=reaped))
 
     def detect() -> list[str]:
         return [

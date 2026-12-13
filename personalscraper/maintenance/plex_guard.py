@@ -63,12 +63,16 @@ _PROVIDER_BY_KIND: dict[str, str] = {"movie": "tmdb", "show": "tvdb"}
 _PLACEHOLDER_IDS = frozenset({"", "0", "none"})
 
 #: Post-match verification: how many re-reads, how far apart. The live server
-#: proved the match is eventual-consistent (first re-read still showed the old
-#: guids while Plex had applied the match), so the verification waits a bounded
-#: few seconds — bounded, because a guard that hangs on a broken server would
-#: be the one thing the fail-soft contract forbids.
-_VERIFY_ATTEMPTS = 5
-_VERIFY_DELAY = 0.6
+#: proved the match is eventual-consistent: the first re-read still showed the
+#: old guids while Plex had applied the match, and a SHOW's new guid took about
+#: 20 s to read back (Plex fetches the show's metadata first) — a 2.4 s window
+#: reported ``repair_failed`` for a match that had taken. The window is 30 s
+#: (16 reads, 2 s apart); a repair that took exits on the first read that sees
+#: it, so only a match that really did not take pays the whole wait. Bounded,
+#: because a guard that hangs on a broken server would be the one thing the
+#: fail-soft contract forbids.
+_VERIFY_ATTEMPTS = 16
+_VERIFY_DELAY = 2.0
 
 #: Finding states — a closed set so the CLI and the JSON output speak one
 #: language and the tests can pin the transitions.

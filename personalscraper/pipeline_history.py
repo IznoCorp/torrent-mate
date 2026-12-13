@@ -60,16 +60,18 @@ log = get_logger("pipeline_history")
 #: tail (``output_tail``) keeps the exhaustive detail.
 _MAX_PERSISTED_REASONS = 20
 
-
-#: Close a ``running`` row now.
-_CLOSE_NOW_SQL = "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+#: Close a ``running`` row now (v1's statements, torrent-mate#1204, plus the optional ``error`` text).
+_CLOSE_NOW_SQL = (
+    "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = COALESCE(error, ?) "
+    "WHERE run_uid = ? AND outcome = 'running'"
+)
 
 #: Close a ``running`` row at its last sign of life: the latest end of its steps, else its start
 #: (``json_each`` refuses a malformed text, hence the ``CASE``).
 _CLOSE_AT_LAST_SIGN_SQL = (
     "UPDATE pipeline_run SET ended_at = MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at'))"
     " FROM json_each(CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at)),"
-    " outcome = ? WHERE run_uid = ? AND outcome = 'running'"
+    " outcome = ?, error = COALESCE(error, ?) WHERE run_uid = ? AND outcome = 'running'"
 )
 
 #: Library DB paths this process failed to ensure: reported once, then every write skips silently.
@@ -479,7 +481,14 @@ class PipelineRunWriter:
             except Exception:
                 pass
 
-    def close_abandoned(self, run_uid: str, outcome: str, *, at_last_sign: bool = False) -> bool:
+    def close_abandoned(
+        self,
+        run_uid: str,
+        outcome: str,
+        *,
+        at_last_sign: bool = False,
+        error: str | None = None,
+    ) -> bool:
         """Close the row of a run whose process died before finalizing it.
 
         Only a row still ``running`` is written: what the process recorded itself stands. A store
@@ -491,6 +500,8 @@ class PipelineRunWriter:
             at_last_sign: End it at its last sign of life — the latest end of its steps, else its
                 start — instead of now: a row found long after its process died would otherwise
                 read a run of days.
+            error: Optional text recorded in the row's ``error`` column, kept when the row already
+                carries one (the stale-run reaper says why it closed the row).
 
         Returns:
             ``True`` when this call closed the row.
@@ -499,9 +510,9 @@ class PipelineRunWriter:
             return False
         params: tuple[object, ...]
         if at_last_sign:
-            statement, params = _CLOSE_AT_LAST_SIGN_SQL, (outcome, run_uid)
+            statement, params = _CLOSE_AT_LAST_SIGN_SQL, (outcome, error, run_uid)
         else:
-            statement, params = _CLOSE_NOW_SQL, (time.time(), outcome, run_uid)
+            statement, params = _CLOSE_NOW_SQL, (time.time(), outcome, error, run_uid)
         try:
             conn = self._connect()
             closed = conn.execute(statement, params).rowcount

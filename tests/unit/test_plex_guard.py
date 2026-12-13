@@ -419,6 +419,52 @@ class TestRepair:
         assert by_item[210743].state == STATE_REPAIR_FAILED
         assert result.repaired_count == 0
 
+    def test_slow_plex_match_is_verified_within_the_retry_window(
+        self, db_conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A match Plex takes ~20 s to publish is reported repaired, not repair_failed.
+
+        Live case (Nus & Culottes): ``match_applied`` then ``repair_failed``, while
+        Plex showed the canonical guid about 20 s later — a show's metadata has to
+        be fetched before the new guid reads back. The clock below is virtual:
+        ``sleep`` advances it, and the guid appears only ``publish_delay`` virtual
+        seconds after the PUT, so the test measures the length of the retry
+        window, not the wall clock.
+        """
+        publish_delay = 20.0
+        clock: dict[str, float | None] = {"now": 0.0, "put_at": None}
+
+        def virtual_sleep(seconds: float) -> None:
+            clock["now"] = (clock["now"] or 0.0) + seconds
+
+        monkeypatch.setattr("personalscraper.maintenance.plex_guard.time.sleep", virtual_sleep)
+        item_url = "http://localhost:32400/library/metadata/210743"
+        wrong_item = _routes(gentlemen_guid="imdb://tt30141774")[("GET", item_url)]
+        right_item = _routes(gentlemen_guid="tmdb://522627")[("GET", item_url)]
+        base_routes = _routes(gentlemen_guid="imdb://tt30141774")
+
+        def item_route() -> Any:
+            put_at = clock["put_at"]
+            published = put_at is not None and (clock["now"] or 0.0) - put_at >= publish_delay
+            return (right_item if published else wrong_item)()
+
+        def match_route() -> _FakeResponse:
+            clock["put_at"] = clock["now"]
+            return _FakeResponse(200, {})
+
+        session = _FakeSession(
+            {
+                **base_routes,
+                ("GET", item_url): item_route,
+                ("PUT", f"{item_url}/match"): match_route,
+            }
+        )
+        result = run_plex_guard(client=_client(session), connection=db_conn, repair=True, now="2026-08-25T00:00:00Z")
+
+        by_item = {f.item_id: f for f in result.findings}
+        assert by_item[210743].state == STATE_REPAIRED
+        assert result.repaired_count == 1
+
     def test_ambiguous_candidates_are_never_applied(self, db_conn: sqlite3.Connection) -> None:
         """Two candidates ⇒ no repair, in BOTH modes — applying one would be a guess."""
         two_candidates = {
@@ -512,6 +558,27 @@ class TestCliRegistration:
         assert result.exit_code == 0, result.output
         assert "--repair" in result.output
         assert "--item-id" in result.output
+
+    def test_invoked_command_reaches_its_body(self) -> None:
+        """Running the command (not ``--help``) must get past the boundary.
+
+        ``boundary._run`` reads the Typer context from ``args[0]`` or
+        ``kwargs["ctx"]``; Typer passes it BY KEYWORD under the parameter's own
+        name, so a context parameter named anything but ``ctx`` made every real
+        run die with ``AttributeError: 'NoneType' object has no attribute 'obj'``
+        before the command body ran (``--help`` never reaches the boundary).
+        """
+        from typer.testing import CliRunner
+
+        from personalscraper.cli import app
+
+        result = CliRunner().invoke(app, ["plex-guard"])
+        assert not isinstance(result.exception, AttributeError), repr(result.exception)
+        # The body ran far enough to print its own precondition message
+        # (no indexer DB / no Plex token in the test environment) or the report.
+        assert any(
+            marker in result.output for marker in ("Indexer DB not found", "No Plex token", "Plex match coherence")
+        ), result.output
 
 
 # ---------------------------------------------------------------------------

@@ -83,9 +83,11 @@
     "lookback_help": "Fenêtre des erreurs récentes.",
     "max_run_help": "Âge d'un verrou tenu au-delà duquel il est jugé bloqué.",
     "no_alert_help": "N'envoie pas la notification push (vérification seule).",
+    "reaped_one": "health-check : {{count}} ligne de run périmée fermée (processus disparu)",
+    "reaped_other": "health-check : {{count}} lignes de run périmées fermées (processus disparu)",
     "ok": "health-check : OK",
     "anomalies": "health-check : ANOMALIES\n{{anomalies}}",
-    "help": "Vérifie la vivacité des démons, les erreurs récentes des journaux et un verrou bloqué ; alerte en cas d'anomalie.\n\nSort avec le code 0 quand tout va bien, 1 dès qu'une anomalie est trouvée (notification push envoyée sauf avec\n``--no-alert``). Prévu pour tourner sous PM2 avec une tâche cron horaire.\n\nArgs:\n    ctx: Contexte Typer portant la configuration chargée dans ``ctx.obj``.\n    lookback_minutes: Fenêtre d'analyse des erreurs récentes.\n    max_run_minutes: Âge du verrou au-delà duquel le pipeline est considéré bloqué.\n    no_alert: Supprime la notification push (journalise et sort toujours avec un code non nul)."
+    "help": "Vérifie la vivacité des démons, les erreurs récentes des journaux et un verrou bloqué ; alerte en cas d'anomalie.\n\nFerme aussi les lignes du journal des runs dont le processus a disparu (entretien, sans alerte).\n\nSort avec le code 0 quand tout va bien, 1 dès qu'une anomalie est trouvée (notification push envoyée sauf avec\n``--no-alert``). Prévu pour tourner sous PM2 avec une tâche cron horaire.\n\nArgs:\n    ctx: Contexte Typer portant la configuration chargée dans ``ctx.obj``.\n    lookback_minutes: Fenêtre d'analyse des erreurs récentes.\n    max_run_minutes: Âge du verrou au-delà duquel le pipeline est considéré bloqué.\n    no_alert: Supprime la notification push (journalise et sort toujours avec un code non nul)."
   },
   "init_config": {
     "example_missing": "Répertoire modèle introuvable : {{example}}",

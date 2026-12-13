@@ -33,7 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from personalscraper.acquire._stall import StallVerdict, classify_stall
+from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S, StallVerdict, classify_stall
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
@@ -47,9 +47,10 @@ if TYPE_CHECKING:
 log = get_logger("acquire.reswitch")
 
 # Default hard deadline: a torrent stalled longer than this is declared dead even
-# when swarm health is unknown. A dead swarm (0 known seeds, 0 % progress) is
-# switched immediately regardless — this only bounds the "stuck despite a swarm"
-# case so a genuinely slow-but-alive download is given real time first.
+# when swarm health is unknown. A dead swarm (0 known seeds, 0 % progress, older
+# than ``DEAD_SWARM_MIN_AGE_S``) is switched early regardless — this only bounds
+# the "stuck despite a swarm" case so a genuinely slow-but-alive download is
+# given real time first.
 DEFAULT_DEAD_AFTER_S = 2 * 60 * 60  # 2 hours
 
 
@@ -116,6 +117,7 @@ def reswitch_stalled(
     event_bus: EventBus,
     scope: ClientScope | None,
     dead_after_s: float = DEFAULT_DEAD_AFTER_S,
+    dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
 ) -> ReswitchSummary:
     """Switch every dead-stalled grabbed release for a fresh one (reswitch #342).
 
@@ -128,6 +130,8 @@ def reswitch_stalled(
             trace, never optional).
         dead_after_s: Hard deadline past which a still-stalled torrent is dead
             even with an unknown swarm.
+        dead_swarm_min_age_s: Age from which a tracker's confirmed 0 seeds
+            counts as a dead swarm; a younger torrent waits.
         scope: REQUIRED — what this instance owns in a shared client, or ``None`` (the whole
             client, as before); never defaulted, so a caller
             cannot silently act unscoped. Under a scope a stored hash whose torrent sits
@@ -161,7 +165,8 @@ def reswitch_stalled(
             continue
         checked += 1
         age = _grabbed_age_s(item, row.last_search_at or row.enqueued_at, now)
-        if classify_stall(item, age, dead_after_s=dead_after_s) is not StallVerdict.STALLED_DEAD:
+        verdict = classify_stall(item, age, dead_after_s=dead_after_s, dead_swarm_min_age_s=dead_swarm_min_age_s)
+        if verdict is not StallVerdict.STALLED_DEAD:
             continue
 
         reason = _dead_reason(item)

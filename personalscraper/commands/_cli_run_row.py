@@ -84,16 +84,18 @@ class CliRunRecorder:
         except Exception as exc:  # noqa: BLE001 — observability must never crash the CLI
             log.warning("acquire_run_counts_failed", run_uid=self.run_uid, error=str(exc))
 
-    def finalize(self, *, error: str | None = None) -> None:
+    def finalize(self, *, error: str | None = None, outcome: str | None = None) -> None:
         """Finalize the self-owned row (no-op for an externally-owned row).
 
         Args:
             error: The failure description, or ``None`` on success.
+            outcome: Force the outcome (``'killed'`` for an interrupt); default ``error`` when
+                ``error`` is given, else ``success``.
         """
         if self._writer is None or not self._owns_row:
             return
         try:
-            self._writer.finalize(self.run_uid, "error" if error else "success", error=error)
+            self._writer.finalize(self.run_uid, outcome or ("error" if error else "success"), error=error)
         except Exception as exc:  # noqa: BLE001 — observability must never crash the CLI
             log.warning("acquire_run_finalize_failed", run_uid=self.run_uid, error=str(exc))
 
@@ -144,6 +146,10 @@ def cli_run_row(config: Config, command: str) -> Iterator[CliRunRecorder]:
     recorder = CliRunRecorder(writer, run_uid, command, owns_row)
     try:
         yield recorder
+    except KeyboardInterrupt:
+        # PM2 stops an app with SIGINT: a stopped run is ``killed`` (as ``run_journal`` says), not a failure.
+        recorder.finalize(error="KeyboardInterrupt", outcome="killed")
+        raise
     except BaseException as exc:
         recorder.finalize(error=str(exc) or type(exc).__name__)
         raise

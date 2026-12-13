@@ -8,6 +8,7 @@ instance and is neither read as ours nor deleted.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -60,6 +61,8 @@ def _dead(info_hash: str, category: str) -> TorrentItem:
         state="stalledDL",
         category=category,
         swarm_seeds=0,
+        # Added long past the reswitch grace for a fresh torrent (torrent-mate#1256).
+        added_on=datetime(2026, 1, 1, tzinfo=UTC),
     )
 
 

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 @handle_cli_errors
 @boundary(needs="db-read", staging=False)
 def plex_guard(
-    context: typer.Context,
+    ctx: typer.Context,
     repair: bool = typer.Option(False, "--repair", help=t("cli_acquisition.plex_guard.repair_help")),
     item_id: list[int] | None = typer.Option(
         None,

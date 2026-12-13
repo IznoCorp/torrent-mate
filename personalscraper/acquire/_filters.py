@@ -430,7 +430,13 @@ def filter_to_episode(
                     year_window=year_window,
                 )
                 continue
-            if guard_active and parsed_title and not any(_titles_match(parsed_title, t) for t in known_titles):
+            if (
+                guard_active
+                and parsed_title
+                and not _names_wanted_title(
+                    parsed_title, parsed_year, known_titles, year_window is not None and _original_title_known(titles)
+                )
+            ):
                 log.debug(
                     "acquire.filter.episode_title_mismatch",
                     title=r.title,
@@ -582,7 +588,13 @@ def filter_to_season(
                     year_window=year_window,
                 )
                 continue
-            if guard_active and parsed_title and not any(_titles_match(parsed_title, t) for t in known_titles):
+            if (
+                guard_active
+                and parsed_title
+                and not _names_wanted_title(
+                    parsed_title, parsed_year, known_titles, year_window is not None and _original_title_known(titles)
+                )
+            ):
                 log.debug(
                     "acquire.filter.season_title_mismatch",
                     title=title,
@@ -713,7 +725,9 @@ def filter_to_movie(
         parsed_title, parsed_year = _parse_release_identity(r.title)
         # NB: with no known title the ``all(...)`` is vacuously True and every
         # parseable release drops — the documented fail-closed contract.
-        if parsed_title and not any(_titles_match(parsed_title, t) for t in known_titles):
+        if parsed_title and not _names_wanted_title(
+            parsed_title, parsed_year, known_titles, year is not None and _original_title_known(titles)
+        ):
             continue
         if year is not None and parsed_year is not None and abs(parsed_year - year) > 1:
             continue
@@ -844,6 +858,95 @@ def _titles_match(release_title: str, wanted_title: str) -> bool:
         _words_cover(wanted_words, release_words)
         and fuzz.token_sort_ratio(release_text, wanted_text) >= _EXTRA_WORDS_SIMILARITY_THRESHOLD
     )
+
+
+#: Words a release may drop from the wanted title without changing which media it
+#: names: the articles (``Camarades`` for « Les Camarades »). A year (« Scrubs
+#: (2026) ») is the other one, tested apart.
+_ARTICLE_WORDS = frozenset({"le", "la", "les", "l", "un", "une", "des", "the", "a", "an"})
+
+_YEAR_WORD = re.compile(r"(?:19|20)\d\d")
+
+
+def _drops_distinct_words(release_title: str, wanted_title: str) -> bool:
+    """Tell whether a release is the wanted title cut short of its subtitle.
+
+    A release that names only the first words of a longer title is the PARENT of
+    what is wanted when the words it leaves out are a subtitle:
+    ``The.Walking.Dead`` for « The Walking Dead: Daryl Dixon »,
+    ``La.Casa.De.Papel`` for « La casa de papel : Corée ». An article or a year
+    left out changes nothing, and neither do words dropped from the front
+    (``Show`` for « Test Show »), which no parent show is made of.
+
+    Args:
+        release_title: The release's parsed title.
+        wanted_title: One known title of the wanted media, matched by
+            :func:`_titles_match`.
+
+    Returns:
+        ``True`` when the release's words are the first words of *wanted_title*
+        and a word that is neither an article nor a year follows.
+    """
+    release_words = _title_words(release_title)
+    wanted_words = _title_words(wanted_title)
+    if wanted_words[: len(release_words)] != release_words:
+        return False
+    return any(
+        word not in _ARTICLE_WORDS and not _YEAR_WORD.fullmatch(word) for word in wanted_words[len(release_words) :]
+    )
+
+
+def _original_title_known(titles: Sequence[str | None] | None) -> bool:
+    """Tell whether the caller resolved BOTH titles of the follow, display and original.
+
+    The callers pass ``[title, original_title]``, ``None`` standing for a title
+    not resolved yet. With the original title unknown, a follow holds only its
+    localized title, whose subtitle a release often drops (``The.Rookie`` for
+    « The Rookie : Le Flic de Los Angeles », #1252): a shorter release is then no
+    evidence of a parent show, and the guard keeps it.
+
+    Args:
+        titles: The *titles* argument of the filter.
+
+    Returns:
+        ``True`` when at least two titles were given and none is empty.
+    """
+    return titles is not None and len(titles) >= 2 and all(titles)
+
+
+def _names_wanted_title(
+    parsed_title: str,
+    parsed_year: int | None,
+    known_titles: Sequence[str],
+    year_wanted: bool,
+) -> bool:
+    """Tell whether a release's parsed identity names the wanted media.
+
+    The title must match a known title (:func:`_titles_match`). When it matches
+    only by leaving out words that tell the media apart (:func:`_drops_distinct_words`)
+    and the wanted year is known and the follow's original title is known too
+    (*year_wanted* carries both), the release must name a year: the year check
+    that follows (movie year, season window) then decides whether it is the right
+    one. A yearless release of the parent show, which a spin-off's title contains,
+    proves nothing about the spin-off.
+
+    Args:
+        parsed_title: The release's parsed title.
+        parsed_year: The release's parsed year, or ``None``.
+        known_titles: Every known title of the wanted media.
+        year_wanted: Whether the caller holds a year (movie) or window (season,
+            episode) to check the release against, and the follow's original
+            title is known (:func:`_original_title_known`).
+
+    Returns:
+        ``True`` when the release may be the wanted media.
+    """
+    matching = [t for t in known_titles if _titles_match(parsed_title, t)]
+    if not matching:
+        return False
+    if parsed_year is not None or not year_wanted:
+        return True
+    return any(not _drops_distinct_words(parsed_title, t) for t in matching)
 
 
 def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[int, int] | None:
