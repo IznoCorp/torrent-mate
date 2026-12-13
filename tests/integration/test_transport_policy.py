@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 import responses
+import tenacity
 
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.transport._auth import ApiKeyAuth, NoAuth
@@ -64,6 +65,43 @@ class TestRetryBehavior:
         assert isinstance(result, dict)
         assert result["ok"] is True
         assert len(responses.calls) == 3
+
+
+class TestRetryAfterHonoured:
+    """A 429 that names its delay is waited out, not retried at the backoff pace."""
+
+    @responses.activate
+    def test_waits_the_delay_named_in_the_body(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """C411 answers 429 « Retry in 29 seconds » in an XML body, no header.
+
+        Before the fix the retry slept the 0.001-0.01 s backoff and was refused again until
+        the attempts ran out; it must sleep the 29 s the tracker named (plus the margin),
+        then succeed, and never wait longer than ``max_retry_after`` for one attempt.
+        """
+        url = f"{BASE}/api"
+        rate_limited = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<error code="500" description="Rate limit exceeded. Retry in 29 seconds." />'
+        )
+        responses.add(responses.GET, url, body=rate_limited, status=429)
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+        slept: list[float] = []
+        # tests/conftest.py makes every Retrying sleep a no-op; record its sleeps instead.
+        original_init = tenacity.Retrying.__init__
+
+        def _recording_init(self: tenacity.Retrying, *args: Any, **kwargs: Any) -> None:
+            original_init(self, *args, **kwargs)
+            self.sleep = slept.append
+
+        monkeypatch.setattr(tenacity.Retrying, "__init__", _recording_init)
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        result = transport.get("/api")
+        transport.close()
+
+        assert result == {"ok": True}
+        assert slept == [30.0]
+        assert len(responses.calls) == 2
 
 
 class TestCircuitBreaker:
