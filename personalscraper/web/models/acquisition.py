@@ -126,6 +126,11 @@ class FollowedSeriesItem(BaseModel):
     #: can never degrade the card; it only tells « À jour » (caught up, more to
     #: come) from « Terminé » (caught up, nothing left).
     announced_count: int | None = None
+    #: The earliest upcoming air date (ISO ``YYYY-MM-DD``) of a follow whose
+    #: episodes are ALL still ahead — the date its « Annoncé » card shows. ``None``
+    #: whenever the follow has an aired episode (the card then reads one of the
+    #: aired-catalogue statuses) or no future episode at all.
+    first_announced_date: str | None = None
     #: The provider's raw production status for the series (TVDB « Continuing »
     #: / « Ended », TMDB « Returning Series » / « Ended » / « Canceled »), or
     #: ``None`` when never polled. Served raw so the UI can say WHY a series

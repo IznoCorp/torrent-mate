@@ -22,7 +22,12 @@ import pytest
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
-from personalscraper.web.acquisition.truth import FollowTruth, compute_follow_truth, compute_movie_truth
+from personalscraper.web.acquisition.truth import (
+    FollowTruth,
+    compute_announced_facts,
+    compute_follow_truth,
+    compute_movie_truth,
+)
 from personalscraper.web.models.acquisition import FollowedSeriesItem, MediaRefResponse, MovieFacts
 
 
@@ -518,6 +523,38 @@ def test_only_future_episodes_read_unverified(acquire_conn: sqlite3.Connection) 
     )
 
     assert truth == FollowTruth(), "only-future cache is no aired catalog → all-None sentinel"
+
+
+def test_only_future_episodes_read_announced_with_the_first_air_date(acquire_conn: sqlite3.Connection) -> None:
+    """Prod follow 48 (Harry Potter): every episode is ahead → « Annoncé » + the first date.
+
+    Operator ruling 2026-12-13: a follow whose catalogue holds ONLY future
+    episodes reads ``announced`` carrying the earliest upcoming air date — not
+    the « Non vérifié » of the old « no aired catalogue → unverified » rule.
+    """
+    today = date(2024, 6, 15)
+    _seed_aired_dated(acquire_conn, [(1, 2, "2025-02-01"), (1, 1, "2025-01-01")])
+
+    truth = compute_follow_truth(acquire_conn, _StubChecker(set()), followed_id=1, media_ref=REF, today=today)
+    assert truth.aired_count is None, "nothing has aired yet"
+    announced = compute_announced_facts(acquire_conn, followed_id=1, today=today)
+    assert announced is not None
+
+    item = FollowedSeriesItem(
+        id=1,
+        title="Harry Potter",
+        media_ref=MediaRefResponse(tvdb_id=403245),
+        active=True,
+        kind="show",
+        added_at=1750000000.0,
+        wanted_pending=0,
+        wanted_grabbed=0,
+        aired_count=truth.aired_count,
+        announced_count=announced.count,
+        first_announced_date=announced.first_air_date,
+    )
+    assert item.status == "announced"
+    assert item.first_announced_date == "2025-01-01"
 
 
 # ── acq-escalade / incident 2026-08-04 — l'épisode absorbé suit SA saison ──

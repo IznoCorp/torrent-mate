@@ -38,7 +38,7 @@ import {
   type MediaKind,
 } from "./meta";
 
-/** The eight card statuses the backend serves (schema.d.ts truth). */
+/** The nine card statuses the backend serves (schema.d.ts truth). */
 const FOLLOW_STATUSES: readonly FollowStatus[] = [
   "disabled",
   "verifying",
@@ -46,6 +46,7 @@ const FOLLOW_STATUSES: readonly FollowStatus[] = [
   "acquiring",
   "pending",
   "unverified",
+  "announced",
   "up_to_date",
   "ended",
 ];

@@ -559,6 +559,21 @@ describe("FollowsPanel", () => {
     expect(within(tile).queryByText("1")).toBeNull();
   });
 
+  it("un suivi dont tous les épisodes sont à venir lit « Annoncé » avec la date du premier", () => {
+    renderPanel([
+      {
+        ...nonVerifieShow(),
+        title: "Harry Potter",
+        status: "announced",
+        announced_count: 7,
+        first_announced_date: "2026-12-25",
+      },
+    ]);
+
+    expect(screen.getByText("Annoncé · 25 déc.")).toBeTruthy();
+    expect(screen.queryByText(/Non vérifié/)).toBeNull();
+  });
+
   it("mode grille : un film sans rien à faire ne porte pas de pastille", () => {
     renderPanel([{ ...movie(), status: "up_to_date" }]);
     fireEvent.click(screen.getByRole("button", { name: /Grille/ }));

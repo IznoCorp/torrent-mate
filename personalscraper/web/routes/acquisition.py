@@ -221,6 +221,7 @@ def get_followed(
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415
     from personalscraper.web.acquisition.truth import (  # noqa: PLC0415
         FollowTruth,
+        compute_announced_facts,
         compute_follow_truth,
         compute_movie_truth,
     )
@@ -363,6 +364,8 @@ def get_followed(
                 # per-state counts; films (D2-B) are a catalog of one and carry
                 # their single unit's facts instead.
                 truth = FollowTruth()
+                first_announced_date: str | None = None
+                announced_count: int | None = None
                 movie_facts: MovieFacts | None = None
                 kind = cast("str", _row_col(row, "kind")) or "show"
                 try:
@@ -380,6 +383,13 @@ def get_followed(
                         )
                     else:
                         truth = compute_follow_truth(conn, ownership_checker, followed_id=row["id"], media_ref=core_ref)
+                if kind != "movie" and truth.aired_count is None:
+                    # No aired episode: either nothing is cached (« Non vérifié »)
+                    # or every cached episode is still ahead (« Annoncé » + date).
+                    announced = compute_announced_facts(conn, followed_id=row["id"])
+                    if announced is not None:
+                        announced_count = announced.count
+                        first_announced_date = announced.first_air_date
 
                 items.append(
                     FollowedSeriesItem(
@@ -406,7 +416,8 @@ def get_followed(
                         acquiring_count=truth.acquiring_count,
                         pending_count=truth.pending_count,
                         unverified_count=truth.unverified_count,
-                        announced_count=truth.announced_count,
+                        announced_count=truth.announced_count if announced_count is None else announced_count,
+                        first_announced_date=first_announced_date,
                         # Read defensively like every late-added column: a row
                         # written before migrations 023/024 has no value, and
                         # none means « unknown », never an invented state.

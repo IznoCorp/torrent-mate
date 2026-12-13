@@ -78,6 +78,59 @@ class FollowTruth:
     announced_count: int | None = None
 
 
+@dataclass(frozen=True)
+class AnnouncedFacts:
+    """The upcoming episodes of a follow, for the card that reads « Annoncé ».
+
+    Attributes:
+        count: Episodes cached with an air date STILL AHEAD (``air_date > today``).
+        first_air_date: The earliest of those dates (ISO ``YYYY-MM-DD``) — the
+            date the card shows until the first episode airs.
+    """
+
+    count: int
+    first_air_date: str
+
+
+def compute_announced_facts(
+    acquire_conn: sqlite3.Connection,
+    *,
+    followed_id: int,
+    today: "date | None" = None,
+) -> AnnouncedFacts | None:
+    """Read the upcoming episodes of a follow whose catalogue has not aired yet.
+
+    :func:`compute_follow_truth` answers the no-aired-catalogue case with its
+    all-``None`` sentinel; this is the other half of that case, called by the
+    route when that sentinel comes back. A follow whose episodes are ALL still
+    ahead is not unknown — we know exactly what is coming and when — so its card
+    reads ``announced`` with the first date (operator, 2026-12-13), then moves
+    by itself to the aired-catalogue statuses once one episode has aired.
+
+    Args:
+        acquire_conn: Open (read) connection to ``acquire.db``.
+        followed_id: The ``followed_series`` row id.
+        today: Reference date for the aired-vs-future split. Defaults to
+            ``date.today()``; the same boundary as :func:`compute_follow_truth`.
+
+    Returns:
+        The :class:`AnnouncedFacts`, or ``None`` when no future episode is
+        cached (or the cache read failed — fail-soft like the rest).
+    """
+    ref_today = (today if today is not None else date.today()).isoformat()
+    try:
+        count, first = acquire_conn.execute(
+            "SELECT COUNT(*), MIN(air_date) FROM aired_episode WHERE followed_id = ? AND air_date > ?",
+            (followed_id, ref_today),
+        ).fetchone()
+    except sqlite3.Error as exc:
+        logger.debug("acquisition_truth_announced_read_failed", followed_id=followed_id, error=str(exc))
+        return None
+    if not count:
+        return None
+    return AnnouncedFacts(count=int(count), first_air_date=str(first))
+
+
 def compute_follow_truth(
     acquire_conn: sqlite3.Connection,
     checker: "IndexerOwnershipChecker",
@@ -121,9 +174,10 @@ def compute_follow_truth(
 
     Returns:
         The :class:`FollowTruth` counts — the all-``None`` sentinel when the
-        series has no cached AIRED catalog (or the cache read failed), which the
-        card reads as ``unverified``. A series with ONLY future episodes cached
-        therefore reads ``unverified`` (no aired episode to be up to date on).
+        series has no cached AIRED catalog (or the cache read failed). A series
+        with ONLY future episodes cached returns it too — the route then asks
+        :func:`compute_announced_facts` and the card reads ``announced``; with
+        nothing cached either, it reads ``unverified``.
     """
     ref_today = (today if today is not None else date.today()).isoformat()
     try:

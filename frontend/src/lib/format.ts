@@ -120,6 +120,39 @@ export function formatAirDate(
 }
 
 /**
+ * Format an ISO ``YYYY-MM-DD`` air date into a short French date.
+ *
+ * The compact sibling of {@link formatAirDate}, for a card chip where the long
+ * form would not fit a phone row: « 25 déc. ». Same noon-local parsing.
+ *
+ * Args:
+ *   isoDate: An ISO calendar date (``"2026-12-25"``), or ``null`` / empty.
+ *
+ * Returns:
+ *   The short French date, or ``null`` when the input is absent or unparseable.
+ */
+export function formatAirDateShort(
+  isoDate: string | null | undefined,
+): string | null {
+  if (isoDate == null || isoDate === "") {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (match === null) {
+    return null;
+  }
+  const [, y, m, d] = match;
+  const date = new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return new Intl.DateTimeFormat("fr", {
+    day: "numeric",
+    month: "short",
+  }).format(date);
+}
+
+/**
  * Format a Unix-epoch float as a human-readable datetime in French.
  *
  * Args:

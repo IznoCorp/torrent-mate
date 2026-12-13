@@ -1434,6 +1434,17 @@
             ],
             "title": "Cadence Tier"
           },
+          "first_announced_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Announced Date"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -1581,6 +1592,7 @@
               "acquiring",
               "pending",
               "unverified",
+              "announced",
               "up_to_date",
               "ended"
             ],

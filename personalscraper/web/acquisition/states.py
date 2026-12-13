@@ -17,7 +17,8 @@ Three invariants are graved here, each the direct fix of a production incident:
   prenable » claims knowledge about the trackers that we do not have.
 * **Never searched → ``unverified``.** No verdict at all (``last_search_outcome
   is None``) means we know nothing, so we say nothing. One level up, a follow
-  with no aired catalog aggregates to ``unverified`` too — NEVER ``up_to_date``.
+  with no aired catalog aggregates to ``unverified`` too — NEVER ``up_to_date``
+  (save a catalogue of only FUTURE episodes, which reads ``announced``).
   That fallthrough (« À jour » on zero knowledge) is the founding incident:
   Furious was followed at 09:18, the detect cron had last run at 03:00, and the
   card declared « À jour » with three aired episodes missing from the library.
@@ -77,6 +78,7 @@ FollowStatus = Literal[
     "acquiring",
     "pending",
     "unverified",
+    "announced",
     "up_to_date",
     "ended",
 ]
@@ -376,7 +378,10 @@ def derive_follow_status(
     2. ``aired_count is None`` → ``unverified``. NO catalog means no knowledge,
        and a series we know nothing about is NEVER « À jour » — this is the
        founding incident's direct fix, replacing the old fallthrough onto the
-       raw ``wanted`` counters.
+       raw ``wanted`` counters. The one exception is a catalogue that holds
+       only FUTURE episodes (``announced_count > 0``): that is knowledge — we
+       know what is coming — so it reads ``announced`` (operator, 2026-12-13)
+       and moves by itself to rules 3-8 once one episode has aired.
     3. any ``to_grab`` → ``to_grab`` (something is takeable now).
     4. any ``acquiring`` → ``acquiring``.
     5. any ``pending`` → ``pending``.
@@ -411,8 +416,9 @@ def derive_follow_status(
         pending_count: Aired episodes searched with nothing takeable.
         unverified_count: Aired episodes never searched or inconclusive.
         announced_count: Future episodes (``air_date > today``) known from the
-            catalog cache, or ``None`` when no catalog was read. Only ever
-            distinguishes ``ended`` from ``up_to_date``.
+            catalog cache, or ``None`` when no catalog was read. Distinguishes
+            ``ended`` from ``up_to_date``, and a future-only catalogue
+            (``aired_count is None``) ``announced`` from ``unverified``.
         series_status: The provider's raw production status for this series, or
             ``None`` when never polled. Only ever distinguishes ``ended`` from
             ``up_to_date``.
@@ -423,7 +429,7 @@ def derive_follow_status(
     if not active:
         return "disabled"
     if aired_count is None:
-        return "unverified"
+        return "announced" if (announced_count or 0) > 0 else "unverified"
     if (to_grab_count or 0) > 0:
         return "to_grab"
     if (acquiring_count or 0) > 0:
