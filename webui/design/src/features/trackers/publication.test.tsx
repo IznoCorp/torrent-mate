@@ -115,7 +115,7 @@ function publicationOf(
   const drafted = status === "draft" || status === "draft_missing";
   return {
     status, sentAt: status === "draft" ? null : SENT_AT,
-    draftAt: drafted ? SENT_AT : null, draftUrl: drafted ? DRAFT_URL : null,
+    draftAt: drafted ? SENT_AT : null, draftUrl: drafted ? DRAFT_URL : null, discardable: status === "draft",
   };
 }
 
@@ -607,6 +607,15 @@ describe("what a row says of a draft (K7-G15)", () => {
     expect(html).toContain('data-part="torrents/cross-seed-draft-published"');
     expect(html).toContain('data-part="torrents/cross-seed-draft-discard"');
     expect(html).not.toContain('data-part="torrents/cross-seed-draft-gone"');
+  });
+
+  it("offers no deletion of a draft whose id TorrentMate never recorded (K7 P14 F1)", () => {
+    const found = { ...drafted("draft"), publication: { ...publicationOf("draft"), discardable: false } };
+
+    const html = read(block(origin([found])));
+
+    expect(html).toContain('data-part="torrents/cross-seed-draft-published"');
+    expect(html).not.toContain('data-part="torrents/cross-seed-draft-discard"');
   });
 
   it("asks what became of a draft no longer found, with both answers", () => {

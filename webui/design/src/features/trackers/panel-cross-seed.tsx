@@ -245,6 +245,9 @@ function PairDraft({ pair, origin }: PairContext): ReactElement | null {
   if (!isDraft(pair)) return null;
   const missing = pair.publication?.status === "draft_missing";
   const url = pair.publication?.draftUrl ?? null;
+  // A DRAFT THE LIST FOUND BY ITS TITLE ALONE HAS NO RECORDED ID: the service refuses to delete it
+  // (`cross_seed.no_draft`), for it may be the person's own. Only the site deletes it.
+  const discardable = pair.publication?.discardable === true;
   const plain = actionButton({ kind: "panelAction", tone: "plain" });
   return (
     <>
@@ -267,7 +270,7 @@ function PairDraft({ pair, origin }: PairContext): ReactElement | null {
             <button className={plain} data-part="torrents/cross-seed-draft-gone" data-cross-seed-draft-gone={subject}>
               {say("draftGone")}
             </button>
-          ) : (
+          ) : !discardable ? null : (
             <button className={actionButton({ kind: "panelAction", tone: "danger" })}
               data-part="torrents/cross-seed-draft-discard" data-cross-seed-draft-discard={subject}>
               {say("draftDiscard")}

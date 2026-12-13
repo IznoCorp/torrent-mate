@@ -102,12 +102,14 @@ class CrossSeedPublicationModel(ContractModel):
         sent_at: When the request left; ``None`` while a draft.
         draft_at: When the draft was sent; ``None`` for a publication never drafted.
         draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.
+        discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.
     """
 
     status: Literal["pending", "listed", "unanswered", "draft", "draft_missing"]
     sent_at: float | None
     draft_at: float | None
     draft_url: str | None
+    discardable: bool
 
 
 class CrossSeedPairModel(ContractModel):

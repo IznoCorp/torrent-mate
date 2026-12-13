@@ -340,7 +340,7 @@ describe("what the contract says of a draft (K7-G13 to G18)", () => {
   it("describes a draft on the pair and on its entry", () => {
     const publication = SCHEMAS.CrossSeedPublication;
     expect(publication.properties.status.enum).toEqual(["pending", "listed", "unanswered", "draft", "draft_missing"]);
-    expect(publication.required).toEqual(["status", "sentAt", "draftAt", "draftUrl"]);
+    expect(publication.required).toEqual(["status", "sentAt", "draftAt", "draftUrl", "discardable"]);
     expect(publication.properties.sentAt.type).toContain("null");
     expect(SCHEMAS.Download.properties.provenance.enum).toContain("draft");
     expect(SCHEMAS.UploadIssue.enum).toEqual(expect.arrayContaining(["drafts_full", "draft_there"]));

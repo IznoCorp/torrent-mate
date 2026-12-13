@@ -3329,6 +3329,8 @@ export interface components {
             draftAt: number | null;
             /** @description the draft's page on the tracker's site, or the page of the drafts; null for a publication never drafted (K7-G15) */
             draftUrl: string | null;
+            /** @description whether the draft's identifier is recorded, which `discardCrossSeedDraft` deletes by: false for a draft the list found by its title alone, after a worker was killed, which only its person can delete on the site (K7 P14 F1), and false for a publication never drafted */
+            discardable: boolean;
         };
         /** @description one file a publication would share */
         PublicationFile: {
