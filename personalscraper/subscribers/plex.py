@@ -75,7 +75,7 @@ class PlexSubscriber:
         for thread in pending:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
         if any(thread.is_alive() for thread in pending):
-            from personalscraper.maintenance.plex_guard import movie_tmdb_hint  # noqa: PLC0415
+            from personalscraper.maintenance.plex_guard import movie_tmdb_hint, show_tvdb_id  # noqa: PLC0415
 
             for thread, folder in pending.items():
                 if thread.is_alive():
@@ -83,6 +83,7 @@ class PlexSubscriber:
                         "plex.match_alignment_unfinished",
                         path=str(folder),
                         tmdb_id=movie_tmdb_hint(folder),
+                        tvdb_id=show_tvdb_id(folder),
                     )
 
     def _on_item_dispatched(self, event: ItemDispatched) -> None:
@@ -128,10 +129,16 @@ class PlexSubscriber:
         try:
             if self._client.refresh(target):  # type: ignore[arg-type]  # Path, kept loose for the thread seam
                 # The Movie agent ignores the folder's .plexmatch tmdbid and may match another
-                # film of the same title and year: compare Plex's guid with the folder's id.
-                from personalscraper.maintenance.plex_guard import align_dispatched_movie  # noqa: PLC0415
+                # film of the same title and year, and the show agent matches by title and year
+                # too: compare Plex's guid with the folder's id (a folder is at most one of the two).
+                from personalscraper.maintenance.plex_guard import (  # noqa: PLC0415
+                    align_dispatched_movie,
+                    align_dispatched_show,
+                )
 
-                align_dispatched_movie(self._client, Path(str(target)))
+                folder = Path(str(target))
+                align_dispatched_movie(self._client, folder)
+                align_dispatched_show(self._client, folder)
         except Exception as exc:  # noqa: BLE001 — fail-soft: a dispatch is never failed by its notifier
             log.warning("plex.refresh_failed", path=str(target), error=type(exc).__name__)
 
