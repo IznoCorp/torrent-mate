@@ -557,7 +557,7 @@ class TVDBClient(
             ),
             default=0.0,
         )
-        if not expected_title.strip() or best < _TITLE_CONFIRM_SCORE:
+        if best < _TITLE_CONFIRM_SCORE:
             log.info(
                 "tvdb_id_title_mismatch",
                 series_id=series_id,

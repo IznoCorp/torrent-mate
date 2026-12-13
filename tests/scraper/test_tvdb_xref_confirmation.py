@@ -38,6 +38,7 @@ def _client(
     first_aired: str | None = "2008-01-20",
     served_id: int | None = _SERIES_ID,
     failure: BaseException | None = None,
+    aliases: bool = True,
 ) -> TVDBClient:
     """A real TVDBClient over a transport that serves the sample series at ``/series/81189`` only.
 
@@ -46,6 +47,7 @@ def _client(
         first_aired: ``firstAired`` of the served series; ``None`` removes the field.
         served_id: ``id`` the served record carries; ``None`` removes the field.
         failure: Raised by every request instead of serving (outage, 5xx, breaker...).
+        aliases: ``False`` removes the series' aliases.
 
     Returns:
         The client; any other path than ``/series/81189/...`` answers 404 like a retired id.
@@ -55,6 +57,8 @@ def _client(
         payload["data"].pop("firstAired")
     else:
         payload["data"]["firstAired"] = first_aired
+    if not aliases:
+        payload["data"]["aliases"] = []
     if served_id is None:
         payload["data"].pop("id")
     else:
@@ -137,12 +141,17 @@ def test_tmdb_supplied_tvdb_id_is_written_only_when_tvdb_serves_that_series(
             "81189",
             "Le Chemin du Crime",
             2008,
-            {"translated_name": "Le Chemin du Crime"},
+            {"translated_name": "Le Chemin du Crime", "aliases": False},
             True,
             id="title-matches-the-fra-translation",
         ),
         pytest.param(
-            "81189", _TITLE, 2008, {"translated_name": "Le Chemin du Crime"}, True, id="title-matches-the-default-name"
+            "81189",
+            _TITLE,
+            2008,
+            {"translated_name": "Le Chemin du Crime", "aliases": False},
+            True,
+            id="title-matches-the-default-name",
         ),
         # Identity of the record.
         pytest.param("99999", _TITLE, 2008, {}, False, id="requested-id-not-served-404"),
