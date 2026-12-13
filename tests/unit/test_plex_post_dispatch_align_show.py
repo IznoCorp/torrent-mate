@@ -408,7 +408,7 @@ def test_show_for_folder_survives_an_unreachable_plex(caplog: pytest.LogCaptureF
     assert [entry["error"] for entry in _events(caplog, "plex.show_for_folder_unreachable")] == ["ConnectionError"]
 
 
-_ACCENTED_NFC = "/Volumes/Disk1/medias/emissions/Nus & Culottés"
+_ACCENTED_NFC = "/Volumes/Disk1/medias/emissions/Nus & Culott\u00e9s"
 
 
 def test_show_for_folder_matches_a_decomposed_folder_against_the_composed_paths_plex_stores() -> None:
@@ -429,7 +429,7 @@ def test_show_for_folder_matches_a_folder_whose_case_differs_from_plexs_paths() 
     """A folder renamed in case after Plex scanned it still finds its show (casefold on the cut)."""
     session = _Session([_episode("215017", f"{_ACCENTED_NFC}/Saison 01/S01E01.mp4")])
 
-    show = _plex_client(session).show_for_folder(Path("/Volumes/Disk1/medias/emissions/NUS & CULOTTÉS"))
+    show = _plex_client(session).show_for_folder(Path("/Volumes/Disk1/medias/emissions/NUS & CULOTT\u00c9S"))
 
     assert show is not None
     assert show.rating_key == "215017"
