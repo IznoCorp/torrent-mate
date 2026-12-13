@@ -7,6 +7,7 @@ precision-first and fail-soft (any provider error → None, never raises).
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from personalscraper.core.identity import MediaRef
@@ -70,11 +71,19 @@ class TestDeriveTvdbUnresolved:
 
         return FollowedSeries(media_ref=ref, title="T", added_at=0, active=active, kind=kind)
 
-    def test_active_show_without_tvdb_is_unresolved(self) -> None:
-        """An active show with no tvdb_id is inert (poll_known skips it)."""
+    def test_active_show_without_any_series_id_is_unresolved(self) -> None:
+        """An active show with neither a tvdb_id nor a tmdb_id is inert (detect skips it)."""
         from personalscraper.web.acquisition.service import _derive_tvdb_unresolved
 
-        assert _derive_tvdb_unresolved(self._fs(MediaRef(tmdb_id=1399))) is True
+        # MediaRef refuses to hold no id at all, so a hand-built ref stands for the legacy row.
+        no_id_ref = SimpleNamespace(tvdb_id=None, tmdb_id=None, imdb_id=None)
+        assert _derive_tvdb_unresolved(self._fs(no_id_ref)) is True  # type: ignore[arg-type]
+
+    def test_tmdb_only_show_is_not_unresolved(self) -> None:
+        """A show TMDB alone knows is polled through TMDB: it detects, so it is not flagged."""
+        from personalscraper.web.acquisition.service import _derive_tvdb_unresolved
+
+        assert _derive_tvdb_unresolved(self._fs(MediaRef(tmdb_id=1399))) is False
 
     def test_show_with_tvdb_is_resolved(self) -> None:
         """A show with a tvdb_id is detectable → not flagged."""

@@ -36,12 +36,33 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.airing")
 
 
 class TmdbTvPoller(TvDetailsProvider, EpisodeFetcher, Protocol):
     """The two capabilities the poll asks of the TMDB provider for a TMDB-only show."""
+
+
+def _id_for_provider(provider: object, media_ref: "MediaRef") -> int | None:
+    """Return the id of *media_ref* in *provider*'s own namespace.
+
+    The chains hold TVDB and TMDB, whose ids are unrelated numbers: a TVDB id
+    handed to TMDB reads as another show's TMDB id (a 404 at best, foreign
+    episodes at worst). Anything that is not the ``"tmdb"`` provider keeps
+    reading the TVDB id, as every chain provider did before TMDB joined it.
+
+    Args:
+        provider: A provider of a chain.
+        media_ref: The followed show's identifiers.
+
+    Returns:
+        The show's id for that provider, ``None`` when the show has none there.
+    """
+    if getattr(provider, "provider_name", None) == "tmdb":
+        return media_ref.tmdb_id
+    return media_ref.tvdb_id
 
 
 # ---------------------------------------------------------------------------
@@ -191,11 +212,17 @@ def poll_catalog(
                     list[TvDetailsProvider],
                     list(registry.chain(TvDetailsProvider)),  # type: ignore[type-abstract]
                 )
-                if not tv_providers:
-                    log.debug("acquire.airing.no_tv_provider", tvdb_id=tvdb_id)
+                # The first provider that knows the show by its own id: with TVDB's
+                # circuit open that is TMDB, and it takes the TMDB id.
+                details_source = next(
+                    ((p, pid) for p in tv_providers if (pid := _id_for_provider(p, media_ref)) is not None),
+                    None,
+                )
+                if details_source is None:
+                    log.debug("acquire.airing.no_tv_provider", tvdb_id=tvdb_id, tmdb_id=tmdb_id)
                     continue
-                details = tv_providers[0].get_tv(tvdb_id)
-                fetch_season = partial(_fetch_season_with_fallback, tvdb_id, registry=registry)
+                details = details_source[0].get_tv(details_source[1])
+                fetch_season = partial(_fetch_season_with_fallback, media_ref, registry=registry)
             else:
                 try:
                     tmdb = cast(TmdbTvPoller, registry.get("tmdb"))
@@ -317,19 +344,20 @@ def _fetch_tmdb_season(tmdb: "TmdbTvPoller", tmdb_id: str, season: int) -> list[
 
 
 def _fetch_season_with_fallback(
-    tvdb_id: int | str,
+    media_ref: "MediaRef",
     season: int,
     registry: "ProviderRegistry",
 ) -> list[EpisodeInfo]:
     """Fetch episode list for one season, falling back through the provider chain.
 
-    Tries each ``EpisodeFetcher`` in the chain in order.  A provider is
-    considered successful only when it returns a non-empty list — an empty
-    response falls through to the next provider (mirrors
+    Tries each ``EpisodeFetcher`` in the chain in order, each with the show's id
+    in ITS OWN namespace; a provider that has no id for the show is skipped.  A
+    provider is considered successful only when it returns a non-empty list — an
+    empty response falls through to the next provider (mirrors
     ``scraper.tv_service_episodes.fetch_season_with_fallback``).
 
     Args:
-        tvdb_id: The TVDB series identifier.
+        media_ref: The followed show's identifiers.
         season: Season number to fetch (>= 1; specials excluded upstream).
         registry: The live ``ProviderRegistry``.
 
@@ -341,9 +369,13 @@ def _fetch_season_with_fallback(
         list[EpisodeFetcher],
         list(registry.chain(EpisodeFetcher)),  # type: ignore[type-abstract]
     )
+    tvdb_id = media_ref.tvdb_id
     for fetcher in fetchers:
+        provider_id = _id_for_provider(fetcher, media_ref)
+        if provider_id is None:
+            continue
         try:
-            episodes = fetcher.get_episodes(str(tvdb_id), season)
+            episodes = fetcher.get_episodes(str(provider_id), season)
             if episodes:
                 return episodes
         except (ApiError, CircuitOpenError) as exc:
