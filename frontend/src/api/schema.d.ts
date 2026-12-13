@@ -3218,6 +3218,8 @@ export interface components {
             } | null;
             /** Cadence Tier */
             cadence_tier?: string | null;
+            /** First Announced Date */
+            first_announced_date?: string | null;
             /** Id */
             id: number;
             /**
@@ -3283,7 +3285,7 @@ export interface components {
              *         The derived lifecycle status.
              * @enum {string}
              */
-            readonly status: "disabled" | "verifying" | "to_grab" | "acquiring" | "pending" | "unverified" | "up_to_date" | "ended";
+            readonly status: "disabled" | "verifying" | "to_grab" | "acquiring" | "pending" | "unverified" | "announced" | "up_to_date" | "ended";
             /** Title */
             title: string;
             /** To Grab Count */

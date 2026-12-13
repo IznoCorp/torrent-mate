@@ -20,6 +20,7 @@ import {
   STATE_LABEL,
   STATE_TONE,
 } from "@/lib/outcome-labels";
+import { formatAirDateShort } from "@/lib/format";
 import { mediaSheetHref } from "@/lib/media-href";
 
 /** View ids for the two panels (spec §3). */
@@ -264,6 +265,10 @@ export const FOLLOW_STATUS_TONE: Record<FollowStatus, BadgeTone> = {
   // episode matrix: teal ``waiting`` vs the colourless dashed ``muted`` ghost.
   pending: "waiting",
   unverified: "muted",
+  // « Annoncé »: every episode is still ahead — the violet ``upcoming`` accent
+  // the episode matrix already gives an announced episode, never the ghost of
+  // « Non vérifié » (we DO know: the catalogue says what comes and when).
+  announced: "upcoming",
   up_to_date: "success",
   // « Terminé » shares the success family with « À jour » — both mean « rien à
   // faire » — but reads as the calmer, settled one: a finished series is not
@@ -280,6 +285,7 @@ export const FOLLOW_STATUS_LABEL: Record<FollowStatus, string> = {
   acquiring: "En cours d'acquisition",
   pending: "En attente de torrent",
   unverified: "Non vérifié",
+  announced: "Annoncé",
   up_to_date: "À jour",
   ended: "Terminé",
 };
@@ -323,6 +329,9 @@ export const TONE_CHIP_CLASS: Record<string, string> = {
   danger: "bg-danger/20 text-danger",
   info: "bg-info/20 text-info",
   waiting: "bg-waiting/20 text-waiting",
+  // « Annoncé » (a card whose episodes are all still ahead): without this entry
+  // the chip silently fell back to the colourless grey of « Non vérifié ».
+  upcoming: "bg-upcoming/20 text-upcoming",
   muted: "bg-muted text-muted-foreground",
   neutral: "bg-muted text-muted-foreground",
 };
@@ -458,6 +467,8 @@ export const FOLLOW_STATUS_HINT: Record<FollowStatus, string> = {
     "Recherché sur les trackers : rien de conforme au profil pour l'instant.",
   unverified:
     "Pas encore vérifié sur les trackers — aucune conclusion à ce jour.",
+  announced:
+    "Aucun épisode n'est encore sorti — le suivi démarre tout seul à la première diffusion.",
   up_to_date: "Tout ce qui est sorti est en médiathèque — la série continue.",
   ended:
     "Série terminée : tout est en médiathèque et plus aucun épisode n'est attendu.",
@@ -489,6 +500,21 @@ export function followStatusLabel(status: FollowStatus, kind: string): string {
     return FOLLOW_STATUS_LABEL_MOVIE[status] ?? FOLLOW_STATUS_LABEL[status];
   }
   return FOLLOW_STATUS_LABEL[status];
+}
+
+/**
+ * Return the date an « Annoncé » card carries, or ``null`` for any other card.
+ *
+ * Args:
+ *   item: The followed item.
+ *
+ * Returns:
+ *   The first upcoming air date in short French (« 25 déc. »), or ``null``
+ *   when the card is not « Annoncé » or the server named no date.
+ */
+export function followAnnouncedDate(item: FollowedSeriesItem): string | null {
+  if (item.status !== "announced") return null;
+  return formatAirDateShort(item.first_announced_date);
 }
 
 /**
@@ -596,6 +622,9 @@ export function followMediaRef(item: {
  */
 export function followFraction(item: FollowedSeriesItem): string | null {
   if (item.kind === "movie") return null;
+  // Nothing has aired: « 0/0 » would read as an empty série, and the « Annoncé »
+  // chip already says why there is no fraction.
+  if (item.status === "announced") return null;
   if (item.aired_count == null) return "—";
   return `${String(item.owned_count ?? 0)}/${String(item.aired_count)}`;
 }

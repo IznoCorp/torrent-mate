@@ -109,3 +109,37 @@ def test_a_follow_never_polled_serves_no_status(test_config: Any, tmp_path: Path
     finally:
         conn.close()
     assert "series_status" in cols
+
+
+def test_a_follow_whose_episodes_are_all_ahead_serves_announced_with_the_first_date(
+    test_config: Any, tmp_path: Path
+) -> None:
+    """Prod follow 48 (Harry Potter): every cached episode is future → « Annoncé » + its date.
+
+    The status used to read ``unverified`` (« no aired catalogue → unverified »);
+    the operator ruled on 2026-12-13 that it reads ``announced`` with the first
+    upcoming air date, and moves on by itself once one episode has aired.
+    """
+    test_config.acquire.db_path = tmp_path / "acquire.db"
+    test_config.indexer.db_path = tmp_path / "library.db"
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+    store = build_acquire_store(test_config.acquire)
+    now = int(time.time())
+    followed_id = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=TVDB_ID), title="Harry Potter", added_at=now, kind="show")
+    )
+    store.aired.replace_for_followed(
+        followed_id,
+        [(1, 2, "Deux", "2099-12-31"), (1, 1, "Un", "2099-12-25")],
+        now=now,
+    )
+    store.close()
+
+    settings = Settings(web_jwt_secret="testsecret", _env_file=None)  # type: ignore[call-arg]
+    item = web_client(test_config, settings).get("/api/acquisition/followed", cookies=_auth()).json()["items"][0]
+
+    assert item["status"] == "announced"
+    assert item["first_announced_date"] == "2099-12-25"
+    assert item["announced_count"] == 2
+    assert item["aired_count"] is None

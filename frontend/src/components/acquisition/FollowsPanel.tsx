@@ -49,6 +49,7 @@ import {
   FOLLOW_STATUS_TONE,
   GRAB_JOB_NAME,
   asMediaKind,
+  followAnnouncedDate,
   followCountsCaption,
   followFraction,
   followMediaRef,
@@ -83,12 +84,15 @@ const URGENCY: Record<FollowStatus, number> = {
   verifying: 2,
   pending: 3,
   unverified: 4,
-  up_to_date: 5,
+  // Nothing aired yet: it asks for nothing today, but it is going to — above
+  // the follows that are caught up and merely running.
+  announced: 5,
+  up_to_date: 6,
   // A finished series asks for less than a running one that happens to be
   // caught up: nothing will ever move it again. It sits below « À jour » and
   // above the follows the operator themself put down.
-  ended: 6,
-  disabled: 7,
+  ended: 7,
+  disabled: 8,
 };
 
 /** Filter pill keys. */
@@ -154,6 +158,12 @@ const GROUPS: readonly {
     label: "En cours",
     pipClass: "bg-info",
     of: ["acquiring", "verifying"],
+  },
+  {
+    key: "annonces",
+    label: "Annoncées",
+    pipClass: "bg-upcoming",
+    of: ["announced"],
   },
   { key: "a-jour", label: "À jour", pipClass: "bg-success", of: ["up_to_date"] },
   // Its own group rather than a second tenant of « À jour »: folding it in
@@ -346,6 +356,9 @@ export function FollowsPanel(): ReactElement {
     const hint = followStatusHint(item.status, kind);
     const caption = followCountsCaption(item);
     const fraction = followFraction(item);
+    // « Annoncé » carries its first date: the chip in liste mode, a note in
+    // groupé mode where the section header already holds the status word.
+    const announcedOn = followAnnouncedDate(item);
 
     // The facts line, in reading order: how much is owned, what state it is in,
     // what annotates that state. In groupé mode (showStatus=false) the status
@@ -356,7 +369,14 @@ export function FollowsPanel(): ReactElement {
       facts.push({ kind: "fraction", text: fraction });
     }
     if (showStatus) {
-      facts.push({ kind: "chip", tone: FOLLOW_STATUS_TONE[item.status], text: label, hint });
+      facts.push({
+        kind: "chip",
+        tone: FOLLOW_STATUS_TONE[item.status],
+        text: announcedOn != null ? `${label} · ${announcedOn}` : label,
+        hint,
+      });
+    } else if (announcedOn != null) {
+      facts.push({ kind: "note", text: announcedOn });
     }
     if (caption != null) {
       facts.push({ kind: "note", text: caption });
