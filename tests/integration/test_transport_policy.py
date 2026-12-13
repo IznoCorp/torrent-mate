@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from typing import Any
 
 import pytest
@@ -102,6 +104,124 @@ class TestRetryAfterHonoured:
         assert result == {"ok": True}
         assert slept == [30.0]
         assert len(responses.calls) == 2
+
+    @pytest.fixture
+    def slept(self, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        """Record the sleeps of every Retrying (tests/conftest.py makes them no-ops)."""
+        recorded: list[float] = []
+        original_init = tenacity.Retrying.__init__
+
+        def _recording_init(self: tenacity.Retrying, *args: Any, **kwargs: Any) -> None:
+            original_init(self, *args, **kwargs)
+            self.sleep = recorded.append
+
+        monkeypatch.setattr(tenacity.Retrying, "__init__", _recording_init)
+        return recorded
+
+    @responses.activate
+    def test_delay_above_the_ceiling_fails_fast(self, slept: list[float]) -> None:
+        """« Retry in 120 seconds » exceeds ``max_retry_after`` (60 s): one request, no sleep."""
+        url = f"{BASE}/api"
+        body = '<error code="500" description="Rate limit exceeded. Retry in 120 seconds." />'
+        responses.add(responses.GET, url, body=body, status=429)
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        with pytest.raises(ApiError) as excinfo:
+            transport.get("/api")
+        transport.close()
+
+        assert excinfo.value.http_status == 429
+        assert excinfo.value.retry_after == 120.0
+        assert len(responses.calls) == 1
+        assert slept == []
+
+    @responses.activate
+    def test_delay_at_the_ceiling_is_waited_out(self, slept: list[float]) -> None:
+        """« Retry in 60 seconds » is exactly the ceiling: waited (60 s + 1 s margin), then succeeds."""
+        url = f"{BASE}/api"
+        body = '<error code="500" description="Rate limit exceeded. Retry in 60 seconds." />'
+        responses.add(responses.GET, url, body=body, status=429)
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        result = transport.get("/api")
+        transport.close()
+
+        assert result == {"ok": True}
+        assert slept == [61.0]
+
+    @responses.activate
+    def test_retry_after_header_is_honoured(self, slept: list[float]) -> None:
+        """A ``Retry-After: 5`` header on a JSON 429 body sleeps 5 s + 1 s margin."""
+        url = f"{BASE}/api"
+        responses.add(responses.GET, url, json={"message": "slow down"}, status=429, headers={"Retry-After": "5"})
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        result = transport.get("/api")
+        transport.close()
+
+        assert result == {"ok": True}
+        assert slept == [6.0]
+
+    @responses.activate
+    def test_retry_after_http_date_is_honoured(self, slept: list[float]) -> None:
+        """A ``Retry-After`` HTTP-date a few seconds ahead is converted to a delay and waited."""
+        url = f"{BASE}/api"
+        when = datetime.now(tz=timezone.utc) + timedelta(seconds=30)
+        responses.add(
+            responses.GET,
+            url,
+            json={"message": "slow down"},
+            status=429,
+            headers={"Retry-After": format_datetime(when, usegmt=True)},
+        )
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        result = transport.get("/api")
+        transport.close()
+
+        assert result == {"ok": True}
+        assert len(slept) == 1
+        assert 29.0 <= slept[0] <= 31.0  # 30 s ahead, the date's second precision, + 1 s margin
+
+    @responses.activate
+    def test_server_error_naming_a_delay_follows_the_same_rule(self, slept: list[float]) -> None:
+        """A 503 with ``Retry-After: 120`` fails fast, and one with ``Retry-After: 2`` waits 3 s."""
+        url = f"{BASE}/api"
+        responses.add(responses.GET, url, json={"error": "busy"}, status=503, headers={"Retry-After": "120"})
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        with pytest.raises(ApiError) as excinfo:
+            transport.get("/api")
+        assert excinfo.value.http_status == 503
+        assert len(responses.calls) == 1
+        assert slept == []
+
+        responses.add(responses.GET, url, json={"error": "busy"}, status=503, headers={"Retry-After": "2"})
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+        result = transport.get("/api")
+        transport.close()
+
+        assert result == {"ok": True}
+        assert slept == [3.0]
+
+    @responses.activate
+    def test_unparsable_delay_falls_back_to_the_backoff(self, slept: list[float]) -> None:
+        """« Retry in soon » names no number: the exponential backoff applies, nothing crashes."""
+        url = f"{BASE}/api"
+        responses.add(responses.GET, url, body="Rate limited. Retry in soon.", status=429)
+        responses.add(responses.GET, url, json={"ok": True}, status=200)
+
+        transport = HttpTransport(_make_policy(), event_bus=EventBus())
+        result = transport.get("/api")
+        transport.close()
+
+        assert result == {"ok": True}
+        assert len(slept) == 1
+        assert slept[0] <= 0.01  # the policy's max_wait, not a named delay
 
 
 class TestCircuitBreaker:
