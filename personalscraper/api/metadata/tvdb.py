@@ -89,7 +89,9 @@ class TVDBClient(
     :class:`VideoProvider`. Does *not* compose :class:`KeywordProvider`
     (TVDB has no equivalent endpoint — :meth:`get_keywords` raises
     NotImplementedError) nor :class:`IDValidator` (cross-provider ID
-    validation flows through :mod:`personalscraper.scraper._xref`).
+    validation flows through :mod:`personalscraper.scraper._xref`, which
+    calls :meth:`validate_id` — provided structurally, not inherited — to
+    confirm a TVDB id another provider supplied).
     """
 
     REQUIRED_CREDS: ClassVar[list[str]] = ["TVDB_API_KEY"]
@@ -475,6 +477,46 @@ class TVDBClient(
                 message=f"Non-numeric TVDB id rejected: {provider_id!r}",
             ) from exc
         return self.get_series(numeric_id, include_episodes=True)
+
+    def validate_id(
+        self,
+        provider_id: str,
+        expected_title: str,
+        expected_year: int | None,
+    ) -> bool:
+        """Confirm that TVDB still serves ``provider_id`` as the series the scraper expects (Q5=B).
+
+        Called by the external-ids pass (:func:`personalscraper.scraper._xref.resolve_external_ids`)
+        for a TVDB id that another provider supplied (TMDB's ``external_ids``), so a retired id
+        never reaches the NFO. It fails closed: an id TVDB does not serve (404), a transport or
+        circuit failure, or a non-numeric id all answer ``False`` and the id is left out, never
+        replaced by a guess. The title is not compared (TVDB and TMDB localise it differently);
+        the year is, within one year, to catch an id that now points at another show.
+
+        The class does not inherit :class:`IDValidator` (see the class docstring): the method is
+        the structural contract the pass relies on, nothing else dispatches by that capability.
+
+        Args:
+            provider_id: TVDB series id as supplied by the other provider.
+            expected_title: Title the scraper believes the id points at (unused, see above).
+            expected_year: Release year to compare within one year, or ``None`` to skip.
+
+        Returns:
+            ``True`` iff TVDB serves the series and its year does not contradict ``expected_year``.
+        """
+        try:
+            series_id = int(provider_id)
+        except (TypeError, ValueError):
+            return False
+        try:
+            details = self.get_series(series_id)
+        except Exception as exc:  # noqa: BLE001 — fail closed: an unconfirmed id is never written
+            log.info("tvdb_id_not_confirmed", series_id=series_id, error=str(exc), error_type=type(exc).__name__)
+            return False
+        if expected_year is not None and details.year is not None and abs(details.year - expected_year) > 1:
+            log.info("tvdb_id_year_mismatch", series_id=series_id, tvdb_year=details.year, expected_year=expected_year)
+            return False
+        return True
 
     def get_movie(self, movie_id: str | int) -> MediaDetails:
         """Fetch extended movie details.
