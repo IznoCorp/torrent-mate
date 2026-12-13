@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import pytest
 
-from personalscraper.acquire._stall import StallVerdict, classify_stall
+from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S, StallVerdict, classify_stall
 from personalscraper.api.torrent._base import TorrentItem
 
 _DEAD_AFTER = 3600.0  # 1 h hard deadline for these cases.
+_PAST_GRACE = DEAD_SWARM_MIN_AGE_S + 300.0  # old enough for a confirmed 0 to count, young enough for the deadline.
 
 
 def _item(
@@ -70,12 +71,12 @@ class TestStalledDead:
     def test_stalled_zero_progress_dead_swarm_is_dead(self) -> None:
         """StalledDL + 0 % + 0 known seeds ⇒ dead now (never started, no swarm)."""
         item = _item(state="stalledDL", progress=0.0, swarm_seeds=0)
-        assert classify_stall(item, 60.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
+        assert classify_stall(item, _PAST_GRACE, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
 
     def test_metadl_zero_progress_dead_swarm_is_dead(self) -> None:
         """A metaDL magnet with a dead swarm never resolves ⇒ dead."""
         item = _item(state="metaDL", progress=0.0, swarm_seeds=0)
-        assert classify_stall(item, 60.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
+        assert classify_stall(item, _PAST_GRACE, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
 
     def test_stalled_past_deadline_is_dead_even_with_unknown_swarm(self) -> None:
         """Past the hard deadline ⇒ dead even when swarm health is unknown."""
@@ -105,3 +106,46 @@ class TestStalledRecoverable:
         """Progress > 0 means bytes flowed; a young partial stall may still resume."""
         item = _item(state="stalledDL", progress=0.4, swarm_seeds=0)
         assert classify_stall(item, 60.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_RECOVERABLE
+
+
+class TestDeadSwarmGrace:
+    """A confirmed 0 only counts once the torrent is old enough (row 452).
+
+    A fresh upload whose uploader has not announced yet answers ``complete=0``
+    for a while: the tracker is right, the swarm is not dead, it is not born.
+    Switching on that 0 deleted the download of a release seconds after its
+    grab. The 0 counts from :data:`DEAD_SWARM_MIN_AGE_S`; before it the torrent
+    waits, whatever the tracker says, until the hard deadline.
+    """
+
+    def test_fresh_torrent_with_zero_seeds_is_recoverable(self) -> None:
+        """Seconds old + a tracker 0 ⇒ wait (never delete a torrent seconds after its grab)."""
+        item = _item(state="stalledDL", progress=0.0, swarm_seeds=0)
+        assert classify_stall(item, 5.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_RECOVERABLE
+
+    def test_fresh_metadata_fetch_with_zero_seeds_is_recoverable(self) -> None:
+        """A magnet still resolving its metadata gets the same grace."""
+        item = _item(state="metaDL", progress=0.0, swarm_seeds=0)
+        assert classify_stall(item, 5.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_RECOVERABLE
+
+    def test_just_under_the_grace_is_recoverable(self) -> None:
+        """One second short of the grace the 0 still does not count."""
+        item = _item(state="stalledDL", progress=0.0, swarm_seeds=0)
+        verdict = classify_stall(item, DEAD_SWARM_MIN_AGE_S - 1, dead_after_s=_DEAD_AFTER)
+        assert verdict is StallVerdict.STALLED_RECOVERABLE
+
+    def test_at_the_grace_the_zero_counts(self) -> None:
+        """From the grace on, a confirmed 0 at 0 % is a dead swarm again."""
+        item = _item(state="stalledDL", progress=0.0, swarm_seeds=0)
+        assert classify_stall(item, DEAD_SWARM_MIN_AGE_S, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
+
+    def test_broken_torrent_is_dead_whatever_its_age(self) -> None:
+        """The grace is for the swarm count only: an error state switches at once."""
+        item = _item(state="error", progress=0.0, swarm_seeds=0, error_reason="boom")
+        assert classify_stall(item, 5.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
+
+    def test_grace_is_a_parameter(self) -> None:
+        """The grace can be shortened by the caller (tests, a tuned deployment)."""
+        item = _item(state="stalledDL", progress=0.0, swarm_seeds=0)
+        verdict = classify_stall(item, 30.0, dead_after_s=_DEAD_AFTER, dead_swarm_min_age_s=10.0)
+        assert verdict is StallVerdict.STALLED_DEAD

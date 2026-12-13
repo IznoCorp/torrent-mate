@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from personalscraper.acquire._reswitch import ReswitchSummary, reswitch_stalled
+from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -55,7 +56,7 @@ def _torrent(
     progress: float = 0.0,
     swarm_seeds: int | None = 0,
     error_reason: str | None = None,
-    added_on_ts: float = _NOW - 60,
+    added_on_ts: float = _NOW - 900,
 ) -> TorrentItem:
     """A TorrentItem as the client would report it."""
     return TorrentItem(
@@ -148,6 +149,39 @@ def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore
     assert row is not None and row.status == "grabbed"
     assert client.deleted == []
     assert seen == []
+
+
+def test_fresh_torrent_whose_tracker_answers_zero_is_not_reswitched(store: ConcreteAcquireStore) -> None:
+    """A tracker answering ``complete=0`` for a torrent seconds old is not a dead swarm (row 452).
+
+    The first announce HAS answered (a fresh upload whose uploader has not
+    announced yet), so ``tracker`` is set and the count is a real 0. Switching
+    on it deleted the torrent and its files before the swarm existed; the 0
+    counts only from the grace on (:data:`DEAD_SWARM_MIN_AGE_S`).
+    """
+    rowid = _grab_row(store, "fresh0001")
+    client = _FakeClient([_torrent("fresh0001", swarm_seeds=0, added_on_ts=_NOW - 60)])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus)
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed"
+    assert client.deleted == []
+    assert seen == []
+
+
+def test_zero_seeds_torrent_is_reswitched_once_past_the_grace(store: ConcreteAcquireStore) -> None:
+    """The same torrent, still at 0 after the grace, is switched with reason dead_swarm."""
+    _grab_row(store, "fresh0001")
+    client = _FakeClient([_torrent("fresh0001", swarm_seeds=0, added_on_ts=_NOW - DEAD_SWARM_MIN_AGE_S)])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus)
+
+    assert summary == ReswitchSummary(checked=1, reswitched=1)
+    assert [e.reason for e in seen] == ["dead_swarm"]
 
 
 def test_healthy_download_is_left_untouched(store: ConcreteAcquireStore) -> None:

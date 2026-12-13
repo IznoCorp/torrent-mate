@@ -14,7 +14,8 @@ one of three verdicts:
   * ``STALLED_RECOVERABLE`` — stalled but young and the swarm is alive or unknown;
     give it more time, do not switch yet.
   * ``STALLED_DEAD`` — broken, or stuck past the hard deadline, or provably dead
-    swarm (0 connected seeds, 0 % progress); switch to another release now.
+    swarm (0 connected seeds, 0 % progress, old enough for the 0 to be believed);
+    switch to another release now.
 """
 
 from __future__ import annotations
@@ -46,11 +47,21 @@ class StallVerdict(str, Enum):
 _STALLED_STATES = frozenset({"stalleddl", "metadl"})
 
 
+#: Minimum age (seconds since the grab) before a tracker's confirmed ``complete=0``
+#: counts as a dead swarm. A fresh upload whose uploader has not announced yet is
+#: answered 0 by a tracker that is right: the swarm is not dead, it is not born.
+#: Before this age the torrent waits, whatever the tracker says, until the hard
+#: deadline (row 452; the #342 design « a confirmed 0 switches early » stands,
+#: from this age on).
+DEAD_SWARM_MIN_AGE_S = 10 * 60
+
+
 def classify_stall(
     item: TorrentItem,
     grabbed_age_s: float,
     *,
     dead_after_s: float,
+    dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
 ) -> StallVerdict:
     """Classify why a grabbed torrent is (not) stuck.
 
@@ -64,6 +75,9 @@ def classify_stall(
             when swarm health is unknown.
         dead_after_s: The hard deadline in seconds. A torrent stalled longer than
             this is ``STALLED_DEAD`` regardless of swarm knowledge.
+        dead_swarm_min_age_s: The age from which a confirmed 0 seeds counts as a
+            dead swarm. A younger torrent waits: its tracker may answer 0 only
+            because the uploader has not announced yet.
 
     Returns:
         The :class:`StallVerdict`.
@@ -87,8 +101,9 @@ def classify_stall(
 
     # Never started AND a provably dead swarm (0 known seeds) → dead now; there is
     # nothing to wait for. ``swarm_seeds is None`` (unknown) does NOT qualify —
-    # only a confirmed 0 switches early.
-    if item.progress == 0.0 and item.swarm_seeds == 0:
+    # only a confirmed 0 switches early, and only once the torrent is old enough
+    # for the 0 to be more than a fresh upload not announced yet.
+    if item.progress == 0.0 and item.swarm_seeds == 0 and grabbed_age_s >= dead_swarm_min_age_s:
         return StallVerdict.STALLED_DEAD
 
     # Stalled but young, and the swarm is alive or unknown → give it more time.
