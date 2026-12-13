@@ -35,7 +35,7 @@
 // A NAMED STATE POSES THE DEVICE — its environment and the answer its permission prompt gives —
 // because a headless browser has one device only, and its supports are as many devices.
 import type { QueryClient } from "@tanstack/react-query";
-import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
+import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import {
   applicationRegistration,
   currentEnvironment,
@@ -426,11 +426,19 @@ export async function revokeThisDevice(
   budgetMs: number = REVOKE_BUDGET_MS,
 ): Promise<void> {
   if (!refreshes(channel) || !remembersRegistration()) return;
+  // WHAT OUTLIVES THE BUDGET MUST NOT ACT: the sign-out has gone on, the session is ending or gone, and a
+  // request leaving then would meet a 401 and put « Session expirée » over the sign-in page. The abort
+  // stops the requests, and none of them goes through `noticeSession`, so an answer that still arrives
+  // tells nobody.
+  const lapsed = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, budgetMs);
+    timer = setTimeout(() => {
+      lapsed.abort();
+      resolve();
+    }, budgetMs);
   });
-  await Promise.race([revoke(channel, device).catch(() => undefined), budget]);
+  await Promise.race([revoke(channel, device, lapsed.signal).catch(() => undefined), budget]);
   clearTimeout(timer);
 }
 
@@ -446,15 +454,20 @@ function remembersRegistration(): boolean {
 /**
  * The revocation itself, as `revokeThisDevice` describes it.
  *
+ * Its requests are plain ones, not `read` and `send`: those hand a 401 to the entry as a lost session,
+ * which a sign-out already ends by itself.
+ *
  * @param channel What obtains the token.
  * @param device Reads the device's environment.
+ * @param signal Aborted once the sign-out stops waiting: nothing is sent after it.
  */
-async function revoke(channel: PushChannel, device: () => PushEnvironment): Promise<void> {
+async function revoke(channel: PushChannel, device: () => PushEnvironment, signal: AbortSignal): Promise<void> {
   const registration = await channel.registration();
   if ((await registration.pushManager.getSubscription()) === null) return;
+  signal.throwIfAborted();
   const web =
     sharedQueryClient?.getQueryData<components["schemas"]["PushConfiguration"]>(["/api/v1/notifications/web-config"])?.web ??
-    (await read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config")).web;
+    (await servedWebConfiguration(signal));
   if (!web) return;
   const deps: PushDeps = {
     ...channel,
@@ -465,16 +478,26 @@ async function revoke(channel: PushChannel, device: () => PushEnvironment): Prom
   await unregisterPush(
     sdkConfiguration(web),
     async (token) => {
-      try {
-        // NEVER HELD: queued, it would depart after the session is gone, or under the next one's.
-        await send("DELETE", `/api/v1/notifications/devices/${encodeURIComponent(token)}`, undefined, { neverHeld: true });
-      } catch (refused) {
-        // 404: the server no longer holds the token — what was wanted. The SDK still deletes its own.
-        if (!isRequestFailure(refused) || refused.status !== 404) throw refused;
-      }
+      signal.throwIfAborted();
+      const answer = await fetch(`/api/v1/notifications/devices/${encodeURIComponent(token)}`, { method: "DELETE", signal });
+      // 404: the server no longer holds the token — what was wanted. The SDK still deletes its own.
+      if (!answer.ok && answer.status !== 404) throw new Error(`the device's token was not forgotten: ${answer.status}`);
     },
     deps,
   );
+}
+
+/**
+ * The served Web push configuration, read without telling the entry of a lost session.
+ *
+ * @param signal Aborts the read.
+ * @returns The configuration, or null while the deployment holds none.
+ * @throws An Error when the server does not answer with it.
+ */
+async function servedWebConfiguration(signal: AbortSignal): Promise<ServedPushConfiguration | null> {
+  const answer = await fetch("/api/v1/notifications/web-config", { signal });
+  if (!answer.ok) throw new Error(`the Web push configuration was not served: ${answer.status}`);
+  return ((await answer.json()) as components["schemas"]["PushConfiguration"]).web ?? null;
 }
 
 /**

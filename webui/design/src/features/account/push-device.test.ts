@@ -12,6 +12,7 @@ import {
   rememberSignedOut,
   revokeThisDevice,
 } from "./push-device";
+import { onSessionLost, onSessionLostBecause } from "../../lib/query-client";
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 
@@ -381,5 +382,65 @@ describe("revokeThisDevice, as a sign-out begins", () => {
       registration: async () => registration as unknown as ServiceWorkerRegistration,
     };
     await expect(revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }), 20)).resolves.toBeUndefined();
+  });
+
+  describe("past its budget", () => {
+    const lost = vi.fn();
+    const because = vi.fn();
+    afterEach(() => {
+      onSessionLost(() => {});
+      onSessionLostBecause(() => {});
+      lost.mockClear();
+      because.mockClear();
+    });
+
+    /**
+     * A sign-out whose revoke outlives a 20 ms budget: the 401 a late DELETE meets must reach nobody.
+     *
+     * @param release Lets the stuck step go once the budget has lapsed.
+     * @returns What the network was asked.
+     */
+    async function outlived(release: "token" | "delete") {
+      onSessionLost(lost);
+      onSessionLostBecause(because);
+      vi.stubGlobal("localStorage", storage());
+      localStorage.setItem("tm-push-registered", "account-1");
+      const asked: string[] = [];
+      let letGo: () => void = () => {};
+      const stuck = new Promise<void>((resolve) => (letGo = resolve));
+      // THE STUB IGNORES THE SIGNAL: the worst case, a request that answers after it was meant to stop.
+      vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+        asked.push(`${init.method ?? "GET"} ${path}`);
+        if (path.endsWith("web-config")) return new Response(JSON.stringify({ web: SERVED }), { status: 200 });
+        if (release === "delete") await stuck;
+        return new Response(JSON.stringify({ code: "auth.required" }), { status: 401 });
+      });
+      const registration = { pushManager: { getSubscription: async () => ({}) } };
+      const channel = {
+        sdk: {
+          token: async () => {
+            if (release === "token") await stuck;
+            return "fcm-token";
+          },
+          forget: async () => undefined,
+        },
+        registration: async () => registration as unknown as ServiceWorkerRegistration,
+      };
+      await revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }), 20);
+      letGo();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return asked;
+    }
+
+    it("sends no DELETE once the sign-out has gone on", async () => {
+      expect((await outlived("token")).filter((call) => call.startsWith("DELETE"))).toEqual([]);
+      expect(lost).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody of the 401 a DELETE in flight meets after the sign-out", async () => {
+      await outlived("delete");
+      expect(lost).not.toHaveBeenCalled();
+      expect(because).not.toHaveBeenCalled();
+    });
   });
 });

@@ -169,6 +169,58 @@ describe("signOut tells the truth about the device and the server", () => {
     expect(gate.text()).toBeUndefined();
   });
 
+  /**
+   * A sign-out whose logout answers as told, each request kept with the init it left with.
+   *
+   * @param answer What each attempt does, in order; the last one repeats.
+   * @returns The attempts made and the line the gate says.
+   */
+  async function signedOutWith(...answer: (number | "network")[]) {
+    const gate = stubGate();
+    const attempts: RequestInit[] = [];
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit = {}) => {
+      attempts.push(init);
+      const outcome = answer[Math.min(attempts.length, answer.length) - 1];
+      if (outcome === "network") throw new TypeError("Load failed");
+      return new Response("{}", { status: outcome });
+    });
+    const { signOut } = await import("./entry");
+    await signOut();
+    return { attempts, said: gate.text() };
+  }
+
+  it("asks for the logout as a POST that outlives the page", async () => {
+    const { attempts } = await signedOutWith(200);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0].method).toBe("POST");
+    expect(attempts[0].keepalive).toBe(true);
+  });
+
+  it("keeps the keepalive on the second attempt too", async () => {
+    const { attempts } = await signedOutWith("network", 200);
+    expect(attempts.map((init) => init.keepalive)).toEqual([true, true]);
+  });
+
+  it("reads a 401 as the session already ended: one attempt, nothing said", async () => {
+    const { attempts, said } = await signedOutWith(401);
+    expect(attempts).toHaveLength(1);
+    expect(said).toBeUndefined();
+  });
+
+  it.each([403, 500])("sends the logout once when the server answers %i, and says it is not confirmed", async (status) => {
+    const { attempts, said } = await signedOutWith(status);
+    expect(attempts).toHaveLength(1);
+    const { default: FR } = await import("../i18n/fr.json");
+    expect(said).toBe(FR.screens.gate.reasonSignOutUnconfirmed);
+  });
+
+  it("sends the logout exactly twice when the network drops it both times, and says it is not confirmed", async () => {
+    const { attempts, said } = await signedOutWith("network");
+    expect(attempts).toHaveLength(2);
+    const { default: FR } = await import("../i18n/fr.json");
+    expect(said).toBe(FR.screens.gate.reasonSignOutUnconfirmed);
+  });
+
   it.each([
     ["the network drops both attempts", async () => { throw new TypeError("Load failed"); }],
     ["the server refuses it", async () => new Response("{}", { status: 500 })],
