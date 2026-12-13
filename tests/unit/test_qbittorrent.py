@@ -7,8 +7,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 import qbittorrentapi
 
+from personalscraper.acquire.orchestrator import _sandbox_refusal
 from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._base import TorrentItem, TorrentSource
 from personalscraper.api.torrent._errors import (
     QBitAuthLockoutError,
     TorrentAuthError,
@@ -20,7 +21,7 @@ from personalscraper.api.torrent.qbittorrent import (
     _torrent_item,
     build_client,
 )
-from personalscraper.conf.models.api_config import TorrentClientEntry
+from personalscraper.conf.models.api_config import ProductionScope, TorrentClientEntry, TorrentScope
 
 
 class TestTorrentItemMapping:
@@ -101,21 +102,6 @@ class TestTorrentItemMapping:
         """Duck-typed junk degrades to unknown, never to a false 0."""
         assert _torrent_item(MagicMock()).download_speed is None
 
-    def test_seeding_time_maps_to_seeding_time_s(self) -> None:
-        """Map qBit `seeding_time` (seconds) onto TorrentItem.seeding_time_s, the obligation's time arm."""
-        mock = MagicMock()
-        mock.seeding_time = 259_200
-        assert _torrent_item(mock).seeding_time_s == 259_200
-        mock.seeding_time = 0
-        assert _torrent_item(mock).seeding_time_s == 0
-
-    def test_seeding_time_absent_or_negative_is_none(self) -> None:
-        """Absent, junk or negative seeding time is unknown, never a false 0."""
-        assert _torrent_item(MagicMock()).seeding_time_s is None
-        mock = MagicMock()
-        mock.seeding_time = -1
-        assert _torrent_item(mock).seeding_time_s is None
-
     def test_eta_infinity_sentinel_is_none(self) -> None:
         """8640000 is qBit's « infinity/unknown » sentinel — honest None."""
         mock = MagicMock()
@@ -128,6 +114,19 @@ class TestTorrentItemMapping:
         mock.eta = -1
         assert _torrent_item(mock).eta_seconds is None
         assert _torrent_item(MagicMock()).eta_seconds is None
+
+    def test_seeding_time_maps_to_seeding_time_s(self) -> None:
+        """Map qBit `seeding_time` (seconds really seeded) onto seeding_time_s."""
+        mock = MagicMock()
+        mock.seeding_time = 259200
+        assert _torrent_item(mock).seeding_time_s == 259200
+
+    def test_seeding_time_absent_negative_or_non_numeric_is_none(self) -> None:
+        """Absent, negative or duck-typed junk is an honest None, never a guess."""
+        mock = MagicMock()
+        mock.seeding_time = -1
+        assert _torrent_item(mock).seeding_time_s is None
+        assert _torrent_item(MagicMock()).seeding_time_s is None
 
     def test_num_complete_maps_to_swarm_seeds(self) -> None:
         """QBit ``num_complete`` → ``swarm_seeds`` (reswitch #342)."""
@@ -290,6 +289,29 @@ class TestTorrentItemTagsField:
         assert _torrent_item(mock).tags == []
 
 
+def _raw_torrent(info_hash: str, category: str) -> MagicMock:
+    """Build a raw qBittorrent torrent record of *category*.
+
+    Args:
+        info_hash: The torrent's hash, also its name.
+        category: Its qBittorrent category.
+
+    Returns:
+        A mock with the fields ``_torrent_item`` reads.
+    """
+    t = MagicMock()
+    t.hash = info_hash
+    t.name = info_hash
+    t.total_size = 1000
+    t.progress = 1.0
+    t.state = "uploading"
+    t.content_path = "/data"
+    t.category = category
+    t.added_on = 1712345678
+    t.tags = ""
+    return t
+
+
 class TestBuildClient:
     """build_client() factory function."""
 
@@ -313,6 +335,86 @@ class TestBuildClient:
         assert isinstance(result, QBitClient)
         mock_client.auth_log_in.assert_called_once()
 
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_an_unscoped_instance_never_lists_the_sandboxes_torrents(
+        self, mock_client_cls: MagicMock, mock_get: MagicMock
+    ) -> None:
+        """Prod (no scope) leaves the dev and preprod torrents out, with no config key (#1221).
+
+        The sandboxes file their torrents under ``tm-dev`` / ``tm-preprod`` or a subcategory;
+        listed, they would hold prod's quiescence gate, enter its ingest and its web's torrent list.
+        A sandbox still lists its own category.
+        """
+        mock_get.return_value.status_code = 200
+        mock_client_cls.return_value.torrents_info.return_value = [
+            _raw_torrent("prod", ""),
+            _raw_torrent("own", "movies"),
+            _raw_torrent("near", "tm-devx"),
+            _raw_torrent("dev", "tm-dev"),
+            _raw_torrent("preprod", "tm-preprod"),
+            _raw_torrent("sub", "tm-dev/c411"),
+        ]
+
+        prod = build_client("qbittorrent", self._entry(), self._env())
+        kept = {"prod", "own", "near"}
+        assert {t.hash for t in prod.get_completed()} == kept
+        assert prod.get_all_hashes() == kept
+        assert {t.hash for t in prod.get_by_hashes({"prod", "dev", "preprod"})} == kept
+
+        sandbox_entry = TorrentClientEntry(
+            scope=TorrentScope(category="tm-dev", download_root=Path("/sandbox"), instance_tags=("tm-dev",))
+        )
+        sandbox = build_client("qbittorrent", sandbox_entry, self._env())
+        assert "dev" in sandbox.get_all_hashes()
+
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_prod_still_refuses_a_hash_a_sandbox_holds(self, mock_client_cls: MagicMock, mock_get: MagicMock) -> None:
+        """The listings hide the sandbox's torrent, yet prod's grab guard still sees it and refuses its hash.
+
+        A grab of a hash the client already holds is idempotent: past a blind guard, prod would take the
+        sandbox's torrent for its own.
+        """
+        held = "a" * 40
+        mock_get.return_value.status_code = 200
+        torrents = [_raw_torrent(held, "tm-dev"), _raw_torrent("prod", "")]
+
+        def torrents_info(torrent_hashes: list[str] | None = None, **_: object) -> list[MagicMock]:
+            return [t for t in torrents if torrent_hashes is None or t.hash in torrent_hashes]
+
+        mock_client_cls.return_value.torrents_info.side_effect = torrents_info
+        sandboxes = ("tm-dev", "tm-preprod")
+        entry = TorrentClientEntry(production_scope=ProductionScope(sandbox_categories=sandboxes))
+        prod = build_client("qbittorrent", entry, self._env())
+        source = TorrentSource.from_magnet(f"magnet:?xt=urn:btih:{held}")
+
+        assert prod.get_all_hashes() == {"prod"}
+        assert _sandbox_refusal(prod, source, sandboxes) == "sandbox_hash"
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            TorrentClientEntry(sandbox_categories=("tm-extra",)),
+            TorrentClientEntry(production_scope=ProductionScope(sandbox_categories=("tm-extra",))),
+        ],
+        ids=["sandbox_categories", "production_scope"],
+    )
+    @patch("personalscraper.api.torrent.qbittorrent.requests.get")
+    @patch("personalscraper.api.torrent.qbittorrent.qbittorrentapi.Client")
+    def test_configured_sandbox_categories_are_hidden_too(
+        self, mock_client_cls: MagicMock, mock_get: MagicMock, entry: TorrentClientEntry
+    ) -> None:
+        """A sandbox category the config names is hidden beside the built-in two."""
+        mock_get.return_value.status_code = 200
+        mock_client_cls.return_value.torrents_info.return_value = [
+            _raw_torrent("prod", ""),
+            _raw_torrent("extra", "tm-extra"),
+            _raw_torrent("dev", "tm-dev"),
+        ]
+
+        assert build_client("qbittorrent", entry, self._env()).get_all_hashes() == {"prod"}
+
     def test_missing_credentials_raises(self) -> None:
         """Empty env → ApiError for missing credentials."""
         with pytest.raises(ApiError, match="Missing QBIT_USERNAME"):
@@ -330,10 +432,11 @@ class TestBuildClient:
         assert exc_info.value.provider == "qbittorrent"
 
     @patch("personalscraper.api.torrent.qbittorrent.requests.get")
-    @patch("personalscraper.api.torrent.qbittorrent._LOCKOUT_FILE")
-    def test_lockout_blocks_login(self, mock_lockout: MagicMock, mock_get: MagicMock) -> None:
+    @patch("personalscraper.api.torrent.qbittorrent.lockout_path")
+    def test_lockout_blocks_login(self, mock_path: MagicMock, mock_get: MagicMock) -> None:
         """Active lockout file → QBitAuthLockoutError before login."""
         mock_get.return_value.status_code = 200
+        mock_lockout = mock_path.return_value
         mock_lockout.exists.return_value = True
         mock_lockout.stat.return_value.st_mtime = __import__("time").time()
 
@@ -408,44 +511,35 @@ class TestQBitClient:
         assert items[0].progress == 0.5
         client._client.torrents_info.assert_called_once_with(torrent_hashes=["abc"])  # type: ignore[attr-defined]
 
-    def test_listings_leave_out_the_sandboxes_torrents(self) -> None:
-        """Prod never lists a torrent of the dev or preprod sandbox sharing its client.
-
-        The sandboxes file their torrents under ``tm-dev`` / ``tm-preprod`` (or a subcategory);
-        listed, they would hold prod's quiescence gate, enter its work set and its ingest.
-        """
-
-        def torrent(info_hash: str, category: str) -> MagicMock:
-            t = MagicMock()
-            t.hash = info_hash
-            t.name = info_hash
-            t.total_size = 1000
-            t.progress = 0.5
-            t.state = "downloading"
-            t.content_path = "/data"
-            t.category = category
-            t.added_on = 1712345678
-            return t
-
-        client = self._client()
-        client._client.torrents_info.return_value = [  # type: ignore[attr-defined]
-            torrent("prod", ""),
-            torrent("own", "movies"),
-            torrent("near", "tm-devx"),
-            torrent("dev", "tm-dev"),
-            torrent("preprod", "tm-preprod"),
-            torrent("sub", "tm-dev/c411"),
-        ]
-
-        kept = {"prod", "own", "near"}
-        assert {t.hash for t in client.get_completed()} == kept
-        assert client.get_all_hashes() == kept
-        assert {t.hash for t in client.get_by_hashes({"prod", "dev", "preprod"})} == kept
-
     def test_get_by_hashes_empty_short_circuits(self) -> None:
         """get_by_hashes(set()) returns [] WITHOUT querying (a bare query = all torrents)."""
         client = self._client()
         assert client.get_by_hashes(set()) == []
+        client._client.torrents_info.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_get_by_category_asks_qbit_for_the_category(self) -> None:
+        """get_by_category() sends one category-filtered request and maps the result."""
+        client = self._client()
+        mock_t = MagicMock()
+        mock_t.hash = "abc"
+        mock_t.name = "Robot"
+        mock_t.total_size = 1000
+        mock_t.progress = 1.0
+        mock_t.state = "uploading"
+        mock_t.content_path = "/data"
+        mock_t.category = "scoped"
+        mock_t.added_on = 1712345678
+        client._client.torrents_info.return_value = [mock_t]  # type: ignore[attr-defined]
+
+        items = client.get_by_category("scoped")
+        assert [i.hash for i in items] == ["abc"]
+        client._client.torrents_info.assert_called_once_with(category="scoped")  # type: ignore[attr-defined]
+
+    def test_get_by_category_blank_is_refused(self) -> None:
+        """A blank category is never sent: qBit reads it as « uncategorised »."""
+        client = self._client()
+        with pytest.raises(ValueError, match="category"):
+            client.get_by_category("  ")
         client._client.torrents_info.assert_not_called()  # type: ignore[attr-defined]
 
     def test_is_seeding_uses_state_enum(self) -> None:
@@ -512,25 +606,17 @@ class TestQBitClient:
         client.logout()
         client._client.auth_log_out.assert_called_once()  # type: ignore[attr-defined]
 
-    def test_login_failed_raises_apierror_401(self) -> None:
+    def test_login_failed_raises_apierror_401(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """qbittorrentapi.LoginFailed → ApiError(http_status=401) per DESIGN §1.1."""
-        from personalscraper.api.torrent.qbittorrent import _LOCKOUT_FILE  # noqa: PLC0415
-
+        # The failed login writes a lockout file: keep it out of the real ``~/.cache``.
+        monkeypatch.setenv("HOME", str(tmp_path))
         client = self._client()
         client._client.auth_log_in.side_effect = qbittorrentapi.LoginFailed("bad creds")  # type: ignore[attr-defined]
 
-        # Ensure no stale lockout file from a prior test
-        if _LOCKOUT_FILE.exists():
-            _LOCKOUT_FILE.unlink()
-
-        try:
-            with pytest.raises(ApiError, match="login failed") as exc_info:
-                client.login()
-            assert exc_info.value.http_status == 401
-            assert exc_info.value.provider == "qbittorrent"
-        finally:
-            if _LOCKOUT_FILE.exists():
-                _LOCKOUT_FILE.unlink()
+        with pytest.raises(ApiError, match="login failed") as exc_info:
+            client.login()
+        assert exc_info.value.http_status == 401
+        assert exc_info.value.provider == "qbittorrent"
 
     def test_forbidden_raises_apierror_403(self) -> None:
         """qbittorrentapi.Forbidden403Error → ApiError(http_status=403)."""
@@ -589,6 +675,13 @@ class TestQBitNeutralErrorTranslation:
         client._client.torrents_info.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
         with pytest.raises(TorrentUnreachableError):
             client.get_all_hashes()
+
+    def test_get_by_hashes_connection_error_maps_to_unreachable(self) -> None:
+        """APIConnectionError on get_by_hashes → TorrentUnreachableError, never the raw client error."""
+        client = self._client()
+        client._client.torrents_info.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
+        with pytest.raises(TorrentUnreachableError):
+            client.get_by_hashes({"abc"})
 
     def test_get_content_path_connection_error_maps_to_unreachable(self) -> None:
         """APIConnectionError on get_content_path → TorrentUnreachableError."""
@@ -673,3 +766,36 @@ class TestQBitProviderErrorMap:
         src = TorrentSource.from_magnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
         with pytest.raises(qbittorrentapi.APIConnectionError):
             client.add(src)
+
+
+class TestAnnounced:
+    """``announced`` reads ``torrents/trackers``."""
+
+    @staticmethod
+    def _client(trackers: list[tuple[str, int]]) -> QBitClient:
+        """Build a client whose torrent lists those ``(url, status)`` trackers."""
+        client = QBitClient("localhost", 8080, "u", "p")
+        client._client = MagicMock()
+        client._client.torrents_trackers.return_value = [MagicMock(url=url, status=status) for url, status in trackers]
+        return client
+
+    @pytest.mark.parametrize(
+        ("trackers", "announced"),
+        [
+            ([("https://tracker.invalid/announce/x", 2)], True),
+            ([("https://tracker.invalid/announce/x", 1)], False),
+            ([("https://tracker.invalid/announce/x", 4)], False),
+            ([("** [DHT] **", 2), ("** [PeX] **", 2), ("** [LSD] **", 2)], False),
+        ],
+    )
+    def test_only_a_tracker_that_answered_counts(self, trackers: list[tuple[str, int]], announced: bool) -> None:
+        """DHT, PeX and LSD are no tracker."""
+        assert self._client(trackers).announced("abc") is announced
+
+    def test_a_client_error_is_the_uniform_one(self) -> None:
+        """A missing torrent raises ``ApiError``."""
+        client = self._client([])
+        client._client.torrents_trackers.side_effect = qbittorrentapi.NotFound404Error()
+
+        with pytest.raises(ApiError):
+            client.announced("abc")

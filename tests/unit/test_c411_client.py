@@ -7,19 +7,22 @@ are redacted.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
 import xmltodict  # type: ignore[import-untyped]
 
-from personalscraper.api._units import ByteSize
+from personalscraper.api._contracts import ApiError
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._contracts import AccountStatsReadable
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker.c411 import C411Client
 from personalscraper.api.transport._auth import ApiKeyAuth
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.units import ByteSize
 
 _SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "reference" / "_samples" / "c411"
 
@@ -103,7 +106,7 @@ class TestC411SearchAgainstLiveSamples:
         assert first.is_silverleech is False
         assert first.tmdb_id == 27205  # unpinned field — real value from the capture
         assert isinstance(first.upload_date, datetime)
-        assert first.upload_date.tzinfo == timezone.utc
+        assert first.upload_date.tzinfo == UTC
         assert first.upload_date.year == 2026
 
     def test_quality_fields_extracted_from_title(self) -> None:
@@ -197,7 +200,7 @@ class TestC411Categories:
 
         Note: descriptions are unique only **within a parent**, not globally.
         E.g. "Applications" appears as both a top-level category (id=4000)
-        and a subcat under "GPS" (id=4060). On collision, last-write-wins.
+        and a subcat under "GPS" (id=4060), which is keyed with its parent.
         """
         client = _make_client()
         client._transport.get.return_value = _load_xml("caps.xml")  # type: ignore[attr-defined]
@@ -298,3 +301,166 @@ class TestC411InternalShape:
         assert r.is_silverleech is True
         assert r.is_freeleech is False
         assert r.leechers == 3  # peers - seeders = 8 - 5
+
+
+def _profile(uploaded: int = 5604932321280, downloaded: int = 3244847792128) -> dict[str, Any]:
+    """Return the example answer of C411's profile guide (``docs/reference/c411-api.md``), *totals* as given.
+
+    Args:
+        uploaded: ``transfer.uploaded.total``, in bytes.
+        downloaded: ``transfer.downloaded.total``, in bytes.
+
+    Returns:
+        A fresh copy of the answer.
+    """
+    return {
+        "id": 48213,
+        "username": "membre",
+        "avatarUrl": "/avatars/48213.webp",
+        "memberSince": "2025-03-14T09:12:44.000Z",
+        "level": {"level": 37, "xp": 18420, "xpIntoLevel": 310, "xpToNextLevel": 239},
+        "class": None,
+        "team": {"name": "Example Team", "slug": "example-team", "tag": "EXT", "role": "member"},
+        "zen": {"balance": 1840, "totalEarned": 12650, "totalSpent": 10810},
+        "transfer": {
+            "uploaded": {"actual": 5497558138880, "credit": 107374182400, "total": uploaded},
+            "downloaded": {"actual": 3298534883328, "credit": 53687091200, "total": downloaded},
+        },
+        "download": {"allowed": True, "blockedReason": None},
+        "freeleech": {"active": True, "sources": ["campaign"]},
+        "silverLeech": False,
+        "leechBonuses": [],
+    }
+
+
+def _account_client(answer: Any) -> C411Client:
+    """Build a client whose mocked transport answers *answer* to the account call, or raises it.
+
+    Args:
+        answer: The decoded body, or the exception the transport raises.
+
+    Returns:
+        The client.
+    """
+    client = _make_client()
+    call = client._transport.get_json_with_header_key  # type: ignore[attr-defined]
+    if isinstance(answer, Exception):
+        call.side_effect = answer
+    else:
+        call.return_value = answer
+    return client
+
+
+class TestC411AccountStats:
+    """``account_stats()`` reads ``GET /api/user/profile``; the ratio is the site's own formula."""
+
+    def test_claims_account_stats(self) -> None:
+        """The profile endpoint is documented: the client reads the account's figures."""
+        assert isinstance(_make_client(), AccountStatsReadable)
+
+    def test_account_stats_are_the_published_totals_in_bytes(self) -> None:
+        """The volumes are the two ``total`` fields, credit included, never the ``actual`` ones."""
+        stats = _account_client(_profile()).account_stats()
+
+        assert stats.provider == "c411"
+        assert stats.uploaded == ByteSize.parse(5604932321280)
+        assert stats.downloaded == ByteSize.parse(3244847792128)
+        assert stats.bonus is None
+        assert stats.hnr_count is None
+        assert stats.observed_at > 0
+
+    def test_account_stats_ratio_is_the_total_uploaded_over_the_total_downloaded(self) -> None:
+        """C411 publishes no ratio field: its site divides the two totals, and so does the client."""
+        stats = _account_client(_profile()).account_stats()
+
+        assert stats.ratio == 5604932321280 / 3244847792128
+        assert stats.infinite is False
+
+    @pytest.mark.parametrize("uploaded", [5604932321280, 0], ids=["uploaded", "nothing-yet"])
+    def test_account_stats_nothing_downloaded_is_infinite(self, uploaded: int) -> None:
+        """A total download of 0 has no quotient: infinite, and no figure."""
+        stats = _account_client(_profile(uploaded=uploaded, downloaded=0)).account_stats()
+
+        assert stats.ratio is None
+        assert stats.infinite is True
+
+    @pytest.mark.parametrize("direction", ["uploaded", "downloaded"])
+    def test_account_stats_missing_total_is_shape_drift(self, direction: str) -> None:
+        """A missing total is an operational error, never read as 0."""
+        answer = _profile()
+        del answer["transfer"][direction]["total"]
+
+        with pytest.raises(ApiError) as exc_info:
+            _account_client(answer).account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)
+
+    def test_account_stats_sends_the_key_as_a_bearer_header_only(self) -> None:
+        """The XML client asks the JSON profile with the key in ``Authorization``, and in no URL."""
+        client = C411Client.from_env(
+            env={"C411_API_KEY": "secret"},
+            event_bus=EventBus(),
+            required=["C411_API_KEY"],
+            provider_cfg=MagicMock(),
+        )
+        request = MagicMock(return_value=MagicMock(ok=True, status_code=200, json=lambda: _profile()))
+        client._open_transport._session.request = request  # type: ignore[method-assign]
+
+        client.account_stats()
+
+        assert request.call_args.args == ("GET", "https://c411.org/api/user/profile")
+        assert request.call_args.kwargs["headers"] == {"Authorization": "Bearer secret"}
+        assert not request.call_args.kwargs["params"]
+
+    def test_account_stats_401_is_an_auth_error(self) -> None:
+        """401 is a key absent or invalid."""
+        client = _account_client(ApiError(provider="c411", http_status=401, message="refused"))
+
+        with pytest.raises(TrackerAuthError):
+            client.account_stats()
+
+    def test_account_stats_403_is_a_missing_scope_not_a_refused_identifier(self) -> None:
+        """403 is a working key without the profile scope: it still searches, so no auth error is raised."""
+        client = _account_client(ApiError(provider="c411", http_status=403, message="refused"))
+
+        with pytest.raises(ApiError) as exc_info:
+            client.account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)
+        assert exc_info.value.http_status == 403
+        assert exc_info.value.message == "the key lacks the profile scope"
+
+    @pytest.mark.parametrize(
+        "failure",
+        [ApiError(provider="c411", http_status=429, message="slow down"), ValueError("not JSON")],
+        ids=["rate-limited", "not-json"],
+    )
+    def test_account_stats_other_failures_are_api_errors(self, failure: Exception) -> None:
+        """A limit reached or an unreadable body is the family's ``ApiError``, not an auth failure."""
+        with pytest.raises(ApiError) as exc_info:
+            _account_client(failure).account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)
+
+
+def test_get_categories_keeps_every_label_that_repeats_under_two_parents() -> None:
+    """Nothing of the captured tree is lost: a repeated sub-category label carries its parent's."""
+    client = _make_client()
+    caps = _load_xml("caps.xml")
+    client._transport.get.return_value = caps  # type: ignore[attr-defined]
+    tree = cast("dict[str, Any]", caps)["caps"]["categories"]["category"]
+    entries = len(tree) + sum(len(category["subcat"]) for category in tree)
+
+    cats = client.get_categories()
+
+    assert len(cats) == entries
+    # Two sub-categories under two parents, two ids.
+    assert cats["Applications > Linux"] == "4030"
+    assert cats["Jeux Vidéo > Linux"] == "4050"
+    # A top-level category keeps its bare label; the sub-category repeating it is qualified.
+    assert cats["Audio"] == "3000"
+    assert cats["Ebook > Audio"] == "3030"
+    assert cats["Applications"] == "4000"
+    assert cats["GPS > Applications"] == "4060"
+    # A label of one parent only stays bare.
+    assert cats["Film"] == "2030"

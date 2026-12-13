@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
@@ -116,7 +117,7 @@ def apply_canonical_dir_rename(
     canonical_name: str,
     *,
     dry_run: bool,
-    result: "ScrapeResult",
+    result: ScrapeResult,
 ) -> Path:
     """Rename a media directory to its canonical name (case-safe, NFC-aware).
 
@@ -180,11 +181,13 @@ def apply_canonical_dir_rename(
                 log.info("media_folder_merged", source=current.name, dest=canonical_name, items=moved)
                 if merge_failed:
                     result.warnings.append(f"Partial merge: {merge_failed} item(s) failed")
+                    result.reasons.append(StepReason(StepReasonCode.SCRAPE_MERGE_INCOMPLETE, {"count": merge_failed}))
         else:
             _rename_dir_case_safe(current, new_path)
             log.info("media_folder_renamed", source=current.name, dest=canonical_name)
     except OSError as exc:
         result.error = f"Rename/merge failed: {exc}"
+        result.code, result.error_class = StepReasonCode.SCRAPE_RENAME_FAILED, type(exc).__name__
         log.error("media_folder_rename_failed", source=current.name, dest=canonical_name, error=str(exc))
         return current
 

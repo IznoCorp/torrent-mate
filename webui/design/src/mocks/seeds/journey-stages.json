@@ -1,0 +1,76 @@
+[
+  {
+    "rung": "requested",
+    "at": null,
+    "state": "pending"
+  },
+  {
+    "rung": "searched",
+    "at": null,
+    "state": "pending"
+  },
+  {
+    "rung": "grabbed",
+    "at": 1786324860,
+    "state": "done"
+  },
+  {
+    "rung": "downloading",
+    "at": 1786326480,
+    "state": "done"
+  },
+  {
+    "rung": "arrived",
+    "at": 1786327320,
+    "state": "done"
+  },
+  {
+    "rung": "identified",
+    "at": 1786327560,
+    "state": "now"
+  },
+  {
+    "rung": "shelved",
+    "at": null,
+    "state": "pending",
+    "steps": [
+      {
+        "rung": "sorted",
+        "at": null,
+        "state": "pending"
+      },
+      {
+        "rung": "enriched",
+        "at": null,
+        "state": "pending",
+        "steps": [
+          {
+            "rung": "metadata",
+            "at": null,
+            "state": "pending"
+          },
+          {
+            "rung": "posters",
+            "at": null,
+            "state": "pending"
+          },
+          {
+            "rung": "trailer",
+            "at": null,
+            "state": "pending"
+          }
+        ]
+      },
+      {
+        "rung": "shelved",
+        "at": null,
+        "state": "pending"
+      }
+    ]
+  },
+  {
+    "rung": "verified",
+    "at": null,
+    "state": "pending"
+  }
+]

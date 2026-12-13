@@ -34,6 +34,7 @@ import pydantic
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.overlay import ConfigConflictError, ConfigLoadError, merge_overlays
+from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.logger import get_logger
 
 __all__ = [
@@ -48,8 +49,8 @@ __all__ = [
     "collect_warnings",
 ]
 
-_MASTER_FILENAME = "config.json5"
-_LOCAL_FILENAME = "local.json5"
+MASTER_FILENAME = "config.json5"
+LOCAL_FILENAME = "local.json5"
 
 log = get_logger("personalscraper.conf.loader")
 
@@ -97,7 +98,7 @@ def resolve_config_path(cli_override: Path | None = None) -> Path:
     return pkg_root / "config"
 
 
-def _load_json5_file(path: Path) -> dict[str, Any]:
+def load_json5_file(path: Path) -> dict[str, Any]:
     """Read and parse a single JSON5 file, returning a plain dict.
 
     Args:
@@ -122,6 +123,7 @@ def _load_json5_file(path: Path) -> dict[str, Any]:
 def _build_config(
     config_dir: Path,
     replaced: dict[str, dict[str, Any]] | None = None,
+    extra_overlays: tuple[str, ...] = (),
 ) -> tuple[Config, list[str]]:
     """Shared core: read master, load/merge overlays, validate, collect warnings.
 
@@ -137,6 +139,8 @@ def _build_config(
             to candidate dicts that replace the on-disk file content during
             validation.  ``None`` is equivalent to an empty dict (no
             substitution).
+        extra_overlays: Overlay filenames read after the declared ones, as if the
+            master listed them: a file about to be declared. Each is in *replaced*.
 
     Returns:
         (validated_config, warnings) tuple where *warnings* is the result of
@@ -154,20 +158,20 @@ def _build_config(
     if replaced is None:
         replaced = {}
 
-    master_path = config_dir / _MASTER_FILENAME
+    master_path = config_dir / MASTER_FILENAME
     if not master_path.is_file():
         raise ConfigNotFoundError(
             f"No config.json5 found in {config_dir}. "
             "Run 'personalscraper init-config' to create one from the example template."
         )
 
-    master = _load_json5_file(master_path)
+    master = load_json5_file(master_path)
 
     # Collect overlay dicts in declared order.
-    overlay_names: list[str] = master.pop("overlays", [])
+    overlay_names: list[str] = [*master.pop("overlays", []), *extra_overlays]
 
     # Validate replaced keys: every key must be a declared overlay or local.json5.
-    valid_keys = set(overlay_names) | {_LOCAL_FILENAME}
+    valid_keys = set(overlay_names) | {LOCAL_FILENAME}
     unknown = set(replaced) - valid_keys
     if unknown:
         raise ConfigLoadError(
@@ -182,19 +186,19 @@ def _build_config(
             parsed = dict(replaced[name])
         else:
             overlay_path = config_dir / name
-            parsed = _load_json5_file(overlay_path)
+            parsed = load_json5_file(overlay_path)
         # Attach source sentinel so merge_overlays can identify local.json5.
         parsed["__source__"] = config_dir / name
         overlay_dicts.append(parsed)
 
     # Optional local.json5 — missing is fine, not an error.
-    local_path = config_dir / _LOCAL_FILENAME
-    if _LOCAL_FILENAME in replaced:
-        local_dict = dict(replaced[_LOCAL_FILENAME])
+    local_path = config_dir / LOCAL_FILENAME
+    if LOCAL_FILENAME in replaced:
+        local_dict = dict(replaced[LOCAL_FILENAME])
         local_dict["__source__"] = local_path
         overlay_dicts.append(local_dict)
     elif local_path.is_file():
-        local_dict = _load_json5_file(local_path)
+        local_dict = load_json5_file(local_path)
         local_dict["__source__"] = local_path
         overlay_dicts.append(local_dict)
 
@@ -270,6 +274,8 @@ def load_config_dir(config_dir: Path) -> Config:
 def validate_candidate(
     config_dir: Path,
     replaced: dict[str, dict[str, Any]],
+    *,
+    extra_overlays: tuple[str, ...] = (),
 ) -> tuple[Config, list[str]]:
     """Validate a candidate config without writing to the filesystem.
 
@@ -287,6 +293,8 @@ def validate_candidate(
         replaced: Mapping of overlay filenames (e.g. ``"paths.json5"``) to
             candidate dicts that replace the on-disk file content during
             validation.
+        extra_overlays: Overlay filenames the master does not declare yet, validated
+            as if it did; each is in *replaced*.
 
     Returns:
         (validated_config, warnings) — same shape as :func:`load_config_dir`
@@ -301,7 +309,7 @@ def validate_candidate(
         ConfigConflictError: If two non-local overlays define the same top-level
             key.
     """
-    return _build_config(config_dir, replaced=replaced)
+    return _build_config(config_dir, replaced=replaced, extra_overlays=extra_overlays)
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -394,7 +402,7 @@ def collect_warnings(config: Config) -> list[str]:
 
     # Warning 3: disk path does not exist on filesystem
     for disk in config.disks:
-        if not disk.path.exists():
+        if not is_mounted(disk.path):
             warnings.append(f"disk '{disk.id}' path '{disk.path}' not mounted/present")
 
     # Warning 4: legacy torrent host/port env vars still present in os.environ

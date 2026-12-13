@@ -6,6 +6,7 @@ given hash, and that list filters completed torrents by the SEED_PURE tag.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -154,9 +155,35 @@ def test_seed_list_no_tagged_torrents_shows_empty():
 # ---------------------------------------------------------------------------
 
 
+# The destruction journal is a leaf (core.sqlite + the logger), not an indexer internal;
+# the purge's journal is wired in commands/seed.py.
+_SEED_ALLOWED_INDEXER_MODULES = frozenset({"personalscraper.indexer.destructive_journal"})
+
+
+def _forbidden_seed_imports(source: str) -> list[str]:
+    """Return the indexer or pipeline modules *source* imports, the allowed journal aside."""
+    import ast
+
+    forbidden: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom):
+            modules = [node.module or ""]
+        elif isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        else:
+            continue
+        for module in modules:
+            if module in _SEED_ALLOWED_INDEXER_MODULES:
+                continue
+            if "indexer" in module or "pipeline" in module:
+                forbidden.append(module)
+    return forbidden
+
+
 def test_seed_module_does_not_import_indexer():
-    """commands/seed.py must not import indexer or pipeline internals."""
+    """commands/seed.py must not import indexer or pipeline internals (the leaf journal aside)."""
     import importlib
+    import pathlib
     import sys
 
     # Remove cached module if already imported
@@ -166,211 +193,518 @@ def test_seed_module_does_not_import_indexer():
 
     mod = importlib.import_module("personalscraper.commands.seed")
     src = mod.__file__ or ""
-    import ast
-    import pathlib
+    assert _forbidden_seed_imports(pathlib.Path(src).read_text()) == []
 
-    tree = ast.parse(pathlib.Path(src).read_text())
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            module = getattr(node, "module", "") or ""
-            assert "indexer" not in module, f"Forbidden import of indexer in {module}"
-            assert "pipeline" not in module, f"Forbidden import of pipeline in {module}"
+
+def test_seed_import_guard_still_refuses_other_indexer_and_pipeline_modules():
+    """Control: the one exemption is the journal; any other indexer module, or pipeline, is still refused."""
+    assert _forbidden_seed_imports("from personalscraper.indexer.db import open_db\n") == ["personalscraper.indexer.db"]
+    assert _forbidden_seed_imports("import personalscraper.indexer.deletion\n") == ["personalscraper.indexer.deletion"]
+    assert _forbidden_seed_imports("from personalscraper.pipeline import Pipeline\n") == ["personalscraper.pipeline"]
+    assert _forbidden_seed_imports("from personalscraper.indexer.destructive_journal import OP_DELETE\n") == []
 
 
 # ---------------------------------------------------------------------------
 # sweep
 # ---------------------------------------------------------------------------
 
-_PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, run_uid TEXT UNIQUE NOT NULL, trigger TEXT NOT NULL,
-    dry_run INTEGER NOT NULL DEFAULT 0, started_at REAL NOT NULL, ended_at REAL, outcome TEXT,
-    steps_json TEXT, error TEXT, pid INTEGER, kind TEXT NOT NULL DEFAULT 'pipeline',
-    command TEXT NULL, options_json TEXT NULL, output_tail TEXT NULL
-)
-"""
 
-
-class _SweepClient:
-    """A torrent client holding a fixed set of torrents, or failing on every call."""
-
-    def __init__(self, items: list, *, fail: bool = False) -> None:
-        """Hold *items*.
-
-        Args:
-            items: The torrents the client holds.
-            fail: Raise on every call instead.
-        """
-        self.items = items
-        self.fail = fail
-
-    def get_by_hashes(self, hashes: set[str]) -> list:
-        """Return the held torrents among *hashes*.
-
-        Args:
-            hashes: Info hashes asked for.
-
-        Returns:
-            The held torrents asked for.
-
-        Raises:
-            ConnectionError: When built with ``fail``.
-        """
-        if self.fail:
-            raise ConnectionError("qBittorrent unreachable")
-        return [i for i in self.items if i.hash in hashes]
-
-
-@pytest.fixture
-def sweep_env(tmp_path, monkeypatch):
-    """A temp acquire store with two C411 obligations and a config whose indexer DB holds pipeline_run.
-
-    Yields:
-        ``(store, config, acquire_db, library_db)``.
-    """
-    import sqlite3
-    from types import SimpleNamespace
-
-    from personalscraper.acquire.domain import SeedObligation
-    from personalscraper.acquire.store import build_acquire_store
-    from personalscraper.conf.models.acquire import AcquireConfig
-
-    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
-    monkeypatch.delenv("PM2_HOME", raising=False)
-    library_db = tmp_path / "library.db"
-    conn = sqlite3.connect(str(library_db))
-    conn.executescript(_PIPELINE_RUN_DDL)
-    conn.close()
-    acquire_db = tmp_path / "acquire.db"
-    store = build_acquire_store(AcquireConfig(db_path=acquire_db))
-    for h in ("met", "gone"):
-        store.seed.add(
-            SeedObligation(info_hash=h, source_tracker="c411", min_seed_time_s=259_200, min_ratio=1.0, added_at=1)
-        )
-    config = SimpleNamespace(indexer=SimpleNamespace(db_path=library_db))
-    try:
-        yield store, config, acquire_db, library_db
-    finally:
-        store.close()
-
-
-def _invoke_sweep(args: list[str], store, config, client):
-    """Invoke ``seed sweep`` with *client* and *store* behind a patched per_step_boundary.
+def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", client_error=None, scoped=False):
+    """Run ``seed sweep`` over a real tmp acquire.db and a fake torrent client.
 
     Args:
-        args: Extra CLI args after ``seed sweep``.
-        store: The acquire store the command sweeps.
-        config: The config handed through ``ctx.obj``.
-        client: The torrent client, or ``None`` for « not configured ».
+        tmp_path: Pytest temp directory holding ``acquire.db`` and the run-journal ``library.db``.
+        test_config: The ``test_config`` fixture, re-pointed at a synthetic ``library.db`` so the
+            run row the command records has a real database to land in.
+        torrents: The :class:`TorrentItem` list the fake client holds.
+        torrent_client: ``"fake"`` to inject the fake client, ``None`` for « not configured ».
+        client_error: When set, the fake client's ``get_by_hashes`` raises it.
+        scoped: ``True`` to run under the shared-client scope of ``tests.fixtures.torrent_scope``.
 
     Returns:
-        The typer.testing.Result.
+        ``(result, store, events, db_path)`` — the CLI result, the store, the events emitted on the
+        bus and the path of the ``library.db`` holding the run journal.
     """
-    from personalscraper.cli_state import AppCtx
+    from types import SimpleNamespace
 
-    app_context = MagicMock()
-    app_context.torrent_client = client
-    app_context.acquire.store = store
-    # The root callback reloads the config from disk over ``obj``: hand it ours.
+    from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
+    from personalscraper.acquire.store import build_acquire_store
+    from personalscraper.cli_state import AppCtx
+    from personalscraper.conf.models.acquire import AcquireConfig
+    from personalscraper.core.event_bus import EventBus
+    from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db
+
+    db_path = make_synthetic_db(tmp_path)
+    config = make_test_config_with_db(test_config, db_path)
+    if scoped:
+        from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG
+
+        config = config.model_copy(update={"torrent": SCOPED_TORRENT_CONFIG})
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    bus = EventBus()
+    events: list = []
+    bus.subscribe(SeedObligationSatisfied, events.append)
+    bus.subscribe(SeedObligationReleased, events.append)
+    client = MagicMock()
+    client.get_by_hashes.side_effect = (
+        client_error if client_error is not None else lambda hashes: [t for t in torrents if t.hash in hashes]
+    )
+    app_context = SimpleNamespace(
+        torrent_client=client if torrent_client == "fake" else None,
+        acquire=SimpleNamespace(store=store),
+        event_bus=bus,
+    )
     with (
-        patch("personalscraper.conf.loader.resolve_config_path", return_value=None),
         patch("personalscraper.conf.loader.load_config", return_value=config),
         patch("personalscraper.commands.seed.per_step_boundary") as mock_boundary,
         patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=MagicMock()),
     ):
         mock_boundary.return_value.__enter__ = MagicMock(return_value=app_context)
         mock_boundary.return_value.__exit__ = MagicMock(return_value=False)
-        return runner.invoke(_make_app(), ["seed", "sweep", *args], obj=AppCtx(config=config, config_override=None))
+        result = runner.invoke(_make_app(), ["seed", "sweep"], obj=AppCtx(config=config, config_override=None))
+    return result, store, events, db_path
 
 
-def _seed_rows(acquire_db) -> dict:
-    """Read ``(satisfied_at, absent_since, released_at)`` per info hash."""
+def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_config):
+    """``seed sweep`` stamps ``satisfied_at`` on a seeded-out obligation and reports it as one JSON line."""
+    import json
+
+    from personalscraper.acquire.domain import SeedObligation
+    from personalscraper.acquire.events import SeedObligationSatisfied
+
+    # The store opens lazily and the command needs the row first: seed it through a twin handle.
+    from personalscraper.acquire.store import build_acquire_store
+    from personalscraper.conf.models.acquire import AcquireConfig
+
+    seed_store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    seed_store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5))
+    seed_store.close()
+
+    item = _make_torrent_item("Movie", "aaaa", [])
+    object.__setattr__(item, "seeding_time_s", 259_200)
+    result, store, events, _ = _invoke_sweep(tmp_path, test_config, [item])
+    try:
+        assert result.exit_code == 0, result.output
+        report = json.loads(result.output.strip().splitlines()[-1])
+        assert report == {"open": 1, "satisfied": 1, "marked_absent": 0, "released": 0, "client_error": False}
+        assert store.seed.list_open() == []
+        assert [type(e) for e in events] == [SeedObligationSatisfied]
+    finally:
+        store.close()
+
+
+def test_seed_sweep_under_a_scope_leaves_another_instances_torrent_alone(tmp_path, test_config):
+    """Under a scope an obligation whose torrent sits in another category is not settled by the sweep."""
+    _seed_one_obligation(tmp_path)
+    item = _make_torrent_item("Movie", "aaaa", [])
+    object.__setattr__(item, "seeding_time_s", 259_200)
+    object.__setattr__(item, "category", "prod")
+    result, store, events, _ = _invoke_sweep(tmp_path, test_config, [item], scoped=True)
+    try:
+        assert result.exit_code == 0, result.output
+        assert [o.info_hash for o in store.seed.list_open()] == ["aaaa"]
+        assert events == []
+    finally:
+        store.close()
+
+
+def test_seed_sweep_hands_its_client_to_the_push_relay(tmp_path, test_config):
+    """The sweep's push relay names torrents from the sweep's own client, which ``acquire.db`` cannot always."""
+    _seed_one_obligation(tmp_path)
+    with patch("personalscraper.commands.seed.attach_push_relay") as attach:
+        result, store, _, _ = _invoke_sweep(tmp_path, test_config, [])
+    store.close()
+
+    assert result.exit_code == 0, result.output
+    # The object handed over is the very one the sweep listed its obligation with.
+    assert attach.call_args.kwargs["torrent_client"].get_by_hashes.called
+
+
+def test_seed_sweep_no_client_exits_nonzero(tmp_path, test_config):
+    """``seed sweep`` exits 1 when no torrent client is configured."""
+    result, store, _, _ = _invoke_sweep(tmp_path, test_config, [], torrent_client=None)
+    store.close()
+    assert result.exit_code == 1
+
+
+def _seed_one_obligation(tmp_path):
+    """Insert one open C411 obligation into the tmp ``acquire.db`` the sweep will open."""
+    from personalscraper.acquire.domain import SeedObligation
+    from personalscraper.acquire.store import build_acquire_store
+    from personalscraper.conf.models.acquire import AcquireConfig
+
+    seed_store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    seed_store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5))
+    seed_store.close()
+
+
+def test_seed_sweep_client_error_prints_the_report_and_exits_one(tmp_path, test_config):
+    """A client that raises: one JSON line with ``client_error`` set, exit code 1, nothing written."""
+    import json
+
+    _seed_one_obligation(tmp_path)
+    result, store, events, _ = _invoke_sweep(tmp_path, test_config, [], client_error=RuntimeError("client down"))
+    try:
+        assert result.exit_code == 1, result.output
+        report = json.loads(result.output.strip().splitlines()[-1])
+        assert report == {"open": 1, "satisfied": 0, "marked_absent": 0, "released": 0, "client_error": True}
+        assert events == []
+    finally:
+        store.close()
+
+
+def test_seed_sweep_records_its_run_like_the_other_scheduled_jobs(tmp_path, test_config):
+    """The sweep writes one ``pipeline_run`` row (command ``seed-sweep``) so the System page shows its last run."""
     import sqlite3
 
-    with sqlite3.connect(acquire_db) as conn:
-        rows = conn.execute("SELECT info_hash, satisfied_at, absent_since, released_at FROM seed_obligation")
-        return {r[0]: r[1:] for r in rows}
+    _seed_one_obligation(tmp_path)
+    result, store, _, db_path = _invoke_sweep(tmp_path, test_config, [])
+    store.close()
+    assert result.exit_code == 0, result.output
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute("SELECT command, kind, outcome FROM pipeline_run").fetchall()
+    finally:
+        conn.close()
+    assert rows == [("seed-sweep", "maintenance", "success")]
 
 
-def _run_rows(library_db) -> list:
-    """Read the pipeline_run rows as dicts."""
+# ---------------------------------------------------------------------------
+# Client scope
+# ---------------------------------------------------------------------------
+
+
+def _seed_list_over_shared_client(monkeypatch, scope):
+    """Run ``seed list`` over a client whose torrents are all seed-pure.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        scope: The scope the active client resolves to (``None`` = whole client).
+
+    Returns:
+        The CLI output.
+    """
+    from personalscraper.conf.models.api_config import TorrentConfig
+    from personalscraper.core.tags import SEED_PURE
+    from tests.fixtures.torrent_scope import shared_client
+
+    monkeypatch.setattr(TorrentConfig, "active_scope", lambda self: scope)
+    client = shared_client()
+    for item in client.get_completed.return_value:
+        item.tags = [SEED_PURE]
+    obj_config = MagicMock()
+    obj_config.torrent = TorrentConfig()
+    mock_app_context = MagicMock()
+    mock_app_context.torrent_client = client
+    from personalscraper.cli_state import AppCtx
+
+    with (
+        patch("personalscraper.commands.seed.per_step_boundary") as mock_boundary,
+        patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=MagicMock()),
+    ):
+        mock_boundary.return_value.__enter__ = MagicMock(return_value=mock_app_context)
+        mock_boundary.return_value.__exit__ = MagicMock(return_value=False)
+        result = runner.invoke(_make_app(), ["seed", "list"], obj=AppCtx(config=obj_config, config_override=None))
+    return result.output
+
+
+def test_seed_list_under_scope_shows_only_its_own_torrents(monkeypatch):
+    """Under a scope the other instance's seed-pure torrent is not listed."""
+    from tests.fixtures.torrent_scope import SCOPE
+
+    output = _seed_list_over_shared_client(monkeypatch, SCOPE)
+    assert "Movie.bb" in output
+    assert "Movie.aa" not in output
+    assert "Movie.cc" not in output
+
+
+def test_seed_list_without_scope_shows_every_seed_pure_torrent(monkeypatch):
+    """Characterisation: no scope, every seed-pure torrent is listed."""
+    output = _seed_list_over_shared_client(monkeypatch, None)
+    assert "Movie.bb" in output
+    assert "Movie.aa" in output
+    assert "Movie.cc" in output
+
+
+# ---------------------------------------------------------------------------
+# purge
+# ---------------------------------------------------------------------------
+
+
+def _invoke_purge(args, config, app_context, monkeypatch, *, env="staging"):
+    """Run ``seed purge`` with *app_context* behind a mocked ``per_step_boundary``.
+
+    Args:
+        args: The arguments after ``seed purge``.
+        config: The Config placed in ``ctx.obj`` (and returned by the patched loader).
+        app_context: What the boundary yields.
+        monkeypatch: Pytest's monkeypatch, used to set ``PERSONALSCRAPER_ENV``.
+        env: The environment.
+
+    Returns:
+        ``(result, mock_boundary)``.
+    """
+    from personalscraper.cli_state import AppCtx
+
+    app = _make_app()
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", env)
+    with (
+        patch("personalscraper.conf.loader.load_config", return_value=config),
+        patch("personalscraper.commands.seed.per_step_boundary") as mock_boundary,
+        patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=MagicMock()),
+    ):
+        mock_boundary.return_value.__enter__ = MagicMock(return_value=app_context)
+        mock_boundary.return_value.__exit__ = MagicMock(return_value=False)
+        result = runner.invoke(app, ["seed", "purge", *args], obj=AppCtx(config=config, config_override=None))
+    return result, mock_boundary
+
+
+def _fake_context(client="fake"):
+    """Return an app context with a mock client, a mock store and a real bus."""
+    from types import SimpleNamespace
+
+    from personalscraper.core.event_bus import EventBus
+
+    return SimpleNamespace(
+        torrent_client=MagicMock() if client == "fake" else None,
+        acquire=SimpleNamespace(store=MagicMock()),
+        event_bus=EventBus(),
+    )
+
+
+def test_seed_purge_in_prod_exits_2_before_any_client(monkeypatch):
+    """In prod the command exits 2 with a message and never builds the client."""
+    with patch("personalscraper.commands.seed.purge_preprod_downloads") as purge:
+        result, boundary = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch, env="prod")
+    assert result.exit_code == 2, result.output
+    assert result.output.strip()
+    boundary.assert_not_called()
+    purge.assert_not_called()
+
+
+def test_seed_purge_in_dev_reaches_the_purge(monkeypatch):
+    """Dev is a sandbox like the preprod: the command builds the client and purges, exit 0."""
+    ctx = _fake_context()
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=[]) as purge:
+        result, boundary = _invoke_purge([], MagicMock(), ctx, monkeypatch, env="dev")
+    assert result.exit_code == 0, result.output
+    boundary.assert_called_once()
+    assert purge.call_args.args[:2] == (ctx.acquire.store, ctx.torrent_client)
+
+
+def test_seed_purge_passes_dry_run_and_max_and_prints_one_line_per_decision(monkeypatch):
+    """``--dry-run --max 3`` reach the purge; each decision is one line with its verdict code."""
+    from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict
+
+    decisions = [
+        PurgeDecision("aaaa", "Release.A", PurgeVerdict.PURGED, 1),
+        PurgeDecision("bbbb", "Release.B", PurgeVerdict.KEPT_UNKNOWN, None),
+    ]
+    ctx = _fake_context()
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=decisions) as purge:
+        result, _ = _invoke_purge(["--dry-run", "--max", "3"], MagicMock(), ctx, monkeypatch)
+    assert result.exit_code == 0, result.output
+    kwargs = purge.call_args.kwargs
+    assert (kwargs["dry_run"], kwargs["max_purged"]) == (True, 3)
+    assert purge.call_args.args[:2] == (ctx.acquire.store, ctx.torrent_client)
+    lines = result.output.splitlines()
+    assert any("purged" in line and "aaaa" in line and "Release.A" in line for line in lines)
+    assert any("kept_unknown" in line and "bbbb" in line for line in lines)
+    assert "{" not in result.output
+    assert "1" in lines[-1]
+
+
+def test_seed_purge_defaults_to_a_real_run_capped_at_20(monkeypatch):
+    """Without options the purge runs for real with a cap of 20."""
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=[]) as purge:
+        result, _ = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch)
+    assert result.exit_code == 0, result.output
+    assert (purge.call_args.kwargs["dry_run"], purge.call_args.kwargs["max_purged"]) == (False, 20)
+
+
+def test_seed_purge_refuses_a_cap_below_one(monkeypatch):
+    """``--max 0`` is a usage error."""
+    with patch("personalscraper.commands.seed.purge_preprod_downloads") as purge:
+        result, _ = _invoke_purge(["--max", "0"], MagicMock(), _fake_context(), monkeypatch)
+    assert result.exit_code == 2
+    purge.assert_not_called()
+
+
+def test_seed_purge_without_client_exits_1(monkeypatch):
+    """No torrent client configured: exit 1, no purge."""
+    with patch("personalscraper.commands.seed.purge_preprod_downloads") as purge:
+        result, _ = _invoke_purge([], MagicMock(), _fake_context(client=None), monkeypatch)
+    assert result.exit_code == 1, result.output
+    purge.assert_not_called()
+
+
+def test_seed_purge_guard_refusal_exits_2(monkeypatch):
+    """A scope refusal from the purge exits 2 with its message."""
+    from personalscraper.conf.sandbox_guard import SandboxGuardError
+
+    refusal = SandboxGuardError("the client scope's category is empty")
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", side_effect=refusal):
+        result, _ = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch)
+    assert result.exit_code == 2, result.output
+    assert "category is empty" in result.output
+
+
+def test_seed_purge_client_failure_exits_1(monkeypatch):
+    """A client that cannot list exits 1."""
+    from personalscraper.api.torrent._errors import TorrentClientError
+
+    with patch("personalscraper.commands.seed.purge_preprod_downloads", side_effect=TorrentClientError("down", 0)):
+        result, _ = _invoke_purge([], MagicMock(), _fake_context(), monkeypatch)
+    assert result.exit_code == 1, result.output
+
+
+def test_seed_purge_journals_each_purge_in_the_preprod_library_db(tmp_path, monkeypatch):
+    """A real purge writes one ``destructive_op`` row, actor ``preprod-purge``, in ``library-staging.db``."""
     import sqlite3
+    from types import SimpleNamespace
 
-    conn = sqlite3.connect(library_db)
-    conn.row_factory = sqlite3.Row
-    rows = [dict(r) for r in conn.execute("SELECT * FROM pipeline_run")]
+    from personalscraper.acquire.domain import SeedObligation
+    from personalscraper.acquire.store import build_acquire_store
+    from personalscraper.conf import sandbox_guard
+    from personalscraper.conf.models.acquire import AcquireConfig
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.indexer import migrations as migrations_pkg
+    from personalscraper.indexer.db import apply_migrations
+    from tests.acquire.test_preprod_purge import FakeClient, Roots, _config, _item
+
+    roots = Roots(tmp_path)
+    config = _config(roots)
+    library_db = roots.data / "library-staging.db"
+    conn = sqlite3.connect(str(library_db), isolation_level=None)
+    apply_migrations(conn, Path(migrations_pkg.__file__).parent)
     conn.close()
-    return rows
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire-staging.db"))
+    try:
+        store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5, satisfied_at=10))
+        item = _item(roots, "aaaa")
+        client = FakeClient([item])
+        ctx = SimpleNamespace(torrent_client=client, acquire=SimpleNamespace(store=store), event_bus=EventBus())
+        result, _ = _invoke_purge([], config, ctx, monkeypatch)
+        assert result.exit_code == 0, result.output
+        assert client.deleted == [("aaaa", True)]
+        conn = sqlite3.connect(str(library_db))
+        try:
+            rows = conn.execute("SELECT op, path, actor FROM destructive_op").fetchall()
+        finally:
+            conn.close()
+        assert rows == [("delete", str(item.content_path), "preprod-purge")]
+    finally:
+        store.close()
 
 
-def _met_item():
-    """The ``met`` torrent, seeded 72 h."""
-    from personalscraper.api.torrent._base import TorrentItem
+@pytest.mark.parametrize("args", [[], ["--dry-run"]])
+def test_seed_purge_without_its_journal_db_is_refused_before_any_client_call(tmp_path, monkeypatch, args):
+    """Without ``library-staging.db`` the purge is refused, dry run included: nothing listed, deleted or created."""
+    from types import SimpleNamespace
 
-    return TorrentItem(hash="met", name="met", size_bytes=1, progress=1.0, state="stalledUP", seeding_time_s=259_200)
+    from personalscraper.acquire.domain import SeedObligation
+    from personalscraper.acquire.store import build_acquire_store
+    from personalscraper.conf import sandbox_guard
+    from personalscraper.conf.models.acquire import AcquireConfig
+    from personalscraper.core.event_bus import EventBus
+    from tests.acquire.test_preprod_purge import FakeClient, Roots, _config, _item
+
+    roots = Roots(tmp_path)
+    config = _config(roots)
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire-staging.db"))
+    try:
+        store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5, satisfied_at=10))
+        client = FakeClient([_item(roots, "aaaa")])
+        ctx = SimpleNamespace(torrent_client=client, acquire=SimpleNamespace(store=store), event_bus=EventBus())
+        result, _ = _invoke_purge(args, config, ctx, monkeypatch)
+        assert result.exit_code == 2, result.output
+        assert "library-staging.db" in result.output
+        assert client.calls == []
+        assert client.deleted == []
+        assert not (roots.data / "library-staging.db").exists()
+    finally:
+        store.close()
 
 
-def test_seed_sweep_prints_its_report_and_records_its_run(sweep_env):
-    """Exit 0, one JSON line, the ledger stamped, and a success pipeline_run row carrying the counts."""
+def test_seed_purge_records_its_run_like_the_other_scheduled_jobs(tmp_path, test_config, monkeypatch):
+    """The purge writes one ``pipeline_run`` row (command ``seed-purge``) with its counts, as the sweep does."""
     import json
+    import sqlite3
 
-    store, config, acquire_db, library_db = sweep_env
-    result = _invoke_sweep([], store, config, _SweepClient([_met_item()]))
+    from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict
+    from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db
+
+    db_path = make_synthetic_db(tmp_path)
+    config = make_test_config_with_db(test_config, db_path)
+    journal = tmp_path / "library-staging.db"
+    journal.touch()
+    decisions = [
+        PurgeDecision("aaaa", "Release.A", PurgeVerdict.PURGED, 1),
+        PurgeDecision("bbbb", "Release.B", PurgeVerdict.KEPT_UNKNOWN, None),
+    ]
+    with (
+        patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=decisions),
+        patch("personalscraper.commands.seed.store_path", return_value=journal),
+    ):
+        result, _ = _invoke_purge([], config, _fake_context(), monkeypatch)
     assert result.exit_code == 0, result.output
-    report = json.loads(result.output.strip().splitlines()[-1])
-    assert report == {
-        "open": 2,
-        "satisfied": 1,
-        "marked_absent": 1,
-        "released": 0,
-        "client_error": False,
-        "dry_run": False,
-    }
-    rows = _seed_rows(acquire_db)
-    assert rows["met"][0] is not None and rows["gone"][1] is not None
-    (run,) = _run_rows(library_db)
-    assert (run["command"], run["outcome"], run["trigger"]) == ("seed-sweep", "success", "cli")
-    counts = json.loads(run["steps_json"])[0]["counts"]
-    assert counts == {"open": 2, "satisfied": 1, "marked_absent": 1, "released": 0}
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute("SELECT command, kind, outcome, steps_json FROM pipeline_run").fetchall()
+    finally:
+        conn.close()
+    assert [row[:3] for row in rows] == [("seed-purge", "maintenance", "success")]
+    assert json.loads(rows[0][3])[0]["counts"] == {"purged": 1, "kept": 1}
 
 
-def test_seed_sweep_client_error_exits_1_and_records_the_error(sweep_env):
-    """A failing client: exit 1, nothing written, the run row closed ``error`` with its reason."""
-    store, config, acquire_db, library_db = sweep_env
-    result = _invoke_sweep([], store, config, _SweepClient([], fail=True))
-    assert result.exit_code == 1
-    assert _seed_rows(acquire_db) == {"met": (None, None, None), "gone": (None, None, None)}
-    (run,) = _run_rows(library_db)
-    assert (run["outcome"], run["error"]) == ("error", "torrent client error, nothing written")
+def _purge_rows(db_path):
+    """Read every ``pipeline_run`` row of *db_path* as ``(command, outcome)``.
+
+    Args:
+        db_path: The ``library.db`` holding the run journal.
+
+    Returns:
+        The rows.
+    """
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return conn.execute("SELECT command, outcome FROM pipeline_run").fetchall()
+    finally:
+        conn.close()
 
 
-def test_seed_sweep_without_client_exits_1(sweep_env):
-    """No torrent client configured: exit 1 and an error run row."""
-    store, config, _acquire_db, library_db = sweep_env
-    result = _invoke_sweep([], store, config, None)
-    assert result.exit_code == 1
-    (run,) = _run_rows(library_db)
-    assert run["outcome"] == "error"
+def test_seed_purge_dry_run_leaves_no_run_row(tmp_path, test_config, monkeypatch):
+    """A dry run is not the cron's last run: no ``pipeline_run`` row stands for it."""
+    from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db
 
-
-def test_seed_sweep_dry_run_writes_nothing(sweep_env):
-    """--dry-run counts, writes no ledger column and no run row."""
-    import json
-
-    store, config, acquire_db, library_db = sweep_env
-    result = _invoke_sweep(["--dry-run"], store, config, _SweepClient([_met_item()]))
+    db_path = make_synthetic_db(tmp_path)
+    config = make_test_config_with_db(test_config, db_path)
+    journal = tmp_path / "library-staging.db"
+    journal.touch()
+    with (
+        patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=[]),
+        patch("personalscraper.commands.seed.store_path", return_value=journal),
+    ):
+        result, _ = _invoke_purge(["--dry-run"], config, _fake_context(), monkeypatch)
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output.strip().splitlines()[-1])["satisfied"] == 1
-    assert _seed_rows(acquire_db) == {"met": (None, None, None), "gone": (None, None, None)}
-    assert _run_rows(library_db) == []
+    assert _purge_rows(db_path) == []
 
 
-def test_seed_sweep_confirm_absent_after_is_wired(sweep_env):
-    """The default delay keeps a just-absent torrent; --confirm-absent-after 0 releases it."""
-    store, config, acquire_db, _library_db = sweep_env
-    client = _SweepClient([_met_item()])
-    assert _invoke_sweep([], store, config, client).exit_code == 0
-    assert _invoke_sweep([], store, config, client).exit_code == 0
-    assert _seed_rows(acquire_db)["gone"][2] is None
-    assert _invoke_sweep(["--confirm-absent-after", "0"], store, config, client).exit_code == 0
-    assert _seed_rows(acquire_db)["gone"][2] is not None
+def test_seed_purge_without_its_journal_fails_its_run_row(tmp_path, test_config, monkeypatch):
+    """The nightly cron's missing-journal refusal shows on Système: its row ends in ``error``."""
+    from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db
+
+    db_path = make_synthetic_db(tmp_path)
+    config = make_test_config_with_db(test_config, db_path)
+    with (
+        patch("personalscraper.commands.seed.purge_preprod_downloads") as purge,
+        patch("personalscraper.commands.seed.store_path", return_value=tmp_path / "absent.db"),
+    ):
+        result, _ = _invoke_purge([], config, _fake_context(), monkeypatch)
+    assert result.exit_code == 2, result.output
+    purge.assert_not_called()
+    assert _purge_rows(db_path) == [("seed-purge", "error")]

@@ -63,6 +63,18 @@ class ApiKeyAuth:
         if self._location == "header":
             session.headers[self._param] = self._key
 
+    def header_form(self, header: str, prefix: str = "") -> dict[str, str]:
+        """Return the same key as a request header, for an endpoint that reads it there.
+
+        Args:
+            header: The header's name.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+
+        Returns:
+            The one-header mapping carrying the key.
+        """
+        return {header: f"{prefix}{self._key}"}
+
     def auth_params(self) -> dict[str, str]:
         if self._location == "query":
             return {self._param: self._key}

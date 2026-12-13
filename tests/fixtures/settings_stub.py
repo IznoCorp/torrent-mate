@@ -3,7 +3,7 @@
 Replaces the historical ``mock_settings.return_value = MagicMock()`` hack
 (see feat/registry sub-phase 3.1 / phase-09 §9.1) with a real, typed
 :class:`Settings` instance carrying dummy credential values. This lets
-``ProviderRegistry`` boot through ``_build_app_context`` without the
+``ProviderRegistry`` boot through ``build_app_context`` without the
 autouse patch (``_patch_provider_registry_for_cli_tests``) that used to
 short-circuit registry construction in CLI tests.
 
@@ -33,8 +33,6 @@ from personalscraper.config import Settings
 _DUMMY_QBIT_PASSWORD = "dummy_qbit_password"
 _DUMMY_TMDB_API_KEY = "dummy_tmdb_key"
 _DUMMY_TVDB_API_KEY = "dummy_tvdb_key"
-_DUMMY_TELEGRAM_BOT_TOKEN = "dummy_telegram_token"
-_DUMMY_TELEGRAM_CHAT_ID = "dummy_chat_id"
 _DUMMY_HEALTHCHECK_URL = "https://example.invalid/ping/dummy"
 
 
@@ -53,8 +51,6 @@ def make_typed_settings_stub() -> Settings:
         qbit_password=_DUMMY_QBIT_PASSWORD,
         tmdb_api_key=_DUMMY_TMDB_API_KEY,
         tvdb_api_key=_DUMMY_TVDB_API_KEY,
-        telegram_bot_token=_DUMMY_TELEGRAM_BOT_TOKEN,
-        telegram_chat_id=_DUMMY_TELEGRAM_CHAT_ID,
         healthcheck_url=_DUMMY_HEALTHCHECK_URL,
     )
 

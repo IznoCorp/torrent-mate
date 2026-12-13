@@ -5,12 +5,15 @@ from typing import Annotated, Any
 
 from pydantic import Field, field_validator, model_validator
 
+from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
+from personalscraper.conf.isolation import assert_isolated
 from personalscraper.conf.models._base import _StrictModel
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
     MetadataConfig,
     NotifyConfig,
+    PushConfig,
     RankingConfig,
     TorrentConfig,
     TrackerConfig,
@@ -25,8 +28,10 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 from personalscraper.conf.models.indexer import IndexerConfig
 from personalscraper.conf.models.paths import PathConfig
+from personalscraper.conf.models.pipeline import PipelineConfig
 from personalscraper.conf.models.preferences import LibraryPrefs
 from personalscraper.conf.models.providers import ProvidersConfig
+from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.conf.models.scraper import (
     IngestConfig,
     ProcessCleanConfig,
@@ -74,9 +79,11 @@ class Config(_StrictModel):
         watch: Watcher daemon configuration (watch-seed feature).
             Disabled by default (enabled=False).
         web: TorrentMate web UI server configuration (tm-shell feature).
+        pipeline: The pipeline's tunnels (K4b). Off by default (tunnels.enabled=False).
+        schedules: The scheduled jobs' cadences (K8). Off by default (enabled=False).
     """
 
-    config_version: int = Field(default=1, description="Schéma version pour migration future.")
+    config_version: int = Field(default=1, description="Schema version, kept for a future migration.")
 
     paths: PathConfig
     disks: Annotated[list[DiskConfig], Field(min_length=1)]
@@ -84,14 +91,14 @@ class Config(_StrictModel):
     # Categories: the 11 builtin IDs + user-declared customs
     custom_categories: list[str] = Field(
         default_factory=list,
-        description="IDs user-défini au-delà des builtin.",
+        description="User-defined category IDs beyond the built-in ones.",
     )
     categories: dict[str, CategoryConfig] = Field(default_factory=dict)
 
     # Classification layers (priority 2-5, see DESIGN §Classification pipeline)
     category_rules: list[CategoryRule] = Field(
         default_factory=list,
-        description="Règles pattern-based, évaluées en ordre.",
+        description="Pattern-based classification rules, evaluated in order.",
     )
     anime_rule: AnimeRule = Field(default_factory=AnimeRule)
     genre_mapping: GenreMapping = Field(default_factory=GenreMapping)
@@ -124,12 +131,15 @@ class Config(_StrictModel):
     cross_seed: CrossSeedConfig = Field(default_factory=CrossSeedConfig)
     watch: WatchConfig = Field(default_factory=WatchConfig)
     web: WebConfig = Field(default_factory=WebConfig)
+    pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
+    schedules: SchedulesConfig = Field(default_factory=SchedulesConfig)
 
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     torrent: TorrentConfig = Field(default_factory=TorrentConfig)
     tracker: TrackerConfig = Field(default_factory=TrackerConfig)
     ranking: RankingConfig = Field(default_factory=RankingConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
+    push: PushConfig = Field(default_factory=PushConfig)
 
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
 
@@ -137,19 +147,34 @@ class Config(_StrictModel):
     def _resolve_derived_paths(self) -> "Config":
         """Resolve derived paths from ``paths.data_dir`` when not explicitly set.
 
-        - ``indexer.db_path`` → ``paths.data_dir / 'library.db'``
-        - ``acquire.db_path`` → ``paths.data_dir / 'acquire.db'``
+        - ``indexer.db_path`` → the library store in ``paths.data_dir``
+        - ``acquire.db_path`` → the acquire store in ``paths.data_dir``
         - ``trailers.state_file`` → ``paths.data_dir / 'trailers_state.json'``
+
+        The store file names follow ``PERSONALSCRAPER_ENV`` (``prod`` keeps the
+        historical ``library.db`` / ``acquire.db``; absent is refused). Then the isolation guard checks
+        that ``paths.data_dir``, the store paths, ``web.stream_key``, the disks and
+        ``paths.staging_dir`` belong to this environment.
 
         Returns:
             self with derived paths resolved.
+
+        Raises:
+            EnvironmentSettingError: ``PERSONALSCRAPER_ENV`` is unset or set to an unknown
+                value (a ``ValueError``, so Pydantic wraps it as a load error).
+            EnvironmentIsolationError: ``paths.data_dir`` is marked for another
+                environment or its marker is unreadable, is unmarked outside prod, a
+                store lies outside it outside prod, or, outside prod, the stream key is
+                prod's, an enabled torrent client has no scope, or a mounted disk or staging
+                directory lacks the environment's root marker (a ``ValueError`` too).
         """
         if self.indexer.db_path is None:
-            object.__setattr__(self.indexer, "db_path", self.paths.data_dir / "library.db")
+            object.__setattr__(self.indexer, "db_path", store_path(self.paths.data_dir, StoreName.LIBRARY))
         if self.acquire.db_path is None:
-            object.__setattr__(self.acquire, "db_path", self.paths.data_dir / "acquire.db")
+            object.__setattr__(self.acquire, "db_path", store_path(self.paths.data_dir, StoreName.ACQUIRE))
         if self.trailers.state_file is None:
             object.__setattr__(self.trailers, "state_file", str(self.paths.data_dir / "trailers_state.json"))
+        assert_isolated(self)
         return self
 
     @property
