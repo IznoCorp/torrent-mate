@@ -179,3 +179,27 @@ class TestAnnouncedExcludedFromCard:
                     f"announced={announced} series_status={series_status!r} changed an "
                     f"actionable status into {status!r}"
                 )
+
+
+class TestFollowWithOnlyFutureEpisodes:
+    """A follow whose catalogue holds ONLY future episodes reads « Annoncé », not « Non vérifié »."""
+
+    def test_no_aired_episode_and_some_announced_reads_announced(self) -> None:
+        """Operator 2026-12-13: a show not yet on air has nothing to verify, it is announced.
+
+        The follow-level fallthrough read « no aired catalogue → unverified », which told the
+        operator a verification was owed on a show with no episode to verify (Harry Potter, whose
+        first episode airs on 25 December). Once one episode has aired the card derives from the
+        aired episodes alone, unchanged.
+        """
+        status = derive_follow_status(
+            active=True,
+            aired_count=None,  # no aired episode at all...
+            to_grab_count=None,
+            acquiring_count=None,
+            pending_count=None,
+            unverified_count=None,
+            announced_count=8,  # ...and the whole catalogue ahead
+            series_status="Continuing",
+        )
+        assert status == "announced"

@@ -252,8 +252,9 @@ export function FollowsTab(): ReactElement {
           );
           if (items.length === 0) return null;
           // A heterogeneous group KEEPS the chip on its cards: its header
-          // cannot say which of its three values each card carries.
-          const showStatus = group.statuses.length > 1;
+          // cannot say which of its three values each card carries. So does the
+          // announced group, whose chip carries the first episode's date.
+          const showStatus = group.keepsChip;
           return (
             <Markup tag="section"
               key={group.label}

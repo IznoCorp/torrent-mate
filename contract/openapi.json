@@ -8965,6 +8965,7 @@
             "enum": [
               "disabled",
               "verifying",
+              "announced",
               "to_grab",
               "acquiring",
               "pending",
@@ -8972,7 +8973,7 @@
               "up_to_date",
               "ended"
             ],
-            "description": "the acquisition status token"
+            "description": "the acquisition status token — `announced` is a show none of whose episodes has aired yet, read with `nextAirDate` as the first episode's date"
           },
           "showStatus": {
             "type": [

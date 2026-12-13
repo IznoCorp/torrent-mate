@@ -43,9 +43,9 @@ describe("followStatusLabel", () => {
     expect(followStatusLabel(film("to_grab"))).toBe("À récupérer"); // french-ok: the engine's own output, asserted
   });
 
-  it("has a word, a tone and an urgency for each of the eight statuses", () => {
+  it("has a word, a tone and an urgency for each of the nine statuses", () => {
     const statuses = Object.keys(URGENCY);
-    expect(statuses).toHaveLength(8);
+    expect(statuses).toHaveLength(9);
     for (const status of statuses) {
       expect(followStatusLabel(series(status))).not.toContain("screens.");
       expect(STATUS_TONE[status]).toBeTruthy();
@@ -70,11 +70,12 @@ describe("followFraction and gridBadge", () => {
 });
 
 describe("followGroups", () => {
-  it("lists the five groups in order, every status in exactly one", () => {
+  it("lists the six groups in order, every status in exactly one", () => {
     const groups = followGroups();
     expect(groups.map((group) => group.label)).toEqual([
       "Demandent quelque chose",
       "En cours",
+      "Annoncées", // french-ok: the engine's own output, asserted
       "À jour", // french-ok: the engine's own output, asserted
       "Terminées", // french-ok: the engine's own output, asserted
       "En pause",

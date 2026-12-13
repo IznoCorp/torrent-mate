@@ -2164,10 +2164,10 @@ export interface components {
             /** @description the year the medium is known by, or null when nothing states one */
             year: number | string | null;
             /**
-             * @description the acquisition status token
+             * @description the acquisition status token — `announced` is a show none of whose episodes has aired yet, read with `nextAirDate` as the first episode's date
              * @enum {string}
              */
-            status: "disabled" | "verifying" | "to_grab" | "acquiring" | "pending" | "unverified" | "up_to_date" | "ended";
+            status: "disabled" | "verifying" | "announced" | "to_grab" | "acquiring" | "pending" | "unverified" | "up_to_date" | "ended";
             /** @description whether the SHOW is still running — « Continuing » — and null for a film. The fixture's key is `serie`, which reads as a series NAME and is not one: the eight shows all carry « Continuing » and the four films carry null. The rename was `series` until the data was read. */
             showStatus: string | null;
             /** @description when the follow was made, Unix-epoch seconds — what Suivis' « Suivi récemment » sort orders by, the newest first (maquette-blocked § 1.9, the operator's round 3 q1 = C). A DEMAND (BK8): the backend holds the follow's creation and does not serve it */
