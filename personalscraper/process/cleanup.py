@@ -9,6 +9,7 @@ from pathlib import Path
 
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode, staging_relative
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
 
 log = get_logger("process.cleanup")
@@ -32,6 +33,8 @@ def _is_effectively_empty(directory: Path) -> bool:
 def cleanup_empty_dirs(
     category_dir: Path,
     dry_run: bool = False,
+    *,
+    staging_dir: Path | None = None,
 ) -> StepReport:
     """Recursively remove empty directories within a category.
 
@@ -42,6 +45,8 @@ def cleanup_empty_dirs(
     Args:
         category_dir: Path to {movies_dir}/ or {tvshows_dir}/.
         dry_run: If True, log without deleting.
+        staging_dir: The staging root a reason names a directory from;
+            ``category_dir``'s parent when not given.
 
     Returns:
         StepReport with success_count = dirs removed.
@@ -49,6 +54,7 @@ def cleanup_empty_dirs(
     report = StepReport(name="cleanup")
     if not category_dir.exists():
         return report
+    root = staging_dir or category_dir.parent
 
     # Bottom-up: walk deepest directories first
     # sorted(reverse=True) by path length gives bottom-up order
@@ -74,10 +80,12 @@ def cleanup_empty_dirs(
             continue
 
         rel_path = directory.relative_to(category_dir)
+        path = staging_relative(directory, root)
         if dry_run:
             log.info("process_cleanup_dry_run", rel_path=str(rel_path))
             report.success_count += 1
             report.details.append(f"[DRY-RUN] {rel_path}")
+            report.reasons.append(StepReason(StepReasonCode.CLEANUP_WOULD_REMOVE, {"path": path}))
         else:
             try:
                 # Remove junk files first, then the directory
@@ -87,9 +95,13 @@ def cleanup_empty_dirs(
                 log.info("process_cleanup_removed", rel_path=str(rel_path))
                 report.success_count += 1
                 report.details.append(str(rel_path))
+                report.reasons.append(StepReason(StepReasonCode.CLEANUP_REMOVED, {"path": path}))
             except OSError as exc:
                 log.warning("process_cleanup_remove_failed", rel_path=str(rel_path), exc_info=True, error=str(exc))
                 report.error_count += 1
                 report.warnings.append(f"Failed to remove {rel_path}: {exc}")
+                report.reasons.append(
+                    StepReason(StepReasonCode.CLEANUP_REMOVE_FAILED, {"path": path, "errorClass": type(exc).__name__})
+                )
 
     return report

@@ -1,0 +1,113 @@
+[
+  {
+    "title": "President Curtis",
+    "stagedFolder": "President.Curtis.S01E02.1080p.WEB",
+    "secondaryLine": "S01E02 · suivi",
+    "kind": "show",
+    "strip": [
+      1,
+      1,
+      "now",
+      0,
+      0
+    ],
+    "chip": {
+      "tone": "info",
+      "text": "Ingestion"
+    },
+    "ids": {
+      "tvdb": "466198",
+      "tmdb": "296756",
+      "imdb": "tt37692332"
+    },
+    "poster": "assets/posters/1d48eb5b.webp"
+  },
+  {
+    "title": "Furious",
+    "stagedFolder": "Furious.S01E01.MULTi.1080p.WEB-DL",
+    "secondaryLine": "S01E01 · suivi",
+    "kind": "show",
+    "strip": [
+      1,
+      1,
+      1,
+      "now",
+      0
+    ],
+    "chip": {
+      "tone": "info",
+      "text": "Scraping"
+    },
+    "ids": {
+      "tvdb": "468000",
+      "tmdb": "287238",
+      "imdb": "tt36303968"
+    },
+    "poster": "assets/posters/5bb49e46.webp"
+  },
+  {
+    "title": "The Alabama Solution",
+    "stagedFolder": "The.Alabama.Solution.2025.1080p",
+    "secondaryLine": "2025 · qBittorrent (manuel)",
+    "kind": "movie",
+    "strip": [
+      1,
+      1,
+      1,
+      "now",
+      0
+    ],
+    "chip": {
+      "tone": "info",
+      "text": "Scraping"
+    },
+    "ids": {
+      "tmdb": "1413805",
+      "imdb": "tt35307139"
+    },
+    "poster": null
+  },
+  {
+    "title": "Conclave",
+    "secondaryLine": "2024 · qBittorrent (manuel)",
+    "kind": "movie",
+    "strip": [
+      1,
+      1,
+      1,
+      1,
+      "now"
+    ],
+    "chip": {
+      "tone": "info",
+      "text": "Rangement"
+    },
+    "ids": {
+      "tmdb": 974576,
+      "imdb": "tt20215234"
+    },
+    "poster": "assets/posters/a4c8e24f.webp"
+  },
+  {
+    "title": "Les Zinzins de l'Espace",
+    "secondaryLine": "S03E14 · qBittorrent (manuel)",
+    "kind": "show",
+    "strip": [
+      1,
+      "now",
+      0,
+      0,
+      0
+    ],
+    "chip": {
+      "tone": "info",
+      "text": "Téléchargement 34 %"
+    },
+    "ids": {
+      "tmdb": 11801,
+      "imdb": "tt0118343",
+      "tvdb": 73248
+    },
+    "poster": "assets/posters/26bb5d9b.webp"
+  }
+]

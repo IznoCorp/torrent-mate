@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from personalscraper.dispatch.crash_recovery import (
     ARTIFACT_TABLE,
     DISPATCH_TMP_PREFIX,
@@ -19,9 +21,13 @@ from personalscraper.dispatch.crash_recovery import (
     LEGACY_DISPATCH_TMP_PREFIX,
     LOCKOUT_STALE_AGE_S,
     MERGE_BACKUP_NAME,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
     DryRunPolicy,
     RootKind,
     SweepRoot,
+    _stage_name,
+    stage_medium_name,
     sweep_orphans,
 )
 
@@ -70,6 +76,36 @@ class TestMediaTreeSweep:
         assert cleaned == 1
         assert not orphan.exists()
         assert keeper.exists()
+
+    def test_keeps_the_stage_of_a_medium_still_in_staging(self, tmp_path: Path) -> None:
+        """With ``resumable_from``, a stage named after a staged medium survives; any other goes.
+
+        Regression (row 408, review 1): the sweep deleted the half copy a requeued tunnel resumes.
+        """
+        disk = tmp_path / "disk"
+        resumable = disk / _stage_name(DISPATCH_TMP_PREFIX, disk / "movies" / "Movie (2024)")
+        gone = disk / _stage_name(DISPATCH_TMP_PREFIX, disk / "movies" / "Gone (2020)")
+        for stage in (resumable, gone):
+            stage.mkdir(parents=True)
+            (stage / "partial.mkv").write_bytes(b"\x00" * 64)
+        staging = tmp_path / "staging"
+        (staging / "movies" / "Movie (2024)").mkdir(parents=True)
+
+        cleaned = sweep_orphans([_media_tree_root(disk)], dry_run=False, resumable_from=staging)
+
+        assert cleaned == 1
+        assert (resumable / "partial.mkv").exists()
+        assert not gone.exists()
+
+    def test_without_resumable_from_every_stage_goes(self, tmp_path: Path) -> None:
+        """No ``resumable_from``: a stage is swept whatever sits in staging (the historical sweep)."""
+        disk = tmp_path / "disk"
+        stage = disk / _stage_name(DISPATCH_TMP_PREFIX, disk / "movies" / "Movie (2024)")
+        stage.mkdir(parents=True)
+        (tmp_path / "staging" / "movies" / "Movie (2024)").mkdir(parents=True)
+
+        assert sweep_orphans([_media_tree_root(disk)], dry_run=False) == 1
+        assert not stage.exists()
 
     def test_dispatch_stage_dry_run_report_counts_but_keeps(self, tmp_path: Path) -> None:
         """REPORT policy in dry-run counts a ``.tmp_dispatch_*`` stage without deleting it."""
@@ -295,3 +331,30 @@ class TestMultipleRoots:
         )
 
         assert cleaned == 3
+
+
+class TestStageMediumName:
+    """An entry is named back by the medium it was made for (row 411)."""
+
+    @pytest.mark.parametrize("prefix", [DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX])
+    @pytest.mark.parametrize(
+        ("category", "name"),
+        [("movies", "Heat (1995)"), ("tv_shows_animation", "Over_the_Garden_Wall"), ("films", "2001 A Space Odyssey")],
+    )
+    def test_a_stage_beside_the_categories_reads_back_its_medium(self, prefix: str, category: str, name: str) -> None:
+        """The stage's name, made by ``_stage_name``, gives back the media name without its category."""
+        entry = _stage_name(prefix, Path("/disk") / category / name)
+
+        assert stage_medium_name(entry, prefix) == name
+
+    @pytest.mark.parametrize(
+        ("entry", "prefix", "name"),
+        [
+            ("_tmp_dispatch_Big Chicken (2026)", LEGACY_DISPATCH_TMP_PREFIX, "Big Chicken (2026)"),
+            (".ingest_tmp_Silo", INGEST_TMP_PREFIX, "Silo"),
+            (".ingest_tmp_12_Monkeys", INGEST_TMP_PREFIX, "12_Monkeys"),
+        ],
+    )
+    def test_an_entry_inside_a_category_drops_only_its_marker(self, entry: str, prefix: str, name: str) -> None:
+        """A legacy stage and an ingest copy carry no category: only the marker goes."""
+        assert stage_medium_name(entry, prefix) == name

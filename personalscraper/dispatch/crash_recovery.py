@@ -29,6 +29,9 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from personalscraper.conf.environment import is_sandboxed
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.dispatch._transfer import force_rmtree
 from personalscraper.logger import get_logger
 
@@ -47,6 +50,13 @@ DISPATCH_TMP_PREFIX = ".tmp_dispatch_"
 #: Prefix of the stage before row 131, ``<category>/_tmp_dispatch_<name>``: a
 #: crash under older code can still leave one, so the sweep keeps removing it.
 LEGACY_DISPATCH_TMP_PREFIX = "_tmp_dispatch_"
+#: Prefix of the new copy a film replace writes before its swap, and of the
+#: original it parks during the swap. Both sit beside the category folders under
+#: a hidden name, for the same reason as :data:`DISPATCH_TMP_PREFIX` (row 134).
+#: Neither is in :data:`ARTIFACT_TABLE`: after a crash mid-swap the parked copy
+#: may be the only copy of the original, so nothing sweeps it automatically.
+REPLACE_NEW_PREFIX = ".tmp_replace_new_"
+REPLACE_OLD_PREFIX = ".tmp_replace_old_"
 #: Prefix of the copy-stage temp directory created during ingest transfers.
 INGEST_TMP_PREFIX = ".ingest_tmp_"
 #: Name of the merge-backup snapshot directory left inside a media folder.
@@ -121,14 +131,56 @@ ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
 )
 
 
+def _stage_name(prefix: str, dest: Path) -> str:
+    """Name a hidden stage for *dest*, unique per category and media name.
+
+    The stages of every category share the disk root, so the name carries the
+    category folder as well as the media name: two same-named films of two
+    categories on one disk never share a stage, and a crash leftover of one is
+    never mixed into, cleared by, or in the way of the other. The category is
+    length-prefixed, ``<prefix><len>_<category>_<name>``, so no pair of category
+    and media names can produce another pair's name, whatever characters they hold.
+
+    Args:
+        prefix: The stage's marker prefix.
+        dest: The media folder, ``<disk>/<category>/<name>``.
+
+    Returns:
+        The stage's directory name.
+    """
+    category = dest.parent.name
+    return f"{prefix}{len(category)}_{category}_{dest.name}"
+
+
+def stage_medium_name(entry_name: str, prefix: str) -> str:
+    """Read back the media name a temporary entry was named after: the inverse of :func:`_stage_name`.
+
+    A stage beside the categories (``<prefix><len>_<category>_<name>``) drops its length-prefixed
+    category; any other entry (``<prefix><name>``) only its prefix.
+
+    Args:
+        entry_name: The entry's directory name.
+        prefix: The marker it starts with.
+
+    Returns:
+        The media name.
+    """
+    rest = entry_name[len(prefix) :]
+    if prefix in (DISPATCH_TMP_PREFIX, REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX):
+        length, sep, tail = rest.partition("_")
+        if sep and length.isdigit() and tail[int(length) : int(length) + 1] == "_":
+            return tail[int(length) + 1 :]
+    return rest
+
+
 def dispatch_tmp_dir(dest: Path) -> Path:
     """Return the staging directory a dispatch move writes before its rename.
 
-    The stage is ``<disk>/.tmp_dispatch_<name>`` for a destination
-    ``<disk>/<category>/<name>``: beside the category folders, so outside every
-    library section rooted at a category, and hidden, so ignored by a scanner
-    rooted higher. It stays on the destination's volume, keeping the final
-    ``os.rename`` atomic.
+    The stage is ``<disk>/.tmp_dispatch_<len>_<category>_<name>`` for a destination
+    ``<disk>/<category>/<name>`` (:func:`_stage_name`): beside the category folders,
+    so outside every library section rooted at a category, and hidden, so ignored
+    by a scanner rooted higher. It stays on the destination's volume, keeping the
+    final ``os.rename`` atomic.
 
     Args:
         dest: The final media folder, ``<disk>/<category>/<name>``.
@@ -136,7 +188,25 @@ def dispatch_tmp_dir(dest: Path) -> Path:
     Returns:
         The staging directory path (not created).
     """
-    return dest.parent.parent / f"{DISPATCH_TMP_PREFIX}{dest.name}"
+    return dest.parent.parent / _stage_name(DISPATCH_TMP_PREFIX, dest)
+
+
+def replace_tmp_dirs(dest: Path) -> tuple[Path, Path]:
+    """Return the new-copy and parked-original directories of a film replace.
+
+    Both sit beside the category folders, ``<disk>/.tmp_replace_new_<len>_<category>_<name>``
+    and ``<disk>/.tmp_replace_old_<len>_<category>_<name>`` for a destination
+    ``<disk>/<category>/<name>`` (:func:`_stage_name`), on the destination's volume
+    so the swap's renames stay atomic.
+
+    Args:
+        dest: The media folder being replaced, ``<disk>/<category>/<name>``.
+
+    Returns:
+        ``(new_copy, parked_original)`` paths (not created).
+    """
+    root = dest.parent.parent
+    return root / _stage_name(REPLACE_NEW_PREFIX, dest), root / _stage_name(REPLACE_OLD_PREFIX, dest)
 
 
 def sweep_orphans(
@@ -144,6 +214,8 @@ def sweep_orphans(
     *,
     artifacts: Sequence[OrphanArtifact] = ARTIFACT_TABLE,
     dry_run: bool,
+    config: Config | None = None,
+    resumable_from: Path | None = None,
 ) -> int:
     """Sweep crash-recovery orphans across *roots* (the single-owner sweep).
 
@@ -159,16 +231,37 @@ def sweep_orphans(
             :data:`ARTIFACT_TABLE`; overridable for tests).
         dry_run: When True, ``SKIP`` roots do nothing and ``REPORT`` roots log
             what they *would* clean (and count it) without deleting.
+        config: Loaded configuration naming the sandbox's roots. Only read in
+            a sandbox, where it is required: a directory-walking root (a storage
+            disk, the staging tree or the ingest dir) outside the marked, mounted
+            roots is skipped with an error log, before anything under it is touched.
+        resumable_from: The staging root whose media a dispatch will come back for. A
+            ``.tmp_dispatch_*`` stage named after a medium still at ``<resumable_from>/<category>/<name>``
+            is kept: it is the half of a copy a requeued tunnel (or the run's own dispatch step)
+            resumes (:meth:`Dispatcher._move_new`), and sweeping it restarted the copy from zero
+            (row 408). ``None`` keeps nothing.
 
     Returns:
         Number of orphan artifacts cleaned (or, for ``REPORT`` roots in dry-run,
         that *would* have been cleaned).
+
+    Raises:
+        SandboxGuardError: In a sandbox, no *config* was given. Nothing is removed.
     """
+    if is_sandboxed() and config is None:
+        raise SandboxGuardError("cannot sweep orphans: a sandbox needs the config to know its roots")
     total = 0
+    staged = _staged_media_names(resumable_from) if resumable_from is not None else frozenset()
     for root in roots:
+        if config is not None and root.kind is not RootKind.LOCKOUT_FILE:
+            try:
+                assert_within_sandbox(config, root.path)
+            except SandboxGuardError as exc:
+                log.error("preprod_orphan_sweep_refused", path=str(root.path), error=str(exc))
+                continue
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run)
+            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged)
         elif root.kind is RootKind.INGEST_DIR:
             total += _sweep_ingest_dir(root, rules, dry_run=dry_run)
         elif root.kind is RootKind.LOCKOUT_FILE:
@@ -204,13 +297,39 @@ def _remove_dir(target: Path, root: SweepRoot, *, dry_run: bool, kind: str) -> i
     return 1
 
 
-def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_run: bool) -> int:
+def _staged_media_names(staging: Path) -> frozenset[str]:
+    """Name the media folders sitting in a staging tree, ``<staging>/<category>/<name>``.
+
+    Args:
+        staging: The staging root.
+
+    Returns:
+        The media folder names, whatever their category; empty when the tree cannot be read.
+    """
+    names: set[str] = set()
+    try:
+        for category in staging.iterdir():
+            if category.is_dir():
+                names.update(media.name for media in category.iterdir() if media.is_dir())
+    except OSError as exc:
+        log.warning("orphan_scan_failed", path=str(staging), error=str(exc))
+    return frozenset(names)
+
+
+def _sweep_media_tree(
+    root: SweepRoot,
+    rules: Sequence[OrphanArtifact],
+    *,
+    dry_run: bool,
+    staged: frozenset[str] = frozenset(),
+) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
     Args:
         root: The media-tree root (a storage disk or the staging root).
         rules: Artifact rows applicable to :attr:`RootKind.MEDIA_TREE`.
         dry_run: Whether the sweep is in dry-run mode.
+        staged: Names of the media still in staging: a ``.tmp_dispatch_*`` stage named after one is kept.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -228,8 +347,13 @@ def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_r
     for category in categories:
         if not category.is_dir():
             continue
-        if any(category.name.startswith(r.marker) for r in top_level):
-            # A dispatch stage beside the categories: removed whole, never walked as a category.
+        stage_rule = next((r for r in top_level if category.name.startswith(r.marker)), None)
+        if stage_rule is not None:
+            # A dispatch stage beside the categories: removed whole, never walked as a category,
+            # unless its medium is still staged (a dispatch will resume the copy).
+            if stage_medium_name(category.name, stage_rule.marker) in staged:
+                log.info("orphan_kept", path=str(category), kind="tmp_dispatch")
+                continue
             count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch")
             continue
         try:
@@ -319,11 +443,15 @@ __all__ = [
     "LEGACY_DISPATCH_TMP_PREFIX",
     "LOCKOUT_STALE_AGE_S",
     "MERGE_BACKUP_NAME",
+    "REPLACE_NEW_PREFIX",
+    "REPLACE_OLD_PREFIX",
     "DryRunPolicy",
     "OrphanArtifact",
     "RootKind",
     "Shape",
     "SweepRoot",
     "dispatch_tmp_dir",
+    "replace_tmp_dirs",
+    "stage_medium_name",
     "sweep_orphans",
 ]

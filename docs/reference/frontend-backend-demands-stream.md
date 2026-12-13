@@ -4,7 +4,7 @@
 `docs/reference/frontend-backend-demands.md` is COMPUTED — `scripts/compare-contracts.py`
 diffs the maquette's contract against the backend's, operation by operation, and `--check`
 refuses a committed register that differs. It cannot describe anything here: **OpenAPI does
-not describe a WebSocket**, so neither document declares `/ws/events`, and the computed
+not describe a WebSocket**, so neither document declares the stream, and the computed
 register will go on reporting nothing about the stream. Nothing reads as identical to
 no demands, which is why this file exists beside it rather than as a section inside it.
 
@@ -15,19 +15,25 @@ blank page.
 **The protocol as it stands** is `docs/reference/web-ui.md` § WebSocket Protocol, and L10
 implements against it exactly: accept-then-close `4401`, one `ws.hello` carrying
 `build_commit`, `{id, type, data}` per event, `ws.ping` after 30 s of silence, and replay
-from `?last_id=` with an exclusive lower bound. Every demand below is something the
+from `?last_id=` with an exclusive lower bound. v1's `ws.hello` also carries `last_id`, the
+stream's newest entry (`0-0` when empty), which a client holding no cursor adopts so that a
+reconnection before any event still reads the gap. Every demand below is something the
 interface needs and that protocol does not offer.
+
+**Its address is the first of them.** The interface opens the stream at `/api/v1/events`,
+beside the operations, under the contract's `servers` URL (`design/src/lib/server-base.ts`);
+the backend serves it at `/ws/events`.
 
 ---
 
 ## 1. An event should say WHICH title it is about
 
-**Asked for by** `frontend/maquette/design/src/features/media/live.ts`.
+**Asked for by** `webui/design/src/features/media/live.ts`.
 
 `ItemDispatched`, `SeasonAbsorbedEpisodes` and `FilmAcquired` each change whether we own a
 title, or how much of it — which is half of what a media sheet shows (§11). Their payloads
 carry no provider identity the interface can read, so the sheet's rule invalidates
-`["/api/media"]`: **every open sheet, on every such event.**
+`["/api/v1/media"]`: **every open sheet, on every such event.**
 
 A sheet is keyed per identity (`["/api/media", provider, identifier]`) and that key is the
 narrowest in the whole map. Widening it is the one place this lot knowingly refreshes more
@@ -48,7 +54,7 @@ was given, and the widening goes.
 
 ## 2. A progress event needs somewhere to go that is not a list
 
-**Asked for by** `frontend/maquette/design/src/features/acquisition/live.ts`.
+**Asked for by** `webui/design/src/features/acquisition/live.ts`.
 
 **THIS DEMAND'S PREMISE WAS FALSE AND THE EVENTS ARE MAPPED NOW.** It said `DownloadProgressed`
 "fires per torrent per tick". Its own docstring says the opposite: only the HIGHEST threshold
@@ -79,13 +85,15 @@ surfaces they belong to had no page in the maquette (B-144, B-145). **All six ar
 `features/trackers/live.ts` (L16 the ratio's four, L17 the cross-seed's two), and L17 asks for a
 third cross-seed event, `CrossSeedSearched` — a hand-asked search's outcome, so a queued search is
 seen to end in the same visit (demand I, F59); the engine emits no such event today.
+K7 asks for a fourth, `CrossSeedDraftChanged` — a draft saved, missing, found again or deleted
+(K7-G18), claimed by the same rule; the engine emits it and the v1 relay maps it.
 
 **What would close it**: the pages, not the backend. Listed here so that « the map does not
 name them » reads as a consequence of a known gap rather than as an omission.
 
 ## 4. Nothing says a SERVICE stopped answering
 
-**Asked for by** `frontend/maquette/design/src/features/system/live.ts`, as its exemption —
+**Asked for by** `webui/design/src/features/system/live.ts`, as its exemption —
 and it is the exemption nobody should be happy with.
 
 **HALF OF THIS DEMAND WAS ALREADY BUILT, and an adversarial review is what found that out.**
@@ -111,6 +119,15 @@ refreshed by nothing.
 **What would close it**: an event on a service's up/down transition. One per transition, never
 per probe: a per-probe event is a poll wearing an event's clothes, which is demand 2's subject.
 
+**Declared (K8-G12)**: `ServiceStateChanged {component, kind, state, since}`, which
+`features/system/live.ts` refreshes the services, the dependencies and the schedulers on. The
+engine emits it with K8's component watch.
+
+**Declared (K8-G12)**: `ConfigurationChanged {file}`, emitted once a save is written and
+committed. `features/settings/live.ts` reads the settings, the restart status and the ranking
+file again; the pending edits and the digest each was made on are kept, so the next save still
+answers `conflict` for a file that moved.
+
 **What must NOT close it**: a `refetchInterval` on those two reads. It would satisfy the
 page and break this lot's third contract clause, and it is written here so that the easy
 answer is refused on the record rather than in a review.
@@ -135,7 +152,7 @@ an explicit ordering guarantee that `LibraryScanCompleted` always follows a disp
 
 ## 6. A hello that says more than the commit
 
-**Asked for by** `frontend/maquette/design/src/lib/relay.ts`.
+**Asked for by** `webui/design/src/lib/relay.ts`.
 
 `ws.hello` carries `build_commit`, and the relay keeps it. B-079 and B-080 both want it —
 the design host cannot say which commit it serves, and the drawer shows a hard-coded version

@@ -128,6 +128,37 @@ class TestFirstAllAuthVerdictDoesNotAbandon:
         assert _emitted_abandons(bus) == []
 
 
+class TestABrokenKeyIsKeptAndShownBlocked:
+    """The row is neither abandoned nor read as « still searching »: it waits on the operator's settings."""
+
+    def test_row_stays_queued_and_reads_pending_not_unverified(self, store: ConcreteAcquireStore) -> None:
+        """A ``tracker_auth`` verdict keeps the row and its card state is ``pending`` (the blocked bucket)."""
+        from personalscraper.app.acquisition.states import derive_episode_state
+
+        rowid = _pending_row(store)
+        bus = MagicMock()
+        service, orchestrator = _service(store, bus)
+
+        _search_with(service, orchestrator, "tracker_auth", store)
+
+        row = store.wanted.get(rowid)
+        assert row is not None and row.status == "pending"
+        assert _emitted_abandons(bus) == []
+        state = derive_episode_state(
+            owned=False,
+            wanted_status=row.status,
+            last_search_outcome=row.last_search_outcome,
+            last_search_found=row.last_search_found,
+        )
+        assert state == "pending"
+
+    def test_tracker_auth_still_does_not_count_as_a_concluded_search(self) -> None:
+        """It stays in ``INCONCLUSIVE_OUTCOMES``: the attempts refund and the no-abandon rule depend on it."""
+        from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+
+        assert "tracker_auth" in INCONCLUSIVE_OUTCOMES
+
+
 class TestRepeatedAllAuthKeepsTheRow:
     """A broken key is recorded on every pass, never turned into an abandon."""
 

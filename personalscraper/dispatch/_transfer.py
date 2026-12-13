@@ -40,6 +40,7 @@ def _build_rsync_cmd(
     capability: FilesystemCapability,
     *,
     delete: bool = False,
+    resume: bool = False,
     backup_dir: Path | None = None,
 ) -> list[str]:
     """Build the rsync argv from a :class:`FilesystemCapability`.
@@ -59,6 +60,8 @@ def _build_rsync_cmd(
         dest: Destination directory.
         capability: Filesystem capability for the destination volume.
         delete: When True, append ``--delete`` (used by :func:`rsync`).
+        resume: When True, append ``--append-verify`` (used by :func:`rsync`): the destination
+            already holds an interrupted copy of the source.
         backup_dir: When set, append ``--backup --backup-dir=<path>`` (used by
             :func:`rsync_merge`).
 
@@ -68,6 +71,8 @@ def _build_rsync_cmd(
     cmd = ["rsync", *capability.rsync_flags]
     if delete:
         cmd.append("--delete")
+    if resume:
+        cmd.append("--append-verify")
     if backup_dir is not None:
         cmd.append("--backup")
         cmd.append(f"--backup-dir={backup_dir}")
@@ -117,11 +122,38 @@ def force_rmtree(path: Path) -> None:
         raise OSError(f"force_rmtree incomplete for {path}: {len(errors)} file(s) could not be removed")
 
 
+def drop_overlong_files(source: Path, stage: Path) -> int:
+    """Remove from a half-written *stage* every file longer than its counterpart in *source*.
+
+    ``rsync --append-verify`` (:func:`rsync` with ``resume``) leaves a destination file that is
+    longer than its source untouched, so a stage built from another version of the same name
+    would keep a wrong file. Such a file cannot be a prefix of the source: removing it makes
+    rsync send it whole.
+
+    Args:
+        source: The source directory.
+        stage: The staging directory holding the interrupted copy.
+
+    Returns:
+        The number of files removed.
+    """
+    removed = 0
+    for path in stage.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        counterpart = source / path.relative_to(stage)
+        if counterpart.is_file() and path.stat().st_size > counterpart.stat().st_size:
+            path.unlink()
+            removed += 1
+    return removed
+
+
 def rsync(
     source: Path,
     dest: Path,
     delete: bool = False,
     capability: FilesystemCapability = NTFS_MACFUSE,
+    resume: bool = False,
 ) -> bool:
     """Execute rsync for cross-filesystem transfer.
 
@@ -142,11 +174,17 @@ def rsync(
             Defaults to ``NTFS_MACFUSE`` (byte-identical to the legacy
             hardcoded flags) so every existing caller that does not pass a
             capability is unaffected.
+        resume: True when *dest* holds an interrupted copy of *source*. The NTFS flags carry
+            ``--no-times``, so rsync's size-and-mtime check never matches and would send every
+            file again whole; ``--append-verify`` skips a file whose size already matches and
+            appends only the missing end of a shorter one, after checking the bytes it keeps
+            (a mismatch sends the file whole). A destination file longer than its source is
+            not repaired by it: :func:`drop_overlong_files` removes those first.
 
     Returns:
         True if rsync succeeded (returncode 0).
     """
-    cmd = _build_rsync_cmd(source, dest, capability, delete=delete)
+    cmd = _build_rsync_cmd(source, dest, capability, delete=delete, resume=resume)
 
     log.info("rsync_start", source=source.name, dest=str(dest))
     try:

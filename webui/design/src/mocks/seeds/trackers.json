@@ -1,0 +1,85 @@
+[
+  {
+    "name": "c411",
+    "figures": {
+      "ratio": 1.42,
+      "ratioInfinite": false,
+      "downloadedBytes": 442381297664,
+      "uploadedBytes": 628181442560,
+      "observedAt": 1790860800
+    },
+    "trend": "up",
+    "alertThreshold": null,
+    "enabled": true,
+    "disabled": null,
+    "brokenObligations": [],
+    "reachable": true,
+    "unreachableSince": null
+  },
+  {
+    "name": "draupnirr.xyz",
+    "figures": {
+      "ratio": 0.55,
+      "ratioInfinite": false,
+      "downloadedBytes": 40802189312,
+      "uploadedBytes": 22441204121,
+      "observedAt": 1790860800
+    },
+    "trend": "down",
+    "alertThreshold": null,
+    "enabled": true,
+    "disabled": null,
+    "brokenObligations": [],
+    "reachable": true,
+    "unreachableSince": null
+  },
+  {
+    "name": "lacale",
+    "figures": null,
+    "trend": null,
+    "alertThreshold": null,
+    "enabled": false,
+    "disabled": {
+      "by": "failure",
+      "reason": "unreachable",
+      "message": "Tracker injoignable : la-cale.space ne répond plus.",
+      "since": 1789171200
+    },
+    "brokenObligations": [],
+    "reachable": false,
+    "unreachableSince": 1789171200
+  },
+  {
+    "name": "v3x.club",
+    "figures": {
+      "ratio": 2.4,
+      "ratioInfinite": false,
+      "downloadedBytes": 18253611008,
+      "uploadedBytes": 43808666419,
+      "observedAt": 1790860800
+    },
+    "trend": "up",
+    "alertThreshold": null,
+    "enabled": true,
+    "disabled": null,
+    "brokenObligations": [],
+    "reachable": true,
+    "unreachableSince": null
+  },
+  {
+    "name": "digitalcore.club",
+    "figures": null,
+    "trend": null,
+    "alertThreshold": null,
+    "enabled": false,
+    "disabled": {
+      "by": "failure",
+      "reason": "identifierRefused",
+      "message": "Identifiant refusé par le tracker (HTTP 403).",
+      "since": 1789862400
+    },
+    "brokenObligations": [],
+    "reachable": true,
+    "unreachableSince": null
+  }
+]

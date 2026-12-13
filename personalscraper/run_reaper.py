@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -84,7 +85,7 @@ def reap_stale_runs(db_path: Path, *, pid_alive: Callable[[int], bool] = pid_ali
     writer = PipelineRunWriter(db_path)
     try:
         open_rows = writer.running_runs()
-    except sqlite3.Error:
+    except (sqlite3.Error, IndexUnavailable):
         log.warning("run_reaper.unreadable", db_path=str(db_path), exc_info=True)
         return []
     reaped: list[ReapedRun] = []
