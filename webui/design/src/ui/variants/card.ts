@@ -27,8 +27,17 @@ export const card = cva(
     "data-[landed]:[outline:2px_solid_var(--color-primary)] data-[landed]:[outline-offset:2px]",
 );
 
-/** The column beside the poster: the top, then the strip, then the foot. */
-export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4");
+/**
+ * The column beside the poster: the top, then the strip, then the foot.
+ *
+ * A TOP NOTHING FOLLOWS STANDS IN THE MIDDLE (`[&>.ctop:last-child]:my-auto`): a card with no strip
+ * and no foot — a torrent's — is at least as tall as its poster or folder (126 px), and on a wide
+ * window its few lines fall short of that; left at the top, the difference was a blank band UNDER
+ * the last line (row 440). Shared evenly above and below, it reads as the card's air, as the strip's
+ * does. It is the column's rule, not the top's: a resolution card draws its top straight in the card,
+ * a grid item beside its poster, which an auto margin would stop stretching.
+ */
+export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4 [&>.ctop:last-child]:my-auto");
 
 /**
  * The card's top row: the body, and whatever sits at its right edge.
