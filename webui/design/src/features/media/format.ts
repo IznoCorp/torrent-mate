@@ -4,19 +4,9 @@
 // from `fr.json` like every other word, so this only decides their order.
 import i18next from "i18next";
 
-/**
- * A calendar date as the sheet writes it: the day, the month's short name, the year.
- *
- * @param iso The date, as `YYYY-MM-DD`.
- * @returns The written date, or null when there is none — an announced episode
- *     often has no air date yet, and the caller decides what to show instead.
- */
-export function dateLabel(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const [year, month, day] = iso.split("-").map(Number);
-  const names = i18next.t("common.monthsShort", { returnObjects: true }) as string[];
-  return `${day} ${names[month - 1]} ${year}`;
-}
+// The date writer is shared with the acquisition feature, so it lives in `lib/clock`; this re-export keeps the
+// sheet's own import path.
+export { dateLabel } from "../../lib/clock";
 
 /**
  * An episode's state, said as the sheet, the season legend and the popover say it.

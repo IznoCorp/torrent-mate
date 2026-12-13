@@ -215,6 +215,25 @@ export function acquisitionStates(): NamedState[] {
         void window.__queries?.resetQueries({ queryKey: ["/api/v1/acquisition/followed"] });
       },
     ],
+    /* A show none of whose episodes has aired reads « Annoncé » with its first episode's date, never
+       « Non vérifié ». */
+    [
+      "acq-follows-announced",
+      "Acquisition · Suivis — une série annoncée",
+      () => {
+        window.__mocks?.setFollowAnnounced("President Curtis", "2026-12-25");
+        applyState({
+          page: "acq",
+          acqTab: "follows",
+          followMode: "list",
+          pill: "tout",
+          filter: "",
+          phase: "ready",
+        });
+        // The tab asks for the follows as soon as it is drawn, before this dial is turned: asked again.
+        void window.__queries?.resetQueries({ queryKey: ["/api/v1/acquisition/followed"] });
+      },
+    ],
     [
       "acq-follows-error",
       "Acquisition · Suivis — erreur",

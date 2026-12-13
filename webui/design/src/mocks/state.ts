@@ -422,6 +422,7 @@ export type MockDials = {
   ) => void;
   setIncompleteYearless: (title: string) => void;
   setFollowYearless: (title: string) => void;
+  setFollowAnnounced: (title: string, firstAirDate: string) => void;
 };
 
 /** Those dials, over the layer's own state. */
@@ -485,6 +486,16 @@ export const mockDials: MockDials = {
     // A FOLLOW WHOSE YEAR NOTHING STATES is served `year: null` (the contract's `Follow.year` admits it).
     const follow = mockState().follows.find((one) => one.title === title);
     if (follow !== undefined) follow.year = null;
+  },
+  setFollowAnnounced: (title: string, firstAirDate: string) => {
+    // A SHOW NONE OF WHOSE EPISODES HAS AIRED is served `announced` with its first episode's date, and no
+    // count of aired or held episodes — it has none (the contract's `Follow.status`, `nextAirDate`).
+    const follow = mockState().follows.find((one) => one.title === title);
+    if (follow === undefined) return;
+    follow.status = "announced";
+    follow.nextAirDate = firstAirDate;
+    delete follow.owned;
+    delete follow.aired;
   },
   setRunInProgress: (going: boolean) => {
     // THE SNAPSHOT HOLDS NO RUN STILL GOING: this is its first real pipeline

@@ -1458,6 +1458,7 @@
       "status": {
         "disabled": "En pause",
         "verifying": "Vérification en cours",
+        "announced": "Annoncé",
         "to_grab": "À récupérer",
         "acquiring": "En cours d'acquisition",
         "pending": "En attente de torrent",
@@ -1465,6 +1466,7 @@
         "up_to_date": "À jour",
         "ended": "Terminé"
       },
+      "announcedOn": "Annoncé · {{date}}",
       "movieStatus": {
         "up_to_date": "Acquis",
         "ended": "Acquis",
@@ -1473,6 +1475,7 @@
       "groups": {
         "asking": "Demandent quelque chose",
         "moving": "En cours",
+        "announced": "Annoncées",
         "upToDate": "À jour",
         "ended": "Terminées",
         "paused": "En pause"

@@ -7,12 +7,14 @@
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
+import { dateLabel } from "../../lib/clock";
 import type { FollowSubject } from "./types";
 
 /** The tone of a status chip, by status token. */
 export const STATUS_TONE: Record<string, string> = {
   disabled: "neutral",
   verifying: "info",
+  announced: "upcoming",
   to_grab: "warning",
   acquiring: "info",
   pending: "waiting",
@@ -28,19 +30,25 @@ export const URGENCY: Record<string, number> = {
   verifying: 2,
   pending: 3,
   unverified: 4,
-  up_to_date: 5,
-  ended: 6,
-  disabled: 7,
+  announced: 5,
+  up_to_date: 6,
+  ended: 7,
+  disabled: 8,
 };
 
-/** One group of the grouped mode: its heading, its pip's tone, and the statuses it gathers. */
-export type FollowGroup = { label: string; tone: string; statuses: string[] };
+/**
+ * One group of the grouped mode: its heading, its pip's tone, the statuses it gathers, and whether
+ * its cards keep their chip — a group of several statuses must, and so must one whose chip says
+ * more than its header (the announced date).
+ */
+export type FollowGroup = { label: string; tone: string; statuses: string[]; keepsChip: boolean };
 
 // The grouped mode's own order. A group gathering several statuses keeps the
 // chip on its cards, because its header cannot say which one each card carries.
 const GROUPS: { name: string; tone: string; statuses: string[] }[] = [
   { name: "asking", tone: "warning", statuses: ["to_grab", "pending", "unverified"] },
   { name: "moving", tone: "info", statuses: ["acquiring", "verifying"] },
+  { name: "announced", tone: "upcoming", statuses: ["announced"] },
   { name: "upToDate", tone: "success", statuses: ["up_to_date"] },
   { name: "ended", tone: "neutral", statuses: ["ended"] },
   { name: "paused", tone: "neutral", statuses: ["disabled"] },
@@ -56,13 +64,14 @@ export function followGroups(): FollowGroup[] {
     label: i18next.t(`screens.acquisition.groups.${name}`),
     tone,
     statuses,
+    keepsChip: statuses.length > 1 || statuses.includes("announced"),
   }));
 }
 
 /**
  * The word a follow's status is said with. A film has its own word for three
  * statuses — a film is « acquis », never « à jour » — and the series word
- * otherwise.
+ * otherwise; an announced show adds the date of its first episode.
  *
  * @param follow The follow.
  * @returns The status word.
@@ -70,6 +79,9 @@ export function followGroups(): FollowGroup[] {
 export function followStatusLabel(follow: FollowSubject): string {
   const movieKey = `screens.acquisition.movieStatus.${follow.status}`;
   if (follow.kind === "movie" && i18next.exists(movieKey)) return i18next.t(movieKey);
+  // AN ANNOUNCED SHOW SAYS WHEN: the first episode's date, which the server serves as `nextAirDate`.
+  const firstAir = follow.status === "announced" ? dateLabel(follow.nextAirDate) : null;
+  if (firstAir !== null) return i18next.t("screens.acquisition.announcedOn", { date: firstAir });
   return i18next.t(`screens.acquisition.status.${follow.status}`);
 }
 
