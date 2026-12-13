@@ -22,8 +22,8 @@ from pathlib import Path
 
 import xxhash
 
+from personalscraper.core.macos_io import disable_cache
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
-from personalscraper.indexer._macos_io import disable_cache
 from personalscraper.indexer._throttle import acquire as _acquire_read_tokens
 
 # ---------------------------------------------------------------------------

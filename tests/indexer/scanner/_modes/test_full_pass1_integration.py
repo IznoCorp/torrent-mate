@@ -36,7 +36,10 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.scanner import ScanMode, scan
+from personalscraper.indexer.scanner._modes._item_stage import build_item_row
+from personalscraper.indexer.schema import MediaItemRow
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[4] / "personalscraper" / "indexer" / "migrations"
@@ -69,7 +72,7 @@ def _build_mini_library(tmp_path: Path) -> Config:
     )
     (matrix / "The Matrix-poster.jpg").write_bytes(b"\xff\xd8" + b"\x00" * 100)
 
-    # --- Movie: no NFO (folder-name fallback → nfo_missing issue) ---
+    # --- Movie: no NFO (its row, when one exists, gets an nfo_missing issue) ---
     incomplete = disk / "films" / "Incomplete Movie"
     incomplete.mkdir(parents=True)
     (incomplete / "movie.mkv").write_bytes(b"\x00" * 1000)
@@ -115,6 +118,26 @@ def _fresh_db() -> sqlite3.Connection:
     return conn
 
 
+def _seed_indexed_movie(conn: sqlite3.Connection, title: str) -> None:
+    """Index a year-less movie holding an id, as an earlier scan of a valid NFO left it.
+
+    Args:
+        conn: Writer connection on the index.
+        title: Its folder name.
+    """
+    row = build_item_row(
+        title=title,
+        kind="movie",
+        year=None,
+        category_id="movies",
+        tvdb_id=None,
+        tmdb_id="1234",
+        nfo_status="valid",
+    )
+    item_repo.upsert(conn, MediaItemRow(**row))
+    conn.commit()
+
+
 @pytest.mark.integration
 def test_scan_full_with_config_fires_pass1(tmp_path: Path) -> None:
     """``scan(mode=full, config=cfg)`` runs pass 1 and stages rich media_item rows.
@@ -123,16 +146,18 @@ def test_scan_full_with_config_fires_pass1(tmp_path: Path) -> None:
     no-op) so only pass 1 — gated on ``mode == full and config is not None`` —
     produces rows. Proves pass 1 fired by asserting:
 
-    * three ``media_item`` rows exist (one per media dir);
+    * three ``media_item`` rows exist (one per media dir, one of them seeded);
     * ``canonical_provider`` is set on the NFO-bearing items (set ONLY by pass 1
       via ``build_item_row`` → ``derive_canonical_provider``; the file walk never
       writes it);
     * the TV show has a ``season`` row (pass 1's season/episode upsert);
-    * the no-NFO movie carries an ``nfo_missing`` ``item_issue`` (DESIGN §4.3
-      decision #2 — never silently dropped).
+    * a medium already indexed whose NFO is missing is kept and carries an
+      ``nfo_missing`` ``item_issue``. Its row is seeded: the index creates none
+      for a folder holding no provider id.
     """
     cfg = _build_mini_library(tmp_path)
     conn = _fresh_db()
+    _seed_indexed_movie(conn, "Incomplete Movie")
 
     # disks=[] → the per-disk file walk (pass 2) is a no-op (no mount point,
     # no sentinel). The full-mode branch still calls stage_items_pass1 ONCE,
@@ -171,7 +196,7 @@ def test_scan_full_with_config_fires_pass1(tmp_path: Path) -> None:
     season_count = conn.execute("SELECT COUNT(*) FROM season WHERE item_id = ?", (show_id,)).fetchone()[0]
     assert season_count == 1, f"expected 1 season for the show, got {season_count}"
 
-    # The no-NFO movie is indexed AND flagged nfo_missing (never dropped).
+    # The indexed movie whose NFO is missing is kept AND flagged nfo_missing.
     incomplete_id = conn.execute(
         "SELECT id FROM media_item WHERE title = ? AND kind = ?",
         ("Incomplete Movie", "movie"),

@@ -117,3 +117,19 @@ def test_does_not_redact_password_count_field() -> None:
     """redact_secrets() must NOT redact password_count — it is an integer counter, not a secret."""
     result = redact_secrets(None, "info", {"event": "test", "password_count": 0})
     assert result["password_count"] == 0, f"password_count should not be redacted, got {result['password_count']!r}"
+
+
+# ── K5 — a push token named in a request path ────────────────────────────────
+
+
+def test_redacts_the_push_token_of_a_device_removal_path() -> None:
+    """``unregisterPushDevice`` names the token in its path, which uvicorn's access line carries."""
+    line = '127.0.0.1:5000 - "DELETE /api/v1/notifications/devices/cXyZ:APA91bToken-_9 HTTP/1.1" 200'
+    result = redact_secrets(None, "info", {"event": line})
+    assert result["event"] == '127.0.0.1:5000 - "DELETE /api/v1/notifications/devices/***REDACTED*** HTTP/1.1" 200'
+
+
+def test_leaves_the_registration_path_whole() -> None:
+    """``registerPushDevice``'s path names no token."""
+    line = '"POST /api/v1/notifications/devices HTTP/1.1" 200'
+    assert redact_secrets(None, "info", {"event": line})["event"] == line

@@ -35,8 +35,8 @@ class DiskConfig(_StrictModel):
         pattern=r"^[a-z][a-z0-9_]*$",
         description="Identifiant libre (disk_a, nas_main, ...).",
     )
-    path: Path = Field(..., description="Chemin monté absolu.")
-    categories: Annotated[list[str], Field(min_length=1)] = Field(..., description="IDs acceptés sur ce disque.")
+    path: Path = Field(..., description="Absolute mounted path.")
+    categories: Annotated[list[str], Field(min_length=1)] = Field(..., description="Category IDs this disk accepts.")
     fs_type: Literal["ntfs_macfuse", "apfs", "hfsplus", "exfat", "ext4", "unknown"] | None = Field(
         default=None,
         description=(

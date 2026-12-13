@@ -2,8 +2,9 @@
 
 All the protocol logic (HTTP, XML parsing, ``torznab:attr`` flattening, error
 taxonomy) lives in ``api/tracker/torznab.py``; this module only declares what
-is C411-specific — its :class:`~personalscraper.api.tracker.torznab.TorznabDescriptor`
-and its activation credentials.
+is C411-specific — its :class:`~personalscraper.api.tracker.torznab.TorznabDescriptor`,
+its activation credentials and the one thing Torznab does not carry, the account
+statistics.
 
 See ``docs/reference/c411-api.md`` for endpoint and field reference.
 
@@ -26,14 +27,33 @@ C411 particularities (live-confirmed):
 - Categories use Newznab class as ``@name`` and human label as ``@description``.
 - ``enclosure[@url]`` embeds the apikey inline (sensitive — redact in logs).
 - Auth failure: HTTP 401 + ``<error code="100" description="..."/>``.
+
+Account statistics (C411's profile guide, not captured): ``GET /api/user/profile``
+with ``Authorization: Bearer <key>``, answered in JSON, volumes in bytes. The key
+needs the scope ``profile:read``, which C411 does not grant by default: a 403
+there is a key without it, which still searches. C411 publishes no ratio field.
 """
 
 from __future__ import annotations
 
-from typing import ClassVar
+import time
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from personalscraper.api._contracts import ProviderName
+from personalscraper.api._contracts import ApiError, ProviderName
+from personalscraper.api.tracker._base import TrackerAccountStats, wrap_parser_drift
+from personalscraper.api.tracker._contracts import AccountStatsReadable
+from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker.torznab import TorznabClient, TorznabDescriptor
+from personalscraper.core.units import ByteSize
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+#: Path of the account statistics endpoint (the JSON surface, not the Torznab one).
+C411_ACCOUNT_PATH = "/api/user/profile"
+
+#: C411's second announce host, on a domain distinct from the site's (``docs/reference/c411-api.md`` « Hosts »).
+C411_RESERVE_ANNOUNCE_HOST = "tk.c411.tw"
 
 #: C411's dialect of Torznab — the quirks listed in the module docstring,
 #: expressed as data. ``item_category_element=False`` (the category exists only
@@ -48,16 +68,48 @@ C411_DESCRIPTOR = TorznabDescriptor(
 )
 
 
-class C411Client(TorznabClient):
+def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
+    """Map the ``/api/user/profile`` answer to :class:`TrackerAccountStats`.
+
+    **The one computed ratio.** C411 publishes the two volumes and no ratio field, and its own site
+    shows ``transfer.uploaded.total / transfer.downloaded.total``. The quotient taken here is that
+    formula over the tracker's own totals: the one exception to « nothing divides the volumes ».
+    A total download of 0 is infinite.
+
+    A missing total raises ``KeyError`` — the caller wraps the call in
+    :func:`~personalscraper.api.tracker._base.wrap_parser_drift`.
+
+    Args:
+        body: The decoded JSON object.
+
+    Returns:
+        The two totals (bytes, credit included) and the site's ratio over them, stamped now. The
+        profile publishes no hit-and-run count, and its Zen balance is not read as a bonus.
+    """
+    uploaded = int(body["transfer"]["uploaded"]["total"])
+    downloaded = int(body["transfer"]["downloaded"]["total"])
+    return TrackerAccountStats(
+        provider=ProviderName.C411.value,
+        uploaded=ByteSize.parse(uploaded),
+        downloaded=ByteSize.parse(downloaded),
+        ratio=uploaded / downloaded if downloaded else None,
+        bonus=None,
+        observed_at=time.time(),
+        infinite=downloaded == 0,
+    )
+
+
+class C411Client(TorznabClient, AccountStatsReadable):
     """C411 tracker API client over Torznab XML.
 
-    Carries no logic of its own: :class:`~personalscraper.api.tracker.torznab.TorznabClient`
+    Its search carries no logic of its own: :class:`~personalscraper.api.tracker.torznab.TorznabClient`
     implements the protocol and :data:`C411_DESCRIPTOR` supplies the dialect.
     Composes
-    :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`
-    and
+    :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`,
     :class:`~personalscraper.api.tracker._contracts.CategoryListable`
-    (sub-phase 11.3 — DESIGN §4), and deliberately not
+    (sub-phase 11.3 — DESIGN §4) and
+    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable`, and
+    deliberately not
     :class:`~personalscraper.api.tracker._contracts.FreeleechAware` nor
     :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider`
     (Torznab exposes neither a freeleech re-check nor a per-torrent detail
@@ -69,3 +121,39 @@ class C411Client(TorznabClient):
     # instances get the same value from the descriptor at construction.
     provider_name: str = ProviderName.C411.value
     REQUIRED_CREDS: ClassVar[list[str]] = ["C411_API_KEY"]
+
+    def account_stats(self) -> TrackerAccountStats:
+        """Read the account's standing from ``GET /api/user/profile`` (Bearer).
+
+        Returns:
+            The two volumes the tracker publishes and the ratio its site shows over them.
+
+        Raises:
+            TrackerAuthError: The tracker answered 401: the key is absent or invalid.
+            ApiError: 403, the key lacks the profile scope (deliberately no auth error: the key still
+                searches, and two auth errors switch the tracker off); any other HTTP failure, a body
+                that is not JSON, or a shape that drifted.
+            CircuitOpenError: The circuit is OPEN.
+        """
+        return wrap_parser_drift(self.provider_name, lambda: _parse_account(self._read_profile()))
+
+    def _read_profile(self) -> Any:  # transport's own return type
+        """Ask the profile, naming what each refusal status says about the key.
+
+        Returns:
+            The decoded JSON body.
+
+        Raises:
+            TrackerAuthError: The tracker answered 401.
+            ApiError: 403 with a message naming the missing scope, any other failure unchanged.
+        """
+        try:
+            return self._transport.get_json_with_header_key(C411_ACCOUNT_PATH, header="Authorization", prefix="Bearer ")
+        except ApiError as exc:
+            if exc.http_status == 401:
+                raise TrackerAuthError(provider=self.provider_name, http_status=401, message=exc.message) from exc
+            if exc.http_status == 403:
+                raise ApiError(
+                    provider=self.provider_name, http_status=403, message="the key lacks the profile scope"
+                ) from exc
+            raise

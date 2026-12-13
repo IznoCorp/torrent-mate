@@ -279,6 +279,24 @@ def test_find_item_for_path_title_canonicalised(conn: sqlite3.Connection) -> Non
     assert result == (item_id, "movie", None)
 
 
+@pytest.mark.parametrize(
+    ("folder", "season"), [("films/Dune (2021)", None), ("series/Dune (2021)/Saison 01", 1)], ids=["movie", "episode"]
+)
+def test_find_item_for_path_never_takes_a_homonym_of_another_year(
+    conn: sqlite3.Connection, folder: str, season: int | None
+) -> None:
+    """A folder no row owns is not given to a row of the same title and another year; its own year's row takes it."""
+    other = _seed_movie(conn, title="Dune", dispatch_path="/Volumes/D/films/Dune (1984)")
+    conn.execute("UPDATE media_item SET year = 1984 WHERE id = ?", (other,))
+    assert find_item_for_path(conn, f"/Volumes/D/{folder}") is None
+
+    _seed_movie(conn, title="Dune", dispatch_path=None)
+    own = _seed_movie(conn, title="Dune", dispatch_path=None)
+    conn.execute("UPDATE media_item SET year = 2021 WHERE id = ?", (own,))
+
+    assert find_item_for_path(conn, f"/Volumes/D/{folder}") == (own, "movie", season)
+
+
 def test_find_item_for_path_falls_back_to_title_year_pair(conn: sqlite3.Connection) -> None:
     """Library-scanner-style items (stripped title + separate year) are matched too.
 

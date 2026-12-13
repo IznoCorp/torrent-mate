@@ -64,7 +64,7 @@ class _LoggedInClient:
 
 
 class _PlainTransportClient:
-    """c411/tr4ker-style client: ``_open_transport`` returns the always-materialized ``_transport``."""
+    """c411/draupnirr-style client: ``_open_transport`` returns the always-materialized ``_transport``."""
 
     def __init__(self) -> None:
         self._transport = MagicMock()

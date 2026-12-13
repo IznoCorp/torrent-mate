@@ -16,8 +16,10 @@ from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.enforce._items import media_folders
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.checks.base import CheckContext, CheckStage
 from personalscraper.verify.checks.registry import registry
 
@@ -51,11 +53,16 @@ def _coherence_for(
     results = [
         r for check in registry.checks_for_filtered(CheckStage.STAGING, media_type, only) for r in check.run(ctx)
     ]
-    return CoherenceResult(
+    flagged = [r for r in results if not r.passed and r.message]
+    coherence = CoherenceResult(
         path=media_dir,
         checks=[r.name for r in results],
-        warnings=[r.message for r in results if not r.passed and r.message],
+        warnings=[r.message for r in flagged],
     )
+    coherence.reasons = [
+        StepReason(StepReasonCode.ENFORCE_INCOHERENT, {"name": media_dir.name, "check": r.name}) for r in flagged
+    ]
+    return coherence
 
 
 @dataclass
@@ -66,11 +73,17 @@ class CoherenceResult:
         path: Absolute path to the media directory.
         checks: List of check names that were performed.
         warnings: Human-readable non-fatal issues found.
+        reasons: The code of each warning, in the order of ``warnings``. No dataclass field:
+            the characterization goldens pin the serialised shape of a result.
     """
 
     path: Path
     checks: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Start with no code."""
+        self.reasons: list[StepReason] = []
 
 
 def check_coherence(
@@ -80,6 +93,7 @@ def check_coherence(
     only: frozenset[str] | None = None,
     *,
     bus: EventBus,
+    item: Path | None = None,
 ) -> list[CoherenceResult]:
     """Check cross-step coherence for all staging items.
 
@@ -99,6 +113,8 @@ def check_coherence(
             named STAGING-stage checks. ``None`` (default) runs every check —
             byte-identical to the pre-filter behavior.
         bus: Required in-process EventBus for the per-item ``started`` events.
+        item: One medium folder to check alone; ``None`` (default) checks every
+            media directory of both categories.
 
     Returns:
         List of CoherenceResult, one per media directory found.
@@ -109,16 +125,14 @@ def check_coherence(
 
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
     if movies_dir.exists():
-        for folder in sorted(movies_dir.iterdir()):
-            if folder.is_dir() and not folder.name.startswith("."):
-                bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_coherence_for(folder, "movie", config, only))
+        for folder in media_folders(movies_dir, item):
+            bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
+            results.append(_coherence_for(folder, "movie", config, only))
 
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
     if tvshows_dir.exists():
-        for folder in sorted(tvshows_dir.iterdir()):
-            if folder.is_dir() and not folder.name.startswith("."):
-                bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_coherence_for(folder, "tvshow", config, only))
+        for folder in media_folders(tvshows_dir, item):
+            bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
+            results.append(_coherence_for(folder, "tvshow", config, only))
 
     return results
