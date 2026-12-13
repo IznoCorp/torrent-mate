@@ -68,6 +68,7 @@ bearing:
 
 from __future__ import annotations
 
+import unicodedata
 from typing import TYPE_CHECKING, Any
 
 import requests
@@ -572,6 +573,56 @@ class PlexClient:
             show.files.extend(episode.files)
         log.info("plex.section_shows_loaded", section=section.key, count=len(shows))
         return list(shows.values())
+
+    def show_for_folder(self, folder: Path) -> PlexItem | None:
+        """Find the show whose episodes live under one folder, in ONE small request.
+
+        ``/all?type=4&file=<folder>`` filters the episode listing by path prefix
+        server-side: a show folder answers in ~50 ms with its own episodes only
+        (measured live, 2026-12-13), where the unfiltered listing :meth:`section_show_items`
+        reads is 53 MB per call. The filter is a byte prefix on the NFC path Plex stores, so
+        the folder is sent NFC-folded and the answer is cut again on a path boundary here
+        (``/Pluto (2023)`` must not return ``/Pluto (2023) extra``).
+
+        Args:
+            folder: The dispatched show folder.
+
+        Returns:
+            The show, read through :meth:`item` (guids and ``Location`` included), or
+            ``None`` when Plex lists no episode under the folder yet, lists episodes of
+            more than one show there, is unreachable, or answers something unparseable.
+        """
+        section = self.section_for(folder)
+        if section is None:
+            return None
+        folded = unicodedata.normalize("NFC", str(folder)).rstrip("/")
+        try:
+            response = self._get(
+                f"/library/sections/{section.key}/all",
+                {"type": "4", "file": folded},
+                timeout=_GUARD_TIMEOUT,
+            )
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the post-dispatch alignment never raises
+            log.warning("plex.show_for_folder_unreachable", section=section.key, error=type(exc).__name__)
+            return None
+        if response.status_code != 200:
+            log.warning("plex.show_for_folder_http_error", section=section.key, status=response.status_code)
+            return None
+        try:
+            episodes = _parse_items(response.json())
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the post-dispatch alignment never raises
+            log.warning("plex.show_for_folder_unparseable", section=section.key, error=type(exc).__name__)
+            return None
+        wanted = folded.casefold()
+        shows = {
+            episode.grandparent_key
+            for episode in episodes
+            if episode.grandparent_key
+            and any(unicodedata.normalize("NFC", path).casefold().startswith(f"{wanted}/") for path in episode.files)
+        }
+        if len(shows) != 1:
+            return None
+        return self.item(shows.pop())
 
     def item(self, rating_key: str) -> PlexItem | None:
         """Read one item's metadata, provider guids included.

@@ -27,7 +27,8 @@ failure degrades to a reported per-item state; nothing raises.
 One caller is not an operator: the Plex subscriber runs :func:`align_dispatched_movie`
 once per dispatched film, because the Movie agent does not read the ``.plexmatch``
 hint (« L'Odyssée », 2026-12-12) and nothing else compares Plex's guid with the
-folder's id right after a dispatch.
+folder's id right after a dispatch; and :func:`align_dispatched_show` once per
+dispatched show, on the ``tvshow.nfo`` tvdb id, for the same reason.
 
 Import direction: maintenance leaf — may import api/ and indexer/; the CLI,
 :func:`check_folder`'s caller (a tunnel's Plex check) and the Plex subscriber import
@@ -495,6 +496,7 @@ def _check_target(
     listed_sections: set[str],
     repair: bool,
     resolve: bool = True,
+    locate: Callable[[], PlexItem | None] | None = None,
 ) -> PlexGuardFinding:
     """Produce one item's verdict.
 
@@ -518,6 +520,9 @@ def _check_target(
         repair: Whether a misaligned item may be re-matched.
         resolve: Whether a misaligned item's candidates are searched; ``False`` reports it
             ``misaligned`` as read.
+        locate: Finds the Plex item without the section listing (the post-dispatch
+            show alignment, whose listing would be 53 MB per read). ``None`` keeps
+            the path-index join.
 
     Returns:
         The finding. Never raises.
@@ -536,7 +541,9 @@ def _check_target(
     base.canonical_provider = provider
     base.canonical_id = canonical_id
 
-    item = _plex_item_for(target, client, path_index, failed_sections, listed_sections)
+    item = (
+        locate() if locate is not None else _plex_item_for(target, client, path_index, failed_sections, listed_sections)
+    )
     if item is None:
         # Only the target's OWN section failing (or the sections call itself)
         # is « Plex could not be asked ». A healthy answer that does not know
@@ -697,4 +704,87 @@ def align_dispatched_movie(
         log.info("plex.match_aligned", path=str(folder), tmdb_id=tmdb_id, state=finding.state)
     else:
         log.warning("plex.match_not_aligned", path=str(folder), tmdb_id=tmdb_id, state=finding.state)
+    return finding.state
+
+
+def show_tvdb_id(folder: Path) -> str | None:
+    """Read the TVDB id a dispatched show folder's ``tvshow.nfo`` carries.
+
+    The NFO is the authority, not the ``.plexmatch``: the scraper writes both from
+    one scrape, but the library holds hand-written ``.plexmatch`` files that name
+    other series (« Goldorak » → Doraemon, 2026-12-13) and an alignment that trusted
+    them would re-match a correct show to the wrong one.
+
+    Args:
+        folder: The dispatched show folder.
+
+    Returns:
+        The id as digits, or ``None`` when there is no ``tvshow.nfo``, it does not
+        parse, or it carries no numeric tvdb ``uniqueid`` (a TMDB-only show).
+    """
+    from personalscraper.nfo_utils import extract_nfo_metadata  # noqa: PLC0415
+
+    nfo = folder / "tvshow.nfo"
+    if not nfo.is_file():
+        return None
+    tvdb_id = extract_nfo_metadata(nfo)["tvdb_id"]
+    return tvdb_id if isinstance(tvdb_id, str) and tvdb_id.isdigit() and tvdb_id not in _PLACEHOLDER_IDS else None
+
+
+def align_dispatched_show(
+    client: PlexClient,
+    folder: Path,
+    *,
+    attempts: int = _ALIGN_ATTEMPTS,
+    delay: float = _ALIGN_DELAY,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str | None:
+    """Make Plex's match of a just-dispatched show agree with its folder's TVDB id.
+
+    The show half of :func:`align_dispatched_movie`: Plex's auto-match of a show goes
+    by title and year too (a stale ``.plexmatch`` in the folder changed nothing in the
+    measured cases), so the folder's ``tvshow.nfo`` id is applied over the API by the
+    guard's own sequence (``matches`` → exactly one candidate → ``match`` → verified
+    re-read). A show is located by the episodes under its folder
+    (:meth:`PlexClient.show_for_folder`), never by the section-wide episode listing.
+
+    A show Plex has no episode of yet is retried, bounded; every outcome other than an
+    aligned or repaired show is logged as ``plex.match_not_aligned`` naming the folder
+    and the expected id. An id Plex does not resolve to a single candidate is never
+    guessed.
+
+    Args:
+        client: Plex client (fail-soft: none of its methods raises).
+        folder: The dispatched show folder.
+        attempts: Reads of Plex before giving up on ``not_found``.
+        delay: Seconds between two reads.
+        sleep: Injected for tests.
+
+    Returns:
+        The final ``STATE_*``, or ``None`` when the folder's NFO carries no tvdb id
+        (nothing was asked of Plex).
+    """
+    tvdb_id = show_tvdb_id(folder)
+    if tvdb_id is None:
+        return None
+    target = _Target(
+        item_id=0,
+        title=folder.name,
+        kind="show",
+        dispatch_path=folder,
+        external_ids_json=ExternalIds(tvdb=ProviderIds(series_id=tvdb_id)).model_dump_json(),
+    )
+    finding = PlexGuardFinding(item_id=0, title=folder.name, state=STATE_NOT_FOUND)
+    for attempt in range(attempts):
+        finding = _check_target(
+            client, target, {}, set(), set(), repair=True, locate=lambda: client.show_for_folder(folder)
+        )
+        if finding.state != STATE_NOT_FOUND:
+            break
+        if attempt < attempts - 1:
+            sleep(delay)
+    if finding.state in (STATE_ALIGNED, STATE_REPAIRED):
+        log.info("plex.match_aligned", path=str(folder), tvdb_id=tvdb_id, state=finding.state)
+    else:
+        log.warning("plex.match_not_aligned", path=str(folder), tvdb_id=tvdb_id, state=finding.state)
     return finding.state
