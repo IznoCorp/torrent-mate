@@ -16,6 +16,7 @@ from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.item_repo import _canonical_title
 from personalscraper.indexer.scanner._modes._item_stage import build_item_row, scan_and_stage_dir
 from personalscraper.indexer.schema import MediaItemRow
+from tests._provider_ids import write_id_nfo
 
 _NTFS_QMARK = ""
 _WITH_NTFS_QMARK = f"Who Is Robin{_NTFS_QMARK} (2020)"
@@ -128,6 +129,7 @@ def test_scanner_dispatch_key_equals_the_dispatch_normalisation(tmp_path: Path) 
     movie.mkdir(parents=True)
     (movie / "Who Is Robin.mkv").write_bytes(b"\x00" * 1000)
     (movie / "Who Is Robin.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+    write_id_nfo(movie)  # the NFO under the folder's own title, the one the scanner reads
 
     item_id = scan_and_stage_dir(conn, movie, disk_cfg, CID.MOVIES, "movie", now_s=1000)
 

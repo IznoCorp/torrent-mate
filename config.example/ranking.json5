@@ -51,10 +51,9 @@
         ],
       },
       // Per-tracker preference (#18). Favour trackers with a healthy user ratio:
-      // tr4ker (ratio ~5.17, currently freeleech) over c411 (~1.63). This is the
-      // ranking half; tr4ker's freeleech state additionally earns bonuses.freeleech
-      // at search time, so a freeleech tr4ker release stacks both.
-      { field: "provider", weight: 1, values: { tr4ker: 15, c411: 5 } },
+      // give each its own score. This is the ranking half; a freeleech release
+      // additionally earns bonuses.freeleech at search time, so it stacks both.
+      { field: "provider", weight: 1, values: { draupnirr: 15, c411: 5 } },
     ],
     bonuses: { freeleech: 10, silverleech: 5 },
     min_seeders: 1,

@@ -20,8 +20,8 @@ class CategoryConfig(_StrictModel):
         aliases: Alternative labels accepted by the CLI (--category).
     """
 
-    folder_name: str = Field(..., min_length=1, description="Nom du dossier sur disque pour cette catégorie.")
-    aliases: list[str] = Field(default_factory=list, description="Labels alternatifs acceptés par la CLI (--category).")
+    folder_name: str = Field(..., min_length=1, description="Name of this category's folder on disk.")
+    aliases: list[str] = Field(default_factory=list, description="Other labels the CLI accepts (--category).")
 
     @classmethod
     def default_for(cls, category_id: str) -> "CategoryConfig":
@@ -86,19 +86,19 @@ class CategoryRule(_StrictModel):
     tmdb_genre_contains: str | None = Field(
         default=None,
         description=(
-            "Substring dans un genre TMDB (nom tel que renvoyé par l'API — langue "
-            "dépend de scraper_language). Match case-insensitive."
+            "Substring of a TMDB genre name, as the API returns it (its language follows "
+            "scraper_language). Case-insensitive match."
         ),
     )
     tmdb_keyword: list[str] | None = Field(
         default=None,
         description=(
-            "Keyword(s) TMDB (API /keywords). Match si au moins un keyword présent. "
-            "Nécessite scraper-side /keywords fetch (B4)."
+            "TMDB keyword(s) (API /keywords). Matches when at least one is present. "
+            "The scraper must ask TMDB for /keywords (B4)."
         ),
     )
 
-    category: str = Field(..., description="category_id résultat si cette règle match.")
+    category: str = Field(..., description="Resulting category_id when this rule matches.")
 
     @model_validator(mode="after")
     def _exactly_one_pattern(self) -> "CategoryRule":
@@ -154,8 +154,8 @@ class GenreMapping(_StrictModel):
     tmdb_tv: dict[int, str] = Field(default_factory=dict, description="TMDB TV genre_id → category_id.")
     tvdb: dict[int, str] = Field(default_factory=dict, description="TVDB genre_id → category_id.")
 
-    default_movies_category: str = Field(default="movies", description="Fallback si aucun genre movie match.")
-    default_tv_category: str = Field(default="tv_shows", description="Fallback si aucun genre TV match.")
+    default_movies_category: str = Field(default="movies", description="Fallback when no movie genre matches.")
+    default_tv_category: str = Field(default="tv_shows", description="Fallback when no TV genre matches.")
 
 
 class AnimeRule(_StrictModel):
@@ -175,5 +175,5 @@ class AnimeRule(_StrictModel):
     enabled: bool = Field(default=True)
     requires_genre_id: int = Field(default=16, description="TMDB Animation genre ID.")
     requires_origin_country: list[str] = Field(default_factory=lambda: ["JP"], description="Codes ISO origin_country.")
-    maps_to: str = Field(default="anime", description="category_id résultat.")
-    applies_to: Literal["movie", "tv", "both"] = Field(default="tv", description="Sur quels types de média appliquer.")
+    maps_to: str = Field(default="anime", description="Resulting category_id.")
+    applies_to: Literal["movie", "tv", "both"] = Field(default="tv", description="Media types the rule applies to.")

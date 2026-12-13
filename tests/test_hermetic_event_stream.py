@@ -8,43 +8,65 @@ stream key ``personalscraper:events``, prod's own. Each run of
 unfollows into prod's live feed (184 between 19:09 and 19:26 Paris time),
 follows no prod user ever made; every open tab replayed them and refetched
 its acquisition lists for each one.
+
+The guard is the autouse ``_no_real_redis`` fixture of ``tests/conftest.py``. These
+tests are its tripwire: a real connection fails them, whatever way a test reaches it.
 """
 
 from __future__ import annotations
 
-import fakeredis
+from typing import NoReturn
 
+import fakeredis
+import pytest
+import redis
+
+from personalscraper.acquire.events import TrackerAuthFailed
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.subscribers.redis_stream import RedisEventPublisher
 
 
-def test_a_publisher_built_from_the_defaults_never_reaches_the_real_redis() -> None:
-    """The connection a test publisher opens on its own is an in-memory fake."""
-    publisher = RedisEventPublisher(EventBus(), WebConfig())
-    try:
-        client = publisher._get_redis()  # noqa: SLF001 — the connection IS the subject
+def _refuse_real_connection(*_args: object, **_kwargs: object) -> NoReturn:
+    """Fail the way a socket opened to the machine's Redis would be caught."""
+    raise AssertionError("a real Redis connection was opened by a test")
 
-        assert isinstance(client, fakeredis.FakeRedis)
+
+def test_an_event_published_from_the_default_config_never_opens_a_real_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The publisher built from the defaults writes into an in-memory stream, and no socket opens.
+
+    Any connection a real client would open fails the test; the event is read back from the
+    in-memory server the publisher wrote into, so a publish swallowed by the fail-soft
+    path fails it too.
+
+    Args:
+        monkeypatch: Installs the tripwire on the connection the real client would open.
+    """
+    monkeypatch.setattr("redis.connection.Connection._connect", _refuse_real_connection)
+    config = WebConfig()
+    bus = EventBus()
+    publisher = RedisEventPublisher(bus, config)
+    try:
+        bus.emit(TrackerAuthFailed(tracker="c411", http_status=401, media_ref=MediaRef(tvdb_id=1)))
     finally:
         publisher.close()
 
+    reader = redis.Redis.from_url(config.redis_url)
+    assert isinstance(reader, fakeredis.FakeRedis)
+    assert [fields[b"type"] for _, fields in reader.xrange(config.stream_key)] == [b"TrackerAuthFailed"]
 
-def test_the_runners_redis_client_is_in_memory_too() -> None:
-    """Every binding of the runners' ``get_redis`` hands a test an in-memory client.
 
-    The maintenance, decisions and acquisition runners publish their log lines
-    through ``get_redis``, bound by name in each runner module.
+@pytest.mark.real_redis
+def test_a_real_redis_test_keeps_the_real_sync_client() -> None:
+    """A test marked ``real_redis`` is handed the real constructor: the opt-out holds for sync clients.
+
+    Building a client opens no socket, so this touches no Redis.
     """
-    import personalscraper.web._runner_engine as engine
-    import personalscraper.web.acquisition.runner as acquisition_runner
-    import personalscraper.web.decisions.runner as decisions_runner
-    import personalscraper.web.maintenance.runner as maintenance_runner
-
-    for factory in (
-        engine.get_redis,
-        acquisition_runner._get_redis,  # noqa: SLF001 — the binding the runner calls
-        decisions_runner._get_redis,  # noqa: SLF001
-        maintenance_runner._get_redis,  # noqa: SLF001
-    ):
-        assert isinstance(factory(WebConfig()), fakeredis.FakeRedis), factory
+    client = redis.Redis.from_url("redis://localhost:1/0")
+    try:
+        assert not isinstance(client, fakeredis.FakeRedis)
+    finally:
+        client.close()

@@ -8,8 +8,8 @@ read-model (``core.completeness.media_completeness``). These tests prove:
 1. the check FAILS for a not-yet-renamed movie video and PASSES for the canonical
    ``{Title}`` stem (the exact verdict the old bolt-on produced),
 2. it is wired into ``MediaChecker.check_movie`` (the real dispatch gate), and
-3. a not-yet-renamed movie video still BLOCKS ``verify`` / ``dispatch_completeness``
-   exactly as before — a previously-valid movie flips to ``blocked``.
+3. a not-yet-renamed movie video still BLOCKS ``verify`` exactly as before — a
+   previously-valid movie flips to ``blocked``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from personalscraper.naming_patterns import PATTERNS
 from personalscraper.verify.checker import MediaChecker
 from personalscraper.verify.checks.base import CheckContext, CheckStage
 from personalscraper.verify.checks.catalog import run_check
-from personalscraper.verify.completeness import dispatch_completeness
 from personalscraper.verify.verifier import Verifier
 from tests.fixtures.settings_stub import make_typed_settings_stub
 from tests.verify.golden import _corpus
@@ -101,16 +100,3 @@ def test_verify_movie_blocks_unrenamed_movie(test_config: Config, tmp_path: Path
     result = verifier.verify_movie(movie)
     assert result.status == "blocked"
     assert any("not renamed to canonical" in e for e in result.errors)
-
-
-def test_dispatch_completeness_blocks_unrenamed_movie(test_config: Config, tmp_path: Path) -> None:
-    """``dispatch_completeness`` still returns ``blocked`` for a not-yet-renamed movie."""
-    items = _corpus.build_item_corpus(tmp_path / "corpus")
-    movie = items["movie_valid"]
-    (movie / "Movie Valid.mkv").rename(movie / "Movie.Valid.2024.1080p.mkv")
-
-    verifier = Verifier(make_typed_settings_stub(), PATTERNS, test_config, dry_run=True, fix=False)
-    status, errors = dispatch_completeness(verifier, movie, "movie")
-
-    assert status == "blocked"
-    assert any("not renamed to canonical" in e for e in errors)

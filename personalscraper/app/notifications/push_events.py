@@ -1,0 +1,684 @@
+"""The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
+
+:class:`PushRelay` maps eleven events to their notification type, push code, parameters and link
+(``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
+
+- ``SeedObligationSatisfied`` → ``obligation.met``;
+- ``SeedObligationReleased`` → ``obligation.released``;
+- ``SeedObligationBreached`` → ``obligation.breached``;
+- ``RatioAlertRaised`` → ``tracker.ratio_low``;
+- ``TrackerDisabled`` → ``tracker.disabled``;
+- ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``, its code naming the failure;
+- ``CrossSeedRejected`` of a publication or a draft with an upload's failure → ``crossseed.failed``, once for
+  each publication across the processes that share a :class:`~.push_memory.PushMemory`;
+- ``StepErrored`` → ``system.run_failed``;
+- ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
+- ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
+  most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`;
+- ``ServiceStateChanged`` to ``offline`` → ``system.supervisor_down`` for the supervisor, else
+  ``system.service_down``, once until the component answers again. A component and the breaker of its name are
+  one outage: whichever is pushed first silences the other.
+
+The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
+``system.service_down`` or one of its variants, pushed once until what is found changes or a healthy pass.
+
+A push goes to every account that holds the type's right (``trackers.view``, or ``system.view`` for the
+``system.*`` types), may sign in and has not switched the type off, in the account's language. The sends run
+on a worker of the relay's own, so an emitter (a dispatch, a sweep) never waits on FCM; ``close`` drains
+them. Nothing here raises into the emitter: a fault is logged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Final, Protocol
+from weakref import WeakKeyDictionary, ref
+
+from personalscraper.acquire.events import (
+    CrossSeedRejected,
+    CrossSeedSearched,
+    RatioAlertRaised,
+    SeedObligationBreached,
+    SeedObligationReleased,
+    SeedObligationSatisfied,
+    TrackerDisabled,
+)
+from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
+from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
+from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
+from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
+from personalscraper.core.sqlite import volume_name
+from personalscraper.i18n import t
+from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.logger import get_logger
+from personalscraper.pipeline_events import StepErrored
+
+if TYPE_CHECKING:
+    from personalscraper.app.accounts.model import Account
+    from personalscraper.app.accounts.rights import Right
+    from personalscraper.app.notifications.push_memory import PushMemory
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.core.event_bus import EventBus, SubscriptionToken
+    from personalscraper.push.dispatch import PushChannel
+
+__all__ = ["AppStoreAccounts", "AppStoreSwitches", "PushAccounts", "PushRelay", "PushSwitches"]
+
+log = get_logger("app.notifications.push_events")
+
+#: The notification types, as the contract's ``NotificationType`` names them.
+_MET: Final = "obligation.met"
+_RELEASED: Final = "obligation.released"
+_BREACHED: Final = "obligation.breached"
+_RATIO_LOW: Final = "tracker.ratio_low"
+_DISABLED: Final = "tracker.disabled"
+_CROSSSEED_FAILED: Final = "crossseed.failed"
+_RUN_FAILED: Final = "system.run_failed"
+_DISK_FULL: Final = "system.disk_full"
+_SERVICE_DOWN: Final = "system.service_down"
+_SUPERVISOR_DOWN: Final = "system.supervisor_down"
+
+#: The reasons of a rejection that are a publication's own failure; a search's candidate never bears one.
+_UPLOAD_FAILURES: Final = ("creation_failed", "publish_failed")
+
+#: The component whose outage has its own type.
+_SUPERVISOR: Final = "supervisor"
+
+#: The variant of a satisfied obligation's code, by the arm that met it.
+_MET_VARIANTS: Final = {"seedTime": "seed_time", "ratio": "ratio"}
+
+#: The variant of a released obligation's code, by why it ended.
+_RELEASED_VARIANTS: Final = {"removedHere": "removed_here", "goneFromClient": "gone_from_client"}
+
+#: The prefix of a storage disk's breaker, before the uuid the index knows it by.
+_DISK_BREAKER: Final = "disk:"
+
+#: What words a parameter nothing names, in the recipient's language.
+_UNNAMED: Final = {"title": "push_relay.unnamed_torrent", "service": "push_relay.unnamed_disk"}
+
+#: Where a tracker's push lands.
+_TRACKERS_LINK: Final = "/trackers?list=trackers"
+
+#: Where a system push lands.
+_SYSTEM_LINK: Final = "/system"
+
+#: How long a service pushed as down is not pushed again, whatever the process.
+_REPEAT_AFTER_S: Final = 6 * 3600
+
+#: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once. Weak on both
+#: sides: a relay nobody closed goes with its bus.
+_LISTENING: Final[WeakKeyDictionary[EventBus, ref[PushRelay]]] = WeakKeyDictionary()
+
+
+class PushAccounts(Protocol):
+    """The accounts a type may reach."""
+
+    def holding(self, right: Right) -> Sequence[Account]:
+        """The accounts that hold *right* and may sign in."""
+        ...
+
+
+class PushSwitches(Protocol):
+    """The accounts' push switches; :class:`~personalscraper.app.accounts.notice_repository.PreferenceRepository`."""
+
+    def enabled(self, account_id: str, notification_type: str) -> bool:
+        """Whether a push type reaches an account's devices."""
+        ...
+
+
+class AppStoreAccounts:
+    """:class:`PushAccounts` over the environment's ``app.db``, opened at the first read."""
+
+    def __init__(self, store: AppStore) -> None:
+        """Hold the store without opening it.
+
+        Args:
+            store: The environment's ``app.db``.
+        """
+        self._store = store
+
+    def holding(self, right: Right) -> list[Account]:
+        """Return the accounts that hold *right*, read now.
+
+        An account whose access was cut is left out: its devices are told nothing more.
+
+        Args:
+            right: The right.
+
+        Returns:
+            The accounts that may sign in and whose role is Admin or carries the right.
+        """
+        found: list[Account] = []
+        for account in self._store.accounts.accounts():
+            role = self._store.roles.role(account.role_id)
+            if account.sign_in_allowed and role is not None and (role.is_admin or right in role.rights):
+                found.append(account)
+        return found
+
+
+class AppStoreSwitches:
+    """:class:`PushSwitches` over the environment's ``app.db``, opened at the first read."""
+
+    def __init__(self, store: AppStore) -> None:
+        """Hold the store without opening it.
+
+        Args:
+            store: The environment's ``app.db``.
+        """
+        self._store = store
+
+    def enabled(self, account_id: str, notification_type: str) -> bool:
+        """Whether a push type reaches an account's devices.
+
+        Args:
+            account_id: The account.
+            notification_type: The type.
+
+        Returns:
+            The account's choice; ``True`` when it never made one.
+        """
+        return self._store.preferences.enabled(account_id, notification_type)
+
+
+def _no_disk_name(uuid: str) -> None:
+    """Name nothing, for a relay given no disk lookup.
+
+    Args:
+        uuid: Unused.
+    """
+    return None
+
+
+def _no_title(info_hash: str, dispatched_path: str | None) -> None:
+    """Name nothing, for a relay given no title lookup.
+
+    Args:
+        info_hash: Unused.
+        dispatched_path: Unused.
+    """
+    return None
+
+
+class PushRelay:
+    """Pushes the trackers', obligations' and system's events to the accounts that receive them."""
+
+    def __init__(
+        self,
+        accounts: PushAccounts,
+        preferences: PushSwitches,
+        channel: PushChannel,
+        *,
+        title_of: Callable[[str, str | None], str | None] = _no_title,
+        defer: Callable[[Callable[[], None]], None] | None = None,
+        memory: PushMemory | None = None,
+        disk_name_of: Callable[[str], str | None] = _no_disk_name,
+    ) -> None:
+        """Build the relay; nothing is read until the first event.
+
+        Args:
+            accounts: The accounts a type may reach.
+            preferences: Their switches.
+            channel: The push channel.
+            title_of: Names the medium of an obligation's torrent, from its hash and the path the event
+                carries, ``None`` when nothing names it; it never raises.
+            defer: Runs the sends apart from the emitter; by default a single worker thread of the
+                relay's own. A test passes a direct call to read the pushes at once.
+            memory: What the environment's processes already pushed; ``None`` remembers within this
+                relay only.
+            disk_name_of: Names the disk a disk's breaker knows by its uuid, ``None`` when nothing names
+                it; it never raises.
+        """
+        self._accounts = accounts
+        self._preferences = preferences
+        self._channel = channel
+        self._title_of = title_of
+        self._memory = memory
+        self._disk_name_of = disk_name_of
+        # Built here, not on the first send: two threads sending first at once would each build one, and
+        # ``close`` would wait for the last alone. Its thread starts on the first send only.
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-push")
+        self._defer = defer if defer is not None else self._submit
+        self._bus: EventBus | None = None
+        self._tokens: tuple[SubscriptionToken, ...] = ()
+        #: The breakers pushed as down and not closed since.
+        self._down: set[str] = set()
+        #: The publications pushed as failed.
+        self._failed_publications: set[str] = set()
+
+    def subscribe(self, bus: EventBus) -> None:
+        """Listen for the mapped events on a bus, and for the closing of a breaker.
+
+        The relay already listening on the bus stops: a boundary attaches one to every context it opens,
+        and a host that attaches its own on top takes its place.
+
+        Args:
+            bus: The process's bus.
+        """
+        listening = _LISTENING.get(bus)
+        previous = listening() if listening is not None else None
+        if previous is not None:
+            previous._unsubscribe()
+        _LISTENING[bus] = ref(self)
+        self._bus = bus
+        self._tokens = (
+            bus.subscribe(SeedObligationSatisfied, self.on_obligation_satisfied),
+            bus.subscribe(SeedObligationReleased, self.on_obligation_released),
+            bus.subscribe(SeedObligationBreached, self.on_obligation_breached),
+            bus.subscribe(RatioAlertRaised, self.on_ratio_alert_raised),
+            bus.subscribe(TrackerDisabled, self.on_tracker_disabled),
+            bus.subscribe(CrossSeedSearched, self.on_cross_seed_searched),
+            bus.subscribe(CrossSeedRejected, self.on_cross_seed_rejected),
+            bus.subscribe(StepErrored, self.on_step_errored),
+            bus.subscribe(DiskFullWarning, self.on_disk_full),
+            bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
+            bus.subscribe(CircuitBreakerClosed, self.on_breaker_closed),
+            bus.subscribe(ServiceStateChanged, self.on_service_state_changed),
+        )
+
+    def close(self) -> None:
+        """Stop listening, wait for the sends already asked, then release the worker; idempotent."""
+        self._unsubscribe()
+        self._executor.shutdown(wait=True)
+
+    def _unsubscribe(self) -> None:
+        """Stop listening; the sends already asked go on."""
+        if self._bus is None:
+            return
+        for token in self._tokens:
+            self._bus.unsubscribe(token)
+        self._tokens = ()
+        listening = _LISTENING.get(self._bus)
+        if listening is not None and listening() is self:
+            del _LISTENING[self._bus]
+        self._bus = None
+
+    def on_obligation_satisfied(self, event: SeedObligationSatisfied) -> None:
+        """Push ``obligation.met``, worded by the arm that met it.
+
+        Args:
+            event: The satisfied obligation; one that does not say which arm is not pushed.
+        """
+        variant = _MET_VARIANTS.get(event.satisfied_by or "")
+        if variant is None:
+            log.warning("push_relay.reason_unsaid", type=_MET, tracker=event.source_tracker)
+            return
+        self._relay_obligation(_MET, f"{_MET}.{variant}", event.info_hash, event.source_tracker, None)
+
+    def on_obligation_released(self, event: SeedObligationReleased) -> None:
+        """Push ``obligation.released``, worded by why it ended.
+
+        Args:
+            event: The released obligation; one that does not say why is not pushed.
+        """
+        variant = _RELEASED_VARIANTS.get(event.released_by or "")
+        if variant is None:
+            log.warning("push_relay.reason_unsaid", type=_RELEASED, tracker=event.source_tracker)
+            return
+        self._relay_obligation(_RELEASED, f"{_RELEASED}.{variant}", event.info_hash, event.source_tracker, None)
+
+    def on_obligation_breached(self, event: SeedObligationBreached) -> None:
+        """Push ``obligation.breached``.
+
+        Args:
+            event: The breached obligation.
+        """
+        self._relay_obligation(_BREACHED, _BREACHED, event.info_hash, event.source_tracker, event.dispatched_path)
+
+    def on_ratio_alert_raised(self, event: RatioAlertRaised) -> None:
+        """Push ``tracker.ratio_low``.
+
+        Args:
+            event: The crossing.
+        """
+        params: dict[str, str | float] = {"tracker": event.tracker, "ratio": event.ratio, "threshold": event.threshold}
+        self._relay(_RATIO_LOW, _RATIO_LOW, lambda: params, _TRACKERS_LINK, object_key=event.tracker)
+
+    def on_tracker_disabled(self, event: TrackerDisabled) -> None:
+        """Push ``tracker.disabled``.
+
+        Args:
+            event: The switch-off.
+        """
+        self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK, object_key=event.tracker)
+
+    def on_cross_seed_searched(self, event: CrossSeedSearched) -> None:
+        """Push ``crossseed.failed``, worded by the failure the pair enters, the tap on the origin entry's panel.
+
+        Args:
+            event: The searched pair; one that did not enter a failure is not pushed.
+        """
+        if event.entered_failure is None:
+            return
+        self._relay_cross_seed(event.entered_failure, event.info_hash, event.tracker, event.origin_tracker)
+
+    def on_cross_seed_rejected(self, event: CrossSeedRejected) -> None:
+        """Push ``crossseed.failed`` for a publication or a draft that failed, once for each.
+
+        A later pass may announce the same failure again: the removal of its entry that the client first
+        refused, say. Another publication of the same pair is another failure.
+
+        Args:
+            event: The rejection; a search's candidate, or a publication stopped for another reason, is not
+                pushed here.
+        """
+        if event.publication is None or event.reason not in _UPLOAD_FAILURES:
+            return
+        memory = self._memory
+        key = f"publication:{event.source_hash.lower()}:{event.tracker}:{event.publication}"
+        if key in self._failed_publications or (memory is not None and memory.recall(key) is not None):
+            return
+        self._failed_publications.add(key)
+
+        def settled(taken: bool) -> None:
+            """Remember the push, or let the next announcement ask again.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if not taken:
+                self._failed_publications.discard(key)
+            elif memory is not None:
+                memory.remember(key, True, UNTIL_REARMED_S)
+
+        self._relay_cross_seed(event.reason, event.source_hash, event.tracker, event.origin_tracker, settled=settled)
+
+    def _relay_cross_seed(
+        self,
+        reason: str,
+        source_hash: str,
+        tracker: str,
+        origin_tracker: str | None,
+        *,
+        settled: Callable[[bool], None] | None = None,
+    ) -> None:
+        """Push ``crossseed.failed``: the origin's title and the tracker, the tap on the origin entry's panel.
+
+        Args:
+            reason: The failure's code.
+            source_hash: The origin's info-hash.
+            tracker: The tracker it failed on.
+            origin_tracker: The tracker the origin runs on, ``None`` when nothing says it.
+            settled: Told whether a device took the push.
+        """
+        lower = source_hash.lower()
+        self._relay(
+            _CROSSSEED_FAILED,
+            f"{_CROSSSEED_FAILED}.{reason}",
+            lambda: {"title": self._title_of(lower, None), "tracker": tracker},
+            f"/trackers?panel=torrent:{lower}:{origin_tracker or ''}",
+            object_key=f"{lower}:{tracker}",
+            settled=settled,
+        )
+
+    def on_step_errored(self, event: StepErrored) -> None:
+        """Push ``system.run_failed``.
+
+        Args:
+            event: The failed step.
+        """
+        self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK, object_key=event.step)
+
+    def on_disk_full(self, event: DiskFullWarning) -> None:
+        """Push ``system.disk_full``.
+
+        Args:
+            event: The full disk.
+        """
+        memory = self._memory
+
+        def settled(taken: bool) -> None:
+            """Remember the crossing once a device took its push.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if taken and memory is not None:
+                memory.remember_full_disk(event.disk_path)
+
+        self._relay(
+            _DISK_FULL,
+            _DISK_FULL,
+            lambda: {"disk": volume_name(event.disk_path)},
+            _SYSTEM_LINK,
+            object_key=volume_name(event.disk_path),
+            settled=settled,
+        )
+
+    def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
+        """Push ``system.service_down``, once for an outage.
+
+        A failed probe re-opens a breaker at every cooldown, and every other process that calls the service
+        trips its own breaker: neither pushes the one outage again.
+
+        Args:
+            event: The trip.
+        """
+        breaker = event.breaker
+        if breaker in self._down:
+            return
+        memory, key = self._memory, f"breaker:{breaker}"
+        if memory is not None and (memory.recall(key) is not None or memory.recall(component_entry(breaker))):
+            return
+        self._down.add(breaker)
+
+        def settled(taken: bool) -> None:
+            """Remember the push, or let the next trip ask again.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if not taken:
+                self._down.discard(breaker)
+            elif memory is not None:
+                memory.remember(key, True, _REPEAT_AFTER_S)
+
+        def params() -> dict[str, str | None]:
+            """Name the service: a disk's breaker by its disk, never by its uuid.
+
+            Returns:
+                The code's parameters; a ``None`` service is worded per recipient.
+            """
+            if breaker.startswith(_DISK_BREAKER):
+                return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
+            return {"service": breaker}
+
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=breaker, settled=settled)
+
+    def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
+        """Let the breaker's next outage be pushed.
+
+        Args:
+            event: The recovery.
+        """
+        self._down.discard(event.breaker)
+        if self._memory is not None:
+            self._memory.forget(f"breaker:{event.breaker}")
+
+    def on_service_state_changed(self, event: ServiceStateChanged) -> None:
+        """Push a service or a dependency that stopped answering, once for its outage.
+
+        Back, its next outage is pushed again, its breaker's included; unknown, nothing is said and what
+        was pushed stays remembered. The watch emits once per change, so the shared memory alone holds
+        what was pushed: the process that hears it answer again may not be the one that pushed it.
+
+        Args:
+            event: The change.
+        """
+        component, memory = event.component, self._memory
+        key = component_entry(component)
+        if event.state is ServiceState.REACHABLE:
+            if memory is not None:
+                memory.forget(key)
+                memory.forget(f"breaker:{component}")
+            return
+        if event.state is not ServiceState.OFFLINE:
+            return
+        if memory is not None and (memory.recall(key) or memory.recall(f"breaker:{component}")):
+            return
+
+        def settled(taken: bool) -> None:
+            """Remember the push once a device took it.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if taken and memory is not None:
+                memory.remember(key, True, UNTIL_REARMED_S)
+
+        if component == _SUPERVISOR:
+            self._relay(_SUPERVISOR_DOWN, _SUPERVISOR_DOWN, dict, _SYSTEM_LINK, settled=settled)
+        else:
+            self._relay(
+                _SERVICE_DOWN,
+                _SERVICE_DOWN,
+                lambda: {"service": component},
+                _SYSTEM_LINK,
+                object_key=component,
+                settled=settled,
+            )
+
+    def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
+        """Push what the health check found, under ``system.service_down``'s right and switch.
+
+        A finding already pushed is not pushed again: what is found is the code and the services named,
+        never a count.
+
+        Args:
+            code: ``system.service_down`` or one of its variants (the contract's ``PushCode``).
+            params: The code's parameters.
+        """
+        memory, found = self._memory, [code, str(params.get("service", ""))]
+        if memory is not None and memory.recall(HEALTH_FINDING) == found:
+            return
+
+        def settled(taken: bool) -> None:
+            """Remember the finding once a device took its push.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if taken and memory is not None:
+                memory.remember(HEALTH_FINDING, found, UNTIL_REARMED_S)
+
+        service = params.get("service")
+        self._relay(
+            _SERVICE_DOWN,
+            code,
+            lambda: params,
+            _SYSTEM_LINK,
+            object_key=None if service is None else str(service),
+            settled=settled,
+        )
+
+    def _relay_obligation(
+        self, notification_type: str, code: str, info_hash: str, tracker: str, dispatched_path: str | None
+    ) -> None:
+        """Push an obligation's event: its medium's title and its tracker, the tap on the torrent's panel.
+
+        Args:
+            notification_type: The type the accounts switch.
+            code: The push code.
+            info_hash: The obligation's torrent.
+            tracker: Its tracker.
+            dispatched_path: Where the event says the files went, if it says.
+        """
+        lower = info_hash.lower()
+
+        def params() -> dict[str, str | None]:
+            """Read the title once for every recipient.
+
+            Returns:
+                The code's parameters; a ``None`` title is worded per recipient.
+            """
+            return {"title": self._title_of(lower, dispatched_path), "tracker": tracker}
+
+        self._relay(
+            notification_type,
+            code,
+            params,
+            f"/trackers?panel=torrent:{lower}:{tracker}",
+            object_key=f"{lower}:{tracker}",
+        )
+
+    def _relay(
+        self,
+        notification_type: str,
+        code: str,
+        params_of: Callable[[], Mapping[str, str | float | None]],
+        link: str,
+        *,
+        object_key: str | None = None,
+        settled: Callable[[bool], None] | None = None,
+    ) -> None:
+        """Find who receives the type, then push each of them; never raises.
+
+        The accounts and the parameters are read on the emitter's thread, the sends are deferred.
+
+        Args:
+            notification_type: The type the accounts switch.
+            code: The push code.
+            params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
+                title or a disk nothing named: each recipient gets the neutral label in its language.
+            link: The page the tap opens.
+            object_key: What the push is about, which the device's tag carries beside the code, so a repeat
+                about the same object replaces the push on screen and another object's does not; ``None``
+                for a code with one object only.
+            settled: Told, once the sends are done, whether a device took the push: with no
+                device, a dead token or no Firebase, nobody was told. Not called when nobody receives the type.
+        """
+        try:
+            right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
+            assert right is not None  # every type relayed here asks a right
+            recipients = [
+                (account.id, account.language)
+                for account in self._accounts.holding(right)
+                if self._preferences.enabled(account.id, notification_type)
+            ]
+            if not recipients:
+                return
+            params = params_of()
+
+            def send_all() -> None:
+                """Push each account in turn, each failure logged on its own."""
+                delivered = 0
+                for account_id, language in recipients:
+                    try:
+                        worded = {
+                            name: t(_UNNAMED[name], language=language) if value is None else value
+                            for name, value in params.items()
+                        }
+                        message = PushMessage(
+                            code=code,
+                            params=worded,
+                            link=link,
+                            # A repeat about the same object replaces the one on screen (the worker re-rings it).
+                            tag=tag_of(code, object_key),
+                            urgency=urgency_of(code),
+                            language=language.value,
+                        )
+                        delivered += self._channel.notify_account(account_id, message).delivered
+                    except Exception as exc:  # one account's push must not cost the next its own
+                        log.warning(
+                            "push_relay.send_failed",
+                            code=code,
+                            account_id=account_id,
+                            error=type(exc).__name__,
+                            exc_info=True,
+                        )
+                if settled is not None:
+                    settled(delivered > 0)
+
+            self._defer(send_all)
+        except Exception as exc:  # the relay is a side signal: the emitter's work goes on
+            log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
+            if settled is not None:
+                settled(False)
+
+    def _submit(self, send: Callable[[], None]) -> None:
+        """Run a send on the relay's worker, whose thread starts on first use.
+
+        Args:
+            send: The send; it logs its own failure and never raises.
+        """
+        self._executor.submit(send)

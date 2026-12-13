@@ -1,5 +1,6 @@
 """Tests for io_utils atomic write helpers."""
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -110,3 +111,33 @@ def test_atomic_write_bytes_direct(tmp_path: Path) -> None:
     path = tmp_path / "test.bin"
     _atomic_write_bytes(path, b"\x00\x01\x02")
     assert path.read_bytes() == b"\x00\x01\x02"
+
+
+def test_atomic_write_bytes_finishes_a_short_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write the system takes in several parts still lands whole."""
+    real_write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: real_write(fd, bytes(data[:3])))
+    path = tmp_path / "settings.env"
+    _atomic_write_bytes(path, b"KEY=a-long-value\n")
+    assert path.read_bytes() == b"KEY=a-long-value\n"
+
+
+def test_atomic_write_bytes_keeps_the_target_when_the_disk_fills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk that fills after a short write raises, and the existing file stays whole."""
+    real_write = os.write
+    path = tmp_path / "settings.env"
+    path.write_bytes(b"KEY=before\n")
+    calls: list[int] = []
+
+    def fill_the_disk(fd: int, data: bytes) -> int:
+        calls.append(fd)
+        if len(calls) > 1:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_write(fd, bytes(data[:3]))
+
+    monkeypatch.setattr(os, "write", fill_the_disk)
+    with pytest.raises(OSError, match="No space left"):
+        _atomic_write_bytes(path, b"KEY=after\n")
+    assert path.read_bytes() == b"KEY=before\n"

@@ -15,28 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.run_reaper import ReapedRun, reap_stale_runs
-
-DDL = """
-CREATE TABLE pipeline_run (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_uid      TEXT    UNIQUE NOT NULL,
-    trigger      TEXT    NOT NULL,
-    dry_run      INTEGER NOT NULL DEFAULT 0,
-    started_at   REAL    NOT NULL,
-    ended_at     REAL,
-    outcome      TEXT,
-    steps_json   TEXT,
-    error        TEXT,
-    pid          INTEGER,
-    kind         TEXT    NOT NULL DEFAULT 'pipeline',
-    command      TEXT    NULL,
-    options_json TEXT    NULL,
-    output_tail  TEXT    NULL
-)
-"""
 
 DEAD_PID = 111
 LIVE_PID = 222
@@ -44,12 +25,9 @@ LIVE_PID = 222
 
 @pytest.fixture
 def db(tmp_path: Path) -> Path:
-    """An empty ``pipeline_run`` store."""
+    """An empty library store at the current schema (the writer reads it through the library view)."""
     path = tmp_path / "library.db"
-    conn = sqlite3.connect(str(path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(DDL)
-    conn.close()
+    ensure_library_schema(path)
     return path
 
 

@@ -7,13 +7,25 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.api.torrent._layout import TorrentLayout
+from personalscraper.conf.models.api_config import ProductionScope
+from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.conf.models.api_config import ClientScope, TorrentScope
+
+log = get_logger("api.torrent.scope")
 
 # Maximum bencode nesting depth. A legitimate ``.torrent`` is shallow
 # (top-level dict → info dict → a few lists); anything deeper is adversarial
@@ -66,6 +78,25 @@ class TorrentItem:
             Transmission mapper leaves it ``None`` (``rateDownload`` is not in its
             field set). ``0`` means the torrent is not advancing, which the
             watcher uses to keep it out of the quiescence gate's count.
+        seeding_time_s: Seconds the client reports the torrent as really seeded
+            (qBittorrent ``seeding_time``, Transmission ``secondsSeeding``), or
+            ``None`` when absent or negative. The seed-obligation sweep reads it
+            instead of guessing from the completion date.
+        uploaded_bytes: Total bytes uploaded for this torrent over its lifetime, as the
+            client reports it, or ``None`` when the client does not serve it (default
+            ``None``). qBittorrent ``uploaded``.
+        downloaded_bytes: Total bytes downloaded for this torrent over its lifetime, or
+            ``None`` when not served (default ``None``). qBittorrent ``downloaded``.
+        upload_speed: Current upload speed in bytes per second, or ``None`` when not
+            served (default ``None``); a genuine ``0`` means « not uploading ». qBittorrent
+            ``upspeed``, Transmission ``rateUpload``.
+        swarm_leechers: The number of incomplete copies (leechers) the tracker reports in
+            the swarm, or ``None`` when unknown (default ``None``). qBittorrent
+            ``num_incomplete``.
+        tracker_url: The announce URL of the tracker the client is using for this torrent,
+            or ``None`` when it reports none (default ``None``). qBittorrent ``tracker``.
+            It usually embeds the account's passkey: it stays out of ``repr`` (so out of
+            logs and tracebacks) and is only ever compared by host, never logged or served.
     """
 
     hash: str
@@ -89,6 +120,14 @@ class TorrentItem:
     # when unknown (field not served by the client); a genuine 0 means « not
     # advancing » and is distinct from None.
     download_speed: int | None = None
+    seeding_time_s: int | None = None
+    # The T3 facts of a client entry (K5). All None unless the client serves them.
+    uploaded_bytes: int | None = None
+    downloaded_bytes: int | None = None
+    upload_speed: int | None = None
+    swarm_leechers: int | None = None
+    # Carries the account's passkey: repr=False keeps it out of logs and tracebacks.
+    tracker_url: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -121,7 +160,7 @@ class TorrentSource:
             raise ValueError("TorrentSource requires exactly one of magnet or file_bytes")
 
     @classmethod
-    def from_magnet(cls, uri: str) -> "TorrentSource":
+    def from_magnet(cls, uri: str) -> TorrentSource:
         """Build from magnet URI.
 
         Args:
@@ -133,7 +172,7 @@ class TorrentSource:
         return cls(magnet=uri)
 
     @classmethod
-    def from_file(cls, data: bytes) -> "TorrentSource":
+    def from_file(cls, data: bytes) -> TorrentSource:
         """Build from raw .torrent bytes.
 
         Args:
@@ -178,6 +217,246 @@ class TorrentLimits:
     seed_time_minutes: int | None = None
     up_bytes_per_s: int | None = None
     down_bytes_per_s: int | None = None
+
+
+def is_own(item: TorrentItem, scope: ClientScope | None) -> bool:
+    """Say whether a torrent is this instance's, by where the client files it.
+
+    The one rule of ownership in a shared client: every reader of it goes through this.
+
+    Args:
+        item: A torrent of the client.
+        scope: The instance's scope; ``None`` = the whole client (today).
+
+    Returns:
+        ``True`` without a scope; under production's, unless the torrent's category is a
+        sandbox's; under a sandbox's, when it is that category.
+    """
+    if scope is None:
+        return True
+    category = getattr(item, "category", None)
+    if isinstance(scope, ProductionScope):
+        return not in_sandbox(category, scope.sandbox_categories)
+    return category == scope.category
+
+
+def scoped(items: Iterable[TorrentItem], scope: ClientScope | None) -> list[TorrentItem]:
+    """Keep the torrents an instance owns in a shared client.
+
+    Args:
+        items: Torrents as listed by the client.
+        scope: The instance's scope; ``None`` = the whole client (today).
+
+    Returns:
+        The items :func:`is_own` keeps, in the client's order.
+    """
+    return [item for item in items if is_own(item, scope)]
+
+
+def in_sandbox(category: str | None, sandbox_categories: tuple[str, ...]) -> bool:
+    """Tell whether a torrent's category is a sandbox's, or a qBittorrent subcategory of one.
+
+    Args:
+        category: The torrent's category; ``None`` or empty = uncategorised, which is prod's.
+        sandbox_categories: The categories that belong to the sandboxes.
+
+    Returns:
+        True when *category* equals a sandbox category or lies under it (``tm-dev/x``; the
+        prefix is ``tm-dev/``, so ``tm-devX`` is not under ``tm-dev``).
+    """
+    if not category:
+        return False
+    return any(category == s or category.startswith(s + "/") for s in sandbox_categories)
+
+
+def triage_skip_reason(item: TorrentItem, scope: ClientScope | None) -> str | None:
+    """Say why an instance's triage must leave a torrent alone, if it must.
+
+    The one rule every triage reader (ingest, watcher, sort guard, deferred
+    listing, cross-seed source selection) applies. Unscoped (v0 prod), the
+    legacy rule: a ``seed-pure`` torrent is skipped. Scoped, ``seed-pure`` is not
+    read, as every torrent a sandbox adds may carry it for v0, and ``seed-only``
+    (a cross-seed) is read beside the instance tags. A sandbox triages a torrent
+    of its category that carries every instance tag; production triages every
+    torrent outside the sandboxes, tagged or not.
+
+    Args:
+        item: A torrent of the client.
+        scope: The instance's scope; ``None`` = the whole client (today).
+
+    Returns:
+        ``None`` when the torrent is to be triaged; else the reason code:
+        ``"seed_pure"`` (unscoped), ``"not_own"`` (scoped, not this instance's) or
+        ``"seed_only"`` (scoped, an own cross-seed).
+    """
+    # Read defensively: a degenerate provider response may omit the tags (then
+    # the torrent carries none) or carry ``None``.
+    tags = getattr(item, "tags", None) or []
+    if scope is None:
+        return "seed_pure" if SEED_PURE in tags else None
+    if not is_own(item, scope):
+        return "not_own"
+    tagged = all(tag in tags for tag in scope.instance_tags)
+    if not tagged and not isinstance(scope, ProductionScope):
+        return "not_own"
+    if tagged and SEED_ONLY in tags:
+        return "seed_only"
+    return None
+
+
+def tags_to_take(item: TorrentItem, scope: ClientScope | None) -> list[str]:
+    """Return the tags production puts on a torrent it takes that was added by hand.
+
+    Args:
+        item: A torrent production is taking.
+        scope: The instance's scope.
+
+    Returns:
+        Production's instance tags the torrent does not carry; empty under any other scope, whose
+        torrents carry theirs from the add.
+    """
+    if not isinstance(scope, ProductionScope):
+        return []
+    return [tag for tag in scope.instance_tags if tag not in item.tags]
+
+
+class HashLookup(Protocol):
+    """The slice of a torrent client a by-hash reader needs."""
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the torrents matching *hashes* (any state)."""
+        ...
+
+
+def lookup_scoped(
+    client: HashLookup, hashes: set[str], scope: ClientScope | None
+) -> tuple[list[TorrentItem], set[str]]:
+    """Look up torrents by hash, keeping to the ones an instance owns.
+
+    For the by-hash readers and writers fed from a store: a stored hash may name a
+    torrent that now sits in another instance's category, which this instance must
+    never pause, delete nor settle. Each such hash is logged and handed back apart,
+    so a caller can tell « held by another instance » from « absent from the client ».
+
+    Args:
+        client: A client answering ``get_by_hashes``.
+        hashes: The info hashes taken from a store.
+        scope: The instance's scope; ``None`` = the whole client (today).
+
+    Returns:
+        ``(own, foreign)``: the torrents to act on, and the lowercase hashes found
+        in the client that are not this instance's. With *scope* ``None`` it is
+        ``(client.get_by_hashes(hashes), set())`` and nothing is logged.
+    """
+    items = client.get_by_hashes(hashes)
+    if scope is None:
+        return list(items), set()
+    own = scoped(items, scope)
+    own_ids = {id(item) for item in own}
+    foreign = {item.hash.lower() for item in items if id(item) not in own_ids}
+    category = None if isinstance(scope, ProductionScope) else scope.category
+    for info_hash in sorted(foreign):
+        log.warning("torrent.scope.foreign_hash_skipped", info_hash=info_hash, category=category)
+    return own, foreign
+
+
+def scoped_hashes(client: TorrentLister, scope: ClientScope | None) -> set[str]:
+    """Return the info hashes an instance owns in a shared client.
+
+    Under a sandbox's scope a client that lists by category (:class:`CategoryLister`,
+    qBittorrent) is asked for that category alone, so the request does not carry
+    every hash of the shared client. A client without categories (Transmission)
+    cannot filter server-side: it keeps the earlier path, listing its hashes and
+    looking those torrents up, then keeping the scope's category. Production's
+    scope takes that path too: it is every torrent but the sandboxes'.
+
+    Args:
+        client: A client answering ``get_all_hashes`` and ``get_by_hashes``, and
+            ``get_by_category`` when it files torrents by category.
+        scope: The instance's scope; ``None`` = the whole client (today).
+
+    Returns:
+        ``client.get_all_hashes()`` when *scope* is ``None`` (no per-torrent
+        lookup); else the hashes of the torrents the instance owns.
+    """
+    from personalscraper.api.torrent._contracts import CategoryLister  # noqa: PLC0415 — _contracts imports this module
+
+    if scope is None:
+        return client.get_all_hashes()
+    if not isinstance(scope, ProductionScope) and isinstance(client, CategoryLister):
+        # The category is re-checked here: a client filter may match more than the exact category.
+        return {item.hash for item in scoped(client.get_by_category(scope.category), scope)}
+    hashes = client.get_all_hashes()
+    if not hashes:
+        return hashes
+    return {item.hash for item in scoped(client.get_by_hashes(hashes), scope)}
+
+
+def is_under_download_root(path: str, scope: TorrentScope) -> bool:
+    """Say whether *path* lies under the scope's ``download_root``.
+
+    Both sides are normalised (``..`` and a trailing slash cannot fool it). An empty
+    path is never under the root.
+
+    Args:
+        path: A save path, as a client reports it.
+        scope: The instance's scope.
+
+    Returns:
+        ``True`` when *path* is the root or below it.
+    """
+    return bool(path.strip()) and Path(os.path.normpath(path)).is_relative_to(
+        Path(os.path.normpath(scope.download_root))
+    )
+
+
+def category_refusal(client: object, scope: ClientScope | None, *, check_save_path: bool = True) -> str | None:
+    """Say why a scoped add must not be sent: its category is not what the scope assumes.
+
+    The scope's category is never sent with a save path — the client's own category
+    entry decides where the torrent lands. An add under a category the client does
+    not define would land in the client's default save path, in the other
+    instance's area. So before a scoped add the category must exist and file its
+    torrents under the scope's ``download_root``. Fail closed: anything that cannot
+    prove it refuses. Nothing is created.
+
+    A client without categories (Transmission) is not asked and keeps its earlier
+    path. Without a scope the client is not asked either, nor under production's,
+    which files under no category.
+
+    Args:
+        client: The torrent client about to receive the add.
+        scope: The instance's scope; ``None`` = the whole client (today).
+        check_save_path: ``False`` for an add that sends its own explicit save path
+            (the cross-seed injection): the category's save path then says nothing
+            about where the data lands, and only the category's existence is checked.
+
+    Returns:
+        ``None`` when the add may proceed, else the refusal reason:
+        ``category_missing`` (the client defines no such category) or
+        ``category_save_path`` (its save path is not under ``download_root``).
+
+    Raises:
+        ApiError: The client could not be read; the add must not be sent either.
+    """
+    from personalscraper.api.torrent._contracts import CategoryReader  # noqa: PLC0415 — _contracts imports this module
+
+    if scope is None or isinstance(scope, ProductionScope) or not isinstance(client, CategoryReader):
+        return None
+    categories = client.get_categories()
+    if scope.category not in categories:
+        log.warning("torrent.scope.category_missing", category=scope.category)
+        return "category_missing"
+    save_path = categories[scope.category]
+    if check_save_path and not is_under_download_root(save_path, scope):
+        log.warning(
+            "torrent.scope.category_save_path_outside_root",
+            category=scope.category,
+            save_path=save_path,
+            download_root=str(scope.download_root),
+        )
+        return "category_save_path"
+    return None
 
 
 def _parse_magnet_hash(uri: str) -> str:

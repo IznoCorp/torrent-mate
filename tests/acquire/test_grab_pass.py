@@ -121,10 +121,10 @@ def test_grab_only_walks_available_items(store: ConcreteAcquireStore) -> None:
         item: WantedItem,
         profile: object,
         *,
-        on_intent: "Callable[[str], None] | None" = None,
+        on_intent: Callable[[str], None] | None = None,
         exclude_hashes: object = frozenset(),
     ) -> GrabOutcome:
-        assert item.id is not None  # noqa: S101
+        assert item.id is not None
         grabbed_ids.append(item.id)
         return GrabOutcome(disposition="success", info_hash="h", found=3)
 
@@ -225,7 +225,7 @@ def test_grab_failure_reason_is_persisted_on_the_row(store: ConcreteAcquireStore
     """A non-success grab leaves its reason ON the row (§8: rien en silence).
 
     Regression (Ninja Turtles 2026-08-08): four identical fetch failures and
-    the card had ZERO on-screen trace — the reason only ever reached Telegram.
+    the card had ZERO on-screen trace — the reason only ever reached a chat message.
     """
     rowid = _available_item(store, tvdb_id=99, found=5, outcome="available")
 
@@ -234,7 +234,7 @@ def test_grab_failure_reason_is_persisted_on_the_row(store: ConcreteAcquireStore
 
     _service(store, orch).run()
 
-    row = store.wanted._conn.execute(  # noqa: SLF001 — persistence pin on the real column
+    row = store.wanted._conn.execute(  # persistence pin on the real column
         "SELECT last_grab_reason, last_grab_at FROM wanted WHERE id = ?", (rowid,)
     ).fetchone()
     assert row is not None
@@ -251,12 +251,12 @@ def test_success_seeds_the_provenance_with_the_chosen_release_name(
     them in production was not — reverting it left every journey reading
     « Nom de release non enregistré » with a full green suite.
     """
-    from personalscraper.api._units import ByteSize
     from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.core.units import ByteSize
 
     rowid = _available_item(store, tvdb_id=99, found=5)
     chosen = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="t1",
         title="Ninja.Turtles.2014.MULTi.1080p.BluRay-GRP",
         size=ByteSize(5_000_000_000),
@@ -264,7 +264,7 @@ def test_success_seeds_the_provenance_with_the_chosen_release_name(
         leechers=0,
         resolution="1080p",
         info_hash="abc123",
-        download_url="https://tr4ker.test/d/1",
+        download_url="https://draupnirr.test/d/1",
     )
 
     orch = MagicMock(spec=GrabOrchestrator)
@@ -292,9 +292,7 @@ def test_a_vanished_candidate_is_not_called_a_grab_failure(store: ConcreteAcquir
 
     _service(store, orch).run()
 
-    row = store.wanted._conn.execute(  # noqa: SLF001 — persistence pin on the real column
-        "SELECT last_grab_reason FROM wanted WHERE id = ?", (rowid,)
-    ).fetchone()
+    row = store.wanted._conn.execute("SELECT last_grab_reason FROM wanted WHERE id = ?", (rowid,)).fetchone()
     assert row is not None
     assert row[0] is None
 
@@ -310,7 +308,7 @@ def test_a_new_grab_attempt_supersedes_the_previous_failure(store: ConcreteAcqui
 
     assert store.wanted.claim_for_grab(rowid, _PINNED_NOW) is True
 
-    row = store.wanted._conn.execute(  # noqa: SLF001 — persistence pin on the real column
+    row = store.wanted._conn.execute(  # persistence pin on the real column
         "SELECT last_grab_reason, last_grab_at FROM wanted WHERE id = ?", (rowid,)
     ).fetchone()
     assert row is not None
@@ -330,7 +328,7 @@ def test_grab_success_clears_the_failure_reason(store: ConcreteAcquireStore) -> 
 
     _service(store, orch).run()
 
-    row = store.wanted._conn.execute(  # noqa: SLF001 — persistence pin on the real column
+    row = store.wanted._conn.execute(  # persistence pin on the real column
         "SELECT last_grab_reason, last_grab_at FROM wanted WHERE id = ?", (rowid,)
     ).fetchone()
     assert row is not None

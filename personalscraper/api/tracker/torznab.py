@@ -34,12 +34,12 @@ extract the same tokens through one regex table.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
-from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult, wrap_parser_drift
 from personalscraper.api.tracker._contracts import (
     CategoryListable,
@@ -55,6 +55,7 @@ from personalscraper.api.transport._policy import (
     RetryPolicy,
     TransportPolicy,
 )
+from personalscraper.core.units import ByteSize
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -99,7 +100,7 @@ def _text_of(value: Any) -> str:
     ``<guid isPermaLink="true">https://…</guid>`` decodes to
     ``{"@isPermaLink": "true", "#text": "https://…"}``. Without this, the second
     shape would stringify into a Python dict repr and land in
-    :attr:`TrackerResult.tracker_id` (live-observed on Tr4ker, 2026-07-28).
+    :attr:`TrackerResult.tracker_id` (live-observed 2026-07-28).
 
     Args:
         value: The decoded node — a string, an attribute dict, or ``None``.
@@ -111,6 +112,22 @@ def _text_of(value: Any) -> str:
         text = value.get("#text")
         return str(text) if text is not None else ""
     return str(value) if value is not None else ""
+
+
+def _category_entry(node: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Read one ``<category>`` or ``<subcat>`` of a caps document.
+
+    Args:
+        node: The decoded element.
+
+    Returns:
+        ``(label, id)``, the label being ``@description``, else ``@name``; ``None`` when either is missing.
+    """
+    label = node.get("@description") or node.get("@name")
+    class_id = node.get("@id")
+    if isinstance(label, str) and isinstance(class_id, str):
+        return label, class_id
+    return None
 
 
 def _parse_optional_int(value: str | None) -> int | None:
@@ -392,38 +409,37 @@ class TorznabClient(TorrentSearchable, CategoryListable):
     def get_categories(self) -> dict[str, str]:
         """Fetch the caps document and flatten the categories tree.
 
-        Newznab subcat IDs collide across parents (e.g. multiple `4050`),
-        so we key the dict by the unique ``description`` (per parent label,
-        which is the actual native subcategory name) → ``id`` of the
-        Newznab class. The shape keeps the tracker family's historical
-        ``slug → human`` contract modulo "id is a numeric Newznab class,
-        not a slug".
+        Newznab class ids repeat across the tree, so the label is the key. Sub-category
+        labels repeat under several parents too: one that does is keyed
+        ``"<parent> > <label>"``, a top-level category and a label met once stay bare.
 
         Returns:
-            Mapping ``description → newznab_id`` (e.g. ``"Animation": "2060"``).
-            Top-level categories included as ``@description → @id``.
+            Mapping ``label → newznab_id`` (e.g. ``"Animation": "2060"``), top-level
+            categories included.
         """
         raw = self._request({"t": self._descriptor.caps_endpoint})
         data = cast("dict[str, Any]", raw)
 
         caps = data.get("caps") or data
         cats_node = caps.get("categories") or {}
+        tree = [
+            (_category_entry(cat), [_category_entry(sub) for sub in _as_list(cat.get("subcat"))])
+            for cat in _as_list(cats_node.get("category"))
+        ]
+        met = Counter(entry[0] for top, subs in tree for entry in (top, *subs) if entry)
+
         out: dict[str, str] = {}
-        for cat in _as_list(cats_node.get("category")):
-            cat_desc = cat.get("@description") or cat.get("@name")
-            cat_id = cat.get("@id")
-            if isinstance(cat_desc, str) and isinstance(cat_id, str):
-                out[cat_desc] = cat_id
-            for sub in _as_list(cat.get("subcat")):
-                sub_desc = sub.get("@description") or sub.get("@name")
-                sub_id = sub.get("@id")
-                if isinstance(sub_desc, str) and isinstance(sub_id, str):
-                    out[sub_desc] = sub_id
+        for top, subs in tree:
+            if top:
+                out[top[0]] = top[1]
+            for sub in filter(None, subs):
+                label, class_id = sub
+                out[f"{top[0]} > {label}" if top and met[label] > 1 else label] = class_id
         return out
 
     # -- Internal helpers ---------------------------------------------------
 
-    def _request(self, params: dict[str, Any]) -> Any:  # noqa: ANN401 — transport's own return type
+    def _request(self, params: dict[str, Any]) -> Any:  # transport's own return type
         """Call the indexer, classifying an HTTP auth failure as such (D4).
 
         The transport reports every non-2xx as a flat :exc:`ApiError`, which

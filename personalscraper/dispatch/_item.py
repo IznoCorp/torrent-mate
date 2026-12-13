@@ -37,24 +37,31 @@ that later rewiring cannot form an import cycle.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
-from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo
+from personalscraper.dispatch._types import DispatchResult, EpisodeKey, FilingPrecedencePort
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
+from personalscraper.lock import dispatch_disk_lock
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
@@ -89,6 +96,31 @@ class TransferOutcome:
     success: bool
     destroyed: bool
     metadata_refreshed: bool = False
+
+
+def _refused_by_sandbox_guard(dispatcher: Dispatcher, result: DispatchResult, dest: Path) -> bool:
+    """Refuse a destination or source outside the sandbox's marked, mounted roots (a no-op in prod).
+
+    Args:
+        dispatcher: The owning dispatcher (its config names the roots).
+        result: The result to mark as an error when the destination is refused.
+        dest: The destination folder about to receive the transfer. The staging
+            source (``result.source``), purged once the transfer lands, is judged too.
+
+    Returns:
+        True when the guard refused (``result`` is then final), False otherwise —
+        always False in prod.
+    """
+    try:
+        # The transfer purges the staging source on success: judge both ends.
+        assert_all_within_sandbox(dispatcher.config, dest, result.source)
+    except SandboxGuardError as exc:
+        log.error("preprod_destination_refused", destination=str(dest), error=str(exc))
+        result.action = "error"
+        result.reason = f"Sandbox guard refused the destination: {exc}"
+        result.step_reason = StepReason(StepReasonCode.DISPATCH_DESTINATION_REFUSED, {"name": result.source.name})
+        return True
+    return False
 
 
 #: A transfer strategy: supersede ``dest`` with ``source`` on the ``dest`` disk,
@@ -336,11 +368,361 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
     return "metadata-refresh" if sidecar_rewritten else "add-only"
 
 
+#: The actions of a dispatch that filed its medium, whose records a filing precedence is handed.
+_FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
+
+#: Where a show's episodes a later choice holds wait while the rest of it is merged: a hidden sibling of
+#: the staged show (every step skips a dot folder), so the merge never sees them.
+_KEPT_NEWER_PREFIX = ".kept-newer-"
+
+#: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional span suffix that follows
+#: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
+#: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span.
+_COVERED_RE = re.compile(r"[Ss](\d{1,2})((?:[Ee]\d{1,3})+)(?:[-–](?:[Ee](\d{1,4})|(\d{1,3})(?!\d)))?")
+_EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
+
+#: Widest believable bare span (``S09E23-24``): a larger one is a parsing artefact (a resolution, a year)
+#: and the file covers its marked episodes only. An ``-Ezz`` span is the scraper's own and is believed.
+_MAX_BARE_SPAN = 60
+
+
+def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...]:
+    """Every episode one file covers, read from its name.
+
+    A single episode (``S01E04``, ``1x04``) covers one; a double (``S01E01E02``) both; a span
+    (``S02E01-E151``, ``S09E23-24``) each episode of it. The first one is the key
+    :func:`personalscraper.scraper.episode_manager._extract_season_episode` reads.
+
+    Args:
+        name: The file's name.
+        marked_only: Read only the ``SxxExx`` marker, never the scraper's bare ``NxM`` fallback, which
+            reads a resolution (``1920x1080``) as an episode.
+
+    Returns:
+        The episodes, in order; empty when the name carries no episode.
+    """
+    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
+
+    match = _COVERED_RE.search(name)
+    if match is None:
+        if marked_only:
+            return ()
+        season, episode = _extract_season_episode(name)
+        return () if season is None or episode is None else ((season, episode),)
+    season = int(match.group(1))
+    numbers = [int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))]
+    last = numbers[-1]
+    if match.group(3) is not None and int(match.group(3)) > last:
+        numbers += range(last + 1, int(match.group(3)) + 1)
+    elif match.group(4) is not None and last < int(match.group(4)) <= last + _MAX_BARE_SPAN:
+        numbers += range(last + 1, int(match.group(4)) + 1)
+    return tuple((season, episode) for episode in sorted(set(numbers)))
+
+
+def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...], Path]]:
+    """Walk a show's episode files, as the merge's conflict purge reads them.
+
+    Only the files directly under a season folder carry an episode: the video and its sidecars
+    (``.nfo``, ``-thumb.jpg``), which share its name and so its episodes.
+
+    Args:
+        show: The show's folder.
+
+    Yields:
+        Each episode file with every episode it covers.
+    """
+    for season_dir in sorted(show.iterdir()):
+        if not season_dir.is_dir():
+            continue
+        for file in sorted(season_dir.iterdir()):
+            if not file.is_file():
+                continue
+            covered = _covered_episodes(file.name)
+            if covered:
+                yield covered, file
+
+
+def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
+    """The episodes a staged show carries: every one its episode videos cover.
+
+    Args:
+        show: The staged show's folder.
+
+    Returns:
+        Their keys, sorted.
+    """
+    return tuple(
+        sorted(
+            {
+                key
+                for covered, file in _episode_files(show)
+                if _is_library_content(file.relative_to(show))
+                for key in covered
+            }
+        )
+    )
+
+
+def _aside_of(show: Path) -> Path:
+    """The aside folder of a staged show.
+
+    Args:
+        show: The staged show's folder.
+
+    Returns:
+        Its hidden sibling.
+    """
+    return show.parent / f"{_KEPT_NEWER_PREFIX}{show.name}"
+
+
+def _put_back(aside: Path, show: Path) -> None:
+    """Move the episodes set aside back into the staged show, then drop the empty aside folder.
+
+    Args:
+        aside: The aside folder.
+        show: The staged show's folder.
+    """
+    for file in sorted(aside.rglob("*")):
+        if not file.is_file():
+            continue
+        target = show / file.relative_to(aside)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            file.rename(target)
+    _transfer.force_rmtree(aside)
+
+
+def _recover_aside(show: Path) -> None:
+    """Put back an aside folder a stopped worker left, so the show is whole before anything reads it.
+
+    Args:
+        show: The staged show's folder.
+    """
+    aside = _aside_of(show)
+    if aside.exists() and show.is_dir():
+        log.warning("dispatch.kept_newer_aside_recovered", item=show.name, aside=str(aside))
+        _put_back(aside, show)
+
+
+def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
+    """Move the files covering an episode a later choice holds out of the staged show, before its merge.
+
+    Args:
+        show: The staged show's folder, whole (:func:`_recover_aside` ran).
+        held: The episodes a later choice holds.
+
+    Returns:
+        The aside folder, holding their files under their relative paths.
+    """
+    aside = _aside_of(show)
+    for covered, file in list(_episode_files(show)):
+        if held.intersection(covered):
+            target = aside / file.relative_to(show)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            file.rename(target)
+    return aside
+
+
+def _superseded_reason(src: Path, winner: str) -> StepReason:
+    """Give the code of a medium a later choice holds the place of.
+
+    Args:
+        src: The staged medium.
+        winner: The release line in place.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(StepReasonCode.DISPATCH_SUPERSEDED, {"name": src.name, "winner": winner})
+
+
+def _disk_full_reason(src: Path, disk_id: str) -> StepReason:
+    """Give the code of a destination disk without room.
+
+    Args:
+        src: The staged medium.
+        disk_id: The disk.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(StepReasonCode.DISPATCH_DISK_FULL, {"name": src.name, "disk": disk_id})
+
+
+def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> StepReason:
+    """Give the code of a §7 guard's veto.
+
+    Args:
+        src: The staged medium.
+        dest: The folder in place.
+        spec: Its family: a replace or a merge.
+
+    Returns:
+        The reason, naming the ids that differ when the two NFOs show them.
+    """
+    replacing = spec.existing_action == "replaced"
+    code = (
+        StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT
+        if replacing
+        else StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT
+    )
+    params: dict[str, ReasonParam] = {"name": src.name}
+    if ids := conflicting_ids("movie" if replacing else "tvshow", src, dest):
+        params["provider"], params["sourceId"], params["targetId"] = ids
+    return StepReason(code, params)
+
+
+def _apply_precedence(
+    result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort
+) -> frozenset[EpisodeKey] | None:
+    """Ask the filing precedence what of the staged medium files over the copy in place (DESIGN § 2.8).
+
+    A film a later choice holds is ``superseded`` by it. A show asks for every episode each of its
+    videos covers: a video covering one a later choice holds is left whole, so ``kept_newer`` names
+    every episode such a video covers and ``episodes_filed`` the episodes of the others. When it
+    would file none, it is ``superseded`` by the first held episode's release.
+
+    Args:
+        result: The result, filled with what the precedence says.
+        src: The staged medium.
+        spec: Its family.
+        precedence: The rule bound to the release being filed.
+
+    Returns:
+        The episodes a later choice holds (possibly none); ``None`` when the medium is superseded.
+    """
+    if spec.media_type == "movie":
+        winner = precedence.held_by(None, None)
+        if winner is None:
+            return frozenset()
+        result.action = "superseded"
+        result.winner = winner
+        result.reason = f"Superseded by {winner}"
+        result.step_reason = _superseded_reason(src, winner)
+        return None
+    videos = [covered for covered, file in _episode_files(src) if _is_library_content(file.relative_to(src))]
+    episodes = sorted({key for covered in videos for key in covered})
+    holders = {key: winner for key in episodes if (winner := precedence.held_by(*key)) is not None}
+    left = {key for covered in videos if holders.keys() & set(covered) for key in covered}
+    result.kept_newer = tuple(sorted(left))
+    result.episodes_filed = tuple(key for key in episodes if key not in left)
+    if holders and not result.episodes_filed:
+        result.action = "superseded"
+        result.winner = holders[min(holders)]
+        result.reason = f"Superseded by {result.winner}"
+        result.step_reason = _superseded_reason(src, result.winner)
+        return None
+    return frozenset(holders)
+
+
+def _merge_beside(spec: DispatchSpec, src: Path, dest: Path, cap: FilesystemCapability, aside: Path) -> TransferOutcome:
+    """Run the family's transfer while the held episodes wait aside, then settle the aside.
+
+    Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
+    never raised: the medium is filed. Not filed, the episodes go back into the show; a transfer
+    that raised keeps its own exception, a put-back failing on top of it noted on it.
+
+    Args:
+        spec: The family.
+        src: The staged show, its held episodes set aside.
+        dest: The copy in place.
+        cap: The destination disk's capability.
+        aside: The aside folder.
+
+    Returns:
+        The transfer's outcome.
+
+    Raises:
+        BaseException: Whatever the transfer raised, once the episodes are put back.
+        OSError: A failed transfer's episodes could not be put back.
+    """
+    try:
+        outcome = spec.transfer_fn(src, dest, cap)
+    except BaseException as transfer_error:
+        try:
+            _put_back(aside, src)
+        except OSError as put_back_error:
+            log.error("dispatch.kept_newer_put_back_failed", item=src.name, aside=str(aside), exc_info=True)
+            transfer_error.add_note(f"the episodes set aside in {aside} were not put back: {put_back_error}")
+        raise
+    if not outcome.success:
+        _put_back(aside, src)
+        return outcome
+    try:
+        _transfer.force_rmtree(aside)
+    except OSError:
+        log.error("dispatch.kept_newer_aside_left", item=src.name, aside=str(aside), exc_info=True)
+    return outcome
+
+
+def _superseded_without_room(
+    result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort | None
+) -> bool:
+    """Tell whether a medium skipped for lack of room is in fact wholly superseded (DESIGN § 2.8).
+
+    A superseded medium files nothing, so the room it lacks does not refuse it. Asked only where the
+    room is short, so every other refusal keeps its order; a medium only partly held stays skipped,
+    the result cleared of what the precedence said of its episodes.
+
+    Args:
+        result: The result, filled as superseded when it is.
+        src: The staged medium.
+        spec: Its family.
+        precedence: The rule bound to the release being filed; ``None`` for the batch.
+
+    Returns:
+        ``True`` when the medium is superseded.
+    """
+    if precedence is None:
+        return False
+    if _apply_precedence(result, src, spec, precedence) is None:
+        return True
+    result.episodes_filed = ()
+    result.kept_newer = ()
+    return False
+
+
+def _lacks_room(result: DispatchResult, item_size_gb: float, needed_gb: float, disk_id: str | None) -> None:
+    """Name, on a result skipped for lack of room, the item's size and the room it needed.
+
+    The batch reads only the skip's reason; a tunnel blocks ``library_full`` on these (K4b P9).
+
+    Args:
+        result: The skipped result.
+        item_size_gb: The item's size.
+        needed_gb: The free space the filing needed.
+        disk_id: The one disk that must have it (a supersede's); ``None`` for any disk of the category.
+    """
+    result.item_size_gb = item_size_gb
+    result.needed_gb = needed_gb
+    result.needed_disk = disk_id
+
+
+def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
+    """Read one disk's free space again, as the template's gate reads it.
+
+    Args:
+        dispatcher: The dispatcher whose configured disks are read.
+        disk_id: The disk.
+
+    Returns:
+        Its free space in GB; ``0.0`` when it is unmounted or not configured.
+    """
+    for disk_config in dispatcher._disk_configs:
+        if disk_config.id == disk_id:
+            status = get_disk_status(disk_config)
+            return status.free_space_gb if status.is_mounted else 0.0
+    return 0.0
+
+
 def _dispatch_item(
     dispatcher: Dispatcher,
     src: Path,
     category_id: str,
     spec: DispatchSpec,
+    *,
+    disk_lock: bool = False,
+    precedence: FilingPrecedencePort | None = None,
 ) -> DispatchResult:
     """Dispatch one media item via the shared template, specialised by ``spec``.
 
@@ -360,6 +742,62 @@ def _dispatch_item(
         src: Source (staging) media directory to dispatch.
         category_id: Category ID from the classifier (e.g. ``"movies"``).
         spec: Per-family :class:`DispatchSpec` selecting replace vs merge.
+        disk_lock: Hold the destination disk's :func:`~personalscraper.lock.dispatch_disk_lock`
+            from the moment the disk is known (past the dry-run preview) until the item's
+            index write, outbox publish and emit are done — and, with a precedence, until the
+            filing is recorded (:meth:`FilingPrecedencePort.filed`). A tunnel worker hands it, since
+            several file at once; the batch never does — it runs alone under
+            ``pipeline.lock``, and its path stays as it was.
+        precedence: The last chosen wins (K4b DESIGN § 2.8), bound to the release being filed — a
+            tunnel's dispatch. Over a copy in place, a film a later choice holds is not filed
+            (``superseded``, its ``winner`` named) and a show leaves the episodes a later choice
+            holds where they are (``kept_newer``), filing the rest (``episodes_filed``). ``None`` — the
+            batch's — files as it always did.
+
+    Returns:
+        A :class:`DispatchResult` describing the operation.
+    """
+    with ExitStack() as held:
+        hold_disk: Callable[[str], None] | None = None
+        if disk_lock:
+            data_dir = dispatcher.config.paths.data_dir
+
+            def hold_disk(disk_id: str) -> None:
+                held.enter_context(dispatch_disk_lock(disk_id, data_dir))
+
+        result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence)
+        if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
+            if precedence is not None:
+                # Recorded before the disk lock is released: a later dispatch of the same medium
+                # waiting on it asks the precedence once this filing's record is in place.
+                precedence.filed(result)
+            # Moved and recorded: from here the medium is never filed again from the staging.
+            if result.destination is not None:
+                announce_filing_complete(result.destination)
+        return result
+
+
+def _dispatch_item_holding(
+    dispatcher: Dispatcher,
+    src: Path,
+    category_id: str,
+    spec: DispatchSpec,
+    hold_disk: Callable[[str], None] | None,
+    precedence: FilingPrecedencePort | None = None,
+) -> DispatchResult:
+    """Run the :func:`_dispatch_item` template, taking the disk lock through *hold_disk*.
+
+    Args:
+        dispatcher: Dispatcher providing config, index, disks, permit/recorder,
+            and the event bus.
+        src: Source (staging) media directory to dispatch.
+        category_id: Category ID from the classifier (e.g. ``"movies"``).
+        spec: Per-family :class:`DispatchSpec` selecting replace vs merge.
+        hold_disk: Called once with the destination disk's id before anything on it
+            is written, its lock then held by the caller until this returns; ``None``
+            takes no lock.
+        precedence: The filing precedence bound to the release being filed; ``None`` files as
+            the batch always did.
 
     Returns:
         A :class:`DispatchResult` describing the operation.
@@ -373,6 +811,10 @@ def _dispatch_item(
     )
 
     result = DispatchResult(source=src)
+
+    if precedence is not None and spec.media_type != "movie" and not dispatcher.dry_run:
+        # Episodes a stopped worker left set aside go back first, whatever this dispatch then does.
+        _recover_aside(src)
 
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
@@ -391,6 +833,8 @@ def _dispatch_item(
         dest = Path(existing.path)
         result.disk = existing.disk
         result.destination = dest
+        if _refused_by_sandbox_guard(dispatcher, result, dest):
+            return result
 
         # Free-space gate for the in-place supersede.
         threshold = max(
@@ -399,8 +843,14 @@ def _dispatch_item(
         )
         disk_free = free_space_by_id.get(existing.disk, 0.0)
         if disk_free < threshold:
+            # A medium a later choice wholly supersedes files nothing, so it needs no room.
+            if _superseded_without_room(result, src, spec, precedence):
+                log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
+                return result
             result.action = "skipped"
             result.reason = f"Disk {existing.disk} full, cannot {verb}"
+            result.step_reason = _disk_full_reason(src, existing.disk)
+            _lacks_room(result, item_size_gb, threshold, existing.disk)
             return result
 
         # Resolve the destination disk capability, then gate illegal filenames
@@ -420,12 +870,42 @@ def _dispatch_item(
             if identity_conflict is not None:
                 result.action = "skipped"
                 result.reason = identity_conflict
+                result.step_reason = _identity_conflict_reason(src, dest, spec)
                 return result
+
+        # The last chosen wins (K4b DESIGN § 2.8): only a tunnel's dispatch hands a precedence. Asked
+        # before the dry-run branch so the preview says what the filing would leave.
+        kept_newer: frozenset[EpisodeKey] = frozenset()
+        if precedence is not None:
+            to_leave = _apply_precedence(result, src, spec, precedence)
+            if to_leave is None:
+                log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
+                return result
+            kept_newer = to_leave
 
         if dispatcher.dry_run:
             result.action = spec.existing_action
             result.reason = f"[DRY RUN] Would {verb} on {existing.disk}"
             return result
+
+        if hold_disk is not None:
+            hold_disk(existing.disk)
+            if precedence is not None:
+                # A later choice of the same medium may have filed while this one waited: ask again
+                # under the lock, which every tunnel's filing onto this disk holds. Asked before the
+                # room, which a superseded medium does not need.
+                to_leave = _apply_precedence(result, src, spec, precedence)
+                if to_leave is None:
+                    log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
+                    return result
+                kept_newer = to_leave
+            # Another tunnel may have filed onto the disk while this one waited for its lock.
+            if _free_space_gb_now(dispatcher, existing.disk) < threshold:
+                result.action = "skipped"
+                result.reason = f"Disk {existing.disk} full, cannot {verb}"
+                result.step_reason = _disk_full_reason(src, existing.disk)
+                _lacks_room(result, item_size_gb, threshold, existing.disk)
+                return result
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
         # OLD on-disk content. If a live seed obligation on it is unmet, the new
@@ -447,7 +927,14 @@ def _dispatch_item(
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
         acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
-        outcome = spec.transfer_fn(src, dest, cap)
+        if kept_newer:
+            # The episodes a later choice holds wait beside the show while the rest is merged: gone with
+            # the staged show once it is filed, back in it if the merge fails or raises.
+            aside = _set_aside(src, kept_newer)
+            outcome = _merge_beside(spec, src, dest, cap, aside)
+            log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
+        else:
+            outcome = spec.transfer_fn(src, dest, cap)
         result.action = spec.existing_action if outcome.success else "error"
         if outcome.success:
             # D2-A — announce the media retired at dispatch on the live feed once
@@ -481,6 +968,9 @@ def _dispatch_item(
                         detail=spec.metadata_journal_detail(src),
                     )
     else:
+        if precedence is not None and spec.media_type != "movie":
+            # No copy in place: nothing a later choice holds is here, every episode files.
+            result.episodes_filed = _episodes_of(src)
         # New media — move to the most-free eligible disk via the resolver.
         target_disk = resolver.pick_disk_for(
             dispatcher.config,
@@ -492,11 +982,22 @@ def _dispatch_item(
         if not target_disk:
             result.action = "skipped"
             result.reason = f"No disk with enough space for category '{category_id}'"
+            result.step_reason = StepReason(
+                StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": src.name, "category": category_id}
+            )
+            _lacks_room(
+                result,
+                item_size_gb,
+                max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5),
+                None,
+            )
             return result
 
         dest = resolver.folder_for(dispatcher.config, target_disk, category_id) / src.name
         result.disk = target_disk.id
         result.destination = dest
+        if _refused_by_sandbox_guard(dispatcher, result, dest):
+            return result
 
         cap = dispatcher._disk_capabilities.get(target_disk.id, NTFS_MACFUSE)
         if _is_skipped_for_illegal_names(result, src, cap):
@@ -506,6 +1007,19 @@ def _dispatch_item(
             result.action = "moved"
             result.reason = f"[DRY RUN] Would move to {target_disk.id}"
             return result
+
+        if hold_disk is not None:
+            hold_disk(target_disk.id)
+            # The disk was picked on free space read before its lock: another tunnel may have
+            # filed onto it meanwhile. The pick's own threshold, read again under the lock.
+            pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)
+            if _free_space_gb_now(dispatcher, target_disk.id) < pick_threshold:
+                result.action = "skipped"
+                result.reason = f"Disk {target_disk.id} full, cannot move"
+                result.step_reason = _disk_full_reason(src, target_disk.id)
+                # New media: any disk of the category may take it, not only the one picked.
+                _lacks_room(result, item_size_gb, pick_threshold, None)
+                return result
 
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
         # seed, so record its obligation BEFORE the FS move. No permit consult
@@ -611,6 +1125,9 @@ def _dispatch_item(
                 # it is the same path the index write-through and the outbox
                 # publish just used, so the three records agree by construction.
                 target_path=result.destination,
+                # Which medium, by provider id: the destination's NFO
+                # first (what the index will see), the staging source's second.
+                media_ref=media_ref_from_nfo(spec.media_type, result.destination, src),
             ),
         )
 

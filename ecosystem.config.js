@@ -1,7 +1,7 @@
-// PM2 ecosystem file for personalscraper daemons + scheduled jobs.
+// PM2 ecosystem file for personalscraper's webs and supervisors.
 //
-// Operator cutover (first run):
-//   pm2 start ecosystem.config.js && pm2 save
+// Apps are started by name, never the file whole:
+//   pm2 start ecosystem.config.js --only <app>[,<app>] && pm2 save
 //
 // The 'interpreter: "none"' setting means PM2 spawns the command directly,
 // not through a Node/Bun interpreter.  personalscraper is a Python CLI
@@ -9,102 +9,68 @@
 //
 // ENVIRONMENT SEPARATION (ENV-SEP):
 //   dev     = ~/dev/PersonalScraper  — this checkout, feature branches, NO PM2 daemons.
-//   prod    = ~/deploy/torrentmate   — tracks `prod` (autodeploy). Runs the web UI AND
-//             every daemon/cron below, via the prod clone's own venv binary. Decoupled
-//             from the dev checkout so the crons NEVER execute an in-flight feature branch.
-//   staging = ~/staging/torrentmate  — tracks `staging` (autodeploy). Web UI ONLY
-//             (read-only, PERSONALSCRAPER_WEB_ROLE=staging). NO crons/watcher: the
-//             library.db / .data / disks are shared with prod, so a second active
-//             watcher/grab/enrich would double-execute and race the single prod authority.
+//   prod    = ~/deploy/torrentmate-app — tracks `prod` (autodeploy): `torrentmate-app` and
+//             `torrentmate-supervisor`, on their own venv, overlay (~/.torrentmate/config-prod)
+//             and secrets (~/.torrentmate/.env-prod).
+//   staging = ~/staging/torrentmate  — tracks `staging` (autodeploy). The PREPROD: its web
+//             and its supervisor, in the `staging` environment
+//             (PERSONALSCRAPER_ENV=staging) on its own overlay, secrets file, data_dir and
+//             disk roots — it shares nothing with prod but the torrent client, inside its
+//             own category (O-1 A). scripts/deploy-staging.sh restarts these apps alone.
 //
-// All processes share the single canonical config dir (PERSONALSCRAPER_CONFIG) and the
-// real library.db / .data / disks. What differs is the CODE (which branch) and process
-// ownership. The daemons/crons run from the prod clone binary + cwd, with the config dir
-// passed explicitly (the prod clone has no full config/ of its own).
+// Every app that runs the personalscraper binary names its environment explicitly
+// (PERSONALSCRAPER_ENV): an unset variable is refused, never read as prod. Prod's
+// processes name "prod"; the preprod's name "staging". Each app runs from its clone's binary
+// + cwd, with its config dir passed explicitly.
 //
-// NOTE: paths are written as inline literals (not JS consts) so the regex drift-guard in
-// tests/indexer/test_ecosystem.py can parse them. Keep the three canonical strings in sync:
-//   prod clone : /Users/izno/deploy/torrentmate
-//   prod binary: /Users/izno/deploy/torrentmate-venv/bin/personalscraper
-//   config dir : /Users/izno/.torrentmate/config
+// NOTE: paths are written inline, each a `${HOME}/…` template (HOME: the home folder of whoever
+// runs pm2; no other const), so the regex drift-guard in tests/indexer/test_ecosystem.py can
+// parse them. Keep the preprod's three canonical strings in sync:
+//   staging clone : ~/staging/torrentmate
+//   staging binary: ~/staging/torrentmate-venv/bin/personalscraper
+//   preprod config: ~/.torrentmate/config-staging (secrets: ~/.torrentmate/.env-staging)
+// and v1's production:
+//   clone : ~/deploy/torrentmate-app
+//   binary: ~/deploy/torrentmate-app-venv/bin/personalscraper
+//   config: ~/.torrentmate/config-prod (secrets: ~/.torrentmate/.env-prod)
+
+const HOME = require("os").homedir();
 
 module.exports = {
   apps: [
-    // ---- Daemons (autorestart: true) ----
-
-    // The watcher daemon — PROD. Runs from the prod clone (prod), NOT the dev checkout.
-    {
-      name: "personalscraper-watch",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "watch",
-      interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: true,
-      restart_delay: 5000,
-      max_restarts: 10,
-      // 30 s grace before SIGKILL — covers 1 s interruptible-sleep slice
-      // granularity + context close (acquire, provider_registry) + shutdown log.
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-      },
-      // Log to PM2's default log dir; view with `pm2 logs personalscraper-watch`.
-    },
-
-    // TorrentMate web UI — PROD (tm.iznogoudatall.xyz, port 8710 from config/web.json5).
-    // Runs from the deploy clone (~/deploy/torrentmate) with its OWN venv — per-clone
-    // isolation from the dev editable install (avoids the stale-editable-finder incident
-    // class, DESIGN §6). PERSONALSCRAPER_CONFIG points every clone at the single real
-    // config dir. The DEV checkout stays runnable ad hoc via `personalscraper web`.
-    {
-      name: "torrentmate-web",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "web",
-      interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: true,
-      // 30 s grace before SIGKILL — covers uvicorn graceful shutdown
-      // (active WS connections closed, event loop drained) + context
-      // close (provider_registry, acquire) + shutdown log.
-      kill_timeout: 30000,
-      // Unbuffered stdout + the single canonical config dir shared by all clones.
-      // PERSONALSCRAPER_PM2_NAME enables POST /api/config/restart-web (S4) to
-      // target this app; unset it to disable the endpoint (404 + hidden button).
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-        PERSONALSCRAPER_PM2_NAME: "torrentmate-web",
-      },
-    },
-
-    // TorrentMate web UI — STAGING (tm-staging.iznogoudatall.xyz, port 8711).
-    // Runs from the staging clone (~/staging/torrentmate) with its OWN venv. Shares
-    // the SAME real config dir as prod (where web.port=8710), so the port is
-    // overridden on the CLI: `web --port 8711`. PERSONALSCRAPER_WEB_ROLE=staging →
-    // 403 on every mutating endpoint (config S4 + pipeline S2 + maintenance S3, via
-    // the shared require_not_staging guard). Web ONLY — no crons/watcher on staging.
+    // TorrentMate web UI — PREPROD (tm-staging.iznogoudatall.xyz, port 8711): v1's process,
+    // serving the application scripts/build-app.sh published, behind its session.
+    // Runs from the staging clone (~/staging/torrentmate) with its OWN venv, in the
+    // `staging` environment on the preprod's overlay and secrets file (never the
+    // canonical .env beside prod's overlay, k2-prep DESIGN § 2.2). The read-only role
+    // of the old staging clone is retired: the preprod writes inside its own roots.
     {
       name: "torrentmate-web-staging",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "web --port 8711",
+      script: `${HOME}/staging/torrentmate-venv/bin/personalscraper`,
+      args: `web --port 8711 --interface ${HOME}/staging/torrentmate/personalscraper/build_stamp/interface`,
       interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
+      cwd: `${HOME}/staging/torrentmate`,
       autorestart: true,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-        PERSONALSCRAPER_WEB_ROLE: "staging",
+        PERSONALSCRAPER_ENV: "staging",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-staging`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-staging`,
+        // The two apps a restart asked in the preprod's interface takes: its web and its
+        // supervisor, never another environment's (POST /api/v1/config/restart-web).
+        PERSONALSCRAPER_PM2_NAME: "torrentmate-web-staging",
+        PERSONALSCRAPER_PM2_SUPERVISOR: "personalscraper-preprod-watch",
+        PERSONALSCRAPER_LANG: "fr",
       },
     },
 
     // ---- Continuous deployment (autodeploy poller) ----
     // Watches origin and redeploys a clone when its tracked branch advances:
-    //   prod    advances → scripts/deploy.sh          (prod clone ~/deploy/torrentmate)
+    //   prod    advances → scripts/deploy.sh          (v1's clone ~/deploy/torrentmate-app)
     //   staging advances → scripts/deploy-staging.sh  (staging clone ~/staging/torrentmate)
     // Both move only through scripts/promote.sh, by fast-forward (docs/features/git-flow).
-    // Runs from the PROD clone (prod) so the poller itself is not driven by the dev
+    // Runs from v1's production clone (prod) so the poller itself is not driven by the dev
     // checkout's branch. This is a shell script (not the Python CLI), so interpreter
     // is /bin/bash. 60 s loop (AUTODEPLOY_INTERVAL); restart_delay backs a crashed
     // poller off by 60 s so a persistent failure does not hot-loop PM2.
@@ -112,153 +78,98 @@ module.exports = {
       name: "torrentmate-autodeploy",
       script: "./scripts/autodeploy-poll.sh",
       interpreter: "/bin/bash",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate-app`,
       autorestart: true,
       restart_delay: 60000,
     },
 
-    // ---- Scheduled jobs (autorestart: false, cron_restart) ----
-    // All run from the PROD clone binary + cwd, with the canonical config dir passed
-    // explicitly. Decoupled from the dev checkout branch.
-    //
     // PM2 6's cron_restart (croner) DOUBLE-FIRES: the timer fires 1-10 s before the minute
     // (measured: 1 s in 98 % of 2 692 early starts), the job is re-registered, and its next
     // occurrence being the very same minute it fires again at :00, stopping the instance the
     // first fire started (SIGINT, SIGKILL after the 1.6 s default kill_timeout). autorestart
-    // plays no part: it is false and the app has exited. The fix is in the CLI, not here:
-    // a process PM2 started for a cron (env `cron_restart` set) waits out the minute before
-    // it opens a run row — personalscraper/cron_align.py. Rows an interruption still leaves
+    // plays no part: it is false and the app has exited. No app below uses cron_restart (the
+    // scheduled jobs run through the supervisor); prod's PM2 crons are guarded in the CLI: a
+    // process PM2 started for a cron (env `cron_restart` set) waits out the minute before it
+    // opens a run row — personalscraper/cron_align.py. Rows an interruption still leaves
     // `running` are closed `killed` by the hourly health-check — personalscraper/run_reaper.py.
 
-    // The ONLY mode that retires a file the filesystem no longer has: miss strikes
-    // are raised in `full` alone (quick/incremental do not walk every file, so
-    // striking there would mark visited-but-not-walked rows as missed), and three
-    // strikes tombstone a row. Nothing had ever scheduled it, so ~838 rows for
-    // paths deleted or renamed months ago sat in the index indefinitely. Three
-    // Mondays retire a given row.
-    //
-    // Monday 01:00, measured rather than guessed — a full walk of the library took
-    // 22 min 00 on 2026-09-04 (97 672 files: 5 min 15 of library-wide item staging,
-    // then disk_1's 16 min 44 as the critical path while the other three share the
-    // second worker). That leaves 1 h 38 before `follow-detect` at 03:00, and the
-    // weekly 05:00 reboot reclaims the wired memory the walk grows — which is why
-    // Monday small hours beat Sunday evening.
-    //
-    // `--no-budget` is not decoration: 22 min against the 1800 s default leaves 27 %,
-    // and a slower night would truncate the walk. A truncated walk no longer strikes
-    // anything (the run-level guard in `library_index_command`), so the failure mode
-    // is a wasted pass rather than a false tombstone — but a pass that completes is
-    // the point of scheduling one.
-    //
-    // `--wait-for-lock 600` because the watch daemon's post-dispatch scans take the
-    // indexer writer lock at unpredictable times; the default 0 would abandon the
-    // run instead of waiting. The only neighbour at 01:00 is the hourly health check
-    // at :15, which merely stats `pipeline.lock`.
+    // ---- PREPROD daemon ----
+    // The preprod's watcher daemon: triages the preprod's own grabs (ingest, sort, scrape, dispatch
+    // into the preprod's roots); reads only the preprod's qBittorrent category (torrent scope).
+    // It runs the supervisor, which carries the watcher's poll and admits the queued runs; the
+    // watcher's name is kept.
+    // `treekill: false`: a stop, restart or deploy signals the supervisor alone. Its workers are
+    // its children, and PM2's default tree kill ended the run in flight; a worker must outlive the
+    // supervisor so that the next one adopts its run.
+    // This supervisor fires its scheduled jobs while its overlay's `schedules.enabled` is true
+    // (K8; the times are app/schedulers/jobs.py's).
     {
-      name: "personalscraper-index-full",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "library-index --mode full --no-budget --wait-for-lock 600",
+      name: "personalscraper-preprod-watch",
+      script: `${HOME}/staging/torrentmate-venv/bin/personalscraper`,
+      args: "supervise",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      cron_restart: "0 1 * * 1", // Mondays 01:00 local — ~22 min, ends well before 03:00
+      cwd: `${HOME}/staging/torrentmate`,
+      autorestart: true,
+      restart_delay: 5000,
+      max_restarts: 10,
+      kill_timeout: 30000,
+      // 78 = commands/supervise.py LIBRARY_REFUSED_EXIT: the library store was refused for a reason a
+      // restart cannot heal (a failed script, a newer or a corrupt store). PM2 leaves the app stopped
+      // instead of snapshotting and restoring the store at every try; exit 1 (the indexer's lock held)
+      // is still restarted.
+      stop_exit_codes: [78],
+      treekill: false,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_ENV: "staging",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-staging`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-staging`,
+        PERSONALSCRAPER_LANG: "fr",
       },
     },
 
+    // ---- v1's production (K9 DESIGN § 2.1, § 2.7) ----
+    // Started on the switchover day: the web first, the supervisor once the reprise is checked. scripts/deploy.sh restarts the web, and the supervisor only when PM2
+    // already keeps it running from v1's clone: it never starts it. One authority: the supervisor
+    // starts everything (tunnels, acquisitions, jobs), so v1 has no `schedule` app and no watcher.
     {
-      name: "personalscraper-index-enrich",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "library-index --mode enrich --budget 1800 --wait-for-lock 0",
+      name: "torrentmate-app",
+      script: `${HOME}/deploy/torrentmate-app-venv/bin/personalscraper`,
+      args: `web --port 8710 --interface ${HOME}/deploy/torrentmate-app/personalscraper/build_stamp/interface`,
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      cron_restart: "30 4 * * 0", // Sundays 04:30 local — off-peak
+      cwd: `${HOME}/deploy/torrentmate-app`,
+      autorestart: true,
+      kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_ENV: "prod",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-prod`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-prod`,
+        // The two apps a restart asked in the interface takes (POST /api/v1/config/restart-web).
+        PERSONALSCRAPER_PM2_NAME: "torrentmate-app",
+        PERSONALSCRAPER_PM2_SUPERVISOR: "torrentmate-supervisor",
+        PERSONALSCRAPER_LANG: "fr",
       },
     },
-
     {
-      name: "personalscraper-backfill-ids",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "library-backfill-ids",
+      name: "torrentmate-supervisor",
+      script: `${HOME}/deploy/torrentmate-app-venv/bin/personalscraper`,
+      args: "supervise",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      cron_restart: "0 5 * * 0", // Sundays 05:00 local (after enrich)
+      cwd: `${HOME}/deploy/torrentmate-app`,
+      autorestart: true,
+      restart_delay: 5000,
+      max_restarts: 10,
+      kill_timeout: 30000,
+      // 78 and treekill: as on the preprod's supervisor, above.
+      stop_exit_codes: [78],
+      treekill: false,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-      },
-    },
-
-    // ---- Follow → auto-acquisition (three-pass: detect → search → grab) ----
-    // detect enqueues newly-aired episodes as wanted; search probes tracker
-    // availability for each wanted item; grab walks known-available items,
-    // selects the top-ranked candidate and adds it to qBit.
-    {
-      name: "personalscraper-follow-detect",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "follow detect",
-      interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      cron_restart: "0 3 * * *", // 03:00 daily — enqueue newly-aired episodes
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-      },
-    },
-
-    // the search pass states tracker availability between detect (03:00) and grab (03:20)
-    // — grab then only walks known-available items.
-    {
-      name: "personalscraper-search",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "search",
-      interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      cron_restart: "10 3,15 * * *",
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-      },
-    },
-
-    {
-      name: "personalscraper-grab",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "grab",
-      interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      // 03:20 daily (after detect) + 15:20 to retry backed-off items sooner.
-      cron_restart: "20 3,15 * * *",
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
-      },
-    },
-
-    // ---- Proactive health monitor ----
-    // Hourly liveness + log-anomaly check; alerts Telegram on any anomaly the
-    // pipeline's own event alerting does not cover (dead watcher, stuck lock).
-    {
-      name: "personalscraper-health-check",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
-      args: "health-check",
-      interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
-      autorestart: false,
-      cron_restart: "15 * * * *", // hourly at :15
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_ENV: "prod",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-prod`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-prod`,
+        PERSONALSCRAPER_LANG: "fr",
       },
     },
   ],

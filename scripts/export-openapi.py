@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-"""Export the FastAPI OpenAPI schema to ``frontend/openapi.json``.
+"""Export v1's OpenAPI schema to ``contract/openapi.generated.json``.
 
-Boots the TorrentMate web application via :func:`create_app` with a minimal
-in-memory configuration (no real config/ directory, no network, no Redis) and
-writes ``app.openapi()`` to disk.
+Builds the v1 application (``create_v1_app``) over a minimal in-memory configuration
+(no real config/ directory, no network, no Redis) and writes its ``openapi()`` to disk.
 
 Usage::
 
     python scripts/export-openapi.py
 
 The output is deterministic: the same set of routes produces byte-identical
-JSON (``sort_keys=True``, ``indent=2``).
-
-This script exists so that the frontend can generate typed API bindings from
-the committed schema without a running server.  CI verifies freshness via
-``git diff --exit-code frontend/openapi.json``.
+JSON (``sort_keys=True``, ``indent=2``). CI verifies freshness via
+``git diff --exit-code contract/openapi.generated.json``.
 """
 
 from __future__ import annotations
@@ -23,7 +19,12 @@ import json
 import tempfile
 from pathlib import Path
 
+from _repo_paths import SERVED_CONTRACT
+
+from personalscraper.app.composition import build_app_services
 from personalscraper.conf import ids as CID
+from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.isolation import ENVIRONMENT_MARKER, PROD_STREAM_KEY
 from personalscraper.conf.models.categories import (
     AnimeRule,
     CategoryConfig,
@@ -35,8 +36,10 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.providers import ProvidersConfig
 from personalscraper.conf.models.staging import StagingDirConfig
+from personalscraper.conf.models.web import WebConfig
 from personalscraper.config import Settings
-from personalscraper.web.app import create_app
+from personalscraper.core.event_bus import EventBus
+from personalscraper.http_v1.app import create_v1_app
 
 # Matches tests/fixtures/config.py — same canonical staging layout so the
 # Config validates cleanly.
@@ -65,13 +68,22 @@ def _build_minimal_config(tmpdir: Path) -> Config:
             synthetic filesystem paths.
 
     Returns:
-        A validated ``Config`` instance ready for ``create_app``.
+        A validated ``Config`` instance ready for ``create_v1_app``.
     """
+    data_dir = tmpdir / ".data"
+    environment = current_environment()
+    web = WebConfig()
+    if environment is not Environment.PROD:
+        # The isolation guard refuses, outside prod, an unmarked data directory and prod's
+        # stream key; the directory is this process's own, so it carries its environment.
+        data_dir.mkdir(parents=True)
+        (data_dir / ENVIRONMENT_MARKER).write_text(environment.value, encoding="utf-8")
+        web = WebConfig(stream_key=f"{PROD_STREAM_KEY}:{environment.value}")
     return Config(
         paths=PathConfig(
             torrent_complete_dir=tmpdir / "torrents_complete",
             staging_dir=tmpdir / "staging",
-            data_dir=tmpdir / ".data",
+            data_dir=data_dir,
         ),
         disks=[
             DiskConfig(
@@ -122,6 +134,7 @@ def _build_minimal_config(tmpdir: Path) -> Config:
             applies_to="tv",
         ),
         staging_dirs=_CANONICAL_STAGING_DIRS,
+        web=web,
         providers=ProvidersConfig(
             Searchable={"tvdb": 1, "tmdb": 2},
             MovieDetailsProvider={"tmdb": 1, "tvdb": 2},
@@ -135,22 +148,21 @@ def _build_minimal_config(tmpdir: Path) -> Config:
 
 
 def main() -> None:
-    """Export the OpenAPI schema to ``frontend/openapi.json``."""
-    repo_root = Path(__file__).resolve().parent.parent
-    output_path = repo_root / "frontend" / "openapi.json"
-
+    """Export v1's OpenAPI schema."""
     with tempfile.TemporaryDirectory(prefix="openapi_export_") as tmpdir:
         config = _build_minimal_config(Path(tmpdir))
         settings = Settings(_env_file=None)  # type: ignore[call-arg]
-        app = create_app(config, settings)
-        schema = app.openapi()
+        services = build_app_services(config, settings, event_bus=EventBus())
+        try:
+            schema = create_v1_app(config, settings, services).openapi()
+        finally:
+            services.close()
 
-    output_path.write_text(
+    SERVED_CONTRACT.write_text(
         json.dumps(schema, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    print(f"OpenAPI schema written to {output_path}")
-
+    print(f"OpenAPI schema written to {SERVED_CONTRACT}")
 
 if __name__ == "__main__":
     main()

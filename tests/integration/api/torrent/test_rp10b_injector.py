@@ -47,7 +47,32 @@ class TestInject:
             save_path="/data/movies",
             is_skip_checking=False,
             is_paused=True,
+            use_download_path=False,
         )
+
+    def test_inject_posts_category_and_tags_when_given(self) -> None:
+        """torrents_add receives the category and the tags a scoped caller passes."""
+        client = self._client()
+        client.inject(_TORRENT_BYTES, save_path="/data/movies", category="scoped", tags=["a", "seed-pure"])
+        client._client.torrents_add.assert_called_once_with(  # type: ignore[attr-defined]
+            torrent_files=_TORRENT_BYTES,
+            save_path="/data/movies",
+            is_skip_checking=False,
+            is_paused=True,
+            use_download_path=False,
+            category="scoped",
+            tags=["a", "seed-pure"],
+        )
+
+    def test_inject_keeps_the_data_out_of_the_incomplete_folder(self) -> None:
+        """The client's incomplete folder is off for an injected torrent, whose data is already there.
+
+        With it on, a check ending under 100 % moves the files there, and they are the origin's.
+        """
+        client = self._client()
+        client.inject(_TORRENT_BYTES, save_path="/data/movies", recheck=True, paused=True)
+        sent = client._client.torrents_add.call_args.kwargs  # type: ignore[attr-defined]
+        assert sent.get("use_download_path") is False
 
     def test_inject_recheck_called(self) -> None:
         """torrents_recheck called with the computed v1 info-hash."""
