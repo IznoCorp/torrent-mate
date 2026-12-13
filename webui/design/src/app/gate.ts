@@ -303,12 +303,17 @@ export function setPasswordOpen(open: boolean): void {
   disclosure?.setAttribute("aria-expanded", String(open));
 }
 
+/** The reason `signOut` gives when v1 never confirmed the end of the session. */
+export const SIGN_OUT_UNCONFIRMED = "signout.unconfirmed";
+
 // WHY THE SESSION ENDED, said under the form's subtitle: the closed codes v1 answers a refused session or
 // sign-in with, and where each one's words live in `fr.json` (`screens.gate.<key>`). Any other code — an
 // unknown e-mail, a wrong password — says nothing here: it must tell nothing (O-K1-4).
 const REASONS: Readonly<Record<string, string>> = {
   "auth.required": "reasonExpired",
   "auth.access_disabled": "reasonDisabled",
+  // Not a server code: the interface's own, for a sign-out v1 never confirmed (`entry.ts`).
+  [SIGN_OUT_UNCONFIRMED]: "reasonSignOutUnconfirmed",
 };
 
 /**
@@ -334,7 +339,8 @@ export function sayReason(code: string | undefined): void {
     const anchor = node('[data-part="login/plex"]') ?? node("#loginform");
     if (!gate || !anchor) return;
     line = document.createElement("p");
-    line.className = "loginerr";
+    // CENTRED, like the gate's other lines: wrapped on a phone it would read left-aligned under the logo.
+    line.className = "loginerr text-center";
     line.dataset.part = "login/reason";
     line.setAttribute("role", "status");
     gate.insertBefore(line, anchor);

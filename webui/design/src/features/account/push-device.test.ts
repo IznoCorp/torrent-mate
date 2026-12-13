@@ -10,7 +10,9 @@ import {
   refreshRegistration,
   registeredHere,
   rememberSignedOut,
+  revokeThisDevice,
 } from "./push-device";
+import { onSessionLost, onSessionLostBecause } from "../../lib/query-client";
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 
@@ -325,5 +327,120 @@ describe("after a sign-out, which takes the push subscription with the worker", 
   it("registers nothing on a browser that held no registration", async () => {
     const { token } = await reopen("account-1", "granted", false);
     expect(token).not.toHaveBeenCalled();
+  });
+});
+
+describe("revokeThisDevice, as a sign-out begins", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /**
+   * A granted device registered for `account-1`, signing out.
+   *
+   * @param subscribed Whether the browser still holds a push subscription.
+   * @param registered Whether this browser remembers a registration.
+   * @returns What the network was asked, and what the SDK did.
+   */
+  async function signOutOf(subscribed = true, registered = true) {
+    vi.stubGlobal("localStorage", storage());
+    if (registered) localStorage.setItem("tm-push-registered", "account-1");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+      asked.push(`${init.method ?? "GET"} ${path}`);
+      const body = path.endsWith("web-config") ? { web: SERVED } : { ok: true };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const forget = vi.fn<MessagingSdk["forget"]>(async () => undefined);
+    const registration = { pushManager: { getSubscription: async () => (subscribed ? {} : null) } };
+    const channel = {
+      sdk: { token: async () => "fcm token/1", forget },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    await revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }));
+    return { asked, forget };
+  }
+
+  it("has the server forget this device's token, then the SDK delete it", async () => {
+    const { asked, forget } = await signOutOf();
+    expect(asked).toEqual(["GET /api/v1/notifications/web-config", "DELETE /api/v1/notifications/devices/fcm%20token%2F1"]);
+    expect(forget).toHaveBeenCalledOnce();
+  });
+
+  it("asks nothing of a browser that holds no registration or no subscription: it would mint a token to delete it", async () => {
+    expect((await signOutOf(true, false)).asked).toEqual([]);
+    const unsubscribed = await signOutOf(false);
+    expect(unsubscribed.asked).toEqual([]);
+    expect(unsubscribed.forget).not.toHaveBeenCalled();
+  });
+
+  it("gives up after its budget when the SDK never answers", async () => {
+    vi.stubGlobal("localStorage", storage());
+    localStorage.setItem("tm-push-registered", "account-1");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ web: SERVED }), { status: 200 }));
+    const registration = { pushManager: { getSubscription: async () => ({}) } };
+    const channel = {
+      sdk: { token: () => new Promise<string>(() => undefined), forget: async () => undefined },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    await expect(revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }), 20)).resolves.toBeUndefined();
+  });
+
+  describe("past its budget", () => {
+    const lost = vi.fn();
+    const because = vi.fn();
+    afterEach(() => {
+      onSessionLost(() => {});
+      onSessionLostBecause(() => {});
+      lost.mockClear();
+      because.mockClear();
+    });
+
+    /**
+     * A sign-out whose revoke outlives a 20 ms budget: the 401 a late DELETE meets must reach nobody.
+     *
+     * @param release Lets the stuck step go once the budget has lapsed.
+     * @returns What the network was asked.
+     */
+    async function outlived(release: "token" | "delete") {
+      onSessionLost(lost);
+      onSessionLostBecause(because);
+      vi.stubGlobal("localStorage", storage());
+      localStorage.setItem("tm-push-registered", "account-1");
+      const asked: string[] = [];
+      let letGo: () => void = () => {};
+      const stuck = new Promise<void>((resolve) => (letGo = resolve));
+      // THE STUB IGNORES THE SIGNAL: the worst case, a request that answers after it was meant to stop.
+      vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+        asked.push(`${init.method ?? "GET"} ${path}`);
+        if (path.endsWith("web-config")) return new Response(JSON.stringify({ web: SERVED }), { status: 200 });
+        if (release === "delete") await stuck;
+        return new Response(JSON.stringify({ code: "auth.required" }), { status: 401 });
+      });
+      const registration = { pushManager: { getSubscription: async () => ({}) } };
+      const channel = {
+        sdk: {
+          token: async () => {
+            if (release === "token") await stuck;
+            return "fcm-token";
+          },
+          forget: async () => undefined,
+        },
+        registration: async () => registration as unknown as ServiceWorkerRegistration,
+      };
+      await revokeThisDevice(channel, () => ({ ...ANDROID, permission: "granted" }), 20);
+      letGo();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return asked;
+    }
+
+    it("sends no DELETE once the sign-out has gone on", async () => {
+      expect((await outlived("token")).filter((call) => call.startsWith("DELETE"))).toEqual([]);
+      expect(lost).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody of the 401 a DELETE in flight meets after the sign-out", async () => {
+      await outlived("delete");
+      expect(lost).not.toHaveBeenCalled();
+      expect(because).not.toHaveBeenCalled();
+    });
   });
 });

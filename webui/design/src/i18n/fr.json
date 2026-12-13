@@ -1997,6 +1997,7 @@
       "submit": "Se connecter",
       "reasonExpired": "Session expirée : reconnectez-vous.",
       "reasonDisabled": "Accès désactivé par un administrateur.",
+      "reasonSignOutUnconfirmed": "Déconnexion non confirmée : le serveur n'a pas répondu. Votre session est peut-être encore ouverte.",
       "plex": "Se connecter avec Plex",
       "plexUnreachable": "Plex ne répond pas : connectez-vous avec un mot de passe.",
       "showPassword": "Afficher le mot de passe",
