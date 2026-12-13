@@ -20,12 +20,17 @@ class RetryPolicy:
         initial_wait: Minimum wait in seconds before the first backoff step.
         max_wait: Maximum wait in seconds between attempts.
         retryable_statuses: HTTP status codes that trigger a retry.
+        max_retry_after: Longest delay, in seconds, the provider may ask for
+            (``Retry-After`` header or « Retry in N seconds » body) and still be
+            waited out. A longer one is not retried: waiting that long would stall
+            the caller, and retrying sooner would only be refused again.
     """
 
     max_attempts: int = 4
     initial_wait: float = 0.5
     max_wait: float = 10.0
     retryable_statuses: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+    max_retry_after: float = 60.0
 
 
 @dataclass(frozen=True)
