@@ -101,6 +101,21 @@ class TestTorrentItemMapping:
         """Duck-typed junk degrades to unknown, never to a false 0."""
         assert _torrent_item(MagicMock()).download_speed is None
 
+    def test_seeding_time_maps_to_seeding_time_s(self) -> None:
+        """Map qBit `seeding_time` (seconds) onto TorrentItem.seeding_time_s, the obligation's time arm."""
+        mock = MagicMock()
+        mock.seeding_time = 259_200
+        assert _torrent_item(mock).seeding_time_s == 259_200
+        mock.seeding_time = 0
+        assert _torrent_item(mock).seeding_time_s == 0
+
+    def test_seeding_time_absent_or_negative_is_none(self) -> None:
+        """Absent, junk or negative seeding time is unknown, never a false 0."""
+        assert _torrent_item(MagicMock()).seeding_time_s is None
+        mock = MagicMock()
+        mock.seeding_time = -1
+        assert _torrent_item(mock).seeding_time_s is None
+
     def test_eta_infinity_sentinel_is_none(self) -> None:
         """8640000 is qBit's « infinity/unknown » sentinel — honest None."""
         mock = MagicMock()

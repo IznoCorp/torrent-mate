@@ -261,5 +261,25 @@ module.exports = {
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
       },
     },
+
+    // ---- Seed-obligation sweep ----
+    // Stamps `satisfied_at` once a torrent's seed-time floor (or ratio, +0.1 margin) is
+    // reached and `released_at` once it stayed gone from the client for 30 min. Nothing
+    // else writes either column. Hourly because the floors are days long and a release
+    // needs the torrent absent over two passes; minute :45 keeps clear of the acquisition
+    // crons (:00, :10, :20 of 03h/15h) and the health check (:15). Reads qBittorrent once.
+    {
+      name: "personalscraper-seed-sweep",
+      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      args: "seed sweep",
+      interpreter: "none",
+      cwd: "/Users/izno/deploy/torrentmate",
+      autorestart: false,
+      cron_restart: "45 * * * *", // hourly at :45
+      env: {
+        PYTHONUNBUFFERED: "1",
+        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+      },
+    },
   ],
 };

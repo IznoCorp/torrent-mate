@@ -66,6 +66,10 @@ class TorrentItem:
             Transmission mapper leaves it ``None`` (``rateDownload`` is not in its
             field set). ``0`` means the torrent is not advancing, which the
             watcher uses to keep it out of the quiescence gate's count.
+        seeding_time_s: Seconds the torrent has really spent seeding, or ``None``
+            when the client does not serve it (default ``None``). Populated by the
+            qBittorrent mapper from ``seeding_time``; the seed-obligation sweep
+            reads it for the seed-time arm of « met ».
     """
 
     hash: str
@@ -89,6 +93,7 @@ class TorrentItem:
     # when unknown (field not served by the client); a genuine 0 means « not
     # advancing » and is distinct from None.
     download_speed: int | None = None
+    seeding_time_s: int | None = None
 
 
 @dataclass(frozen=True)

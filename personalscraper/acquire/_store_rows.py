@@ -168,6 +168,9 @@ def _row_to_seed(row: sqlite3.Row) -> SeedObligation:
         satisfied_at=row["satisfied_at"],
         breached_at=row["breached_at"],
         released_at=row["released_at"],
+        # Selected by ``list_unreleased`` only; the older readers' SELECTs leave them out.
+        id=row["id"] if "id" in row.keys() else None,  # noqa: SIM118 — sqlite3.Row has no __contains__ on names
+        absent_since=row["absent_since"] if "absent_since" in row.keys() else None,  # noqa: SIM118
     )
 
 
