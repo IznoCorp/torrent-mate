@@ -13,7 +13,7 @@
 --   * ``schema_version`` holds a row for every number up to the baseline's, as the chain it replaces
 --     left it: the audit table stays one row per version, whatever built the store.
 --
--- A store that is neither empty nor at 19 is refused (``core/sqlite/_baseline.py``), never
+-- A store that is neither empty nor at 19 is refused (``core/sqlite/_migrate.py``), never
 -- half-written: the scan rebuilds it.
 
 BEGIN TRANSACTION;
