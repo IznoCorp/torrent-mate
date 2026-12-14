@@ -9,6 +9,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import WithJsonSchema
 
+from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
     Download,
@@ -210,7 +211,7 @@ class DownloadModel(ContractModel):
         progress: ``0.0`` to ``1.0``.
         size_bytes: The size.
         eta_seconds: Time left, ``None`` when none runs.
-        error_reason: Why the client refuses it.
+        error_code: Why the client refuses it, as a closed code the interface words.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
         provenance: Where the entry comes from.
@@ -239,7 +240,7 @@ class DownloadModel(ContractModel):
     progress: float
     size_bytes: int
     eta_seconds: int | None
-    error_reason: str | None
+    error_code: TorrentErrorCode | None
     ids: ProviderIdsOrNull
     tracker: str | None
     provenance: Literal["downloaded", "crossSeed", "published", "draft"]
@@ -278,7 +279,7 @@ class DownloadModel(ContractModel):
             progress=download.progress,
             size_bytes=download.size_bytes,
             eta_seconds=download.eta_seconds,
-            error_reason=download.error_reason,
+            error_code=download.error_code,
             ids=ids_of(download.ids),
             tracker=download.tracker,
             provenance=download.provenance,

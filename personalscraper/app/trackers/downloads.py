@@ -28,7 +28,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import SeedObligation, WantedItem
-    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
     from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.config import Config
@@ -117,7 +117,7 @@ class Download:
         progress: ``0.0`` to ``1.0``.
         size_bytes: The size.
         eta_seconds: Time left, ``None`` when none runs.
-        error_reason: Why the client refuses it.
+        error_code: Why the client refuses it, as a closed code, ``None`` when it does not.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
         provenance: ``"published"``, built here and taken by its tracker; ``"draft"``, the same while
@@ -147,7 +147,7 @@ class Download:
     progress: float
     size_bytes: int
     eta_seconds: int | None
-    error_reason: str | None
+    error_code: TorrentErrorCode | None
     ids: MediaRef | None
     tracker: str | None
     provenance: Provenance
@@ -343,12 +343,12 @@ class DownloadsRead:
             season=medium.season,
             episode=medium.episode,
             state=DownloadState.ERRORED
-            if item.error_reason
+            if item.error_code is not None
             else _STATES.get(item.state.strip().lower(), DownloadState.IN_CLIENT),
             progress=item.progress,
             size_bytes=item.size_bytes,
             eta_seconds=item.eta_seconds,
-            error_reason=item.error_reason or None,
+            error_code=item.error_code,
             ids=medium.ids,
             tracker=self._entry_tracker.of(item),
             provenance=marks.get(info_hash, "downloaded" if info_hash in cross_seed else "crossSeed"),

@@ -577,6 +577,13 @@
         "missing": "Files not found",
         "errored": "Errored"
       },
+      "errorReasons": {
+        "client_error": "Torrent errored (see qBittorrent)",
+        "missing_files": "Files missing on disk",
+        "local_error": "Local error (missing files?)",
+        "tracker_error": "Tracker error",
+        "other": "Client error"
+      },
       "units": {
         "b": "B",
         "kb": "KB",

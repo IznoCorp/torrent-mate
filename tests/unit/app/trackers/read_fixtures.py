@@ -18,7 +18,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent import TorrentUnreachableError
-from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
     TorrentConfig,
@@ -126,7 +126,7 @@ def entry(
     content_path: Path | None = None,
     size_bytes: int = 1_000,
     seeding_time_s: int | None = None,
-    error_reason: str | None = None,
+    error_code: TorrentErrorCode | None = None,
 ) -> TorrentItem:
     """Build a client entry.
 
@@ -142,7 +142,7 @@ def entry(
         content_path: Where its content sits.
         size_bytes: Its size.
         seeding_time_s: Seconds seeded.
-        error_reason: The client's error.
+        error_code: The client's error, as a code.
 
     Returns:
         The entry.
@@ -159,7 +159,7 @@ def entry(
         ratio=ratio,
         content_path=content_path,
         seeding_time_s=seeding_time_s,
-        error_reason=error_reason,
+        error_code=error_code,
     )
 
 

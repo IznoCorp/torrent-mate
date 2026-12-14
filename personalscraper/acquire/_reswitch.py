@@ -81,7 +81,7 @@ class ReswitchSummary:
 
 def _dead_reason(item: TorrentItem) -> str:
     """Name why a torrent was declared dead (machine-stable token for the event)."""
-    if item.error_reason is not None:
+    if item.error_code is not None:
         return "broken"
     if item.progress == 0.0 and item.swarm_seeds == 0:
         return "dead_swarm"
