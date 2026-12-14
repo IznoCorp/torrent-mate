@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
+from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
@@ -28,13 +29,21 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import SeedObligation, WantedItem
-    from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
+    from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["CrossSeedQuota", "Download", "DownloadDeferral", "DownloadState", "Downloads", "DownloadsRead"]
+__all__ = [
+    "CrossSeedQuota",
+    "Download",
+    "DownloadDeferral",
+    "DownloadState",
+    "Downloads",
+    "DownloadsRead",
+    "TorrentErrorCode",
+]
 
 log = get_logger("app.trackers.downloads")
 

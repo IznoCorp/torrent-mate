@@ -9,13 +9,13 @@ from typing import Annotated, Final, Literal
 
 from pydantic import WithJsonSchema
 
-from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
     Download,
     DownloadDeferral,
     Downloads,
     DownloadState,
+    TorrentErrorCode,
 )
 from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
 from personalscraper.app.trackers.removal import KeptBecause, Removal
