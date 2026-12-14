@@ -344,7 +344,7 @@ class TvServiceWriteMixin:
             year: Parsed show year, used when the match omits one.
         """
         from personalscraper.api.metadata._base import Notations  # noqa: PLC0415
-        from personalscraper.scraper._xref import run_external_ids_pass  # noqa: PLC0415
+        from personalscraper.scraper._xref import apply_effective_id, run_external_ids_pass  # noqa: PLC0415
 
         external = dict(show_data.get("external_ids") or {})
         ids: dict[str, str] = {}
@@ -382,12 +382,12 @@ class TvServiceWriteMixin:
         )
 
         if "tvdb" in ids:
-            external["tvdb_id"] = effective_ids.get("tvdb", "")
+            apply_effective_id(external, "tvdb_id", effective_ids, "tvdb")
         if "imdb" in ids:
-            external["imdb_id"] = effective_ids.get("imdb", "")
+            apply_effective_id(external, "imdb_id", effective_ids, "imdb")
         show_data["external_ids"] = external
         if "tmdb" in ids:
-            show_data["id"] = effective_ids.get("tmdb", "")
+            apply_effective_id(show_data, "id", effective_ids, "tmdb")
         if notations:
             show_data["notations"] = notations
             show_data["canonical_source"] = "themoviedb"

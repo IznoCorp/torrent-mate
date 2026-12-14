@@ -218,6 +218,10 @@ def resolve_external_ids(
         if client is None:
             log.warning("xref_no_client_for_family", family=family)
             continue
+        if not _can_validate(client):
+            # A wired client with no ``validate_id`` cannot confirm nor refuse: the id was never checked.
+            log.warning("xref_client_cannot_validate", family=family, client=type(client).__name__)
+            continue
         try:
             accepted = client.validate_id(provider_id, expected_title, expected_year)
         except OmdbQuotaExhausted:
@@ -251,6 +255,37 @@ def resolve_external_ids(
     return trusted, ratings
 
 
+def _can_validate(client: Any) -> bool:
+    """Return whether ``client`` answers the ``validate_id`` contract the pass relies on.
+
+    The contract is structural (``TVDBClient`` / ``TMDBClient`` do not inherit
+    :class:`IDValidator`), so it is read from the attribute, not from a base class.
+
+    Args:
+        client: A wired family client / façade.
+
+    Returns:
+        ``True`` when ``client.validate_id`` is callable.
+    """
+    return callable(getattr(client, "validate_id", None))
+
+
+def apply_effective_id(target: dict[str, Any], key: str, effective_ids: dict[str, str], family: str) -> None:
+    """Write the id the pass kept for ``family`` into ``target[key]``, or mark it missing.
+
+    A family the pass dropped is the project's « missing id » (``None``, which the NFO generators'
+    ``_clean_id`` omits), never the empty string: a blank id is a value, and a stored blank hides
+    that the id was lost.
+
+    Args:
+        target: The payload mutated in place (``show_data`` or its ``external_ids``).
+        key: The payload key holding the family's id.
+        effective_ids: The ``{family: provider_id}`` map the pass returned.
+        family: The provider family (``"tmdb"``, ``"tvdb"``, ``"imdb"``).
+    """
+    target[key] = effective_ids.get(family) or None
+
+
 def _nonblank_ids(ids: dict[str, str]) -> dict[str, str]:
     """Return ``ids`` with the blank/placeholder values dropped (fail-soft view)."""
     return {family: value for family, value in ids.items() if value}
@@ -270,7 +305,8 @@ def _effective_ids(
     - **dropped** when a wired façade was consulted but did not confirm it —
       rejected or errored (DESIGN §5 error table: *id non-écrit*);
     - **kept UNVALIDATED** when no façade is wired for it (``fam_to_client``
-      returns ``None`` — the OMDb-absent *skip silencieux* path), so a working
+      returns ``None`` — the OMDb-absent *skip silencieux* path — or a client with
+      no ``validate_id``), so a working
       library's IMDb ids survive when ``OMDB_API_KEY`` is not provisioned.
 
     Args:
@@ -291,9 +327,11 @@ def _effective_ids(
             effective[family] = provider_id
             continue
         # Not confirmed. Drop only when a façade existed to attempt validation
-        # (rejected/errored → non-écrit). No wired façade means the id was never
-        # checked, so keep it unvalidated rather than silently losing it.
-        if fam_to_client(family) is None:
+        # (rejected/errored → non-écrit). No wired façade, or one that cannot
+        # validate, means the id was never checked, so keep it unvalidated
+        # rather than silently losing it.
+        client = fam_to_client(family)
+        if client is None or not _can_validate(client):
             effective[family] = provider_id
     return effective
 
