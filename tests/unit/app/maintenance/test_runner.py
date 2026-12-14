@@ -21,44 +21,17 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 
 # ---------------------------------------------------------------------------
 # Helpers — DB setup (migrations 011 + 012)
 # ---------------------------------------------------------------------------
 
-PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_uid      TEXT    UNIQUE NOT NULL,
-    trigger      TEXT    NOT NULL,
-    dry_run      INTEGER NOT NULL DEFAULT 0,
-    started_at   REAL    NOT NULL,
-    ended_at     REAL,
-    outcome      TEXT,
-    steps_json   TEXT,
-    error        TEXT,
-    pid          INTEGER,
-    kind         TEXT    NOT NULL DEFAULT 'pipeline',
-    command      TEXT    NULL,
-    options_json TEXT    NULL,
-    output_tail  TEXT    NULL,
-    error_code   TEXT    NULL,
-    error_params TEXT    NULL
-);
-
-CREATE INDEX idx_pipeline_run_started ON pipeline_run(started_at);
-CREATE INDEX idx_pipeline_run_kind ON pipeline_run(kind);
-"""
-
 
 def _create_db(db_path: Path) -> None:
-    """Create an on-disk SQLite DB with the ``pipeline_run`` table."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(PIPELINE_RUN_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``pipeline_run`` table."""
+    ensure_app_schema(db_path)
 
 
 def _select_row(db_path: Path, run_uid: str) -> dict | None:
@@ -80,10 +53,10 @@ def _make_mock_config(tmp_path: Path) -> MagicMock:
     runner resolves ``data_dir / "pipeline.lock"`` for the R11 lock-ownership
     logic, and ``acquire_lock`` performs real filesystem operations on it.
     """
-    db_path = tmp_path / "library.db"
+    db_path = tmp_path / "app.db"
     _create_db(db_path)
     config = MagicMock()
-    config.indexer.db_path = db_path
+    config.app_db_path = db_path
     config.paths.data_dir = tmp_path
     config.web.enabled = True
     config.web.redis_url = "redis://127.0.0.1:6379/0"
@@ -394,7 +367,7 @@ class TestRunnerLifecycle:
     def test_insert_creates_row_with_kind_command_options_json(self, tmp_path: Path) -> None:
         """After insert() the row has kind='maintenance', command, options_json."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         mock_proc = _fake_popen(["output line\n"], returncode=0)
 
         with (
@@ -419,7 +392,7 @@ class TestRunnerLifecycle:
     def test_final_outcome_success_on_rc_0(self, tmp_path: Path) -> None:
         """Exit code 0 → outcome='success'."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         mock_proc = _fake_popen(["ok\n"], returncode=0)
 
         with (
@@ -441,7 +414,7 @@ class TestRunnerLifecycle:
     def test_final_outcome_error_on_rc_1_with_error_tail(self, tmp_path: Path) -> None:
         """Exit code 1 → outcome='error' with error tail."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         stderr_output = ["Traceback (most recent call last):\n", "ValueError: bad input\n"]
         mock_proc = _fake_popen(stderr_output, returncode=1)
 
@@ -469,7 +442,7 @@ class TestRunnerLifecycle:
     def test_output_tail_stored_on_success(self, tmp_path: Path) -> None:
         """The full output is stored as output_tail on success."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         lines = [f"line {i:04d}\n" for i in range(10)]
         mock_proc = _fake_popen(lines, returncode=0)
 
@@ -492,7 +465,7 @@ class TestRunnerLifecycle:
     def test_output_tail_truncated_to_64_kib(self, tmp_path: Path) -> None:
         """When output exceeds 64 KiB, only the tail is retained."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
 
         # Generate ~100 KiB of output (1000 lines × ~100 bytes each).
         lines = [f"LINE[{i:06d}] " + "X" * 90 + "\n" for i in range(1000)]
@@ -558,7 +531,7 @@ class TestRunnerLifecycle:
     def test_redis_failure_does_not_crash_runner(self, tmp_path: Path) -> None:
         """When Redis raises, the runner still completes and finalizes the row."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         mock_proc = _fake_popen(["output\n"], returncode=0)
         mock_redis = MagicMock()
         mock_redis.xadd.side_effect = ConnectionError("redis down")
@@ -618,7 +591,7 @@ class TestRunnerLifecycle:
     def test_popen_oserror_finalizes_error_and_exits_2(self, tmp_path: Path) -> None:
         """When Popen raises OSError, the row is finalized with error and exit 2."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
 
         with (
             patch("personalscraper.app.maintenance.runner.load_config", return_value=mock_config),
@@ -660,7 +633,7 @@ class TestRunnerFinalizeGuards:
         from personalscraper.app.maintenance import runner as runner_mod
 
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         mock_proc = _fake_popen(["l1\n", "l2\n", "l3\n"], returncode=0)
 
         original_append = runner_mod._RingBuffer.append
@@ -695,7 +668,7 @@ class TestRunnerFinalizeGuards:
         from personalscraper.app.maintenance import runner as runner_mod
 
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         mock_proc = _fake_popen(["out\n"], returncode=0)
 
         captured: dict[int, object] = {}
@@ -950,7 +923,7 @@ class TestRunnerPipelineLock:
 
         assert exc_info.value.code == 1
         mock_popen.assert_not_called()
-        row = _select_row(mock_config.indexer.db_path, self.RUN_UID)
+        row = _select_row(mock_config.app_db_path, self.RUN_UID)
         assert row is not None
         assert row["outcome"] == "error"
         assert row["error_code"] == "queue_timeout"
@@ -988,7 +961,7 @@ class TestRunnerPipelineLock:
         assert exit_exc.code == 0
         assert mock_acquire.call_count == 2
         mock_release.assert_called_once_with(tmp_path / "pipeline.lock")
-        row = _select_row(mock_config.indexer.db_path, self.RUN_UID)
+        row = _select_row(mock_config.app_db_path, self.RUN_UID)
         assert row is not None
         assert row["outcome"] == "success"
         steps = json.loads(row["steps_json"])

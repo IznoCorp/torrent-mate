@@ -24,9 +24,8 @@ from rich.console import Console
 from personalscraper.acquire.events import WatcherRunTriggered
 from personalscraper.app.supervisor import execution
 from personalscraper.app.supervisor.execution import RunOptions, execute_run
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.indexer import migrations
-from personalscraper.indexer.db import apply_migrations
 from personalscraper.models import PipelineReport, StepReport
 from personalscraper.pipeline import Pipeline
 from personalscraper.pipeline_events import PipelineStarted
@@ -87,10 +86,9 @@ def _closeable(harness: _Harness, name: str) -> MagicMock:
 @pytest.fixture
 def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
     """Replace everything ``execute_run`` reaches outside the process, keep the bus, DB and log root real."""
-    db_path = test_config.indexer.db_path
+    db_path = test_config.app_db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db_path) as conn:
-        apply_migrations(conn, Path(migrations.__file__).parent)
+    ensure_app_schema(db_path)
     h = _Harness(db_path)
     h.bus.subscribe(Event, h.events.append)
 

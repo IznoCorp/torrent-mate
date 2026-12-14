@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
 from personalscraper.cli_state import state
@@ -234,6 +235,7 @@ def library_clean(
             # The maintenance runner names its run here (v0's and the v1 worker's alike); a clean
             # typed by hand has no run row, so its journal rows name none rather than a phantom uid.
             run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+            journal=build_engine_ports(config).destruction,
         )
 
         if result.dry_run:
@@ -502,6 +504,7 @@ def library_validate(
                     unread=unread,
                     # The maintenance runner's run (see library-clean); none when typed by hand.
                     run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+                    journal=build_engine_ports(config).destruction,
                 )
             except KeyError as exc:
                 raise typer.BadParameter(str(exc)) from exc

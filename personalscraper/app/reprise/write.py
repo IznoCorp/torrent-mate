@@ -98,6 +98,7 @@ def _write(config: Config, plan: Plan, stores: StorePaths) -> Plan:
             open_acquire=lambda: build_acquire_store(acquire),
             app=app,
             library_db=stores.library_db,
+            app_db=stores.app_db,
             tracker=stores.tracker,
         )
         lines = tuple(_write_line(line, destinations) for line in plan.lines)

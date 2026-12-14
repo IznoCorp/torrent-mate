@@ -5,8 +5,7 @@ runner is v0's); its inverse puts the decision and the tunnel back while the res
 begun (ruling O-14 A), and is refused ``decision.started`` after; « Corriger » on a filed medium opens
 a new tunnel on its library folder, waiting on its scrape, which runs forced and in place (ruling O-11
 A). Row 119: a tunnel blocked on its Plex check is never rescraped (its medium left the staging); its
-medium is corrected through that new tunnel. Over a ``tmp_path`` ``app.db``, a migrated ``library.db``
-and a fake provider search.
+medium is corrected through that new tunnel. Over a ``tmp_path`` ``app.db``, and a fake provider search.
 """
 
 from __future__ import annotations
@@ -41,9 +40,8 @@ from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tu
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import apply_migrations, open_db
-from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
@@ -112,18 +110,16 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
 
 @pytest.fixture
 def db_path(tmp_path: Path) -> Path:
-    """A library index migrated to the latest version.
+    """The ``app.db`` holding the decisions, migrated to the latest version (the store's own file).
 
     Args:
         tmp_path: The test's temporary directory.
 
     Returns:
-        The index's path.
+        The store's path.
     """
-    path = tmp_path / "lib.db"
-    conn = open_db(path, event_bus=EventBus())
-    apply_migrations(conn, MIGRATIONS_DIR)
-    conn.close()
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
     return path
 
 
@@ -712,28 +708,30 @@ def test_a_running_request_left_by_the_resolve_is_never_given_up(
 
 @pytest.fixture
 def config(tmp_path: Path, db_path: Path, staging: Path) -> Config:
-    """A config whose staging is the test's and whose library index is the migrated one.
+    """A config whose staging is the test's and whose ``app.db`` is the migrated one (``data_dir`` = *tmp_path*).
 
     Args:
         tmp_path: The test's temporary directory.
-        db_path: The library index.
+        db_path: The ``app.db`` holding the decisions.
         staging: The staging root.
 
     Returns:
         The config.
     """
-    return Config.model_validate(
+    config = Config.model_validate(
         {
             "paths": {
                 "torrent_complete_dir": str(tmp_path / "torrents"),
                 "staging_dir": str(staging),
-                "data_dir": str(tmp_path / ".data"),
+                "data_dir": str(tmp_path),
             },
             "disks": [{"id": "disk_a", "path": str(tmp_path / "disk_a"), "categories": ["movies"]}],
             "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
-            "indexer": {"db_path": str(db_path)},
+            "indexer": {"db_path": str(tmp_path / "library.db")},
         }
     )
+    assert config.app_db_path == db_path
+    return config
 
 
 def _kernels(config: Config) -> EngineKernels:
@@ -752,6 +750,7 @@ def _kernels(config: Config) -> EngineKernels:
         registry=MagicMock(),
         torrent_client=None,
         acquire=None,
+        decisions=DecisionWriter(config.app_db_path),
     )
 
 
@@ -891,7 +890,10 @@ class TestTheScrapeKernel:
         folder = _staged(staging, "Inception (2010)")
 
         _write_decisions(
-            [ScrapeResult(media_path=folder, media_type="movie", action="scraped", match=_MATCH)], config, False
+            [ScrapeResult(media_path=folder, media_type="movie", action="scraped", match=_MATCH)],
+            config,
+            False,
+            DecisionWriter(db_path),
         )
 
         assert _rows(db_path) == []

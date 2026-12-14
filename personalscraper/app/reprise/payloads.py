@@ -38,6 +38,7 @@ class Destinations:
         open_acquire: Opens ``acquire.db`` for one write.
         app: ``app.db``, read for the roster.
         library_db: ``library.db``.
+        app_db: ``app.db``, where the destructive journal is.
         tracker: The ingest tracker.
         seasons: v0 season row to the v1 row standing at its key, which its episodes point at.
     """
@@ -45,6 +46,7 @@ class Destinations:
     open_acquire: Callable[[], AcquireStore]
     app: AppStore
     library_db: Path
+    app_db: Path
     tracker: Path
     seasons: dict[int, int] = field(default_factory=dict)
 
@@ -250,7 +252,7 @@ def journal(row: Row) -> Write:
 
     def write(destinations: Destinations) -> CarriedAnswer:
         return carry_destruction(
-            destinations.library_db,
+            destinations.app_db,
             ts=float(row["ts"]),
             op=str(row["op"]),
             path=str(row["path"]),

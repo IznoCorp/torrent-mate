@@ -42,8 +42,13 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[4] / "personalscraper" / "inde
 
 
 def _make_db() -> sqlite3.Connection:
-    """Real indexer schema (post-005) via apply_migrations — never drifts."""
+    """Real indexer schema (the baseline) via apply_migrations — never drifts.
+
+    Foreign keys are on, as ``open_db`` sets them: the old chain's 009 left them on as a side effect of
+    its table rebuild, which the baseline no longer does.
+    """
     conn = sqlite3.connect(":memory:")
+    conn.execute("PRAGMA foreign_keys=ON")
     apply_migrations(conn, MIGRATIONS_DIR)
     return conn
 

@@ -86,7 +86,7 @@ def _row(config: Config, uid: str) -> dict[str, Any]:
     Returns:
         The row, its ``steps_json`` parsed as ``steps``.
     """
-    with sqlite3.connect(str(config.indexer.db_path)) as conn:
+    with sqlite3.connect(str(config.app_db_path)) as conn:
         conn.row_factory = sqlite3.Row
         found = conn.execute("SELECT * FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
     assert found is not None, "the worker wrote no row"

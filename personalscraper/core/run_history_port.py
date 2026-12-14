@@ -1,0 +1,133 @@
+"""Core port for the run history: the writes the engine makes to ``pipeline_run`` (k9 P17a, DESIGN § 2.6).
+
+The pipeline, the maintenance runners and the CLI steps live BELOW the application layer and must not
+import it. They receive a run-history WRITER through this structural port instead; the concrete
+:class:`~personalscraper.pipeline_history.PipelineRunWriter` satisfies it by shape, and the composition
+root (or, for a process that builds none, the ``Config``'s ``app.db`` path) hands it over.
+
+Every write is **fail-soft by contract**: an implementation never raises to its caller (a history-write
+error must never abort a run). The two reads of a supervisor settling a silent worker are the exception
+and say so: a locked or broken store is retried, never taken for a missing row.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from enum import StrEnum
+from typing import Protocol
+
+from personalscraper.reports.reasons import StepReason
+
+
+class RunHistoryUnavailable(Exception):
+    """``app.db`` cannot be read for the run history: absent, locked past the timeout, corrupt or unmigrated.
+
+    Its ``__cause__`` is the ``sqlite3.Error`` when there is one.
+    """
+
+
+class RunErrorCode(StrEnum):
+    """Why a run failed when the engine itself says so: a closed set the interface words.
+
+    It is the contract's ``RunDetail.errorCode``.
+
+    An exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.
+    Each code travels with its facts (``error_params``), so the interface words them in the
+    reader's language.
+    """
+
+    QUEUE_TIMEOUT = "queue_timeout"
+    REQUEUE_TIMEOUT = "requeue_timeout"
+    STEP_TIMEOUT = "step_timeout"
+
+
+class RunHistoryPort(Protocol):
+    """The writes (and the two raising reads) of a run's row in ``pipeline_run``."""
+
+    def insert(
+        self,
+        run_uid: str,
+        trigger: str,
+        dry_run: bool,
+        pid: int,
+        kind: str = "pipeline",
+        command: str | None = None,
+        options_json: str | None = None,
+        if_absent: bool = False,
+    ) -> None:
+        """Insert a row with ``outcome="running"``; a row already there is kept when *if_absent*."""
+        ...
+
+    def insert_settled(
+        self,
+        run_uid: str,
+        *,
+        trigger: str,
+        started_at: float,
+        ended_at: float,
+        outcome: str,
+        steps: list[dict[str, object]],
+        command: str,
+        options_json: str,
+        error: str | None = None,
+    ) -> bool:
+        """Insert a pipeline run already ended, in one statement; ``False`` when it was refused."""
+        ...
+
+    def update_pid(self, run_uid: str, pid: int) -> None:
+        """Set the ``pid`` of an existing row."""
+        ...
+
+    def update_step(
+        self,
+        run_uid: str,
+        step_name: str,
+        started_at: float,
+        ended_at: float,
+        status: str,
+        *,
+        success_count: int | None = None,
+        skip_count: int | None = None,
+        error_count: int | None = None,
+        unmatched_count: int | None = None,
+        counts: dict[str, int] | None = None,
+        reasons: list[str] | None = None,
+        reason_codes: list[StepReason] | None = None,
+    ) -> None:
+        """Append a step's timing, counts and reasons to the row's ``steps_json``."""
+        ...
+
+    def finalize(
+        self,
+        run_uid: str,
+        outcome: str,
+        error: str | None = None,
+        output_tail: str | None = None,
+        *,
+        error_code: RunErrorCode | None = None,
+        error_params: Mapping[str, str | int] | None = None,
+    ) -> None:
+        """Set ``ended_at`` and the outcome of a row, with the code and facts of a failure the engine composed."""
+        ...
+
+    def close_abandoned(
+        self,
+        run_uid: str,
+        outcome: str,
+        *,
+        at_last_sign: bool = False,
+        error: str | None = None,
+    ) -> bool:
+        """Close the row of a run whose process died; ``True`` when this call closed it."""
+        ...
+
+    def running_runs(self) -> list[tuple[str, int | None]]:
+        """Read every row still ``running`` with its pid; raises :class:`RunHistoryUnavailable` when unreadable."""
+        ...
+
+    def outcome(self, run_uid: str) -> str | None:
+        """Read one row's outcome (``None`` when no row); raises :class:`RunHistoryUnavailable` when unreadable."""
+        ...
+
+
+__all__ = ["RunErrorCode", "RunHistoryPort", "RunHistoryUnavailable"]

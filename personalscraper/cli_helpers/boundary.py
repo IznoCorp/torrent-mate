@@ -98,6 +98,7 @@ from typing import TYPE_CHECKING, Any
 
 import typer
 
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_helpers import (
     _bootstrap_staging,
     per_step_boundary,
@@ -360,7 +361,11 @@ def boundary(
             try:
                 with ExitStack() as stack:
                     run_uid: str | None = (
-                        stack.enter_context(cli_step_journal(config, command=command_name, dry_run=dry_run))
+                        stack.enter_context(
+                            cli_step_journal(
+                                build_engine_ports(config).run_history, command=command_name, dry_run=dry_run
+                            )
+                        )
                         if do_journal
                         else None
                     )

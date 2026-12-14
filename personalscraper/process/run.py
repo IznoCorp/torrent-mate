@@ -28,6 +28,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.core.decision_port import DecisionPort
 
 log = get_logger("process.run")
 
@@ -485,6 +486,7 @@ def run_process(
     *,
     event_bus: EventBus,
     registry: ProviderRegistry,
+    decisions: DecisionPort | None = None,
 ) -> tuple[StepReport, StepReport, StepReport]:
     """Run Phase 3: reclean + dedup + scrape + cleanup.
 
@@ -502,6 +504,8 @@ def run_process(
         registry: Required :class:`ProviderRegistry` from the pipeline boot
             sequence. Owns provider instantiation for the scrape sub-step
             (DESIGN §6.1).
+        decisions: The decision queue's writer, given by the composition root, for the scrape
+            sub-step; ``None`` files no decision.
 
     Returns:
         Tuple of (clean_report, scrape_report, cleanup_report).
@@ -528,6 +532,7 @@ def run_process(
             interactive=interactive,
             event_bus=event_bus,
             registry=registry,
+            decisions=decisions,
         )
     except Exception as exc:
         log.exception("process_scrape_fatal", error=str(exc))

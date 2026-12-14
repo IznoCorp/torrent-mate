@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.nfo_generator import NFOGenerator
 
@@ -34,7 +35,6 @@ from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_METADATA_REFRESH,
     OP_MOVE,
-    record_destruction,
 )
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
@@ -347,7 +347,7 @@ def _find_largest_video(media_dir: Path) -> Path | None:
 
 
 def _write_nfo_journaled(
-    nfo_gen: NFOGenerator, xml: str, path: Path, journal_db: Path | None, run_uid: str | None = None
+    nfo_gen: NFOGenerator, xml: str, path: Path, journal: DestructionPort | None, run_uid: str | None = None
 ) -> None:
     """Write an NFO and, when it replaced a previous one, journal it once written.
 
@@ -355,14 +355,13 @@ def _write_nfo_journaled(
         nfo_gen: NFOGenerator used to write.
         xml: NFO content.
         path: Destination NFO.
-        journal_db: ``library.db`` holding the destructive journal. ``None`` journals nothing.
+        journal: ``app.db`` holding the destructive journal. ``None`` journals nothing.
         run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
     """
     replaced = path.exists()
     nfo_gen.write_nfo(xml, path)
-    if replaced and journal_db is not None:
-        record_destruction(
-            journal_db,
+    if replaced and journal is not None:
+        journal.record(
             op=OP_METADATA_REFRESH,
             path=path,
             actor=_JOURNAL_ACTOR,
@@ -435,7 +434,7 @@ def _rescrape_item(
     episode_default_name: str = "Episode",
     external_ids_json: str | None = None,
     force: bool = False,
-    journal_db: Path | None = None,
+    journal: DestructionPort | None = None,
     run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
@@ -464,7 +463,7 @@ def _rescrape_item(
         force: The item was targeted by id: its NFO is regenerated whatever the
             detectors find (unless *only* excludes the NFO), and an item left with
             nothing to do is reported skipped (``SKIP_ALREADY_OK``), never dropped.
-        journal_db: ``library.db`` whose destructive journal takes the files this
+        journal: ``app.db`` whose destructive journal takes the files this
             rescrape writes over or deletes. ``None`` journals nothing.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
@@ -598,7 +597,7 @@ def _rescrape_item(
                 _inject_db_external_ids(show_dict, external_ids_json)
                 xml = nfo_gen.generate_tvshow_nfo(show_dict)
             if not dry_run:
-                _write_nfo_journaled(nfo_gen, xml, nfo_path, journal_db, run_uid)
+                _write_nfo_journaled(nfo_gen, xml, nfo_path, journal, run_uid)
             actions.append(ACTION_NFO_REGENERATED)
             log.info("library_rescrape_nfo", title=title, dry_run=dry_run)
         except Exception as exc:
@@ -616,7 +615,7 @@ def _rescrape_item(
                 registry,
                 patterns,
                 dry_run,
-                journal_db=journal_db,
+                journal=journal,
                 run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,
@@ -647,7 +646,7 @@ def _rescrape_item(
             dry_run,
             actions,
             errors,
-            journal_db=journal_db,
+            journal=journal,
             run_uid=run_uid,
             unread=unread,
         )
@@ -789,7 +788,7 @@ def _rescrape_episode_nfos(
     dry_run: bool,
     actions: list[str],
     errors: list[str],
-    journal_db: Path | None = None,
+    journal: DestructionPort | None = None,
     run_uid: str | None = None,
     unread: list[Unread] | None = None,
 ) -> None:
@@ -810,7 +809,7 @@ def _rescrape_episode_nfos(
         dry_run: Preview without changes.
         actions: Appended with one ``episode_nfo_regenerated: <relative path>`` per file.
         errors: Appended with one message per file whose generation failed.
-        journal_db: ``library.db`` whose destructive journal takes each NFO written over.
+        journal: ``app.db`` whose destructive journal takes each NFO written over.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
     """
@@ -869,7 +868,7 @@ def _rescrape_episode_nfos(
             }
             if not dry_run:
                 xml = nfo_gen.generate_episode_nfo(episode_data, extract_stream_info(video))
-                _write_nfo_journaled(nfo_gen, xml, video.with_suffix(".nfo"), journal_db, run_uid)
+                _write_nfo_journaled(nfo_gen, xml, video.with_suffix(".nfo"), journal, run_uid)
             actions.append(f"{ACTION_EPISODE_NFO_REGENERATED}: {rel}")
             log.info("library_rescrape_episode_nfo", show=show_dir.name, nfo=rel, dry_run=dry_run)
         except Exception as exc:
@@ -885,7 +884,7 @@ def _rescrape_episodes(
     registry: ProviderRegistry,
     patterns: NamingPatterns,
     dry_run: bool,
-    journal_db: Path | None = None,
+    journal: DestructionPort | None = None,
     run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
@@ -906,7 +905,7 @@ def _rescrape_episodes(
         registry: ProviderRegistry to resolve the matched provider's client.
         patterns: NamingPatterns instance.
         dry_run: Preview without changes.
-        journal_db: ``library.db`` whose destructive journal takes each file the renames move
+        journal: ``app.db`` whose destructive journal takes each file the renames move
             and each sidecar they delete.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
@@ -962,9 +961,8 @@ def _rescrape_episodes(
         create_season_dirs(show_dir, season_dicts, patterns, dry_run)
 
         def journal_deletion(path: Path) -> None:
-            if journal_db is not None:
-                record_destruction(
-                    journal_db,
+            if journal is not None:
+                journal.record(
                     op=OP_DELETE,
                     path=path,
                     actor=_JOURNAL_ACTOR,
@@ -973,9 +971,8 @@ def _rescrape_episodes(
                 )
 
         def journal_move(source: Path, dest: Path) -> None:
-            if journal_db is not None:
-                record_destruction(
-                    journal_db,
+            if journal is not None:
+                journal.record(
                     op=OP_MOVE,
                     path=source,
                     actor=_JOURNAL_ACTOR,
@@ -1216,6 +1213,7 @@ def rescrape_library(
     run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
+    journal: DestructionPort | None = None,
 ) -> LibraryRescrapeResult:
     """Rescrape library items that need repair.
 
@@ -1255,6 +1253,8 @@ def rescrape_library(
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives what the run could not read: disks, folders, NFOs and the
             shows or seasons whose catalogue did not answer.
+        journal: The destructive journal, given by the composition root, that every file the rescrape
+            writes over or moves is recorded in; ``None`` records nothing (a preview).
 
     Returns:
         LibraryRescrapeResult with per-item actions. In a sandbox, an item outside
@@ -1319,7 +1319,7 @@ def rescrape_library(
                 episode_default_name=scraper_config.episode_default_name,
                 external_ids_json=external_ids_json,
                 force=item_id is not None,
-                journal_db=config.indexer.db_path,
+                journal=journal,
                 run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,

@@ -80,26 +80,27 @@ def _iso_to_epoch(raw: object) -> int | None:
         return None
 
 
-def _runs_by_release(indexer_conn: sqlite3.Connection) -> dict[str, dict[str, int]]:
-    """Indexes ``{release name: {stage: epoch}}`` from the run journal.
+def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, dict[str, int]]:
+    """Indexes ``{release name: {stage: epoch}}`` from the run journal (``pipeline_run`` of ``app.db``).
 
     Each run's ingest stage names, in its ``reasons``, the releases it copied; the same
     run then scraped them. The release name therefore ties a torrent to its run, and
     that run's per-stage instants date its journey.
 
     Args:
-        indexer_conn: An open connection on ``library.db``.
+        runs_conn: An open connection on ``app.db``.
 
     Returns:
-        The index by release name; empty on a read error.
+        The index by release name.
+
+    Raises:
+        sqlite3.Error: The run journal cannot be read. It is not an empty index: a check that cannot
+            read its source must fail, never report that nothing is repairable.
     """
     index: dict[str, dict[str, int]] = {}
-    try:
-        rows = indexer_conn.execute(
-            "SELECT steps_json FROM pipeline_run WHERE steps_json IS NOT NULL ORDER BY started_at ASC"
-        ).fetchall()
-    except sqlite3.Error:
-        return index
+    rows = runs_conn.execute(
+        "SELECT steps_json FROM pipeline_run WHERE steps_json IS NOT NULL ORDER BY started_at ASC"
+    ).fetchall()
     for (steps_json,) in rows:
         try:
             steps = json.loads(steps_json)
@@ -126,7 +127,7 @@ def _runs_by_release(indexer_conn: sqlite3.Connection) -> dict[str, dict[str, in
 
 def collect_gaps(
     acquire_conn: sqlite3.Connection,
-    indexer_conn: sqlite3.Connection,
+    runs_conn: sqlite3.Connection,
     ingest_tracker: dict[str, dict[str, object]] | None = None,
 ) -> list[Gap]:
     """Confronts every journey with its sources and returns the REPAIRABLE gaps.
@@ -136,15 +137,18 @@ def collect_gaps(
 
     Args:
         acquire_conn: A connection on ``acquire.db``.
-        indexer_conn: A connection on ``library.db`` (the run journal).
+        runs_conn: A connection on ``app.db`` (the run journal).
         ingest_tracker: ``ingested_torrents.json`` already loaded, or None.
 
     Returns:
         The repairable gaps, in journey order.
+
+    Raises:
+        sqlite3.Error: The run journal cannot be read.
     """
     acquire_conn.row_factory = sqlite3.Row
     tracker = {k.lower(): v for k, v in (ingest_tracker or {}).items()}
-    runs = _runs_by_release(indexer_conn)
+    runs = _runs_by_release(runs_conn)
 
     obligations: dict[str, int] = {}
     for row in acquire_conn.execute("SELECT info_hash, added_at FROM seed_obligation"):
@@ -219,9 +223,9 @@ def main() -> int:
     from personalscraper.conf.loader import load_config
 
     config = load_config()
-    acquire_path, indexer_path = config.acquire.db_path, config.indexer.db_path
-    if acquire_path is None or not acquire_path.exists() or indexer_path is None or not indexer_path.exists():
-        print("acquire.db or library.db not found", file=sys.stderr)
+    acquire_path, app_path = config.acquire.db_path, config.app_db_path
+    if acquire_path is None or not acquire_path.exists() or not app_path.exists():
+        print("acquire.db or app.db not found", file=sys.stderr)
         return 2
 
     tracker: dict[str, dict[str, object]] = {}
@@ -230,12 +234,12 @@ def main() -> int:
     except (OSError, ValueError):
         pass
 
-    acquire_conn, indexer_conn = _open_ro(str(acquire_path)), _open_ro(str(indexer_path))
+    acquire_conn, runs_conn = _open_ro(str(acquire_path)), _open_ro(str(app_path))
     try:
-        gaps = collect_gaps(acquire_conn, indexer_conn, tracker)
+        gaps = collect_gaps(acquire_conn, runs_conn, tracker)
     finally:
         acquire_conn.close()
-        indexer_conn.close()
+        runs_conn.close()
 
     if args.json:
         print(json.dumps([asdict(g) for g in gaps], indent=2, ensure_ascii=False))

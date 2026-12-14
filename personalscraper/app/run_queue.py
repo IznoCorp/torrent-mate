@@ -27,8 +27,9 @@ import random
 import time
 from collections.abc import Callable
 
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter, RunErrorCode
+from personalscraper.pipeline_history import PipelineRunWriter
 
 log = get_logger(__name__)
 

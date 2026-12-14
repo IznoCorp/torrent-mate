@@ -12,7 +12,7 @@ Covers the scenarios required by DESIGN §4 and sub-phase 1.3 plan:
 - Fail-soft: a broken DB path never raises — the method logs a warning and returns.
 
 The DB is created from **every** real migration of
-``personalscraper/indexer/migrations/``, as the indexer leaves a library index.
+``personalscraper/app/store/migrations/``, as the application leaves ``app.db``.
 """
 
 from __future__ import annotations
@@ -24,10 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.event_bus import EventBus
+from personalscraper.core.app_store import APP_MIGRATIONS_DIR, ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.db import apply_migrations, open_db
-from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter
 
 # ---------------------------------------------------------------------------
@@ -36,14 +34,26 @@ from personalscraper.scraper.decision_writer import DecisionWriteError, Decision
 
 
 def _create_db(db_path: Path) -> None:
-    """Create a library index migrated to the latest version, ``scrape_decision`` included.
+    """Create an ``app.db`` migrated to the latest version, ``scrape_decision`` included.
 
     Args:
         db_path: Path to the on-disk SQLite database file to create.
     """
-    conn = open_db(db_path, event_bus=EventBus())
-    apply_migrations(conn, LIBRARY_MIGRATIONS_DIR)
-    conn.close()
+    ensure_app_schema(db_path)
+
+
+def _unusable_store(tmp_path: Path) -> Path:
+    """A store path the writer can neither open nor create: its parent is a file.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Returns:
+        The path of an ``app.db`` under a regular file.
+    """
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x")
+    return blocker / "app.db"
 
 
 def _select_row(db_path: Path, decision_id: int) -> dict | None:
@@ -97,7 +107,7 @@ class TestDecisionWriterUpsert:
 
     def test_upsert_inserts_pending_row_with_epoch_timestamps(self, tmp_path: Path) -> None:
         """After ``upsert()`` a new row exists with ``status='pending'`` and epoch timestamps."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -135,7 +145,7 @@ class TestDecisionWriterUpsert:
         The web enqueue path uses this id to open the resolution deck on the
         freshly enqueued decision.
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -166,7 +176,7 @@ class TestDecisionWriterUpsert:
 
     def test_upsert_with_nullable_fields_none(self, tmp_path: Path) -> None:
         """``extracted_year=None`` and ``run_uid=None`` are stored as NULL."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -189,7 +199,7 @@ class TestDecisionWriterUpsert:
 
     def test_upsert_nfc_dedup_same_row_no_duplicate(self, tmp_path: Path) -> None:
         """Same path supplied in NFD form updates the SAME row (NFC normalization)."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -234,7 +244,7 @@ class TestDecisionWriterUpsert:
 
     def test_upsert_refreshes_pending_row(self, tmp_path: Path) -> None:
         """Calling ``upsert()`` on an existing pending row refreshes its fields."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -282,7 +292,7 @@ class TestDecisionWriterUpsertNonResurrection:
 
     def test_upsert_does_not_resurrect_dismissed_row(self, tmp_path: Path) -> None:
         """A dismissed row is NOT revived — status stays dismissed, candidates unchanged."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -324,7 +334,7 @@ class TestDecisionWriterUpsertNonResurrection:
 
     def test_upsert_does_not_resurrect_resolved_row(self, tmp_path: Path) -> None:
         """A resolved row is NOT overwritten by a subsequent upsert."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -371,7 +381,7 @@ class TestDecisionWriterUpsertNonResurrection:
         the default) keeps the F07 protection — asserted by
         ``test_upsert_does_not_resurrect_resolved_row``.
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -417,7 +427,7 @@ class TestDecisionWriterUpsertNonResurrection:
         stale resolution fields; resolved/dismissed rows (operator verdicts)
         are still never resurrected (separate tests above).
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -476,7 +486,7 @@ class TestDecisionWriterMarkSupersededOrphans:
 
     def test_orphans_superseded_missing_paths(self, tmp_path: Path) -> None:
         """Pending rows whose staging path is gone are marked superseded."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -534,7 +544,7 @@ class TestDecisionWriterMarkSupersededOrphans:
 
     def test_orphans_leaves_non_pending_alone(self, tmp_path: Path) -> None:
         """Only pending rows are tested; resolved/dismissed rows are untouched."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -591,7 +601,7 @@ class TestDecisionWriterResolve:
         'resolved', populates resolution_json with a dict containing provider,
         provider_id, and via, and sets resolved_at to a positive epoch timestamp.
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -620,7 +630,7 @@ class TestDecisionWriterResolve:
 
     def test_resolve_default_via(self, tmp_path: Path) -> None:
         """When ``via`` is omitted, it defaults to ``'pick'``."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -644,7 +654,7 @@ class TestDecisionWriterResolve:
 
     def test_resolve_search_override(self, tmp_path: Path) -> None:
         """``via='search_override'`` is recorded correctly."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -677,7 +687,7 @@ class TestDecisionWriterDismiss:
 
     def test_dismiss_sets_status(self, tmp_path: Path) -> None:
         """After ``dismiss()`` the row has ``status='dismissed'``."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -701,7 +711,7 @@ class TestDecisionWriterDismiss:
 
     def test_dismiss_preserves_other_fields(self, tmp_path: Path) -> None:
         """Dismissing does not alter ``created_at``, ``candidates_json``, etc."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
 
@@ -736,7 +746,7 @@ class TestDecisionWriterFailSoft:
 
     def test_upsert_bad_db_path_does_not_raise(self, tmp_path: Path) -> None:
         """Pointing at a non-existent directory does not raise."""
-        writer = DecisionWriter(tmp_path / "nonexistent" / "library.db")
+        writer = DecisionWriter(tmp_path / "nonexistent" / "app.db")
         # Must not raise.
         writer.upsert(
             staging_path="/some/path",
@@ -750,7 +760,7 @@ class TestDecisionWriterFailSoft:
 
     def test_upsert_dropped_table_does_not_raise(self, tmp_path: Path) -> None:
         """Dropping the table before upsert does not raise."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         # Drop the table to simulate schema mismatch.
         conn = sqlite3.connect(str(db_path), isolation_level=None)
@@ -773,7 +783,7 @@ class TestDecisionWriterFailSoft:
 
     def test_mark_superseded_orphans_bad_db_path_does_not_raise(self, tmp_path: Path) -> None:
         """Pointing at a non-existent directory does not raise."""
-        writer = DecisionWriter(tmp_path / "nonexistent" / "library.db")
+        writer = DecisionWriter(tmp_path / "nonexistent" / "app.db")
         # Must not raise.
         writer.mark_superseded_orphans()
 
@@ -783,19 +793,19 @@ class TestDecisionWriterFailSoft:
         The operator-verdict path must never silently report success when the
         status write could not land.
         """
-        writer = DecisionWriter(tmp_path / "nonexistent" / "library.db")
+        writer = DecisionWriter(_unusable_store(tmp_path))
         with pytest.raises(DecisionWriteError):
             writer.resolve(1, provider="tmdb", provider_id=1)
 
     def test_dismiss_bad_db_path_raises(self, tmp_path: Path) -> None:
         """F29 — dismiss is fail-loud: a DB error raises DecisionWriteError."""
-        writer = DecisionWriter(tmp_path / "nonexistent" / "library.db")
+        writer = DecisionWriter(_unusable_store(tmp_path))
         with pytest.raises(DecisionWriteError):
             writer.dismiss(1)
 
     def test_resolve_non_pending_returns_false(self, tmp_path: Path) -> None:
         """F28/F34 — resolve of a non-pending row returns False, leaves it unchanged."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
         writer.upsert("/p", "movie", "T", 2020, "mid_band", "[]", None)
@@ -808,7 +818,7 @@ class TestDecisionWriterFailSoft:
 
     def test_dismiss_non_pending_returns_false(self, tmp_path: Path) -> None:
         """F28/F33 — dismiss of a resolved row returns False, preserves resolution."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = DecisionWriter(db_path)
         writer.upsert("/p", "movie", "T", 2020, "mid_band", "[]", None)
@@ -837,10 +847,10 @@ class TestDecisionWriterFailSoft:
 
 
 def test_upsert_writes_nothing_on_a_newer_store(tmp_path: Path) -> None:
-    """A ``library.db`` past the last library migration gets no decision row and keeps its version."""
-    db_path = tmp_path / "library.db"
+    """An ``app.db`` past the last app migration gets no decision row and keeps its version."""
+    db_path = tmp_path / "app.db"
     _create_db(db_path)
-    newer = max(int(p.name.split("_")[0]) for p in LIBRARY_MIGRATIONS_DIR.glob("*.sql")) + 1
+    newer = max(int(p.name.split("_")[0]) for p in APP_MIGRATIONS_DIR.glob("*.sql")) + 1
     with sqlite3.connect(str(db_path)) as conn:
         conn.execute(f"PRAGMA user_version = {newer}")
     conn.close()

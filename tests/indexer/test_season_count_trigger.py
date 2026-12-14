@@ -4,7 +4,7 @@ Covers:
 - Trigger increments episode_count on INSERT.
 - Trigger decrements episode_count on DELETE.
 - Trigger handles episode move between seasons (UPDATE OF season_id).
-- Migration backfill corrects pre-existing drift.
+- (The old chain's one-shot backfill went with it: the baseline starts from the triggers.)
 - Idempotent re-apply (second apply_migrations is a no-op).
 """
 
@@ -17,22 +17,6 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations, open_db
 
 _MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
-
-
-def _apply_scripts_through(conn: sqlite3.Connection, up_to_version: int) -> None:
-    """Apply migration scripts 001..up_to_version manually via executescript.
-
-    Args:
-        conn: An open :class:`sqlite3.Connection`.
-        up_to_version: Apply scripts with version <= this number.
-    """
-    scripts = sorted(_MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql"))
-    for script in scripts:
-        version = int(script.name.split("_", 1)[0])
-        if version > up_to_version:
-            break
-        sql = script.read_text(encoding="utf-8")
-        conn.executescript(sql)
 
 
 def _seed_show_and_season(conn: sqlite3.Connection, episode_count: int = 0) -> tuple[int, int]:
@@ -121,36 +105,6 @@ class TestSeasonCountTrigger:
         s2_count = conn.execute("SELECT episode_count FROM season WHERE id = ?", (s2_id,)).fetchone()[0]
         assert s1_count == 0
         assert s2_count == 1
-
-    def test_migration_008_backfills_existing_drift(self, tmp_path: Path) -> None:
-        """One-shot backfill corrects season.episode_count=99 to 3 when 3 episodes exist."""
-        db_path = tmp_path / "lib.db"
-        conn = sqlite3.connect(str(db_path), isolation_level=None)
-        conn.execute("PRAGMA foreign_keys=ON")
-
-        # Apply migrations 001-007 only (skip 008).
-        _apply_scripts_through(conn, up_to_version=7)
-        conn.execute("PRAGMA user_version = 7")
-
-        _show_id, season_id = _seed_show_and_season(conn, episode_count=99)
-        for ep_num in range(1, 4):
-            conn.execute(
-                "INSERT INTO episode (season_id, number) VALUES (?, ?)",
-                (season_id, ep_num),
-            )
-
-        # Verify drift exists before migration 008.
-        row = conn.execute("SELECT episode_count FROM season WHERE id = ?", (season_id,)).fetchone()
-        assert row[0] == 99
-
-        # Apply migration 008.
-        apply_migrations(conn, _MIGRATIONS_DIR)
-
-        # Drift must be corrected.
-        row = conn.execute("SELECT episode_count FROM season WHERE id = ?", (season_id,)).fetchone()
-        assert row[0] == 3
-
-        conn.close()
 
     def test_idempotent_re_apply(self, tmp_path: Path) -> None:
         """Second apply_migrations call is a no-op — triggers are not duplicated."""

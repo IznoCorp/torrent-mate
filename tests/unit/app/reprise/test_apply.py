@@ -116,7 +116,9 @@ def _stores(world: World) -> dict[str, object]:
         table: sorted(_acquire(world, f"SELECT * FROM {table}"), key=repr)  # noqa: S608
         for table in _ACQUIRE_TABLES
     }
-    held["destructive_op"] = _query(world.index.db, "SELECT ts, op, path, actor, detail, run_uid FROM destructive_op")
+    held["destructive_op"] = _query(
+        world.config.app_db_path, "SELECT ts, op, path, actor, detail, run_uid FROM destructive_op"
+    )
     held["media_item"] = _query(world.index.db, "SELECT id, date_created FROM media_item ORDER BY id")
     held["ingested"] = json.loads(tracker_file(world.config.paths.data_dir).read_text(encoding="utf-8"))
     return held
@@ -263,6 +265,8 @@ def test_a_run_cut_after_a_line_and_run_again_gives_the_same_stores(
     rich.config.acquire.db_path.unlink()
     tracker_file(rich.config.paths.data_dir).unlink()
     rich.index.db.write_bytes(library)
+    with closing(sqlite3.connect(rich.config.app_db_path, isolation_level=None)) as conn:
+        conn.execute("DELETE FROM destructive_op")  # the journal lives in app.db: back to before the first run
 
     write_line = write_module._write_line
 
@@ -592,7 +596,7 @@ def test_every_carried_column_arrives_as_v0_held_it(ready: World) -> None:
     assert ready.config.acquire.db_path is not None
     for table, left_out in _NOT_COPIED.items():
         source, written = (
-            (v0.library, ready.index.db)
+            (v0.library, ready.config.app_db_path)
             if table == "destructive_op"
             else (
                 v0.acquire,
@@ -688,7 +692,7 @@ def test_a_value_only_the_domain_refuses_ends_its_line_alone(ready: World, line:
 
     for plan in (_dry(ready), _apply(ready)):
         assert _of(plan, table)[label] == (End.CANNOT, Reason.INVALID_VALUE, False)
-    assert _query(ready.index.db, "SELECT path FROM destructive_op") == [("/invented/after",)]
+    assert _query(ready.config.app_db_path, "SELECT path FROM destructive_op") == [("/invented/after",)]
 
 
 def test_a_journey_whose_follow_cannot_be_carried(ready: World) -> None:

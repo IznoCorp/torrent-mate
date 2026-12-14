@@ -1,4 +1,4 @@
-"""Run-history writer for the ``pipeline_run`` table (indexer migration 011).
+"""Run-history writer for the ``pipeline_run`` table of ``app.db`` (k9 P17a).
 
 Writes a durable, queryable record of every pipeline execution — one row per
 run with per-step timing data stored as a JSON array in ``steps_json``.
@@ -7,8 +7,8 @@ The writer is **fail-soft**: every method wraps its DB work in a try/except,
 logs a warning on failure, and never raises.  A history-write error must
 never abort the pipeline.  It never creates an empty DB itself: a missing file is brought to the
 current schema once per process through
-:func:`~personalscraper.indexer.db.ensure_library_schema` (under the indexer's lock), and a store
-that cannot be ensured is the named ``pipeline_history.library_db_unavailable`` error, logged once.
+:func:`~personalscraper.core.app_store.connect_for_write` (under the short migration lock), and a store
+that cannot be ensured is the named ``core.app_store.unavailable`` error, logged once.
 
 Each method opens a short-lived ``sqlite3`` connection (open → write →
 commit → close), matching the indexer's connection conventions (WAL pragmas
@@ -44,14 +44,11 @@ import sqlite3
 import time
 from collections.abc import Mapping
 from dataclasses import asdict
-from enum import StrEnum
 from pathlib import Path
 
-from personalscraper.core.sqlite import refuse_newer_schema
-from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.db import IndexerLockError, ensure_library_schema
-from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
-from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.core.app_store import AppStoreUnavailable, connect_for_write
+from personalscraper.core.run_history_port import RunErrorCode, RunHistoryUnavailable
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
@@ -85,9 +82,6 @@ _FINALIZE_CODED_SQL = (
     "WHERE run_uid = ?"
 )
 
-#: Library DB paths this process failed to ensure: reported once, then every write skips silently.
-_UNENSURABLE: set[Path] = set()
-
 
 def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
     """Shape the reason codes of a step for ``steps_json``, saying what the cap cut.
@@ -107,21 +101,6 @@ def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
     return [asdict(reason) for reason in reasons]
 
 
-class RunErrorCode(StrEnum):
-    """Why a run failed when the engine itself says so: a closed set the interface words.
-
-    It is the contract's ``RunDetail.errorCode``.
-
-    An exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.
-    Each code travels with its facts (``error_params``), so the interface words them in the
-    reader's language.
-    """
-
-    QUEUE_TIMEOUT = "queue_timeout"
-    REQUEUE_TIMEOUT = "requeue_timeout"
-    STEP_TIMEOUT = "step_timeout"
-
-
 class _DbMissing(Exception):
     """The run-history DB file does not exist: a named condition, never a file created empty."""
 
@@ -134,52 +113,39 @@ class PipelineRunWriter:
     fail-soft — they catch and log exceptions without re-raising.
 
     Args:
-        db_path: Path to the indexer SQLite database (``library.db``).
+        db_path: Path to the environment's ``app`` store (``Config.app_db_path``).
     """
 
     def __init__(self, db_path: Path) -> None:
         """Store the DB path.
 
         Args:
-            db_path: Path to the indexer SQLite database.
+            db_path: Path to the ``app`` store.
         """
         self._db_path = db_path
 
     def _connect(self) -> sqlite3.Connection:
-        """Open the existing DB for writing — never create it.
+        """Open the existing DB for writing — never create it empty.
 
-        A missing file is first brought to the current schema, once per process, by
-        :func:`~personalscraper.indexer.db.ensure_library_schema` under the indexer's lock: a
-        plain ``sqlite3.connect`` would create an EMPTY file that every write then fails on. A
-        store that cannot be ensured is logged ONCE as ``pipeline_history.library_db_unavailable``
-        and refused silently afterwards; a lock timeout is not memoised (that write is skipped and logged,
-        the next one tries again). A store already at head is a no-op.
+        :func:`~personalscraper.core.app_store.connect_for_write` brings a missing file to the current
+        schema once per process, under the short migration lock: a plain ``sqlite3.connect`` would
+        create an EMPTY file that every write then fails on. A store that cannot be ensured is logged
+        once there as ``core.app_store.unavailable`` and refused silently afterwards.
 
         Returns:
             An open connection, with the newer-schema guard and the PRAGMAs applied.
 
         Raises:
             _DbMissing: The DB file does not exist and could not be ensured.
-            sqlite3.Error: The DB cannot be opened.
+            sqlite3.Error: The DB cannot be opened or used (:class:`~personalscraper.core.app_store.AppStoreUnavailable`
+                is one).
         """
-        if not self._db_path.exists():
-            if self._db_path in _UNENSURABLE:
-                raise _DbMissing(str(self._db_path))
-            try:
-                ensure_library_schema(self._db_path)
-            except Exception as exc:
-                # A lock timeout is transient (a scan holds the lock): skip this write, retry on the next.
-                if not isinstance(exc, IndexerLockError):
-                    _UNENSURABLE.add(self._db_path)
-                log.error(
-                    "pipeline_history.library_db_unavailable", db_path=str(self._db_path), error=str(exc), exc_info=True
-                )
-                raise _DbMissing(str(self._db_path)) from exc
-        # mode=rw: SQLite itself refuses to create the file if it vanishes between the check and here.
-        conn = sqlite3.connect(f"{self._db_path.resolve().as_uri()}?mode=rw", uri=True, isolation_level=None)
-        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-        apply_pragmas(conn)
-        return conn
+        try:
+            return connect_for_write(self._db_path)
+        except AppStoreUnavailable as exc:
+            if self._db_path.exists():
+                raise  # a file that cannot be used is a failure of the write, logged as such by the caller
+            raise _DbMissing(str(self._db_path)) from exc
 
     # ------------------------------------------------------------------
     # Public API
@@ -231,7 +197,7 @@ class PipelineRunWriter:
             )
             conn.commit()
         except _DbMissing:
-            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
+            pass  # already logged once by _connect as core.app_store.unavailable
         except Exception:
             log.warning(
                 "pipeline_history.insert_failed",
@@ -292,7 +258,7 @@ class PipelineRunWriter:
             conn.commit()
             return True
         except _DbMissing:
-            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+            return False  # already logged once by _connect as core.app_store.unavailable
         except Exception:
             log.warning("pipeline_history.insert_settled_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
             return False
@@ -323,7 +289,7 @@ class PipelineRunWriter:
             )
             conn.commit()
         except _DbMissing:
-            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
+            pass  # already logged once by _connect as core.app_store.unavailable
         except Exception:
             log.warning(
                 "pipeline_history.update_pid_failed",
@@ -451,7 +417,7 @@ class PipelineRunWriter:
             )
             conn.commit()
         except _DbMissing:
-            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
+            pass  # already logged once by _connect as core.app_store.unavailable
         except Exception:
             log.warning(
                 "pipeline_history.update_step_failed",
@@ -477,10 +443,9 @@ class PipelineRunWriter:
     ) -> None:
         """Finalize a pipeline run by setting ``ended_at`` and ``outcome``.
 
-        The *output_tail* parameter is additive (migration 012) and stores the
-        last 64 KiB of command output for maintenance actions. *error_code* and
-        *error_params* are additive too (migration 019): the code is written beside the
-        error text, which stays the English line of the log.
+        The *output_tail* parameter stores the last 64 KiB of command output for maintenance
+        actions. *error_code* and *error_params* are written beside the error text, which stays
+        the English line of the log.
 
         Args:
             run_uid: Unique run identifier.
@@ -513,7 +478,7 @@ class PipelineRunWriter:
                 )
             conn.commit()
         except _DbMissing:
-            pass  # already logged once by _connect as pipeline_history.library_db_unavailable
+            pass  # already logged once by _connect as core.app_store.unavailable
         except Exception:
             log.warning(
                 "pipeline_history.finalize_failed",
@@ -565,7 +530,7 @@ class PipelineRunWriter:
             conn.commit()
             return closed > 0
         except _DbMissing:
-            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+            return False  # already logged once by _connect as core.app_store.unavailable
         except Exception:
             log.warning("pipeline_history.close_abandoned_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
             return False
@@ -575,6 +540,35 @@ class PipelineRunWriter:
             except Exception:
                 pass
 
+    def _read(self, sql: str, params: tuple[object, ...]) -> list[tuple[object, ...]]:
+        """Run one read of ``pipeline_run`` on a read-only connection (``mode=ro``, ``query_only``).
+
+        It can neither write nor create the store: a store that does not exist holds no row.
+
+        Args:
+            sql: The statement.
+            params: Its parameters.
+
+        Returns:
+            The rows; none when the store does not exist.
+
+        Raises:
+            RunHistoryUnavailable: The store cannot be read (locked past the busy timeout, corrupt, unmigrated).
+        """
+        if not self._db_path.exists():
+            return []
+        try:
+            conn = connect_read_only(self._db_path, isolation_level=None)
+        except sqlite3.Error as exc:
+            raise RunHistoryUnavailable(str(exc)) from exc
+        try:
+            conn.execute("PRAGMA busy_timeout=5000")
+            return [tuple(row) for row in conn.execute(sql, params).fetchall()]
+        except sqlite3.Error as exc:
+            raise RunHistoryUnavailable(str(exc)) from exc
+        finally:
+            conn.close()
+
     def running_runs(self) -> list[tuple[str, int | None]]:
         """Read every row still ``running`` with its process id — a read that raises, as :meth:`outcome`.
 
@@ -582,23 +576,18 @@ class PipelineRunWriter:
             ``(run_uid, pid)`` per row; none when the store does not exist.
 
         Raises:
-            IndexUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
+            RunHistoryUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
         """
-        if not self._db_path.exists():
-            return []
-        try:
-            with LibraryIndex(self._db_path).reader() as reader:
-                return reader.running_runs()
-        except sqlite3.Error as exc:
-            raise IndexUnavailable(str(exc)) from exc
+        rows = self._read("SELECT run_uid, pid FROM pipeline_run WHERE outcome = 'running' ORDER BY started_at, id", ())
+        return [(str(uid), None if pid is None else int(str(pid))) for uid, pid in rows]
 
     def outcome(self, run_uid: str) -> str | None:
         """Read the outcome of one run's row — a read of this writer that raises, as :meth:`running_runs`.
 
         A supervisor settling a silent worker must tell « no row » from « unreadable now »: a
         locked or broken store is retried, never taken for a missing row, so this read is not
-        fail-soft. It goes through the library's read view (``mode=ro`` and ``query_only``): it
-        can neither write nor create the store, and a store that does not exist holds no row.
+        fail-soft. It is read-only (``mode=ro`` and ``query_only``): it can neither write nor create
+        the store, and a store that does not exist holds no row.
 
         Args:
             run_uid: Unique run identifier.
@@ -607,12 +596,7 @@ class PipelineRunWriter:
             The row's ``outcome`` (``'running'`` while unfinished); ``None`` when no row has that uid.
 
         Raises:
-            IndexUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
+            RunHistoryUnavailable: If the store cannot be read (locked past the busy timeout, corrupt, unmigrated).
         """
-        if not self._db_path.exists():
-            return None
-        try:
-            with LibraryIndex(self._db_path).reader() as reader:
-                return reader.run_outcome(run_uid)
-        except sqlite3.Error as exc:
-            raise IndexUnavailable(str(exc)) from exc
+        rows = self._read("SELECT outcome FROM pipeline_run WHERE run_uid = ?", (run_uid,))
+        return None if not rows or rows[0][0] is None else str(rows[0][0])

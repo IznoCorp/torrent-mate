@@ -59,7 +59,7 @@ class TestMigration026:
 
         apply_migrations(conn, MIGRATIONS_DIR)
 
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 36  # the full chain: 026 to 036 applied
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 37  # the full chain: 026 to 037 applied
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"catalogue_show", "catalogue_episode"} <= tables
 

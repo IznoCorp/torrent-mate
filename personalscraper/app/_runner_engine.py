@@ -57,10 +57,11 @@ import redis as _redis
 
 from personalscraper.app.errors import AppConflict, AppRefusal
 from personalscraper.app.run_queue import wait_in_visible_queue
+from personalscraper.core.app_store import APP_MIGRATIONS_DIR
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
-from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter, RunErrorCode
+from personalscraper.pipeline_history import PipelineRunWriter
 
 log = get_logger(__name__)
 
@@ -436,7 +437,7 @@ def reserve_run_row(
     after spawn, matching the R8 pattern.
 
     Args:
-        db_path: Absolute path to ``library.db``.
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
         run_uid: The unique run identifier reserved by the caller.
         kind: Run kind discriminator (``'maintenance'`` for every detached runner).
         command: The ``command`` column value (e.g. ``'library-clean'``).
@@ -466,7 +467,7 @@ def reserve_run_row(
 
     reserve_pid = os.getpid() if pid is None else pid
     conn = sqlite3.connect(str(db_path), isolation_level=None)
-    refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+    refuse_newer_schema(conn, APP_MIGRATIONS_DIR)
     try:
         apply_pragmas(conn)
         conn.row_factory = sqlite3.Row

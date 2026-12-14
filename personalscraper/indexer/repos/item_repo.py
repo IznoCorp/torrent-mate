@@ -650,9 +650,9 @@ def upsert(
     folder owner (*existing_id*): the folder's own row is healed to the
     canonical title whichever lookup found it.
 
-    On a row found by id, the year backfill below is skipped when another row
-    of the same stored title already holds the incoming year (it would break
-    ``UNIQUE(title, kind, year)``): the found row keeps its ``NULL`` year.
+    The title path never takes another folder's row for the incoming one when a provider names another id
+    on each side (:func:`_same_work`): two films of the same title, kind and year are two rows, told apart by their ids
+    (K2, ``UNIQUE(title, kind, year)`` went with the baseline).
 
     The title path performs a SELECT-then-UPDATE-or-INSERT keyed by the canonicalised title
     (:func:`_canonical_title` strips a trailing `` (YYYY)``), the kind, and a
@@ -744,13 +744,24 @@ def upsert(
     if existing is not None and existing.id == existing_id and existing.title != canonical:
         # The folder's own row is healed to the canonical title, whichever
         # lookup found it; a row found by id outside the folder keeps its
-        # stored title. OR IGNORE: a row already holding the canonical (title,
-        # kind, year) is a duplicate the merge command resolves; the update
-        # must not fail.
-        conn.execute("UPDATE OR IGNORE media_item SET title = ? WHERE id = ?", (canonical, existing.id))
+        # stored title.
+        conn.execute("UPDATE media_item SET title = ? WHERE id = ?", (canonical, existing.id))
     if existing is None:
         matched_by = "title"
         existing = get_by_title_kind_year(conn, canonical, row.kind, row.year)
+        if existing is not None and existing.id != existing_id and not _same_work(existing, row):
+            # The same title, kind and year, and a provider naming another id on each side, in another
+            # folder than the row's own: two films (a remake sharing its original's year, a homonym) that
+            # nothing but their ids tells apart (K2). The folder's own row is not concerned: one folder
+            # holds one film, so another id on it is the NFO's correction and updates that row.
+            log.info(
+                "indexer.item.title_match_id_conflict",
+                owner_id=existing.id,
+                title=canonical,
+                kind=row.kind,
+                year=row.year,
+            )
+            existing = None
     if existing is not None:
         # A year-less incoming item is ambiguous only when it matched an
         # *explicit*-year row (no year-less row existed to absorb it) while
@@ -777,21 +788,7 @@ def upsert(
         # written at INSERT only, so an item whose artwork changed after its
         # first indexing kept a stale artwork_json forever (prod: 28 items
         # reported poster-less while their posters sat on disk).
-        # A row found by id may share its title with another row that already
-        # holds the incoming year (a remake with another id): backfilling it
-        # would break UNIQUE(title, kind, year), so the year stays NULL. The
-        # title path never meets this — the exact-year row would have won.
-        year_taken = (
-            matched_by_id
-            and existing.year is None
-            and row.year is not None
-            and conn.execute(
-                "SELECT 1 FROM media_item WHERE title = ? AND kind = ? AND year = ? AND id != ?",
-                (existing.title, row.kind, row.year, existing.id),
-            ).fetchone()
-            is not None
-        )
-        if existing.year is None and row.year is not None and not year_taken:
+        if existing.year is None and row.year is not None:
             # Heal a year-less survivor by backfilling the first explicit year
             # seen, so a later *different*-year remake splits into its own row
             # instead of being absorbed by the NULL-year "merge magnet".

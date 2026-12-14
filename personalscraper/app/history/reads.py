@@ -1,6 +1,8 @@
 """The history's read model (K8 DESIGN § 2.3): a page of runs, and one run with its reason codes.
 
-``pipeline_run`` of ``library.db`` stays the record until K9 (T-1), read through the indexer's view.
+``pipeline_run`` of ``app.db`` is the record (k9 P17a, T-1), read through
+:mod:`~personalscraper.app.history.run_reader`; ``library.db`` is read only for the display titles
+of the media the runs name.
 A page costs one statement, whatever its length. The quiet jobs' successful passes are left out of the
 list (O-5) and stay readable as the last pass of their schedule.
 
@@ -24,15 +26,15 @@ from typing import Final
 
 from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.history.passages import TUNNEL_COMMAND
-from personalscraper.app.library.listing import library_unavailable, open_reader
+from personalscraper.app.history.run_reader import PipelineStepRecord as PipelineStepRecord
+from personalscraper.app.history.run_reader import RunHistoryIndex, RunRow
+from personalscraper.app.library.listing import library_unavailable
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
-from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, RunRow
-
-# Re-exported: a read answers these, and the v1 interface reaches the engine through the application only.
-from personalscraper.indexer.library_view import PipelineStepRecord as PipelineStepRecord
+from personalscraper.core.run_history_port import RunErrorCode as RunErrorCode
+from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import RunErrorCode as RunErrorCode
 from personalscraper.reports.reasons import ReasonParam as ReasonParam
 from personalscraper.reports.reasons import StepReasonCode as StepReasonCode
 
@@ -365,14 +367,21 @@ def _no_running() -> tuple[RunRow, ...]:
 class RunHistory:
     """The history of one environment's runs, read-only."""
 
-    def __init__(self, library_db: Path, running: Callable[[], tuple[RunRow, ...]] = _no_running) -> None:
-        """Name the index; nothing is opened yet.
+    def __init__(
+        self,
+        app_db: Path,
+        library_db: Path | None = None,
+        running: Callable[[], tuple[RunRow, ...]] = _no_running,
+    ) -> None:
+        """Name the stores; nothing is opened yet.
 
         Args:
-            library_db: Path of ``library.db``.
-            running: The runs climbing that ``library.db`` holds no row of yet: the tunnel requests.
+            app_db: Path of ``app.db``, which holds ``pipeline_run``.
+            library_db: Path of ``library.db``, read for the display titles; ``None`` leaves every subject as recorded.
+            running: The runs climbing that ``pipeline_run`` holds no row of yet: the tunnel requests.
         """
-        self._index = LibraryIndex(library_db)
+        self._runs = RunHistoryIndex(app_db)
+        self._index = None if library_db is None else LibraryIndex(library_db)
         self._running = running
 
     def page(
@@ -407,7 +416,7 @@ class RunHistory:
         running = sorted(climbing, key=lambda row: row.started_at, reverse=not ascending)
         head = [] if ascending else running[offset : offset + limit]
         try:
-            with self._index.reader() as reader:
+            with self._runs.reader() as reader:
                 rows, total = reader.history_page(
                     kind=None if kind == RunKindFilter.ALL else str(kind),
                     ascending=ascending,
@@ -415,7 +424,7 @@ class RunHistory:
                     offset=offset - min(offset, len(running)) if not ascending else offset,
                     quiet_commands=QUIET_COMMANDS,
                 )
-        except (IndexUnavailable, sqlite3.Error) as exc:
+        except (RunHistoryUnavailable, sqlite3.Error) as exc:
             log.error("app.history.unreadable", error=type(exc).__name__, reason=str(exc))
             return HistoryPage(runs=(), total=0, degraded=True)
         tail: list[RunRow] = []
@@ -443,7 +452,7 @@ class RunHistory:
             ``{folder name: title}`` for the subjects naming the folder of exactly one medium.
         """
         names = {subject for subject in subjects if subject}
-        if not names:
+        if not names or self._index is None:
             return {}
         try:
             with self._index.reader() as reader:
@@ -462,14 +471,16 @@ class RunHistory:
             The run; ``None`` when no run has that uid.
 
         Raises:
-            AppUnavailable: ``library.unavailable`` when the history cannot be read, ``library.db`` or,
-                for a run it holds no row of, ``app.db``.
+            AppUnavailable: ``library.unavailable`` when the history cannot be read, ``pipeline_run`` or,
+                for a run it holds no row of, the tunnel requests.
         """
-        with open_reader(self._index) as reader:
-            try:
+        try:
+            with self._runs.reader() as reader:
                 row = reader.run(run_uid)
-            except sqlite3.Error as exc:
-                raise library_unavailable(IndexUnavailable(str(exc))) from exc
+        except RunHistoryUnavailable as exc:
+            raise library_unavailable(exc) from exc
+        except sqlite3.Error as exc:
+            raise library_unavailable(RunHistoryUnavailable(str(exc))) from exc
         if row is None:
             try:
                 climbing = self._running()

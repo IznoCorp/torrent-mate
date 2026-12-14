@@ -80,8 +80,11 @@ def connect_read_only(db_path: Path, **connect_args: Any) -> sqlite3.Connection:
 
     Raises:
         sqlite3.Error: The store cannot be opened, or is no database; the first error when the
-            retry fails too.
+            retry fails too; *db_path* is not a :class:`~pathlib.Path`.
     """
+    if not isinstance(db_path, Path):
+        # A configuration double hands a mock where a path is expected: its text would name a file here.
+        raise sqlite3.OperationalError(f"the store's file is not a path: {type(db_path).__name__}")
     try:
         return _open(db_path, "ro", connect_args)
     except sqlite3.OperationalError as first:
