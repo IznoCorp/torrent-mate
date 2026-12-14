@@ -135,8 +135,7 @@ _DRY_RUN_STYLE: dict[str, str] = {
 # their whole subprocess lifetime — acquired by the CLI command itself where it
 # already does, by the runner otherwise. Ground truth (read from each CLI
 # source): exactly four library commands self-acquire, and only in their live
-# (apply) mode (``library-keep-best-copy`` is not one of them: its deletion holds
-# its folders' locks and reads the writer, it takes no ``pipeline.lock``):
+# (apply) mode:
 #
 #   library-clean         — acquires when ``--apply``          (library/maintenance.py)
 #   library-validate      — acquires when ``--fix --apply``    (library/maintenance.py)
@@ -144,8 +143,14 @@ _DRY_RUN_STYLE: dict[str, str] = {
 #   library-rescrape-item — always acquires (it has no dry run) (library/analyze.py)
 #
 # The runner must NOT acquire for these: the child's own ``acquire_lock`` would
-# observe the runner's live pid and exit 1 ("Another instance is running"). For
-# every other live (non-dry-run) write/destructive action the engine acquires the
+# observe the runner's live pid and exit 1 ("Another instance is running").
+#
+# ``library-keep-best-copy`` takes no ``pipeline.lock`` any more: its deletion holds the library
+# folder lock of every folder it deletes and reads who writes (app/library/deleting.py), and a file
+# held by the runner would read as a writer against it. It stays in the set below for that reason:
+# the runner leaves the file alone for it, as for the four above, and only probes it.
+#
+# For every other live (non-dry-run) write/destructive action the engine acquires the
 # lock before spawning the child and releases it on every exit path.
 
 _CLI_SELF_LOCKING: frozenset[str] = frozenset(
@@ -154,6 +159,7 @@ _CLI_SELF_LOCKING: frozenset[str] = frozenset(
         "library-validate",
         "library-rescrape",
         "library-rescrape-item",
+        "library-keep-best-copy",
         "scrape-resolve",
     }
 )
