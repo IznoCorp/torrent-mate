@@ -17,7 +17,7 @@ from personalscraper.app.tunnels.kernels import RungRefused
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.i18n import Language, use_language
+from personalscraper.i18n import Language, t, use_language
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.verify import run as verify_run
 from personalscraper.verify.events import VerifyItemDone
@@ -25,8 +25,12 @@ from personalscraper.verify.run import run_verify, verify_one
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 from tests.unit.app.tunnels.test_kernels import _kernels, _tunnel
 
-# What the French catalogue says of a missing video and of a folder not named « Title (Year) ».
-_FRENCH = ("Aucun fichier vidéo", "ne respecte pas le format")
+# What the French catalogue says of a missing video and of a folder not named « Title (Year) »,
+# read from it so the test retypes no French.
+_FRENCH = (
+    t("cli_verify.video_present.none_movie", language=Language.FR),
+    t("cli_verify.dir_naming.movie_mismatch", name="Inception", language=Language.FR),
+)
 
 
 @pytest.fixture
@@ -175,5 +179,22 @@ def test_the_rung_refusal_names_the_codes(config: Config) -> None:
 
     text = str(refused.value)
     assert text.startswith("verify blocked: ")
+    assert "dir_naming" in text and "video_present" in text
+    _assert_no_french(text)
+
+
+def test_the_dispatch_rung_refusal_names_the_codes(config: Config) -> None:
+    """A medium that no longer verifies when it would be filed is refused with the failed checks' codes.
+
+    Args:
+        config: The test's config.
+    """
+    folder = _blocked_movie(config)
+
+    with use_language(Language.FR), pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), folder)
+
+    text = str(refused.value)
+    assert text.startswith("verify blocked at dispatch: ")
     assert "dir_naming" in text and "video_present" in text
     _assert_no_french(text)
