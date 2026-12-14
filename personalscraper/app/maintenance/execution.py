@@ -5,8 +5,8 @@ The worker builds the command's argv from v1's typed catalogue, runs it as its c
 worker's to hold: for a live write it already holds it, and the child is told so
 (:data:`~personalscraper.lock.PARENT_LOCK_ENV`). A SIGTERM of the worker stops the child first, closes
 the row ``killed``, then leaves as :class:`ActionKilled`. What must not run (an action outside the
-catalogue, a dry run the command has no flag for, a live write with no lock, a destructive real run whose
-ask had no fresh successful dry run) is refused on its row, no child started.
+catalogue, a dry run the command has no flag for, a live write the supervisor did not admit, a destructive
+real run whose ask had no fresh successful dry run) is refused on its row, no child started.
 """
 
 from __future__ import annotations
@@ -161,14 +161,15 @@ def _stop_child(proc: subprocess.Popen[str]) -> None:
 
 
 def _refusal(
-    action: CatalogueAction | None, *, dry_run: bool, holds_lock: bool, db_path: Path, asked_at: float
+    action: CatalogueAction | None, *, dry_run: bool, admitted: bool, db_path: Path, asked_at: float
 ) -> str | None:
     """Why this action must not run, if it must not.
 
     Args:
         action: The catalogue's action; ``None`` when it knows none of that id.
         dry_run: The mode asked.
-        holds_lock: Whether the worker holds ``pipeline.lock``.
+        admitted: Whether the worker runs a pipeline-lane request the supervisor admitted: the writer's
+            exclusion is the admission's, so a live write that was not admitted is refused.
         db_path: ``library.db``, where the runs' history is.
         asked_at: The moment of the ask.
 
@@ -180,8 +181,8 @@ def _refusal(
     if dry_run:
         # Without a dry-run flag the command would write for real.
         return None if action.dry_run else "the action has no dry run"
-    if action.risk is not ActionRisk.RO and not holds_lock:
-        return "a live write needs pipeline.lock"
+    if action.risk is not ActionRisk.RO and not admitted:
+        return "a live write needs its admission"
     if action.risk is ActionRisk.DESTRUCTIVE:
         try:
             previewed = dry_run_succeeded(db_path, action.id, asked_at=asked_at)
@@ -211,7 +212,8 @@ def run_action(
         action_id: The action's id in v1's catalogue.
         dry_run: Preview the action without modifying anything.
         trigger: The request's trigger, the row's.
-        holds_lock: Whether the caller holds ``pipeline.lock`` for this action.
+        holds_lock: Whether the caller is a pipeline-lane worker the supervisor admitted, which holds
+            ``pipeline.lock`` for this action while the file lasts and is told to hand it to the child.
         asked_at: The moment the run was asked, which a destructive real run's dry run is read against.
         on_child: Told the child's process id as soon as it is spawned, before its first line is read
             (the worker records it on the request, which a worker killed outright leaves behind).
@@ -241,7 +243,7 @@ def run_action(
         if_absent=True,
     )
     action = CATALOGUE.get(action_id)
-    refusal = _refusal(action, dry_run=dry_run, holds_lock=holds_lock, db_path=db_path, asked_at=asked_at)
+    refusal = _refusal(action, dry_run=dry_run, admitted=holds_lock, db_path=db_path, asked_at=asked_at)
     if action is None or refusal is not None:
         log.error("maintenance_action_refused", run_uid=run_uid, command=action_id, reason=refusal)
         writer.finalize(run_uid, OUTCOME_ERROR, error=refusal)

@@ -21,21 +21,30 @@ Two-tier mutual-exclusion model (webui-ux phase 4, scoped scrape locking)
 
 Fail-closed ordering (do NOT invert): each side *creates its own claim BEFORE
 checking the other side*.  A global holder acquires ``pipeline.lock`` first, THEN
-checks the scrape dir; a resolve registers its item lock first, THEN checks
-``pipeline.lock``.  In any interleaving at most one side passes its check; if both
-race, both back off (safe — never both proceed).  A check-then-claim order would
+checks the scrape dir; a resolve registers its item lock first, THEN asks whether a
+writer runs (``writer_running``: the store's writer, ``pipeline.lock`` read beside it
+while the file lasts, :mod:`personalscraper.app.supervisor.hold`).  In any interleaving at
+most one side passes its check; if both race, both back off (safe — never both proceed).  A check-then-claim order would
 let both proceed, corrupting an item mid-dispatch.
 
 Tunnel workers (K4b) do not take ``pipeline.lock``: several run at once, so each takes a
 **per-staging-item** tunnel lock under ``<data_dir>/locks/tunnel/`` through
 :func:`acquire_tunnel_lock`, of the scrape-resolve family above (same naming, same
-claim-first-then-verify against ``pipeline.lock``). :func:`acquire_pipeline_lock` backs off
+claim-first-then-verify against the writer). :func:`acquire_pipeline_lock` backs off
 from a live tunnel lock as it does from a live resolve. Two tunnels filing onto one disk
 serialise on :func:`dispatch_disk_lock` (``<data_dir>/locks/disk/<disk_id>.lock``), which the
 batch never takes: it runs alone under ``pipeline.lock``.
 
+A tunnel's dispatch also takes the **library folder lock** of the folder it files into, inside the
+disk lock and before the copy (:func:`library_folder_lock`, ``<data_dir>/locks/library/<sha1(folder)>.lock``):
+a library deletion takes the locks of the folders it deletes and never a disk lock, so it waits for a tunnel
+filing into one of them and not for a tunnel filing another medium. The batch's dispatch takes none: it runs
+under ``pipeline.lock``, which the deletion's writer check sees.
+
 Lock order (a holder of several takes them in this order, never the reverse):
-``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``.
+``pipeline.lock > tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock > app.db.lock``.
+The lease and the admission are brief ``app.db`` transactions, leaves. A deletion takes folder locks only,
+never a disk lock: no cycle.
 
 A maintenance worker (K8) holds ``pipeline.lock`` for the command it runs as its child, and names
 itself in :data:`PARENT_LOCK_ENV`. Only the direct child of the named holder is believed. The command
@@ -51,7 +60,8 @@ import hashlib
 import math
 import os
 import signal
-from collections.abc import Iterator
+import unicodedata
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import FrameType
@@ -70,6 +80,9 @@ _TUNNEL_WAITS_SUBDIR = "waits"
 
 #: The dispatch disk locks' directory under ``<data_dir>/locks/``.
 _DISK_LOCKS_SUBDIR = "disk"
+
+#: The library folder locks' directory under ``<data_dir>/locks/``.
+_LIBRARY_LOCKS_SUBDIR = "library"
 
 #: The pid of the process that holds ``pipeline.lock`` for the command it runs as its child.
 PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
@@ -479,22 +492,27 @@ def _item_lock_path(staging_path: Path, locks_dir: Path) -> Path:
     return locks_dir / f"{digest}.lock"
 
 
-def _acquire_item_lock(staging_path: Path, pipeline_lock: Path, locks_dir: Path, backoff_event: str) -> Path | None:
-    """Register a per-staging-item lock in *locks_dir*, fail-closed against the pipeline.
+def _acquire_item_lock(
+    staging_path: Path, locks_dir: Path, backoff_event: str, writer_running: Callable[[], bool]
+) -> Path | None:
+    """Register a per-staging-item lock in *locks_dir*, fail-closed against the writer.
 
     Claim-first-then-verify: the item lock ``<sha1(str(staging_path))>.lock`` is acquired
-    FIRST, then the global ``pipeline.lock`` is checked; a live global holder makes the
-    just-acquired item lock released before returning.
+    FIRST, then *writer_running* is asked; a live writer makes the just-acquired item lock
+    released before returning. The writer is the store's (a pipeline-lane request the supervisor
+    admitted, a hand command holding the lease, a process holding ``pipeline.lock`` while that
+    lasts): this module stays engine-level and is told how to ask, never where.
 
     Args:
         staging_path: The staging directory of the item.
-        pipeline_lock: Path to the global ``pipeline.lock`` (read-checked only).
         locks_dir: The directory of the item locks (created if missing).
-        backoff_event: The log event naming the back-off from ``pipeline.lock``.
+        backoff_event: The log event naming the back-off from the writer.
+        writer_running: Whether a writer of the staging and the library is alive now. It is asked
+            once the claim is made; if it raises, the claim is released and the error goes on.
 
     Returns:
         The acquired item-lock path, or ``None`` when the same item is already locked or a
-        global pipeline holder is active.
+        writer is alive.
     """
     locks_dir.mkdir(parents=True, exist_ok=True)
     item_lock = _item_lock_path(staging_path, locks_dir)
@@ -503,29 +521,33 @@ def _acquire_item_lock(staging_path: Path, pipeline_lock: Path, locks_dir: Path,
         # The SAME staging item is already locked (identical lock name held by a
         # live process) — refuse the duplicate.
         return None
-    # Claim-first-then-verify: the item lock now exists on disk, so a pipeline
-    # holder starting concurrently will observe it in ITS post-claim check.  Only
-    # after claiming do we check the global lock — if a global holder already
-    # acquired pipeline.lock before we claimed, back off and release the item lock.
-    if is_lock_held(pipeline_lock):
+    # Claim-first-then-verify: the item lock now exists on disk, so a writer
+    # starting concurrently will observe it in ITS post-claim check.  Only
+    # after claiming do we ask for the writer — if one was admitted before we
+    # claimed, back off and release the item lock.
+    try:
+        writing = writer_running()
+    except BaseException:
         release_lock(item_lock)
-        log.warning(backoff_event, pipeline_lock=str(pipeline_lock))
+        raise
+    if writing:
+        release_lock(item_lock)
+        log.warning(backoff_event)
         return None
     return item_lock
 
 
 def acquire_scrape_resolve_lock(
     staging_path: Path,
-    pipeline_lock: Path,
+    writer_running: Callable[[], bool],
     scrape_locks_dir: Path,
 ) -> Path | None:
-    """Register a per-staging-item scrape lock, fail-closed against the pipeline.
+    """Register a per-staging-item scrape lock, fail-closed against the writer.
 
-    Claim-first-then-verify: acquire the per-item lock FIRST, then check the
-    global ``pipeline.lock``.  This ordering (never inverted) makes the mutual
-    exclusion with :func:`acquire_pipeline_lock` fail-closed — if a global holder
-    races us, at most one side passes its post-claim check; if both race, both
-    back off (safe).
+    Claim-first-then-verify: acquire the per-item lock FIRST, then ask whether a
+    writer runs.  This ordering (never inverted) makes the mutual exclusion with
+    the writer's claim fail-closed — if a writer races us, at most one side passes
+    its post-claim check; if both race, both back off (safe).
 
     The item lock name is ``<sha1(str(staging_path))>.lock`` so two resolves on
     DISTINCT staging paths take distinct locks (parallel), while a second resolve
@@ -534,18 +556,17 @@ def acquire_scrape_resolve_lock(
 
     Args:
         staging_path: The staging directory of the item being resolved.
-        pipeline_lock: Path to the global ``pipeline.lock`` (read-checked only —
-            never acquired here).
+        writer_running: Whether a writer of the staging and the library is alive
+            (read-checked only — nothing is acquired from it).
         scrape_locks_dir: The directory holding per-staging-item scrape locks
             (``<data_dir>/locks/scrape/``, created if missing).
 
     Returns:
         The acquired item-lock :class:`Path` on success; ``None`` when the same
-        item is already resolving, or when a global pipeline holder is active (in
-        which case the just-acquired item lock is released before returning so it
-        is never leaked).
+        item is already resolving, or when a writer is alive (in which case the
+        just-acquired item lock is released before returning so it is never leaked).
     """
-    return _acquire_item_lock(staging_path, pipeline_lock, scrape_locks_dir, "scrape_resolve_backoff_pipeline_held")
+    return _acquire_item_lock(staging_path, scrape_locks_dir, "scrape_resolve_backoff_pipeline_held", writer_running)
 
 
 def release_scrape_resolve_lock(item_lock: Path) -> None:
@@ -593,28 +614,28 @@ def tunnel_locks_dir_for(data_dir: Path) -> Path:
     return data_dir / "locks" / _TUNNEL_LOCKS_SUBDIR
 
 
-def acquire_tunnel_lock(staging_path: Path, pipeline_lock: Path, tunnel_locks_dir: Path) -> Path | None:
-    """Register a tunnel's per-staging-item lock, fail-closed against the pipeline.
+def acquire_tunnel_lock(staging_path: Path, writer_running: Callable[[], bool], tunnel_locks_dir: Path) -> Path | None:
+    """Register a tunnel's per-staging-item lock, fail-closed against the writer.
 
     The scrape-resolve family (:func:`acquire_scrape_resolve_lock`): the lock is
     ``<sha1(str(staging_path))>.lock`` in *tunnel_locks_dir*, claimed first and then
-    checked against ``pipeline.lock``. Tunnels on distinct items run in parallel; a
+    checked against the writer. Tunnels on distinct items run in parallel; a
     second tunnel on the same item is refused; a lock left by a dead worker is
     reclaimed. :func:`acquire_pipeline_lock` backs off while any tunnel lock is live.
 
     Args:
         staging_path: The staging directory of the tunnel's item.
-        pipeline_lock: Path to the global ``pipeline.lock`` (read-checked only —
-            never acquired here).
+        writer_running: Whether a writer of the staging and the library is alive
+            (read-checked only — nothing is acquired from it).
         tunnel_locks_dir: The directory holding the tunnel locks
             (``<data_dir>/locks/tunnel/``, created if missing).
 
     Returns:
         The acquired item-lock :class:`Path` on success; ``None`` when the same item
-        is already in a tunnel, or when a global pipeline holder is active (the
-        just-acquired item lock is then released before returning).
+        is already in a tunnel, or when a writer is alive (the just-acquired item lock
+        is then released before returning).
     """
-    return _acquire_item_lock(staging_path, pipeline_lock, tunnel_locks_dir, "tunnel_lock_backoff_pipeline_held")
+    return _acquire_item_lock(staging_path, tunnel_locks_dir, "tunnel_lock_backoff_pipeline_held", writer_running)
 
 
 def release_tunnel_lock(item_lock: Path) -> None:
@@ -784,3 +805,103 @@ def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
             log.info("dispatch.disk_lock_waiting", disk_id=disk_id)
             held.enter_context(db_lock(disk_locks_dir / disk_id, timeout=math.inf))
         yield
+
+
+def _library_locks_dir(data_dir: Path) -> Path:
+    """Return the directory of the library folder locks.
+
+    Args:
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``<data_dir>/locks/library``.
+    """
+    return data_dir / "locks" / _LIBRARY_LOCKS_SUBDIR
+
+
+def _library_folder_key(folder: Path) -> str:
+    """Return the name, without extension, of the lock file of one library folder.
+
+    The key is the sha1 of the folder's absolute path, normalised so that two spellings of one folder
+    share a lock: ``.`` and ``..`` collapsed, the Unicode form composed (NFC) and the case folded, the
+    library's disks being case-insensitive and macOS spelling accents in either form. A path is not
+    resolved through symlinks: the disk may be unmounted, and every caller names the folder as the
+    index and the dispatch do. Folding the case merges two folders that differ only by it on a
+    case-sensitive disk, which only makes them wait for each other.
+
+    Args:
+        folder: The library folder, a media folder on a disk.
+
+    Returns:
+        The hex digest naming its lock file.
+    """
+    normalised = unicodedata.normalize("NFC", os.path.normpath(os.path.abspath(folder))).casefold()
+    return hashlib.sha1(normalised.encode("utf-8"), usedforsecurity=False).hexdigest()
+
+
+@contextmanager
+def library_folder_lock(folder: Path, data_dir: Path, *, timeout: float) -> Iterator[None]:
+    """Hold the lock of one library folder for the ``with`` block.
+
+    A kernel flock on ``<data_dir>/locks/library/<sha1(folder)>.lock`` (a PID sidecar beside it), the
+    family of :func:`dispatch_disk_lock`: the kernel releases it when its holder dies, so a holder killed
+    outright never leaves the folder held and a reused pid means nothing. Two holders of one folder
+    serialise, holders of two folders do not wait for each other. A holder that finds the folder held
+    logs ``dispatch.library_folder_lock_waiting`` before it waits.
+
+    Args:
+        folder: The library folder to hold.
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+        timeout: Seconds to wait for a held folder; ``0`` fails at once, ``math.inf`` waits as long as
+            its holder lasts (a tunnel's dispatch, which waits for a deletion).
+
+    Yields:
+        ``None`` — the folder is held for the duration of the ``with`` block.
+
+    Raises:
+        SqliteLockError: The folder is still held by another process after ``timeout`` seconds.
+    """
+    locks_dir = _library_locks_dir(data_dir)
+    locks_dir.mkdir(parents=True, exist_ok=True)
+    path = locks_dir / _library_folder_key(folder)
+    with ExitStack() as held:
+        try:
+            held.enter_context(db_lock(path, timeout=0))
+        except SqliteLockError:
+            if timeout <= 0:
+                raise
+            log.info("dispatch.library_folder_lock_waiting", folder=str(folder))
+            held.enter_context(db_lock(path, timeout=timeout))
+        yield
+
+
+def any_library_folder_held(data_dir: Path) -> bool:
+    """Return ``True`` when a process holds the lock of any library folder (non-blocking probe).
+
+    As :func:`is_dispatch_disk_lock_held`, over every lock file of ``<data_dir>/locks/library/``: the
+    kernel's flock is the truth, never the pid a sidecar names. A shared flock is tried on each file
+    without waiting and given back at once; a holder that meets it in that instant waits as for any
+    other (:func:`library_folder_lock`).
+
+    Args:
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``True`` while a deletion or a tunnel's dispatch holds a library folder.
+    """
+    try:
+        lock_files = sorted(_library_locks_dir(data_dir).glob("*.lock"))
+    except OSError:
+        return False
+    for lock_file in lock_files:
+        try:
+            fd = os.open(lock_file, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)  # closing the descriptor gives back the shared flock it took
+    return False

@@ -19,6 +19,7 @@ import textwrap
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -311,8 +312,11 @@ class TestTheChildsPid:
         _script(
             monkeypatch,
             f"""
-            import os, pathlib, sqlite3, time
+            import os, pathlib, sqlite3, sys, time
+            deadline = time.monotonic() + 10
             while not pathlib.Path({str(gate)!r}).exists():
+                if time.monotonic() > deadline:
+                    sys.exit(1)  # the pid was never recorded: fail, never hang
                 time.sleep(0.01)
             conn = sqlite3.connect({str(db_path)!r})
             (child_pid,) = conn.execute("SELECT child_pid FROM run_request WHERE state = 'running'").fetchone()
@@ -328,6 +332,26 @@ class TestTheChildsPid:
         stored = store.runs.get(request.uid)
         assert stored is not None
         assert stored.child_pid == int(own)
+
+    def test_the_pid_is_recorded_when_the_child_spawns(self) -> None:
+        """The hook of the engine tells ``on_child`` the child's pid and raises nothing when no stop is pending."""
+        told: list[int] = []
+        switch = execution._KillSwitch({}, told.append)
+
+        switch.spawned(SimpleNamespace(pid=4321))  # type: ignore[arg-type] — the hook reads only the pid
+
+        assert told == [4321]
+
+    def test_the_pid_is_recorded_before_a_stop_asked_before_the_spawn_is_raised(self) -> None:
+        """A child stopped as it starts is still a spawned child: its pid is known before the stop is raised."""
+        told: list[int] = []
+        switch = execution._KillSwitch({}, told.append)
+        switch._on_sigterm(signal.SIGTERM, None)  # no child yet: the stop is kept for the spawn
+
+        with pytest.raises(execution.ActionKilled):
+            switch.spawned(SimpleNamespace(pid=4321))  # type: ignore[arg-type] — the hook reads only the pid
+
+        assert told == [4321]
 
     def test_a_job_runs_its_command_without_recording_a_child(
         self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
@@ -663,3 +687,31 @@ def test_a_killed_workers_command_keeps_the_lock_until_it_ends(
             _wait_until(lambda: _gone(int(pid_file.read_text())), "the command's end")
 
     assert not _lock(config).exists(), "the orphan left the lock it had taken over"
+
+
+class TestTheAdmission:
+    """A live write needs its admission: the pipeline lane's, the lane whose one request writes at a time."""
+
+    def test_a_live_write_asked_in_the_jobs_lane_is_refused_on_its_row(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The jobs lane admits many at once and excludes nothing: its body never writes for real."""
+        asked = _script(monkeypatch, "pass")
+        request = _running(store, "library-gc", dry_run=False, kind=RunKind.JOB)
+
+        assert _run(store, config, request) == worker.FAILED_EXIT
+
+        assert asked == []
+        row = _row(config, request.uid)
+        assert (row["outcome"], row["error"]) == ("error", "a live write needs its admission")
+
+    def test_a_live_write_admitted_in_the_pipeline_lane_runs(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Admitted as a maintenance request: the command runs."""
+        asked = _script(monkeypatch, "pass")
+        request = _running(store, "library-gc", dry_run=False)
+
+        assert _run(store, config, request) == 0
+
+        assert asked == [("library-gc", "{}", False)]

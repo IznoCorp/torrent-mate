@@ -305,7 +305,9 @@ class _World:
         Returns:
             The context.
         """
-        return TunnelRunContext(self.store.tunnels, kernels, self.data_dir, self.bus, self.clock)
+        return TunnelRunContext(
+            self.store.tunnels, kernels, self.data_dir, self.bus, self.clock, writer_running=lambda: False
+        )
 
     def tunnel(self) -> Tunnel:
         """Read the tunnel back.
@@ -1019,7 +1021,7 @@ def test_the_plex_check_holds_no_staging_folder_lock(world: _World, tmp_path: Pa
     tunnel.staging_path = str(old_folder)
     world.store.tunnels.save(tunnel)
     world.plex.scan(world.folder, _HELD)
-    held = acquire_tunnel_lock(old_folder, world.data_dir / "pipeline.lock", tunnel_locks_dir_for(world.data_dir))
+    held = acquire_tunnel_lock(old_folder, lambda: False, tunnel_locks_dir_for(world.data_dir))
     assert held is not None and held != tunnel_lock_key(_ID)
 
     try:
@@ -1072,7 +1074,13 @@ def test_a_kill_after_the_filing_blocks_the_check_which_a_relaunch_runs(world: _
     kernels: dict[Rung, Callable[..., None]] = {rung: lambda tunnel, medium: None for rung in Rung}
     kernels[Rung.DISPATCH] = dispatch
     context = TunnelRunContext(
-        world.store.tunnels, kernels, world.data_dir, world.bus, world.clock, killed=lambda: bool(filed)
+        world.store.tunnels,
+        kernels,
+        world.data_dir,
+        world.bus,
+        world.clock,
+        killed=lambda: bool(filed),
+        writer_running=lambda: False,
     )
 
     assert run_tunnel(_ID, context) is TunnelRunOutcome.KILLED

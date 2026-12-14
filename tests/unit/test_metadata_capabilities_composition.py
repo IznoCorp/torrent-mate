@@ -94,7 +94,7 @@ def test_tmdb_client_satisfies_capability(protocol: type[Protocol]) -> None:
 
 
 def test_tmdb_client_does_not_declare_id_validator() -> None:
-    """``TMDBClient`` does not inherit :class:`IDValidator` (no ``validate_id``)."""
+    """``TMDBClient`` does not inherit :class:`IDValidator` (``validate_id`` is structural, as on ``TVDBClient``)."""
     assert not _declares(TMDBClient, IDValidator)
 
 

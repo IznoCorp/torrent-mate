@@ -423,7 +423,7 @@ def real_commands():
         return None
     kept = {a.id: a for a in REGISTRY if a.id not in LEFT_OUT}
     for identifier, category in ADDED.items():
-        kept[identifier] = SimpleNamespace(id=identifier, category=category, risk="ro", title=identifier)
+        kept[identifier] = SimpleNamespace(id=identifier, category=category, risk="ro")
     return kept
 
 
@@ -853,15 +853,15 @@ async def main():
             panel = await pg.evaluate(PANEL)
             real_run = [a for a in panel["actions"] if "vrai" in a["text"]]
             journal.check(
-                f"« {action.title} » offers to run it blank FIRST",
+                f"« {action.id} » offers to run it blank FIRST",
                 any("blanc" in a["text"] for a in panel["actions"]),
                 str([a["text"] for a in panel["actions"]]))
             journal.check(
-                f"« {action.title} » cannot be run for real straight away",
+                f"« {action.id} » cannot be run for real straight away",
                 real_run and all(a["inert"] for a in real_run),
                 str([(a["text"], a["inert"]) for a in real_run]))
             journal.check(
-                f"« {action.title} » SAYS why it is held back",
+                f"« {action.id} » SAYS why it is held back",
                 real_run and all(a["why"] for a in real_run),
                 str([a["why"] for a in real_run]))
             await pg.evaluate("()=>closeSheet()")

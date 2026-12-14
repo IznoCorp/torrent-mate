@@ -60,6 +60,7 @@ from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import (
     NEEDS_TORRENT_CLIENT,
     PASS_COMMANDS,
@@ -661,8 +662,15 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         def killed() -> bool:
             return mark.exists()
 
+        read_writer = hold.reader(store, data_dir / "pipeline.lock")
+
+        def writer_running() -> bool:
+            return hold.excludes(read_writer())
+
         with events(config) as bus, _KillSwitch(killed) as switch, listening_for_filed(switch.filed):
-            blank = TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus)
+            blank = TunnelRunContext(
+                tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus, writer_running=writer_running
+            )
             try:
                 before = store.tunnels.get(tunnel_id)
                 # What it climbs from here is the passage the history records once it settles.
@@ -676,6 +684,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                         event_bus=bus,
                         killed=killed,
                         filing_settled=switch.filing_settled,
+                        writer_running=writer_running,
                     )
                     outcome = run_tunnel(tunnel_id, context, action=job.action)
                 # A climb that ended inside its dispatch (blocked there) still holds the machine's SIGTERM.
@@ -710,20 +719,15 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
 
 
 def _run_maintenance_action(
-    config: Config,
-    request: RunRequest,
-    job: MaintenanceJob,
-    *,
-    holds_lock: bool,
-    on_child: Callable[[int], object] | None = None,
+    config: Config, request: RunRequest, job: MaintenanceJob, *, on_child: Callable[[int], object] | None = None
 ) -> int:
     """Run *job*'s command as this worker's child, a SIGTERM stopping the child first.
 
     Args:
         config: Loaded configuration.
-        request: The request; its uid and trigger are the row's, its moment the dry run is read against.
+        request: The request; its uid and trigger are the row's, its moment the dry run is read against,
+            its lane says whether it was admitted as a writer (a live write is refused otherwise).
         job: The action and its mode.
-        holds_lock: Whether this worker holds ``pipeline.lock``.
         on_child: Told the child's process id at spawn.
 
     Returns:
@@ -740,7 +744,7 @@ def _run_maintenance_action(
             action_id=job.action,
             dry_run=job.dry_run,
             trigger=request.trigger.value,
-            holds_lock=holds_lock,
+            holds_lock=request.kind.lane is Lane.PIPELINE,
             asked_at=request.asked_at,
             on_child=on_child,
         )
@@ -767,9 +771,7 @@ def _run_maintenance(config: Config, settings: Settings, request: RunRequest, st
     if not isinstance(job, MaintenanceJob):
         log.error("worker.maintenance_unrunnable", uid=request.uid)
         return FAILED_EXIT
-    return _run_maintenance_action(
-        config, request, job, holds_lock=True, on_child=lambda pid: store.runs.record_child(request.uid, pid)
-    )
+    return _run_maintenance_action(config, request, job, on_child=lambda pid: store.runs.record_child(request.uid, pid))
 
 
 class _JobFailed(Exception):
@@ -793,7 +795,7 @@ def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
     """
     job = request.asked_job
     if isinstance(job, MaintenanceJob):
-        return _run_maintenance_action(config, request, job, holds_lock=False)
+        return _run_maintenance_action(config, request, job)
     body = SCHEDULED_JOBS[JobId(job.job)]
     code = FAILED_EXIT
     run_row = request_run_row(request.uid, trigger=request.trigger)
