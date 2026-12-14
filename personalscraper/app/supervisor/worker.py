@@ -128,6 +128,9 @@ Body = Callable[["Config", "Settings", RunRequest], int]
 #: A tunnel body: runs one tunnel request over the environment's ``app.db`` and returns its exit code.
 TunnelBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
 
+#: What runs a maintenance write: the body, and the store its child's pid goes to.
+MaintenanceBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
+
 #: Opens the engine's rung kernels for a tunnel's run, and closes what they hold after.
 KernelOpener = Callable[["Config", "Settings"], "AbstractContextManager[RungKernels]"]
 
@@ -715,7 +718,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
     return run_tunnel_request
 
 
-def _run_maintenance_action(config: Config, request: RunRequest, job: MaintenanceJob) -> int:
+def _run_maintenance_action(
+    config: Config, request: RunRequest, job: MaintenanceJob, *, on_child: Callable[[int], object] | None = None
+) -> int:
     """Run *job*'s command as this worker's child, a SIGTERM stopping the child first.
 
     Args:
@@ -723,6 +728,7 @@ def _run_maintenance_action(config: Config, request: RunRequest, job: Maintenanc
         request: The request; its uid and trigger are the row's, its moment the dry run is read against,
             its lane says whether it was admitted as a writer (a live write is refused otherwise).
         job: The action and its mode.
+        on_child: Told the child's process id at spawn.
 
     Returns:
         0 when the command succeeded, else :data:`FAILED_EXIT`.
@@ -740,18 +746,23 @@ def _run_maintenance_action(config: Config, request: RunRequest, job: Maintenanc
             trigger=request.trigger.value,
             holds_lock=request.kind.lane is Lane.PIPELINE,
             asked_at=request.asked_at,
+            on_child=on_child,
         )
     except ActionKilled:
         raise WorkerTerminated from None
 
 
-def _run_maintenance(config: Config, settings: Settings, request: RunRequest) -> int:
+def _run_maintenance(config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:
     """Run a maintenance write: the action's command, under the lock this worker holds.
+
+    The child's pid goes on the request at spawn, so a worker killed outright leaves the request
+    knowing which process still writes.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings (the command loads its own).
         request: The request; its job is the action.
+        store: The environment's ``app.db``, where the child's pid is recorded.
 
     Returns:
         The action's exit code; :data:`FAILED_EXIT` when the request names no action.
@@ -760,7 +771,7 @@ def _run_maintenance(config: Config, settings: Settings, request: RunRequest) ->
     if not isinstance(job, MaintenanceJob):
         log.error("worker.maintenance_unrunnable", uid=request.uid)
         return FAILED_EXIT
-    return _run_maintenance_action(config, request, job)
+    return _run_maintenance_action(config, request, job, on_child=lambda pid: store.runs.record_child(request.uid, pid))
 
 
 class _JobFailed(Exception):
@@ -852,7 +863,7 @@ class Bodies:
     rescrape: Body = field(default=_run_rescrape)
     acquisition: Body = field(default_factory=acquisition_body)
     tunnel: TunnelBody = field(default_factory=tunnel_body)
-    maintenance: Body = field(default=_run_maintenance)
+    maintenance: MaintenanceBody = field(default=_run_maintenance)
     job: Body = field(default=_run_job)
     cross_seed: CrossSeedBody = field(
         default_factory=lambda: cross_seed_body(partial(open_cross_seed, streaming=_streaming))
@@ -944,20 +955,16 @@ def request_run_row(
         """Open the row of *command* under the request's uid; finalize it on exit.
 
         Args:
-            config: Loaded configuration (``indexer.db_path`` hosts the row).
+            config: Loaded configuration (``app_db_path`` hosts the row).
             command: The command the row is recorded under.
 
         Yields:
-            The recorder; ``None`` when the configuration names no library store.
+            The recorder.
 
         Raises:
             BaseException: Whatever the block raised, after the row is finalized ``error``.
         """
-        db_path = config.indexer.db_path
-        if db_path is None:
-            yield None
-            return
-        writer = PipelineRunWriter(Path(db_path))
+        writer = PipelineRunWriter(config.app_db_path)
         writer.insert(
             uid,
             trigger=trigger.value,
@@ -1126,11 +1133,12 @@ def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRe
         return bodies.tunnel(config, settings, request, store)
     if request.kind is RunKind.CROSS_SEED:
         return bodies.cross_seed(config, settings, request, store)
+    if request.kind is RunKind.MAINTENANCE:
+        return bodies.maintenance(config, settings, request, store)
     by_kind = {
         RunKind.PIPELINE: bodies.pipeline,
         RunKind.RESCRAPE: bodies.rescrape,
         RunKind.ACQUISITION: bodies.acquisition,
-        RunKind.MAINTENANCE: bodies.maintenance,
         RunKind.JOB: bodies.job,
     }
     return by_kind[request.kind](config, settings, request)

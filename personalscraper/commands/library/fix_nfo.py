@@ -43,6 +43,7 @@ from typing import Literal
 import typer
 
 from personalscraper._fs_utils import is_apple_double
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
@@ -52,7 +53,7 @@ from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
-from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
+from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.io_utils import _atomic_write_bytes
 from personalscraper.logger import get_logger
@@ -265,6 +266,7 @@ def library_fix_nfo(
     # The maintenance runner names its run here (v0's and the v1 worker's alike); a fix typed by
     # hand has no run row, so its journal rows name none rather than a phantom uid.
     run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID") or None
+    journal = build_engine_ports(cfg).destruction
     trial: list[str] = []
     # The command reads the index's folders, not the disks: an absent disk would only look like absent NFOs.
     folders = [Path(row["dispatch_path"]) for row in rows]
@@ -419,8 +421,7 @@ def library_fix_nfo(
                 )
                 continue
             if bak_replaced:
-                record_destruction(
-                    db_path,
+                journal.record(
                     op=OP_METADATA_REFRESH,
                     path=bak_path,
                     actor="maintenance",
@@ -456,8 +457,7 @@ def library_fix_nfo(
                         error_type=type(unlink_exc).__name__,
                     )
                 continue
-            record_destruction(
-                db_path,
+            journal.record(
                 op=OP_METADATA_REFRESH,
                 path=nfo_path,
                 actor="maintenance",

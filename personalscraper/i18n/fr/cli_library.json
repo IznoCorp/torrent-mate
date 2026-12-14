@@ -139,14 +139,91 @@
     "db_path_not_configured": "indexer.db_path n'est pas configuré"
   },
   "doctor": {
+    "canonical": {
+      "table_missing": "Table media_item absente (base antérieure aux migrations)",
+      "empty": "Aucune ligne media_item — la médiathèque est vide",
+      "column_missing": "Colonne canonical_provider absente (base antérieure à la migration 005)",
+      "populated": "canonical_provider renseigné sur {{pct}} % des items ({{populated}}/{{total}})",
+      "low": "canonical_provider renseigné sur {{pct}} % des items — lancez library-init-canonical",
+      "low_detail": "renseignés={{populated}}, total={{total}}, seuil={{threshold}} %"
+    },
     "canonical_threshold_help": "Pourcentage minimal de lignes media_item dont canonical_provider doit être renseigné avant un WARN.",
+    "column_check": "Contrôle",
+    "column_detail": "Détail",
+    "column_message": "Message",
+    "column_status": "Statut",
     "command_help": "Exécute des contrôles de santé sur la base de données de l'indexeur de la\nmédiathèque.\n\nLance une série de contrôles ciblés : intégrité de la base, cohérence du\nschéma, cycle de vie des scan_run, retard de l'outbox, dérive de Merkle,\ncouverture de canonical-provider et chemins fantômes. Le format de sortie\nrespecte l'option globale ``--format``\n(``personalscraper --format json library-doctor``).\n\nLe code de sortie est 0 quand tous les contrôles passent (statut ok ou skip),\nnon nul dès qu'un contrôle est WARN ou FAIL.\n\nExemples :\n    personalscraper library-doctor\n    personalscraper --format json library-doctor\n    personalscraper library-doctor --repair-queue-threshold 50\n    personalscraper library-doctor --outbox-lag-threshold-s 7200",
     "config_help": "Chemin de config.json5 ou du dossier de configuration",
     "db_path_not_configured": "indexer.db_path n'est pas configuré",
+    "fk_orphans": {
+      "none": "Aucune ligne orpheline de clé étrangère",
+      "found": "{{number}} ligne(s) orpheline(s) de clé étrangère détectée(s)",
+      "found_detail": "échantillon : {{sample}}"
+    },
+    "foreign_keys": {
+      "enforced": "PRAGMA foreign_keys = 1 (appliquées)",
+      "disabled": "PRAGMA foreign_keys n'est pas à 1 — contraintes de clés étrangères désactivées",
+      "disabled_detail": "foreign_keys = {{value}}"
+    },
+    "index_outbox": {
+      "table_missing": "Table index_outbox absente (base antérieure aux migrations)",
+      "empty": "Aucune ligne index_outbox en attente (l'outbox est vide)",
+      "fresh": "La plus ancienne ligne d'outbox en attente a {{age}} s ({{limit}} s)",
+      "lagging": "La plus ancienne ligne index_outbox en attente a {{age}} s (seuil {{threshold}} s)",
+      "lagging_detail": "created_at le plus ancien = {{created_at}}, âge = {{age}} s"
+    },
+    "integrity": {
+      "raised": "PRAGMA integrity_check a levé une erreur",
+      "ok": "Intégrité de la base OK",
+      "not_ok": "PRAGMA integrity_check a renvoyé un résultat non ok"
+    },
+    "merkle": {
+      "unavailable": "detect_merkle_drift indisponible",
+      "failed": "Échec du contrôle merkle_drift (schéma pas prêt ?)",
+      "match": "Les racines Merkle correspondent pour tous les disques",
+      "drifted": "{{number}} disque(s) dont la racine Merkle a dérivé",
+      "drifted_detail": "ids des disques en dérive : {{disks}}"
+    },
+    "nfo": {
+      "table_missing": "Table item_issue absente (base antérieure aux migrations)",
+      "ok": "Tous les items ont un NFO valide.",
+      "missing": "{{number}} item(s) sans NFO valide — lancez `library-rescrape --only nfo` pour réparer."
+    },
     "outbox_lag_threshold_help": "Âge maximal en secondes de la plus ancienne ligne index_outbox en attente avant un WARN.",
     "overall": "Global : {{status}}  ({{checks}} contrôles, {{elapsed}} s)",
+    "phantom": {
+      "unavailable": "detect_path_missing indisponible",
+      "failed": "Échec du contrôle phantom_paths (schéma pas prêt ?)",
+      "none": "Aucun chemin fantôme détecté",
+      "found": "{{number}} chemin(s) fantôme(s) détecté(s) (chemins disparus du système de fichiers)",
+      "found_detail": "ids de chemins (10 premiers) : {{ids}}"
+    },
+    "repair_queue": {
+      "table_missing": "Table repair_queue absente (base antérieure aux migrations)",
+      "ok": "repair_queue en attente = {{number}} ({{limit}})",
+      "backlog": "Retard élevé de repair_queue : {{number}} lignes en attente (seuil {{threshold}})",
+      "backlog_detail": "en attente = {{number}}"
+    },
     "repair_queue_threshold_help": "Nombre maximal de lignes repair_queue en attente avant un WARN.",
-    "stuck_scan_threshold_help": "Délai en secondes au-delà duquel un scan_run en cours est considéré comme bloqué."
+    "schema_version": {
+      "table_missing": "Table schema_version absente (base antérieure aux migrations)",
+      "table_missing_detail": "user_version = {{user_version}}",
+      "matches": "schema_version correspond à user_version ({{version}})",
+      "diverges": "schema_version diverge de user_version",
+      "diverges_detail": "schema_version.max = {{schema_version}}, PRAGMA user_version = {{user_version}}"
+    },
+    "status_fail": "ÉCHEC",
+    "status_ok": "OK",
+    "status_skip": "IGNORÉ",
+    "status_warn": "ALERTE",
+    "stuck_scan": {
+      "table_missing": "Table scan_run absente (base antérieure aux migrations)",
+      "none": "Aucune ligne scan_run bloquée",
+      "found": "{{number}} ligne(s) scan_run bloquée(s) en 'running' depuis plus de {{threshold}} s",
+      "found_detail": "échantillon (id, mode, started_at) : {{sample}}"
+    },
+    "stuck_scan_threshold_help": "Délai en secondes au-delà duquel un scan_run en cours est considéré comme bloqué.",
+    "table_title": "Rapport de santé de la médiathèque"
   },
   "duplicates_by_id": {
     "command_help": "Signale les ids de fournisseur portés par deux lignes ou plus, ou par une\nligne répartie sur deux dossiers média.\n\nLecture seule. La sortie contient des codes et des nombres : par groupe, le\nfournisseur, l'id, le type et, pour chaque ligne, son ``item_id``, ses\n``live_files`` et le nombre de ``folders`` ; puis ``groups``, ``rows`` et\n``empty_rows`` (lignes ne portant aucun fichier actif).",

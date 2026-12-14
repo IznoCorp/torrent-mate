@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 
 from personalscraper.app.errors import AppUnavailable
+from personalscraper.app.history import run_reader
 from personalscraper.app.history.reads import RunHistory
-from personalscraper.indexer import library_view
-from personalscraper.indexer.db import ensure_library_schema
-from personalscraper.indexer.library_view import PipelineStepRecord, RunRow
+from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.unit.app.library.world import FixtureIndex
@@ -21,7 +21,7 @@ from tests.unit.app.library.world import FixtureIndex
 
 @pytest.fixture
 def db_path(tmp_path: Path) -> Path:
-    """A migrated ``library.db``.
+    """A migrated ``app.db``, which holds ``pipeline_run`` (k9 P17a).
 
     Args:
         tmp_path: The test's temporary directory.
@@ -29,8 +29,8 @@ def db_path(tmp_path: Path) -> Path:
     Returns:
         Its path.
     """
-    path = tmp_path / "library.db"
-    ensure_library_schema(path)
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
     return path
 
 
@@ -51,7 +51,7 @@ def _row(
     """Insert one ``pipeline_run`` row.
 
     Args:
-        db_path: ``library.db``.
+        db_path: ``app.db``.
         uid: The run's uid.
         started_at: When it started, epoch seconds.
         outcome: How it ended, or ``running``.
@@ -93,7 +93,7 @@ def test_twenty_rows_are_read_in_one_query(db_path: Path, monkeypatch: pytest.Mo
     for index in range(25):
         _row(db_path, f"run-{index:02d}", started_at=1000.0 + index, steps=[{"name": "sort", "status": "success"}])
     statements: list[str] = []
-    opened = library_view.connect_read_only
+    opened = run_reader.connect_read_only
 
     def traced(*args: Any, **kwargs: Any) -> sqlite3.Connection:
         """Open the connection and record every statement it runs.
@@ -105,7 +105,7 @@ def test_twenty_rows_are_read_in_one_query(db_path: Path, monkeypatch: pytest.Mo
         conn.set_trace_callback(statements.append)
         return conn
 
-    monkeypatch.setattr(library_view, "connect_read_only", traced)
+    monkeypatch.setattr(run_reader, "connect_read_only", traced)
 
     page = RunHistory(db_path).page(limit=20)
 
@@ -369,7 +369,9 @@ def test_an_unreadable_app_db_still_lists_the_rows_and_refuses_one_run_it_would_
         history.run("live")
 
 
-def test_a_passage_names_its_medium_by_the_display_title_not_the_folder_it_was_filed_in(tmp_path: Path) -> None:
+def test_a_passage_names_its_medium_by_the_display_title_not_the_folder_it_was_filed_in(
+    tmp_path: Path, db_path: Path
+) -> None:
     """Row 426: the subject a passage recorded is a folder name; the history says the title every screen says.
 
     The folder cannot spell the colon the NFO's title holds, so the same medium read two ways. The list, one
@@ -393,7 +395,7 @@ def test_a_passage_names_its_medium_by_the_display_title_not_the_folder_it_was_f
         ("follow", "Pluto", 1001.0),
         ("twin", "Twin (2020)", 1002.0),
     ):
-        _row(index.path, uid, started_at=at, command="tunnel", options_json=json.dumps({"subject": subject}))
+        _row(db_path, uid, started_at=at, command="tunnel", options_json=json.dumps({"subject": subject}))
 
     def climbing() -> tuple[RunRow, ...]:
         """The one tunnel request still climbing, filed in the same folder.
@@ -407,7 +409,7 @@ def test_a_passage_names_its_medium_by_the_display_title_not_the_folder_it_was_f
             ),
         )
 
-    history = RunHistory(index.path, running=climbing)
+    history = RunHistory(db_path, index.path, running=climbing)
 
     subjects = {run.run_uid: run.subject for run in history.page().runs}
     assert subjects == {

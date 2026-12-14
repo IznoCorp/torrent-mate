@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from personalscraper.core.event_bus import EventBus
@@ -24,6 +25,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import (
     _build_scrape_report,
     _has_unscraped_items,
@@ -31,6 +33,18 @@ from personalscraper.scraper.run import (
     run_scrape,
 )
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+
+def _decisions_of(config: Any) -> DecisionWriter | None:
+    """The decision writer the composition root would hand the scrape for *config*.
+
+    Args:
+        config: A test configuration; its ``app_db_path`` is a path, or ``None`` for no store.
+
+    Returns:
+        A writer over ``config.app_db_path``, or ``None`` when it is not a path.
+    """
+    return DecisionWriter(config.app_db_path) if isinstance(config.app_db_path, Path) else None
 
 
 def _make_settings() -> MagicMock:
@@ -246,7 +260,9 @@ class TestRunScrapeRepairCheckOsError:
         ):
             MockScraper.return_value.process_movies.return_value = []
             MockScraper.return_value.process_tvshows.return_value = []
-            report = run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            report = run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         # The fast-skip was bypassed because needs_movie_repair=True.
         MockScraper.assert_called_once()
@@ -269,7 +285,9 @@ class TestRunScrapeRepairCheckOsError:
         ):
             MockScraper.return_value.process_movies.return_value = []
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         MockScraper.assert_called_once()
 
@@ -289,7 +307,9 @@ class TestRunScrapeMissingDirBranches:
             patch("personalscraper.scraper.run.Scraper") as MockScraper,
         ):
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         MockScraper.return_value.process_movies.assert_not_called()
         MockScraper.return_value.process_tvshows.assert_called_once()
@@ -306,7 +326,9 @@ class TestRunScrapeMissingDirBranches:
             patch("personalscraper.scraper.run.Scraper") as MockScraper,
         ):
             MockScraper.return_value.process_movies.return_value = []
-            run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         MockScraper.return_value.process_movies.assert_called_once()
         MockScraper.return_value.process_tvshows.assert_not_called()
@@ -336,32 +358,18 @@ def test_build_scrape_report_unknown_skipped_action() -> None:
 # scrape-arbiter decision enqueue wiring (sub-phase 1.5b)
 # ---------------------------------------------------------------------------
 
-_MIGRATION_013_PATH = (
-    Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations" / "013_scrape_decision.sql"
-)
-
 
 def _create_decision_db(db_path: Path) -> None:
-    """Create a SQLite DB with the ``scrape_decision`` table.
+    """Create an ``app.db`` at the head, holding the ``scrape_decision`` table.
 
     Mirrors ``tests/scraper/test_decision_writer.py::_create_db``.
-    The migration 013 script references ``schema_version``; create that
-    table first, then run the full migration via ``executescript``.
 
     Args:
         db_path: Path to the on-disk SQLite database file to create.
     """
-    import sqlite3
+    from personalscraper.core.app_store import ensure_app_schema
 
-    from personalscraper.core.sqlite._pragmas import apply_pragmas
-
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY)")
-    conn.commit()
-    migration_sql = _MIGRATION_013_PATH.read_text(encoding="utf-8")
-    conn.executescript(migration_sql)
-    conn.close()
+    ensure_app_schema(db_path)
 
 
 class TestDecisionEnqueue:
@@ -386,7 +394,7 @@ class TestDecisionEnqueue:
 
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
 
         staging = tmp_path / "staging"
@@ -401,7 +409,7 @@ class TestDecisionEnqueue:
         settings = _make_settings()
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = db_path
+        config.app_db_path = db_path
 
         candidates = [
             DecisionCandidate(
@@ -438,6 +446,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         conn = sqlite3.connect(str(db_path))
@@ -478,7 +487,7 @@ class TestDecisionEnqueue:
         assert parsed[0]["provider_id"] == 27205
 
     def test_no_db_path_no_crash(self, tmp_path: Path) -> None:
-        """config.indexer.db_path is None → enqueue is skipped, no crash."""
+        """config.app_db_path is None → enqueue is skipped, no crash."""
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
         staging = tmp_path / "staging"
@@ -493,7 +502,7 @@ class TestDecisionEnqueue:
         settings = _make_settings()
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = None  # No DB → should skip gracefully
+        config.app_db_path = None  # No DB → should skip gracefully
 
         candidates = [
             DecisionCandidate(
@@ -523,6 +532,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         # Should return a valid StepReport without crashing.
@@ -540,7 +550,7 @@ class TestDecisionEnqueue:
         from personalscraper.core.sqlite._pragmas import apply_pragmas
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
 
         staging = tmp_path / "staging"
@@ -571,7 +581,7 @@ class TestDecisionEnqueue:
         settings = _make_settings()
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = db_path
+        config.app_db_path = db_path
 
         candidates = [
             DecisionCandidate(
@@ -601,6 +611,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         # Orphan row should be superseded.
@@ -623,7 +634,7 @@ class TestDecisionEnqueue:
 
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
 
         staging = tmp_path / "staging"
@@ -638,7 +649,7 @@ class TestDecisionEnqueue:
         settings = _make_settings()
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = db_path
+        config.app_db_path = db_path
 
         candidates = [
             DecisionCandidate(
@@ -668,6 +679,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         conn = sqlite3.connect(str(db_path))
@@ -833,7 +845,7 @@ class TestQueuedForDecisionReporting:
         settings = _make_settings()
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = None  # skip DB wiring
+        config.app_db_path = None  # skip DB wiring
 
         candidates = [
             DecisionCandidate(provider="tmdb", provider_id=1, title="Mid Movie", year=2024, score=0.65),
@@ -856,7 +868,7 @@ class TestQueuedForDecisionReporting:
         ):
             MockScraper.return_value.process_movies.return_value = [result]
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=bus, registry=MagicMock())
+            run_scrape(settings, config=config, event_bus=bus, registry=MagicMock(), decisions=_decisions_of(config))
 
         queued_events = [e for e in captured if e.status == "queued_for_decision"]
         assert len(queued_events) == 1, f"Expected 1 queued_for_decision event, got {len(queued_events)}"
@@ -886,7 +898,7 @@ class TestQueuedForDecisionReporting:
         settings = _make_settings()
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = None
+        config.app_db_path = None
 
         candidates = [
             DecisionCandidate(provider="tmdb", provider_id=10, title="Ambiguous Film", year=2023, score=0.85),
@@ -911,6 +923,7 @@ class TestQueuedForDecisionReporting:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         assert report.counts.get("queued_for_decision") == 1
@@ -939,6 +952,7 @@ class TestEnqueueCoherenceFixes:
                 dry_run=dry_run,
                 event_bus=bus or EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
     def _staged_config(self, tmp_path, db_path):
@@ -947,7 +961,7 @@ class TestEnqueueCoherenceFixes:
         (staging / "002-TVSHOWS").mkdir(parents=True)
         config = _make_config(tmp_path)
         config.paths.staging_dir = staging
-        config.indexer.db_path = db_path
+        config.app_db_path = db_path
         return config, staging
 
     def test_below_threshold_zero_candidates_still_enqueued(self, tmp_path: Path) -> None:
@@ -960,7 +974,7 @@ class TestEnqueueCoherenceFixes:
         """
         import sqlite3
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
         config, staging = self._staged_config(tmp_path, db_path)
         folder = staging / "001-MOVIES" / "Zzgarbled Xyz (2099)"
@@ -996,7 +1010,7 @@ class TestEnqueueCoherenceFixes:
 
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
         config, staging = self._staged_config(tmp_path, db_path)
         folder = staging / "001-MOVIES" / "Restored Film (2001)"
@@ -1050,7 +1064,7 @@ class TestEnqueueCoherenceFixes:
 
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
         # Pre-seed a pending row to prove dry-run also does not flip it to superseded.
         conn = sqlite3.connect(str(db_path))
@@ -1093,7 +1107,7 @@ class TestEnqueueCoherenceFixes:
         from personalscraper.core.event_bus import current_correlation_id
         from personalscraper.scraper.decision_candidate import DecisionCandidate
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_decision_db(db_path)
         config, staging = self._staged_config(tmp_path, db_path)
         folder = staging / "001-MOVIES" / "Correlated Film (2015)"

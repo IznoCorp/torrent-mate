@@ -1,0 +1,278 @@
+[
+ {
+  "type": "index",
+  "name": "idx_attr_key_value",
+  "table": "item_attribute",
+  "sql": "CREATE INDEX idx_attr_key_value ON item_attribute(key, value)"
+ },
+ {
+  "type": "index",
+  "name": "idx_deleted_at",
+  "table": "deleted_item",
+  "sql": "CREATE INDEX idx_deleted_at ON deleted_item(deleted_at)"
+ },
+ {
+  "type": "index",
+  "name": "idx_event_item_ts",
+  "table": "scan_event",
+  "sql": "CREATE INDEX idx_event_item_ts ON scan_event(item_id, ts)"
+ },
+ {
+  "type": "index",
+  "name": "idx_event_scan_event",
+  "table": "scan_event",
+  "sql": "CREATE INDEX idx_event_scan_event ON scan_event(scan_id, event)"
+ },
+ {
+  "type": "index",
+  "name": "idx_external_ids_imdb",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_external_ids_imdb ON media_item(json_extract(external_ids_json, '$.imdb.series_id'))"
+ },
+ {
+  "type": "index",
+  "name": "idx_external_ids_tmdb",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_external_ids_tmdb ON media_item(json_extract(external_ids_json, '$.tmdb.series_id'))"
+ },
+ {
+  "type": "index",
+  "name": "idx_external_ids_tvdb",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_external_ids_tvdb ON media_item(json_extract(external_ids_json, '$.tvdb.series_id'))"
+ },
+ {
+  "type": "index",
+  "name": "idx_file_deleted",
+  "table": "media_file",
+  "sql": "CREATE INDEX idx_file_deleted ON media_file(deleted_at) WHERE deleted_at IS NOT NULL"
+ },
+ {
+  "type": "index",
+  "name": "idx_file_enrich_pending",
+  "table": "media_file",
+  "sql": "CREATE INDEX idx_file_enrich_pending ON media_file(enriched_at) WHERE enriched_at IS NULL AND deleted_at IS NULL"
+ },
+ {
+  "type": "index",
+  "name": "idx_file_oshash",
+  "table": "media_file",
+  "sql": "CREATE INDEX idx_file_oshash ON media_file(oshash)"
+ },
+ {
+  "type": "index",
+  "name": "idx_file_release",
+  "table": "media_file",
+  "sql": "CREATE INDEX idx_file_release ON media_file(release_id)"
+ },
+ {
+  "type": "index",
+  "name": "idx_file_scan_gen",
+  "table": "media_file",
+  "sql": "CREATE INDEX idx_file_scan_gen ON media_file(scan_generation)"
+ },
+ {
+  "type": "index",
+  "name": "idx_item_category",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_item_category ON media_item(category_id)"
+ },
+ {
+  "type": "index",
+  "name": "idx_item_has_fanart",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_item_has_fanart ON media_item(has_fanart) WHERE has_fanart = 1"
+ },
+ {
+  "type": "index",
+  "name": "idx_item_has_poster",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_item_has_poster ON media_item(has_poster) WHERE has_poster = 1"
+ },
+ {
+  "type": "index",
+  "name": "idx_item_kind_sort",
+  "table": "media_item",
+  "sql": "CREATE INDEX idx_item_kind_sort ON media_item(kind, title_sort)"
+ },
+ {
+  "type": "index",
+  "name": "idx_outbox_pending",
+  "table": "index_outbox",
+  "sql": "CREATE INDEX idx_outbox_pending ON index_outbox(status, created_at) WHERE status='pending'"
+ },
+ {
+  "type": "index",
+  "name": "idx_path_disk_rel",
+  "table": "path",
+  "sql": "CREATE INDEX idx_path_disk_rel ON path(disk_id, rel_path)"
+ },
+ {
+  "type": "index",
+  "name": "idx_pending_disk",
+  "table": "pending_op",
+  "sql": "CREATE INDEX idx_pending_disk ON pending_op(disk_id)"
+ },
+ {
+  "type": "index",
+  "name": "idx_release_episode",
+  "table": "media_release",
+  "sql": "CREATE INDEX idx_release_episode ON media_release(episode_id)"
+ },
+ {
+  "type": "index",
+  "name": "idx_release_item",
+  "table": "media_release",
+  "sql": "CREATE INDEX idx_release_item ON media_release(item_id)"
+ },
+ {
+  "type": "index",
+  "name": "idx_repair_pending",
+  "table": "repair_queue",
+  "sql": "CREATE INDEX idx_repair_pending ON repair_queue(status, enqueued_at) WHERE status='pending'"
+ },
+ {
+  "type": "index",
+  "name": "idx_repair_pending_dedup",
+  "table": "repair_queue",
+  "sql": "CREATE UNIQUE INDEX idx_repair_pending_dedup\n  ON repair_queue (scope, scope_id)\n  WHERE status = 'pending'"
+ },
+ {
+  "type": "index",
+  "name": "idx_stream_kind_codec",
+  "table": "media_stream",
+  "sql": "CREATE INDEX idx_stream_kind_codec ON media_stream(kind, codec)"
+ },
+ {
+  "type": "index",
+  "name": "idx_stream_lang",
+  "table": "media_stream",
+  "sql": "CREATE INDEX idx_stream_lang ON media_stream(lang)"
+ },
+ {
+  "type": "table",
+  "name": "deleted_item",
+  "table": "deleted_item",
+  "sql": "CREATE TABLE deleted_item (\n  id          INTEGER PRIMARY KEY,\n  kind        TEXT NOT NULL CHECK(kind IN ('item','file','release')),\n  original_id INTEGER NOT NULL,\n  deleted_at  INTEGER NOT NULL,\n  reason      TEXT,\n  payload_json TEXT\n)"
+ },
+ {
+  "type": "table",
+  "name": "disk",
+  "table": "disk",
+  "sql": "CREATE TABLE disk (\n  id           INTEGER PRIMARY KEY,\n  uuid         TEXT NOT NULL UNIQUE,        -- volume UUID (from `diskutil info -plist`)\n  label        TEXT NOT NULL,               -- display label (e.g. Disk1)\n  mount_path   TEXT,                        -- current mount, may change\n  last_seen_at INTEGER,                     -- unix epoch seconds; NULL = never\n  merkle_root  TEXT,                        -- xxh3_64 hex; NULL until first scan\n  is_mounted   INTEGER NOT NULL DEFAULT 0 CHECK(is_mounted IN (0,1)),\n  unreachable_strikes INTEGER NOT NULL DEFAULT 0,\n  CHECK ((is_mounted = 0 AND mount_path IS NULL) OR (is_mounted = 1 AND mount_path IS NOT NULL))\n)"
+ },
+ {
+  "type": "table",
+  "name": "episode",
+  "table": "episode",
+  "sql": "CREATE TABLE episode (\n  id        INTEGER PRIMARY KEY,\n  season_id INTEGER NOT NULL REFERENCES season(id) ON DELETE CASCADE,\n  number    INTEGER NOT NULL CHECK(number >= 0),\n  title     TEXT,\n  UNIQUE(season_id, number)\n)"
+ },
+ {
+  "type": "table",
+  "name": "index_outbox",
+  "table": "index_outbox",
+  "sql": "CREATE TABLE index_outbox (\n  id           INTEGER PRIMARY KEY,\n  source       TEXT NOT NULL CHECK(source IN ('dispatch','scraper','trailers','scanner')),\n  op           TEXT NOT NULL CHECK(op IN ('move','nfo_write','artwork_write','trailer_download')),\n  payload_json TEXT NOT NULL,\n  created_at   INTEGER NOT NULL,\n  processed_at INTEGER,\n  status       TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','done','failed','deferred'))\n)"
+ },
+ {
+  "type": "table",
+  "name": "item_attribute",
+  "table": "item_attribute",
+  "sql": "CREATE TABLE item_attribute (\n  item_id INTEGER NOT NULL REFERENCES media_item(id) ON DELETE CASCADE,\n  key     TEXT NOT NULL,\n  value   TEXT,\n  PRIMARY KEY(item_id, key)\n)"
+ },
+ {
+  "type": "table",
+  "name": "item_issue",
+  "table": "item_issue",
+  "sql": "CREATE TABLE item_issue (\n  item_id INTEGER NOT NULL REFERENCES media_item(id) ON DELETE CASCADE,\n  type    TEXT NOT NULL,                    -- 'junk_files','ntfs_unsafe',...\n  detail  TEXT,\n  detected_at INTEGER NOT NULL,\n  PRIMARY KEY(item_id, type)\n)"
+ },
+ {
+  "type": "table",
+  "name": "media_file",
+  "table": "media_file",
+  "sql": "CREATE TABLE media_file (\n  id              INTEGER PRIMARY KEY,\n  release_id      INTEGER REFERENCES media_release(id) ON DELETE CASCADE,\n  path_id         INTEGER NOT NULL REFERENCES path(id) ON DELETE RESTRICT,\n  filename        TEXT NOT NULL,\n  size_bytes      INTEGER NOT NULL CHECK(size_bytes >= 0),\n  mtime_ns        INTEGER NOT NULL CHECK(mtime_ns >= 0),\n  ctime_ns        INTEGER,\n  oshash          TEXT,\n  xxh3_partial    TEXT,\n  xxh3_full       TEXT,\n  scan_generation INTEGER NOT NULL,\n  last_verified_at INTEGER NOT NULL,\n  enriched_at     INTEGER,\n  miss_strikes    INTEGER NOT NULL DEFAULT 0,\n  deleted_at      INTEGER,\n  UNIQUE(path_id, filename)\n)"
+ },
+ {
+  "type": "table",
+  "name": "media_item",
+  "table": "media_item",
+  "sql": "CREATE TABLE media_item (\n  id            INTEGER PRIMARY KEY,\n  kind          TEXT NOT NULL CHECK(kind IN ('movie','show')),\n  title         TEXT NOT NULL,\n  title_sort    TEXT NOT NULL,\n  original_title TEXT,\n  year          INTEGER,\n  category_id   TEXT NOT NULL,              -- ref logical category from config\n  nfo_status    TEXT CHECK(nfo_status IN ('missing','invalid','valid')),\n  artwork_json  TEXT,                       -- {poster:1,fanart:1,...}\n  date_created           INTEGER NOT NULL,  -- unix s\n  date_modified          INTEGER NOT NULL,  -- last index update\n  date_metadata_refreshed INTEGER,          -- last TMDB/TVDB scrape\n  is_locked     INTEGER NOT NULL DEFAULT 0, -- skip auto-rescrape if 1\n  preferred_lang TEXT NOT NULL DEFAULT 'fr'\n, has_poster INTEGER\n  GENERATED ALWAYS AS (json_extract(artwork_json, '$.poster')) VIRTUAL, has_fanart INTEGER\n  GENERATED ALWAYS AS (json_extract(artwork_json, '$.fanart')) VIRTUAL, external_ids_json TEXT NOT NULL DEFAULT '{}', ratings_json      TEXT, canonical_provider TEXT CHECK(canonical_provider IN ('tvdb', 'tmdb')), overview TEXT, poster_url TEXT, date_provider_read REAL)"
+ },
+ {
+  "type": "table",
+  "name": "media_release",
+  "table": "media_release",
+  "sql": "CREATE TABLE media_release (\n  id           INTEGER PRIMARY KEY,\n  item_id      INTEGER REFERENCES media_item(id) ON DELETE CASCADE,\n  episode_id   INTEGER REFERENCES episode(id) ON DELETE CASCADE,\n  quality      TEXT,                        -- '1080p','2160p','SD'\n  edition      TEXT,                        -- 'Director Cut','Extended'\n  primary_lang TEXT, episode_end_id INTEGER REFERENCES episode(id),\n  CHECK ((item_id IS NULL) <> (episode_id IS NULL)),\n  -- Two releases of the same work cannot share the same (quality, edition,\n  -- primary_lang) triple. NULLs are distinct in SQLite UNIQUE, so a partial\n  -- index handles the all-NULL default release case.\n  UNIQUE(item_id, episode_id, quality, edition, primary_lang)\n)"
+ },
+ {
+  "type": "table",
+  "name": "media_stream",
+  "table": "media_stream",
+  "sql": "CREATE TABLE media_stream (\n  id        INTEGER PRIMARY KEY,\n  file_id   INTEGER NOT NULL REFERENCES media_file(id) ON DELETE CASCADE,\n  idx       INTEGER NOT NULL,\n  kind      TEXT NOT NULL CHECK(kind IN ('video','audio','subtitle')),\n  codec     TEXT,\n  lang      TEXT,\n  channels  INTEGER,\n  width     INTEGER,\n  height    INTEGER,\n  duration_ms INTEGER,\n  bitrate   INTEGER, hdr_format TEXT, is_atmos   INTEGER, is_default INTEGER, forced     INTEGER, format     TEXT,\n  UNIQUE(file_id, idx)\n)"
+ },
+ {
+  "type": "table",
+  "name": "path",
+  "table": "path",
+  "sql": "CREATE TABLE path (\n  id        INTEGER PRIMARY KEY,\n  disk_id   INTEGER NOT NULL REFERENCES disk(id) ON DELETE RESTRICT,\n  rel_path  TEXT NOT NULL,\n  dir_mtime_ns INTEGER,                     -- for subtree skip optimization\n  last_walked_at INTEGER,                   -- epoch s; used by `library status` to display\n                                            -- per-subtree freshness; also feeds the paranoia\n                                            -- branch in §17.1 (paths walked < 24 h ago short-\n                                            -- circuit on dir-mtime, paths older are always re-stat'd)\n  UNIQUE(disk_id, rel_path)\n)"
+ },
+ {
+  "type": "table",
+  "name": "pending_op",
+  "table": "pending_op",
+  "sql": "CREATE TABLE pending_op (\n  id           INTEGER PRIMARY KEY,\n  disk_id      INTEGER NOT NULL REFERENCES disk(id) ON DELETE CASCADE,\n  op           TEXT NOT NULL,\n  payload_json TEXT NOT NULL,\n  created_at   INTEGER NOT NULL,\n  replayed_at  INTEGER\n)"
+ },
+ {
+  "type": "table",
+  "name": "repair_queue",
+  "table": "repair_queue",
+  "sql": "CREATE TABLE repair_queue (\n  id           INTEGER PRIMARY KEY,\n  scope        TEXT NOT NULL CHECK(scope IN ('file','item','release','subtree','path','disk')),\n  scope_id     INTEGER,                     -- application-managed soft FK depending on scope\n  reason       TEXT NOT NULL,\n  payload_json TEXT,\n  enqueued_at  INTEGER NOT NULL,\n  status       TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','running','done','failed')),\n  attempted_at INTEGER,\n  attempts     INTEGER NOT NULL DEFAULT 0\n)"
+ },
+ {
+  "type": "table",
+  "name": "scan_event",
+  "table": "scan_event",
+  "sql": "CREATE TABLE scan_event (\n  id        INTEGER PRIMARY KEY,\n  scan_id   INTEGER NOT NULL REFERENCES scan_run(id) ON DELETE CASCADE,\n  ts        INTEGER NOT NULL,\n  item_id   INTEGER REFERENCES media_item(id) ON DELETE SET NULL,\n  file_id   INTEGER REFERENCES media_file(id) ON DELETE SET NULL,\n  event     TEXT NOT NULL,\n  payload_json TEXT\n)"
+ },
+ {
+  "type": "table",
+  "name": "scan_run",
+  "table": "scan_run",
+  "sql": "CREATE TABLE scan_run (\n  id          INTEGER PRIMARY KEY,\n  generation  INTEGER NOT NULL,\n  mode        TEXT NOT NULL CHECK(mode IN ('quick','incremental','enrich','full','verify','repair')),\n  disk_filter TEXT,                        -- NULL when scanning all disks; disk.label when scoped via --disk\n  started_at  INTEGER NOT NULL,\n  finished_at INTEGER,\n  last_path   TEXT,                          -- for crash-resume\n  status      TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','ok','failed','aborted')),\n  stats_json  TEXT\n)"
+ },
+ {
+  "type": "table",
+  "name": "schema_version",
+  "table": "schema_version",
+  "sql": "CREATE TABLE schema_version (version INTEGER PRIMARY KEY)"
+ },
+ {
+  "type": "table",
+  "name": "season",
+  "table": "season",
+  "sql": "CREATE TABLE season (\n  id            INTEGER PRIMARY KEY,\n  item_id       INTEGER NOT NULL REFERENCES media_item(id) ON DELETE CASCADE,\n  number        INTEGER NOT NULL CHECK(number >= 0),\n  episode_count INTEGER NOT NULL DEFAULT 0,\n  has_poster    INTEGER NOT NULL DEFAULT 0 CHECK(has_poster IN (0,1)),\n  episodes_with_nfo INTEGER NOT NULL DEFAULT 0,\n  UNIQUE(item_id, number)\n)"
+ },
+ {
+  "type": "trigger",
+  "name": "trg_season_episode_count_after_delete",
+  "table": "episode",
+  "sql": "CREATE TRIGGER trg_season_episode_count_after_delete\nAFTER DELETE ON episode\nBEGIN\n  UPDATE season\n  SET episode_count = (SELECT COUNT(*) FROM episode WHERE season_id = OLD.season_id)\n  WHERE id = OLD.season_id;\nEND"
+ },
+ {
+  "type": "trigger",
+  "name": "trg_season_episode_count_after_insert",
+  "table": "episode",
+  "sql": "CREATE TRIGGER trg_season_episode_count_after_insert\nAFTER INSERT ON episode\nBEGIN\n  UPDATE season\n  SET episode_count = (SELECT COUNT(*) FROM episode WHERE season_id = NEW.season_id)\n  WHERE id = NEW.season_id;\nEND"
+ },
+ {
+  "type": "trigger",
+  "name": "trg_season_episode_count_after_update",
+  "table": "episode",
+  "sql": "CREATE TRIGGER trg_season_episode_count_after_update\nAFTER UPDATE OF season_id ON episode\nWHEN NEW.season_id != OLD.season_id\nBEGIN\n  UPDATE season\n  SET episode_count = (SELECT COUNT(*) FROM episode WHERE season_id = OLD.season_id)\n  WHERE id = OLD.season_id;\n  UPDATE season\n  SET episode_count = (SELECT COUNT(*) FROM episode WHERE season_id = NEW.season_id)\n  WHERE id = NEW.season_id;\nEND"
+ },
+ {
+  "type": "trigger",
+  "name": "trg_season_requires_show",
+  "table": "season",
+  "sql": "CREATE TRIGGER trg_season_requires_show\nBEFORE INSERT ON season\nBEGIN\n  SELECT RAISE(ABORT, 'season.item_id must reference a media_item with kind=''show''')\n  WHERE (SELECT kind FROM media_item WHERE id = NEW.item_id) <> 'show';\nEND"
+ }
+]

@@ -23,7 +23,7 @@ from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
-from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.core.app_store import ensure_app_schema
 
 _VIEW = frozenset({Right.SYSTEM_VIEW})
 # 2026-08-14T05:08:00+00:00.
@@ -32,7 +32,7 @@ _START = 1_786_684_080.0
 
 @pytest.fixture
 def library(test_config: Config) -> Path:
-    """The environment's ``library.db``, migrated.
+    """The environment's ``app.db`` (the run history's store), migrated.
 
     Args:
         test_config: The synthetic configuration.
@@ -40,10 +40,9 @@ def library(test_config: Config) -> Path:
     Returns:
         The store's path.
     """
-    assert test_config.indexer.db_path is not None
-    path = Path(test_config.indexer.db_path)
+    path = test_config.app_db_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    ensure_library_schema(path)
+    ensure_app_schema(path)
     return path
 
 
@@ -63,7 +62,7 @@ def _row(
     """Insert one ``pipeline_run`` row, ended 10 s after its start unless it still runs.
 
     Args:
-        db_path: ``library.db``.
+        db_path: ``app.db``.
         uid: The run's uid.
         started_at: When it started, epoch seconds.
         outcome: How it ended, or ``running``.
@@ -257,7 +256,9 @@ class TestReadTheHistory:
         self, v1_client: Callable[..., TestClient], library: Path
     ) -> None:
         """200 with ``degraded``, never a short list passing for a whole one."""
-        library.write_bytes(b"not a database")
+        with sqlite3.connect(library) as conn:
+            conn.execute("DROP TABLE pipeline_run")
+        conn.close()
 
         response = v1_client(rights=_VIEW).get("/pipeline/history")
 
@@ -352,7 +353,9 @@ class TestReadOneRun:
         self, v1_client: Callable[..., TestClient], library: Path
     ) -> None:
         """503 ``library.unavailable``, never « not found »."""
-        library.write_bytes(b"not a database")
+        with sqlite3.connect(library) as conn:
+            conn.execute("DROP TABLE pipeline_run")
+        conn.close()
 
         response = v1_client(rights=_VIEW).get("/pipeline/history/run-1")
 

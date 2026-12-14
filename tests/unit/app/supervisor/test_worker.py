@@ -47,24 +47,19 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
 
 @pytest.fixture
 def library(test_config: Config) -> Path:
-    """Migrate the synthetic config's library store, where ``pipeline_run`` lives.
+    """Migrate the synthetic config's ``app.db``, where ``pipeline_run`` lives.
 
     Args:
         test_config: The synthetic configuration.
 
     Returns:
-        The library store's path.
+        The history store's path.
     """
-    from personalscraper.core.event_bus import EventBus
-    from personalscraper.indexer import migrations
-    from personalscraper.indexer.db import apply_migrations, open_db
+    from personalscraper.core.app_store import ensure_app_schema
 
-    db_path = Path(test_config.indexer.db_path)  # type: ignore[arg-type] — resolved by the config
+    db_path = test_config.app_db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = open_db(db_path, event_bus=EventBus())
-    apply_migrations(conn, Path(migrations.__file__).parent)
-    conn.commit()
-    conn.close()
+    ensure_app_schema(db_path)
     return db_path
 
 
@@ -87,10 +82,10 @@ def _running(store: AppStore, kind: RunKind = RunKind.PIPELINE, options: RunOpti
 
 
 def _pipeline_rows(db_path: Path) -> list[tuple[object, ...]]:
-    """The ``pipeline_run`` rows of the library store.
+    """The ``pipeline_run`` rows of ``app.db``.
 
     Args:
-        db_path: The library store.
+        db_path: ``app.db``.
 
     Returns:
         The rows' ``run_uid, kind, command, outcome``.

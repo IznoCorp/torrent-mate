@@ -16,7 +16,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
-from personalscraper.app.supervisor.model import Lease
+from personalscraper.app.supervisor.model import SUPERVISOR_HOLDER, Lease
 from personalscraper.core.sqlite import safe_rollback, serialised
 
 
@@ -67,18 +67,20 @@ class LeaseRepository:
         """Build the lease from a ``run_lease`` row (without its ``id``).
 
         Args:
-            row: ``holder_pid, holder_host, taken_at, renewed_at, expires_at``.
+            row: ``holder_pid, holder_host, taken_at, renewed_at, expires_at, holder_kind, holder_command``.
 
         Returns:
             The lease.
         """
-        pid, host, taken_at, renewed_at, expires_at = row
+        pid, host, taken_at, renewed_at, expires_at, kind, command = row
         return Lease(
             holder_pid=int(pid),  # type: ignore[call-overload]
             holder_host=str(host),
             taken_at=float(taken_at),  # type: ignore[arg-type]
             renewed_at=float(renewed_at),  # type: ignore[arg-type]
             expires_at=float(expires_at),  # type: ignore[arg-type]
+            holder_kind=str(kind),
+            holder_command=None if command is None else str(command),
         )
 
     @serialised
@@ -89,13 +91,22 @@ class LeaseRepository:
             The lease, or ``None`` when nobody holds one.
         """
         row = self._conn.execute(
-            "SELECT holder_pid, holder_host, taken_at, renewed_at, expires_at FROM run_lease WHERE id = 1"
+            "SELECT holder_pid, holder_host, taken_at, renewed_at, expires_at, holder_kind, holder_command"
+            " FROM run_lease WHERE id = 1"
         ).fetchone()
         return None if row is None else self._lease(row)
 
     @serialised
     def claim(
-        self, holder_pid: int, holder_host: str, now: float, ttl_s: float, pid_alive: Callable[[int], bool]
+        self,
+        holder_pid: int,
+        holder_host: str,
+        now: float,
+        ttl_s: float,
+        pid_alive: Callable[[int], bool],
+        *,
+        holder_kind: str = SUPERVISOR_HOLDER,
+        holder_command: str | None = None,
     ) -> Lease | None:
         """Take the lease if nobody holds it, or the one who does may be replaced.
 
@@ -107,6 +118,8 @@ class LeaseRepository:
             now: The epoch of the claim.
             ttl_s: How long the lease lives, in seconds.
             pid_alive: Whether a process id names a live process of this machine.
+            holder_kind: Who claims it: the supervisor (the default) or a hand command.
+            holder_command: The command's name, when a command claims it.
 
         Returns:
             The new lease, or ``None`` when a live lease of a live holder stands.
@@ -116,12 +129,27 @@ class LeaseRepository:
             if held is not None and not held.claimable(now, pid_alive, holder_host):
                 return None
             lease = Lease(
-                holder_pid=holder_pid, holder_host=holder_host, taken_at=now, renewed_at=now, expires_at=now + ttl_s
+                holder_pid=holder_pid,
+                holder_host=holder_host,
+                taken_at=now,
+                renewed_at=now,
+                expires_at=now + ttl_s,
+                holder_kind=holder_kind,
+                holder_command=holder_command,
             )
             self._conn.execute(
-                "INSERT OR REPLACE INTO run_lease (id, holder_pid, holder_host, taken_at, renewed_at, expires_at)"
-                " VALUES (1, ?, ?, ?, ?, ?)",
-                (lease.holder_pid, lease.holder_host, lease.taken_at, lease.renewed_at, lease.expires_at),
+                "INSERT OR REPLACE INTO run_lease"
+                " (id, holder_pid, holder_host, taken_at, renewed_at, expires_at, holder_kind, holder_command)"
+                " VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    lease.holder_pid,
+                    lease.holder_host,
+                    lease.taken_at,
+                    lease.renewed_at,
+                    lease.expires_at,
+                    lease.holder_kind,
+                    lease.holder_command,
+                ),
             )
             return lease
 

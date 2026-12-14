@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -24,6 +25,7 @@ from personalscraper.pipeline_events import (
     StepStarted,
 )
 from personalscraper.pipeline_step_codes import StepCode
+from personalscraper.reports.reason_words import reason_in_words
 
 if TYPE_CHECKING:
     from personalscraper.models import PipelineReport, StepReport
@@ -196,6 +198,10 @@ class RichConsoleSubscriber:
                 self.console.print("   [dim]" + detail + "[/dim]", highlight=False)
             for warning in report.warnings:
                 self.console.print("   [yellow]! " + warning + "[/yellow]", highlight=False)
+            # The reasons say the same as the sentences above, in the reader's language; the
+            # sentences go once every one has a code twin (S-1b).
+            for reason in report.reasons:
+                self.console.print("   [dim]" + escape(reason_in_words(reason)) + "[/dim]", highlight=False)
 
     def _render_step_error(self, error_class: str, error_message: str) -> None:
         """Print fatal error message."""

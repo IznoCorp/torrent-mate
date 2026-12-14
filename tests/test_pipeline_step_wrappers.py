@@ -59,7 +59,7 @@ def test_default_steps_names_match_keys() -> None:
 def _dispatch_ctx(acquire: object) -> StepContext:
     """Build a minimal StepContext whose ``ctx.app.acquire`` is *acquire*.
 
-    DispatchStep only reads ``ctx.app.{settings,config,event_bus,acquire}`` and
+    DispatchStep only reads ``ctx.app.{settings,config,event_bus,acquire,destruction}`` and
     ``ctx.dry_run`` / ``ctx.extras``, so a lightweight namespace stands in for
     the full AppContext (avoids building the heavy ProviderRegistry).
 
@@ -74,6 +74,7 @@ def _dispatch_ctx(acquire: object) -> StepContext:
         config=MagicMock(name="config"),
         event_bus=MagicMock(name="event_bus"),
         acquire=acquire,
+        destruction=MagicMock(name="destruction"),
     )
     return StepContext(
         app=app,  # type: ignore[arg-type]
@@ -115,6 +116,8 @@ def test_dispatch_step_forwards_authority_as_permit_and_recorder(monkeypatch: py
     assert captured["settings"] is ctx.app.settings
     assert captured["config"] is ctx.app.config
     assert captured["event_bus"] is ctx.app.event_bus
+    # The destructive journal is the composition root's port, forwarded unchanged (k9 P17a).
+    assert captured["destruction"] is ctx.app.destruction  # type: ignore[attr-defined]
 
 
 def test_dispatch_step_acquire_none_degrades_to_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,3 +142,4 @@ def test_dispatch_step_acquire_none_degrades_to_defaults(monkeypatch: pytest.Mon
 
     assert "permit" not in captured
     assert "recorder" not in captured
+    assert captured["destruction"] is ctx.app.destruction  # type: ignore[attr-defined]

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.destructive_journal import OP_MOVE, record_destruction
 
@@ -42,6 +43,21 @@ def index(test_config: Config) -> Path:
     ensure_library_schema(path)
     test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
     return path
+
+
+@pytest.fixture
+def journal(test_config: Config) -> Path:
+    """The environment's ``app.db``, migrated: where the destructive journal lives.
+
+    Args:
+        test_config: The synthetic configuration.
+
+    Returns:
+        The database's path.
+    """
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
+    return test_config.app_db_path
 
 
 @pytest.fixture
@@ -180,11 +196,11 @@ def test_a_cadence_saved_after_the_boot_is_the_one_answered(
     assert crons["follow-detect"] == "7 7 * * *"
 
 
-def test_the_journal_is_paged_newest_first(index: Path, reader: TestClient) -> None:
+def test_the_journal_is_paged_newest_first(index: Path, journal: Path, reader: TestClient) -> None:
     """``limit`` and ``offset`` cut the page; ``total`` counts the whole journal; no French detail is served."""
     for name in ("first", "second", "third"):
-        record_destruction(index, op="delete", path=f"/media/{name}", actor="web:account-1", detail="Suppression")
-    with sqlite3.connect(index) as conn:
+        record_destruction(journal, op="delete", path=f"/media/{name}", actor="web:account-1", detail="Suppression")
+    with sqlite3.connect(journal) as conn:
         conn.execute("UPDATE destructive_op SET ts = id")
     conn.close()
 
@@ -198,9 +214,9 @@ def test_the_journal_is_paged_newest_first(index: Path, reader: TestClient) -> N
     assert len(reader.get("/maintenance/destructive-log").json()["rows"]) == 3
 
 
-def test_a_move_is_read_back_with_the_path_it_left(index: Path, reader: TestClient) -> None:
+def test_a_move_is_read_back_with_the_path_it_left(index: Path, journal: Path, reader: TestClient) -> None:
     """A rename is journalled as ``move``: its row is served like the others, the stored detail left out."""
-    record_destruction(index, op=OP_MOVE, path="/media/before", actor="maintenance", detail="before -> after")
+    record_destruction(journal, op=OP_MOVE, path="/media/before", actor="maintenance", detail="before -> after")
 
     response = reader.get("/maintenance/destructive-log")
 

@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, nullcontext
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
@@ -88,8 +89,11 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
     from personalscraper.config import Settings
+    from personalscraper.core.decision_port import DecisionPort
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
+    from personalscraper.core.run_history_port import RunHistoryPort
     from personalscraper.indexer.ownership import IndexerOwnershipChecker
 
 
@@ -300,6 +304,7 @@ def _finish_app_context(
     for warning in check_config_home(config_dir, report_missing=False):
         log.warning(warning)
 
+    ports = build_engine_ports(config)
     return AppContext(
         config=config,
         settings=settings,
@@ -308,6 +313,49 @@ def _finish_app_context(
         torrent_client=torrent_client,
         acquire=acquire,
         tracker_health=tracker_health,
+        run_history=ports.run_history,
+        decisions=ports.decisions,
+        destruction=ports.destruction,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class EnginePorts:
+    """The three ports the engine writes ``app.db`` through (k9 P17a, DESIGN § 2.6).
+
+    Attributes:
+        run_history: The run's ``pipeline_run`` row.
+        decisions: The scraper's decision queue.
+        destruction: The destructive journal.
+    """
+
+    run_history: RunHistoryPort
+    decisions: DecisionPort
+    destruction: DestructionPort
+
+
+def build_engine_ports(config: Config) -> EnginePorts:
+    """Build the engine's three writers over the environment's ``app.db``: the one place that names them.
+
+    The composition roots call it (the process's :func:`build_app_context`, a CLI command's boundary) and hand
+    the ports down; the engine's modules receive a port and never build a writer from a path. Nothing is
+    opened here: each writer opens ``app.db`` when it writes.
+
+    Args:
+        config: The configuration; ``config.app_db_path`` locates the store.
+
+    Returns:
+        The three ports.
+    """
+    from personalscraper.indexer.destructive_journal import AppDestructionJournal  # noqa: PLC0415 — the concretes load where they are composed
+    from personalscraper.pipeline_history import PipelineRunWriter  # noqa: PLC0415 — same
+    from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415 — same
+
+    db_path = config.app_db_path
+    return EnginePorts(
+        run_history=PipelineRunWriter(db_path),
+        decisions=DecisionWriter(db_path),
+        destruction=AppDestructionJournal(db_path),
     )
 
 
@@ -679,8 +727,8 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
     )
     return SystemServices(
         reads=SystemService(reads),
-        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db),
-        history=RunHistory(index_db, running=partial(running_passages, config, app_store)),
+        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=config.app_db_path),
+        history=RunHistory(config.app_db_path, index_db, running=partial(running_passages, config, app_store)),
     )
 
 
@@ -794,26 +842,25 @@ class _PerCallTrackerHealth:
 
 
 def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
-    """Build the pipeline's levers (K4b P21), inert: ``library.db`` is opened only to read the last run.
+    """Build the pipeline's levers (K4b P21), inert: the run history is opened only to read the last run.
 
     Args:
-        config: The typed configuration; ``indexer.db_path`` is resolved.
+        config: The typed configuration.
         app_store: The environment's ``app.db``.
         event_bus: The process's bus.
 
     Returns:
         The levers.
     """
-    from personalscraper.app.tunnels.levers import PipelineLevers  # noqa: PLC0415 — the indexer loads on first use
-    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — the levers load on first use
+    from personalscraper.app.tunnels.levers import PipelineLevers  # noqa: PLC0415 — idem
 
-    index_db = config.indexer.db_path
-    assert index_db is not None  # resolved by the config loader
+    history_db = config.app_db_path
     return PipelineLevers(
         store=app_store,
         data_dir=config.paths.data_dir,
-        open_index=LibraryIndex(index_db).reader,
-        index_path=index_db,
+        open_index=RunHistoryIndex(history_db).reader,
+        index_path=history_db,
         bus=event_bus,
         watch_enabled=config.watch.enabled,
     )
@@ -916,7 +963,7 @@ def _build_tunnel_services(
             config=config,
             store=app_store,
             tunnels=tunnels,
-            journal=LibraryJournal(index_db),
+            journal=LibraryJournal(config.app_db_path),
             search=search,
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
@@ -926,7 +973,7 @@ def _build_tunnel_services(
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
         decisions=DecisionService(
-            db_path=index_db,
+            db_path=config.app_db_path,
             store=app_store,
             tunnels=tunnels,
             search=search,
@@ -1056,7 +1103,7 @@ def _build_tracker_services(
         session=session,
         open_store=open_store,
         event_bus=event_bus,
-        library_db=index_db,
+        journal=build_engine_ports(config).destruction,
     )
     cross_seed = CrossSeedService(
         config=config,
@@ -1400,6 +1447,7 @@ def _build_library_services(
         LibraryDeletion(
             index=index,
             index_db=index_db,
+            journal=build_engine_ports(config).destruction,
             data_dir=config.paths.data_dir,
             bus=event_bus,
             plex=plex,

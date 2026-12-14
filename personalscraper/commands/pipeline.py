@@ -6,9 +6,11 @@ import os
 from typing import TYPE_CHECKING
 
 import typer
+from rich.console import Console
 from rich.markup import escape
 
 from personalscraper import cli_helpers
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.app.supervisor.execution import RunOptions, execute_run
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
@@ -21,8 +23,8 @@ from personalscraper.commands import run_follow
 from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.i18n import t, t_code
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.pipeline_step_codes import StepCode
+from personalscraper.reports.reason_words import reason_in_words
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -43,18 +45,15 @@ def _journal_lock_conflict(config: Config, *, dry_run: bool) -> None:
     journaling a lock conflict must never change the exit behaviour.
 
     Args:
-        config: The active configuration (for ``indexer.db_path``).
+        config: The active configuration (for ``app_db_path``).
         dry_run: Whether the losing run was a dry run (recorded on the row).
     """
     run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID")
     if not run_uid:
         return
-    db_path = config.indexer.db_path
-    if db_path is None:
-        return
     log = get_logger("pipeline")
     try:
-        writer = PipelineRunWriter(db_path)
+        writer = build_engine_ports(config).run_history
         writer.insert(run_uid, trigger="web", dry_run=dry_run, pid=os.getpid(), if_absent=True)
         writer.finalize(
             run_uid,
@@ -64,6 +63,21 @@ def _journal_lock_conflict(config: Config, *, dry_run: bool) -> None:
         )
     except Exception:
         log.warning("pipeline_lock_conflict_row_write_failed", run_uid=run_uid, exc_info=True)
+
+
+def _print_step_lines(console: Console, report: StepReport) -> None:
+    """Print a step's ``-v`` lines: its sentences, then its reasons in the current language.
+
+    The sentences stay beside the reasons until each has a code twin (S-1b of the i18n plan).
+
+    Args:
+        console: The console to print on.
+        report: The step report whose details and reasons are printed.
+    """
+    for detail in report.details:
+        console.print("  " + detail)
+    for reason in report.reasons:
+        console.print("  " + escape(reason_in_words(reason)))
 
 
 def _counts(report: StepReport) -> str:
@@ -219,8 +233,7 @@ def sort(
     )
     console.print(_summary_line(_step_label(StepCode.SORT), _counts(report)))
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.scrape.help"))
@@ -252,11 +265,11 @@ def scrape(
         tvshows_only=tvshows_only,
         event_bus=app_context.event_bus,
         registry=app_context.provider_registry,
+        decisions=app_context.decisions,
     )
     console.print(_summary_line(_step_label(StepCode.SCRAPE), _counts(report)))
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.verify.help", marker="**"))
@@ -354,8 +367,7 @@ def _verify_run(
     )
     console.print(t("cli_core.pipeline.verify_ready", ready=len(dispatchable)))
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.enforce.help", marker="**"))
@@ -438,8 +450,7 @@ def _enforce_run(
         )
     )
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.dispatch.help"))
@@ -489,6 +500,7 @@ def dispatch(
             config=config,
             dry_run=dry_run,
             event_bus=app_context.event_bus,
+            destruction=app_context.destruction,
             **resolve_dispatch_authority(app_context),
         )
 
@@ -529,8 +541,7 @@ def dispatch(
 
     console.print(_summary_line(_step_label(StepCode.DISPATCH), _counts(report)))
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.clean.help"))
@@ -572,8 +583,7 @@ def clean(
 
     console.print(_summary_line(_step_label(StepCode.CLEAN), _counts(report)))
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.cleanup.help"))
@@ -621,8 +631,7 @@ def cleanup(
         )
     )
     if state["verbose"]:
-        for detail in report.details:
-            console.print("  " + detail)
+        _print_step_lines(console, report)
 
 
 @command_with_telemetry(help=t("cli_core.pipeline.process.help"))
@@ -650,6 +659,7 @@ def process(
             config=config,
             event_bus=app_context.event_bus,
             registry=app_context.provider_registry,
+            decisions=app_context.decisions,
         )
     except Exception as exc:
         console.print(
@@ -665,8 +675,7 @@ def process(
     ]:
         console.print(_summary_line(label, _counts(report)))
         if state["verbose"]:
-            for detail in report.details:
-                console.print("  " + detail)
+            _print_step_lines(console, report)
 
 
 #: Valid ``--trigger-reason`` values. MUST include every reason any web-side caller

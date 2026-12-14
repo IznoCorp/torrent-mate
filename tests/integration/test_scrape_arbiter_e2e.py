@@ -1,7 +1,7 @@
 """End-to-end integration tests for the scrape-arbiter resolve flow.
 
 Sub-phase 5.1 — exercises the full ``scrape-resolve`` CLI command against a
-real tmp library.db and a real staging folder, with provider clients mocked
+real tmp app.db and a real staging folder, with provider clients mocked
 with realistic ``MediaDetails`` payloads.  Asserts the NFO file is written,
 the decision row is ``resolved`` with ``resolution_json``, and artwork calls
 are attempted.
@@ -25,6 +25,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from personalscraper.cli import app
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from tests.conftest import make_cli_runner
 
@@ -158,12 +159,8 @@ CREATE INDEX idx_scrape_decision_status ON scrape_decision(status);
 
 
 def _create_db(db_path: Path) -> None:
-    """Create an on-disk SQLite DB with the ``scrape_decision`` table."""
-    conn = _sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(SCRAPE_DECISION_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``scrape_decision`` table."""
+    ensure_app_schema(db_path)
 
 
 def _insert_decision(
@@ -303,8 +300,8 @@ class TestScrapeArbiterE2E:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        decision_id = _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        decision_id = _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         mock_client = MagicMock()
         mock_client.get_movie.return_value = REALISTIC_MOVIE_PAYLOAD
@@ -345,7 +342,7 @@ class TestScrapeArbiterE2E:
         assert not (staging / "Fight Club (1999).nfo").exists()
 
         # Decision row must be resolved.
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "resolved"
         resolution = json.loads(row["resolution_json"])
@@ -366,8 +363,8 @@ class TestScrapeArbiterE2E:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        decision_id = _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        decision_id = _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         mock_client = MagicMock()
         mock_client.get_movie.side_effect = RuntimeError("TMDB API down")
@@ -390,6 +387,6 @@ class TestScrapeArbiterE2E:
         assert result.exit_code == 1
 
         # Decision must still be pending.
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "pending"

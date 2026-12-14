@@ -37,7 +37,7 @@ from personalscraper.app.supervisor.model import MaintenanceJob, RequestState, R
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config
-from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.core.app_store import ensure_app_schema
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[4] / "config.example"
 
@@ -158,15 +158,14 @@ def _history(
     """Write one finished maintenance row.
 
     Args:
-        config: The configuration, its library store migrated.
+        config: The configuration, its history store migrated.
         command: The action's id.
         ended_at: When it ended.
         outcome: How it ended.
         dry_run: Its mode.
         options: Its canonical options.
     """
-    assert config.indexer.db_path is not None
-    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     try:
         conn.execute(
             "INSERT INTO pipeline_run (run_uid, pid, trigger, dry_run, started_at, ended_at, outcome, kind, command,"
@@ -179,15 +178,13 @@ def _history(
 
 
 def _migrate(config: Config) -> None:
-    """Create the library store and the data directory.
+    """Create the history store (``app.db``) and the data directory.
 
     Args:
         config: The configuration.
     """
-    assert config.indexer.db_path is not None
-    Path(config.indexer.db_path).parent.mkdir(parents=True, exist_ok=True)
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-    ensure_library_schema(Path(config.indexer.db_path))
+    ensure_app_schema(config.app_db_path)
 
 
 @pytest.fixture
@@ -209,7 +206,7 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
 
 @pytest.fixture
 def maintenance(test_config: Config, store: AppStore) -> _Maintenance:
-    """The service over a migrated library store.
+    """The service over a migrated history store.
 
     Args:
         test_config: The synthetic configuration.
@@ -220,11 +217,10 @@ def maintenance(test_config: Config, store: AppStore) -> _Maintenance:
     """
     _migrate(test_config)
     clock = _Clock()
-    assert test_config.indexer.db_path is not None
     runs = MaintenanceRuns(
         runs=RunService(store=store, data_dir=test_config.paths.data_dir, clock=clock),
         store=store,
-        db_path=Path(test_config.indexer.db_path),
+        db_path=test_config.app_db_path,
     )
     return _Maintenance(test_config, store, clock, runs)
 
@@ -327,8 +323,7 @@ class TestDuplicate:
         maintenance.dry_run_ended("library-clean", ago=60)
         # Migrated before the two askers open it, each on a connection of its own.
         assert maintenance.store.runs.queued() == ()
-        assert maintenance.config.indexer.db_path is not None
-        db_path = Path(maintenance.config.indexer.db_path)
+        db_path = maintenance.config.app_db_path
         first_inside, second_inside = threading.Event(), threading.Event()
         entered_beside_the_first: list[bool] = []
         read = maintenance_runs.dry_run_succeeded
@@ -428,9 +423,8 @@ class TestDryRunFirst:
         assert maintenance.refusal(_PILOT, "library-clean", dry_run=False) is RefusalCode.MAINTENANCE_DRY_RUN_FIRST
 
     def test_an_unreadable_history_is_said_so(self, maintenance: _Maintenance) -> None:
-        """Not « run it blank first »: the library does not answer."""
-        assert maintenance.config.indexer.db_path is not None
-        Path(maintenance.config.indexer.db_path).write_text("not a database")
+        """Not « run it blank first »: the run history (``app.db``) does not answer."""
+        maintenance.config.app_db_path.write_text("not a database")
 
         assert maintenance.refusal(_PILOT, "library-clean", dry_run=False) is RefusalCode.LIBRARY_UNAVAILABLE
 
@@ -447,8 +441,7 @@ class TestTheJournal:
         """
         for action in ("library-clean", "library-keep-best-copy", "library-dedup-titles"):
             maintenance.dry_run_ended(action, ago=60)
-        assert maintenance.config.indexer.db_path is not None
-        conn = sqlite3.connect(str(maintenance.config.indexer.db_path))
+        conn = sqlite3.connect(str(maintenance.config.app_db_path))
         try:
             conn.execute("DROP TABLE destructive_op")
             conn.commit()
@@ -548,8 +541,7 @@ def _run_in_worker(store: AppStore, config: Config, request: RunRequest) -> tupl
         settings=None,  # type: ignore[arg-type] — a maintenance body reads no setting
         store=store,
     )
-    assert config.indexer.db_path is not None
-    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     conn.row_factory = sqlite3.Row
     try:
         row = conn.execute("SELECT * FROM pipeline_run WHERE run_uid = ?", (request.uid,)).fetchone()

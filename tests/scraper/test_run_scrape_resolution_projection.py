@@ -20,26 +20,19 @@ from unittest.mock import MagicMock, patch
 
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import run_scrape
 from personalscraper.scraper.scraper import ScrapeResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
-_MIGRATION_013 = (
-    Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations" / "013_scrape_decision.sql"
-)
-
 
 def _create_library_db(db_path: Path) -> None:
-    """Create a library.db carrying the ``scrape_decision`` table (real migration 013)."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY)")
-    conn.commit()
-    conn.executescript(_MIGRATION_013.read_text(encoding="utf-8"))
-    conn.close()
+    """Create an ``app.db`` at the head, carrying the ``scrape_decision`` table."""
+    ensure_app_schema(db_path)
 
 
 def test_awaiting_projected_on_tracked_item_and_manual_noop(tmp_path: Path) -> None:
@@ -59,7 +52,7 @@ def test_awaiting_projected_on_tracked_item_and_manual_noop(tmp_path: Path) -> N
     store.provenance.set_ingest("hh", ingest_path=str(tracked), ingested_at=2)
     store.close()
 
-    library_db = tmp_path / "library.db"
+    library_db = tmp_path / "app.db"
     _create_library_db(library_db)
 
     settings = MagicMock()
@@ -69,7 +62,7 @@ def test_awaiting_projected_on_tracked_item_and_manual_noop(tmp_path: Path) -> N
     config = MagicMock()
     config.staging_dirs = CANONICAL_STAGING_DIRS
     config.paths.staging_dir = staging
-    config.indexer.db_path = library_db
+    config.app_db_path = library_db
     config.acquire = AcquireConfig(db_path=acquire_db)
 
     results = [
@@ -84,7 +77,14 @@ def test_awaiting_projected_on_tracked_item_and_manual_noop(tmp_path: Path) -> N
         mock = MockScraper.return_value
         mock.process_movies.return_value = results
         mock.process_tvshows.return_value = []
-        run_scrape(settings, config=config, movies_only=True, event_bus=EventBus(), registry=MagicMock())
+        run_scrape(
+            settings,
+            config=config,
+            movies_only=True,
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            decisions=DecisionWriter(library_db),
+        )
 
     # Authoritative decision write UNCHANGED — both items are pending in scrape_decision.
     conn = sqlite3.connect(str(library_db))
@@ -125,7 +125,7 @@ def test_dry_run_touches_neither_decision_nor_spine(tmp_path: Path) -> None:
     store.provenance.set_ingest("hh", ingest_path=str(tracked), ingested_at=2)
     store.close()
 
-    library_db = tmp_path / "library.db"
+    library_db = tmp_path / "app.db"
     _create_library_db(library_db)
 
     settings = MagicMock()
@@ -134,7 +134,7 @@ def test_dry_run_touches_neither_decision_nor_spine(tmp_path: Path) -> None:
     config = MagicMock()
     config.staging_dirs = CANONICAL_STAGING_DIRS
     config.paths.staging_dir = staging
-    config.indexer.db_path = library_db
+    config.app_db_path = library_db
     config.acquire = AcquireConfig(db_path=acquire_db)
 
     results = [
@@ -147,7 +147,15 @@ def test_dry_run_touches_neither_decision_nor_spine(tmp_path: Path) -> None:
         mock = MockScraper.return_value
         mock.process_movies.return_value = results
         mock.process_tvshows.return_value = []
-        run_scrape(settings, config=config, dry_run=True, movies_only=True, event_bus=EventBus(), registry=MagicMock())
+        run_scrape(
+            settings,
+            config=config,
+            dry_run=True,
+            movies_only=True,
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            decisions=DecisionWriter(library_db),
+        )
 
     conn = sqlite3.connect(str(library_db))
     apply_pragmas(conn)

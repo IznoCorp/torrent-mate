@@ -27,7 +27,7 @@ from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePerm
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH
@@ -35,6 +35,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
 
 log = get_logger("library.disk_cleaner")
 
@@ -197,6 +198,7 @@ def delete_media_folder(
     path: Path,
     *,
     db_path: Path,
+    journal: DestructionPort,
     actor: str,
     label: str,
     permit: DeletePermit = AllowAllPermit(),
@@ -213,7 +215,8 @@ def delete_media_folder(
 
     Args:
         path: Folder to delete.
-        db_path: Resolved ``Config.indexer.db_path`` (journal and outbox target).
+        db_path: Resolved ``Config.indexer.db_path`` (the outbox target).
+        journal: The destructive journal, given by the composition root, that records it.
         actor: Who deletes (``"disk-clean"``, …), written to the journal.
         label: Human label for logs and the journal (e.g. ``".actors"``).
         permit: Deletion authority (fail-open default: ``AllowAllPermit``).
@@ -283,8 +286,7 @@ def delete_media_folder(
 
     log.info("library_clean_deleted_dir", label=label, path=str(path))
     # §7 / Star City — append-only destruction trail (who/what/when/where).
-    record_destruction(
-        db_path,
+    journal.record(
         op=OP_DELETE,
         path=path,
         actor=actor,
@@ -296,7 +298,9 @@ def delete_media_folder(
     return DeleteResult(DeleteOutcome.DELETED, size_bytes=size, deleted_count=1)
 
 
-def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reason: str) -> int:
+def remove_items(
+    db_path: Path, item_ids: Sequence[ItemId], *, journal: DestructionPort, actor: str, reason: str
+) -> int:
     """Remove index rows (their releases, files, seasons and episodes by cascade), tombstoned and journaled.
 
     The rows go in one transaction, each with its ``deleted_item`` tombstone; the journal
@@ -306,6 +310,7 @@ def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reaso
     Args:
         db_path: Path of ``library.db``.
         item_ids: The ``media_item`` rows to remove.
+        journal: The destructive journal, given by the composition root, that records it.
         actor: Who deletes, written to the journal (``web:<account id>``).
         reason: The tombstones' ``deleted_item.reason``.
 
@@ -335,7 +340,7 @@ def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reaso
             conn.execute("ROLLBACK")
             raise
     for item_id in removed:
-        record_destruction(db_path, op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
+        journal.record(op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
         log.info("app.library.delete_row_removed", item_id=item_id, actor=actor)
     return len(removed)
 

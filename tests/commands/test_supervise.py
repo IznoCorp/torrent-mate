@@ -190,25 +190,38 @@ class TestEnvironment:
         assert not list(config.paths.data_dir.glob("app*.db"))
 
 
-def _library_one_behind(db_path: Path) -> int:
-    """Create the library store as the previous deploy left it: every migration but the newest applied.
+def _library_one_behind(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Create the library store as the previous deploy left it, one script behind the code.
+
+    The library holds a single baseline script, so a deploy that "ships a migration" is staged here:
+    the store is built from the baseline alone, then the code's scripts become the baseline plus one
+    ordinary migration above it.
 
     Args:
         db_path: Where the store is created.
+        monkeypatch: Points the code's library scripts at the baseline plus the shipped migration.
 
     Returns:
-        The schema version the code needs (the newest script's number), one above the store's.
+        The schema version the code needs (the shipped migration's number), one above the store's.
     """
-    scripts = sorted(MIGRATIONS_DIR.glob("*.sql"))
+    baseline = next(MIGRATIONS_DIR.glob("*_baseline.sql"))
+    head = int(baseline.name.split("_")[0]) + 1
     behind_dir = db_path.parent / "library-migrations-behind"
     behind_dir.mkdir(parents=True)
-    for script in scripts[:-1]:
-        (behind_dir / script.name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+    (behind_dir / baseline.name).write_text(baseline.read_text(encoding="utf-8"), encoding="utf-8")
+    ahead_dir = db_path.parent / "library-migrations-ahead"
+    ahead_dir.mkdir()
+    (ahead_dir / baseline.name).write_text(baseline.read_text(encoding="utf-8"), encoding="utf-8")
+    (ahead_dir / f"{head:03d}_shipped.sql").write_text(
+        f"BEGIN TRANSACTION;\nCREATE TABLE shipped (id INTEGER PRIMARY KEY);\nPRAGMA user_version = {head};\nCOMMIT;\n",
+        encoding="utf-8",
+    )
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     apply_migrations(conn, behind_dir)
     conn.close()
-    return len(scripts)
+    monkeypatch.setattr(indexer_db, "MIGRATIONS_DIR", ahead_dir)
+    return head
 
 
 def _user_version(db_path: Path) -> int:
@@ -284,7 +297,7 @@ class TestLibrarySchema:
         config = _staging(test_config, monkeypatch, "staging")
         db_path = config.indexer.db_path
         assert db_path is not None
-        head = _library_one_behind(db_path)
+        head = _library_one_behind(db_path, monkeypatch)
         assert _user_version(db_path) == head - 1
 
         result = _invoke(cli_runner, config, [])
@@ -560,7 +573,7 @@ class TestLibrarySchema:
         config = _staging(test_config, monkeypatch, "staging")
         db_path = config.indexer.db_path
         assert db_path is not None
-        head = _library_one_behind(db_path)
+        head = _library_one_behind(db_path, monkeypatch)
         broken_dir = db_path.parent / "library-migrations-behind"
         (broken_dir / f"{head:03d}_broken.sql").write_text(
             f"BEGIN TRANSACTION;\nINSERT INTO no_such_table VALUES (1);\nPRAGMA user_version = {head};\nCOMMIT;\n",
@@ -583,7 +596,7 @@ class TestLibrarySchema:
         config = _staging(test_config, monkeypatch, "staging")
         db_path = config.indexer.db_path
         assert db_path is not None
-        head = _library_one_behind(db_path)
+        head = _library_one_behind(db_path, monkeypatch)
         leases: list[Lease | None] = []
 
         with db_lock(db_path):

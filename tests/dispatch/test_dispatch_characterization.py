@@ -55,7 +55,7 @@ from personalscraper.dispatch._tv import dispatch_tvshow
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
 from tests._provider_ids import seed_entry
 
 _GB = 1024**3
@@ -318,7 +318,9 @@ def test_dispatch_movie_new_media_pins_most_free_disk(
     source = _make_media_dir(tmp_path / "staging_src", name, {"Oppenheimer.mkv": b"\x00" * 4096})
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_movie(dispatcher, source, CID.MOVIES)
     finally:
@@ -383,7 +385,9 @@ def test_dispatch_movie_never_picks_a_disk_whose_volume_is_not_mounted(
     source = _make_media_dir(tmp_path / "staging_src", name, {"Oppenheimer.mkv": b"\x00" * 4096})
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_movie(dispatcher, source, CID.MOVIES)
     finally:
@@ -435,7 +439,9 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     source = _make_media_dir(tmp_path / "staging_src", name, {"new_version.mkv": b"y" * 4096})
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_movie(dispatcher, source, CID.MOVIES)
     finally:
@@ -455,7 +461,7 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     assert _residue(char_disks[0]) == []
 
     # Journal side-effect: a movie replace records ONE destructive overwrite row.
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
     assert len(overwrite_rows) == 1, f"movie replace must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
@@ -518,7 +524,9 @@ def test_dispatch_tvshow_merge_overwrite_pins_destination_action_and_journal(
     source = _make_media_dir(tmp_path / "staging_src", name, {"Saison 01/episode1.mkv": b"y" * 4096})
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_tvshow(dispatcher, source, CID.TV_SHOWS)
     finally:
@@ -541,7 +549,7 @@ def test_dispatch_tvshow_merge_overwrite_pins_destination_action_and_journal(
     # ``dispatch`` for the show folder — parity with the movie replace above
     # (DESIGN §6/§7 F1). Passes since P2.3 routed dispatch_tvshow through the
     # shared _dispatch_item template that journals a genuine episode supersede.
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
     assert len(overwrite_rows) == 1, f"F1: TV merge-overwrite must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
@@ -586,7 +594,9 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
     source = _make_media_dir(tmp_path / "staging_src", name, {new_ep: b"y" * 4096})
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_tvshow(dispatcher, source, CID.TV_SHOWS)
     finally:
@@ -608,7 +618,7 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
     # F1: the destroyed on-disk episode is journaled as exactly one ``overwrite``
     # row by actor ``dispatch`` for the show folder. Passes since P2.3 landed the
     # journal call in the shared _dispatch_item template (DESIGN §6/§7 F1).
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
     assert len(overwrite_rows) == 1, f"F1: re-scrape rename overwrite must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
@@ -705,7 +715,9 @@ def test_dispatch_tvshow_merge_wrong_tvdb_id_is_blocked_identity(
     )
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_tvshow(dispatcher, source, CID.TV_SHOWS)
     finally:
@@ -721,7 +733,7 @@ def test_dispatch_tvshow_merge_wrong_tvdb_id_is_blocked_identity(
     assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"x" * 16
     assert source.exists()
     # No destruction journaled — the merge was refused before touching disk.
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     assert [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)] == []
     assert _residue(char_disks[0]) == []
 
@@ -768,7 +780,9 @@ def test_dispatch_tvshow_merge_absent_target_ids_fails_open_identity(
     )
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = dispatch_tvshow(dispatcher, source, CID.TV_SHOWS)
     finally:
