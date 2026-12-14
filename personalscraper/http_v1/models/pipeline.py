@@ -356,7 +356,11 @@ class RunDetail(ContractModel):
         kind: ``pipeline`` or ``maintenance``.
         command: A maintenance run's command.
         steps: The steps as far as the run got.
-        error: The error as the run recorded it.
+        error: The error as the run recorded it: an exception's text, a child's output, or the
+            English line of the log for a failure the engine composed.
+        error_code: The code of a failure the engine composed (a timeout), which the interface
+            words in the reader's language; ``None`` for an exception.
+        error_params: The facts that code's words name; ``None`` without a code.
         options_json: What it was asked, as recorded.
         output_tail: The tail of its raw output.
         subject: For one medium's passage, its title.
@@ -373,6 +377,8 @@ class RunDetail(ContractModel):
     command: str | None = None
     steps: list[StepTiming]
     error: str | None = None
+    error_code: reads.RunErrorCode | None = None
+    error_params: dict[str, ReasonFact] | None = None
     options_json: str | None = None
     output_tail: str | None = None
     subject: str | None = None
@@ -400,6 +406,8 @@ class RunDetail(ContractModel):
                 "command": run.command,
                 "steps": [StepTiming.of(step) for step in run.steps],
                 "error": run.error,
+                "error_code": run.error_code,
+                "error_params": run.error_params,
                 "options_json": run.options_json,
                 "output_tail": run.output_tail,
                 "subject": run.subject,

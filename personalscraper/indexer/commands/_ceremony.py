@@ -5,7 +5,7 @@ Every indexer command (``library-index`` / ``library-status`` / ``library-show``
 category-migrate maintenance command …) repeated the same ~25-line preamble:
 make the DB parent dir, ``open_db`` under a five-way ``Indexer*Error`` guard,
 ``apply_migrations`` under the *same* five-way guard, then ``close`` the
-connection on the way out — echoing ``str(exc)`` to stderr and returning a
+connection on the way out — echoing the failure's words to stderr and returning a
 non-zero code on any failure. :func:`open_indexer_db` collapses that ceremony
 into ONE context manager so the shape is declared, not re-hand-wired per command.
 
@@ -16,49 +16,57 @@ The pre-refactor ceremony *echoed* the error and then ``return``-ed the command'
 own failure code (``return 1`` for most commands, ``return 1, {"error": ...}`` for
 the tuple-returning ``library-reconcile``). A context manager cannot ``return``
 from its caller, so on a ceremony failure :func:`open_indexer_db` echoes the
-message (byte-identical to before) and raises :class:`IndexerCeremonyError`; the
+failure's words (in the process's language) and raises :class:`IndexerCeremonyError`; the
 command wraps the ``with`` block in ``except IndexerCeremonyError: return <code>``
-to map the failure onto its own convention. The already-echoed message is carried
-on ``.message`` for the callers that fold it into a returned payload.
+to map the failure onto its own convention. The English diagnostic is carried
+on ``.message`` for the callers that fold it into a returned payload, with the failure's
+``.code`` and ``.facts``.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import typer
 
+from personalscraper.indexer.failures import IndexerFailure, failure_of, failure_words
+
 if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.i18n import Param
 
 
 class IndexerCeremonyError(Exception):
     """Raised when the open-DB / apply-migrations ceremony fails.
 
-    The human-readable cause has ALREADY been echoed to stderr by
-    :func:`open_indexer_db` — parity with the ``typer.echo(str(exc), err=True)``
-    line every indexer command duplicated. A command catches this exception to
-    map the failure onto its own return convention (``return 1`` — or ``return
-    1, {"error": ...}`` for the tuple-returning reconcile command, which reads
-    the original message off :attr:`message`).
+    The failure's words have ALREADY been echoed to stderr, in the process's language, by
+    :func:`open_indexer_db`. A command catches this exception to map the failure onto its own
+    return convention (``return 1`` — or ``return 1, {"error": ...}`` for the tuple-returning
+    reconcile command, which reads the English diagnostic off :attr:`message`).
 
     Attributes:
-        message: The ``str(exc)`` of the underlying ``Indexer*Error`` that was
-            already echoed to stderr.
+        message: The ``str(exc)`` of the underlying ``Indexer*Error``: the English diagnostic the
+            logs and the JSON payloads read.
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need.
     """
 
-    def __init__(self, message: str) -> None:
-        """Store the already-echoed message.
+    def __init__(self, message: str, *, code: IndexerFailure, facts: Mapping[str, Param]) -> None:
+        """Store the diagnostic and the failure it came from.
 
         Args:
             message: The ``str`` of the underlying ``Indexer*Error``.
+            code: The failure's code.
+            facts: The values the failure's words need.
         """
         super().__init__(message)
         self.message = message
+        self.code = code
+        self.facts = dict(facts)
 
 
 @contextmanager
@@ -81,9 +89,8 @@ def open_indexer_db(
     ``IndexerCorruptError``, ``IndexerDiskFullError``, ``IndexerInvalidPathError``,
     ``SqliteMigrationError`` — a failed script or a store newer than the code (the writer-lock timeout, when
     ``writer_lock_timeout`` is set, surfaces as ``IndexerLockError``) — the
-    message is echoed to stderr (byte-identical to the pre-refactor
-    ``typer.echo(str(exc), err=True)``) and :class:`IndexerCeremonyError` is
-    raised. The caller maps that onto its own return code.
+    failure's words are echoed to stderr (the English ``str(exc)`` stays the diagnostic
+    on the raised error) and :class:`IndexerCeremonyError` is raised. The caller maps that onto its own return code.
 
     Args:
         db_path: Filesystem path of the indexer SQLite database. Its parent
@@ -105,7 +112,7 @@ def open_indexer_db(
         The open :class:`sqlite3.Connection` with migrations applied.
 
     Raises:
-        IndexerCeremonyError: On any ceremony failure, after echoing the cause to
+        IndexerCeremonyError: On any ceremony failure, after echoing its words to
             stderr. The caller maps it onto its own return convention.
     """
     # Lazy imports: pulls the SQLite machinery + migrations package. Deferred so
@@ -152,8 +159,9 @@ def open_indexer_db(
             stack.enter_context(closing(conn))
             apply_migrations(conn, migrations_dir)
         except ceremony_errors as exc:
-            typer.echo(str(exc), err=True)
-            raise IndexerCeremonyError(str(exc)) from exc
+            typer.echo(failure_words(exc), err=True)
+            code, facts = failure_of(exc)
+            raise IndexerCeremonyError(str(exc), code=code, facts=facts) from exc
         yield conn
 
 

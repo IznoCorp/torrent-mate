@@ -1264,6 +1264,11 @@
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
+      "errors": {
+        "queue_timeout": "Délai d'attente dépassé : le verrou du pipeline est resté tenu pendant {{seconds}} s. Action abandonnée, relancez-la.",
+        "requeue_timeout": "Délai d'attente dépassé : le verrou est resté occupé pendant {{seconds}} s de tentatives. Action abandonnée.",
+        "step_timeout": "Étape {{step}} interrompue après {{seconds}} s."
+      },
       "options": "Options",
       "rawLog": "Journal brut",
       "noLog": "Sortie non conservée pour ce passage.",

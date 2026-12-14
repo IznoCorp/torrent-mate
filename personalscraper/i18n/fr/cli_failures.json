@@ -1,0 +1,14 @@
+{
+  "lock_held": "Le verrou d'écriture de l'indexeur est tenu par le processus {{pid}}. Attendez la fin de ce processus, puis relancez la commande.",
+  "corrupt": "La base {{db_path}} est corrompue ; elle a été mise en quarantaine dans {{quarantine_path}}. Passez rebuild=True pour en créer une neuve. En ligne de commande : `library-index --rebuild`.",
+  "invalid_path": "Le chemin {{db_path}} se trouve sur un montage macFUSE/NTFS ({{mount_point}}). La base de l'indexeur doit résider sur le disque APFS interne.",
+  "disk_full": "Espace libre insuffisant sur {{directory}} : {{free_bytes}} octets disponibles, {{required_bytes}} octets requis. Libérez de l'espace, puis relancez la commande.",
+  "fk_orphans": "La base {{db_path}} contient {{orphan_count}} orphelin(s) de clé étrangère. Lancez `sqlite3 {{db_path}} 'PRAGMA foreign_key_check;'` pour les inspecter, puis nettoyez ces lignes avant de relancer.",
+  "migration_failed": "La migration {{version}} a échoué ; la base a été restaurée depuis l'instantané. Vérifiez le script de migration, puis relancez la commande.",
+  "schema_newer": "{{db_path}} est en version de schéma {{found}}, plus récente que la dernière migration connue de ce code ({{known}}) ; ouverture refusée. Mettez à jour ce dépôt, puis relancez la commande.",
+  "no_such_disk": "Aucun disque ne porte l'étiquette « {{label}} ». Vérifiez les étiquettes des disques dans la configuration.",
+  "scan_active": "Un scan est déjà en cours (processus {{pid}}). Attendez sa fin, puis relancez la commande.",
+  "unexpected": "La base n'a pas pu être ouverte : {{error}}",
+  "query_invalid": "Requête invalide : {{error}}",
+  "registry_config": "Configuration des fournisseurs refusée :\n{{error}}"
+}

@@ -12,6 +12,8 @@ and say so: a locked or broken store is retried, never taken for a missing row.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from enum import StrEnum
 from typing import Protocol
 
 from personalscraper.reports.reasons import StepReason
@@ -22,6 +24,21 @@ class RunHistoryUnavailable(Exception):
 
     Its ``__cause__`` is the ``sqlite3.Error`` when there is one.
     """
+
+
+class RunErrorCode(StrEnum):
+    """Why a run failed when the engine itself says so: a closed set the interface words.
+
+    It is the contract's ``RunDetail.errorCode``.
+
+    An exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.
+    Each code travels with its facts (``error_params``), so the interface words them in the
+    reader's language.
+    """
+
+    QUEUE_TIMEOUT = "queue_timeout"
+    REQUEUE_TIMEOUT = "requeue_timeout"
+    STEP_TIMEOUT = "step_timeout"
 
 
 class RunHistoryPort(Protocol):
@@ -86,8 +103,11 @@ class RunHistoryPort(Protocol):
         outcome: str,
         error: str | None = None,
         output_tail: str | None = None,
+        *,
+        error_code: RunErrorCode | None = None,
+        error_params: Mapping[str, str | int] | None = None,
     ) -> None:
-        """Set ``ended_at`` and the outcome of a row."""
+        """Set ``ended_at`` and the outcome of a row, with the code and facts of a failure the engine composed."""
         ...
 
     def close_abandoned(
@@ -110,4 +130,4 @@ class RunHistoryPort(Protocol):
         ...
 
 
-__all__ = ["RunHistoryPort", "RunHistoryUnavailable"]
+__all__ = ["RunErrorCode", "RunHistoryPort", "RunHistoryUnavailable"]

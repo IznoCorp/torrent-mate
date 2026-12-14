@@ -86,6 +86,8 @@ class RunRow:
         steps: The steps it recorded, in order.
         error: The error as recorded; read with one run only.
         output_tail: The tail of its output; read with one run only.
+        error_code: The code of a failure the engine composed, as stored; read with one run only.
+        error_params: The facts of that code, a JSON object as stored; read with one run only.
     """
 
     run_uid: str
@@ -100,6 +102,8 @@ class RunRow:
     steps: tuple[PipelineStepRecord, ...]
     error: str | None = None
     output_tail: str | None = None
+    error_code: str | None = None
+    error_params: str | None = None
 
 
 @dataclass(frozen=True)
@@ -247,6 +251,8 @@ def _run_row(row: sqlite3.Row) -> RunRow:
         steps=_step_records(row["steps_json"]),
         error=row["error"] if "error" in columns else None,
         output_tail=row["output_tail"] if "output_tail" in columns else None,
+        error_code=row["error_code"] if "error_code" in columns else None,
+        error_params=row["error_params"] if "error_params" in columns else None,
     )
 
 
@@ -380,7 +386,7 @@ class RunHistoryReader:
             It; ``None`` when no row has that uid.
         """
         row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS}, error, output_tail FROM pipeline_run WHERE run_uid = ?",  # noqa: S608 — fixed names
+            f"SELECT {_RUN_COLUMNS}, error, output_tail, error_code, error_params FROM pipeline_run WHERE run_uid = ?",  # noqa: S608 — fixed names
             (run_uid,),
         ).fetchone()
         return None if row is None else _run_row(row)

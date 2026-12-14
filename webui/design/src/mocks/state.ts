@@ -415,6 +415,7 @@ export type MockDials = {
   setTmpOrphans: (present: boolean) => void;
   setMachineHealthy: (healthy: boolean) => void;
   setRunInProgress: (going: boolean) => void;
+  setRunTimedOut: (timedOut: boolean) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -516,6 +517,23 @@ export const mockDials: MockDials = {
       run.startedAt = moved(run.startedAt) as string;
       run.steps = [...run.steps.slice(0, STEPS_FINISHED), { name: live.name, status: "running" }];
       Object.assign(run, { outcome: "running", endedAt: null, durationS: null, outputTail: null });
+    }
+    mockState().pipelineRuns = runs;
+  },
+  setRunTimedOut: (timedOut: boolean) => {
+    // THE SNAPSHOT HOLDS NO RUN THE ENGINE ENDED ITSELF: the first maintenance row is the one
+    // that waited for `pipeline.lock` past its deadline and was abandoned — a code and its
+    // facts beside the English line of the log, which the screen never shows.
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "maintenance");
+    if (timedOut && run) {
+      Object.assign(run, {
+        outcome: "error",
+        error: "Timed out: pipeline.lock still held after 1800s; run abandoned, relaunch it.",
+        errorCode: "queue_timeout",
+        errorParams: { seconds: 1800 },
+        steps: [],
+      });
     }
     mockState().pipelineRuns = runs;
   },

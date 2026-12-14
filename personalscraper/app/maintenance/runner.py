@@ -134,18 +134,23 @@ _DRY_RUN_STYLE: dict[str, str] = {
 # DESIGN (maint-dash §4): write/destructive actions hold ``pipeline.lock`` for
 # their whole subprocess lifetime — acquired by the CLI command itself where it
 # already does, by the runner otherwise. Ground truth (read from each CLI
-# source): exactly five library commands self-acquire, and only in their live
+# source): exactly four library commands self-acquire, and only in their live
 # (apply) mode:
 #
 #   library-clean         — acquires when ``--apply``          (library/maintenance.py)
 #   library-validate      — acquires when ``--fix --apply``    (library/maintenance.py)
 #   library-rescrape      — acquires when NOT ``--dry-run``    (library/analyze.py)
 #   library-rescrape-item — always acquires (it has no dry run) (library/analyze.py)
-#   library-keep-best-copy — acquires when ``--apply``         (app/library/deleting.py)
 #
 # The runner must NOT acquire for these: the child's own ``acquire_lock`` would
-# observe the runner's live pid and exit 1 ("Another instance is running"). For
-# every other live (non-dry-run) write/destructive action the engine acquires the
+# observe the runner's live pid and exit 1 ("Another instance is running").
+#
+# ``library-keep-best-copy`` takes no ``pipeline.lock`` any more: its deletion holds the library
+# folder lock of every folder it deletes and reads who writes (app/library/deleting.py), and a file
+# held by the runner would read as a writer against it. It stays in the set below for that reason:
+# the runner leaves the file alone for it, as for the four above, and only probes it.
+#
+# For every other live (non-dry-run) write/destructive action the engine acquires the
 # lock before spawning the child and releases it on every exit path.
 
 _CLI_SELF_LOCKING: frozenset[str] = frozenset(
@@ -425,14 +430,6 @@ def main() -> None:
             scrape_locks_dir=scrape_locks_dir_for(config.paths.data_dir),
             lock_state=lock_state,
             queue_timeout_s=queue_timeout_s,
-            queue_timeout_error=(
-                "Délai d'attente dépassé : pipeline.lock toujours tenu après "
-                f"{int(queue_timeout_s)}s — action abandonnée, relancez-la."
-            ),
-            requeue_timeout_error=(
-                "Délai d'attente dépassé : verrou toujours occupé après "
-                f"{int(queue_timeout_s)}s de tentatives — action abandonnée."
-            ),
         )
     )
 

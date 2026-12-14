@@ -27,6 +27,7 @@ import random
 import time
 from collections.abc import Callable
 
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -47,6 +48,7 @@ def wait_in_visible_queue(
     deadline_monotonic: float,
     timeout_s: float,
     timeout_error: str,
+    timeout_code: RunErrorCode | None = None,
     log_event_prefix: str,
     log_context: dict[str, object] | None = None,
     output_tail: Callable[[], str] | None = None,
@@ -57,7 +59,7 @@ def wait_in_visible_queue(
     On the first failed attempt a ``queue`` step is appended to the run row
     (status ``waiting_pipeline_lock``); when the wait ends successfully the
     step is closed with the true wait window (status ``done``). On timeout the
-    run row is finalized ``error`` with *timeout_error* (French, per §8 — the
+    run row is finalized ``error`` with *timeout_error* (English, per §8 — the
     reason is shown, never a bare failure) and ``False`` is returned: the
     caller must exit without proceeding.
 
@@ -69,8 +71,10 @@ def wait_in_visible_queue(
         run_uid: The run row being made to wait.
         deadline_monotonic: Absolute ``time.monotonic()`` deadline. Shared
             with the caller's re-queue leg so retries never extend the wait.
-        timeout_s: The configured total wait, for logging only.
-        timeout_error: French finalize message used when the deadline passes.
+        timeout_s: The configured total wait, for logging and as the ``seconds`` fact of *timeout_code*.
+        timeout_error: The English finalize line used when the deadline passes.
+        timeout_code: The code recorded beside it, with ``seconds`` (*timeout_s*) as its fact,
+            for the interface to word; ``None`` records the line alone.
         log_event_prefix: Structlog event prefix (e.g. ``"decision_runner"``)
             — events emitted are ``{prefix}_queued`` / ``{prefix}_queue_timeout``.
         log_context: Extra structured-log fields (e.g. command / decision id).
@@ -110,12 +114,18 @@ def wait_in_visible_queue(
                 **context,
             )
         if time.monotonic() > deadline_monotonic:
-            writer.finalize(
-                run_uid,
-                "error",
-                error=timeout_error,
-                output_tail=output_tail() if output_tail is not None else None,
-            )
+            tail = output_tail() if output_tail is not None else None
+            if timeout_code is None:
+                writer.finalize(run_uid, "error", error=timeout_error, output_tail=tail)
+            else:
+                writer.finalize(
+                    run_uid,
+                    "error",
+                    error=timeout_error,
+                    output_tail=tail,
+                    error_code=timeout_code,
+                    error_params={"seconds": int(timeout_s)},
+                )
             timeout_event = log_event_prefix + "_queue_timeout"
             log.error(
                 timeout_event,

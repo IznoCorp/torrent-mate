@@ -16,11 +16,14 @@ folders do not.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -36,6 +39,7 @@ from personalscraper.lock import (
     is_dispatch_disk_lock_held,
     is_lock_held,
     library_folder_lock,
+    library_folders_lock,
     release_tunnel_lock,
     release_tunnel_locks_of,
     scrape_locks_dir_for,
@@ -458,6 +462,139 @@ def test_a_sidecar_left_by_a_crashed_folder_holder_holds_nothing(tmp_path: Path)
     for pid in (_DEAD_PID, str(os.getpid())):
         lock_file.with_name(lock_file.name + ".json").write_text(f'{{"pid": {pid}, "started_at": 0, "hostname": "h"}}')
         assert not any_library_folder_held(tmp_path)
+
+
+def test_pipeline_lock_backs_off_while_a_library_folder_is_held(tmp_path: Path) -> None:
+    """A deletion holds its folders and takes no file: a pipeline holder backs off from them, leaving no file."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is False
+        assert not pipeline_lock.exists()
+
+    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is True
+
+
+def test_an_unreadable_folder_lock_never_reads_free(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """EMFILE / EACCES on a folder's lock file: the probe cannot tell, so it reads held (review-1286-r1)."""
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        pass
+    real_open = os.open
+    for code in (errno.EMFILE, errno.EACCES):
+
+        def refuse(path: str | os.PathLike[str], *args: int, _code: int = code, **kwargs: int) -> int:
+            if str(path).endswith(".lock"):
+                raise OSError(_code, os.strerror(_code))
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", refuse)
+
+        assert any_library_folder_held(tmp_path), os.strerror(code)
+
+    monkeypatch.setattr(os, "open", real_open)
+    assert not any_library_folder_held(tmp_path)
+
+
+def test_a_folder_lock_that_vanishes_between_the_listing_and_the_open_is_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ENOENT is the one error that reads free: a lock file that is no longer there holds nothing."""
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        pass
+    real_open = os.open
+
+    def gone(path: str | os.PathLike[str], *args: int, **kwargs: int) -> int:
+        if str(path).endswith(".lock"):
+            raise FileNotFoundError(errno.ENOENT, "gone", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", gone)
+
+    assert not any_library_folder_held(tmp_path)
+
+
+def test_a_folder_locks_directory_that_cannot_be_listed_never_reads_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The directory of the folder locks cannot be listed (EACCES): the probe cannot tell, so it reads held."""
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        pass
+
+    def refuse(path: object = ".") -> object:
+        raise PermissionError(errno.EACCES, "denied", str(path))
+
+    monkeypatch.setattr(os, "scandir", refuse)
+
+    assert any_library_folder_held(tmp_path)
+
+
+class _Pauses:
+    """A clock that sleeping advances, running what a test hangs on each pause."""
+
+    def __init__(self) -> None:
+        """Start at zero."""
+        self.now = 0.0
+        self.slept: list[float] = []
+        self.on_sleep: list[Callable[[], None]] = []
+
+    def sleep(self, seconds: float) -> None:
+        """Advance the clock, then run the hooks."""
+        self.slept.append(seconds)
+        self.now += seconds
+        for hook in list(self.on_sleep):
+            hook()
+
+    def clock(self) -> float:
+        """Read the clock."""
+        return self.now
+
+
+def test_the_folders_are_held_together_and_given_back_together(tmp_path: Path) -> None:
+    """Several folders held for one block: each is held inside it, none after it."""
+    with library_folders_lock([_FOLDER_B, _FOLDER_A], tmp_path, timeout=0):
+        for folder in (_FOLDER_A, _FOLDER_B):
+            with pytest.raises(SqliteLockError), library_folder_lock(folder, tmp_path, timeout=0):
+                pass
+    for folder in (_FOLDER_A, _FOLDER_B):
+        with library_folder_lock(folder, tmp_path, timeout=0):
+            pass
+
+
+def test_two_spellings_of_one_folder_are_held_once(tmp_path: Path) -> None:
+    """The index and the resolved path of one folder share a lock: holding both never waits for itself."""
+    respelled = Path(str(_FOLDER_A).upper())
+
+    with library_folders_lock([_FOLDER_A, respelled, _FOLDER_A], tmp_path, timeout=0):
+        pass
+
+
+def test_a_folder_held_for_a_while_is_waited_for_within_the_bound(tmp_path: Path) -> None:
+    """The holder lets go at the second pause: the folders are held, nothing past the bound was slept."""
+    pauses = _Pauses()
+    holder = ExitStack()
+    holder.enter_context(library_folder_lock(_FOLDER_B, tmp_path, timeout=0))
+    pauses.on_sleep.append(lambda: holder.close() if len(pauses.slept) == 2 else None)
+    try:
+        with library_folders_lock(
+            [_FOLDER_A, _FOLDER_B], tmp_path, timeout=30, sleep=pauses.sleep, monotonic=pauses.clock
+        ):
+            assert len(pauses.slept) == 2
+    finally:
+        holder.close()
+
+
+def test_a_folder_held_past_the_bound_raises_and_gives_back_what_it_took(tmp_path: Path) -> None:
+    """Still held at the bound: ``SqliteLockError`` after the bound, the folders taken before it free again."""
+    pauses = _Pauses()
+    with library_folder_lock(_FOLDER_B, tmp_path, timeout=0):
+        with pytest.raises(SqliteLockError):
+            with library_folders_lock(
+                [_FOLDER_A, _FOLDER_B], tmp_path, timeout=3, sleep=pauses.sleep, monotonic=pauses.clock
+            ):
+                pytest.fail("the block ran with a folder held by another")
+        assert 3 <= sum(pauses.slept) < 4
+        with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+            pass
 
 
 def test_a_writer_that_cannot_be_read_leaves_no_item_lock(tmp_path: Path) -> None:

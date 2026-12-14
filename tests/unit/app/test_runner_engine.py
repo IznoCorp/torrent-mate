@@ -67,8 +67,6 @@ def _spec(db_path: Path, run_uid: str, argv: list[str], **overrides: object) -> 
         "stream_key": "t:events",
         "stream_maxlen": 100,
         "event_prefix": "test_runner",
-        "queue_timeout_error": "Délai dépassé (wait).",
-        "requeue_timeout_error": "Délai dépassé (requeue).",
     }
     kwargs.update(overrides)
     return engine.RunnerSpec(**kwargs)  # type: ignore[arg-type]
@@ -367,7 +365,9 @@ class TestLockTenure:
         mock_popen.assert_not_called()
         row = _row(db_path, "run-timeout")
         assert row["outcome"] == "error"
-        assert "Délai dépassé (wait)." in row["error"]
+        assert row["error_code"] == "queue_timeout"
+        assert json.loads(row["error_params"]) == {"seconds": 0}
+        assert row["error"].isascii(), f"the recorded line is English, got {row['error']!r}"
 
 
 class TestSerialRequeue:
@@ -423,7 +423,9 @@ class TestSerialRequeue:
         assert exc.value.code == 1
         row = _row(db_path, "run-requeue-timeout")
         assert row["outcome"] == "error"
-        assert "Délai dépassé (requeue)." in row["error"]
+        assert row["error_code"] == "requeue_timeout"
+        assert json.loads(row["error_params"]) == {"seconds": -1}
+        assert row["error"].isascii(), f"the recorded line is English, got {row['error']!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -481,7 +483,8 @@ class TestStepTimeout:
 
         The card is then pinned on « en cours » and the idempotence guard 409s
         every retry — no stop surface anywhere. The ceiling kills the process
-        group, finalizes 'error', and says WHY in French.
+        group, finalizes 'error', and says WHY: an English line, and the code ``step_timeout`` with
+        the step and the seconds, which the interface words in the reader's language.
         """
         db_path = tmp_path / "app.db"
         _create_db(db_path)
@@ -498,10 +501,14 @@ class TestStepTimeout:
         row = _row(db_path, "run-hang")
         assert row["outcome"] == "error", f"a hung step must not leave the row running; got {row['outcome']!r}"
         assert row["ended_at"] is not None
-        assert "interrompue après" in row["error"], (
+        assert row["error"] == "Step x interrupted after 0s", (
             f"the operator must be told the step was interrupted; got {row['error']!r}"
         )
-        assert "interrompue après" in row["output_tail"], "the marker belongs in the visible tail too"
+        assert row["error_code"] == "step_timeout"
+        assert json.loads(row["error_params"]) == {"step": "x", "seconds": 0}
+        assert "--- Step x interrupted after 0s ---" in row["output_tail"], (
+            "the marker keeps its place in the transcript"
+        )
 
     def test_no_timeout_configured_leaves_the_lifecycle_untouched(self, tmp_path: Path) -> None:
         """``step_timeout_s=None`` (the default) arms nothing — existing runners unchanged."""
@@ -533,7 +540,7 @@ class TestStepTimeout:
         assert exc.value.code == 0
         row = _row(db_path, "run-fast")
         assert row["outcome"] == "success"
-        assert "interrompue" not in (row["error"] or "")
+        assert row["error_code"] is None
 
 
 class TestPerStepBookkeeping:

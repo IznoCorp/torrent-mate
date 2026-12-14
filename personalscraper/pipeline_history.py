@@ -42,11 +42,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
 from personalscraper.core.app_store import AppStoreUnavailable, connect_for_write
-from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.core.run_history_port import RunErrorCode, RunHistoryUnavailable
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
@@ -70,6 +71,15 @@ _CLOSE_AT_LAST_SIGN_SQL = (
     "UPDATE pipeline_run SET ended_at = MAX(started_at, COALESCE((SELECT MAX(json_extract(step.value, '$.ended_at'))"
     " FROM json_each(CASE WHEN json_valid(steps_json) THEN steps_json ELSE '[]' END) AS step), started_at)),"
     " outcome = ?, error = COALESCE(error, ?) WHERE run_uid = ? AND outcome = 'running'"
+)
+
+#: ``finalize`` without a code: the shape every caller before the coded errors writes, byte for byte.
+_FINALIZE_SQL = "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ? WHERE run_uid = ?"
+
+#: ``finalize`` with a code and its facts, written in the same statement as the error text.
+_FINALIZE_CODED_SQL = (
+    "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ?, error_code = ?, error_params = ? "
+    "WHERE run_uid = ?"
 )
 
 
@@ -427,11 +437,15 @@ class PipelineRunWriter:
         outcome: str,
         error: str | None = None,
         output_tail: str | None = None,
+        *,
+        error_code: RunErrorCode | None = None,
+        error_params: Mapping[str, str | int] | None = None,
     ) -> None:
         """Finalize a pipeline run by setting ``ended_at`` and ``outcome``.
 
-        The *output_tail* parameter is additive (migration 012) and stores the
-        last 64 KiB of command output for maintenance actions.
+        The *output_tail* parameter stores the last 64 KiB of command output for maintenance
+        actions. *error_code* and *error_params* are written beside the error text, which stays
+        the English line of the log.
 
         Args:
             run_uid: Unique run identifier.
@@ -439,14 +453,29 @@ class PipelineRunWriter:
             error: Optional error message when ``outcome`` is ``'error'``.
             output_tail: Optional tail of the command output (last 64 KiB) for
                 maintenance actions.
+            error_code: The code of a failure the engine itself composed (a timeout);
+                ``None`` for an exception or a child's output, which stay in *error*.
+            error_params: The facts the code's words need (``seconds``, ``step``); ignored
+                without a code.
         """
         ended_at = time.time()
         try:
             conn = self._connect()
-            conn.execute(
-                "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ? WHERE run_uid = ?",
-                (ended_at, outcome, error, output_tail, run_uid),
-            )
+            if error_code is None:
+                conn.execute(_FINALIZE_SQL, (ended_at, outcome, error, output_tail, run_uid))
+            else:
+                conn.execute(
+                    _FINALIZE_CODED_SQL,
+                    (
+                        ended_at,
+                        outcome,
+                        error,
+                        output_tail,
+                        error_code.value,
+                        json.dumps(dict(error_params or {})),
+                        run_uid,
+                    ),
+                )
             conn.commit()
         except _DbMissing:
             pass  # already logged once by _connect as core.app_store.unavailable
