@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -76,7 +76,7 @@ def reap_stale_runs(db_path: Path, *, pid_alive: Callable[[int], bool] = pid_ali
     A row naming no pid, or a live one, is left to its owner.
 
     Args:
-        db_path: The library DB holding ``pipeline_run``.
+        db_path: ``app.db``, holding ``pipeline_run``.
         pid_alive: Liveness probe, injectable for tests.
 
     Returns:
@@ -85,7 +85,7 @@ def reap_stale_runs(db_path: Path, *, pid_alive: Callable[[int], bool] = pid_ali
     writer = PipelineRunWriter(db_path)
     try:
         open_rows = writer.running_runs()
-    except (sqlite3.Error, IndexUnavailable):
+    except (sqlite3.Error, RunHistoryUnavailable):
         log.warning("run_reaper.unreadable", db_path=str(db_path), exc_info=True)
         return []
     reaped: list[ReapedRun] = []

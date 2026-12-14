@@ -14,7 +14,7 @@ from personalscraper.conf.environment import Environment, StoreName, current_env
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.i18n import t
-from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, record_destruction
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -45,16 +45,14 @@ def environment_refusal() -> str | None:
     return t("cli_acquisition.seed.purge.not_sandbox", env=env.value)
 
 
-def _purge_journal(library_db: Path) -> Callable[[Path], None]:
-    """Build the purge's destruction journal over the preprod's ``library-staging.db``.
+def _purge_journal(app_db: Path) -> Callable[[Path], None]:
+    """Build the purge's destruction journal over the environment's ``app`` store.
 
-    The journal never creates the database: before the preprod's first full scan the
-    file does not exist, and an empty one would be skipped by nothing that migrates
-    it. The purge refuses to run while the file is absent, so the check here only
-    covers a file removed mid-run (logged: the delete it records already happened).
+    The purge refuses to run while the journal does not answer, so the check here only
+    covers a store removed mid-run (logged: the delete it records already happened).
 
     Args:
-        library_db: The preprod's library store.
+        app_db: The environment's ``app`` store (``Config.app_db_path``).
 
     Returns:
         A callable recording one ``delete`` row, actor ``preprod-purge``, per content path.
@@ -62,10 +60,10 @@ def _purge_journal(library_db: Path) -> Callable[[Path], None]:
     run_uid = current_run_uid()
 
     def journal(path: Path) -> None:
-        if not library_db.is_file():
-            log.warning("seed_purge_journal_unavailable", db_path=str(library_db), path=str(path))
+        if not app_db.is_file():
+            log.warning("seed_purge_journal_unavailable", db_path=str(app_db), path=str(path))
             return
-        record_destruction(library_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, run_uid=run_uid)
+        record_destruction(app_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, run_uid=run_uid)
 
     return journal
 
@@ -117,10 +115,10 @@ def run(
         return refused(outside, 2)
     # No purge without its journal: checked before the client is built, dry run included,
     # so the operator's dry run shows the refusal a real run would meet.
-    library_db = resolve_store(config.paths.data_dir, StoreName.LIBRARY, current_environment())
-    if not library_db.is_file():
-        log.error("seed_purge_no_journal", db_path=str(library_db))
-        return refused(t("cli_acquisition.seed.purge.no_journal", path=str(library_db)), 2)
+    app_db = config.app_db_path
+    if not journal_reachable(app_db):
+        log.error("seed_purge_no_journal", db_path=str(app_db))
+        return refused(t("cli_acquisition.seed.purge.no_journal", path=str(app_db)), 2)
     with job_boundary(step_boundary, config, settings, event_bus=event_bus, build_torrent_client=True) as app_context:
         store = app_context.acquire.store if app_context.acquire is not None else None
         if app_context.torrent_client is None or store is None:
@@ -139,7 +137,7 @@ def run(
                 dry_run=dry_run,
                 max_purged=max_purged,
                 event_bus=app_context.event_bus,
-                journal=_purge_journal(library_db),
+                journal=_purge_journal(app_db),
             )
         except SandboxGuardError as exc:
             log.error("seed_purge_refused", reason=str(exc))

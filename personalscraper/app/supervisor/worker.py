@@ -935,20 +935,16 @@ def request_run_row(
         """Open the row of *command* under the request's uid; finalize it on exit.
 
         Args:
-            config: Loaded configuration (``indexer.db_path`` hosts the row).
+            config: Loaded configuration (``app_db_path`` hosts the row).
             command: The command the row is recorded under.
 
         Yields:
-            The recorder; ``None`` when the configuration names no library store.
+            The recorder.
 
         Raises:
             BaseException: Whatever the block raised, after the row is finalized ``error``.
         """
-        db_path = config.indexer.db_path
-        if db_path is None:
-            yield None
-            return
-        writer = PipelineRunWriter(Path(db_path))
+        writer = PipelineRunWriter(config.app_db_path)
         writer.insert(
             uid,
             trigger=trigger.value,

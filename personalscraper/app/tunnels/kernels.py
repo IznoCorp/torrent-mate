@@ -619,10 +619,10 @@ class EngineKernels:
         return result.media_path
 
     def _decisions(self) -> DecisionRecords | None:
-        """The decisions of ``library.db``, which the scrape reads.
+        """The decisions of ``app.db``, which the scrape reads.
 
         Returns:
-            Them; ``None`` when no library database is configured.
+            Them; ``None`` when ``app.db`` does not exist.
         """
         from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415 — the service loads here
 
@@ -630,13 +630,13 @@ class EngineKernels:
         return DecisionRecords(db_path) if db_path is not None else None
 
     def _library_db(self) -> Path | None:
-        """``library.db``, where the decisions are read and written.
+        """``app.db``, where the decisions are read and written.
 
         Returns:
-            Its path; ``None`` when none is configured or it does not exist (no write creates it).
+            Its path; ``None`` when it does not exist (this lookup creates none).
         """
-        db_path = self.config.indexer.db_path
-        return db_path if isinstance(db_path, Path) and db_path.exists() else None
+        db_path = self.config.app_db_path
+        return db_path if db_path.exists() else None
 
     def _record_engine_match(self, folder: Path, result: ScrapeResult) -> None:
         """Record the scrape's clean match as a decision the engine settled (ruling O-3 A).

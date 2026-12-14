@@ -307,7 +307,7 @@ class DownloadRemoval:
         _client: The download client, listed and deleted from.
         _store: The acquire store whose running obligations are released and cross-seed pairs stopped.
         _event_bus: The bus ``TorrentRemoved`` is emitted on.
-        _library_db: The library index, whose destructive journal records the files that went.
+        _journal_db: The environment's ``app.db``, whose destructive journal records the files that went.
         _clock: The wall clock, in epoch seconds.
         _torrent: The ``torrent`` section: which entries of a shared client are this instance's.
         _library_roots: The configured disks' resolved, composed, case-folded paths.
@@ -324,7 +324,7 @@ class DownloadRemoval:
         store: AcquireStore,
         event_bus: EventBus,
         *,
-        library_db: Path,
+        journal_db: Path,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Wire the removal.
@@ -334,13 +334,13 @@ class DownloadRemoval:
             client: The download client.
             store: The acquire store.
             event_bus: The bus ``TorrentRemoved`` is emitted on.
-            library_db: Absolute path of ``library.db``, whose destructive journal records the deletions.
+            journal_db: Absolute path of ``app.db``, whose destructive journal records the deletions.
             clock: The wall clock, in epoch seconds.
         """
         self._client = client
         self._store = store
         self._event_bus = event_bus
-        self._library_db = library_db
+        self._journal_db = journal_db
         self._clock = clock
         self._config = config
         self._torrent = config.torrent
@@ -431,7 +431,7 @@ class DownloadRemoval:
             removed.append(item_hash)
             if item is carrier:
                 record_destruction(
-                    self._library_db,
+                    self._journal_db,
                     op=OP_DELETE,
                     path=item.content_path or Path(item.save_path),
                     actor=actor,

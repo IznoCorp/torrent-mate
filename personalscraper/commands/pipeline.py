@@ -43,15 +43,13 @@ def _journal_lock_conflict(config: Config, *, dry_run: bool) -> None:
     journaling a lock conflict must never change the exit behaviour.
 
     Args:
-        config: The active configuration (for ``indexer.db_path``).
+        config: The active configuration (for ``app_db_path``).
         dry_run: Whether the losing run was a dry run (recorded on the row).
     """
     run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID")
     if not run_uid:
         return
-    db_path = config.indexer.db_path
-    if db_path is None:
-        return
+    db_path = config.app_db_path
     log = get_logger("pipeline")
     try:
         writer = PipelineRunWriter(db_path)

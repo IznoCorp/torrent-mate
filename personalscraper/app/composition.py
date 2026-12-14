@@ -679,8 +679,8 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
     )
     return SystemServices(
         reads=SystemService(reads),
-        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db),
-        history=RunHistory(index_db, running=partial(running_passages, config, app_store)),
+        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=config.app_db_path),
+        history=RunHistory(config.app_db_path, index_db, running=partial(running_passages, config, app_store)),
     )
 
 
@@ -794,26 +794,25 @@ class _PerCallTrackerHealth:
 
 
 def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
-    """Build the pipeline's levers (K4b P21), inert: ``library.db`` is opened only to read the last run.
+    """Build the pipeline's levers (K4b P21), inert: the run history is opened only to read the last run.
 
     Args:
-        config: The typed configuration; ``indexer.db_path`` is resolved.
+        config: The typed configuration.
         app_store: The environment's ``app.db``.
         event_bus: The process's bus.
 
     Returns:
         The levers.
     """
-    from personalscraper.app.tunnels.levers import PipelineLevers  # noqa: PLC0415 — the indexer loads on first use
-    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — the levers load on first use
+    from personalscraper.app.tunnels.levers import PipelineLevers  # noqa: PLC0415 — idem
 
-    index_db = config.indexer.db_path
-    assert index_db is not None  # resolved by the config loader
+    history_db = config.app_db_path
     return PipelineLevers(
         store=app_store,
         data_dir=config.paths.data_dir,
-        open_index=LibraryIndex(index_db).reader,
-        index_path=index_db,
+        open_index=RunHistoryIndex(history_db).reader,
+        index_path=history_db,
         bus=event_bus,
         watch_enabled=config.watch.enabled,
     )
@@ -916,7 +915,7 @@ def _build_tunnel_services(
             config=config,
             store=app_store,
             tunnels=tunnels,
-            journal=LibraryJournal(index_db),
+            journal=LibraryJournal(config.app_db_path),
             search=search,
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
@@ -926,7 +925,7 @@ def _build_tunnel_services(
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
         decisions=DecisionService(
-            db_path=index_db,
+            db_path=config.app_db_path,
             store=app_store,
             tunnels=tunnels,
             search=search,
@@ -1056,7 +1055,7 @@ def _build_tracker_services(
         session=session,
         open_store=open_store,
         event_bus=event_bus,
-        library_db=index_db,
+        journal_db=config.app_db_path,
     )
     cross_seed = CrossSeedService(
         config=config,
@@ -1400,6 +1399,7 @@ def _build_library_services(
         LibraryDeletion(
             index=index,
             index_db=index_db,
+            journal_db=config.app_db_path,
             data_dir=config.paths.data_dir,
             bus=event_bus,
             plex=plex,

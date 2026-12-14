@@ -108,7 +108,7 @@ class DownloadService:
         session: RemovalSession,
         open_store: Callable[[], AcquireStore],
         event_bus: EventBus,
-        library_db: Path,
+        journal_db: Path,
     ) -> None:
         """Wire the acts.
 
@@ -120,7 +120,7 @@ class DownloadService:
             session: Borrows the download client for one removal.
             open_store: Opens ``acquire.db`` for one removal; the store is closed after it.
             event_bus: The bus the removal's events are emitted on.
-            library_db: Absolute path of ``library.db``, whose destructive journal records the deletions.
+            journal_db: Absolute path of ``app.db``, whose destructive journal records the deletions.
         """
         self._downloads = downloads
         self._obligations = obligations
@@ -129,7 +129,7 @@ class DownloadService:
         self._session = session
         self._open_store = open_store
         self._event_bus = event_bus
-        self._library_db = library_db
+        self._journal_db = journal_db
 
     @requires("readDownloads")
     def read(self, actor: Actor) -> Downloads:
@@ -195,7 +195,7 @@ class DownloadService:
                 if client is None:
                     raise client_unavailable()
                 with closing(self._open_store()) as store:
-                    removal = DownloadRemoval(self._config, client, store, self._event_bus, library_db=self._library_db)
+                    removal = DownloadRemoval(self._config, client, store, self._event_bus, journal_db=self._journal_db)
                     return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
         except TORRENT_LISTING_ERRORS as exc:
             # The type only: a connection error's text carries the client's URL.

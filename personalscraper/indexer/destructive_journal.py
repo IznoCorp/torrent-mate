@@ -1,5 +1,10 @@
 """Append-only journal of filesystem operations on the library (§7 / Star City).
 
+The journal lives in ``destructive_op`` of the environment's ``app.db`` (k9 P17a, DESIGN § 2.6), beside
+the run history it correlates with, not in the index it traces: every function takes the path of
+``app.db`` (``Config.app_db_path``). The engine writes it through :class:`AppDestructionJournal`, the
+concrete :class:`~personalscraper.core.destruction_port.DestructionPort`.
+
 Every time the app destroys library content — a REPLACE that supersedes a
 previous folder, a disk-clean deletion — it records a ``destructive_op`` row
 (who / what / when / where / why). This is the durable audit trail whose
@@ -27,10 +32,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from personalscraper.core.app_store import connect_for_write
 from personalscraper.core.carried import CarriedAnswer
-from personalscraper.core.sqlite import connect_read_only, refuse_newer_schema
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
 
 log = get_logger(__name__)
@@ -61,7 +66,7 @@ def record_destruction(
     """Append one destructive-operation row (best-effort, never raises).
 
     Args:
-        db_path: Absolute path to ``library.db``.
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
         op: The operation kind (:data:`OP_OVERWRITE` / :data:`OP_DELETE`, or the
             non-destructive :data:`OP_METADATA_REFRESH` / :data:`OP_MOVE`).
         path: The absolute filesystem path that was acted on; for a move, the one before it.
@@ -70,10 +75,8 @@ def record_destruction(
         run_uid: Optional correlating ``pipeline_run`` uid.
     """
     try:
-        conn = sqlite3.connect(str(db_path), isolation_level=None)
-        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        conn = connect_for_write(db_path)
         try:
-            apply_pragmas(conn)
             conn.execute(
                 "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
                 (time.time(), op, str(path), actor, detail, run_uid),
@@ -98,11 +101,12 @@ def carry_destruction_row(
     """Append a line that happened at *ts*, once (a carried write).
 
     The date, the operation and the path are the line's key. Unlike :func:`record_destruction` this
-    is NOT best-effort: the reprise must know what it wrote, so every error is raised, an absent
-    index included (``mode=rw`` creates none).
+    is NOT best-effort: the reprise must know what it wrote, so every error is raised, a store
+    that cannot be brought to the current schema included, and a missing store: the reprise writes
+    into the application's own ``app.db``, which exists, and creates none.
 
     Args:
-        db_path: Absolute path to ``library.db``.
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
         ts: When it happened, epoch seconds.
         op: The operation kind.
         path: What it was done to.
@@ -117,10 +121,10 @@ def carry_destruction_row(
     Raises:
         sqlite3.Error: The journal cannot be read or written.
     """
-    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=rw", uri=True, isolation_level=None)
+    if not db_path.exists():
+        raise sqlite3.OperationalError(f"unable to open database file: {db_path}")
+    conn = connect_for_write(db_path)
     try:
-        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-        apply_pragmas(conn)
         # The writer lock first, so no other writer appends the line between the look and the insert.
         conn.execute("BEGIN IMMEDIATE")
         held = conn.execute(
@@ -144,7 +148,7 @@ def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
     """Return the most recent destructive-op rows, newest first (fail-soft).
 
     Args:
-        db_path: Absolute path to ``library.db``.
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
         limit: Maximum rows to return.
 
     Returns:
@@ -193,7 +197,7 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
     Not fail-soft: a reader must tell an unreadable journal from an empty one.
 
     Args:
-        db_path: Absolute path to ``library.db``.
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
         limit: The most rows.
         offset: How many to skip.
 
@@ -221,18 +225,20 @@ def journal_reachable(db_path: Path) -> bool:
     """Say whether the journal answers, read-only: probed before a destruction, which it refuses otherwise.
 
     Unlike :func:`record_destruction`, a caller asks it BEFORE the irreversible act: a missing
-    database, a missing ``destructive_op`` table or an unreadable file is a journal that could not
-    trace the act.
+    ``destructive_op`` table, an absent file or an unreadable one is a journal that could not trace the
+    act. A probe writes nothing, and creates no file: its callers are the application's, which opens
+    ``app.db`` before it asks.
 
     Args:
-        db_path: Absolute path to ``library.db``.
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
 
     Returns:
         True when ``destructive_op`` answers a read.
     """
     try:
         conn = connect_read_only(db_path)
-    except sqlite3.Error:
+    except Exception:
+        log.warning("destructive_journal.unreachable", exc_info=True)
         return False
     try:
         conn.execute("SELECT 1 FROM destructive_op LIMIT 1")
@@ -243,7 +249,48 @@ def journal_reachable(db_path: Path) -> bool:
     return True
 
 
+class AppDestructionJournal:
+    """The journal of one environment's ``app.db``, as the engine writes it (:class:`DestructionPort`)."""
+
+    def __init__(self, db_path: Path) -> None:
+        """Name the store.
+
+        Args:
+            db_path: Path of ``app.db`` (``Config.app_db_path``).
+        """
+        self._db_path = db_path
+
+    def record(
+        self,
+        *,
+        op: str,
+        path: Path | str,
+        actor: str,
+        detail: str | None = None,
+        run_uid: str | None = None,
+    ) -> None:
+        """Append one row, best-effort (:func:`record_destruction`).
+
+        Args:
+            op: The operation kind.
+            path: The absolute path acted on; for a move, the one before it.
+            actor: What performed it.
+            detail: Optional context.
+            run_uid: Optional correlating ``pipeline_run`` uid.
+        """
+        record_destruction(self._db_path, op=op, path=path, actor=actor, detail=detail, run_uid=run_uid)
+
+    def reachable(self) -> bool:
+        """Say whether the journal answers (:func:`journal_reachable`).
+
+        Returns:
+            True when ``destructive_op`` answers a read.
+        """
+        return journal_reachable(self._db_path)
+
+
 __all__ = [
+    "AppDestructionJournal",
     "OP_OVERWRITE",
     "OP_DELETE",
     "OP_METADATA_REFRESH",

@@ -948,25 +948,24 @@ def _dispatch_item_holding(
             # NON-destructive `metadata-refresh` kind instead, so `overwrite`
             # keeps meaning "library content was lost". An add-only merge
             # touched nothing pre-existing and journals nothing. Best-effort
-            # (never breaks the dispatch), guarded by a resolved journal DB.
-            _journal_db = dispatcher.config.indexer.db_path
-            if _journal_db is not None:
-                if outcome.destroyed:
-                    record_destruction(
-                        _journal_db,
-                        op=spec.journal_op,
-                        path=dest,
-                        actor="dispatch",
-                        detail=spec.journal_detail(src),
-                    )
-                elif outcome.metadata_refreshed and spec.metadata_journal_detail is not None:
-                    record_destruction(
-                        _journal_db,
-                        op=OP_METADATA_REFRESH,
-                        path=dest,
-                        actor="dispatch",
-                        detail=spec.metadata_journal_detail(src),
-                    )
+            # (never breaks the dispatch); the journal is the environment's ``app.db``.
+            _journal_db = dispatcher.config.app_db_path
+            if outcome.destroyed:
+                record_destruction(
+                    _journal_db,
+                    op=spec.journal_op,
+                    path=dest,
+                    actor="dispatch",
+                    detail=spec.journal_detail(src),
+                )
+            elif outcome.metadata_refreshed and spec.metadata_journal_detail is not None:
+                record_destruction(
+                    _journal_db,
+                    op=OP_METADATA_REFRESH,
+                    path=dest,
+                    actor="dispatch",
+                    detail=spec.metadata_journal_detail(src),
+                )
     else:
         if precedence is not None and spec.media_type != "movie":
             # No copy in place: nothing a later choice holds is here, every episode files.

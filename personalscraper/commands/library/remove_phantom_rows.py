@@ -57,10 +57,10 @@ def library_remove_phantom_rows(
     from personalscraper.indexer.duplicates import find_provider_id_duplicates  # noqa: PLC0415
     from personalscraper.indexer.phantom_rows import phantom_rows, remove_phantom_rows  # noqa: PLC0415
 
+    cfg = ctx.obj.config if ctx.obj is not None else load_config(config)
     if db is not None:
         db_path = db
     else:
-        cfg = ctx.obj.config if ctx.obj is not None else load_config(config)
         if cfg.indexer.db_path is None:
             typer.echo(t("cli_library.remove_phantom_rows.db_path_not_configured"), err=True)
             raise typer.Exit(code=1)
@@ -81,7 +81,7 @@ def library_remove_phantom_rows(
         removed = remove_phantom_rows(
             conn,
             ids,
-            db_path=db_path,
+            journal_db=cfg.app_db_path,
             run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or uuid.uuid4().hex,
             dry_run=not apply,
             chosen=chosen,

@@ -29,6 +29,7 @@ import uuid
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
@@ -137,7 +138,7 @@ def cli_step_journal(config: Config, *, command: str, dry_run: bool) -> Iterator
     :class:`~personalscraper.pipeline_history.PipelineRunWriter`).
 
     Args:
-        config: Loaded configuration (``config.indexer.db_path`` locates the
+        config: Loaded configuration (``config.app_db_path`` locates the
             ``pipeline_run`` table).
         command: Step command name recorded in the row (e.g. ``'dispatch'``).
         dry_run: Whether the wrapped invocation is a dry run.
@@ -149,11 +150,10 @@ def cli_step_journal(config: Config, *, command: str, dry_run: bool) -> Iterator
     writer: PipelineRunWriter | None = None
     run_uid = uuid.uuid4().hex
     try:
-        db_path = config.indexer.db_path
-        # No journal without an existing indexer DB (fresh clone, tests):
-        # silently skipping beats fail-soft warnings whose chained tracebacks
-        # pollute the CLI output of the wrapped command.
-        if db_path is not None and db_path.exists():
+        db_path = config.app_db_path
+        # A mocked config would stringify to a ``<MagicMock …>`` filesystem path: journal only a real path.
+        # The writer brings a missing ``app.db`` to its schema itself.
+        if isinstance(db_path, Path):
             writer = PipelineRunWriter(db_path)
             writer.insert(
                 run_uid,

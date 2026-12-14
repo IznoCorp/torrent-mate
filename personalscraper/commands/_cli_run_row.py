@@ -105,14 +105,14 @@ def cli_run_row(config: Config, command: str) -> Iterator[CliRunRecorder]:
     """Record this CLI invocation as a ``pipeline_run`` row (see module doc).
 
     Args:
-        config: The loaded config (``indexer.db_path`` hosts the run table).
+        config: The loaded config (``app_db_path`` hosts the run table).
         command: The CLI command name (``'follow-detect'`` / ``'grab'``).
 
     Yields:
         An :class:`CliRunRecorder` — call ``record_counts`` with the
         run's numeric result; finalization is automatic.
     """
-    db_path = config.indexer.db_path
+    db_path = config.app_db_path
     external_uid = os.environ.get("PERSONALSCRAPER_RUN_UID")
 
     writer: PipelineRunWriter | None = None

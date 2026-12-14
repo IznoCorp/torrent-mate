@@ -127,6 +127,7 @@ def _delete_dir(
     dry_run: bool,
     label: str,
     db_path: Path,
+    journal_db: Path,
     permit: DeletePermit = AllowAllPermit(),
     config: Config | None = None,
     run_uid: str | None = None,
@@ -145,7 +146,8 @@ def _delete_dir(
         dry_run: If True, only count without deleting.
         label: Human label for logging (e.g. ".actors", "empty dir").
         db_path: Resolved ``Config.indexer.db_path`` forwarded to
-            :func:`delete_media_folder` for the journal and outbox (DESIGN §9.4).
+            :func:`delete_media_folder` for the outbox (DESIGN §9.4).
+        journal_db: ``Config.app_db_path``, whose ``destructive_op`` records the deletion.
         permit: Deletion authority (fail-open default: AllowAllPermit).
         config: Loaded configuration forwarded to :func:`delete_media_folder`, whose
             sandbox guard needs it in a sandbox.
@@ -159,6 +161,7 @@ def _delete_dir(
         outcome = delete_media_folder(
             path,
             db_path=db_path,
+            journal_db=journal_db,
             actor="disk-clean",
             label=label,
             permit=permit,
@@ -203,6 +206,7 @@ def _delete_file(
     dry_run: bool,
     label: str,
     db_path: Path,
+    journal_db: Path,
     permit: DeletePermit = AllowAllPermit(),
     config: Config | None = None,
     run_uid: str | None = None,
@@ -223,6 +227,7 @@ def _delete_file(
         label: Human label for logging.
         db_path: Resolved ``Config.indexer.db_path`` forwarded to
             :func:`_publish_deleted` (DESIGN §9.4).
+        journal_db: ``Config.app_db_path``, whose ``destructive_op`` records the deletion.
         permit: Deletion authority (fail-open default: AllowAllPermit).
         config: Loaded configuration naming the sandbox's roots. Only read in
             a sandbox, where it is required: a file outside the marked, mounted
@@ -275,7 +280,7 @@ def _delete_file(
         result.details.append(f"Deleted {label}: {path}")
         # §7 / Star City — append-only destruction trail.
         record_destruction(
-            db_path,
+            journal_db,
             op=OP_DELETE,
             path=path,
             actor="disk-clean",
@@ -492,6 +497,7 @@ def clean_library(
                             not apply,
                             "orphan release",
                             db_path,
+                            config.app_db_path,
                             permit=permit,
                             config=config,
                             run_uid=run_uid,
@@ -508,6 +514,7 @@ def clean_library(
                     clean_junk,
                     clean_release,
                     db_path,
+                    config.app_db_path,
                     permit=permit,
                     config=config,
                     run_uid=run_uid,
@@ -525,6 +532,7 @@ def _clean_media_dir(
     clean_junk: bool,
     clean_release: bool,
     db_path: Path,
+    journal_db: Path,
     permit: DeletePermit = AllowAllPermit(),
     config: Config | None = None,
     run_uid: str | None = None,
@@ -541,6 +549,7 @@ def _clean_media_dir(
         clean_release: Whether to remove release-group artifacts.
         db_path: Resolved ``Config.indexer.db_path`` forwarded to deletion
             helpers for write-through outbox publish (DESIGN §9.4).
+        journal_db: ``Config.app_db_path`` forwarded for the destructive journal.
         permit: Deletion authority forwarded to ``_delete_dir`` / ``_delete_file``
             (fail-open default: AllowAllPermit).
         config: Loaded configuration forwarded to ``_delete_dir`` / ``_delete_file`` for the sandbox guard.
@@ -560,12 +569,16 @@ def _clean_media_dir(
 
         # .actors directory
         if clean_actors and name == ".actors" and item.is_dir():
-            _delete_dir(item, result, dry_run, ".actors", db_path, permit=permit, config=config, run_uid=run_uid)
+            _delete_dir(
+                item, result, dry_run, ".actors", db_path, journal_db, permit=permit, config=config, run_uid=run_uid
+            )
             continue
 
         # Junk files (including macOS resource forks "._*")
         if clean_junk and (name in _JUNK_FILES or is_apple_double(name)) and item.is_file():
-            _delete_file(item, result, dry_run, "junk file", db_path, permit=permit, config=config, run_uid=run_uid)
+            _delete_file(
+                item, result, dry_run, "junk file", db_path, journal_db, permit=permit, config=config, run_uid=run_uid
+            )
             continue
 
         # Empty directories and release-group artifacts
@@ -574,7 +587,25 @@ def _clean_media_dir(
             is_release = "." in name and any(c.isupper() for c in name.split(".")[-1] if c.isalpha())
             if clean_release and is_release:
                 _delete_dir(
-                    item, result, dry_run, "release artifact", db_path, permit=permit, config=config, run_uid=run_uid
+                    item,
+                    result,
+                    dry_run,
+                    "release artifact",
+                    db_path,
+                    journal_db,
+                    permit=permit,
+                    config=config,
+                    run_uid=run_uid,
                 )
             elif clean_empty:
-                _delete_dir(item, result, dry_run, "empty dir", db_path, permit=permit, config=config, run_uid=run_uid)
+                _delete_dir(
+                    item,
+                    result,
+                    dry_run,
+                    "empty dir",
+                    db_path,
+                    journal_db,
+                    permit=permit,
+                    config=config,
+                    run_uid=run_uid,
+                )

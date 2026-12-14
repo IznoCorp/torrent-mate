@@ -311,7 +311,7 @@ def library_dedup_titles(
                 raise
             run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID") or uuid.uuid4().hex
             for item_id in to_delete:
-                journal_item_removal(db_path, item_id, run_uid=run_uid)
+                journal_item_removal(cfg.app_db_path, item_id, run_uid=run_uid)
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             log.info("dedup_titles.done", deleted=stats.deleted, normalized=stats.normalized)
 

@@ -45,7 +45,7 @@ from personalscraper.app.store.setting_repository import SettingRepository
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.queue_repository import QueueRepository
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.core.app_store import APP_MIGRATIONS_DIR
 from personalscraper.core.sqlite import apply_migrations, db_lock, open_db, safe_rollback
 from personalscraper.logger import get_logger
 from personalscraper.push.store import SqlitePushSubscriptionStore
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 
 log = get_logger("app.store")
 
-_MIGRATIONS_DIR: Final = Path(__file__).parent / "migrations"
+_MIGRATIONS_DIR: Final = APP_MIGRATIONS_DIR
 
 # Generous timeout for the BRIEF open+migrate lock (never 0: several short-lived
 # processes can legitimately contend for it on a first boot).
@@ -412,4 +412,4 @@ def build_app_store(config: Config) -> AppStore:
     Returns:
         An inert :class:`AppStore`; opens nothing until first use.
     """
-    return AppStore(store_path(config.paths.data_dir, StoreName.APP))
+    return AppStore(config.app_db_path)

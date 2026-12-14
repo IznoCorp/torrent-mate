@@ -355,7 +355,7 @@ def _write_nfo_journaled(
         nfo_gen: NFOGenerator used to write.
         xml: NFO content.
         path: Destination NFO.
-        journal_db: ``library.db`` holding the destructive journal. ``None`` journals nothing.
+        journal_db: ``app.db`` holding the destructive journal. ``None`` journals nothing.
         run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
     """
     replaced = path.exists()
@@ -464,7 +464,7 @@ def _rescrape_item(
         force: The item was targeted by id: its NFO is regenerated whatever the
             detectors find (unless *only* excludes the NFO), and an item left with
             nothing to do is reported skipped (``SKIP_ALREADY_OK``), never dropped.
-        journal_db: ``library.db`` whose destructive journal takes the files this
+        journal_db: ``app.db`` whose destructive journal takes the files this
             rescrape writes over or deletes. ``None`` journals nothing.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
@@ -810,7 +810,7 @@ def _rescrape_episode_nfos(
         dry_run: Preview without changes.
         actions: Appended with one ``episode_nfo_regenerated: <relative path>`` per file.
         errors: Appended with one message per file whose generation failed.
-        journal_db: ``library.db`` whose destructive journal takes each NFO written over.
+        journal_db: ``app.db`` whose destructive journal takes each NFO written over.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
     """
@@ -906,7 +906,7 @@ def _rescrape_episodes(
         registry: ProviderRegistry to resolve the matched provider's client.
         patterns: NamingPatterns instance.
         dry_run: Preview without changes.
-        journal_db: ``library.db`` whose destructive journal takes each file the renames move
+        journal_db: ``app.db`` whose destructive journal takes each file the renames move
             and each sidecar they delete.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
@@ -1319,7 +1319,7 @@ def rescrape_library(
                 episode_default_name=scraper_config.episode_default_name,
                 external_ids_json=external_ids_json,
                 force=item_id is not None,
-                journal_db=config.indexer.db_path,
+                journal_db=config.app_db_path,
                 run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,

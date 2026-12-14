@@ -154,7 +154,7 @@ class KindRequired(ValueError):
 
 
 class LibraryUnavailable(RuntimeError):
-    """``library.db`` is not configured, or does not answer."""
+    """The journal or the decisions of ``app.db`` do not answer."""
 
 
 class JournalUnavailable(LibraryUnavailable):
@@ -305,7 +305,7 @@ class GrabRecords(Protocol):
 
 
 class DestructionJournal(Protocol):
-    """Where a destruction is traced before anyone may doubt it (``destructive_op`` of ``library.db``)."""
+    """Where a destruction is traced before anyone may doubt it (``destructive_op`` of ``app.db``)."""
 
     def reachable(self) -> bool:
         """Say whether the journal answers, before anything is destroyed.
@@ -329,13 +329,13 @@ class DestructionJournal(Protocol):
 
 
 class LibraryJournal:
-    """The deletion journal of ``library.db``, through the indexer's ``destructive_journal``."""
+    """The deletion journal of ``app.db`` (``destructive_op``), through the engine's ``destructive_journal``."""
 
     def __init__(self, db_path: Path) -> None:
         """Bind the journal to its database.
 
         Args:
-            db_path: ``library.db``.
+            db_path: ``app.db`` (``Config.app_db_path``).
         """
         self._db_path = db_path
 
@@ -753,7 +753,7 @@ class StagedMedia:
             NotEnqueueable: It is in the ingest's directory or a filed kind's.
             KindRequired: An ``other`` item with no kind named.
             ValueError: A kind that is neither ``movie`` nor ``tvshow``.
-            LibraryUnavailable: No ``library.db`` is configured or it does not answer (nothing moved),
+            LibraryUnavailable: The journal or the decisions (``app.db``) do not answer (nothing moved),
                 or the decision could not be written (a reclassed item is moved back first).
             PlaceTaken: The reclassed item's place is taken: nothing moved.
             IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
@@ -762,9 +762,7 @@ class StagedMedia:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         # Before any move: an unsorted item reclassed with no decision to show for it is lost.
-        db_path = self._config.indexer.db_path
-        if db_path is None:
-            raise LibraryUnavailable("no library database is configured")
+        db_path = self._config.app_db_path
         staged = self._find(media_id)
         kind, folder, title, year = self._enqueue_target(actor, staged, media_id, media_kind, db_path)
         seeded = True
@@ -808,7 +806,7 @@ class StagedMedia:
             staged: The medium.
             media_id: Its id, for the errors.
             media_kind: The kind the operator names, for an ``other`` item.
-            db_path: ``library.db``, probed before a reclass.
+            db_path: ``app.db``, probed before a reclass.
 
         Returns:
             The kind, the folder, the title and the year.
@@ -846,7 +844,7 @@ class StagedMedia:
         """File the decision, reopened: the operator's explicit ask overrides an earlier verdict.
 
         Args:
-            db_path: ``library.db``.
+            db_path: ``app.db``, the decisions.
             folder: The medium's folder.
             kind: ``movie`` or ``tvshow``.
             title: The title searched.

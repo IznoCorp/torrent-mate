@@ -399,8 +399,8 @@ def validate_library(
                             if not fix or not actions:
                                 continue
                             fixes_applied.extend(a.description for a in actions)
-                            journal_db = config.indexer.db_path
-                            if apply and c.name == "no_empty_dirs" and journal_db is not None:
+                            journal_db = config.app_db_path
+                            if apply and c.name == "no_empty_dirs":
                                 for a in actions:
                                     record_destruction(
                                         journal_db,
@@ -411,7 +411,7 @@ def validate_library(
                                         run_uid=run_uid,
                                     )
                             # The other two fixes rename; a rename left undone yields no action.
-                            elif apply and journal_db is not None:
+                            elif apply:
                                 for a in actions:
                                     record_destruction(
                                         journal_db,

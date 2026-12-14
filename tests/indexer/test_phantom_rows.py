@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.duplicates import DuplicateGroup, DuplicateRow, find_provider_id_duplicates
 from personalscraper.indexer.phantom_rows import phantom_rows, remove_phantom_rows
@@ -37,6 +38,21 @@ def db_path(tmp_path: Path) -> Path:
     apply_migrations(c, _MIGRATIONS_DIR)
     c.execute("INSERT INTO disk(uuid, label, mount_path, is_mounted) VALUES ('u1', 'Disk1', '/d1', 1)")
     c.close()
+    return path
+
+
+@pytest.fixture()
+def journal_db(tmp_path: Path) -> Path:
+    """Create the migrated ``app`` store the destructive journal writes to.
+
+    Args:
+        tmp_path: Per-test directory.
+
+    Returns:
+        The ``app.db`` path.
+    """
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
     return path
 
 
@@ -169,16 +185,20 @@ def _group(*rows: DuplicateRow) -> DuplicateGroup:
     return DuplicateGroup(provider="tvdb", provider_id="1", kind="show", rows=rows)
 
 
-def _journal(conn: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
+def _journal(journal_db: Path) -> list[tuple[str, str, str, str]]:
     """Return the journal's ``(op, path, actor, run_uid)`` rows in insertion order.
 
     Args:
-        conn: Open connection.
+        journal_db: The ``app`` store the journal lives in.
 
     Returns:
         The rows.
     """
-    return conn.execute("SELECT op, path, actor, run_uid FROM destructive_op ORDER BY id").fetchall()
+    conn = sqlite3.connect(str(journal_db))
+    try:
+        return conn.execute("SELECT op, path, actor, run_uid FROM destructive_op ORDER BY id").fetchall()
+    finally:
+        conn.close()
 
 
 def test_phantom_rows_picks_the_zero_file_rows_beside_a_row_with_files() -> None:
@@ -198,7 +218,7 @@ def test_phantom_rows_leaves_a_group_of_rows_that_all_hold_files() -> None:
     assert phantom_rows([_group(_row(1, 807), _row(2, 729)), _group(_row(3, 20))]) == []
 
 
-def test_remove_deletes_the_phantom_and_keeps_the_row_with_files(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_remove_deletes_the_phantom_and_keeps_the_row_with_files(conn: sqlite3.Connection, journal_db: Path) -> None:
     """The House of the Dragon (2022) row (70 files) + its 0-file twin: one row stays, files unchanged."""
     real = _show(conn, "House of the Dragon (2022)", "371572")
     phantom = _show(conn, "House of the Dragon", "371572")
@@ -207,7 +227,7 @@ def test_remove_deletes_the_phantom_and_keeps_the_row_with_files(conn: sqlite3.C
     files_before = conn.execute("SELECT id, release_id, path_id, deleted_at FROM media_file ORDER BY id").fetchall()
 
     removed = remove_phantom_rows(
-        conn, phantom_rows(find_provider_id_duplicates(conn)), db_path=db_path, run_uid="r1", dry_run=False
+        conn, phantom_rows(find_provider_id_duplicates(conn)), journal_db=journal_db, run_uid="r1", dry_run=False
     )
 
     assert removed == 1
@@ -216,16 +236,16 @@ def test_remove_deletes_the_phantom_and_keeps_the_row_with_files(conn: sqlite3.C
         files_before
     )
     assert conn.execute("SELECT COUNT(*) FROM season WHERE item_id = ?", (phantom,)).fetchone()[0] == 0
-    assert _journal(conn) == [("delete", f"index:media_item/{phantom}", "maintenance", "r1")]
+    assert _journal(journal_db) == [("delete", f"index:media_item/{phantom}", "maintenance", "r1")]
 
 
-def test_remove_leaves_an_item_tombstone_with_the_row_snapshot(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_remove_leaves_an_item_tombstone_with_the_row_snapshot(conn: sqlite3.Connection, journal_db: Path) -> None:
     """Each removed row leaves a ``deleted_item`` tombstone carrying its columns, so it can be read back."""
     real = _show(conn, "Slow Horses (2022)", "372264")
     phantom = _show(conn, "Slow Horses", "372264")
     _episodes(conn, real, "series/Slow Horses (2022)/Saison 01", 1)
 
-    remove_phantom_rows(conn, [phantom], db_path=db_path, run_uid="r6", dry_run=False)
+    remove_phantom_rows(conn, [phantom], journal_db=journal_db, run_uid="r6", dry_run=False)
 
     ((kind, original_id, reason, payload),) = conn.execute(
         "SELECT kind, original_id, reason, payload_json FROM deleted_item"
@@ -237,50 +257,50 @@ def test_remove_leaves_an_item_tombstone_with_the_row_snapshot(conn: sqlite3.Con
     assert json.loads(snapshot["snapshot"]["external_ids_json"])["tvdb"]["series_id"] == "372264"
 
 
-def test_remove_journals_every_deleted_row(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_remove_journals_every_deleted_row(conn: sqlite3.Connection, journal_db: Path) -> None:
     """Each deleted row has its own journal row, and only the deleted rows have one."""
     real = _show(conn, "Rick et Morty", "275274")
     phantom_a = _show(conn, "Rick and Morty", "275274")
     phantom_b = _show(conn, "Rick and Morty (2013)", "275274")
     _episodes(conn, real, "series/Rick et Morty/Saison 01", 3)
 
-    removed = remove_phantom_rows(conn, [phantom_a, phantom_b], db_path=db_path, run_uid="r2", dry_run=False)
+    removed = remove_phantom_rows(conn, [phantom_a, phantom_b], journal_db=journal_db, run_uid="r2", dry_run=False)
 
     assert removed == 2
-    assert _journal(conn) == [
+    assert _journal(journal_db) == [
         ("delete", f"index:media_item/{phantom_a}", "maintenance", "r2"),
         ("delete", f"index:media_item/{phantom_b}", "maintenance", "r2"),
     ]
 
 
-def test_dry_run_deletes_and_journals_nothing(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_dry_run_deletes_and_journals_nothing(conn: sqlite3.Connection, journal_db: Path) -> None:
     """A dry run counts the rows it would remove and writes nothing."""
     real = _show(conn, "Silo (2023)", "403245")
     phantom = _show(conn, "Silo", "403245")
     _episodes(conn, real, "series/Silo (2023)/Saison 01", 2)
 
-    removed = remove_phantom_rows(conn, [phantom], db_path=db_path, run_uid="r3", dry_run=True)
+    removed = remove_phantom_rows(conn, [phantom], journal_db=journal_db, run_uid="r3", dry_run=True)
 
     assert removed == 1
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 2
-    assert _journal(conn) == []
+    assert _journal(journal_db) == []
 
 
-def test_remove_never_deletes_a_row_holding_live_files(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_remove_never_deletes_a_row_holding_live_files(conn: sqlite3.Connection, journal_db: Path) -> None:
     """An id passed by mistake whose row holds live files is kept and not journaled."""
     friends = _show(conn, "Friends", "79168")
     uncut = _show(conn, "Friends [UNCUT]", "79168")
     _episodes(conn, friends, "series/Friends (1994)/Saison 01", 2)
     _episodes(conn, uncut, "series/Friends [UNCUT] (1994)/Saison 01", 2)
 
-    removed = remove_phantom_rows(conn, [friends, uncut], db_path=db_path, run_uid="r4", dry_run=False)
+    removed = remove_phantom_rows(conn, [friends, uncut], journal_db=journal_db, run_uid="r4", dry_run=False)
 
     assert removed == 0
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 2
-    assert _journal(conn) == []
+    assert _journal(journal_db) == []
 
 
-def test_a_row_with_only_tombstoned_files_is_a_phantom(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_a_row_with_only_tombstoned_files_is_a_phantom(conn: sqlite3.Connection, journal_db: Path) -> None:
     """Tombstoned files are not live: their row is removed, and their index rows go with it."""
     real = _show(conn, "Ted Lasso (2020)", "383203")
     phantom = _show(conn, "Ted Lasso", "383203")
@@ -288,27 +308,27 @@ def test_a_row_with_only_tombstoned_files_is_a_phantom(conn: sqlite3.Connection,
     _episodes(conn, phantom, "series/Ted Lasso/Saison 01", 1, deleted=True)
 
     ids = phantom_rows(find_provider_id_duplicates(conn))
-    removed = remove_phantom_rows(conn, ids, db_path=db_path, run_uid="r5", dry_run=False)
+    removed = remove_phantom_rows(conn, ids, journal_db=journal_db, run_uid="r5", dry_run=False)
 
     assert (ids, removed) == ([phantom], 1)
     assert [r[0] for r in conn.execute("SELECT id FROM media_item")] == [real]
 
 
-def test_remove_keeps_the_movie_row_holding_a_live_file(conn: sqlite3.Connection, db_path: Path) -> None:
+def test_remove_keeps_the_movie_row_holding_a_live_file(conn: sqlite3.Connection, journal_db: Path) -> None:
     """A movie duplicate group: the row whose release holds a live file is kept, the 0-file twin removed."""
     real = _movie(conn, "Dune (2021)", "438631", files=True)
     phantom = _movie(conn, "Dune", "438631", files=False)
 
     ids = phantom_rows(find_provider_id_duplicates(conn))
-    removed = remove_phantom_rows(conn, [real, *ids], db_path=db_path, run_uid="r7", dry_run=False)
+    removed = remove_phantom_rows(conn, [real, *ids], journal_db=journal_db, run_uid="r7", dry_run=False)
 
     assert (ids, removed) == ([phantom], 1)
     assert [r[0] for r in conn.execute("SELECT id FROM media_item")] == [real]
-    assert _journal(conn) == [("delete", f"index:media_item/{phantom}", "maintenance", "r7")]
+    assert _journal(journal_db) == [("delete", f"index:media_item/{phantom}", "maintenance", "r7")]
 
 
 def test_remove_deletes_nothing_when_the_row_with_files_lost_them_after_the_plan(
-    conn: sqlite3.Connection, db_path: Path
+    conn: sqlite3.Connection, journal_db: Path
 ) -> None:
     """Two phantoms planned beside a row with files; a scan tombstones its files before the apply: nothing goes."""
     real = _show(conn, "Andor (2022)", "393189")
@@ -319,15 +339,15 @@ def test_remove_deletes_nothing_when_the_row_with_files_lost_them_after_the_plan
     assert ids == [phantom_a, phantom_b]
     conn.execute("UPDATE media_file SET deleted_at = 5")
 
-    removed = remove_phantom_rows(conn, ids, db_path=db_path, run_uid="r8", dry_run=False)
+    removed = remove_phantom_rows(conn, ids, journal_db=journal_db, run_uid="r8", dry_run=False)
 
     assert removed == 0
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 3
-    assert _journal(conn) == []
+    assert _journal(journal_db) == []
 
 
 def test_remove_rolls_back_and_closes_the_transaction_on_any_exception(
-    conn: sqlite3.Connection, db_path: Path, monkeypatch: pytest.MonkeyPatch
+    conn: sqlite3.Connection, journal_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A non-sqlite error inside the loop leaves nothing deleted and no transaction open."""
     real = _show(conn, "Severance (2022)", "371980")
@@ -344,8 +364,8 @@ def test_remove_rolls_back_and_closes_the_transaction_on_any_exception(
     monkeypatch.setattr("personalscraper.indexer.phantom_rows._tombstone", boom)
 
     with pytest.raises(RuntimeError, match="boom"):
-        remove_phantom_rows(conn, [phantom_a, phantom_b], db_path=db_path, run_uid="r9", dry_run=False)
+        remove_phantom_rows(conn, [phantom_a, phantom_b], journal_db=journal_db, run_uid="r9", dry_run=False)
 
     assert not conn.in_transaction
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 3
-    assert _journal(conn) == []
+    assert _journal(journal_db) == []

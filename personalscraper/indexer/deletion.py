@@ -197,6 +197,7 @@ def delete_media_folder(
     path: Path,
     *,
     db_path: Path,
+    journal_db: Path,
     actor: str,
     label: str,
     permit: DeletePermit = AllowAllPermit(),
@@ -213,7 +214,8 @@ def delete_media_folder(
 
     Args:
         path: Folder to delete.
-        db_path: Resolved ``Config.indexer.db_path`` (journal and outbox target).
+        db_path: Resolved ``Config.indexer.db_path`` (the outbox target).
+        journal_db: ``Config.app_db_path``, whose ``destructive_op`` records the deletion.
         actor: Who deletes (``"disk-clean"``, …), written to the journal.
         label: Human label for logs and the journal (e.g. ``".actors"``).
         permit: Deletion authority (fail-open default: ``AllowAllPermit``).
@@ -284,7 +286,7 @@ def delete_media_folder(
     log.info("library_clean_deleted_dir", label=label, path=str(path))
     # §7 / Star City — append-only destruction trail (who/what/when/where).
     record_destruction(
-        db_path,
+        journal_db,
         op=OP_DELETE,
         path=path,
         actor=actor,
@@ -296,7 +298,7 @@ def delete_media_folder(
     return DeleteResult(DeleteOutcome.DELETED, size_bytes=size, deleted_count=1)
 
 
-def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reason: str) -> int:
+def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, journal_db: Path, actor: str, reason: str) -> int:
     """Remove index rows (their releases, files, seasons and episodes by cascade), tombstoned and journaled.
 
     The rows go in one transaction, each with its ``deleted_item`` tombstone; the journal
@@ -306,6 +308,7 @@ def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reaso
     Args:
         db_path: Path of ``library.db``.
         item_ids: The ``media_item`` rows to remove.
+        journal_db: Path of ``app.db`` (``Config.app_db_path``), whose journal records the removals.
         actor: Who deletes, written to the journal (``web:<account id>``).
         reason: The tombstones' ``deleted_item.reason``.
 
@@ -335,7 +338,7 @@ def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reaso
             conn.execute("ROLLBACK")
             raise
     for item_id in removed:
-        record_destruction(db_path, op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
+        record_destruction(journal_db, op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
         log.info("app.library.delete_row_removed", item_id=item_id, actor=actor)
     return len(removed)
 

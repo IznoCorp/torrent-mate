@@ -161,7 +161,7 @@ def _refusal(
         action: The catalogue's action; ``None`` when it knows none of that id.
         dry_run: The mode asked.
         holds_lock: Whether the worker holds ``pipeline.lock``.
-        db_path: ``library.db``, where the runs' history is.
+        db_path: ``app.db``, where the runs' history is.
         asked_at: The moment of the ask.
 
     Returns:
@@ -206,16 +206,12 @@ def run_action(
         asked_at: The moment the run was asked, which a destructive real run's dry run is read against.
 
     Returns:
-        0 when the command succeeded; 1 otherwise (it failed, it was refused, or the configuration
-        names no library store).
+        0 when the command succeeded; 1 otherwise (it failed or it was refused).
 
     Raises:
         ActionKilled: A SIGTERM stopped the action.
     """
-    db_path = config.indexer.db_path
-    if db_path is None:
-        log.error("maintenance_action_no_db_path", run_uid=run_uid)
-        return 1
+    db_path = config.app_db_path
     writer = PipelineRunWriter(db_path)
     # No request carries an option: the canonical empty set, which the dry-run-first guard compares.
     options_json = canonical_options_json({})

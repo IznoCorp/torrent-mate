@@ -420,7 +420,7 @@ def library_fix_nfo(
                 continue
             if bak_replaced:
                 record_destruction(
-                    db_path,
+                    cfg.app_db_path,
                     op=OP_METADATA_REFRESH,
                     path=bak_path,
                     actor="maintenance",
@@ -457,7 +457,7 @@ def library_fix_nfo(
                     )
                 continue
             record_destruction(
-                db_path,
+                cfg.app_db_path,
                 op=OP_METADATA_REFRESH,
                 path=nfo_path,
                 actor="maintenance",

@@ -88,7 +88,7 @@ def _reap_stale_runs(state: AppCtx) -> int:
     from personalscraper.run_reaper import reap_stale_runs  # noqa: PLC0415
 
     config = state.config
-    db_path = getattr(getattr(config, "indexer", None), "db_path", None)
+    db_path = getattr(config, "app_db_path", None)
     if not isinstance(db_path, Path):
         return 0
     try:

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
+from personalscraper.app.history.run_reader import RunHistoryIndex, RunHistoryReader
 from personalscraper.app.library.listing import library_unavailable, open_reader
 from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, cadence
 from personalscraper.app.store.component_repository import ComponentKind
@@ -41,6 +42,7 @@ from personalscraper.app.system.events import ServiceState
 from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.staging import staging_path
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.dispatch.crash_recovery import (
     DISPATCH_TMP_PREFIX,
@@ -656,7 +658,7 @@ def _command_of_job(job: JobId) -> str:
 
 
 def _last_pass(
-    reader: LibraryReader, job: JobId, state: ScheduleState | None
+    runs: RunHistoryReader, reader: LibraryReader, job: JobId, state: ScheduleState | None
 ) -> tuple[float | None, RunOutcome | None, str | None]:
     """When a job last ran, how it ended, and its run.
 
@@ -665,7 +667,8 @@ def _last_pass(
     after it ended (a pass run by other hands since).
 
     Args:
-        reader: The open index.
+        runs: The open run history (``pipeline_run`` of ``app.db``).
+        reader: The open index (the last scan).
         job: The job.
         state: Where the scheduler stands with it.
 
@@ -674,9 +677,9 @@ def _last_pass(
     """
     mode = _SCAN_MODES.get(job)
     if mode is None:
-        row = reader.last_run_of(_command_of_job(job))
+        row = runs.last_run_of(_command_of_job(job))
     else:
-        row = None if state is None or state.last_uid is None else reader.run(state.last_uid)
+        row = None if state is None or state.last_uid is None else runs.run(state.last_uid)
         scan = reader.last_scan(mode)
         if scan is not None and (row is None or (row.ended_at is not None and scan.started_at > row.ended_at)):
             return scan.started_at, _SCAN_OUTCOMES.get(scan.status), None
@@ -738,6 +741,7 @@ class SystemReads:
         self._store = store
         self._library_db = library_db
         self._index = LibraryIndex(library_db)
+        self._runs = RunHistoryIndex(config.app_db_path)
         self._environment = environment
         self._clock = clock
         self._sweep = _OrphanSweep(config, clock, self._batch_since)
@@ -812,6 +816,26 @@ class SystemReads:
             except sqlite3.Error as exc:
                 raise library_unavailable(IndexUnavailable(str(exc))) from exc
 
+    @contextmanager
+    def _reading_runs(self) -> Iterator[RunHistoryReader]:
+        """Open a reader over the run history; any failure to read it is the one refusal.
+
+        Yields:
+            The reader.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        try:
+            opened = self._runs.reader()
+        except RunHistoryUnavailable as exc:
+            raise library_unavailable(exc) from exc
+        with opened as reader:
+            try:
+                yield reader
+            except sqlite3.Error as exc:
+                raise library_unavailable(RunHistoryUnavailable(str(exc))) from exc
+
     def errors(self) -> Errors:
         """Count the runs that failed over the last seven days.
 
@@ -821,8 +845,8 @@ class SystemReads:
         Raises:
             AppUnavailable: ``library.unavailable``.
         """
-        with self._reading() as reader:
-            total, out_of, row = reader.runs_since(self._clock() - ERROR_WINDOW_S)
+        with self._reading_runs() as runs:
+            total, out_of, row = runs.runs_since(self._clock() - ERROR_WINDOW_S)
         if row is None:
             return Errors(total, out_of, None)
         step = failed_step(row.steps)
@@ -973,9 +997,9 @@ class SystemReads:
         row = None
         if pid is not None:
             try:
-                with self._index.reader() as reader:
+                with self._runs.reader() as reader:
                     row = reader.running_run_of_pid(pid)
-            except (IndexUnavailable, sqlite3.Error) as exc:
+            except (RunHistoryUnavailable, sqlite3.Error) as exc:
                 log.warning("app.system.lock_holder_unread", error=type(exc).__name__)
         if row is None:
             return LockHolder.UNKNOWN, None, None
@@ -999,7 +1023,7 @@ class SystemReads:
         """
         with self._reading() as reader:
             total, entries = read_page(
-                self._library_db, limit=min(max(limit, 0), _SQLITE_MAX), offset=min(max(offset, 0), _SQLITE_MAX)
+                self._config.app_db_path, limit=min(max(limit, 0), _SQLITE_MAX), offset=min(max(offset, 0), _SQLITE_MAX)
             )
             titles = reader.titles_of_paths({entry.path for entry in entries})
         rows = tuple(
@@ -1029,12 +1053,12 @@ class SystemReads:
         schedules = self._schedules()
         states = {state.job: state for state in self._store.schedules.all()}
         facts: list[SchedulerFact] = []
-        with self._reading() as reader:
+        with self._reading_runs() as runs, self._reading() as reader:
             for job in JOBS:
                 timing = cadence(job, self._environment, schedules)
                 fired = timing.enabled and schedules.enabled
                 state = states.get(job.value)
-                last_at, outcome, run_uid = _last_pass(reader, job, state)
+                last_at, outcome, run_uid = _last_pass(runs, reader, job, state)
                 next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if fired else None
                 if not up:
                     standing = SchedulerState.OFFLINE
