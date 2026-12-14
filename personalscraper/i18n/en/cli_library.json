@@ -139,14 +139,91 @@
     "db_path_not_configured": "indexer.db_path is not configured"
   },
   "doctor": {
+    "canonical": {
+      "table_missing": "media_item table missing (pre-migration DB)",
+      "empty": "No media_item rows — library is empty",
+      "column_missing": "canonical_provider column missing (pre-migration 005 DB)",
+      "populated": "canonical_provider populated on {{pct}}% of items ({{populated}}/{{total}})",
+      "low": "canonical_provider populated on {{pct}}% of items — run library-init-canonical",
+      "low_detail": "populated={{populated}}, total={{total}}, threshold={{threshold}}%"
+    },
     "canonical_threshold_help": "Min %% of media_item rows that must have canonical_provider set before WARN.",
+    "column_check": "Check",
+    "column_detail": "Detail",
+    "column_message": "Message",
+    "column_status": "Status",
     "command_help": "Run health checks on the library indexer database.\n\nExecutes a suite of targeted checks covering database integrity, schema\ncoherence, scan-run lifecycle, outbox lag, Merkle drift, canonical-provider\ncoverage, and phantom paths.  Output format respects the global\n``--format`` flag (``personalscraper --format json library-doctor``).\n\nExit code is 0 when all checks pass (status ok or skip), non-zero when any\ncheck is WARN or FAIL.\n\nExamples:\n    personalscraper library-doctor\n    personalscraper --format json library-doctor\n    personalscraper library-doctor --repair-queue-threshold 50\n    personalscraper library-doctor --outbox-lag-threshold-s 7200",
     "config_help": "Path to config.json5 or config dir",
     "db_path_not_configured": "indexer.db_path is not configured",
+    "fk_orphans": {
+      "none": "No FK orphan rows",
+      "found": "{{number}} FK orphan row(s) detected",
+      "found_detail": "sample: {{sample}}"
+    },
+    "foreign_keys": {
+      "enforced": "PRAGMA foreign_keys = 1 (enforced)",
+      "disabled": "PRAGMA foreign_keys is not 1 — FK enforcement disabled",
+      "disabled_detail": "foreign_keys = {{value}}"
+    },
+    "index_outbox": {
+      "table_missing": "index_outbox table missing (pre-migration DB)",
+      "empty": "No pending index_outbox rows (outbox is empty)",
+      "fresh": "Oldest pending outbox row is {{age}}s old ({{limit}}s)",
+      "lagging": "Oldest pending index_outbox row is {{age}}s old (threshold {{threshold}}s)",
+      "lagging_detail": "oldest created_at = {{created_at}}, age = {{age}}s"
+    },
+    "integrity": {
+      "raised": "PRAGMA integrity_check raised an error",
+      "ok": "Database integrity OK",
+      "not_ok": "PRAGMA integrity_check returned non-ok result"
+    },
+    "merkle": {
+      "unavailable": "detect_merkle_drift unavailable",
+      "failed": "merkle_drift check failed (schema not ready?)",
+      "match": "Merkle roots match for all disks",
+      "drifted": "{{number}} disk(s) have drifted merkle root",
+      "drifted_detail": "drifted disk ids: {{disks}}"
+    },
+    "nfo": {
+      "table_missing": "item_issue table missing (pre-migration DB)",
+      "ok": "All items have a valid NFO.",
+      "missing": "{{number}} item(s) without a valid NFO — run `library-rescrape --only nfo` to repair."
+    },
     "outbox_lag_threshold_help": "Max age in seconds for oldest pending index_outbox row before WARN.",
     "overall": "Overall: {{status}}  ({{checks}} checks, {{elapsed}}s)",
+    "phantom": {
+      "unavailable": "detect_path_missing unavailable",
+      "failed": "phantom_paths check failed (schema not ready?)",
+      "none": "No phantom paths detected",
+      "found": "{{number}} phantom path(s) detected (paths gone from filesystem)",
+      "found_detail": "path ids (first 10): {{ids}}"
+    },
+    "repair_queue": {
+      "table_missing": "repair_queue table missing (pre-migration DB)",
+      "ok": "repair_queue pending = {{number}} ({{limit}})",
+      "backlog": "repair_queue backlog high: {{number}} pending rows (threshold {{threshold}})",
+      "backlog_detail": "pending = {{number}}"
+    },
     "repair_queue_threshold_help": "Max pending repair_queue rows before WARN.",
-    "stuck_scan_threshold_help": "Seconds after which a running scan_run is considered stuck."
+    "schema_version": {
+      "table_missing": "schema_version table missing (pre-migration DB)",
+      "table_missing_detail": "user_version = {{user_version}}",
+      "matches": "schema_version matches user_version ({{version}})",
+      "diverges": "schema_version diverges from user_version",
+      "diverges_detail": "schema_version.max = {{schema_version}}, PRAGMA user_version = {{user_version}}"
+    },
+    "status_fail": "FAIL",
+    "status_ok": "OK",
+    "status_skip": "SKIP",
+    "status_warn": "WARN",
+    "stuck_scan": {
+      "table_missing": "scan_run table missing (pre-migration DB)",
+      "none": "No stuck scan_run rows",
+      "found": "{{number}} scan_run row(s) stuck in 'running' > {{threshold}}s",
+      "found_detail": "sample (id, mode, started_at): {{sample}}"
+    },
+    "stuck_scan_threshold_help": "Seconds after which a running scan_run is considered stuck.",
+    "table_title": "Library Doctor Report"
   },
   "duplicates_by_id": {
     "command_help": "Report the provider ids held by two or more rows, or by one row over two media folders.\n\nRead only. The output carries codes and counts: per group the provider, the id,\nthe kind and each row's ``item_id``, ``live_files`` and ``folders`` count; then\n``groups``, ``rows`` and ``empty_rows`` (rows holding no live file).",
