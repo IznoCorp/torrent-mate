@@ -792,7 +792,11 @@ def _vanishing_watch(
     """
     service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
     vanished = VanishedTunnels(
-        tunnels=store.tunnels, data_dir=data_dir, event_bus=bus or EventBus(), clock=lambda: float(_NOW)
+        tunnels=store.tunnels,
+        data_dir=data_dir,
+        event_bus=bus or EventBus(),
+        clock=lambda: float(_NOW),
+        writer_running=lambda: False,
     )
 
     def vanish(tunnel: Tunnel) -> bool:

@@ -741,7 +741,7 @@ class TestATunnelWaitingOnAHeldFolder:
         supervisor = _supervisor(store, tunnels_on, launcher, clock)
         supervisor.tick_admission()
         data_dir.mkdir(parents=True, exist_ok=True)
-        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", locks)
+        held = acquire_tunnel_lock(show, lambda: False, locks)
         assert held is not None
         try:
             # B's worker found the show's folder held, recorded it and exited LOST_LOCK.
@@ -768,7 +768,7 @@ class TestATunnelWaitingOnAHeldFolder:
         data_dir.mkdir(parents=True, exist_ok=True)
         locks = tunnel_locks_dir_for(data_dir)
         show = tmp_path / "Show"
-        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", locks)
+        held = acquire_tunnel_lock(show, lambda: False, locks)
         assert held is not None
         try:
             record_tunnel_wait("tunnel-b", show, locks)

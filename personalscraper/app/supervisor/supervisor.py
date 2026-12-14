@@ -81,6 +81,7 @@ from personalscraper.app.errors import AppForbidden
 from personalscraper.app.history.passages import record_left_passages, record_passage
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.schedulers.jobs import JOBS
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.launcher import (
     KILLED_EXIT,
@@ -108,7 +109,6 @@ from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
     any_scrape_resolve_active,
-    is_lock_held,
     release_lock,
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
@@ -1249,8 +1249,8 @@ class Supervisor:
             For the pipeline and tunnel lanes: ``paused`` when ``pipeline.pause`` is present;
             ``behind_run`` when the other of the two lanes holds a request that excludes this one
             (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
-            the tunnel lane, O-13 A); ``pipeline_lock_held`` when ``pipeline.lock`` or a scrape-resolve
-            lock is held (the worker would lose the race); ``None`` otherwise. The acquisition, jobs and
+            the tunnel lane, O-13 A); ``pipeline_lock_held`` when a writer runs (``hold.writer``) or a
+            scrape-resolve lock is held (the worker would lose the race); ``None`` otherwise. The acquisition, jobs and
             cross-seed lanes neither pause nor lock: ``None`` for them, save ``quota_spent`` for the
             cross-seed lane while today's searches are spent.
         """
@@ -1264,7 +1264,16 @@ class Supervisor:
         data_dir = self._config.paths.data_dir
         if (data_dir / "pipeline.pause").exists():
             return WaitReason.PAUSED
-        if is_lock_held(data_dir / "pipeline.lock") or any_scrape_resolve_active(scrape_locks_dir_for(data_dir)):
+        writing = hold.excludes(
+            hold.writer(
+                self._store,
+                self._clock(),
+                pid_alive=self._pid_alive,
+                this_host=self._host,
+                lock_file=data_dir / "pipeline.lock",
+            )
+        )
+        if writing or any_scrape_resolve_active(scrape_locks_dir_for(data_dir)):
             return WaitReason.PIPELINE_LOCK_HELD
         return None
 

@@ -17,7 +17,6 @@ from personalscraper.acquire.watcher import WatcherInput
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, in_sandbox, scoped, scoped_hashes, triage_skip_reason
 from personalscraper.ingest.deferral import classify_deferrals, deferral_probe_dirs
 from personalscraper.ingest.tracker import IngestTracker
-from personalscraper.lock import is_lock_held
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -408,7 +407,8 @@ def _poll(
         ingested_hashes=ingested_hashes,
         triage_skipped_hashes=triage_skipped_hashes,
         sentinel_present=(data_dir / "watch.trigger").exists(),
-        pipeline_lock_held=is_lock_held(data_dir / "pipeline.lock"),
+        # The supervisor fills it from its queue (a request queued or running); the poll no longer reads a file.
+        pipeline_lock_held=False,
         now=now,
         deferred_hashes=frozenset(deferred),
         downloading_count=downloading_count,

@@ -34,6 +34,7 @@ Coverage:
 from __future__ import annotations
 
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -55,6 +56,7 @@ from personalscraper.dispatch._item import (
     _dispatch_item_holding,
     canonical_name_from_destination,
 )
+from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
@@ -66,9 +68,11 @@ from personalscraper.indexer.destructive_journal import (
     AppDestructionJournal,
     list_recent,
 )
+from personalscraper.lock import library_folder_lock
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.verify.verifier import VerifyResult
 from tests._provider_ids import seed_entry
+from tests.conftest import LoggedEvents
 
 _GB = 1024**3
 
@@ -1687,3 +1691,182 @@ def test_a_supersede_whose_room_went_under_the_disk_lock_names_its_disk(
     assert result.action == "skipped"
     assert result.needed_gb == pytest.approx(50.0)
     assert result.needed_disk == "disk1"
+
+
+# ---------------------------------------------------------------------------
+# The library folder lock: a tunnel's dispatch holds its destination folder, the batch's holds none
+# ---------------------------------------------------------------------------
+
+
+def _folder_is_held(data_dir: Path, folder: Path) -> bool:
+    """Probe, without waiting, whether the library folder lock of *folder* is held.
+
+    Args:
+        data_dir: The pipeline data directory the lock lives under.
+        folder: The library folder probed.
+
+    Returns:
+        ``True`` when another holder has the lock, ``False`` when it is free.
+    """
+    from personalscraper.core.sqlite import SqliteLockError
+
+    try:
+        with library_folder_lock(folder, data_dir, timeout=0):
+            return False
+    except SqliteLockError:
+        return True
+
+
+class _FolderProbingTransfer(_FakeTransfer):
+    """A fake supersede that records whether its destination folder and its disk are locked while it runs."""
+
+    def __init__(self, data_dir: Path) -> None:
+        """Prepare a successful, non-destructive supersede.
+
+        Args:
+            data_dir: The pipeline data directory.
+        """
+        super().__init__(success=True, destroyed=False)
+        self._data_dir = data_dir
+        self.folder_held: list[bool] = []
+        self.disk_held: list[bool] = []
+        self.lock_dir_existed: list[bool] = []
+
+    def __call__(self, source: Path, dest: Path, capability: object) -> TransferOutcome:
+        """Note whether the folder locks' directory exists, probe the folder lock and the disk's, then return."""
+        self.lock_dir_existed.append((self._data_dir / "locks" / "library").exists())
+        self.folder_held.append(_folder_is_held(self._data_dir, dest))
+        self.disk_held.append(_disk_is_held(self._data_dir, "disk1"))
+        return super().__call__(source, dest, capability)
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_supersede_holds_its_folder_lock_only_when_handed_the_locks(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """A tunnel's supersede runs under its destination folder's lock, inside its disk's; the batch's takes none."""
+    name = "Dune (2021)"
+    existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _FolderProbingTransfer(data_dir)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=disk_lock)
+    finally:
+        index.close()
+
+    assert result.action == "replaced"
+    assert transfer.folder_held == [disk_lock]
+    assert transfer.disk_held == [disk_lock]
+    assert transfer.lock_dir_existed == [disk_lock]
+    assert _folder_is_held(data_dir, existing) is False
+
+
+def test_a_new_media_move_holds_the_lock_of_the_folder_it_creates(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """New media is moved under the lock of its destination folder, and of no other folder."""
+    _patch_disk_usage(monkeypatch, {str(disk): 500 * _GB for disk in char_disks})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    data_dir = char_config.paths.data_dir
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    held: dict[str, bool] = {}
+
+    def _probing_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+        held["destination"] = _folder_is_held(data_dir, dst)
+        held["sibling"] = _folder_is_held(data_dir, dst.with_name("Another (2020)"))
+        return True
+
+    monkeypatch.setattr(dispatcher, "_move_new", _probing_move_new)
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert result.action == "moved"
+    assert held == {"destination": True, "sibling": False}
+
+
+def test_a_tunnels_dispatch_onto_a_held_folder_waits_then_files(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+    logged_events: LoggedEvents,
+) -> None:
+    """A deletion holds the folder: the dispatch waits, its disk lock held, transfers nothing, then files at its end."""
+    name = "Dune (2021)"
+    existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _FakeTransfer(success=True, destroyed=False)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+    results: list[DispatchResult] = []
+
+    def _tunnel() -> None:
+        index = MediaIndex(char_db_path, event_bus=EventBus())
+        try:
+            dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+            results.append(_dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True))
+        finally:
+            index.close()
+
+    tunnel = threading.Thread(target=_tunnel, daemon=True)
+    with logged_events() as events:
+        with library_folder_lock(existing, data_dir, timeout=0):
+            tunnel.start()
+            tunnel.join(0.5)
+            assert tunnel.is_alive()
+            assert results == []
+            assert transfer.calls == []
+            # The folder is waited for inside the disk lock (disk lock > library folder lock).
+            assert _disk_is_held(data_dir, "disk1")
+        tunnel.join(10)
+
+    assert not tunnel.is_alive()
+    assert [r.action for r in results] == ["replaced"]
+    assert len(transfer.calls) == 1
+    names = [e["event"] for e in events]
+    assert "dispatch.library_folder_lock_waiting" in names
+    assert names.index("dispatch.library_folder_lock_waiting") < names.index("dispatch.library_folder_locked")
+
+
+def test_a_tunnels_dispatch_is_not_held_by_another_folder(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """A deletion holding another medium's folder does not delay the filing."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    other = char_disks[0] / char_config.category(CID.MOVIES).folder_name / "Arrival (2016)"
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        with library_folder_lock(other, data_dir, timeout=0):
+            result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert result.action == "replaced"

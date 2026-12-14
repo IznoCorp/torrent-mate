@@ -221,7 +221,12 @@ def _context(store: AppStore, data_dir: Path, bus: EventBus, raises_on: Rung | N
         The context.
     """
     return TunnelRunContext(
-        tunnels=store.tunnels, kernels=_kernels(raises_on), data_dir=data_dir, event_bus=bus, clock=lambda: 1000.0
+        tunnels=store.tunnels,
+        kernels=_kernels(raises_on),
+        data_dir=data_dir,
+        event_bus=bus,
+        clock=lambda: 1000.0,
+        writer_running=lambda: False,
     )
 
 
@@ -350,7 +355,7 @@ class TestTheRunnerEmits:
     ) -> None:
         """No event when the tunnel's lock is held, nor for a tunnel that does not exist."""
         store.tunnels.save(_tunnel())
-        lock = acquire_tunnel_lock(Path("tunnel-1"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+        lock = acquire_tunnel_lock(Path("tunnel-1"), lambda: False, tunnel_locks_dir_for(data_dir))
         assert lock is not None
         try:
             assert run_tunnel(TunnelId("tunnel-1"), _context(store, data_dir, bus)) is TunnelRunOutcome.LOCKED

@@ -15,6 +15,7 @@ fetch-by-ID path is exercised with data that matches real API shapes
 from __future__ import annotations
 
 import json
+import os
 import sqlite3 as _sqlite3
 import time
 from contextlib import contextmanager
@@ -447,6 +448,30 @@ class TestScrapeResolveExit2:
 # ---------------------------------------------------------------------------
 
 
+def _admit_a_pipeline_run(config: Any) -> None:
+    """Store a pipeline-lane request admitted just now, its worker alive, in the environment's ``app.db``.
+
+    No ``pipeline.lock`` is written: the request alone is the writer.
+
+    Args:
+        config: The configuration (its data directory names the store).
+    """
+    from personalscraper.app.accounts.ids import AccountId  # noqa: PLC0415
+    from personalscraper.app.store.store import AppStore  # noqa: PLC0415
+    from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger  # noqa: PLC0415
+    from personalscraper.conf.environment import StoreName, store_path  # noqa: PLC0415
+
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    store = AppStore(store_path(config.paths.data_dir, StoreName.APP))
+    try:
+        run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+        store.runs.insert(run)
+        run.admit(os.getpid(), time.time())
+        assert store.runs.save(run)
+    finally:
+        store.close()
+
+
 class TestScrapeResolveExit1:
     """Operational errors → exit code 1."""
 
@@ -471,6 +496,25 @@ class TestScrapeResolveExit1:
         # Exit 3 = lock busy — DISTINCT from a scrape error (1) so the web
         # decisions runner can queue/retry lock races without retrying real
         # failures (operator directive 2026-07-15).
+        assert result.exit_code == 3, result.output
+        assert "Lock busy" in result.output
+
+    def test_a_run_admitted_with_no_lock_file_exits_3(self, tmp_path: Path, test_config: Any) -> None:
+        """The writer is read from ``app.db``: a pipeline run admitted, no ``pipeline.lock``, → lock busy."""
+        staging = tmp_path / "staging" / "test"
+        staging.mkdir(parents=True)
+        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        _create_db(test_config.indexer.db_path)
+        _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _admit_a_pipeline_run(test_config)
+        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
+            patch(_PATCH_LOAD_CONFIG, return_value=test_config),
+        ):
+            result = runner.invoke(app, _setup_command_args(staging, "tmdb", 550))
+
         assert result.exit_code == 3, result.output
         assert "Lock busy" in result.output
 

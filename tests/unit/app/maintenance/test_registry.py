@@ -7,6 +7,7 @@ Covers:
 4. Destructive → dry-run invariant — every ``risk='destructive'`` action has
    ``dry_run='supported'``.
 5. Maquette parity — the maquette's seed draws exactly the registry's actions.
+6. No word — the models hold no French field and the module no French literal.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import ast
 import importlib
 import json
 import re
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -265,3 +267,38 @@ def test_maquette_seed_matches_registry() -> None:
         f"maquette seed out of step with v1's catalogue — missing from the seed: {missing}; "
         f"extra in the seed: {extra}. Edit {_MAQUETTE_SEED.relative_to(ROOT)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Test 6 — The registry carries no word
+# ---------------------------------------------------------------------------
+
+
+def test_registry_models_carry_no_word() -> None:
+    """The registry's models hold no French wording field.
+
+    v1's ``MaintenanceActionModel`` carries no word (the interface words the action by its
+    ``id``) and v0, the only reader of ``title``/``description``/``label``/``help``, is gone.
+    A field coming back would put user text in the backend again, outside the translation layer.
+    """
+    from personalscraper.app.maintenance.registry import ActionOption, MaintenanceAction  # noqa: PLC0415
+
+    assert not {"title", "description"} & set(MaintenanceAction.model_fields)
+    assert not {"label", "help"} & set(ActionOption.model_fields)
+
+
+def test_registry_module_holds_no_french_literal() -> None:
+    """No string literal of ``registry.py`` is French, docstrings included (arm 14).
+
+    Raises:
+        AssertionError: When the guard's own scanner finds a French literal in the module; the
+            message names the lines.
+    """
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import nofrench_backend  # noqa: PLC0415
+
+    registry = (ROOT / "personalscraper/app/maintenance/registry.py").resolve()
+    lines = [line for path, line in nofrench_backend.backend_french_literals(ROOT) if path.resolve() == registry]
+    assert lines == [], f"French literals left in registry.py at lines {lines}"

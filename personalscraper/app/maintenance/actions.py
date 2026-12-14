@@ -75,8 +75,6 @@ def _v1_only(command: str, category: Literal["query", "fix"], risk: Literal["ro"
     """
     return MaintenanceAction(
         id=command,
-        title="",
-        description="",
         category=category,
         risk=risk,
         long_running=False,

@@ -8,6 +8,7 @@ window), and a stuck pipeline lock.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -300,3 +301,90 @@ class TestDiskFull:
         assert run_pass() == []
         mounted.add(str(drive_b))
         assert run_pass() == []
+
+
+class TestCheckStuckWriter:
+    """The writer is read from ``app.db``: a run admitted and long-lived is stuck whatever the lock file says."""
+
+    @staticmethod
+    def _run(tmp_path: Path, *, admitted_ago_s: float, worker_pid: int | None, beating: bool = True) -> None:
+        """Store a pipeline-lane request admitted *admitted_ago_s* ago, in ``tmp_path``'s ``app.db``.
+
+        Args:
+            tmp_path: The data directory.
+            admitted_ago_s: Seconds since its admission.
+            worker_pid: Its worker; ``None`` when not started.
+            beating: Whether its worker beat just now (a stuck run still beats; a lost one does not).
+        """
+        import time
+
+        from personalscraper.app.accounts.ids import AccountId
+        from personalscraper.app.store.store import AppStore
+        from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
+        from personalscraper.conf.environment import StoreName, store_path
+
+        store = AppStore(store_path(tmp_path, StoreName.APP))
+        try:
+            admitted = time.time() - admitted_ago_s
+            request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), admitted - 1)
+            request.admit(worker_pid, admitted)
+            store.runs.insert(request)
+            if beating:
+                assert store.runs.touch_heartbeat(request.uid, time.time())
+        finally:
+            store.close()
+
+    def test_a_run_admitted_long_ago_and_alive_is_flagged_with_no_lock_file(self, tmp_path: Path) -> None:
+        """No ``pipeline.lock`` stands: the admitted run itself is the writer past ``max_run_minutes``."""
+        import os
+
+        self._run(tmp_path, admitted_ago_s=2 * 3600, worker_pid=os.getpid())
+        state = MagicMock()
+        state.config.paths.data_dir = str(tmp_path)
+
+        out = hc._check_stuck_lock(state, 60)
+
+        assert len(out) == 1 and "stuck" in out[0]
+
+    def test_a_run_admitted_a_moment_ago_is_not_stuck(self, tmp_path: Path) -> None:
+        """Under ``max_run_minutes``: nothing to report."""
+        import os
+
+        self._run(tmp_path, admitted_ago_s=60, worker_pid=os.getpid())
+        state = MagicMock()
+        state.config.paths.data_dir = str(tmp_path)
+
+        assert hc._check_stuck_lock(state, 60) == []
+
+    def test_a_run_whose_worker_is_gone_is_not_a_stuck_run(self, tmp_path: Path) -> None:
+        """The supervisor settles it: it is no writer alive, so nothing alerts."""
+        self._run(tmp_path, admitted_ago_s=2 * 3600, worker_pid=2**22 + 12345)
+        state = MagicMock()
+        state.config.paths.data_dir = str(tmp_path)
+
+        assert hc._check_stuck_lock(state, 60) == []
+
+    def test_no_writer_no_anomaly(self, tmp_path: Path) -> None:
+        """Nothing runs, no file: nothing to report."""
+        state = MagicMock()
+        state.config.paths.data_dir = str(tmp_path)
+
+        assert hc._check_stuck_lock(state, 60) == []
+
+    def test_an_unreadable_store_is_reported_by_this_check_alone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The store that names the writer cannot be opened: an anomaly, not an exception out of the pass."""
+        from personalscraper.app.supervisor import hold  # noqa: PLC0415
+
+        def unreadable(*_args: object, **_kwargs: object) -> object:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(hold, "reading", unreadable)
+        state = MagicMock()
+        state.config.paths.data_dir = str(tmp_path)
+
+        out = hc._check_stuck_lock(state, 60)
+
+        assert len(out) == 1
+        assert "cannot read the pipeline writer" in out[0] and "database is locked" in out[0]

@@ -21,6 +21,7 @@ from pathlib import Path
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.app.supervisor import hold
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
@@ -203,12 +204,12 @@ def scrape_resolve(
     # under <data_dir>/locks/scrape/ so two resolves on DISTINCT staging paths
     # run in PARALLEL, while a resolve stays mutually exclusive with any global
     # pipeline holder.  acquire_scrape_resolve_lock is claim-first-then-verify
-    # (register the item lock, THEN check pipeline.lock) — fail-closed against a
+    # (register the item lock, THEN ask for the writer) — fail-closed against a
     # concurrent full run / maintenance.  It returns None either when the SAME
     # item is already resolving or when a global holder is active.
-    pipeline_lock = config.paths.data_dir / "pipeline.lock"
     scrape_locks_dir = scrape_locks_dir_for(config.paths.data_dir)
-    item_lock = acquire_scrape_resolve_lock(staging_path, pipeline_lock, scrape_locks_dir)
+    with hold.reading(config) as read_writer:
+        item_lock = acquire_scrape_resolve_lock(staging_path, lambda: hold.excludes(read_writer()), scrape_locks_dir)
     if item_lock is None:
         msg = t("cli_acquisition.scrape_resolve.lock_busy")
         console.print("[yellow]" + msg + "[/yellow]")

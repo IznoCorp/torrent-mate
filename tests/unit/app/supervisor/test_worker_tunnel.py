@@ -226,7 +226,7 @@ def test_a_tunnel_whose_lock_is_taken_exits_lost_lock(store: AppStore, test_conf
     request = _running_tunnel(store)
     data_dir = test_config.paths.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
-    held = acquire_tunnel_lock(Path("tunnel-1"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    held = acquire_tunnel_lock(Path("tunnel-1"), lambda: False, tunnel_locks_dir_for(data_dir))
     assert held is not None
     try:
         code = worker.tunnel_body(_opener({}))(test_config, None, request, store)  # type: ignore[arg-type]
@@ -234,6 +234,26 @@ def test_a_tunnel_whose_lock_is_taken_exits_lost_lock(store: AppStore, test_conf
         release_tunnel_lock(held)
 
     assert code == LOST_LOCK_EXIT
+
+
+def test_a_tunnel_waits_behind_an_admitted_run_with_no_lock_file(store: AppStore, test_config: Config) -> None:
+    """The worker's tunnel body reads the writer: a pipeline-lane run admitted, no file, nothing runs."""
+    request = _running_tunnel(store)
+    run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+    store.runs.insert(run)
+    run.admit(os.getpid(), time.time())
+    assert store.runs.save(run)
+    ran: list[Rung] = []
+
+    def ingest(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        ran.append(Rung.INGEST)
+        return medium
+
+    code = worker.tunnel_body(_opener({Rung.INGEST: ingest}))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert not (test_config.paths.data_dir / "pipeline.lock").exists()
+    assert code == LOST_LOCK_EXIT
+    assert ran == []
 
 
 def _breaking_opener() -> worker.KernelOpener:
