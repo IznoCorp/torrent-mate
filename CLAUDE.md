@@ -141,7 +141,7 @@ document; French inside an English one only quotes UI copy, media titles or the 
 - A literal that must stay French (rendered output a harness asserts, i18n placeholders, form field
   names, settings config keys) carries `# french-ok: <reason>` / `// french-ok: <reason>`; a pragma
   with no reason is a violation.
-- Enforced in CI by `scripts/check-no-french.py` (fifteen arms, listed in its docstring).
+- Enforced in CI by `scripts/check-no-french.py` (sixteen arms, listed in its docstring).
 
 ## Domain rules
 

@@ -1,4 +1,4 @@
-"""Tests for the backend's two counting arms (14 and 15) of the no-French guard.
+"""Tests for the backend's three counting arms (14, 15 and 16) of the no-French guard.
 
 They measure a fixture tree, never the real one: the arms take the repository
 root and the baseline file as parameters for exactly that.
@@ -90,6 +90,21 @@ def run_sinks(root: Path, allowed: int) -> list[str]:
     """
     violations: list[str] = []
     guard.check_backend_sinks(violations, root=root, baseline_path=baseline(root, backend_sinks=allowed))
+    return violations
+
+
+def run_structured(root: Path, allowed: int) -> list[str]:
+    """Runs arm 16 over a fixture against a baseline of `allowed`.
+
+    Args:
+        root: The fixture root.
+        allowed: The `backend_structured` baseline figure.
+
+    Returns:
+        The violations the arm reported.
+    """
+    violations: list[str] = []
+    guard.check_backend_structured(violations, root=root, baseline_path=baseline(root, backend_structured=allowed))
     return violations
 
 
@@ -201,13 +216,129 @@ class TestBackendSinks:
         assert run_sinks(root, allowed=2) == []
 
 
+class TestBackendStructured:
+    """Arm 16: the structured fields holding text outside `t()`, under a ratchet."""
+
+    def sites(self, tmp_path: Path, source: str) -> list[tuple[Path, int, str]]:
+        """Measures one fixture module.
+
+        Args:
+            tmp_path: The pytest temporary directory.
+            source: The module's source text.
+
+        Returns:
+            One (file, line, keyword) per counted site.
+        """
+        return backend.backend_structured_texts(tree(tmp_path, source))
+
+    def test_a_check_result_message_of_text_is_counted(self, tmp_path: Path) -> None:
+        """`CheckResult(message="Library is empty")` is a structured text."""
+        found = self.sites(tmp_path, 'CheckResult(message="Library is empty")\n')
+        assert [keyword for _, _, keyword in found] == ["message"]
+
+    def test_a_message_through_t_is_not_counted(self, tmp_path: Path) -> None:
+        """`message=t("x.y")` and `reason=t_code(...)` are carried by the layer."""
+        source = 'CheckResult(message=t("x.y"))\nRecommendation(reason=t_code("a", code, n=3))\n'
+        assert self.sites(tmp_path, source) == []
+
+    def test_an_exception_message_is_developer_text(self, tmp_path: Path) -> None:
+        """`raise X("...")` and `raise X(message="...")` are never counted."""
+        source = 'raise ValueError("Library is empty")\nraise AppError(message="Library is empty")\n'
+        assert self.sites(tmp_path, source) == []
+
+    def test_each_of_the_five_keywords_is_counted(self, tmp_path: Path) -> None:
+        """`message`, `detail`, `description`, `reason` and `title` all carry text."""
+        source = "".join(f'X({word}="two words")\n' for word in ("message", "detail", "description", "reason", "title"))
+        assert [keyword for _, _, keyword in self.sites(tmp_path, source)] == [
+            "message",
+            "detail",
+            "description",
+            "reason",
+            "title",
+        ]
+
+    def test_another_keyword_is_not_read(self, tmp_path: Path) -> None:
+        """Only the five named keywords are structured text."""
+        assert self.sites(tmp_path, 'X(label="two words", name="two words")\n') == []
+
+    def test_a_one_word_value_is_not_text(self, tmp_path: Path) -> None:
+        """A code, a key or a unit is not a sentence."""
+        assert self.sites(tmp_path, 'X(reason="no_space", title="Library", detail="")\n') == []
+
+    def test_an_f_string_counts_its_placeholders_as_words(self, tmp_path: Path) -> None:
+        """`f"{n} items"` is two words; `f"{path}"` alone is none."""
+        source = 'X(message=f"{n} items")\nX(message=f"{path}")\nX(message=f"{a}: {b}")\n'
+        assert [line for _, line, _ in self.sites(tmp_path, source)] == [1]
+
+    def test_text_beside_a_translated_part_is_counted(self, tmp_path: Path) -> None:
+        """Only the `t()` subtree is exempt; literal text around it still counts."""
+        assert len(self.sites(tmp_path, 'X(message=t("a.b") + " and more")\n')) == 1
+
+    def test_details_and_warnings_appends_are_counted(self, tmp_path: Path) -> None:
+        """`details.append("...")` and `result.warnings.append(f"...")` carry text."""
+        source = (
+            'details.append("Done now")\nresult.warnings.append(f"Failed: {exc}")\n'
+            'details.append(t("a.b"))\nitems.append("two words")\nwarnings.append("code")\n'
+        )
+        assert [(line, keyword) for _, line, keyword in self.sites(tmp_path, source)] == [
+            (1, "details"),
+            (2, "warnings"),
+        ]
+
+    def test_a_log_call_is_not_user_text(self, tmp_path: Path) -> None:
+        """OPEN-4: `logger.info(..., reason="two words")` is a log, not a structured text."""
+        source = 'logger.warning("event", reason="two words")\nlog.bind(detail="two words")\n'
+        assert self.sites(tmp_path, source) == []
+
+    def test_a_model_field_and_a_cast_are_not_text(self, tmp_path: Path) -> None:
+        """`Field(description=...)` is documentation; a `cast` string is a type."""
+        source = 'x: int = Field(description="Two words here")\nRow(reason=cast("Reason | None", value))\n'
+        assert self.sites(tmp_path, source) == []
+
+    def test_the_catalogues_the_v1_wire_and_refusals_are_not_read(self, tmp_path: Path) -> None:
+        """`i18n/`, `http_v1/` and `app/**/refusals.py` are outside the arm's scope."""
+        root = tree(tmp_path, "X = 1\n")
+        package = root / "personalscraper"
+        for directory in ("i18n", "http_v1", "app/acquisition", "app/other"):
+            (package / directory).mkdir(parents=True)
+        source = 'X(message="two words")\n'
+        (package / "i18n" / "a.py").write_text(source, encoding="utf-8")
+        (package / "http_v1" / "a.py").write_text(source, encoding="utf-8")
+        (package / "app" / "acquisition" / "refusals.py").write_text(source, encoding="utf-8")
+        (package / "app" / "other" / "service.py").write_text(source, encoding="utf-8")
+        found = backend.backend_structured_texts(root)
+        assert [path.relative_to(package).as_posix() for path, _, _ in found] == ["app/other/service.py"]
+
+    def test_one_more_than_the_baseline_is_a_violation(self, tmp_path: Path) -> None:
+        """The ratchet refuses growth and tolerates the baseline."""
+        root = tree(tmp_path, 'X(message="two words")\nX(reason="more words")\n')
+        assert len(run_structured(root, allowed=1)) == 1
+        assert run_structured(root, allowed=2) == []
+
+    def test_a_missing_baseline_is_a_violation(self, tmp_path: Path) -> None:
+        """No baseline key means the scope would be free to grow."""
+        root = tree(tmp_path, "X = 1\n")
+        violations: list[str] = []
+        guard.check_backend_structured(violations, root=root, baseline_path=baseline(root))
+        assert len(violations) == 1
+
+    def test_the_real_tree_holds_its_baseline(self) -> None:
+        """The printed counter equals its baseline: the arm passes on the repository."""
+        violations: list[str] = []
+        guard.check_backend_structured(violations)
+        assert violations == []
+        figure = json.loads(backend.BASELINE.read_text(encoding="utf-8"))["backend_structured"]
+        assert len(backend.backend_structured_texts(backend.ROOT)) == figure
+
+
 class TestRegistration:
-    """The two arms are in `ARMS` and the guard's self-description agrees."""
+    """The three arms are in `ARMS` and the guard's self-description agrees."""
 
     def test_the_arms_are_registered_and_described(self) -> None:
         """The self-description arm holds the count against docstring and CLAUDE.md."""
         assert guard.check_backend_french in [arm for arm, _ in guard.ARMS]
         assert guard.check_backend_sinks in [arm for arm, _ in guard.ARMS]
+        assert guard.check_backend_structured in [arm for arm, _ in guard.ARMS]
         violations: list[str] = []
         guard.check_arm_count(violations)
         assert violations == []

@@ -7,7 +7,7 @@ lives in the code**: the French a reader of the interface sees lives in the i18n
 resources. This script is the half of the rule that is enforced rather than
 remembered; it runs in `make check` and in CI.
 
-Fifteen arms, each with its own scope, because "French" means a different thing
+Sixteen arms, each with its own scope, because "French" means a different thing
 in a component than it does in a rule script that ASSERTS the French the app
 renders. `ARMS` is the list `main` walks; arm 13 holds this enumeration against
 it, so an arm added without a heading here fails the gate:
@@ -86,6 +86,14 @@ it, so an arm added without a heading here fails the gate:
    `backend_sinks` baseline. English inline text is invisible to arm 14, so this
    is the arm that makes « every user text goes through the layer » measurable.
    Body in `nofrench_backend.py`.
+16. **Backend structured texts** — the data a command shows LATER, which arm 15
+   cannot see because the text is built far from the `echo`: a `message=`,
+   `detail=`, `description=`, `reason=` or `title=` keyword, or the argument of a
+   `details.append(...)` / `warnings.append(...)`, holding a text literal of two
+   words or more that is not carried by `t(...)` / `t_code(...)`, counted and held
+   to the `backend_structured` baseline. Not counted: `i18n/`, `http_v1/`, the
+   `app/**/refusals.py` modules, log calls, an exception's `raise` and a model's
+   `Field(...)` — developer or never-shown text. Body in `nofrench_backend.py`.
 
 Each arm also reports how much it READ, and an arm that read nothing is itself a
 violation: a scope that silently empties — a renamed directory, a glob that stops
@@ -143,9 +151,9 @@ from nofrench_scan import (  # noqa: E402
 from nofrench_ratchets import (  # noqa: E402
     check_shell_markup_text, check_test_prose,
 )
-# Arms 14 and 15 — the backend's two counting ratchets, one module like 10 and 11.
+# Arms 14, 15 and 16 — the backend's three counting ratchets, one module like 10 and 11.
 from nofrench_backend import (  # noqa: E402
-    check_backend_french, check_backend_sinks,
+    check_backend_french, check_backend_sinks, check_backend_structured,
 )
 # Arm 12 and the stylesheet machinery arm 4 borrows — see that module's header.
 from nofrench_css import (  # noqa: E402
@@ -610,6 +618,7 @@ ARMS: tuple[tuple[object, str], ...] = (
     (check_arm_count, "The self-description"),
     (check_backend_french, "Backend French"),
     (check_backend_sinks, "Backend text sinks"),
+    (check_backend_structured, "Backend structured texts"),
 )
 
 
