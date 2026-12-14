@@ -1,0 +1,55 @@
+{
+  "recommender": {
+    "override_want": "Override rule: want {{wanted}}, have {{have}}",
+    "override_size": "Override rule: {{size}} {{unit}} > {{max}} {{unit}} max",
+    "rejected_codec": "Rejected codec {{codec}}",
+    "non_preferred_codec": "Non-preferred codec {{codec}} → {{preferred}}",
+    "very_oversized": "Very oversized: {{size}} {{unit}} > 2x{{max}} {{unit}}",
+    "oversized": "Oversized: {{size}} {{unit}} > {{max}} {{unit}}",
+    "audio_not_preferred": "Audio {{profile}} (preferred: {{preferred}})",
+    "missing_subtitles": "Missing required subtitles: {{languages}}",
+    "disparate_codecs": "Disparate codecs in series: {{codecs}}",
+    "rejected_episodes_one": "{{count}} episode with rejected codec",
+    "rejected_episodes_other": "{{count}} episodes with rejected codec",
+    "non_preferred_episodes": "{{episodes}}/{{total}} episodes with non-preferred codec",
+    "oversized_episodes_one": "{{count}} oversized episode (>{{max}} {{unit}})",
+    "oversized_episodes_other": "{{count}} oversized episodes (>{{max}} {{unit}})"
+  },
+  "rescrape": {
+    "api_error": "API error: {{error}}",
+    "nfo_failed": "NFO generation failed: {{error}}",
+    "episode_rename_failed": "Episode rename failed: {{error}}",
+    "no_artwork": "Artwork download produced no files (provider has no artwork for this ID)",
+    "artwork_failed": "Artwork download failed: {{error}}",
+    "episode_nfo_failed": "Episode NFO generation failed for {{nfo}}: {{error}}",
+    "confirm_match": "Match: '{{title}}' → '{{match}}' (confidence={{confidence}}). Accept? [y/N]",
+    "answer_yes": "y"
+  },
+  "clean": {
+    "deleted_folder": "Deleted {{kind}}: {{entry}} ({{size}} bytes)",
+    "deleted_file": "Deleted {{kind}}: {{entry}}",
+    "refused": "Refused to delete {{kind}}: {{entry}} — {{reason}}",
+    "failed": "Failed to delete {{kind}}: {{entry}} — {{reason}}",
+    "partial_delete_one": "Partial delete of {{kind}}: {{entry}} — {{count}} ghost dirent blocking rmdir: {{names}}. NTFS NFC/NFD inconsistency; unmount + fsck required.",
+    "partial_delete_other": "Partial delete of {{kind}}: {{entry}} — {{count}} ghost dirents blocking rmdir: {{names}}. NTFS NFC/NFD inconsistency; unmount + fsck required.",
+    "ghost_names_more_one": "{{names}} ({{count}} more)",
+    "ghost_names_more_other": "{{names}} ({{count}} more)",
+    "cannot_list": "Cannot list directory: {{entry}} — {{reason}}"
+  },
+  "audit_sample": {
+    "dispatch_path_missing": "Items with a missing dispatch path",
+    "release_orphans": "Orphan releases",
+    "season_count_drift": "Seasons whose episode count drifts",
+    "items_without_files": "Items without files",
+    "path_missing": "Missing paths"
+  },
+  "keep_best_copy": {
+    "plex_outcome": {
+      "refreshed": "refreshed",
+      "failed": "failed",
+      "not_configured": "not configured",
+      "not_needed": "not needed",
+      "trash_kept": "trash kept"
+    }
+  }
+}

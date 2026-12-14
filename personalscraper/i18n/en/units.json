@@ -1,5 +1,7 @@
 {
   "yes": "yes",
   "no": "no",
-  "none": "none"
+  "none": "none",
+  "gb": "GB",
+  "unknown": "unknown"
 }

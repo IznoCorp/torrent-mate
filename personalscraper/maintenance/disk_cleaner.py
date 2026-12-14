@@ -168,7 +168,9 @@ def _delete_dir(
         )
     except SandboxGuardError as exc:
         result.error_count += 1
-        result.errors.append(f"Refused to delete {label}: {path} — {exc}")
+        result.errors.append(
+            t("cli_maintenance.clean.refused", kind=_kind_in_words(label), entry=str(path), reason=str(exc))
+        )
         return
     if outcome.outcome is DeleteOutcome.VETOED:
         result.skipped_by_obligation += 1
@@ -180,21 +182,39 @@ def _delete_dir(
             kind = _kind_in_words(label)
             line = t("cli_library.clean_entry.folder", kind=kind, entry=str(path), size=outcome.size_bytes)
         else:
-            line = f"Deleted {label}: {path} ({outcome.size_bytes} bytes)"
+            line = t(
+                "cli_maintenance.clean.deleted_folder",
+                kind=_kind_in_words(label),
+                entry=str(path),
+                size=outcome.size_bytes,
+            )
         result.details.append(line)
         return
     result.error_count += 1
     if outcome.ghosts:
         ghost_summary = ", ".join(g.rsplit("/", 1)[-1] for g in outcome.ghosts[:3])
-        extra = f" ({len(outcome.ghosts) - 3} more)" if len(outcome.ghosts) > 3 else ""
+        if len(outcome.ghosts) > 3:
+            ghost_summary = t(
+                "cli_maintenance.clean.ghost_names_more", names=ghost_summary, count=len(outcome.ghosts) - 3
+            )
         result.errors.append(
-            f"Partial delete of {label}: {path} — "
-            f"{len(outcome.ghosts)} ghost dirent(s) blocking rmdir: "
-            f"{ghost_summary}{extra}. NTFS NFC/NFD inconsistency; "
-            "unmount + fsck required."
+            t(
+                "cli_maintenance.clean.partial_delete",
+                kind=_kind_in_words(label),
+                entry=str(path),
+                count=len(outcome.ghosts),
+                names=ghost_summary,
+            )
         )
     else:
-        result.errors.append(f"Failed to delete {label}: {path} — {outcome.error}")
+        result.errors.append(
+            t(
+                "cli_maintenance.clean.failed",
+                kind=_kind_in_words(label),
+                entry=str(path),
+                reason=str(outcome.error),
+            )
+        )
 
 
 def _delete_file(
@@ -237,7 +257,9 @@ def _delete_file(
             assert_within_sandbox(config, path)
         except SandboxGuardError as exc:
             result.error_count += 1
-            result.errors.append(f"Refused to delete {label}: {path} — {exc}")
+            result.errors.append(
+                t("cli_maintenance.clean.refused", kind=_kind_in_words(label), entry=str(path), reason=str(exc))
+            )
             return
     # F2: the consult itself is fail-open (DESIGN §7.3 / §9). A permit whose
     # may_delete raises must NOT abort cleanup — treat the error as ALLOW (the
@@ -272,7 +294,7 @@ def _delete_file(
         path.unlink()
         result.deleted_count += 1
         result.freed_bytes += size
-        result.details.append(f"Deleted {label}: {path}")
+        result.details.append(t("cli_maintenance.clean.deleted_file", kind=_kind_in_words(label), entry=str(path)))
         # §7 / Star City — append-only destruction trail.
         record_destruction(
             db_path,
@@ -286,7 +308,9 @@ def _delete_file(
         _publish_deleted(path, label, db_path)
     except OSError as exc:
         result.error_count += 1
-        result.errors.append(f"Failed to delete {label}: {path} — {exc}")
+        result.errors.append(
+            t("cli_maintenance.clean.failed", kind=_kind_in_words(label), entry=str(path), reason=str(exc))
+        )
         log.warning("library_clean_file_delete_failed", label=label, path=str(path), exc_info=True, error=str(exc))
 
 
@@ -472,7 +496,7 @@ def clean_library(
                 media_dirs = sorted(category_dir.iterdir())
             except OSError as exc:
                 result.error_count += 1
-                result.errors.append(f"Cannot list directory: {category_dir} — {exc}")
+                result.errors.append(t("cli_maintenance.clean.cannot_list", entry=str(category_dir), reason=str(exc)))
                 result.unread.append(Unread(str(category_dir), UnreadReason.FOLDER))
                 log.warning("library_clean_list_error", media_dir=str(category_dir), exc_info=True, error=str(exc))
                 continue
@@ -550,7 +574,7 @@ def _clean_media_dir(
         entries = list(media_dir.iterdir())
     except OSError as exc:
         result.error_count += 1
-        result.errors.append(f"Cannot list directory: {media_dir} — {exc}")
+        result.errors.append(t("cli_maintenance.clean.cannot_list", entry=str(media_dir), reason=str(exc)))
         result.unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
         log.warning("library_clean_list_error", media_dir=str(media_dir), exc_info=True, error=str(exc))
         return

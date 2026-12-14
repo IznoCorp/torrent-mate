@@ -90,9 +90,9 @@ def library_analyze(
     audio_counts: dict[str, int] = {}
     for item in result.items:
         for media_file in item.files:
-            codec = media_file.video.codec or "unknown"
+            codec = media_file.video.codec or t("units.unknown")
             codec_counts[codec] = codec_counts.get(codec, 0) + 1
-            profile = media_file.audio_profile or "unknown"
+            profile = media_file.audio_profile or t("units.unknown")
             audio_counts[profile] = audio_counts.get(profile, 0) + 1
 
     console.print(

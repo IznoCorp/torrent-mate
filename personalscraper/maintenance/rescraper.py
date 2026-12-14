@@ -30,6 +30,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_METADATA_REFRESH,
@@ -306,9 +307,16 @@ def _resolve_tmdb_id(
     if match.confidence < HIGH_CONFIDENCE:
         if interactive:
             response = input(
-                f"  Match: '{title}' → '{match.api_title}' (confidence={match.confidence:.0%}). Accept? [y/N] "
+                "  "
+                + t(
+                    "cli_maintenance.rescrape.confirm_match",
+                    title=title,
+                    match=match.api_title,
+                    confidence=f"{match.confidence:.0%}",
+                )
+                + " "
             )
-            if response.lower() != "y":
+            if response.lower() not in ("y", t("cli_maintenance.rescrape.answer_yes")):
                 return None, None, match.confidence, None
         else:
             log.info(
@@ -564,7 +572,7 @@ def _rescrape_item(
             category=category,
             actions_taken=[],
             actions_skipped=[],
-            errors=[f"API error: {exc}"],
+            errors=[t("cli_maintenance.rescrape.api_error", error=str(exc))],
             tmdb_id=report_tmdb_id,
             id_source=id_source,
             match_confidence=confidence,
@@ -602,7 +610,7 @@ def _rescrape_item(
             actions.append(ACTION_NFO_REGENERATED)
             log.info("library_rescrape_nfo", title=title, dry_run=dry_run)
         except Exception as exc:
-            errors.append(f"NFO generation failed: {exc}")
+            errors.append(t("cli_maintenance.rescrape.nfo_failed", error=str(exc)))
             log.error("library_rescrape_nfo_failed", title=title, exc_info=True, error=str(exc))
 
     # Fix episodes (TV shows only)
@@ -624,7 +632,7 @@ def _rescrape_item(
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
         except Exception as exc:
-            errors.append(f"Episode rename failed: {exc}")
+            errors.append(t("cli_maintenance.rescrape.episode_rename_failed", error=str(exc)))
             unread.append(Unread(str(media_dir), UnreadReason.FAILED))
             log.error("library_rescrape_episodes_failed", title=title, exc_info=True, error=str(exc))
 
@@ -673,10 +681,10 @@ def _rescrape_item(
                 actions.append(ACTION_ARTWORK_DOWNLOADED)
                 log.info("library_rescrape_artwork", title=title, dry_run=dry_run, files=len(downloaded))
             else:
-                errors.append("Artwork download produced no files (provider has no artwork for this ID)")
+                errors.append(t("cli_maintenance.rescrape.no_artwork"))
                 log.warning("library_rescrape_artwork_empty", title=title, api_id=api_id, source=source)
         except Exception as exc:
-            errors.append(f"Artwork download failed: {exc}")
+            errors.append(t("cli_maintenance.rescrape.artwork_failed", error=str(exc)))
             log.error("library_rescrape_artwork_failed", title=title, exc_info=True, error=str(exc))
 
     return RescrapeAction(
@@ -873,7 +881,7 @@ def _rescrape_episode_nfos(
             actions.append(f"{ACTION_EPISODE_NFO_REGENERATED}: {rel}")
             log.info("library_rescrape_episode_nfo", show=show_dir.name, nfo=rel, dry_run=dry_run)
         except Exception as exc:
-            errors.append(f"Episode NFO generation failed for {rel}: {exc}")
+            errors.append(t("cli_maintenance.rescrape.episode_nfo_failed", nfo=rel, error=str(exc)))
             log.error("library_rescrape_episode_nfo_failed", nfo=rel, exc_info=True, error=str(exc))
 
 

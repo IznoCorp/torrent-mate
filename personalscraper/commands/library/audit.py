@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 
 import typer
@@ -11,11 +12,22 @@ from personalscraper.cli_helpers import CommandContext, boundary, handle_cli_err
 from personalscraper.cli_state import state
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._fs_probe import is_mounted
-from personalscraper.i18n import t
+from personalscraper.i18n import t, t_code
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
+
+
+class ReconcileSample(StrEnum):
+    """The reconcile checks whose findings are listed as a sample of ids; the value names the check."""
+
+    DISPATCH_PATH_MISSING = "dispatch_path_missing"
+    RELEASE_ORPHANS = "release_orphans"
+    SEASON_COUNT_DRIFT = "season_count_drift"
+    ITEMS_WITHOUT_FILES = "items_without_files"
+    PATH_MISSING = "path_missing"
+
 
 _BOLD_GREEN = "bold green"
 _BOLD_RED = "bold red"
@@ -234,16 +246,10 @@ def _print_reconcile_rich(payload: dict[str, object]) -> None:
     )
     console.print(t("cli_library.audit.path_missing_count", value=str(payload.get("path_missing_count", 0))))
 
-    samples: list[tuple[str, str]] = [
-        ("dispatch_path_missing", "dispatch_path_missing_sample"),
-        ("release_orphans", "release_orphans_sample"),
-        ("season_count_drift", "season_count_drift_sample"),
-        ("items_without_files", "items_without_files_sample"),
-        ("path_missing", "path_missing_sample"),
-    ]
-    for label, key in samples:
-        sample = cast("list[int]", payload.get(key, []))
+    for check in ReconcileSample:
+        sample = cast("list[int]", payload.get(f"{check}_sample", []))
         if sample:
+            label = t_code("cli_maintenance.audit_sample", check)
             console.print(_styled("yellow", t("cli_library.audit.sample_header", label=label, number=len(sample))))
             for s in sample[:5]:
                 console.print("  " + str(s))
