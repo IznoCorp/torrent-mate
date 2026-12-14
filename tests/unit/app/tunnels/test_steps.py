@@ -7,13 +7,16 @@ rung named; a resumed tunnel starts at its persisted rung, never back at ingest.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import TunnelAction
+from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
 from personalscraper.app.tunnels.events import TunnelBlocked, TunnelClosed, TunnelDone
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -259,7 +262,7 @@ class TestTheClimb:
     def test_a_tunnel_already_locked_runs_nothing(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
         """Its lock held by a live process: no kernel runs, the tunnel is left as it was."""
         _queued(store)
-        held = acquire_tunnel_lock(Path("tunnel-1"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+        held = acquire_tunnel_lock(Path("tunnel-1"), lambda: False, tunnel_locks_dir_for(data_dir))
         assert held is not None
         try:
             outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
@@ -285,6 +288,63 @@ class TestTheClimb:
         """No such tunnel: nothing to run."""
         assert run_tunnel(TunnelId("nobody"), _context(store, kernels, data_dir)) is TunnelRunOutcome.IDLE
         assert kernels.calls == []
+
+
+class TestTheWriter:
+    """A tunnel is refused while a writer of the pipeline lane runs, read from ``app.db`` and not from a file."""
+
+    def _admitted_not_started(self, store: AppStore) -> None:
+        """Store a pipeline request the supervisor admitted and whose worker has not started.
+
+        Args:
+            store: The store.
+        """
+        request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+        request.admit(None, time.time())
+        store.runs.insert(request)
+
+    def _context_reading(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> TunnelRunContext:
+        """The runner's context, its writer read from the store as the worker reads it.
+
+        Args:
+            store: The store.
+            kernels: The fake kernels.
+            data_dir: The data directory.
+
+        Returns:
+            The context.
+        """
+        read = hold.reader(store, data_dir / "pipeline.lock", pid_alive=lambda pid: True)
+        return TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels=kernels.all(),
+            data_dir=data_dir,
+            event_bus=EventBus(),
+            clock=_Clock(),
+            writer_running=lambda: hold.excludes(read()),
+        )
+
+    def test_a_request_admitted_and_not_started_refuses_the_tunnel(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """The window the old file never covered: no ``pipeline.lock`` yet, and the tunnel's lock is refused."""
+        _queued(store)
+        self._admitted_not_started(store)
+        assert not (data_dir / "pipeline.lock").exists()
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), self._context_reading(store, kernels, data_dir))
+
+        assert outcome is TunnelRunOutcome.LOCKED
+        assert kernels.calls == []
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+
+    def test_no_writer_leaves_the_tunnel_to_run(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """Nothing writes: the same context lets the tunnel climb."""
+        _queued(store)
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), self._context_reading(store, kernels, data_dir))
+
+        assert outcome is TunnelRunOutcome.DONE
 
 
 class TestAStepError:
@@ -539,7 +599,7 @@ class TestTwoTunnelsOnOneMedium:
         tunnel.staging_path = str(show)
         tunnel.pass_rung(1001)
         store.tunnels.save(tunnel)
-        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+        held = acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(data_dir))
         assert held is not None
         try:
             assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.LOCKED
@@ -741,7 +801,7 @@ class TestTheSortUnderTheFolderLock:
         )
         _queued(store)
         locks = tunnel_locks_dir_for(data_dir)
-        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", locks)
+        held = acquire_tunnel_lock(show, lambda: False, locks)
         assert held is not None
         try:
             assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.LOCKED
@@ -802,7 +862,7 @@ class TestTheSortMovesOnlyIntoTheFolderHeld:
         )
         _queued(store)
         locks = tunnel_locks_dir_for(data_dir)
-        holder = acquire_tunnel_lock(real, data_dir / "pipeline.lock", locks)
+        holder = acquire_tunnel_lock(real, lambda: False, locks)
         assert holder is not None
         try:
             assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.LOCKED

@@ -119,6 +119,7 @@ class VanishedTunnels:
         data_dir: Path,
         event_bus: EventBus,
         clock: Callable[[], float] = time.time,
+        writer_running: Callable[[], bool] = lambda: False,
     ) -> None:
         """Hold what a closure needs.
 
@@ -127,9 +128,13 @@ class VanishedTunnels:
             data_dir: The pipeline data directory (the tunnel locks under it).
             event_bus: Where the closures are announced.
             clock: The epoch clock.
+            writer_running: Whether a writer of the staging and the library is alive; a tunnel is not
+                closed while one is. :meth:`for_environment` reads the environment's; one built
+                without sees none.
         """
         self._tunnels = tunnels
         self._data_dir = data_dir
+        self._writer_running = writer_running
         self._bus = event_bus
         self._clock = clock
 
@@ -150,10 +155,26 @@ class VanishedTunnels:
             yield None
             return
         from personalscraper.app.store.store import build_app_store  # noqa: PLC0415 — opened only with the tunnels on
+        from personalscraper.app.supervisor import hold  # noqa: PLC0415 — opened only with the tunnels on
 
         store = build_app_store(config)
+        read = hold.reader(store, config.paths.data_dir / "pipeline.lock")
+
+        def writer_running() -> bool:
+            """Whether a writer of the staging and the library is alive now.
+
+            Returns:
+                ``True`` while one is.
+            """
+            return hold.excludes(read())
+
         try:
-            yield cls(tunnels=store.tunnels, data_dir=config.paths.data_dir, event_bus=event_bus)
+            yield cls(
+                tunnels=store.tunnels,
+                data_dir=config.paths.data_dir,
+                event_bus=event_bus,
+                writer_running=writer_running,
+            )
         finally:
             store.close()
 
@@ -176,7 +197,7 @@ class VanishedTunnels:
         if carries_its_medium(tunnel):
             return True
         locks_dir = tunnel_locks_dir_for(self._data_dir)
-        lock = acquire_tunnel_lock(tunnel_lock_key(tunnel.id), self._data_dir / "pipeline.lock", locks_dir)
+        lock = acquire_tunnel_lock(tunnel_lock_key(tunnel.id), self._writer_running, locks_dir)
         if lock is None:
             log.info("tunnel.vanished_while_running", tunnel_id=tunnel.id, info_hash=info_hash)
             return True

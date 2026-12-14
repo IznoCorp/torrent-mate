@@ -16,7 +16,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.reprise.back import carry_back
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.store.store import build_app_store
-from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.cli import app as cli_app
 from personalscraper.conf.models.config import Config
@@ -70,6 +70,21 @@ def _tunnel_run(config: Config, pid: int) -> None:
         AccountId(OWNER_ID),
         time.time(),
     )
+    store.runs.insert(request)
+    request.admit(pid, time.time())
+    assert store.runs.save(request)
+    store.close()
+
+
+def _pipeline_run(config: Config, pid: int | None) -> None:
+    """Leave a pipeline-lane request running: admitted by the supervisor, its worker *pid* started or not.
+
+    Args:
+        config: v1's configuration.
+        pid: The worker's; ``None`` when it has not started.
+    """
+    store = build_app_store(config)
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId(OWNER_ID), time.time())
     store.runs.insert(request)
     request.admit(pid, time.time())
     assert store.runs.save(request)
@@ -151,6 +166,8 @@ def test_a_date_with_a_zone_is_read_in_local_time(switched: World) -> None:
         ("v1 batch running", Refusal.WORKER_RUNNING),
         ("v1 tunnel locked", Refusal.WORKER_RUNNING),
         ("v1 tunnel admitted", Refusal.WORKER_RUNNING),
+        ("v1 run admitted, worker not started", Refusal.WORKER_RUNNING),
+        ("v1 run left by a dead worker", Refusal.WORKER_RUNNING),
         ("wrong folder", Refusal.WRONG_ENVIRONMENT),
         ("v0 tracker missing", Refusal.SOURCE_MISSING),
         ("v0 tracker broken", Refusal.SOURCE_UNREADABLE),
@@ -174,6 +191,12 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
     elif break_ == "v1 tunnel admitted":
         # Admitted, its worker alive, before it holds its folder's lock.
         _tunnel_run(switched.config, os.getpid())
+    elif break_ == "v1 run admitted, worker not started":
+        # The window the old file never covered: admitted, no pipeline.lock yet.
+        _pipeline_run(switched.config, None)
+    elif break_ == "v1 run left by a dead worker":
+        # Not settled while v1 is stopped: it still counts as a writer.
+        _pipeline_run(switched.config, 999_999_999)
     elif break_ == "wrong folder":
         (switched.config.paths.data_dir / ".tm-environment").unlink()
     elif break_ == "v0 tracker missing":

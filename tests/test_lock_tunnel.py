@@ -34,6 +34,7 @@ from personalscraper.lock import (
     any_tunnel_active,
     dispatch_disk_lock,
     is_dispatch_disk_lock_held,
+    is_lock_held,
     library_folder_lock,
     release_tunnel_lock,
     release_tunnel_locks_of,
@@ -93,11 +94,11 @@ def test_a_stale_tunnel_lock_is_reclaimed(tmp_path: Path) -> None:
     pipeline_lock = tmp_path / "pipeline.lock"
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
     staging_path = tmp_path / "staging" / "Dune (2021)"
-    first = acquire_tunnel_lock(staging_path, pipeline_lock, tunnel_dir)
+    first = acquire_tunnel_lock(staging_path, lambda: is_lock_held(pipeline_lock), tunnel_dir)
     assert first is not None
     first.write_text(_DEAD_PID)
 
-    second = acquire_tunnel_lock(staging_path, pipeline_lock, tunnel_dir)
+    second = acquire_tunnel_lock(staging_path, lambda: is_lock_held(pipeline_lock), tunnel_dir)
 
     assert second == first
     assert second.read_text().strip() == str(os.getpid())
@@ -109,7 +110,7 @@ def test_a_tunnel_lock_is_refused_while_pipeline_lock_is_held(tmp_path: Path) ->
     pipeline_lock.write_text(str(os.getpid()))
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
 
-    assert acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir) is None
+    assert acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir) is None
     assert list(tunnel_dir.glob("*.lock")) == []
 
 
@@ -118,13 +119,13 @@ def test_two_items_lock_side_by_side_and_one_item_once(tmp_path: Path) -> None:
     pipeline_lock = tmp_path / "pipeline.lock"
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
 
-    lock_a = acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir)
-    lock_b = acquire_tunnel_lock(tmp_path / "item-b", pipeline_lock, tunnel_dir)
+    lock_a = acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir)
+    lock_b = acquire_tunnel_lock(tmp_path / "item-b", lambda: is_lock_held(pipeline_lock), tunnel_dir)
 
     assert lock_a is not None
     assert lock_b is not None
     assert lock_a != lock_b
-    assert acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir) is None
+    assert acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir) is None
     assert any_tunnel_active(tunnel_dir) is True
 
 
@@ -132,7 +133,7 @@ def test_a_released_tunnel_lock_lets_the_pipeline_in(tmp_path: Path) -> None:
     """Once the tunnel releases its item, ``acquire_pipeline_lock`` succeeds."""
     pipeline_lock = tmp_path / "pipeline.lock"
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
-    item_lock = acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir)
+    item_lock = acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir)
     assert item_lock is not None
 
     release_tunnel_lock(item_lock)
@@ -178,7 +179,7 @@ class _Holder(threading.Thread):
 def test_a_holder_releases_its_own_tunnel_locks_only(tmp_path: Path) -> None:
     """``release_tunnel_locks_of``: the caller's locks go, another process's stays (K4b P21, a kill's leftovers)."""
     locks_dir = tunnel_locks_dir_for(tmp_path)
-    own = acquire_tunnel_lock(Path("tunnel-1"), tmp_path / "pipeline.lock", locks_dir)
+    own = acquire_tunnel_lock(Path("tunnel-1"), lambda: False, locks_dir)
     assert own is not None
     foreign = locks_dir / "foreign.lock"
     foreign.write_text(_DEAD_PID)
@@ -457,3 +458,24 @@ def test_a_sidecar_left_by_a_crashed_folder_holder_holds_nothing(tmp_path: Path)
     for pid in (_DEAD_PID, str(os.getpid())):
         lock_file.with_name(lock_file.name + ".json").write_text(f'{{"pid": {pid}, "started_at": 0, "hostname": "h"}}')
         assert not any_library_folder_held(tmp_path)
+
+
+def test_a_writer_that_cannot_be_read_leaves_no_item_lock(tmp_path: Path) -> None:
+    """The check after the claim raised: the claim is released, so the item is not locked for ever."""
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+
+    def unreadable() -> bool:
+        raise OSError("app.db is locked")
+
+    with pytest.raises(OSError, match="app.db is locked"):
+        acquire_tunnel_lock(tmp_path / "item-a", unreadable, tunnel_dir)
+
+    assert not any_tunnel_active(tunnel_dir)
+
+
+def test_a_writer_alive_refuses_the_tunnel_lock_without_any_file(tmp_path: Path) -> None:
+    """The writer is whatever the caller reads: no ``pipeline.lock`` need exist, and the claim is not kept."""
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+
+    assert acquire_tunnel_lock(tmp_path / "item-a", lambda: True, tunnel_dir) is None
+    assert not any_tunnel_active(tunnel_dir)

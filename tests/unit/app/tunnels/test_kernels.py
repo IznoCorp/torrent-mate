@@ -444,7 +444,7 @@ def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
         data_dir=data_dir,
         event_bus=EventBus(),
     )
-    held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    held = acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(data_dir))
     assert held is not None
     try:
         assert run_tunnel(TunnelId("tunnel-b"), context) is TunnelRunOutcome.LOCKED

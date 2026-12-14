@@ -13,6 +13,7 @@ import errno
 import os
 import shutil
 import sqlite3
+import time
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing, nullcontext
@@ -35,7 +36,15 @@ from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
-from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
+from personalscraper.app.supervisor.model import (
+    Lane,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    TunnelAction,
+)
 from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
@@ -954,6 +963,31 @@ def _hold_pipeline_lock(store: AppStore, config: Config) -> Callable[[], None]:
     return lambda: release_lock(lock)
 
 
+def _hold_admitted_run(store: AppStore, config: Config) -> Callable[[], None]:
+    """A pipeline-lane request the supervisor admitted and whose worker has not started: no ``pipeline.lock`` yet.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), _ADMIN.account_id, 10.0)
+    store.runs.insert(request)
+    request.admit(None, time.time())
+    assert store.runs.save(request)
+    assert not (config.paths.data_dir / "pipeline.lock").exists()
+
+    def release() -> None:
+        running = store.runs.get(request.uid)
+        assert running is not None
+        running.settle(Settlement.SUCCESS, time.time())
+        assert store.runs.save(running)
+
+    return release
+
+
 def _hold_tunnel_lock(store: AppStore, config: Config) -> Callable[[], None]:
     """A tunnel's item lock held.
 
@@ -965,7 +999,7 @@ def _hold_tunnel_lock(store: AppStore, config: Config) -> Callable[[], None]:
         What releases it.
     """
     data_dir = config.paths.data_dir
-    lock = acquire_tunnel_lock(Path("/elsewhere"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    lock = acquire_tunnel_lock(Path("/elsewhere"), lambda: False, tunnel_locks_dir_for(data_dir))
     assert lock is not None
     return lambda: release_tunnel_lock(lock)
 
@@ -981,14 +1015,14 @@ def _hold_scrape_resolve(store: AppStore, config: Config) -> Callable[[], None]:
         What releases it.
     """
     data_dir = config.paths.data_dir
-    lock = acquire_scrape_resolve_lock(Path("/elsewhere"), data_dir / "pipeline.lock", scrape_locks_dir_for(data_dir))
+    lock = acquire_scrape_resolve_lock(Path("/elsewhere"), lambda: False, scrape_locks_dir_for(data_dir))
     assert lock is not None
     return lambda: release_scrape_resolve_lock(lock)
 
 
 @pytest.mark.parametrize(
     "hold",
-    [_hold_running_tunnel, _hold_pipeline_lock, _hold_tunnel_lock, _hold_scrape_resolve],
+    [_hold_running_tunnel, _hold_pipeline_lock, _hold_admitted_run, _hold_tunnel_lock, _hold_scrape_resolve],
     ids=lambda f: f.__name__,
 )
 def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(

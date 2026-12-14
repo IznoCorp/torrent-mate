@@ -1019,7 +1019,7 @@ def test_the_plex_check_holds_no_staging_folder_lock(world: _World, tmp_path: Pa
     tunnel.staging_path = str(old_folder)
     world.store.tunnels.save(tunnel)
     world.plex.scan(world.folder, _HELD)
-    held = acquire_tunnel_lock(old_folder, world.data_dir / "pipeline.lock", tunnel_locks_dir_for(world.data_dir))
+    held = acquire_tunnel_lock(old_folder, lambda: False, tunnel_locks_dir_for(world.data_dir))
     assert held is not None and held != tunnel_lock_key(_ID)
 
     try:

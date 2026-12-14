@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import sqlite3
 import threading
 import time
@@ -33,9 +34,11 @@ from personalscraper.app.history.reads import RunOutcome, command_of, failed_ste
 from personalscraper.app.library.listing import library_unavailable, open_reader
 from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, cadence
 from personalscraper.app.store.component_repository import ComponentKind
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
+from personalscraper.app.supervisor.hold import Writer
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
-from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunTrigger
+from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunRequest, RunTrigger
 from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, WEB, service_apps
 from personalscraper.app.system.events import ServiceState
 from personalscraper.app.tunnels.blocks import volume_of
@@ -53,8 +56,9 @@ from personalscraper.dispatch.crash_recovery import (
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import read_page
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
-from personalscraper.lock import is_dispatch_disk_lock_held, is_lock_held
+from personalscraper.lock import is_dispatch_disk_lock_held
 from personalscraper.logger import get_logger
+from personalscraper.run_reaper import pid_alive as process_runs
 from personalscraper.scheduler import next_fire
 
 if TYPE_CHECKING:
@@ -146,7 +150,7 @@ class IndexState(StrEnum):
 
 
 class LockHolder(StrEnum):
-    """What holds ``pipeline.lock``."""
+    """What writes the staging and the library."""
 
     PIPELINE = "pipeline"
     RESCRAPE = "rescrape"
@@ -261,16 +265,16 @@ class IndexFact:
 
 @dataclass(frozen=True)
 class LockState:
-    """``pipeline.lock``.
+    """The writer of the staging and the library: Système's « Verrou du pipeline ».
 
     Attributes:
-        held: A live process holds it.
-        age_s: How long the file has stood; ``None`` without one.
-        stale: The file stands and its process is gone.
-        pid: The process it names.
-        holder: What holds it; ``None`` when it is free.
-        command: The maintenance command holding it.
-        run_uid: The run holding it.
+        held: A writer is alive.
+        age_s: How long it has held, from its admission (or its lease, or its file); ``None`` without one.
+        stale: A writer stands and its process is gone, not yet settled.
+        pid: Its process: the request's worker, the command's, the file's.
+        holder: What writes; ``None`` when nobody does.
+        command: The maintenance command writing.
+        run_uid: The run writing.
     """
 
     held: bool = False
@@ -889,7 +893,7 @@ class SystemReads:
         return tuple(facts)
 
     def locks(self) -> Locks:
-        """Read ``pipeline.lock`` with its holder, the two pauses, and the walk's last result.
+        """Read the writer with its holder, the two pauses, and the walk's last result.
 
         Returns:
             The locks.
@@ -899,7 +903,7 @@ class SystemReads:
         pause, pause_age = _sentinel(data_dir / "pipeline.pause", now)
         watcher, watcher_age = _sentinel(data_dir / "watcher.paused", now)
         return Locks(
-            pipeline_lock=self._lock_state(data_dir / "pipeline.lock", now),
+            pipeline_lock=self._lock_state(now),
             sentinels=Sentinels(pause, pause_age, watcher, watcher_age),
             sweep=self._sweep.state(),
         )
@@ -908,73 +912,85 @@ class SystemReads:
         """Wait for the walk in flight."""
         self._sweep.join()
 
-    def _lock_state(self, lock_file: Path, now: float) -> LockState:
-        """Read the lock file; a dry run takes none, so none is drawn.
+    def _writer(self, now: float) -> Writer | None:
+        """Who writes the staging and the library now, as every reader of it asks.
 
         Args:
-            lock_file: ``pipeline.lock``.
             now: The epoch.
 
         Returns:
-            The lock's state.
+            The writer; ``None`` when nobody does.
         """
-        try:
-            age_s = round(now - lock_file.stat().st_mtime, 1)
-        except OSError:
-            return LockState()
-        held = is_lock_held(lock_file)
-        try:
-            pid: int | None = int(lock_file.read_text().strip())
-        except (OSError, ValueError):
-            pid = None
-        if not held:
-            # Released between the two reads: no file, no stale lock.
-            return LockState(age_s=age_s, stale=True, pid=pid) if lock_file.exists() else LockState()
-        holder, command, run_uid = self._holder(pid)
-        return LockState(held=True, age_s=age_s, pid=pid, holder=holder, command=command, run_uid=run_uid)
+        return hold.writer(
+            self._store,
+            now,
+            pid_alive=process_runs,
+            this_host=socket.gethostname(),
+            lock_file=self._config.paths.data_dir / "pipeline.lock",
+        )
 
-    def _batch_since(self) -> float | None:
-        """When the pipeline run holding ``pipeline.lock`` took it: the dispatch stages it writes are newer.
-
-        Returns:
-            The lock file's modification time while a pipeline run or an identification resume holds
-            it; ``None`` when it is free or held by what files nothing (a maintenance command, a rescrape).
-        """
-        lock_file = self._config.paths.data_dir / "pipeline.lock"
-        if not is_lock_held(lock_file):
-            return None
-        try:
-            pid, taken_at = int(lock_file.read_text().strip()), lock_file.stat().st_mtime
-        except (OSError, ValueError):
-            return None
-        holder, _, _ = self._holder(pid)
-        return taken_at if holder in (LockHolder.PIPELINE, LockHolder.DECISION) else None
-
-    def _holder(self, pid: int | None) -> tuple[LockHolder, str | None, str | None]:
-        """Name what holds the lock: the pipeline lane's running request, else the running row of its pid.
+    def _lock_state(self, now: float) -> LockState:
+        """Describe the writer: the lock row of Système. A dry run writes nothing, so none is drawn.
 
         Args:
-            pid: The process the lock names.
+            now: The epoch.
+
+        Returns:
+            The writer's state: held while it is alive, stale while it stands over a process that is gone.
+        """
+        found = self._writer(now)
+        if found is None:
+            return LockState()
+        age_s = None if found.since is None else round(now - found.since, 1)
+        if not found.alive:
+            return LockState(age_s=age_s, stale=True, pid=found.pid)
+        holder, command, run_uid = self._holder(found)
+        return LockState(held=True, age_s=age_s, pid=found.pid, holder=holder, command=command, run_uid=run_uid)
+
+    def _batch_since(self) -> float | None:
+        """When the pipeline run that writes began to write: the dispatch stages it writes are newer.
+
+        Returns:
+            Its admission while a pipeline run or an identification resume is the writer, or the moment its
+            worker took ``pipeline.lock`` when that is later (the transition: the worker writes nothing
+            before it, and a stage older than its claim is a leftover); ``None`` when nobody writes or what
+            writes files nothing (a maintenance command, a rescrape).
+        """
+        found = self._writer(self._clock())
+        if found is None or not found.alive or found.since is None:
+            return None
+        holder, _, _ = self._holder(found)
+        if holder not in (LockHolder.PIPELINE, LockHolder.DECISION):
+            return None
+        taken = hold.file_writer(self._config.paths.data_dir / "pipeline.lock")
+        if taken is not None and taken.alive and taken.since is not None:
+            return max(found.since, taken.since)
+        return found.since
+
+    def _holder(self, found: Writer) -> tuple[LockHolder, str | None, str | None]:
+        """Name what writes: its request, its command, or for a lock file the row of its pid.
+
+        Args:
+            found: The writer, alive.
 
         Returns:
             ``(holder, maintenance command, run uid)``.
         """
+        if found.kind == "command":
+            library = found.command is not None and found.command.startswith("library-")
+            return (LockHolder.MAINTENANCE, found.command, None) if library else (LockHolder.PIPELINE, None, None)
+        if found.kind == "request":
+            request = self._store.runs.get(found.uid) if found.uid is not None else None
+            return self._holder_of(request) if request is not None else (LockHolder.UNKNOWN, None, None)
+        # The file does not say who took it: the pipeline lane's running request, else the running row of its pid.
         running = self._store.runs.running(Lane.PIPELINE)
         if running:
-            request = running[0]
-            if request.kind is RunKind.MAINTENANCE:
-                job = request.asked_job
-                command = job.action if isinstance(job, MaintenanceJob) else None
-                return LockHolder.MAINTENANCE, command, request.uid
-            if request.kind is RunKind.RESCRAPE:
-                return LockHolder.RESCRAPE, None, request.uid
-            decided = request.trigger is RunTrigger.SCRAPE_RESOLVE
-            return LockHolder.DECISION if decided else LockHolder.PIPELINE, None, request.uid
+            return self._holder_of(running[0])
         row = None
-        if pid is not None:
+        if found.pid is not None:
             try:
                 with self._index.reader() as reader:
-                    row = reader.running_run_of_pid(pid)
+                    row = reader.running_run_of_pid(found.pid)
             except (IndexUnavailable, sqlite3.Error) as exc:
                 log.warning("app.system.lock_holder_unread", error=type(exc).__name__)
         if row is None:
@@ -983,6 +999,25 @@ class SystemReads:
             return LockHolder.MAINTENANCE, row.command, row.run_uid
         decided = row.trigger == RunTrigger.SCRAPE_RESOLVE
         return LockHolder.DECISION if decided else LockHolder.PIPELINE, None, row.run_uid
+
+    @staticmethod
+    def _holder_of(request: RunRequest) -> tuple[LockHolder, str | None, str | None]:
+        """Name what a pipeline-lane request is.
+
+        Args:
+            request: The request.
+
+        Returns:
+            ``(holder, maintenance command, run uid)``.
+        """
+        if request.kind is RunKind.MAINTENANCE:
+            job = request.asked_job
+            command = job.action if isinstance(job, MaintenanceJob) else None
+            return LockHolder.MAINTENANCE, command, request.uid
+        if request.kind is RunKind.RESCRAPE:
+            return LockHolder.RESCRAPE, None, request.uid
+        decided = request.trigger is RunTrigger.SCRAPE_RESOLVE
+        return LockHolder.DECISION if decided else LockHolder.PIPELINE, None, request.uid
 
     def deletion_journal(self, *, limit: int = DEFAULT_JOURNAL_PAGE, offset: int = 0) -> DeletionJournal:
         """Read one page of the journal of deletions, newest first.

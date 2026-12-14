@@ -1,6 +1,6 @@
 """The rung runner: one tunnel climbs the engine's one-medium kernels, in order (K4b DESIGN § 2.2, § 2.7).
 
-:func:`run_tunnel` takes the tunnel's own lock (the scrape-resolve family, which ``pipeline.lock``
+:func:`run_tunnel` takes the tunnel's own lock (the scrape-resolve family, which a writer
 backs off from), reads the tunnel back, and runs the kernel of each rung from the one it was left
 on: the rung persisted on entry (``advance``) and on exit (``pass_rung``), the medium's path carried
 from each kernel to the next. Every rung after the sort also runs under the per-item lock of the
@@ -309,7 +309,7 @@ class TunnelRunOutcome(StrEnum):
     #: A rung waits for what is not here yet: the tunnel is queued inside it, to be asked again.
     WAITING = "waiting"
     #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
-    #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
+    #: folder, or a writer runs): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
     #: A rung found the medium outranked by a later choice, or its release gone: the tunnel is closed.
     CLOSED = "closed"
@@ -331,7 +331,7 @@ class TunnelRunOutcome(StrEnum):
 
 
 def _never() -> bool:
-    """No kill asked: the default of a run no lever can kill.
+    """Nothing asked: the default of a run no lever can kill, and of a context with no writer to read.
 
     Returns:
         ``False``.
@@ -350,12 +350,15 @@ class TunnelRunContext:
     Attributes:
         tunnels: Where the tunnel is read and persisted.
         kernels: The kernel of each rung.
-        data_dir: The pipeline data directory (``pipeline.lock`` and the tunnel locks under it).
+        data_dir: The pipeline data directory (the tunnel locks are under it).
         event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
         killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
         filing_settled: Called once the filed folder is saved, and after each rung passed: the worker
             then raises a machine's SIGTERM it held since the move (a ``BaseException``).
+        writer_running: Whether a writer of the staging and the library is alive (the store's writer,
+            :mod:`personalscraper.app.supervisor.hold`): a tunnel's lock is refused while one is. The
+            worker passes the real read; a context built without one sees no writer.
     """
 
     tunnels: TunnelStore
@@ -365,6 +368,7 @@ class TunnelRunContext:
     clock: Callable[[], float] = field(default=time.time)
     killed: Callable[[], bool] = field(default=_never)
     filing_settled: Callable[[], None] = field(default=_nothing_held)
+    writer_running: Callable[[], bool] = field(default=_never)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.
@@ -456,11 +460,11 @@ def _hold_medium(medium: Path, held: dict[Path, Path], ctx: TunnelRunContext) ->
         ctx: The run's context.
 
     Returns:
-        ``True`` when the lock is held; ``False`` when another tunnel (or ``pipeline.lock``) holds it.
+        ``True`` when the lock is held; ``False`` when another tunnel holds it, or a writer runs.
     """
     if medium in held:
         return True
-    lock = acquire_tunnel_lock(medium, ctx.data_dir / "pipeline.lock", tunnel_locks_dir_for(ctx.data_dir))
+    lock = acquire_tunnel_lock(medium, ctx.writer_running, tunnel_locks_dir_for(ctx.data_dir))
     if lock is None:
         return False
     held[medium] = lock
@@ -813,7 +817,7 @@ def run_tunnel(
         How the execution ended (:class:`TunnelRunOutcome`).
     """
     locks_dir = tunnel_locks_dir_for(ctx.data_dir)
-    lock = acquire_tunnel_lock(tunnel_lock_key(tunnel_id), ctx.data_dir / "pipeline.lock", locks_dir)
+    lock = acquire_tunnel_lock(tunnel_lock_key(tunnel_id), ctx.writer_running, locks_dir)
     if lock is None:
         log.warning("tunnel.lock_refused", tunnel_id=tunnel_id)
         return TunnelRunOutcome.LOCKED
@@ -873,9 +877,7 @@ def block_failed_execution(
         ``True`` when the tunnel was blocked; ``False`` when its lock is held (another execution of it
         runs) or it was no longer queued or running.
     """
-    lock = acquire_tunnel_lock(
-        tunnel_lock_key(tunnel_id), ctx.data_dir / "pipeline.lock", tunnel_locks_dir_for(ctx.data_dir)
-    )
+    lock = acquire_tunnel_lock(tunnel_lock_key(tunnel_id), ctx.writer_running, tunnel_locks_dir_for(ctx.data_dir))
     if lock is None:
         return False
     try:

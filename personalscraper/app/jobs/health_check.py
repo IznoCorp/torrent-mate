@@ -167,26 +167,28 @@ def check_recent_errors(lookback_minutes: int, logs_dir: Path) -> list[str]:
 
 
 def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
-    """Report a pipeline.lock that has been held longer than a run should take.
+    """Report a writer of the staging and the library that has held longer than a run should take.
+
+    The writer is the store's (:mod:`personalscraper.app.supervisor.hold`): a pipeline-lane request the
+    supervisor admitted, or a process holding ``pipeline.lock`` while that file lasts. One whose process
+    is gone is not a stuck run: the supervisor settles it, and the run journal's reaper closes its row.
 
     Args:
         config: Loaded configuration.
-        max_run_minutes: Age beyond which a held lock is considered stuck.
+        max_run_minutes: Age beyond which a live writer is considered stuck.
 
     Returns:
-        A one-element anomaly list when the lock looks stuck, else empty.
+        A one-element anomaly list when a writer looks stuck, else empty.
     """
-    from personalscraper.lock import is_lock_held  # noqa: PLC0415
+    from personalscraper.app.supervisor import hold  # noqa: PLC0415
 
-    lock_path = Path(config.paths.data_dir) / "pipeline.lock"
-    if not lock_path.exists() or not is_lock_held(lock_path):
+    with hold.reading(config) as read_writer:
+        found = read_writer()
+    if found is None or not found.alive or found.since is None:
         return []
-    try:
-        age_min = (datetime.now().timestamp() - lock_path.stat().st_mtime) / 60
-    except OSError:
-        return []
+    age_min = (datetime.now().timestamp() - found.since) / 60
     if age_min > max_run_minutes:
-        line = f"pipeline.lock held for {age_min:.0f}min (> {max_run_minutes}min) — a run may be stuck"
+        line = f"the pipeline writer has held for {age_min:.0f}min (> {max_run_minutes}min) — a run may be stuck"
         return [_Anomaly(line, _SERVICE_DOWN, service="pipeline")]
     return []
 

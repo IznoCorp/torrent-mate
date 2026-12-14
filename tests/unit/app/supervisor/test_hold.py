@@ -6,6 +6,7 @@ them in, process liveness is the set of ids the test declares alive, the clock i
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -260,3 +261,107 @@ def test_an_expired_lease_of_a_command_is_not_alive(store: AppStore, monkeypatch
 
     assert found is not None
     assert found.alive is False
+
+
+# --- the lock file, while it lasts -----------------------------------------------------------------
+
+
+def _lock_file(tmp_path: Path, text: str, *, taken_at: float = NOW - 30) -> Path:
+    """Write a ``pipeline.lock`` taken at *taken_at*.
+
+    Args:
+        tmp_path: The test's directory.
+        text: What the file holds.
+        taken_at: Its modification time.
+
+    Returns:
+        The file.
+    """
+    lock = tmp_path / "pipeline.lock"
+    lock.write_text(text)
+    os.utime(lock, (taken_at, taken_at))
+    return lock
+
+
+def test_a_lock_file_over_a_live_process_is_a_writer_of_kind_file(store: AppStore, tmp_path: Path) -> None:
+    """The transition: the holders that still take the file are writers like the rest."""
+    lock = _lock_file(tmp_path, str(os.getpid()))
+
+    found = writer(store, NOW, pid_alive=lambda pid: False, this_host=HOST, lock_file=lock)
+
+    assert found == Writer(
+        kind="file", uid=None, request_kind=None, command=None, pid=os.getpid(), since=NOW - 30, alive=True
+    )
+
+
+@pytest.mark.parametrize("text", [str(2**22 + 12345), "not a pid", ""])
+def test_a_lock_file_over_no_live_process_is_read_not_alive(store: AppStore, tmp_path: Path, text: str) -> None:
+    """A dead or unreadable holder: the file is read (Système draws it stale) and excludes nothing."""
+    found = writer(store, NOW, pid_alive=lambda pid: True, this_host=HOST, lock_file=_lock_file(tmp_path, text))
+
+    assert found is not None
+    assert (found.kind, found.alive, found.since) == ("file", False, NOW - 30)
+    assert not hold.excludes(found)
+
+
+def test_no_lock_file_no_writer(store: AppStore, tmp_path: Path) -> None:
+    """A file that does not stand is nobody."""
+    assert writer(store, NOW, pid_alive=lambda pid: True, this_host=HOST, lock_file=tmp_path / "pipeline.lock") is None
+
+
+def test_a_lock_file_is_read_only_when_asked_for(store: AppStore, tmp_path: Path) -> None:
+    """The file is the caller's to name: ``writer`` left without one reads the store alone."""
+    _lock_file(tmp_path, str(os.getpid()))
+
+    assert writer(store, NOW, pid_alive=lambda pid: True, this_host=HOST) is None
+
+
+def test_the_request_that_holds_longest_is_named_before_the_file_of_its_worker(store: AppStore, tmp_path: Path) -> None:
+    """A run and the file its worker took: two reads of one writer, the admission first."""
+    request = _running(store, worker_pid=os.getpid(), admitted_at=NOW - 60)
+    lock = _lock_file(tmp_path, str(os.getpid()), taken_at=NOW - 50)
+
+    found = writer(store, NOW, pid_alive=lambda pid: pid == os.getpid(), this_host=HOST, lock_file=lock)
+
+    assert found is not None
+    assert (found.kind, found.uid, found.since) == ("request", request.uid, request.admitted_at)
+
+
+def test_a_live_file_is_read_before_a_dead_request(store: AppStore, tmp_path: Path) -> None:
+    """The one that excludes comes first, whoever began earlier."""
+    _running(store, worker_pid=4001, admitted_at=NOW - 100)
+    lock = _lock_file(tmp_path, str(os.getpid()), taken_at=NOW - 5)
+
+    found = writer(store, NOW, pid_alive=lambda pid: False, this_host=HOST, lock_file=lock)
+
+    assert found is not None
+    assert (found.kind, found.alive) == ("file", True)
+
+
+def test_writer_of_reads_the_rows_it_is_given(store: AppStore) -> None:
+    """The reprise holds rows, not a store: the same answer from them."""
+    request = _running(store)
+
+    found = hold.writer_of(store.runs.running(), store.lease.read(), NOW, pid_alive=lambda pid: True, this_host=HOST)
+
+    assert found is not None
+    assert found.uid == request.uid
+
+
+def test_a_reader_asks_again_each_time(store: AppStore, tmp_path: Path) -> None:
+    """``reader`` binds the store and the clock: what it answers follows the rows."""
+    moments = iter([NOW, NOW])
+    read = hold.reader(
+        store, tmp_path / "pipeline.lock", pid_alive=lambda pid: True, this_host=HOST, clock=lambda: next(moments)
+    )
+    assert read() is None
+
+    _running(store)
+
+    found = read()
+    assert hold.excludes(found)
+
+
+def test_excludes_is_false_for_nobody(store: AppStore) -> None:
+    """No writer, no exclusion."""
+    assert hold.excludes(None) is False

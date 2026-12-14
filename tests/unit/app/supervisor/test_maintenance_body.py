@@ -611,3 +611,31 @@ def test_a_killed_workers_command_keeps_the_lock_until_it_ends(
             _wait_until(lambda: _gone(int(pid_file.read_text())), "the command's end")
 
     assert not _lock(config).exists(), "the orphan left the lock it had taken over"
+
+
+class TestTheAdmission:
+    """A live write needs its admission: the pipeline lane's, the lane whose one request writes at a time."""
+
+    def test_a_live_write_asked_in_the_jobs_lane_is_refused_on_its_row(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The jobs lane admits many at once and excludes nothing: its body never writes for real."""
+        asked = _script(monkeypatch, "pass")
+        request = _running(store, "library-gc", dry_run=False, kind=RunKind.JOB)
+
+        assert _run(store, config, request) == worker.FAILED_EXIT
+
+        assert asked == []
+        row = _row(config, request.uid)
+        assert (row["outcome"], row["error"]) == ("error", "a live write needs its admission")
+
+    def test_a_live_write_admitted_in_the_pipeline_lane_runs(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Admitted as a maintenance request: the command runs."""
+        asked = _script(monkeypatch, "pass")
+        request = _running(store, "library-gc", dry_run=False)
+
+        assert _run(store, config, request) == 0
+
+        assert asked == [("library-gc", "{}", False)]

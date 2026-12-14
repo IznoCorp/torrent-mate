@@ -60,7 +60,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
-from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -449,7 +449,7 @@ def test_a_tunnel_whose_execution_runs_is_not_closed_under_it(
     wanted_id = _grabbed(acquire)
     store.tunnels.save(_tunnel(wanted_id=wanted_id))
     data_dir = config.paths.data_dir
-    lock = acquire_tunnel_lock(tunnel_lock_key(_TUNNEL), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    lock = acquire_tunnel_lock(tunnel_lock_key(_TUNNEL), lambda: False, tunnel_locks_dir_for(data_dir))
     assert lock is not None
     try:
         _sweep(acquire, _vanished(store, config, bus))
@@ -926,3 +926,23 @@ def test_a_read_only_instance_records_no_sight(store: AppStore, bus: EventBus) -
     with pytest.raises(AppForbidden):
         TunnelService(store=store, event_bus=bus).dismiss_closure(viewer, _TUNNEL)
     assert not store.tunnels.has_seen(_TUNNEL, viewer.account_id)
+
+
+def test_a_tunnel_is_not_closed_while_a_writer_runs(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """The closure takes the tunnel's lock against the writer: one runs, so the tunnel is left for the next pass."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    vanished = VanishedTunnels(
+        tunnels=store.tunnels,
+        data_dir=config.paths.data_dir,
+        event_bus=bus,
+        clock=lambda: 5000.0,
+        writer_running=lambda: True,
+    )
+
+    _sweep(acquire, vanished)
+
+    assert _stored(store).state is TunnelState.QUEUED
+    assert not any_tunnel_active(tunnel_locks_dir_for(config.paths.data_dir))

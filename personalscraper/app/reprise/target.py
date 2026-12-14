@@ -237,6 +237,14 @@ class V1Stores:
         """
         return QueueRepository(self._app).running(Lane.TUNNEL) if self._app is not None else []
 
+    def running_pipeline(self) -> list[RunRequest]:
+        """The pipeline-lane requests being run, as stored: the writers of the staging and the library.
+
+        Returns:
+            Them.
+        """
+        return QueueRepository(self._app).running(Lane.PIPELINE) if self._app is not None else []
+
     def owner_ids(self) -> list[AccountId]:
         """The accounts linked as the Plex server's owner.
 
