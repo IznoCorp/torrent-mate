@@ -90,7 +90,8 @@ class TestTr4kerDescriptor:
         assert TR4KER_DESCRIPTOR.timeout_seconds == C411_DESCRIPTOR.timeout_seconds
         assert TR4KER_DESCRIPTOR.retry == C411_DESCRIPTOR.retry
         assert TR4KER_DESCRIPTOR.circuit == C411_DESCRIPTOR.circuit
-        assert TR4KER_DESCRIPTOR.rate_limit == C411_DESCRIPTOR.rate_limit
+        # C411's rate is its own measured limit, not a defensive default: Tr4ker keeps the generic one.
+        assert TR4KER_DESCRIPTOR.rate_limit.requests_per_second == 0.5
 
     def test_class_is_pure_configuration(self) -> None:
         """The named class adds no behaviour — only ClassVars over the generic."""
