@@ -1,0 +1,262 @@
+"""Unit tests for ``hold.writer``: who writes the staging and the library, read from ``app.db``.
+
+A pure read over a ``tmp_path`` store: requests are inserted by hand in the state a supervisor leaves
+them in, process liveness is the set of ids the test declares alive, the clock is the test's.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.hold import Writer, writer
+from personalscraper.app.supervisor.model import (
+    LEASE_TTL_S,
+    STALE_AFTER_S,
+    AcquisitionJob,
+    Asked,
+    CrossSeedJob,
+    JobKind,
+    MaintenanceJob,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    ScheduledJob,
+    TunnelAction,
+    TunnelJob,
+)
+
+ASKER = AccountId("account-a")
+HOST = "host-a"
+NOW = 10_000.0
+WORKER_PID = 4001
+
+#: What each kind of the non-pipeline lanes is asked.
+_ASKS: dict[RunKind, Asked] = {
+    RunKind.ACQUISITION: AcquisitionJob(kind=JobKind.DETECT),
+    RunKind.JOB: ScheduledJob(job="refresh"),
+    RunKind.CROSS_SEED: CrossSeedJob(info_hash="abc", tracker=None, by_hand=False),
+    RunKind.TUNNEL: TunnelJob(action=TunnelAction.START, tunnel_id="tunnel-1"),
+}
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+def _running(
+    store: AppStore,
+    kind: RunKind = RunKind.PIPELINE,
+    *,
+    worker_pid: int | None = WORKER_PID,
+    admitted_at: float = NOW - 10,
+) -> RunRequest:
+    """Insert a request of *kind* the supervisor admitted at *admitted_at*, its heartbeat that same instant.
+
+    Args:
+        store: The store.
+        kind: What it asks for.
+        worker_pid: Its worker's process id; ``None`` for a request admitted whose worker is not started yet.
+        admitted_at: When it was admitted, and last heartbeat.
+
+    Returns:
+        The stored request.
+    """
+    if kind in (RunKind.PIPELINE, RunKind.RESCRAPE):
+        asked: Asked = RunOptions()
+    elif kind is RunKind.MAINTENANCE:
+        asked = MaintenanceJob(action="library-gc", dry_run=False)
+    else:
+        asked = _ASKS[kind]
+    request = RunRequest.ask(kind, RunTrigger.WEB, asked, ASKER, admitted_at - 1)
+    request.admit(worker_pid, admitted_at)
+    store.runs.insert(request)
+    return request
+
+
+def _write(*, alive: set[int], store: AppStore, now: float = NOW, but: str | None = None) -> Writer | None:
+    """Read the writer with the test's process table.
+
+    Args:
+        alive: The process ids that run.
+        store: The store.
+        now: The epoch to judge at.
+        but: The uid of the request the caller runs under.
+
+    Returns:
+        What ``writer`` answers.
+    """
+    return writer(store, now, pid_alive=lambda pid: pid in alive, this_host=HOST, but=but)  # type: ignore[arg-type]
+
+
+def test_nothing_runs_no_writer(store: AppStore) -> None:
+    """No request, no lease: nobody writes."""
+    assert _write(alive=set(), store=store) is None
+
+
+@pytest.mark.parametrize("kind", [RunKind.PIPELINE, RunKind.RESCRAPE, RunKind.MAINTENANCE])
+def test_a_running_pipeline_lane_request_with_its_worker_alive_is_an_alive_writer(
+    store: AppStore, kind: RunKind
+) -> None:
+    """A pipeline-lane request ``running`` whose worker runs is an alive writer, with its kind and uid."""
+    request = _running(store, kind)
+
+    found = _write(alive={WORKER_PID}, store=store)
+
+    assert found == Writer(
+        kind="request",
+        uid=request.uid,
+        request_kind=kind,
+        command=None,
+        pid=WORKER_PID,
+        since=request.admitted_at,
+        alive=True,
+    )
+
+
+def test_a_request_admitted_with_no_worker_yet_is_alive_while_not_stale(store: AppStore) -> None:
+    """Admitted, its worker not started: the window the old file never covered; it writes already."""
+    request = _running(store, worker_pid=None)
+
+    found = _write(alive=set(), store=store, now=NOW)
+
+    assert found is not None
+    assert (found.uid, found.pid, found.alive) == (request.uid, None, True)
+
+
+def test_a_request_admitted_with_no_worker_goes_not_alive_once_stale(store: AppStore) -> None:
+    """A worker that never started and never beat leaves a request that excludes nothing once stale."""
+    request = _running(store, worker_pid=None)
+
+    found = _write(alive=set(), store=store, now=NOW - 10 + STALE_AFTER_S + 1)
+
+    assert found is not None
+    assert (found.uid, found.alive) == (request.uid, False)
+
+
+def test_a_request_whose_worker_pid_is_dead_is_a_writer_not_alive(store: AppStore) -> None:
+    """The worker is gone: the writer is still read (Système draws it stale), but it excludes nothing."""
+    request = _running(store)
+
+    found = _write(alive=set(), store=store)
+
+    assert found is not None
+    assert (found.uid, found.alive) == (request.uid, False)
+
+
+def test_a_stale_heartbeat_with_a_live_pid_is_not_alive(store: AppStore) -> None:
+    """A pid that answers but has not beaten for three heartbeats is a reused pid: not alive."""
+    request = _running(store)
+
+    found = _write(alive={WORKER_PID}, store=store, now=NOW - 10 + STALE_AFTER_S + 1)
+
+    assert found is not None
+    assert (found.uid, found.alive) == (request.uid, False)
+
+
+def test_but_its_own_uid_is_not_its_writer(store: AppStore) -> None:
+    """The request a command runs under is not that command's writer."""
+    request = _running(store)
+
+    assert _write(alive={WORKER_PID}, store=store, but=request.uid) is None
+
+
+def test_but_another_uid_leaves_the_writer(store: AppStore) -> None:
+    """``but`` excuses one request only."""
+    request = _running(store)
+
+    found = _write(alive={WORKER_PID}, store=store, but="another")
+
+    assert found is not None
+    assert found.uid == request.uid
+
+
+@pytest.mark.parametrize("kind", [RunKind.ACQUISITION, RunKind.JOB, RunKind.CROSS_SEED, RunKind.TUNNEL])
+def test_a_running_request_of_another_lane_is_no_writer(store: AppStore, kind: RunKind) -> None:
+    """An acquisition, a job, a cross-seed or a tunnel takes no part in the pipeline lane's exclusion."""
+    _running(store, kind)
+
+    assert _write(alive={WORKER_PID}, store=store) is None
+
+
+def test_a_queued_request_is_no_writer(store: AppStore) -> None:
+    """A request still queued writes nothing."""
+    store.runs.insert(RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), ASKER, NOW))
+
+    assert _write(alive=set(), store=store) is None
+
+
+def test_the_supervisors_lease_is_no_writer(store: AppStore) -> None:
+    """The lease authorises starting a run; the supervisor holding it writes nothing."""
+    assert store.lease.claim(100, HOST, NOW, LEASE_TTL_S, lambda pid: True) is not None
+
+    assert _write(alive={100}, store=store) is None
+
+
+def test_an_alive_writer_is_read_before_a_dead_one(store: AppStore) -> None:
+    """Two running requests (a settle not yet done): the one that excludes is the one named."""
+    _running(store, worker_pid=4001, admitted_at=NOW - 100)
+    live = _running(store, RunKind.MAINTENANCE, worker_pid=4002, admitted_at=NOW - 10)
+
+    found = _write(alive={4002}, store=store)
+
+    assert found is not None
+    assert (found.uid, found.alive) == (live.uid, True)
+
+
+@pytest.mark.parametrize(
+    ("holder_alive", "host", "expected"),
+    [(True, HOST, True), (False, HOST, False), (False, "host-b", True)],
+)
+def test_a_lease_of_a_command_is_a_writer_while_its_holder_runs(
+    store: AppStore, monkeypatch: pytest.MonkeyPatch, holder_alive: bool, host: str, expected: bool
+) -> None:
+    """A lease whose holder is a hand command is a writer: alive while live and its holder runs on this host.
+
+    P2 adds the column that says so; until then the kind of a lease is read as the supervisor's, so the
+    command branch is reached here by naming its kind.
+    """
+    monkeypatch.setattr(hold, "_holder_kind", lambda lease: hold.COMMAND)
+    assert store.lease.claim(777, host, NOW - 5, LEASE_TTL_S, lambda pid: True) is not None
+
+    found = _write(alive={777} if holder_alive else set(), store=store)
+
+    assert found is not None
+    assert (found.kind, found.uid, found.request_kind, found.pid, found.since, found.alive) == (
+        "command",
+        None,
+        None,
+        777,
+        NOW - 5,
+        expected,
+    )
+
+
+def test_an_expired_lease_of_a_command_is_not_alive(store: AppStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lapsed lease is read, but it holds nothing."""
+    monkeypatch.setattr(hold, "_holder_kind", lambda lease: hold.COMMAND)
+    assert store.lease.claim(777, HOST, NOW - 1000, LEASE_TTL_S, lambda pid: True) is not None
+
+    found = _write(alive={777}, store=store)
+
+    assert found is not None
+    assert found.alive is False

@@ -34,8 +34,16 @@ from a live tunnel lock as it does from a live resolve. Two tunnels filing onto 
 serialise on :func:`dispatch_disk_lock` (``<data_dir>/locks/disk/<disk_id>.lock``), which the
 batch never takes: it runs alone under ``pipeline.lock``.
 
+A tunnel's dispatch also takes the **library folder lock** of the folder it files into, inside the
+disk lock and before the copy (:func:`library_folder_lock`, ``<data_dir>/locks/library/<sha1(folder)>.lock``):
+a library deletion takes the locks of the folders it deletes and never a disk lock, so it waits for a tunnel
+filing into one of them and not for a tunnel filing another medium. The batch's dispatch takes none: it runs
+under ``pipeline.lock``, which the deletion's writer check sees.
+
 Lock order (a holder of several takes them in this order, never the reverse):
-``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``.
+``pipeline.lock > tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock > app.db.lock``.
+The lease and the admission are brief ``app.db`` transactions, leaves. A deletion takes folder locks only,
+never a disk lock: no cycle.
 
 A maintenance worker (K8) holds ``pipeline.lock`` for the command it runs as its child, and names
 itself in :data:`PARENT_LOCK_ENV`. Only the direct child of the named holder is believed. The command
@@ -51,6 +59,7 @@ import hashlib
 import math
 import os
 import signal
+import unicodedata
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -70,6 +79,9 @@ _TUNNEL_WAITS_SUBDIR = "waits"
 
 #: The dispatch disk locks' directory under ``<data_dir>/locks/``.
 _DISK_LOCKS_SUBDIR = "disk"
+
+#: The library folder locks' directory under ``<data_dir>/locks/``.
+_LIBRARY_LOCKS_SUBDIR = "library"
 
 #: The pid of the process that holds ``pipeline.lock`` for the command it runs as its child.
 PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
@@ -784,3 +796,103 @@ def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
             log.info("dispatch.disk_lock_waiting", disk_id=disk_id)
             held.enter_context(db_lock(disk_locks_dir / disk_id, timeout=math.inf))
         yield
+
+
+def _library_locks_dir(data_dir: Path) -> Path:
+    """Return the directory of the library folder locks.
+
+    Args:
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``<data_dir>/locks/library``.
+    """
+    return data_dir / "locks" / _LIBRARY_LOCKS_SUBDIR
+
+
+def _library_folder_key(folder: Path) -> str:
+    """Return the name, without extension, of the lock file of one library folder.
+
+    The key is the sha1 of the folder's absolute path, normalised so that two spellings of one folder
+    share a lock: ``.`` and ``..`` collapsed, the Unicode form composed (NFC) and the case folded, the
+    library's disks being case-insensitive and macOS spelling accents in either form. A path is not
+    resolved through symlinks: the disk may be unmounted, and every caller names the folder as the
+    index and the dispatch do. Folding the case merges two folders that differ only by it on a
+    case-sensitive disk, which only makes them wait for each other.
+
+    Args:
+        folder: The library folder, a media folder on a disk.
+
+    Returns:
+        The hex digest naming its lock file.
+    """
+    normalised = unicodedata.normalize("NFC", os.path.normpath(os.path.abspath(folder))).casefold()
+    return hashlib.sha1(normalised.encode("utf-8"), usedforsecurity=False).hexdigest()
+
+
+@contextmanager
+def library_folder_lock(folder: Path, data_dir: Path, *, timeout: float) -> Iterator[None]:
+    """Hold the lock of one library folder for the ``with`` block.
+
+    A kernel flock on ``<data_dir>/locks/library/<sha1(folder)>.lock`` (a PID sidecar beside it), the
+    family of :func:`dispatch_disk_lock`: the kernel releases it when its holder dies, so a holder killed
+    outright never leaves the folder held and a reused pid means nothing. Two holders of one folder
+    serialise, holders of two folders do not wait for each other. A holder that finds the folder held
+    logs ``dispatch.library_folder_lock_waiting`` before it waits.
+
+    Args:
+        folder: The library folder to hold.
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+        timeout: Seconds to wait for a held folder; ``0`` fails at once, ``math.inf`` waits as long as
+            its holder lasts (a tunnel's dispatch, which waits for a deletion).
+
+    Yields:
+        ``None`` — the folder is held for the duration of the ``with`` block.
+
+    Raises:
+        SqliteLockError: The folder is still held by another process after ``timeout`` seconds.
+    """
+    locks_dir = _library_locks_dir(data_dir)
+    locks_dir.mkdir(parents=True, exist_ok=True)
+    path = locks_dir / _library_folder_key(folder)
+    with ExitStack() as held:
+        try:
+            held.enter_context(db_lock(path, timeout=0))
+        except SqliteLockError:
+            if timeout <= 0:
+                raise
+            log.info("dispatch.library_folder_lock_waiting", folder=str(folder))
+            held.enter_context(db_lock(path, timeout=timeout))
+        yield
+
+
+def any_library_folder_held(data_dir: Path) -> bool:
+    """Return ``True`` when a process holds the lock of any library folder (non-blocking probe).
+
+    As :func:`is_dispatch_disk_lock_held`, over every lock file of ``<data_dir>/locks/library/``: the
+    kernel's flock is the truth, never the pid a sidecar names. A shared flock is tried on each file
+    without waiting and given back at once; a holder that meets it in that instant waits as for any
+    other (:func:`library_folder_lock`).
+
+    Args:
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``True`` while a deletion or a tunnel's dispatch holds a library folder.
+    """
+    try:
+        lock_files = sorted(_library_locks_dir(data_dir).glob("*.lock"))
+    except OSError:
+        return False
+    for lock_file in lock_files:
+        try:
+            fd = os.open(lock_file, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)  # closing the descriptor gives back the shared flock it took
+    return False
