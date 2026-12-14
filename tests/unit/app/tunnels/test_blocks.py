@@ -610,7 +610,13 @@ def test_the_runner_persists_a_classified_block_resuming_on_its_own(tmp_path: Pa
         bus = EventBus()
         announced: list[TunnelBlocked] = []
         bus.subscribe(TunnelBlocked, announced.append)
-        ctx = TunnelRunContext(tunnels=store.tunnels, kernels={Rung.INGEST: _ingest}, data_dir=data_dir, event_bus=bus)
+        ctx = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={Rung.INGEST: _ingest},
+            data_dir=data_dir,
+            event_bus=bus,
+            writer_running=lambda: False,
+        )
         assert run_tunnel(TunnelId("tunnel-1"), ctx) is TunnelRunOutcome.BLOCKED
 
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))

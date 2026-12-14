@@ -20,6 +20,7 @@ from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.app.store.schedule_repository import ScheduleState
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.hold import Writer
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     MaintenanceJob,
@@ -27,10 +28,11 @@ from personalscraper.app.supervisor.model import (
     RunOptions,
     RunRequest,
     RunTrigger,
+    Settlement,
 )
 from personalscraper.app.system import reads
 from personalscraper.app.system.components import dependency_probes
-from personalscraper.app.system.reads import SystemReads
+from personalscraper.app.system.reads import LockState, SystemReads
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
@@ -574,6 +576,105 @@ def test_a_dead_holders_lock_is_stale_and_held_by_nothing(config: Config, store:
     lock = _reads(config, store, clock).locks().pipeline_lock
 
     assert (lock.held, lock.stale, lock.holder) == (False, True, None)
+
+
+def _admit(store: AppStore, request: RunRequest, worker_pid: int | None) -> RunRequest:
+    """Queue a request and admit it under *worker_pid*, as the supervisor does before the worker starts.
+
+    Args:
+        store: ``app.db``.
+        request: The request.
+        worker_pid: Its worker's process id; ``None`` while the worker is not started.
+
+    Returns:
+        The stored request.
+    """
+    store.runs.insert(request)
+    request.admit(worker_pid, request.asked_at)
+    assert store.runs.save(request)
+    return request
+
+
+def test_a_run_admitted_holds_the_lock_with_no_file(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The writer is the request: no ``pipeline.lock`` need stand; held from its admission, by its worker."""
+    request = _admit(
+        store,
+        RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now - 90),
+        os.getpid(),
+    )
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert not (config.paths.data_dir / "pipeline.lock").exists()
+    assert (lock.held, lock.stale, lock.pid, lock.age_s) == (True, False, os.getpid(), 90.0)
+    assert (lock.holder, lock.command, lock.run_uid) == ("pipeline", None, request.uid)
+
+
+def test_a_run_admitted_whose_worker_has_not_started_is_held_with_no_pid(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """The window the file never covered: « pris » from the admission, its worker not there yet."""
+    request = _admit(
+        store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now), None
+    )
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.held, lock.stale, lock.pid) == (True, False, None)
+    assert (lock.holder, lock.run_uid) == ("pipeline", request.uid)
+
+
+def test_a_run_whose_worker_is_gone_is_stale_until_it_is_settled(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Drawn stale with its worker's pid, held by nothing: the supervisor settles it at its next tick."""
+    _admit(
+        store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now), 2**22 + 12345
+    )
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.held, lock.stale, lock.pid, lock.holder, lock.run_uid) == (False, True, 2**22 + 12345, None, None)
+
+
+def test_a_settled_run_holds_nothing(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Settled: no writer, nothing drawn."""
+    request = _admit(
+        store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now), os.getpid()
+    )
+    request.settle(Settlement.SUCCESS, clock.now + 1)
+    assert store.runs.save(request)
+
+    assert _reads(config, store, clock).locks().pipeline_lock == LockState()
+
+
+@pytest.mark.parametrize(
+    ("command", "holder", "named"),
+    [("library-gc", "maintenance", "library-gc"), ("run", "pipeline", None), (None, "pipeline", None)],
+)
+def test_a_hand_command_holding_the_lease_reads_as_its_kind_of_holder(
+    config: Config, store: AppStore, clock: _Clock, command: str | None, holder: str, named: str | None
+) -> None:
+    """A catalogue action by hand reads ``maintenance`` with its command; any other reads ``pipeline``."""
+    found = Writer(kind="command", uid=None, request_kind=None, command=command, pid=1, since=clock.now, alive=True)
+
+    assert _reads(config, store, clock)._holder(found) == (holder, named, None)
+
+
+def test_the_batch_began_at_the_admission_of_the_run(config: Config, store: AppStore, clock: _Clock) -> None:
+    """With no file, the dispatch stages the run writes are newer than its admission."""
+    _admit(store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now - 90), None)
+
+    assert _reads(config, store, clock)._batch_since() == clock.now - 90
+
+
+def test_a_rescrape_has_no_batch(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A rescrape files nothing: no stage is hidden for it."""
+    _admit(
+        store, RunRequest.ask(RunKind.RESCRAPE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now), os.getpid()
+    )
+
+    assert _reads(config, store, clock)._batch_since() is None
 
 
 def test_the_two_pauses_are_read_with_their_ages(config: Config, store: AppStore, clock: _Clock) -> None:

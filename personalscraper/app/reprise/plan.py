@@ -37,6 +37,7 @@ from personalscraper.app.reprise.target import (
     ref_keys,
     tried_hashes,
 )
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER, EnvironmentIsolationError, read_marker
@@ -774,11 +775,21 @@ def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
         now: The instant a request's last sign of life is judged at.
 
     Raises:
-        RepriseRefused: A run holds ``pipeline.lock``, a tunnel holds its lock, or a tunnel was
-            admitted and its worker is not gone.
+        RepriseRefused: A writer is read (a pipeline-lane request the supervisor admitted, alive or not
+            yet settled, even one whose worker has not started; a process holding ``pipeline.lock``
+            while it lasts), a tunnel holds its lock, or a tunnel was admitted and its worker is not gone.
     """
-    if is_lock_held(data_dir / "pipeline.lock"):
-        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(data_dir / "pipeline.lock"))
+    found = hold.writer_of(
+        target.running_pipeline(),
+        target.lease(),
+        now,
+        pid_alive=pid_alive,
+        this_host=socket.gethostname(),
+        lock_file=data_dir / "pipeline.lock",
+    )
+    # A writer not settled still refuses; a lock file left over a dead process is no writer, as it never was.
+    if found is not None and (found.alive or found.kind != "file"):
+        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(found.uid or data_dir / "pipeline.lock"))
     if any_tunnel_active(tunnel_locks_dir_for(data_dir)):
         raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(tunnel_locks_dir_for(data_dir)))
     # A worker holds no folder lock yet at its start; one that is gone left its request running.

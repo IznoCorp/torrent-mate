@@ -3471,7 +3471,7 @@
         "type": "object"
       },
       "LockHolder": {
-        "description": "What holds ``pipeline.lock``.",
+        "description": "What writes the staging and the library.",
         "enum": [
           "pipeline",
           "rescrape",

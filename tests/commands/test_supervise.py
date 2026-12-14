@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -25,7 +26,7 @@ from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, Watch
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts import system_notice
 from personalscraper.app.accounts.actor import RoleKind
-from personalscraper.app.accounts.ids import RoleId
+from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
@@ -41,12 +42,15 @@ from personalscraper.app.supervisor.model import (
     Lease,
     RunKind,
     RunOptions,
+    RunRequest,
     RunTrigger,
+    Settlement,
     WaitReason,
 )
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system import components
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelState
 from personalscraper.cli import app as cli_app
 from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
@@ -588,6 +592,38 @@ class TestLibrarySchema:
         assert result.exit_code == 1
         assert leases == []
         assert _user_version(db_path) == head - 1
+
+
+class TestTheVanishedTunnels:
+    """The supervisor's closure of the tunnels whose torrent left the client reads the writer of its own store."""
+
+    def test_a_tunnel_is_left_while_a_run_is_admitted_and_closed_once_it_settles(
+        self, tmp_path: Path, test_config: Config
+    ) -> None:
+        """An admitted run, no lock file: the tunnel stays; the run settled, the same port closes it."""
+        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        store = AppStore(tmp_path / "app.db")
+        try:
+            store.tunnels.save(Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40))
+            run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+            store.runs.insert(run)
+            run.admit(None, time.time())
+            assert store.runs.save(run)
+            services: Any = SimpleNamespace(app_store=store)
+            vanished = supervise_command.vanished_tunnels(services, test_config, EventBus())
+
+            assert vanished.torrent_removed("a" * 40, owned=False) is True
+            left = store.tunnels.get(TunnelId("tunnel-1"))
+            assert left is not None and left.state is TunnelState.QUEUED
+
+            run.settle(Settlement.SUCCESS, time.time())
+            assert store.runs.save(run)
+
+            assert vanished.torrent_removed("a" * 40, owned=False) is False
+            closed = store.tunnels.get(TunnelId("tunnel-1"))
+            assert closed is not None and closed.state is TunnelState.CLOSED
+        finally:
+            store.close()
 
 
 class TestWedged:
