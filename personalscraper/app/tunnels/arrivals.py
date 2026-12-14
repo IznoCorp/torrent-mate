@@ -444,20 +444,21 @@ class ArrivalWatch:
             The watch.
         """
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415
+        from personalscraper.app.supervisor import hold  # noqa: PLC0415
         from personalscraper.app.tunnels.facts import ProvenanceGrabDates  # noqa: PLC0415 — facts imports the client
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415 — the engine loads only here
         from personalscraper.lock import (  # noqa: PLC0415
             any_scrape_resolve_active,
             any_tunnel_active,
-            is_lock_held,
             scrape_locks_dir_for,
             tunnel_locks_dir_for,
         )
 
         data_dir = config.paths.data_dir
+        read_writer = hold.reader(store, data_dir / "pipeline.lock")
 
         def quiet() -> bool:
-            """Whether no tunnel worker, ``pipeline.lock`` holder or scrape resolve may be moving a staged folder.
+            """Whether no tunnel worker, pipeline-lane writer or scrape resolve may be moving a staged folder.
 
             A resolve (``scrape-resolve``, ``spine``, the v1 decision runner) holds only its scrape
             lock, and its scrape renames the folder it resolves: the holders ``_blocker`` counts.
@@ -467,7 +468,7 @@ class ArrivalWatch:
             """
             return (
                 not store.runs.running(Lane.TUNNEL)
-                and not is_lock_held(data_dir / "pipeline.lock")
+                and not hold.excludes(read_writer())
                 and not any_tunnel_active(tunnel_locks_dir_for(data_dir))
                 and not any_scrape_resolve_active(scrape_locks_dir_for(data_dir))
             )

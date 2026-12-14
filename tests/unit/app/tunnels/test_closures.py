@@ -12,6 +12,7 @@ module, as in ``test_blocks.py``.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,6 +33,7 @@ from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished
 from personalscraper.app.tunnels.closures import VanishedTunnels
 from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone
@@ -60,7 +62,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
-from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -232,7 +234,13 @@ def _vanished(store: AppStore, config: Config, bus: EventBus) -> VanishedTunnels
     Returns:
         The port.
     """
-    return VanishedTunnels(tunnels=store.tunnels, data_dir=config.paths.data_dir, event_bus=bus, clock=lambda: 5000.0)
+    return VanishedTunnels(
+        tunnels=store.tunnels,
+        data_dir=config.paths.data_dir,
+        event_bus=bus,
+        clock=lambda: 5000.0,
+        writer_running=lambda: False,
+    )
 
 
 def _sweep(acquire: ConcreteAcquireStore, vanished: VanishedTunnels | None, *, owns: bool = False) -> Any:
@@ -332,6 +340,7 @@ def _run_ingest(store: AppStore, config: Config, bus: EventBus, kernels: EngineK
         data_dir=config.paths.data_dir,
         event_bus=bus,
         clock=lambda: 1000.0,
+        writer_running=lambda: False,
     )
     return run_tunnel(_TUNNEL, ctx)
 
@@ -449,7 +458,7 @@ def test_a_tunnel_whose_execution_runs_is_not_closed_under_it(
     wanted_id = _grabbed(acquire)
     store.tunnels.save(_tunnel(wanted_id=wanted_id))
     data_dir = config.paths.data_dir
-    lock = acquire_tunnel_lock(tunnel_lock_key(_TUNNEL), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    lock = acquire_tunnel_lock(tunnel_lock_key(_TUNNEL), lambda: False, tunnel_locks_dir_for(data_dir))
     assert lock is not None
     try:
         _sweep(acquire, _vanished(store, config, bus))
@@ -839,6 +848,40 @@ def test_the_environment_hands_its_tunnels_while_they_are_on(
         reopened.close()
 
 
+def test_a_port_built_without_a_writer_read_is_refused(store: AppStore, config: Config, bus: EventBus) -> None:
+    """No silent « no writer »: the read of the writer is a required argument."""
+    with pytest.raises(TypeError, match="writer_running"):
+        VanishedTunnels(tunnels=store.tunnels, data_dir=config.paths.data_dir, event_bus=bus)  # type: ignore[call-arg]
+
+
+def test_the_environment_s_port_leaves_a_tunnel_while_a_run_is_admitted(
+    config: Config, acquire: ConcreteAcquireStore, bus: EventBus
+) -> None:
+    """The port the environment hands reads its own writer: an admitted run, no lock file, the tunnel stays."""
+    wanted_id = _grabbed(acquire)
+    app_store = AppStore(config.paths.data_dir / "app.db")
+    try:
+        app_store.tunnels.save(_tunnel(wanted_id=wanted_id))
+        run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+        app_store.runs.insert(run)
+        run.admit(None, time.time())
+        assert app_store.runs.save(run)
+    finally:
+        app_store.close()
+
+    with VanishedTunnels.for_environment(config, bus) as vanished:
+        assert vanished is not None
+        _sweep(acquire, vanished)
+
+    assert not (config.paths.data_dir / "pipeline.lock").exists()
+    reopened = AppStore(config.paths.data_dir / "app.db")
+    try:
+        left = reopened.tunnels.get(_TUNNEL)
+        assert left is not None and left.state is TunnelState.QUEUED
+    finally:
+        reopened.close()
+
+
 # ---------------------------------------------------------------------------
 # seen per account (BK5)
 # ---------------------------------------------------------------------------
@@ -926,3 +969,23 @@ def test_a_read_only_instance_records_no_sight(store: AppStore, bus: EventBus) -
     with pytest.raises(AppForbidden):
         TunnelService(store=store, event_bus=bus).dismiss_closure(viewer, _TUNNEL)
     assert not store.tunnels.has_seen(_TUNNEL, viewer.account_id)
+
+
+def test_a_tunnel_is_not_closed_while_a_writer_runs(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """The closure takes the tunnel's lock against the writer: one runs, so the tunnel is left for the next pass."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    vanished = VanishedTunnels(
+        tunnels=store.tunnels,
+        data_dir=config.paths.data_dir,
+        event_bus=bus,
+        clock=lambda: 5000.0,
+        writer_running=lambda: True,
+    )
+
+    _sweep(acquire, vanished)
+
+    assert _stored(store).state is TunnelState.QUEUED
+    assert not any_tunnel_active(tunnel_locks_dir_for(config.paths.data_dir))

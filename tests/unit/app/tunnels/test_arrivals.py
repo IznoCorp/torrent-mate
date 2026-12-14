@@ -13,6 +13,7 @@ import errno
 import os
 import shutil
 import sqlite3
+import time
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing, nullcontext
@@ -35,7 +36,15 @@ from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
-from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
+from personalscraper.app.supervisor.model import (
+    Lane,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    TunnelAction,
+)
 from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
@@ -593,7 +602,9 @@ def test_a_superseded_tunnel_s_folder_gets_no_second_tunnel(store: AppStore, wor
 
     kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
     kernels[Rung.DISPATCH] = outranked
-    outcome = run_tunnel(first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus()))
+    outcome = run_tunnel(
+        first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus(), writer_running=lambda: False)
+    )
     assert outcome is TunnelRunOutcome.CLOSED
 
     later = [world.watch.tick(None, 2000 + tick * _SETTLE_S) for tick in range(2, 6)]
@@ -630,7 +641,9 @@ def test_a_filed_tunnel_waiting_on_plex_holds_its_folder_s_name_no_longer(
 
     kernels = {rung: lambda tunnel, medium: None for rung in Rung}
     kernels[Rung.PLEX] = unscanned
-    outcome = run_tunnel(first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus()))
+    outcome = run_tunnel(
+        first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus(), writer_running=lambda: False)
+    )
     assert outcome is TunnelRunOutcome.WAITING
 
     later = [asked for tick in range(2, 4) for asked in world.watch.tick(None, 2000 + tick * _SETTLE_S)]
@@ -954,6 +967,31 @@ def _hold_pipeline_lock(store: AppStore, config: Config) -> Callable[[], None]:
     return lambda: release_lock(lock)
 
 
+def _hold_admitted_run(store: AppStore, config: Config) -> Callable[[], None]:
+    """A pipeline-lane request the supervisor admitted and whose worker has not started: no ``pipeline.lock`` yet.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), _ADMIN.account_id, 10.0)
+    store.runs.insert(request)
+    request.admit(None, time.time())
+    assert store.runs.save(request)
+    assert not (config.paths.data_dir / "pipeline.lock").exists()
+
+    def release() -> None:
+        running = store.runs.get(request.uid)
+        assert running is not None
+        running.settle(Settlement.SUCCESS, time.time())
+        assert store.runs.save(running)
+
+    return release
+
+
 def _hold_tunnel_lock(store: AppStore, config: Config) -> Callable[[], None]:
     """A tunnel's item lock held.
 
@@ -965,7 +1003,7 @@ def _hold_tunnel_lock(store: AppStore, config: Config) -> Callable[[], None]:
         What releases it.
     """
     data_dir = config.paths.data_dir
-    lock = acquire_tunnel_lock(Path("/elsewhere"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    lock = acquire_tunnel_lock(Path("/elsewhere"), lambda: False, tunnel_locks_dir_for(data_dir))
     assert lock is not None
     return lambda: release_tunnel_lock(lock)
 
@@ -981,14 +1019,14 @@ def _hold_scrape_resolve(store: AppStore, config: Config) -> Callable[[], None]:
         What releases it.
     """
     data_dir = config.paths.data_dir
-    lock = acquire_scrape_resolve_lock(Path("/elsewhere"), data_dir / "pipeline.lock", scrape_locks_dir_for(data_dir))
+    lock = acquire_scrape_resolve_lock(Path("/elsewhere"), lambda: False, scrape_locks_dir_for(data_dir))
     assert lock is not None
     return lambda: release_scrape_resolve_lock(lock)
 
 
 @pytest.mark.parametrize(
     "hold",
-    [_hold_running_tunnel, _hold_pipeline_lock, _hold_tunnel_lock, _hold_scrape_resolve],
+    [_hold_running_tunnel, _hold_pipeline_lock, _hold_admitted_run, _hold_tunnel_lock, _hold_scrape_resolve],
     ids=lambda f: f.__name__,
 )
 def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
@@ -1094,7 +1132,9 @@ def _superseded_in_place(store: AppStore, config: Config, watch: ArrivalWatch) -
     kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
     kernels[Rung.DISPATCH] = outranked
     # Closed between the ticks and the verbs: a move recorded at 4500 comes after the closure.
-    context = TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), clock=lambda: 3500.0)
+    context = TunnelRunContext(
+        store.tunnels, kernels, config.paths.data_dir, EventBus(), clock=lambda: 3500.0, writer_running=lambda: False
+    )
     assert run_tunnel(first, context) is TunnelRunOutcome.CLOSED
     assert watch.tick(None, 4000) == ()
     return first, folder
@@ -1395,7 +1435,9 @@ def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: Ap
         acquire=None,
         filings=store.tunnels,
     )
-    context = TunnelRunContext(store.tunnels, kernels.by_rung(), config.paths.data_dir, EventBus())
+    context = TunnelRunContext(
+        store.tunnels, kernels.by_rung(), config.paths.data_dir, EventBus(), writer_running=lambda: False
+    )
 
     assert run_tunnel(second, context) is TunnelRunOutcome.BLOCKED
     blocked = store.tunnels.get(second)
@@ -1712,7 +1754,10 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         Rung.DISPATCH: engine.dispatch,
     }
 
-    outcome = run_tunnel(opened, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+    outcome = run_tunnel(
+        opened,
+        TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False),
+    )
 
     tunnel = store.tunnels.get(opened)
     assert tunnel is not None
@@ -1977,7 +2022,10 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     }
 
     filing = by_hash[shared.files * 40]
-    outcome = run_tunnel(filing.id, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+    outcome = run_tunnel(
+        filing.id,
+        TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False),
+    )
 
     assert outcome is TunnelRunOutcome.DONE
     for episode in shared.staged:
@@ -2005,7 +2053,12 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         sibling = by_hash[letter * 40]
         assert not show.exists()
         after_sort = {rung: kernel for rung, kernel in engine.by_rung().items() if rung not in (Rung.INGEST, Rung.SORT)}
-        ran = run_tunnel(sibling.id, TunnelRunContext(store.tunnels, after_sort, config.paths.data_dir, EventBus()))
+        ran = run_tunnel(
+            sibling.id,
+            TunnelRunContext(
+                store.tunnels, after_sort, config.paths.data_dir, EventBus(), writer_running=lambda: False
+            ),
+        )
         ended = store.tunnels.get(sibling.id)
         assert ended is not None
         assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
@@ -2019,7 +2072,12 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         sibling = by_hash[letter * 40]
         assert not show.exists()
         after_sort = {rung: kernel for rung, kernel in engine.by_rung().items() if rung not in (Rung.INGEST, Rung.SORT)}
-        ran = run_tunnel(sibling.id, TunnelRunContext(store.tunnels, after_sort, config.paths.data_dir, EventBus()))
+        ran = run_tunnel(
+            sibling.id,
+            TunnelRunContext(
+                store.tunnels, after_sort, config.paths.data_dir, EventBus(), writer_running=lambda: False
+            ),
+        )
         closed = store.tunnels.get(sibling.id)
         assert closed is not None
         assert (ran, closed.state, closed.closure_reason, closed.closure_winner) == (
@@ -2072,7 +2130,10 @@ def test_a_tunnel_whose_record_a_later_filing_replaced_still_ends_done_over_the_
         raise AssertionError("a rung ran over a folder that is gone")
 
     kernels = {rung: refuse for rung in (Rung.CLEAN, Rung.ENFORCE, Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH)}
-    ran = run_tunnel(sibling, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+    ran = run_tunnel(
+        sibling,
+        TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False),
+    )
 
     ended = store.tunnels.get(sibling)
     assert ended is not None
@@ -2206,7 +2267,10 @@ def test_a_tunnel_closes_superseded_on_a_filed_folder_only_when_a_later_choice_h
         return kernel
 
     kernels = {rung: wait(rung) for rung in Rung}
-    ran = run_tunnel(sibling, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+    ran = run_tunnel(
+        sibling,
+        TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False),
+    )
 
     ended = store.tunnels.get(sibling)
     assert ended is not None

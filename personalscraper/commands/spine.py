@@ -26,6 +26,7 @@ import typer
 from personalscraper import cli_helpers
 from personalscraper.acquire._provenance_store import STUCK_IDLE_SECONDS
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.supervisor import hold
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
@@ -83,8 +84,10 @@ def _rescrape_row(row: ProvenanceRow, config: Config, settings: Settings, run_ui
         return "skipped"
     provider, provider_id = forced
 
-    pipeline_lock = config.paths.data_dir / "pipeline.lock"
-    item_lock = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_locks_dir_for(config.paths.data_dir))
+    with hold.reading(config) as read_writer:
+        item_lock = acquire_scrape_resolve_lock(
+            path, lambda: hold.excludes(read_writer()), scrape_locks_dir_for(config.paths.data_dir)
+        )
     if item_lock is None:
         return "skipped"  # a full run / same-item resolve holds the lock
     try:

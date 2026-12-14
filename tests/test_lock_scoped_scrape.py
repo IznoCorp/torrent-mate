@@ -23,6 +23,7 @@ from personalscraper.lock import (
     acquire_pipeline_lock,
     acquire_scrape_resolve_lock,
     any_scrape_resolve_active,
+    is_lock_held,
     release_scrape_resolve_lock,
     scrape_locks_dir_for,
 )
@@ -66,8 +67,8 @@ def test_two_distinct_staging_paths_both_acquire(tmp_path):
     path_a = tmp_path / "item-a"
     path_b = tmp_path / "item-b"
 
-    lock_a = acquire_scrape_resolve_lock(path_a, pipeline_lock, scrape_dir)
-    lock_b = acquire_scrape_resolve_lock(path_b, pipeline_lock, scrape_dir)
+    lock_a = acquire_scrape_resolve_lock(path_a, lambda: is_lock_held(pipeline_lock), scrape_dir)
+    lock_b = acquire_scrape_resolve_lock(path_b, lambda: is_lock_held(pipeline_lock), scrape_dir)
 
     assert lock_a is not None
     assert lock_b is not None
@@ -87,8 +88,8 @@ def test_same_staging_path_twice_second_returns_none(tmp_path):
     scrape_dir = _scrape_dir(tmp_path)
     path = tmp_path / "item-a"
 
-    first = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
-    second = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    first = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
+    second = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
 
     assert first is not None
     assert second is None
@@ -115,7 +116,7 @@ def test_scrape_resolve_refuses_when_pipeline_lock_held(tmp_path):
     scrape_dir = _scrape_dir(tmp_path)
     path = tmp_path / "item-a"
 
-    result = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    result = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
 
     assert result is None
     # Fail-closed cleanup: no item lock is left behind in the scrape dir.
@@ -249,14 +250,14 @@ def test_release_scrape_resolve_lock_removes_item_lock(tmp_path):
     scrape_dir = _scrape_dir(tmp_path)
     path = tmp_path / "item-a"
 
-    lock = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    lock = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
     assert lock is not None
     release_scrape_resolve_lock(lock)
     assert not lock.exists()
 
     # After release the SAME item can be resolved again (the idempotent guard
     # only blocks while the prior resolve is in flight).
-    again = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    again = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
     assert again is not None
     assert again == lock
 
@@ -278,7 +279,7 @@ def test_resolve_then_pipeline_mutual_exclusion_end_to_end(tmp_path):
     scrape_dir = _scrape_dir(tmp_path)
     path = tmp_path / "item-a"
 
-    item_lock = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    item_lock = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
     assert item_lock is not None
 
     # Now a full pipeline run tries to start — it must back off.
@@ -329,7 +330,7 @@ def test_scrape_resolve_backs_off_when_pipeline_appears_during_claim(tmp_path, m
 
     monkeypatch.setattr(lock_mod, "acquire_lock", _acquire_and_race)
 
-    result = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    result = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
 
     # Claim-first-then-verify: the resolve re-checks the pipeline lock after
     # claiming, sees the racing holder, and backs off (no leaked item lock).
@@ -431,7 +432,7 @@ def test_symmetric_race_both_sides_back_off(tmp_path, monkeypatch):
 
     # Side 1 — the resolve claims first; its verify sees the racing pipeline
     # holder and backs off (no leaked item lock).
-    resolve_result = acquire_scrape_resolve_lock(path, pipeline_lock, scrape_dir)
+    resolve_result = acquire_scrape_resolve_lock(path, lambda: is_lock_held(pipeline_lock), scrape_dir)
     assert resolve_result is None
     assert list(scrape_dir.glob("*.lock")) == []
 
