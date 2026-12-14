@@ -16,7 +16,8 @@ from personalscraper.maintenance import disk_cleaner as dc
 from personalscraper.maintenance.rescraper import _rescrape_episode_nfos, _rescrape_item, _resolve_tmdb_id
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.confidence import MatchResult
-from tests.maintenance.test_disk_cleaner import _make_v15_config
+from tests._destruction_journal import RecordingJournal
+from tests.maintenance.test_disk_cleaner import _make_v15_config, clean_library
 from tests.maintenance.test_rescraper import _mock_registry
 
 _LANGUAGES = pytest.mark.parametrize("language", [Language.EN, Language.FR])
@@ -295,8 +296,12 @@ def test_a_real_deletion_is_worded(tmp_path: Path, language: Language) -> None:
     junk.write_bytes(b"\x00")
     result = dc.CleanResult(dry_run=False)
     with use_language(language):
-        dc._delete_dir(folder, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite")
-        dc._delete_file(junk, result, dry_run=False, label="junk file", db_path=tmp_path / "db.sqlite")
+        dc._delete_dir(
+            folder, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite", journal=RecordingJournal()
+        )
+        dc._delete_file(
+            junk, result, dry_run=False, label="junk file", db_path=tmp_path / "db.sqlite", journal=RecordingJournal()
+        )
     if language is Language.EN:
         assert result.details == [f"Deleted .actors: {folder} (100 bytes)", f"Deleted junk file: {junk}"]
     else:
@@ -317,7 +322,14 @@ def test_a_failed_file_deletion_is_worded(tmp_path: Path, language: Language) ->
     missing = tmp_path / "gone.db"
     result = dc.CleanResult(dry_run=False)
     with use_language(language), patch.object(Path, "unlink", side_effect=OSError("locked")):
-        dc._delete_file(missing, result, dry_run=False, label="junk file", db_path=tmp_path / "db.sqlite")
+        dc._delete_file(
+            missing,
+            result,
+            dry_run=False,
+            label="junk file",
+            db_path=tmp_path / "db.sqlite",
+            journal=RecordingJournal(),
+        )
     expected = (
         f"Failed to delete junk file: {missing} — locked"
         if language is Language.EN
@@ -339,7 +351,9 @@ def test_a_refused_deletion_is_worded(tmp_path: Path, language: Language) -> Non
     result = dc.CleanResult(dry_run=False)
     refusal = dc.SandboxGuardError("outside the roots")
     with use_language(language), patch.object(dc, "delete_media_folder", side_effect=refusal):
-        dc._delete_dir(folder, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite")
+        dc._delete_dir(
+            folder, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite", journal=RecordingJournal()
+        )
     expected = (
         f"Refused to delete .actors: {folder} — outside the roots"
         if language is Language.EN
@@ -392,7 +406,9 @@ def test_a_partial_deletion_is_worded(
     monkeypatch.setattr(deletion, "_scandir_rmtree", rmtree)
     result = dc.CleanResult(dry_run=False)
     with use_language(language):
-        dc._delete_dir(folder, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite")
+        dc._delete_dir(
+            folder, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite", journal=RecordingJournal()
+        )
     if language is Language.EN:
         expected = f"Partial delete of .actors: {folder} — " + english
     else:
@@ -422,7 +438,7 @@ def test_an_unlistable_folder_is_worded(tmp_path: Path, monkeypatch, language: L
     monkeypatch.setattr(dc.Path, "iterdir", flaky_iterdir)
     config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
     with use_language(language):
-        result = dc.clean_library(config, apply=True, only="actors")
+        result = clean_library(config, apply=True, only="actors")
     expected = (
         f"Cannot list directory: {movie} — permission denied"
         if language is Language.EN
