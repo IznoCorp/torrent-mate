@@ -19,6 +19,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import run_dispatch
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
+from personalscraper.reports.reasons import StepReasonCode
 from tests._media_files import write_placeholder_media
 from tests._provider_ids import write_id_nfo
 
@@ -253,5 +254,11 @@ def test_dispatch_blocks_replace_on_provider_id_mismatch(
     assert sentinel.exists(), "The different-ID target was overwritten — §7 identity guard failed"
 
     # The item is reported skipped with the identity reason, not dispatched.
-    skipped = [r for r in results if r.action == "skipped" and r.reason and "Remplacement bloqué" in r.reason]
+    skipped = [
+        r
+        for r in results
+        if r.action == "skipped"
+        and r.step_reason is not None
+        and r.step_reason.code == StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT
+    ]
     assert skipped, f"Expected a §7 identity block; got results: {[(r.action, r.reason) for r in results]}"
