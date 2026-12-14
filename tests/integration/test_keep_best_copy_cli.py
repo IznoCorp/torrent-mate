@@ -21,8 +21,14 @@ from unittest.mock import patch
 import json5
 import pytest
 
+from personalscraper import lock
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.library import deleting
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
+from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
@@ -550,3 +556,116 @@ def test_the_lesser_copy_is_journaled_under_the_runs_uid(
     rows = shelf.journal_rows("SELECT path, actor, run_uid FROM destructive_op")
     assert [(path, run_uid) for path, _actor, run_uid in rows] == [(str(lesser.parent), journaled)]
     assert rows[0][1].startswith("cli:")
+
+
+def _the_maintenance_requests_command(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, *, named: bool) -> None:
+    """Admit a maintenance request whose worker is alive, and run this process as its command.
+
+    The command holds ``pipeline.lock`` for the request it runs under (the transition: the file still stands until
+    the worker stops taking it), and ``PERSONALSCRAPER_RUN_UID`` names the request unless *named* is false.
+
+    Args:
+        shelf: The library, whose configuration names the data folder.
+        monkeypatch: Pytest's patcher.
+        named: Whether the environment names the request.
+    """
+    data_dir = shelf.config.paths.data_dir
+    data_dir.mkdir(parents=True, exist_ok=True)
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE,
+        RunTrigger.WEB,
+        MaintenanceJob(action="library-keep-best-copy", dry_run=False),
+        AccountId("account-a"),
+        time.time() - 1,
+    )
+    request.admit(os.getpid(), time.time())
+    store = AppStore(store_path(data_dir, StoreName.APP))
+    try:
+        store.runs.insert(request)
+    finally:
+        store.close()
+    lock_file = data_dir / "pipeline.lock"
+    lock_file.write_text(str(os.getpid()))
+    monkeypatch.setattr(lock, "_held_for_command", {lock_file.resolve()})
+    if named:
+        monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", request.uid)
+    else:
+        monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+
+def test_a_maintenance_commands_own_apply_deletes_under_its_request(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The command runs under its request and holds the file for it: neither is a writer against its deletion."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    _the_maintenance_requests_command(shelf, monkeypatch, named=True)
+
+    assert shelf.payload("--apply")["deleted"] == 1
+
+    assert best.exists() and not lesser.parent.exists()
+
+
+def test_the_same_apply_typed_beside_a_running_request_is_refused(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The request is admitted and the command is not its own: the deletion is refused, nothing deleted."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    _the_maintenance_requests_command(shelf, monkeypatch, named=False)
+    monkeypatch.setattr(lock, "_held_for_command", set())
+
+    refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert lesser.exists() and shelf.journal() == []
+
+
+def _two_copies_to_settle(shelf: Shelf) -> tuple[Path, Path]:
+    """One film on both disks, the second the lesser copy.
+
+    Args:
+        shelf: The temporary library.
+
+    Returns:
+        The best copy's file and the lesser copy's file.
+    """
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    return best, lesser
+
+
+def test_a_tunnel_filing_into_the_lesser_copys_folder_is_waited_for(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deletion takes the lesser copy's folder lock: held by a dispatch past the bound, nothing goes."""
+    best, lesser = _two_copies_to_settle(shelf)
+    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 0.3)
+
+    with lock.library_folder_lock(lesser.parent, shelf.config.paths.data_dir, timeout=0):
+        refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert best.exists() and lesser.exists() and shelf.journal() == []
+    assert shelf.payload("--apply")["deleted"] == 1
+    assert best.exists() and not lesser.parent.exists()
+
+
+def test_a_tunnel_filing_into_the_lesser_copys_folder_under_the_index_spelling_is_waited_for(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The index spells the disk through a symlink: the dispatch's lock on that spelling still holds the deletion."""
+    best, lesser = _two_copies_to_settle(shelf)
+    link = tmp_path / "Disk2-link"
+    link.symlink_to(shelf.roots[2])
+    shelf.conn.execute("UPDATE disk SET mount_path = ? WHERE id = 2", (str(link),))
+    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 0.3)
+
+    with lock.library_folder_lock(link / _FOLDER, shelf.config.paths.data_dir, timeout=0):
+        refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert best.exists() and lesser.exists() and shelf.journal() == []

@@ -108,6 +108,7 @@ from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
+    any_library_folder_held,
     any_scrape_resolve_active,
     release_lock,
     scrape_locks_dir_for,
@@ -1294,8 +1295,9 @@ class Supervisor:
             For the pipeline and tunnel lanes: ``paused`` when ``pipeline.pause`` is present;
             ``behind_run`` when the other of the two lanes holds a request that excludes this one
             (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
-            the tunnel lane, O-13 A); ``pipeline_lock_held`` when a writer runs (``hold.writer``) or a
-            scrape-resolve lock is held (the worker would lose the race); ``None`` otherwise. The acquisition, jobs and
+            the tunnel lane, O-13 A); ``pipeline_lock_held`` when a writer runs (``hold.writer``), a
+            scrape-resolve lock is held, or, for the pipeline lane, a library folder is held (a
+            deletion's: the worker would lose the race); ``None`` otherwise. The acquisition, jobs and
             cross-seed lanes neither pause nor lock: ``None`` for them, save ``quota_spent`` for the
             cross-seed lane while today's searches are spent.
         """
@@ -1319,6 +1321,10 @@ class Supervisor:
             )
         )
         if writing or any_scrape_resolve_active(scrape_locks_dir_for(data_dir)):
+            return WaitReason.PIPELINE_LOCK_HELD
+        if lane is Lane.PIPELINE and any_library_folder_held(data_dir):
+            # A deletion holds its folders and takes no file: the batch would lose to it, so it waits.
+            # A tunnel does not: its dispatch waits for the folder itself, and holds one as it files.
             return WaitReason.PIPELINE_LOCK_HELD
         return None
 
