@@ -7,11 +7,10 @@ from pathlib import Path
 
 import pytest
 
-import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.app.library.carried import carry_destruction
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.carried import CarriedAnswer
-from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
 
 TS = 1_600_000_000.25
@@ -19,11 +18,9 @@ PATH = "/disk/Invented (2020)"
 
 
 def _db(tmp_path: Path) -> Path:
-    """Create a migrated library.db and return its path."""
-    db_path = tmp_path / "library.db"
-    conn = sqlite3.connect(str(db_path))
-    apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-    conn.close()
+    """Create a migrated app.db (where the journal lives, k9 P17a) and return its path."""
+    db_path = tmp_path / "app.db"
+    ensure_app_schema(db_path)
     return db_path
 
 
@@ -31,7 +28,7 @@ def _carry(db_path: Path, **changes: object) -> CarriedAnswer:
     """Carry one invented line.
 
     Args:
-        db_path: The index.
+        db_path: The app store.
         **changes: Facts replaced.
 
     Returns:
@@ -109,7 +106,7 @@ def test_a_line_the_api_would_refuse_is_refused(tmp_path: Path, changes: dict[st
 
 def test_a_missing_index_is_an_error_not_a_new_file(tmp_path: Path) -> None:
     """Unlike the best-effort journal, the carried write says it could not write."""
-    db_path = tmp_path / "library.db"
+    db_path = tmp_path / "app.db"
 
     with pytest.raises(sqlite3.Error):
         _carry(db_path)

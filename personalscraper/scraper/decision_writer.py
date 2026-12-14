@@ -41,9 +41,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from personalscraper.core.sqlite import refuse_newer_schema
-from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.core.app_store import connect_for_write
 from personalscraper.logger import get_logger
 
 log = get_logger("decision_writer")
@@ -101,14 +99,14 @@ class DecisionWriter:
     fail-soft — they catch and log exceptions without re-raising.
 
     Args:
-        db_path: Path to the indexer SQLite database (``library.db``).
+        db_path: Path to the ``app`` store (``app.db``, ``Config.app_db_path``), which holds ``scrape_decision``.
     """
 
     def __init__(self, db_path: Path) -> None:
         """Store the DB path.
 
         Args:
-            db_path: Path to the indexer SQLite database.
+            db_path: Path to the ``app`` store (``Config.app_db_path``).
         """
         self._db_path = db_path
 
@@ -180,9 +178,7 @@ class DecisionWriter:
         normalized = unicodedata.normalize("NFC", str(staging_path))
         decision_id: int | None = None
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             settles = _has_settled_by(conn)
             # Common SET list for the ON CONFLICT UPDATE: refresh the candidates /
             # trigger / run_uid, bump updated_at, and re-open to 'pending', settled by no one.
@@ -279,9 +275,7 @@ class DecisionWriter:
         was created.
         """
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             rows = conn.execute("SELECT id, staging_path FROM scrape_decision WHERE status = 'pending'").fetchall()
             now = time.time()
             superseded_ids: list[int] = []
@@ -342,9 +336,7 @@ class DecisionWriter:
         resolution = json.dumps({"provider": provider, "provider_id": provider_id, "via": via})
         conn: sqlite3.Connection | None = None
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             cur = conn.execute(
                 "UPDATE scrape_decision "
                 "SET status = 'resolved', resolution_json = ?, resolved_at = ?, updated_at = ?, "
@@ -413,9 +405,7 @@ class DecisionWriter:
         decision_id: int | None = None
         conn: sqlite3.Connection | None = None
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             conn.execute(
                 "INSERT INTO scrape_decision "
                 "(staging_path, media_kind, extracted_title, extracted_year, "
@@ -494,9 +484,7 @@ class DecisionWriter:
         now = time.time()
         conn: sqlite3.Connection | None = None
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             settled_by = ", settled_by = 'operator' " if _has_settled_by(conn) else " "
             cur = conn.execute(
                 "UPDATE scrape_decision SET status = 'dismissed', updated_at = ?"
@@ -638,9 +626,7 @@ class DecisionWriter:
             return
         conn: sqlite3.Connection | None = None
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             conn.execute("BEGIN IMMEDIATE")
             moving = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (old,)).fetchone()
             held = conn.execute("SELECT id, status FROM scrape_decision WHERE staging_path = ?", (new,)).fetchone()
@@ -685,9 +671,7 @@ class DecisionWriter:
         """
         conn: sqlite3.Connection | None = None
         try:
-            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
-            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-            apply_pragmas(conn)
+            conn = connect_for_write(self._db_path)
             cur = conn.execute(sql, params)
             conn.commit()
             return cur.rowcount == 1

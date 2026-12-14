@@ -14,6 +14,7 @@ from pathlib import Path
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
@@ -87,6 +88,7 @@ def run_dispatch(
     permit: DeletePermit = AllowAllPermit(),
     recorder: SeedObligationRecorder = AllowAllPermit(),
     recover_orphans: bool = True,
+    destruction: DestructionPort | None = None,
 ) -> tuple[StepReport, list[DispatchResult]]:
     """Run the dispatch pipeline step.
 
@@ -108,6 +110,8 @@ def run_dispatch(
             orphan sweep before dispatching. The full-run
             :class:`~personalscraper.pipeline_steps.DispatchStep` passes False
             because boot already swept once per run (PIPELINE-CORE-07).
+        destruction: The destructive journal, given by the composition root, forwarded to
+            :class:`Dispatcher`; ``None`` records nothing.
 
     Returns:
         ``(StepReport, list[DispatchResult])`` — the step report with
@@ -159,6 +163,7 @@ def run_dispatch(
                 event_bus=event_bus,
                 permit=permit,
                 recorder=recorder,
+                destruction=destruction,
             )
 
             if verified is None:
@@ -218,6 +223,7 @@ def dispatch_one(
     recorder: SeedObligationRecorder = AllowAllPermit(),
     disk_lock: bool = False,
     precedence: FilingPrecedencePort | None = None,
+    destruction: DestructionPort | None = None,
 ) -> DispatchResult:
     """Dispatch one verified medium: the dispatch step's kernel for a tunnel.
 
@@ -237,6 +243,7 @@ def dispatch_one(
             tunnel's dispatch, since several file at once.
         precedence: The last chosen wins, bound to the tunnel's release (K4b DESIGN § 2.8);
             ``None`` files as the batch does.
+        destruction: The destructive journal, given by the composition root; ``None`` records nothing.
 
     Returns:
         The item's dispatch result.
@@ -254,6 +261,7 @@ def dispatch_one(
             event_bus=event_bus,
             permit=permit,
             recorder=recorder,
+            destruction=destruction,
         )
         event_bus.emit(ItemProgressed(step="dispatch", item=verified.media_path.name, status="started"))
         if not verified.category:

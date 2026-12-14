@@ -35,7 +35,7 @@ from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, ScheduledJob
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId
-from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.core.app_store import ensure_app_schema
 
 _INDEX_FULL = {"mode": "full", "no_budget": True, "wait_for_lock": 600}
 _INDEX_ENRICH = {"mode": "enrich", "budget": 1800, "wait_for_lock": 0}
@@ -68,9 +68,8 @@ def config(test_config: Config) -> Config:
     Returns:
         The configuration.
     """
-    assert test_config.indexer.db_path is not None
-    Path(test_config.indexer.db_path).parent.mkdir(parents=True, exist_ok=True)
-    ensure_library_schema(Path(test_config.indexer.db_path))
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
     return test_config
 
 
@@ -108,8 +107,7 @@ def _row(config: Config, uid: str) -> tuple[dict[str, Any], list[dict[str, Any]]
     Returns:
         The row, and its ``steps_json`` entries.
     """
-    assert config.indexer.db_path is not None
-    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     conn.row_factory = sqlite3.Row
     try:
         row = conn.execute("SELECT * FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()

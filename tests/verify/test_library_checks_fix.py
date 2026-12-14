@@ -12,6 +12,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.verify.library_checks import validate_library
+from tests._destruction_journal import RecordingJournal
 from tests._media_files import write_placeholder_media
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -84,7 +85,7 @@ class TestFixEmptyDirs:
         empty.mkdir()
 
         config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
-        result = validate_library(config, fix=True, apply=True)
+        result = validate_library(config, fix=True, apply=True, journal=RecordingJournal())
 
         assert not empty.exists()  # Deleted
         assert result.fixed_count >= 1
@@ -101,7 +102,7 @@ class TestFixNonFixableMessage:
         write_placeholder_media(movie / "NoNfo.mkv", 200_000_000)
 
         config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
-        result = validate_library(config, fix=True, apply=True)
+        result = validate_library(config, fix=True, apply=True, journal=RecordingJournal())
 
         assert result.issues_count >= 1
 
@@ -215,7 +216,7 @@ class TestValidateLibraryBranches:
         (movie / "Test-landscape.jpg").write_bytes(b"\x00" * 100)
 
         config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
-        result = validate_library(config, fix=True, apply=True)
+        result = validate_library(config, fix=True, apply=True, journal=RecordingJournal())
 
         # Dir was renamed to "Test (2024)" matching NFO content
         assert (disk / "films" / "Test (2024)").exists() or any(it.fixes_applied for it in result.items)
@@ -233,7 +234,7 @@ class TestValidateLibraryBranches:
         (movie / "Test-landscape.jpg").write_bytes(b"\x00" * 100)
 
         config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
-        result = validate_library(config, fix=True, apply=True)
+        result = validate_library(config, fix=True, apply=True, journal=RecordingJournal())
 
         # The illegal-char file should have been renamed
         items_with_fixes = [it for it in result.items if it.fixes_applied]
@@ -310,7 +311,7 @@ class TestFixErrorIsolation:
         config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
 
         with patch.object(NoEmptyDirs, "fix", side_effect=OSError("rmdir denied")):
-            result = validate_library(config, fix=True, apply=True)
+            result = validate_library(config, fix=True, apply=True, journal=RecordingJournal())
 
         # The scan visited BOTH items (did not abort after the first failure).
         assert result.total_items == 2

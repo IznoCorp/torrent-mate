@@ -23,7 +23,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import personalscraper.indexer.migrations as library_migrations
 from personalscraper.acquire._provenance_store import ProvenanceRow
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import build_acquire_store
@@ -91,13 +90,13 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.staging import ensure_staging_tree
 from personalscraper.config import Settings
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import _fs_probe, open_db
 from personalscraper.core.sqlite import apply_migrations as apply_app_migrations
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
-from personalscraper.indexer.db import apply_migrations
 from personalscraper.lock import (
     acquire_lock,
     acquire_scrape_resolve_lock,
@@ -2599,7 +2598,7 @@ def test_removing_a_folder_that_passed_the_held_one_s_destination_keeps_the_hold
 
 
 def _with_library(config: Config, tmp_path: Path) -> Config:
-    """The config with a migrated ``library.db``: an enqueue files its decision there.
+    """The config whose ``app.db`` is migrated: an enqueue files its decision there (k9 P17a).
 
     Args:
         config: The config.
@@ -2608,11 +2607,9 @@ def _with_library(config: Config, tmp_path: Path) -> Config:
     Returns:
         The config.
     """
-    library = tmp_path / "library.db"
-    conn = sqlite3.connect(str(library))
-    apply_migrations(conn, Path(library_migrations.__file__).parent)
-    conn.close()
-    return config.model_copy(update={"indexer": config.indexer.model_copy(update={"db_path": library})})
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(config.app_db_path)
+    return config
 
 
 def _enqueued_back(config: Config, store: AppStore, watch: ArrivalWatch) -> tuple[TunnelId, Path, Path, StagedMedia]:
@@ -2869,6 +2866,9 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "DROP TABLE schedule_state;"
             "DROP TABLE component_state;"
             "DROP TABLE configuration_boot;"
+            "DROP TABLE pipeline_run;"
+            "DROP TABLE scrape_decision;"
+            "DROP TABLE destructive_op;"
             "DROP TRIGGER push_subscription_signed_out;"
             "DROP INDEX push_subscription_session;"
             "ALTER TABLE push_subscription DROP COLUMN session_id;"

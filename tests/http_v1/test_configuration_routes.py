@@ -26,7 +26,7 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.services import AppServices
-from personalscraper.app.store.store import StoreName, store_path
+from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
 from tests.unit.app.trackers.read_fixtures import (
     HASH_A,

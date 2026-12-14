@@ -35,8 +35,9 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import acquire_pipeline_lock, is_lock_held, scrape_locks_dir_for
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -91,15 +92,13 @@ def sigterms() -> Iterator[list[int]]:
 
 
 def _migrate(config: Config) -> None:
-    """Create the library store, where ``pipeline_run`` lives, and the data directory.
+    """Create the ``app.db``, where ``pipeline_run`` lives, and the data directory.
 
     Args:
         config: The configuration.
     """
-    assert config.indexer.db_path is not None
-    Path(config.indexer.db_path).parent.mkdir(parents=True, exist_ok=True)
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-    ensure_library_schema(Path(config.indexer.db_path))
+    ensure_app_schema(config.app_db_path)
 
 
 def _lock(config: Config) -> Path:
@@ -182,8 +181,7 @@ def _row(config: Config, uid: str) -> dict[str, Any]:
     Returns:
         The row.
     """
-    assert config.indexer.db_path is not None
-    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     conn.row_factory = sqlite3.Row
     try:
         row = conn.execute("SELECT * FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
@@ -422,6 +420,24 @@ class TestADryRunOrReadOnlyJob:
         row = _row(config, request.uid)
         assert row["outcome"] == "error" and row["error"]
 
+    def test_an_unreadable_history_refuses_a_destructive_run_on_its_row(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The dry-run-first guard cannot read the history: no child starts, the row is closed ``error``."""
+        asked = _script(monkeypatch, "pass")
+
+        def unreadable(*_args: object, **_kwargs: object) -> bool:
+            raise RunHistoryUnavailable("database is locked")
+
+        monkeypatch.setattr(execution, "dry_run_succeeded", unreadable)
+        request = _running(store, "library-clean", dry_run=False)
+
+        assert _run(store, config, request) == 1
+
+        assert asked == []
+        row = _row(config, request.uid)
+        assert (row["outcome"], row["error"]) == ("error", "the runs' history cannot be read")
+
 
 class TestKill:
     """A killed request kills its child."""
@@ -550,8 +566,7 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
 
     monkeypatch.setattr(worker, "release_lock", released)
     # A destructive real run starts only after its successful dry run.
-    assert config.indexer.db_path is not None
-    history = PipelineRunWriter(config.indexer.db_path)
+    history = PipelineRunWriter(config.app_db_path)
     history.insert(
         "d" * 32,
         trigger="web",

@@ -302,7 +302,7 @@ def _merge_item(conn: sqlite3.Connection, duplicate_id: int, keeper_id: int, now
     conn.execute("DELETE FROM media_item WHERE id = ?", (duplicate_id,))
 
     # Deleted first: the keeper may now take the canonical (title, kind, year)
-    # the duplicate held under the UNIQUE index.
+    # the duplicate held.
     conn.execute(
         "UPDATE media_item SET category_id = ?, external_ids_json = ?, ratings_json = ?,"
         " canonical_provider = ?, nfo_status = ?, artwork_json = ?, year = COALESCE(year, ?),"
@@ -333,9 +333,17 @@ def _merge_item(conn: sqlite3.Connection, duplicate_id: int, keeper_id: int, now
         (keeper_id,),
     )
     canonical = item_repo._canonical_title(keeper.title)
-    healed = conn.execute("UPDATE OR IGNORE media_item SET title = ? WHERE id = ?", (canonical, keeper_id))
+    # No index keeps (title, kind, year) unique any more (K2): a canonical title another row of the
+    # same kind and year already holds is looked for, not left to a constraint.
+    held = conn.execute(
+        "SELECT 1 FROM media_item AS other, media_item AS keeper WHERE keeper.id = ? AND other.id != keeper.id"
+        " AND other.title = ? AND other.kind = keeper.kind AND COALESCE(other.year, 0) = COALESCE(keeper.year, 0)",
+        (keeper_id, canonical),
+    ).fetchone()
+    if held is None:
+        conn.execute("UPDATE media_item SET title = ? WHERE id = ?", (canonical, keeper_id))
     log.info("indexer.merge_items.merged", keeper_id=keeper_id, duplicate_id=duplicate_id)
-    if healed.rowcount == 0:
+    if held is not None:
         # The canonical (title, kind, year) belongs to a third row: the keeper
         # keeps its drifted title, which the operator must know about.
         log.warning("indexer.merge_items.title_kept", keeper_id=keeper_id, title=keeper.title, canonical=canonical)
@@ -355,7 +363,7 @@ def _skip_reason(conn: sqlite3.Connection, group: DuplicateGroup) -> str | None:
 
     ``year_taken`` marks a split the merge cannot complete: the keeper is
     year-less, would take the duplicates' year, and a third item already holds
-    that ``(title, kind, year)`` under the UNIQUE index.
+    that ``(title, kind, year)``.
 
     Args:
         conn: Open SQLite connection.

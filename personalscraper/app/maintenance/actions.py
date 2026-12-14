@@ -15,8 +15,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, Literal
 
+from personalscraper.app.history.run_reader import RunHistoryIndex
 from personalscraper.app.maintenance.registry import REGISTRY, MaintenanceAction, canonical_options_json
-from personalscraper.indexer.library_view import LibraryIndex
 
 #: How long a successful dry run opens the real run of its destructive action, in seconds.
 DRY_RUN_VALID_S: Final = 30 * 60.0
@@ -117,7 +117,7 @@ def dry_run_succeeded(db_path: Path, action_id: str, *, asked_at: float) -> bool
     nothing: v1 runs the whole action.
 
     Args:
-        db_path: ``library.db``, where the runs' history is.
+        db_path: ``app.db``, where the runs' history is.
         action_id: The action.
         asked_at: The moment of the ask (epoch).
 
@@ -125,7 +125,7 @@ def dry_run_succeeded(db_path: Path, action_id: str, *, asked_at: float) -> bool
         ``True`` when such a dry run ended at most that long before the ask, or after it.
 
     Raises:
-        IndexUnavailable: The history cannot be read.
+        RunHistoryUnavailable: The history cannot be read.
     """
-    with LibraryIndex(db_path).reader() as reader:
+    with RunHistoryIndex(db_path).reader() as reader:
         return reader.dry_run_succeeded_since(action_id, canonical_options_json({}), asked_at - DRY_RUN_VALID_S)

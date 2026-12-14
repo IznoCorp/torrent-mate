@@ -9,6 +9,7 @@ import typer
 from rich.markup import escape
 
 from personalscraper import cli_helpers
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.app.supervisor.execution import RunOptions, execute_run
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
@@ -21,7 +22,6 @@ from personalscraper.commands import run_follow
 from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.i18n import t, t_code
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.pipeline_step_codes import StepCode
 
 if TYPE_CHECKING:
@@ -43,18 +43,15 @@ def _journal_lock_conflict(config: Config, *, dry_run: bool) -> None:
     journaling a lock conflict must never change the exit behaviour.
 
     Args:
-        config: The active configuration (for ``indexer.db_path``).
+        config: The active configuration (for ``app_db_path``).
         dry_run: Whether the losing run was a dry run (recorded on the row).
     """
     run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID")
     if not run_uid:
         return
-    db_path = config.indexer.db_path
-    if db_path is None:
-        return
     log = get_logger("pipeline")
     try:
-        writer = PipelineRunWriter(db_path)
+        writer = build_engine_ports(config).run_history
         writer.insert(run_uid, trigger="web", dry_run=dry_run, pid=os.getpid(), if_absent=True)
         writer.finalize(
             run_uid,
@@ -252,6 +249,7 @@ def scrape(
         tvshows_only=tvshows_only,
         event_bus=app_context.event_bus,
         registry=app_context.provider_registry,
+        decisions=app_context.decisions,
     )
     console.print(_summary_line(_step_label(StepCode.SCRAPE), _counts(report)))
     if state["verbose"]:
@@ -489,6 +487,7 @@ def dispatch(
             config=config,
             dry_run=dry_run,
             event_bus=app_context.event_bus,
+            destruction=app_context.destruction,
             **resolve_dispatch_authority(app_context),
         )
 
@@ -650,6 +649,7 @@ def process(
             config=config,
             event_bus=app_context.event_bus,
             registry=app_context.provider_registry,
+            decisions=app_context.decisions,
         )
     except Exception as exc:
         console.print(

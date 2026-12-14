@@ -26,6 +26,7 @@ from personalscraper.app.library.deletion import PlexOutcome, TrashKept
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
@@ -89,8 +90,15 @@ class Shelf:
         return [r[0] for r in self.index.conn.execute("SELECT id FROM media_item ORDER BY id")]
 
     def journal(self) -> list[tuple[str, str, str]]:
-        """Every ``destructive_op`` row: op, path, actor."""
-        return self.index.conn.execute("SELECT op, path, actor FROM destructive_op ORDER BY id").fetchall()
+        """Every ``destructive_op`` row of ``app.db``: op, path, actor (none when the journal was never made)."""
+        journal = self.data_dir / "app.db"
+        if not journal.exists():
+            return []
+        conn = sqlite3.connect(journal)
+        try:
+            return conn.execute("SELECT op, path, actor FROM destructive_op ORDER BY id").fetchall()
+        finally:
+            conn.close()
 
 
 @pytest.fixture
@@ -125,6 +133,7 @@ def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Shelf]:
     deletion = LibraryDeletion(
         index=LibraryIndex(index.path),
         index_db=index.path,
+        journal=AppDestructionJournal(tmp_path / "app.db"),
         data_dir=tmp_path,
         bus=bus,
         plex=plex,  # type: ignore[arg-type]
@@ -387,6 +396,7 @@ def test_no_deletion_authority_refuses_and_touches_nothing(shelf: Shelf) -> None
     service = LibraryDeletion(
         index=LibraryIndex(shelf.index.path),
         index_db=shelf.index.path,
+        journal=AppDestructionJournal(shelf.data_dir / "app.db"),
         data_dir=shelf.data_dir,
         bus=EventBus(),
         plex=shelf.plex,  # type: ignore[arg-type]
@@ -521,11 +531,11 @@ def test_an_index_write_failure_is_reported_and_the_request_goes_on(
     real = service_module.remove_items
     calls: list[int] = []
 
-    def failing_once(db_path: Path, item_ids: list[int], *, actor: str, reason: str) -> int:
+    def failing_once(db_path: Path, item_ids: list[int], *, journal: object, actor: str, reason: str) -> int:
         calls.append(item_ids[0])
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
-        return real(db_path, item_ids, actor=actor, reason=reason)
+        return real(db_path, item_ids, journal=journal, actor=actor, reason=reason)
 
     monkeypatch.setattr(service_module, "remove_items", failing_once)
     first, a = shelf.movie("A (2020)", "11")

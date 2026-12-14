@@ -20,6 +20,7 @@ __all__ = [
     "SqliteFKOrphansError",
     "SqliteMigrationError",
     "SqliteSchemaNewerError",
+    "SqliteBaselineError",
 ]
 
 
@@ -52,4 +53,12 @@ class SqliteSchemaNewerError(SqliteMigrationError):
 
     A store migrated by a newer checkout of the code is refused, never migrated nor written:
     the code that opens it does not know the tables its newer writer relies on.
+    """
+
+
+class SqliteBaselineError(SqliteMigrationError):
+    """Base marker: a store of a baseline directory is neither empty nor at the baseline's number.
+
+    A baseline builds the whole schema at one version; it carries no step from an older one. A store
+    made by the chain it replaced is refused, whole and unchanged, and rebuilt by its owner.
     """
