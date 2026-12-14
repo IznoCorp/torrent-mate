@@ -1,6 +1,6 @@
 """Provider-ID identity guard for destructive dispatch overwrites (§7).
 
-Constitution §7 (media integrity): a REPLACE is permitted only after an
+Constitution §7 (Media integrity): a REPLACE is permitted only after an
 identity check by provider-ID — the right film by its ID, not by its name. A
 same-named different movie on disk must NEVER be overwritten.
 

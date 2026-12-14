@@ -3,7 +3,7 @@
 One ``acquire.db`` file shared by six sub-store method namespaces
 (``store.follow.*``, ``store.wanted.*``, ``store.seed.*``, ``store.ratio.*``,
 ``store.cross_seed.*``, ``store.watch.*``) over a single connection — matching
-the indexer precedent where one DB file backs many logical writers (no
+the indexer pattern where one DB file backs many logical writers (no
 3-file/3-lock split).
 
 Concurrency model (CORRECTED — see DESIGN §6.3):

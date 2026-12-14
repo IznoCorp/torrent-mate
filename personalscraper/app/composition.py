@@ -737,7 +737,7 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
 def _build_configuration_services(
     config: Config, app_store: AppStore, event_bus: EventBus, cross_seeds: CrossSeedService
 ) -> ConfigurationServices:
-    """Build Réglages' services (K8), inert: the files, ``app.db`` and ``acquire.db`` are opened at each call.
+    """Build Settings' services (K8), inert: the files, ``app.db`` and ``acquire.db`` are opened at each call.
 
     The directory is the one the process names (``PERSONALSCRAPER_CONFIG``), the env file the
     environment's own: no request names either, so no write crosses environments.

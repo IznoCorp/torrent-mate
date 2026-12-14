@@ -220,7 +220,7 @@ class _PassQueue:
 class AcquisitionService(SearchPassMixin, GrabPassMixin):
     """Search pass + batch grab loop over the wanted queue (RP5b).
 
-    The façade owns the RUN loops (queue building, per-item error isolation,
+    The facade owns the RUN loops (queue building, per-item error isolation,
     summaries) and inherits the per-item work from the two pass mixins —
     :class:`~personalscraper.acquire._search_pass.SearchPassMixin` and
     :class:`~personalscraper.acquire._grab_pass.GrabPassMixin`, which share the

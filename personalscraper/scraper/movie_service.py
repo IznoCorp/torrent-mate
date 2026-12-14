@@ -626,7 +626,7 @@ class MovieServiceMixin:
 
         Movies are TMDB-canonical, so ``tmdb`` is never re-validated or dropped;
         the only non-canonical family is the IMDb id carried in TMDb's
-        ``external_ids``. On an active façade rejection the IMDb id is cleared so
+        ``external_ids``. On an active facade rejection the IMDb id is cleared so
         the NFO no longer emits a stale ``<uniqueid type="imdb">``; when OMDb is
         not provisioned the id is kept unvalidated. Any resolved IMDb / RT
         ratings are merged with the canonical TMDb rating into ``notations`` so
@@ -688,7 +688,7 @@ class MovieServiceMixin:
         chosen TMDB id directly, then runs the SAME canonical write as the
         automatic scrape (:meth:`_write_confirmed_movie`) — folder rename, video
         rename, NFO and artwork. This is what makes a resolved item complete and
-        dispatchable (webui-overhaul / product-intent §méthode); the previous
+        dispatchable (webui-overhaul / product-intent, method section); the previous
         NFO-only resolve left the folder + video unrenamed, so ``verify`` blocked
         dispatch on a poster-name mismatch.
 

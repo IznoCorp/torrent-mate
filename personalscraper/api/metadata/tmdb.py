@@ -90,7 +90,7 @@ class TMDBClient(
     :class:`KeywordProvider`, :class:`VideoProvider`. Does *not* compose
     :class:`IDValidator` (cross-provider ID validation flows through
     :mod:`personalscraper.scraper._xref`, not through Protocol methods on
-    the TMDB façade) nor :class:`RecommendationProvider` (no TMDB
+    the TMDB facade) nor :class:`RecommendationProvider` (no TMDB
     recommendations endpoint wired in the client yet).
     """
 

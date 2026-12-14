@@ -32,7 +32,7 @@ from personalscraper.scraper.rename_service import (
 )
 from personalscraper.scraper.tv_service import _tvdb_series_to_show_data
 
-# Re-exports for the public façade surface. ``match_tvshow_single`` is
+# Re-exports for the public facade surface. ``match_tvshow_single`` is
 # patched by test suites via ``personalscraper.scraper.scraper.<name>``;
 # this placeholder keeps the auto-formatter from stripping the import as
 # unused (the symbol travels through ``__all__`` below).

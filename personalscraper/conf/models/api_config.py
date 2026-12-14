@@ -125,7 +125,7 @@ class MetadataEpisodeScrapingPolicy(_StrictModel):
 
 
 class MetadataSeasonPackPolicy(_StrictModel):
-    """Whole-season single-file ("Intégrale" / "Complete") handling.
+    """Whole-season single-file ("Integrale" / "Complete") handling.
 
     A season pack is ONE video file holding an entire season (no per-episode
     split), e.g. ``Show.Integrale.S01.mkv``. Such files carry a season number
@@ -178,7 +178,7 @@ class MetadataConfig(_StrictModel):
         priorities: Per-use-case priority ordering.
         defaults: Language and title preferences.
         episode_scraping_policy: Provider-lock and rename-on-unmatched contract.
-        season_pack_policy: Whole-season single-file (Intégrale) handling.
+        season_pack_policy: Whole-season single-file (Integrale) handling.
     """
 
     providers: dict[str, MetadataProviderConfig] = Field(default_factory=dict)

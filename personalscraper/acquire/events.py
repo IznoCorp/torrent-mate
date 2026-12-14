@@ -93,11 +93,12 @@ class BrokenObligationSeen(Event):
 class FilmAcquired(Event):
     """A followed FILM is now in the library — auto-removed from the follows.
 
-    §5 closure (product-intent): "une fois récupéré et acquis (pipeline
-    terminé), il est retiré des suivis automatiquement". Emitted by the detect
-    reconciliation when a movie follow's ownership check flips to owned: the
-    live wanted rows are closed (``done``) and the follow is deactivated. The
-    event is the operator-visible trace ("Film X acquis — retiré des suivis").
+    §5 closure (product-intent): once fetched and acquired (pipeline
+    finished), the film is removed from the follows automatically. Emitted by
+    the detect reconciliation when a movie follow's ownership check flips to
+    owned: the live wanted rows are closed (``done``) and the follow is
+    deactivated. The event is the operator-visible trace ("Film X acquired —
+    removed from the follows").
 
     Attributes:
         media_ref: Provider-ID key of the acquired film.
@@ -272,8 +273,8 @@ class GrabReswitched(Event):
     stuck past the deadline): the dead torrent is removed from the client, the
     item is requeued with the failed hash remembered (so the next search excludes
     it), and the next grab picks a DIFFERENT release. Never a silent state — the
-    operator sees WHY an « en cours d'acquisition » item went back to searching
-    (product-intent §2 / §méthode).
+    operator sees WHY an "acquisition in progress" item went back to searching
+    (product-intent §2 / method section).
 
     Attributes:
         media_ref: Provider-ID key of the item being reswitched.

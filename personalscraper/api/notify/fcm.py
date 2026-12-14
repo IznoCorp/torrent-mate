@@ -82,7 +82,7 @@ _FCM_ERROR_TYPE = "type.googleapis.com/google.firebase.fcm.v1.FcmError"
 
 
 class PushOutcome(StrEnum):
-    """What one send did — the codes the dispatcher and Système act on."""
+    """What one send did — the codes the dispatcher and System act on."""
 
     DELIVERED = "delivered"
     TOKEN_DEAD = "token_dead"

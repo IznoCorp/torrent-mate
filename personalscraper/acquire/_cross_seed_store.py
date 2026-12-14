@@ -1,7 +1,7 @@
 """``cross_seed_history``, ``cross_seed_quota`` and ``cross_seed_clock`` sub-store.
 
 Lives in its own module (not in ``store.py``) to keep the concrete store under
-the module-size ceiling — same precedent as ``_wanted_store.py`` /
+the module-size ceiling — same pattern as ``_wanted_store.py`` /
 ``_watch_store.py`` / ``_aired_store.py``. Reads are lock-free (WAL); writes use
 ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager injected by
 :mod:`personalscraper.acquire.store`.

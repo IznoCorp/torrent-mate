@@ -15,7 +15,7 @@ Not every row is a destruction. :data:`OP_METADATA_REFRESH` traces the benign
 case — regenerated ``tvshow.nfo`` / artwork sidecars written over their previous
 copies — so the trail stays complete WITHOUT diluting the destructive kinds it
 exists to surface. Keeping the two apart is what makes an ``overwrite`` row
-worth reading: a journal that cried "écrasé" on every weekly episode merge was
+worth reading: a journal that cried "overwritten" on every weekly episode merge was
 100 % noise (16 rows / 16 false positives, 2026-07-24 → 2026-08-05).
 
 :data:`OP_MOVE` traces a rename or a move: the content stays, under another name.
