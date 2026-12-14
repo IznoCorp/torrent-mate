@@ -504,8 +504,8 @@ class TestScrapeResolveExit1:
         staging = tmp_path / "staging" / "test"
         staging.mkdir(parents=True)
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        _insert_decision(test_config.app_db_path, str(staging.resolve()))
         _admit_a_pipeline_run(test_config)
         assert not (test_config.paths.data_dir / "pipeline.lock").exists()
 
