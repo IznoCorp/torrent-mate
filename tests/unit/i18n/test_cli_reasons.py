@@ -1,0 +1,190 @@
+"""The CLI words a step's reasons (S-1a of the i18n plan).
+
+``cli_reasons`` holds one text per :class:`StepReasonCode`, written from the interface's ``reasons.*``
+texts. The step commands (``-v``) and the Rich console subscriber print each reason of a report in
+the current language beside the sentences, which stay until every one has a code twin (S-1b). French
+expectations are read from the catalogue: the ``tests/`` ratchet of ``check-no-french.py`` counts
+any French literal and ignores pragmas.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+from collections.abc import Callable
+from io import StringIO
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from _repo_paths import DESIGN_SRC
+from rich.console import Console
+from typer.testing import CliRunner
+
+from personalscraper import i18n
+from personalscraper.cli import app
+from personalscraper.core.event_bus import EventBus
+from personalscraper.i18n import Language, _catalogue, use_language
+from personalscraper.models import StepReport
+from personalscraper.pipeline_events import StepCompleted
+from personalscraper.reports.reason_words import reason_in_words
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.subscribers.rich_console import RichConsoleSubscriber
+
+_BOUNDARY_MOD = importlib.import_module("personalscraper.cli_helpers.boundary")
+_SHIPPED = i18n.__file__.rsplit("/", 1)[0]
+
+runner = CliRunner()
+
+
+def _interface(language: str) -> dict[str, str]:
+    """The interface's ``reasons.*`` texts of one language, by flat key."""
+    catalogue = json.loads((DESIGN_SRC / "i18n" / f"{language}.json").read_text(encoding="utf-8"))
+    return _catalogue.flatten(catalogue["reasons"])
+
+
+def _worded(language: str) -> dict[str, str]:
+    """The shipped ``cli_reasons`` texts of one language, by flat key."""
+    path = f"{_SHIPPED}/{language}/cli_reasons.json"
+    with open(path, encoding="utf-8") as handle:
+        return _catalogue.flatten(json.load(handle))
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_every_reason_is_worded_like_the_interface(language: str) -> None:
+    """The CLI's reason texts are the interface's: same keys, same placeholders, each language."""
+    interface, command_line = _interface(language), _worded(language)
+    assert set(command_line) == set(interface)
+    drifted = [
+        key
+        for key, text in interface.items()
+        if _catalogue.placeholders(text) != _catalogue.placeholders(command_line[key])
+    ]
+    assert not drifted, drifted
+
+
+def _french(key: str, **params: str | int) -> str:
+    """The French catalogue text of ``key``."""
+    return i18n.t(key, language=Language.FR, **params)
+
+
+_MATCH_FAILED = StepReason(StepReasonCode.SCRAPE_MATCH_FAILED, {"name": "Some.Film.2020", "errorClass": "ReadTimeout"})
+
+
+def _says_in_both_languages(produce: Callable[[], str], reason: StepReason) -> None:
+    """Assert ``produce()`` prints the reason's words in the current language, whichever it is."""
+    english = i18n.t("cli_reasons." + reason.code, language=Language.EN, **reason.params)
+    french = _french("cli_reasons." + reason.code, **reason.params)
+    assert english != french
+    with use_language(Language.EN):
+        in_english = produce()
+    with use_language(Language.FR):
+        in_french = produce()
+    assert english in in_english and french not in in_english
+    assert french in in_french and english not in in_french
+
+
+def _report(name: str) -> StepReport:
+    """A step report that holds one reason and one sentence."""
+    return StepReport(name=name, success_count=1, details=["detail-line"], reasons=[_MATCH_FAILED])
+
+
+# (argv, patch target, what the patched step returns)
+_COMMANDS: list[tuple[list[str], str, Callable[[], Any]]] = [
+    (["sort"], "personalscraper.sorter.run.run_sort", lambda: _report("sort")),
+    (["scrape"], "personalscraper.scraper.run.run_scrape", lambda: _report("scrape")),
+    (["verify"], "personalscraper.verify.run.run_verify", lambda: (_report("verify"), [])),
+    (["enforce"], "personalscraper.enforce.run.run_enforce", lambda: _report("enforce")),
+    (["dispatch"], "personalscraper.dispatch.run.run_dispatch", lambda: (_report("dispatch"), [])),
+    (["clean"], "personalscraper.process.run.run_clean", lambda: _report("clean")),
+    (["cleanup"], "personalscraper.process.run.run_cleanup", lambda: _report("cleanup")),
+    (
+        ["process"],
+        "personalscraper.process.run.run_process",
+        lambda: (_report("clean"), _report("scrape"), _report("cleanup")),
+    ),
+]
+
+
+@pytest.mark.parametrize(("argv", "target", "result"), _COMMANDS, ids=[c[0][0] for c in _COMMANDS])
+def test_a_step_command_prints_the_words_of_its_reasons(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], target: str, result: Callable[[], Any]
+) -> None:
+    """``-v`` prints each reason of the report in the current language, beside its sentences."""
+    monkeypatch.setattr(_BOUNDARY_MOD, "acquire_pipeline_lock", lambda *a, **k: True)
+    monkeypatch.setattr(_BOUNDARY_MOD, "release_lock", lambda *a, **k: None)
+
+    def produce() -> str:
+        with patch(target, return_value=result()):
+            invoked = runner.invoke(app, ["--verbose", *argv])
+        assert invoked.exit_code == 0, invoked.output
+        assert "detail-line" in invoked.output  # the sentences stay until S-1b
+        return invoked.output
+
+    _says_in_both_languages(produce, _MATCH_FAILED)
+
+
+def test_the_rich_console_prints_the_words_of_the_reasons_of_a_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The verbose live console words each reason of a completed step, in the current language."""
+
+    def produce() -> str:
+        buffer = StringIO()
+        bus = EventBus()
+        RichConsoleSubscriber(bus, Console(file=buffer, width=200, force_terminal=False), verbose=True)
+        bus.emit(StepCompleted(step="scrape", report=_report("scrape"), elapsed_s=1.0))
+        return buffer.getvalue()
+
+    _says_in_both_languages(produce, _MATCH_FAILED)
+
+
+def test_a_name_with_brackets_is_printed_as_it_is() -> None:
+    """A release name such as ``[YTS]`` is text on the console, never markup."""
+    reason = StepReason(StepReasonCode.SCRAPE_UNMATCHED, {"name": "[YTS] Some.Film"})
+    buffer = StringIO()
+    bus = EventBus()
+    RichConsoleSubscriber(bus, Console(file=buffer, width=200, force_terminal=False), verbose=True)
+    report = StepReport(name="scrape", reasons=[reason])
+    with use_language(Language.EN):
+        bus.emit(StepCompleted(step="scrape", report=report, elapsed_s=1.0))
+    assert "[YTS] Some.Film" in buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("reason", "english"),
+    [
+        (StepReason(StepReasonCode.MORE, {"count": 1}), "and 1 more reason"),
+        (StepReason(StepReasonCode.MORE, {"count": 4}), "and 4 more reasons"),
+        (
+            StepReason(StepReasonCode.CLEAN_RENAME_PROPAGATED, {"disks": ["Disk A", "Disk B"]}),
+            "Rename carried over to Disk A, Disk B",
+        ),
+        (
+            StepReason(StepReasonCode.SCRAPE_SCRAPED, {"name": "X", "nfo": 1, "artwork": 3, "episodes": 0}),
+            "X: identified — sheet written, 3 artworks",
+        ),
+        (
+            StepReason(StepReasonCode.SCRAPE_SCRAPED, {"name": "X", "nfo": 0, "artwork": 0, "episodes": 0}),
+            "X: identified — nothing new to write",
+        ),
+        (
+            StepReason(StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": "X", "category": "tv_shows"}),
+            "X: no disk has room (TV shows)",
+        ),
+        (
+            StepReason(StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": "X", "category": "my_own"}),
+            "X: no disk has room (my_own)",
+        ),
+        (
+            StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": "X", "checks": ["nfo_valid", "poster_present"]}),
+            "X: blocked by verification — nfo_valid, poster_present",
+        ),
+        (
+            StepReason(StepReasonCode.ENFORCE_INCOHERENT, {"name": "X", "check": "genre_coherence"}),
+            "X: inconsistent — genre_coherence",
+        ),
+    ],
+)
+def test_the_composed_parameters_are_worded_as_the_interface_words_them(reason: StepReason, english: str) -> None:
+    """A list, a count, a category and what a scrape found read as the interface reads them."""
+    with use_language(Language.EN):
+        assert reason_in_words(reason) == english

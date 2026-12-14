@@ -1,0 +1,80 @@
+"""A step's reason, said in the reader's language for the command line.
+
+The interface words a :class:`~personalscraper.reports.reasons.StepReason` in
+``webui/design/src/features/system/reasons.ts``; this module does the same for the terminal,
+from the ``cli_reasons`` namespace, whose texts are the interface's ``reasons.*`` ones. A
+parameter that is a code (a category) or a list is worded first, under its own name with
+``Said``, as the interface does, so one text reads in both catalogues.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from personalscraper.i18n import has_text, t, t_code
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
+
+#: The namespace of :class:`StepReasonCode`'s words (a code set of ``tests/unit/i18n/test_catalogue.py``).
+NAMESPACE = "cli_reasons"
+
+#: The parameters whose value is a category id, worded when the catalogue knows it.
+_CATEGORY_PARAMS = frozenset({"category"})
+
+#: Check names are the ids ``--check`` takes, so the command line says them as they come.
+_CHECK_PARAMS = frozenset({"check", "checks"})
+
+
+def _category_in_words(value: str) -> str:
+    """Word a category id, or give it as it comes when it is a custom one.
+
+    Args:
+        value: The category id.
+
+    Returns:
+        The catalogue's word for the id, else the id.
+    """
+    key = f"{NAMESPACE}.category.{value}"
+    return t(key) if has_text(key) else value
+
+
+def _found_in_words(params: dict[str, ReasonParam]) -> str:
+    """What a scraped medium got, as one list.
+
+    Args:
+        params: The reason's counts: ``nfo``, ``artwork`` and ``episodes``.
+
+    Returns:
+        The list in words, or the line saying nothing was written.
+    """
+    parts = []
+    if params.get("nfo"):
+        parts.append(t(f"{NAMESPACE}.found.nfo"))
+    for name in ("artwork", "episodes"):
+        count = params.get(name)
+        if isinstance(count, (int, float)) and count:
+            parts.append(t(f"{NAMESPACE}.found.{name}", count=count))
+    return ", ".join(parts) if parts else t(f"{NAMESPACE}.found.nothing")
+
+
+def reason_in_words(reason: StepReason) -> str:
+    """Say one reason as a line of the command line, in the current language.
+
+    Args:
+        reason: The code and its facts.
+
+    Returns:
+        The sentence, without markup.
+    """
+    values: dict[str, Any] = {}  # Any: a ``**`` of mixed texts and counts is not a ``language`` for the checker
+    for name, value in reason.params.items():
+        if isinstance(value, list):
+            values[name] = values[f"{name}Said"] = ", ".join(value)
+            continue
+        values[name] = value
+        if name in _CATEGORY_PARAMS:
+            values[f"{name}Said"] = _category_in_words(str(value))
+        elif name in _CHECK_PARAMS:
+            values[f"{name}Said"] = str(value)
+    if reason.code is StepReasonCode.SCRAPE_SCRAPED:
+        values["found"] = _found_in_words(reason.params)
+    return t_code(NAMESPACE, reason.code, **values)

@@ -20,6 +20,7 @@ from personalscraper.i18n import Language, _catalogue
 from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
 from personalscraper.pipeline_step_codes import StepCode
+from personalscraper.reports.reasons import StepReasonCode
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _PACKAGE_ROOT = _REPO_ROOT / "personalscraper"
@@ -43,6 +44,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_reprise.reason": Reason,
     "cli_reprise.left_behind": LeftBehind,
     "cli_reprise.refusal": Refusal,
+    "cli_reasons": StepReasonCode,
 }
 
 _MARKUP = ("**", "<", "[/", "[bold", "[cyan", "[red", "[green", "[yellow", "[dim")
@@ -209,6 +211,11 @@ def test_the_call_checker_catches_a_missing_key_and_a_missing_kwarg() -> None:
     ]
 
 
+def _is_worded(full: str, keys: set[str]) -> bool:
+    """Whether ``full`` is a key of ``keys``, or a plural group (``<full>_one`` and ``<full>_other``) of it."""
+    return full in keys or {f"{full}_one", f"{full}_other"} <= keys
+
+
 def test_every_code_set_is_worded() -> None:
     """Every member of every declared code set has a key, in both languages unless declared one-sided."""
     for namespace, codes in CODE_SETS.items():
@@ -217,9 +224,11 @@ def test_every_code_set_is_worded() -> None:
         keys = {language: set(_catalogue.flatten(_read(language.value, file_stem))) for language in Language}
         for member in codes:
             full = f"{prefix}{member.value}"
-            assert any(full in found for found in keys.values()), f"{namespace}.{member.value} missing everywhere"
+            assert any(_is_worded(full, found) for found in keys.values()), (
+                f"{namespace}.{member.value} missing everywhere"
+            )
             for language, found in keys.items():
-                if full not in found:
+                if not _is_worded(full, found):
                     assert full in _one_sided(file_stem), f"{namespace}.{member.value} missing in {language.value}"
 
 
@@ -330,6 +339,11 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
             "analyze.rescrape_summary",
             "audit.relink_applied",
             "audit.relink_dry_run",
+            "doctor.column_message",
+            "doctor.foreign_keys.disabled_detail",
+            "doctor.schema_version.diverges_detail",
+            "doctor.schema_version.table_missing_detail",
+            "doctor.status_ok",
             "maintenance.mode_apply",
             "maintenance.mode_dry_run",
             "maintenance.validation_summary",
