@@ -847,8 +847,9 @@ class Supervisor:
 
         A maintenance worker killed outright does not stop its child, which goes on writing with no
         heartbeat of its own. While the child runs the request stays ``running`` (the lane stays full,
-        the next write waits). Once it is gone too, a worker that was adopted (no exit code) is
-        settled ``killed``, its row closed; one the supervisor spawned is settled by its exit code.
+        the next write waits). Once it is gone too, a worker that was adopted (no exit code) and left
+        its row unfinished is settled ``killed``, its row closed; one that finalized its row is
+        settled from it, and one the supervisor spawned by its exit code.
 
         Args:
             request: The running request.
@@ -857,7 +858,8 @@ class Supervisor:
 
         Returns:
             ``True`` when the request was left ``running`` or settled here; ``False`` when the usual
-            judgment of the worker applies (no child recorded, or its worker not gone).
+            judgment of the worker applies (no child recorded, its worker not gone, or its row
+            finalized or unreadable).
         """
         child = request.child_pid
         pid = request.worker_pid
@@ -871,6 +873,14 @@ class Supervisor:
             return True
         self._child_outlives_logged.discard(request.uid)
         if code is not None:
+            return False
+        try:
+            outcome = self._row_outcome(request)
+        except IndexUnavailable:
+            # Not read now: the usual judgment reads it again, and bounds its retries.
+            return False
+        if outcome in _ROW_SETTLEMENTS:
+            # The worker finished its command and finalized its row before it went: the row tells how.
             return False
         self._settle(request, Settlement.KILLED, now, exit_code=None, dead_pid=pid)
         return True

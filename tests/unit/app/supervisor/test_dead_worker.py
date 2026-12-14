@@ -309,6 +309,25 @@ class TestAWorkerGoneWhileItsChildLives:
         assert machine.row(uid)[0] == "killed"
         assert machine.settlement(second)[0] is RequestState.RUNNING
 
+    @pytest.mark.parametrize(
+        ("closed_as", "settled"),
+        [("success", Settlement.SUCCESS), ("error", Settlement.ERROR)],
+    )
+    def test_an_adopted_worker_that_finished_is_settled_from_its_row(
+        self, machine: _Machine, closed_as: str, settled: Settlement
+    ) -> None:
+        """Adopted worker and child both gone, the row finalized: settled from the row, never ``killed``."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.open_row(uid, pid)
+        PipelineRunWriter(machine.library).finalize(uid, closed_as)
+        machine.alive.discard(pid)
+        machine.alive.discard(_CHILD_PID)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.SETTLED, settled)
+        assert machine.row(uid)[0] == closed_as
+
     def test_a_worker_gone_with_no_child_is_settled_as_before(self, machine: _Machine) -> None:
         """No child recorded: the gone worker's request is ``interrupted`` at once, as it always was."""
         uid, pid = machine.start_maintenance("library-clean", child=None)
