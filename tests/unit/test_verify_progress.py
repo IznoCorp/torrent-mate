@@ -50,6 +50,7 @@ class TestVerifyProgress:
             status="blocked",
             category=None,
             errors=["missing nfo"],
+            error_codes=["nfo_present"],
             fixes_applied=[],
         )
 
@@ -72,4 +73,4 @@ class TestVerifyProgress:
         assert "blocked" in statuses
 
         blocked_events = [e for e in collector.received if e.status == "blocked"]
-        assert blocked_events[0].details["errors"] == ["missing nfo"]
+        assert blocked_events[0].details == {"error_codes": ["nfo_present"]}
