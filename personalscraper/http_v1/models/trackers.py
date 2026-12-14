@@ -61,13 +61,11 @@ class TrackerDisabledModel(ContractModel):
     Attributes:
         by: The operator or a failure.
         reason: The failure's kind; ``None`` for the operator.
-        message: The engine's sentence for the failure; ``None`` for the operator.
         since: Since when it is off by failure (epoch seconds); ``None`` for the operator.
     """
 
     by: Literal["operator", "failure"]
     reason: Literal["identifierRefused", "unreachable", "other", None]
-    message: str | None
     since: float | None
 
     @classmethod
@@ -80,7 +78,7 @@ class TrackerDisabledModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(by=disabled.by, reason=disabled.reason, message=disabled.message, since=disabled.since)
+        return cls(by=disabled.by, reason=disabled.reason, since=disabled.since)
 
 
 class BrokenObligationModel(ContractModel):

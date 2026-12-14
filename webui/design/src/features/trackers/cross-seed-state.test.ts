@@ -107,7 +107,7 @@ describe("the search offered", () => {
 
 describe("the tracker itself off", () => {
   const tracker = (enabled: boolean, by: "operator" | "failure" | null) => ({
-    enabled, disabled: by === null ? null : { by, reason: null, message: null, since: null },
+    enabled, disabled: by === null ? null : { by, reason: null, since: null },
   }) as unknown as Parameters<typeof trackerOffBy>[0];
 
   it("reads who switched it off, down or by the operator, and nothing while it is on or unread", () => {

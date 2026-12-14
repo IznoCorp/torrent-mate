@@ -3167,8 +3167,6 @@ export interface components {
              * @enum {string|null}
              */
             reason: "identifierRefused" | "unreachable" | "other" | null;
-            /** @description the engine's own sentence for the failure, or null when the operator switched it off */
-            message: string | null;
             /** @description since when it is off by failure, Unix-epoch seconds, or null when the operator switched it off */
             since: number | null;
         };

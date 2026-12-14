@@ -8591,7 +8591,7 @@
       },
       "TrackerDisabledModel": {
         "additionalProperties": false,
-        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator or a failure.\n    reason: The failure's kind; ``None`` for the operator.\n    message: The engine's sentence for the failure; ``None`` for the operator.\n    since: Since when it is off by failure (epoch seconds); ``None`` for the operator.",
+        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator or a failure.\n    reason: The failure's kind; ``None`` for the operator.\n    since: Since when it is off by failure (epoch seconds); ``None`` for the operator.",
         "properties": {
           "by": {
             "enum": [
@@ -8600,17 +8600,6 @@
             ],
             "title": "By",
             "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
           },
           "reason": {
             "enum": [
@@ -8636,7 +8625,6 @@
         "required": [
           "by",
           "reason",
-          "message",
           "since"
         ],
         "title": "TrackerDisabledModel",

@@ -718,7 +718,7 @@ class TrackerHealthRow:
         auth_failures: How many identifier refusals ran consecutively (reset by a success).
         first_auth_failure_at: When that run of refusals began, ``None`` when there is none.
         disabled_reason: Why the engine switched the tracker off, ``None`` when it did not.
-        disabled_message: The engine's message for that switch-off.
+        disabled_message: The engine's message for that switch-off; a record for the log, never served.
         disabled_since: When the tracker was switched off.
         ratio_alerted_at: When the ratio alert was sent, ``None`` once the ratio recovered.
         updated_at: Unix epoch seconds of the last write to the row.

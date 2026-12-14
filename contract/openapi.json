@@ -12248,13 +12248,6 @@
             ],
             "description": "the failure's kind, or null when the operator switched it off"
           },
-          "message": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "the engine's own sentence for the failure, or null when the operator switched it off"
-          },
           "since": {
             "type": [
               "number",
@@ -12265,7 +12258,6 @@
         },
         "required": [
           "by",
-          "message",
           "reason",
           "since"
         ]
