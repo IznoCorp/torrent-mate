@@ -11,13 +11,14 @@ reads), never for English or French text. Three shapes are walked in the step pa
 * ``record(..., detail=|warning=)``;
 * ``StepReport(..., details=|warnings=)``.
 
-:data:`_EXEMPT` holds the files whose lists are no step report's text, with why.
+:data:`_EXEMPT` holds the files whose lists are no step report's text, with why. :data:`_ALLOWED_SITES`
+holds, by statement, the machine-fact adds of a file that is otherwise walked.
 """
 
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import pytest
@@ -31,8 +32,6 @@ _STEP_MODULES = ("pipeline.py", "pipeline_protocol.py", "pipeline_steps.py")
 #: Files the walk reads past, with why their ``details``/``warnings`` are no step report's text.
 _EXEMPT = {
     "pipeline_protocol.py": "record() itself carries the machine-fact channel; its callers are walked",
-    "process/cleanup.py": "the removed paths, machine facts: CleanupDetails.removed is built from them",
-    "process/run.py": "merges the cleanup's removed paths of each category, machine facts",
     "verify/config_home.py": "the warnings of the configuration directory's check, no step",
     "verify/library_checks.py": "the check names of a library verification, no step",
     "enforce/structure_validator.py": "a StructureResult's warnings, logged by the step; its reasons go to the report",
@@ -42,6 +41,18 @@ _EXEMPT = {
     "scraper/tv_service.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
     "scraper/tv_service_nfo.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
     "scraper/tv_service_write.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
+}
+
+#: The statements allowed in a walked file, by their source text, with why: each adds machine facts
+#: (paths), never a sentence. Any other statement of the same file is still refused.
+_ALLOWED_SITES = {
+    "process/cleanup.py": {
+        "report.details.append(f'[DRY-RUN] {rel_path}')": "a removed directory's path, previewed",
+        "report.details.append(str(rel_path))": "a removed directory's path: CleanupDetails.removed is built from it",
+    },
+    "process/run.py": {
+        "cleanup_report.details.extend(cat_report.details)": "merges each category's removed paths",
+    },
 }
 
 _TEXT_LISTS = ("details", "warnings")
@@ -103,17 +114,20 @@ def _passes(call: ast.Call, keyword: str) -> bool:
     )
 
 
-def _lines_with_text(source: str) -> list[int]:
+def _lines_with_text(source: str, allowed: Iterable[str] = ()) -> list[int]:
     """Find the lines of *source* that give a step report a sentence.
 
     Args:
         source: A module's source.
+        allowed: The source text of the statements that add machine facts, which pass.
 
     Returns:
         The offending line numbers, sorted.
     """
     tree = ast.parse(source)
-    lines = {s.lineno for s in _statements(tree) if _added_list(s) in _TEXT_LISTS}
+    lines = {
+        s.lineno for s in _statements(tree) if _added_list(s) in _TEXT_LISTS and ast.unparse(s) not in set(allowed)
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _TEXT_CALLS:
             if any(_passes(node, text) for text in _TEXT_CALLS[node.func.id]):
@@ -136,9 +150,21 @@ def _step_files() -> list[str]:
 @pytest.mark.parametrize("name", _step_files())
 def test_a_step_report_carries_no_sentence(name: str) -> None:
     """A step module adds nothing to ``details``/``warnings`` and passes no ``detail``/``warning``."""
-    lines = _lines_with_text((_PACKAGE_ROOT / name).read_text(encoding="utf-8"))
+    lines = _lines_with_text((_PACKAGE_ROOT / name).read_text(encoding="utf-8"), _ALLOWED_SITES.get(name, {}))
 
     assert not lines, f"{name}: a sentence for a step report at line(s) {lines}: give a StepReason instead"
+
+
+def test_the_allowed_sites_still_exist() -> None:
+    """An allowed statement that is gone from its file leaves the list."""
+    stale = sorted(
+        f"{name}: {site}"
+        for name, sites in _ALLOWED_SITES.items()
+        for site in sites
+        if site not in {ast.unparse(s) for s in _statements(ast.parse((_PACKAGE_ROOT / name).read_text("utf-8")))}
+    )
+
+    assert not stale
 
 
 def test_the_exempt_files_exist() -> None:
@@ -172,11 +198,23 @@ def test_an_exempt_file_still_needs_its_exemption() -> None:
         "record(report, bus, warning='x', reason=r)",
         "StepReport(name='sort', details=['x'])",
         "StepReport(name='sort', warnings=['x'], reasons=[r])",
+        "cleanup_report.details.extend(cat_report.details)\ncleanup_report.details.append(f'x {n}')",
     ],
 )
 def test_the_walk_sees_a_sentence(source: str) -> None:
     """Each way of adding a sentence to a step report is caught, a code beside it or not."""
     assert _lines_with_text(source)
+
+
+def test_an_allowed_site_passes_and_its_neighbour_does_not() -> None:
+    """Only the statement named passes: a sentence beside it in the same file is refused."""
+    allowed = ["cleanup_report.details.extend(cat_report.details)"]
+
+    assert not _lines_with_text("cleanup_report.details.extend(cat_report.details)", allowed)
+    assert _lines_with_text(
+        "cleanup_report.details.extend(cat_report.details)\nreport.details.append('x')", allowed
+    ) == [2]
+    assert _lines_with_text("cleanup_report.details.extend(['x'])", allowed)
 
 
 @pytest.mark.parametrize(
