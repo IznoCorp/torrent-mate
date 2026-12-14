@@ -19,6 +19,7 @@ import textwrap
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -289,6 +290,81 @@ class TestTheLock:
 
         assert free == [True], "the dead command's lock did not read as free"
         assert lock.exists() and lock.read_text() == str(os.getppid()), "the worker removed another holder's lock"
+
+
+class TestTheChildsPid:
+    """The worker records its child's pid on the request at spawn, before the child writes anything."""
+
+    def test_the_request_carries_its_childs_pid_before_the_childs_first_line(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The child waits on a gate opened right after the pid is recorded, and reads it back from ``app.db``."""
+        gate = tmp_path / "gate"
+        db_path = tmp_path / "app.db"
+        record_child = store.runs.record_child
+
+        def recorded(uid: str, pid: int) -> bool:
+            done = record_child(uid, pid)
+            gate.write_text("open")
+            return done
+
+        monkeypatch.setattr(store.runs, "record_child", recorded)
+        _script(
+            monkeypatch,
+            f"""
+            import os, pathlib, sqlite3, sys, time
+            deadline = time.monotonic() + 10
+            while not pathlib.Path({str(gate)!r}).exists():
+                if time.monotonic() > deadline:
+                    sys.exit(1)  # the pid was never recorded: fail, never hang
+                time.sleep(0.01)
+            conn = sqlite3.connect({str(db_path)!r})
+            (child_pid,) = conn.execute("SELECT child_pid FROM run_request WHERE state = 'running'").fetchone()
+            print(child_pid, os.getpid())
+            """,
+        )
+        request = _running(store, "library-gc", dry_run=False)
+
+        assert _run(store, config, request) == 0
+
+        seen, own = _row(config, request.uid)["output_tail"].split()
+        assert seen == own
+        stored = store.runs.get(request.uid)
+        assert stored is not None
+        assert stored.child_pid == int(own)
+
+    def test_the_pid_is_recorded_when_the_child_spawns(self) -> None:
+        """The hook of the engine tells ``on_child`` the child's pid and raises nothing when no stop is pending."""
+        told: list[int] = []
+        switch = execution._KillSwitch({}, told.append)
+
+        switch.spawned(SimpleNamespace(pid=4321))  # type: ignore[arg-type] — the hook reads only the pid
+
+        assert told == [4321]
+
+    def test_the_pid_is_recorded_before_a_stop_asked_before_the_spawn_is_raised(self) -> None:
+        """A child stopped as it starts is still a spawned child: its pid is known before the stop is raised."""
+        told: list[int] = []
+        switch = execution._KillSwitch({}, told.append)
+        switch._on_sigterm(signal.SIGTERM, None)  # no child yet: the stop is kept for the spawn
+
+        with pytest.raises(execution.ActionKilled):
+            switch.spawned(SimpleNamespace(pid=4321))  # type: ignore[arg-type] — the hook reads only the pid
+
+        assert told == [4321]
+
+    def test_a_job_runs_its_command_without_recording_a_child(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a maintenance write is held by its child: a dry run's job leaves the request's child empty."""
+        _script(monkeypatch, "pass")
+        request = _running(store, "library-gc", dry_run=True, kind=RunKind.JOB)
+
+        assert _run(store, config, request) == 0
+
+        stored = store.runs.get(request.uid)
+        assert stored is not None
+        assert stored.child_pid is None
 
 
 class TestADryRunOrReadOnlyJob:

@@ -35,6 +35,12 @@ STALE_AFTER_S: Final = 3 * HEARTBEAT_INTERVAL_S
 #: How long a claimed or renewed lease lives, in seconds.
 LEASE_TTL_S: Final = 60.0
 
+#: The kind of a lease the supervisor holds.
+SUPERVISOR_HOLDER: Final = "supervisor"
+
+#: The kind of a lease a hand command holds for its life.
+COMMAND_HOLDER: Final = "command"
+
 
 class RunKind(StrEnum):
     """What a request asks for."""
@@ -369,6 +375,9 @@ class RunRequest:
         settled_at: When it ended (epoch); ``None`` until settled.
         settlement: How it ended; ``None`` until settled.
         wait_reason: Why it waits, when it does; ``None`` otherwise.
+        child_pid: The process its worker spawned to run its command (a maintenance write), recorded by the
+            worker at spawn through the repository's ``record_child``, never through ``save``; ``None``
+            for every other request and until the worker spawned. It outlives a worker killed outright.
         read_state: The state the request was last read or saved in (not part of its identity): the
             repository's compare-and-set writes only over a row still in that state.
     """
@@ -386,6 +395,7 @@ class RunRequest:
     settled_at: float | None = None
     settlement: Settlement | None = None
     wait_reason: WaitReason | None = None
+    child_pid: int | None = None
     read_state: RequestState = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -722,6 +732,9 @@ class Lease:
         taken_at: When it was first claimed (epoch).
         renewed_at: When it was last renewed (epoch).
         expires_at: When it lapses (epoch).
+        holder_kind: Who holds it: :data:`SUPERVISOR_HOLDER` (every lease stored before the column, and
+            the default) or :data:`COMMAND_HOLDER`, a hand command that took it for its life.
+        holder_command: The command's name when a command holds it; ``None`` for the supervisor.
     """
 
     holder_pid: int
@@ -729,6 +742,8 @@ class Lease:
     taken_at: float
     renewed_at: float
     expires_at: float
+    holder_kind: str = SUPERVISOR_HOLDER
+    holder_command: str | None = None
 
     def live(self, now: float) -> bool:
         """Whether it still authorises its holder.

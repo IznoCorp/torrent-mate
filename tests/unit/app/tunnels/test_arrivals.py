@@ -2872,6 +2872,14 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "DROP TRIGGER push_subscription_signed_out;"
             "DROP INDEX push_subscription_session;"
             "ALTER TABLE push_subscription DROP COLUMN session_id;"
+            "ALTER TABLE run_request DROP COLUMN child_pid;"
+            # ``holder_kind`` carries a CHECK, which SQLite will not drop a column from: 007's table is rebuilt.
+            "CREATE TABLE run_lease_025 (id INTEGER PRIMARY KEY CHECK (id = 1), holder_pid INTEGER NOT NULL,"
+            " holder_host TEXT NOT NULL, taken_at REAL NOT NULL, renewed_at REAL NOT NULL, expires_at REAL NOT NULL);"
+            "INSERT INTO run_lease_025 SELECT id, holder_pid, holder_host, taken_at, renewed_at, expires_at"
+            " FROM run_lease;"
+            "DROP TABLE run_lease;"
+            "ALTER TABLE run_lease_025 RENAME TO run_lease;"
             "PRAGMA user_version = 16;"
             "COMMIT;"
         )
