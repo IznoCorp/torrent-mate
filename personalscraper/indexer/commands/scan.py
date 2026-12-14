@@ -12,6 +12,7 @@ import typer
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import t
 from personalscraper.indexer import cli as indexer_cli
+from personalscraper.indexer.failures import failure_words
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -162,7 +163,7 @@ def library_index_command(
                 IndexerInvalidPathError,
                 SqliteMigrationError,  # the base: a failed script or a newer schema
             ) as exc:
-                typer.echo(str(exc), err=True)
+                typer.echo(failure_words(exc), err=True)
                 return 1
 
             with closing(conn):
@@ -175,7 +176,7 @@ def library_index_command(
                     IndexerInvalidPathError,
                     SqliteMigrationError,  # the base: a failed script or a newer schema
                 ) as exc:
-                    typer.echo(str(exc), err=True)
+                    typer.echo(failure_words(exc), err=True)
                     return 1
 
                 # --- Bootstrap disk table on first run if empty ---
@@ -221,7 +222,7 @@ def library_index_command(
                 try:
                     filtered_disks = filter_disks(disks, disk)
                 except IndexerConfigError as exc:
-                    typer.echo(str(exc), err=True)
+                    typer.echo(failure_words(exc), err=True)
                     return 2
 
                 # --- Allocate next scan generation ---
@@ -294,7 +295,7 @@ def library_index_command(
                             pass
                     return 3
                 except (IndexerCorruptError, IndexerDiskFullError) as exc:
-                    typer.echo(str(exc), err=True)
+                    typer.echo(failure_words(exc), err=True)
                     if dry_run:
                         conn.execute("ROLLBACK TO SAVEPOINT _dry_run")
                     return 1
@@ -505,7 +506,7 @@ def library_index_command(
                 return 0
 
     except IndexerLockError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(failure_words(exc), err=True)
         return 1
 
 

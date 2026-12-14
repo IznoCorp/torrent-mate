@@ -115,7 +115,7 @@ def filter_disks(disks: list[DiskRow], disk_label: str | None) -> list[DiskRow]:
 
     matched = [d for d in disks if d.label == disk_label]
     if not matched:
-        raise IndexerConfigError(f"no disk with label '{disk_label}'")
+        raise IndexerConfigError(f"no disk with label '{disk_label}'", disk_label=disk_label)
     return matched
 
 

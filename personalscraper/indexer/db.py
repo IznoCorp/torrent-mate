@@ -32,7 +32,7 @@ import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, ClassVar, Final
 
 from personalscraper.core.sqlite._lock import db_lock
 from personalscraper.core.sqlite._migrate import _migration_version, refuse_newer_schema
@@ -49,7 +49,9 @@ from personalscraper.core.sqlite.errors import (
     SqliteLockError,
     SqliteMigrationError,
 )
+from personalscraper.i18n import Param
 from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.logger import get_logger
 
@@ -86,11 +88,18 @@ class IndexerLockError(SqliteLockError):
 
     Args:
         pid: PID of the process currently holding the lock.
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need.
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.LOCK_HELD
 
     def __init__(self, pid: int) -> None:
         """Initialize with the PID of the lock holder."""
         self.pid = pid
+        self.facts: dict[str, Param] = {"pid": pid}
         super().__init__(f"Indexer writer lock held by PID {pid}")
 
 
@@ -100,12 +109,19 @@ class IndexerCorruptError(SqliteCorruptError):
     Args:
         db_path: Original DB path.
         quarantine_path: Path the corrupt file was renamed to.
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need.
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.CORRUPT
 
     def __init__(self, db_path: Path, quarantine_path: Path) -> None:
         """Initialize with the original and quarantine paths."""
         self.db_path = db_path
         self.quarantine_path = quarantine_path
+        self.facts: dict[str, Param] = {"db_path": str(db_path), "quarantine_path": str(quarantine_path)}
         super().__init__(
             f"Database at {db_path} is corrupt; quarantined to {quarantine_path}. "
             "Pass rebuild=True to create a fresh database."
@@ -121,12 +137,19 @@ class IndexerInvalidPathError(SqliteInvalidPathError):
     Args:
         db_path: The rejected path.
         mount_point: The macFUSE-NTFS mount point that contains it.
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need.
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.INVALID_PATH
 
     def __init__(self, db_path: Path, mount_point: str) -> None:
         """Initialize with the rejected path and the offending mount point."""
         self.db_path = db_path
         self.mount_point = mount_point
+        self.facts: dict[str, Param] = {"db_path": str(db_path), "mount_point": mount_point}
         super().__init__(
             f"db_path {db_path} is on a macFUSE/NTFS mount ({mount_point}). "
             "The indexer database must reside on the internal APFS disk."
@@ -140,13 +163,24 @@ class IndexerDiskFullError(SqliteDiskFullError):
         path: The path whose parent partition was checked.
         free_bytes: Available bytes at time of check.
         required_bytes: Minimum bytes needed (2 × expected_growth_bytes).
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need (``directory`` is the checked partition's folder).
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.DISK_FULL
 
     def __init__(self, path: Path, free_bytes: int, required_bytes: int) -> None:
         """Initialize with path and space figures."""
         self.path = path
         self.free_bytes = free_bytes
         self.required_bytes = required_bytes
+        self.facts: dict[str, Param] = {
+            "directory": str(path.parent),
+            "free_bytes": free_bytes,
+            "required_bytes": required_bytes,
+        }
         super().__init__(
             f"Insufficient free space at {path.parent}: {free_bytes} bytes available, {required_bytes} bytes required."
         )
@@ -173,7 +207,13 @@ class IndexerFKOrphansError(SqliteFKOrphansError):
         orphan_count: Total number of orphan rows reported by the PRAGMA.
         sample: First few orphan rows (for diagnostic; truncated to keep the
             message readable).
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need (the sample is diagnostic only: it stays in ``str()``).
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.FK_ORPHANS
 
     def __init__(
         self,
@@ -184,6 +224,7 @@ class IndexerFKOrphansError(SqliteFKOrphansError):
         """Initialize with the db path and orphan diagnostic."""
         self.db_path = db_path
         self.orphan_count = orphan_count
+        self.facts: dict[str, Param] = {"db_path": str(db_path), "orphan_count": orphan_count}
         self.sample = sample or []
         sample_str = f" Sample: {self.sample}" if self.sample else ""
         super().__init__(
@@ -202,11 +243,18 @@ class IndexerMigrationError(SqliteMigrationError):
 
     Args:
         version: The migration version number that failed (e.g. 1 for ``001_init.sql``).
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need (``version`` is zero-padded to three digits).
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.MIGRATION_FAILED
 
     def __init__(self, version: int) -> None:
         """Initialize with the failed migration version number."""
         self.version = version
+        self.facts: dict[str, Param] = {"version": f"{version:03d}"}
         super().__init__(f"Migration {version:03d} failed; database restored from snapshot")
 
 

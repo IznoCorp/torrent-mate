@@ -98,7 +98,7 @@ def _check_crash_resume(conn: sqlite3.Connection, db_path: Path) -> str | None:
         return last_path
 
     # Process is alive — genuine concurrent scan; refuse to proceed.
-    raise IndexerScanActiveError(f"scan already running, PID {pid}")
+    raise IndexerScanActiveError(pid)
 
 
 def _maybe_checkpoint(

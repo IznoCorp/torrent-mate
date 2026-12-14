@@ -1,0 +1,14 @@
+{
+  "lock_held": "Indexer writer lock held by PID {{pid}}. Wait for that process to finish, then retry.",
+  "corrupt": "Database at {{db_path}} is corrupt; quarantined to {{quarantine_path}}. Pass rebuild=True to create a fresh database. From the command line: `library-index --rebuild`.",
+  "invalid_path": "db_path {{db_path}} is on a macFUSE/NTFS mount ({{mount_point}}). The indexer database must reside on the internal APFS disk.",
+  "disk_full": "Insufficient free space at {{directory}}: {{free_bytes}} bytes available, {{required_bytes}} bytes required. Free some space, then retry.",
+  "fk_orphans": "Database at {{db_path}} has {{orphan_count}} foreign-key orphan(s). Run `sqlite3 {{db_path}} 'PRAGMA foreign_key_check;'` to inspect, then clean up the orphan rows before retrying.",
+  "migration_failed": "Migration {{version}} failed; database restored from snapshot. Check the migration script, then retry.",
+  "schema_newer": "{{db_path}} is at schema version {{found}}, newer than the highest migration this code knows ({{known}}); refusing to open it. Update this checkout, then retry.",
+  "no_such_disk": "No disk with label '{{label}}'. Check the disk labels in the configuration.",
+  "scan_active": "A scan is already running (PID {{pid}}). Wait for it to finish, then retry.",
+  "unexpected": "The database could not be opened: {{error}}",
+  "query_invalid": "Invalid query: {{error}}",
+  "registry_config": "Provider configuration refused:\n{{error}}"
+}

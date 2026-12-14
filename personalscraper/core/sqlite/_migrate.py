@@ -122,7 +122,10 @@ def refuse_newer_schema(conn: sqlite3.Connection, dir_: Path) -> None:
     conn.close()
     raise SqliteSchemaNewerError(
         f"{db_path or ':memory:'} is at schema version {current_version}, newer than the "
-        f"highest migration this code knows ({known_version}); refusing to open it"
+        f"highest migration this code knows ({known_version}); refusing to open it",
+        db_path=str(db_path or ":memory:"),
+        found=current_version,
+        known=known_version,
     )
 
 
