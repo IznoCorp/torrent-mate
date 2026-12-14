@@ -331,7 +331,7 @@ class DetectService:
         whose parser maps ``original_name`` — for a show) — a follow with no
         ``tmdb_id`` is left alone.
 
-        Best-effort, ``_persist_series_status`` precedent: a provider outage, a
+        Best-effort, ``_persist_series_status`` pattern: a provider outage, a
         malformed payload, or a write failure logs a WARNING and never aborts
         detect. Any SUCCESSFUL provider answer persists a non-NULL value — the
         display title itself when the record carries no usable original title —

@@ -37,7 +37,7 @@ class JobScheduleConfig(_StrictModel):
     Attributes:
         enabled: Whether the job is fired.
         cron: Its 5-field cron expression, in the machine's local time. Marked ``schedule``,
-            the setting type Réglages reads.
+            the setting type the Settings screen reads.
     """
 
     enabled: bool | None = None

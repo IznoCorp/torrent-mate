@@ -70,7 +70,7 @@ def sanitize_filename(name: str) -> str:
     return _MULTI_SPACE.sub(" ", name).strip()
 
 
-def media_processor(s: str) -> str:
+def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French title as its example
     """Normalize a media title for fuzzy matching.
 
     Pipeline: rapidfuzz default_process (lowercase + strip non-alphanum)

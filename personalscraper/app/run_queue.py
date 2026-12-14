@@ -1,6 +1,6 @@
 """Visible-queue wait loop shared by the detached web runners (§6).
 
-Constitution §6 (Disponibilité des actions): a legitimate operator action never
+Constitution §6 (Availability of actions): a legitimate operator action never
 answers "busy" — it either executes or waits in a VISIBLE queue (post-mortem
 #249: an invisible queue is the founding failure). This module is the single
 implementation of that wait, graved by the #287 resolve queue and generalized

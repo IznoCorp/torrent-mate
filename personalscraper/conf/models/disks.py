@@ -9,7 +9,7 @@ from personalscraper.conf.models._base import _StrictModel
 
 
 class DiskConfig(_StrictModel):
-    """Disque de stockage avec ses catégories acceptées.
+    """A storage disk with the categories it accepts.
 
     Attributes:
         id: Free-form disk identifier (must match ``^[a-z][a-z0-9_]*$``).

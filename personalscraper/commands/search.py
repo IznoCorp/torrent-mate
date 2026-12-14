@@ -5,7 +5,7 @@
 takes what a search already concluded takeable. The pass **states availability and
 downloads nothing** — it holds no torrent client at all, so the command opens its
 boundary with ``build_torrent_client=False`` and never wakes qBittorrent
-(NE-DOIT-PAS-8: ne pas maltraiter les dépendances). Its tracker traffic is bounded
+(NE-DOIT-PAS-8: do not mistreat the dependencies). Its tracker traffic is bounded
 by the per-item cadence gates, for the same reason.
 
 Drives :meth:`~personalscraper.acquire.service.AcquisitionService.run_search` over

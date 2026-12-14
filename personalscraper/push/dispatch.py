@@ -9,7 +9,7 @@ back-off, and the re-send is the caller's.
 Two answers stop the fan-out, because they concern the whole channel, not one device:
 
 - ``misconfigured`` — our credentials or project are wrong; every other device would
-  answer the same, and Système must say the CHANNEL is broken (``misconfigured=True``);
+  answer the same, and System must say the CHANNEL is broken (``misconfigured=True``);
 - ``quota_exceeded`` — the project's quota (any 429, decided once by ``classify``; the
   dispatcher reads the outcome, never an error string); the devices not yet tried are
   counted as deferred, behind the same back-off.

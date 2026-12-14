@@ -167,7 +167,7 @@ class SystemServices:
 
 @dataclass(frozen=True)
 class ConfigurationServices:
-    """Réglages' services (K8 DESIGN § 2.7), one bundle so ``AppServices`` gains one field.
+    """Settings' services (K8 DESIGN § 2.7), one bundle so ``AppServices`` gains one field.
 
     Attributes:
         settings: The settings by topic.
@@ -215,7 +215,7 @@ class AppServices:
         trackers: The trackers' services (K5).
         notifications: The push notifications' services (K5).
         system: The system's and maintenance's services (K8).
-        configuration: Réglages' services (K8).
+        configuration: Settings' services (K8).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """

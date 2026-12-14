@@ -485,7 +485,7 @@ def filter_to_season(
     A season pack is identified by title markers — there is no provider-ID
     on tracker results, so identity is verified from the parsed release name:
 
-    * **Bare season**: ``Sxx`` / ``Season N`` / ``Intégrale`` / ``Complete``
+    * **Bare season**: ``Sxx`` / ``Season N`` / ``Integrale`` / ``Complete``
       forms with NO episode markers anywhere in the title — the title claims
       the whole season and nothing contradicts it. Kept.
     * **Verified full coverage**: a release carrying episode markers is kept
@@ -554,7 +554,7 @@ def filter_to_season(
         # --- Gate 1: reject multi-season packs ---
         if re.search(r"\bS\d{1,2}[-–]\d{1,2}\b", title, re.IGNORECASE):
             continue
-        if re.search(r"(?i)saisons?\s*\d{1,2}\s*[-–àa]\s*\d{1,2}", title):
+        if re.search(r"(?i)saisons?\s*\d{1,2}\s*[-–àa]\s*\d{1,2}", title):  # french-ok: matches French release titles
             continue
 
         # --- Gate 2: parse the title via guessit ---

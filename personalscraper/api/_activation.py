@@ -18,9 +18,9 @@ PROVIDER_CREDS: dict[str, list[str]] = {
     "tmdb": ["TMDB_API_KEY"],
     "tvdb": ["TVDB_API_KEY"],
     "omdb": ["OMDB_API_KEY"],
-    # IMDb + Rotten Tomatoes are *façades* over the OMDb HTTP backend
+    # IMDb + Rotten Tomatoes are *facades* over the OMDb HTTP backend
     # (DESIGN §4). They share the OMDb credential — provisioning either
-    # façade is gated on a single ``OMDB_API_KEY``. Both façades
+    # facade is gated on a single ``OMDB_API_KEY``. Both facades
     # consume the same :class:`OMDbAdapter` instance at construction
     # time so the rate-limit / circuit-breaker budget stays shared.
     "imdb": ["OMDB_API_KEY"],

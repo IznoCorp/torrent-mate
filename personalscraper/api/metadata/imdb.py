@@ -1,4 +1,4 @@
-"""IMDb façade backed by the internal :class:`OMDbAdapter`.
+"""IMDb facade backed by the internal :class:`OMDbAdapter`.
 
 The scraper layer never talks to OMDb directly (DESIGN §4). It
 composes :class:`IMDbClient` and
@@ -7,14 +7,14 @@ which expose the business semantics — ``validate_id``, ``get_rating`` —
 while sharing one :class:`OMDbAdapter` instance so the rate-limit and
 circuit-breaker budgets stay consolidated.
 
-This façade composes two atomic capability protocols from
+This facade composes two atomic capability protocols from
 :mod:`personalscraper.api.metadata._contracts` :
 :class:`~personalscraper.api.metadata._contracts.IDValidator` and
 :class:`~personalscraper.api.metadata._contracts.RatingProvider`.
 
 Cross-provider ID resolution (TVDB ↔ TMDB ↔ IMDb) is owned by the
 external-ids flow (``scraper._xref`` + the indexer backfill), not by a
-capability Protocol on this façade.
+capability Protocol on this facade.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _normalize_title(value: str) -> str:
 
 
 class IMDbClient(IDValidator, RatingProvider):
-    """IMDb business façade — validates IMDb IDs, fetches IMDb ratings.
+    """IMDb business facade — validates IMDb IDs, fetches IMDb ratings.
 
     Composes :class:`IDValidator` and :class:`RatingProvider` (DESIGN §4).
     All methods delegate to a shared :class:`OMDbAdapter` instance — the
@@ -63,11 +63,11 @@ class IMDbClient(IDValidator, RatingProvider):
     provider_name: ClassVar[str] = "imdb"
 
     def __init__(self, backend: OMDbAdapter) -> None:
-        """Wire the façade onto an existing :class:`OMDbAdapter`.
+        """Wire the facade onto an existing :class:`OMDbAdapter`.
 
         Args:
             backend: Shared OMDb HTTP backend. The same instance can
-                also back :class:`RottenTomatoesClient` so both façades
+                also back :class:`RottenTomatoesClient` so both facades
                 share one rate-limit / circuit-breaker budget.
         """
         self._backend = backend

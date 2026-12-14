@@ -48,6 +48,7 @@ log = get_logger("confidence")
 SEASON_VETO_BYPASS = 0.95
 
 _FRENCH_DOCUMENTARY_SUBJECT_RE = re.compile(
+    # french-ok: matches French release titles
     r"^les?\s+secrets?\s+(?:du|de la|de l'|des|de)\s+(.+)$",
     re.IGNORECASE,
 )
@@ -407,7 +408,7 @@ def match_tvshow_single(
     live TV scrape uses the candidate-returning
     :func:`personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed`
     (iterated via ``run_chain``); this match-only helper survives for the
-    public façade + snapshot tests.
+    public facade + snapshot tests.
 
     Args:
         provider: A chain-eligible TV provider (currently TVDB or TMDB)

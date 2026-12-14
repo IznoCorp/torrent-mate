@@ -1,4 +1,4 @@
-"""Rotten Tomatoes façade backed by the internal :class:`OMDbAdapter`.
+"""Rotten Tomatoes facade backed by the internal :class:`OMDbAdapter`.
 
 OMDb is the only practical way to obtain a Rotten Tomatoes score
 without dealing with the upstream's authenticated APIs ; it returns a
@@ -6,7 +6,7 @@ Rotten-Tomatoes-source row in the ``Ratings[]`` array of every movie
 detail response. :class:`RottenTomatoesClient` projects that row down
 to the :class:`RatingProvider` capability protocol.
 
-The façade *only* composes :class:`RatingProvider` (DESIGN §4) —
+The facade *only* composes :class:`RatingProvider` (DESIGN §4) —
 unlike :class:`~personalscraper.api.metadata.imdb.IMDbClient`, OMDb
 gives us no Rotten-Tomatoes-side identifier to validate, so no
 :class:`IDValidator` is implemented here. Consumers detect this via
@@ -17,7 +17,7 @@ When OMDb returns a payload that does not contain a Rotten Tomatoes
 entry — a frequent case for niche or non-US releases —
 :meth:`RottenTomatoesClient.get_rating` returns ``None``. When the
 OMDb call itself fails (hard ``ApiError`` on the transport / 5xx),
-the façade raises :exc:`ProviderFeatureUnavailable` so the helper
+the facade raises :exc:`ProviderFeatureUnavailable` so the helper
 functions can swallow it and continue with the remaining providers.
 """
 
@@ -36,12 +36,12 @@ if TYPE_CHECKING:
 
 
 class RottenTomatoesClient(RatingProvider):
-    """Rotten Tomatoes business façade — extracts the RT row from OMDb payloads.
+    """Rotten Tomatoes business facade — extracts the RT row from OMDb payloads.
 
     Composes :class:`RatingProvider` (DESIGN §4). The lookup is
     keyed by **IMDb identifier** — OMDb does not surface a separate
     Rotten Tomatoes ID, so the caller queries by the canonical IMDb ID
-    and the façade returns whatever Rotten Tomatoes row OMDb embeds
+    and the facade returns whatever Rotten Tomatoes row OMDb embeds
     in the response.
 
     Attributes:
@@ -52,11 +52,11 @@ class RottenTomatoesClient(RatingProvider):
     provider_name: ClassVar[str] = "rotten_tomatoes"
 
     def __init__(self, backend: OMDbAdapter) -> None:
-        """Wire the façade onto an existing :class:`OMDbAdapter`.
+        """Wire the facade onto an existing :class:`OMDbAdapter`.
 
         Args:
             backend: Shared OMDb HTTP backend (typically the same
-                instance that backs :class:`IMDbClient` so both façades
+                instance that backs :class:`IMDbClient` so both facades
                 draw from a single rate-limit / circuit-breaker
                 budget).
         """

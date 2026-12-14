@@ -66,8 +66,8 @@ def _normalize_key(name: str) -> str:
     Applies NFC Unicode normalization, folds the NTFS/macFUSE U+F025 stand-in to
     « ? », lowercases, and strips whitespace.
     NFC is required because staging (APFS/HFS) and NTFS disks may store
-    the same visual name with different byte sequences (e.g. ``è`` as
-    precomposed U+00E8 vs. decomposed ``e`` + U+0300). Without
+    the same visual name with different byte sequences (e.g. ``e`` with a grave
+    accent as precomposed U+00E8 vs. decomposed ``e`` + U+0300). Without
     normalization the index would grow two keys for the same show.
 
     Args:

@@ -32,6 +32,7 @@ _SE_PATTERNS = [
     re.compile(r"(\d{1,2})x(\d{1,3})"),
     # Spelled out, French or English, accented or not: "Saison 1 Épisode 4",
     # "Season.01.Episode.04". Some web releases name episodes this way only.
+    # french-ok: matches French release titles
     re.compile(r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,3})", re.IGNORECASE),
 ]
 
@@ -139,7 +140,7 @@ def _file_season(name: str) -> int | None:
 
 
 def _normalize_marker_text(text: str) -> str:
-    """Lowercase + strip accents so 'Intégrale' matches the ascii 'integrale'."""
+    """Lowercase + strip accents so an accented marker matches its ascii form (``integrale``)."""
     import unicodedata
 
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()

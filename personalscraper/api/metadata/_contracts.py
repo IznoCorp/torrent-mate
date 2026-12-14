@@ -2,7 +2,7 @@
 
 Decomposes the historical monolithic ``MetadataProvider`` Protocol
 (``api/metadata/_base.py``) into 11 single-purpose, ``@runtime_checkable``
-protocols. Each concrete provider — TVDB, TMDB, IMDb façade, RT façade —
+protocols. Each concrete provider — TVDB, TMDB, IMDb facade, RT facade —
 composes only the capabilities it actually implements (DESIGN §4
 "Composition par client").
 
@@ -13,7 +13,7 @@ This unlocks ``isinstance(provider, RatingProvider)`` checks in helpers
 
 One capability is **new** — it does not derive from a method on the
 legacy ``MetadataProvider`` — and exists to support the multi-provider IDs
-work (DESIGN §3 "Hiérarchie scrape canonique") :
+work (DESIGN §3 "Canonical scrape hierarchy") :
 
 - :class:`IDValidator` — re-validate a provider-side ID against an
   expected title / year tuple (Q5=B revalidation rule).
@@ -32,7 +32,7 @@ now expose **only** the typed capability surface — the legacy public
 ``get_details`` / ``get_season`` names were removed (API-TRANSPORT-04), so
 ``isinstance`` checks are honest. Two method names survive but are NOT
 capability duplicates: ``get_notations`` is the internal rating-backend
-method on ``OMDbAdapter`` / ``TraktClient`` that the IMDb / RT façades wrap
+method on ``OMDbAdapter`` / ``TraktClient`` that the IMDb / RT facades wrap
 into :class:`RatingProvider`, and ``OMDbAdapter.get_details`` is the
 backend detail fetch with no capability twin.
 """

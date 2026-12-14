@@ -284,8 +284,8 @@ def _build_provenance_movie_resolver(config: Config) -> "Callable[[Path], int | 
 def _build_followed_ids(config: Config) -> dict[str, frozenset[tuple[str, int]]]:
     """Read the provider ids the operator follows or grabbed, keyed by media kind.
 
-    A download the operator follows can tie with same-titled entries (L'Odyssée
-    2026-12-12: three « The Odyssey » 2026 at 1.0); these ids let the scrape take
+    A download the operator follows can tie with same-titled entries (the Odyssey
+    case, 2026-12-12: three « The Odyssey » 2026 at 1.0); these ids let the scrape take
     the followed one instead of queuing a decision. Sources: the ACTIVE follows
     and the ``grabbed`` wanted rows (a grab with no provenance row still names
     its media).

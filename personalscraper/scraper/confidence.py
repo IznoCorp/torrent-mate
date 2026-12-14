@@ -1,4 +1,4 @@
-"""Confidence scoring and matching for media title identification (public façade).
+"""Confidence scoring and matching for media title identification (public facade).
 
 This module is the stable import surface for scraper matching. The
 implementation is split across three cohesive modules:
@@ -13,7 +13,7 @@ implementation is split across three cohesive modules:
 Everything those modules expose is re-exported here so existing callers and
 test suites keep importing (and monkeypatching) ``personalscraper.scraper.
 confidence.<name>`` unchanged. Only the interactive ``prompt_user_choice``
-selector lives directly in this façade.
+selector lives directly in this facade.
 
 The media_processor from text_utils handles French accent stripping via NFD
 decomposition — critical because rapidfuzz default_process does NOT strip

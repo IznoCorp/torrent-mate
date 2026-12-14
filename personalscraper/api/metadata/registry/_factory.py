@@ -240,8 +240,8 @@ def build_providers(
 
 _NO_CIRCUIT_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "imdb",  # façade over shared OMDbAdapter circuit
-        "rotten_tomatoes",  # façade over shared OMDbAdapter circuit
+        "imdb",  # facade over shared OMDbAdapter circuit
+        "rotten_tomatoes",  # facade over shared OMDbAdapter circuit
     }
 )
 
@@ -266,7 +266,7 @@ def _eligible(provider: object) -> bool:
     Providers without a ``.circuit`` attribute fall into four categories,
     only three of which are accepted:
 
-    1. **Documented no-circuit providers** (IMDb / RottenTomatoes façades
+    1. **Documented no-circuit providers** (IMDb / RottenTomatoes facades
        whose circuit lives on the shared OMDbAdapter backend) — allowed.
     2. **Lazy-circuit providers** (classes with
        ``_registry_lazy_circuit: ClassVar[bool] = True``) — allowed
