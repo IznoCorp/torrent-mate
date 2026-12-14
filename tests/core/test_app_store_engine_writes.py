@@ -200,7 +200,7 @@ def test_an_older_store_is_brought_to_the_head_by_the_writer(tmp_path: Path) -> 
 
     writer = connect_for_write(db)
     try:
-        assert writer.execute("PRAGMA user_version").fetchone()[0] == 27
+        assert writer.execute("PRAGMA user_version").fetchone()[0] == 28
         assert writer.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0] == 0
     finally:
         writer.close()
