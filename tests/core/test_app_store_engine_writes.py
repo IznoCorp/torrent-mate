@@ -66,16 +66,15 @@ def test_the_three_writes_of_the_engine_alone_are_read_by_the_history(tmp_path: 
 
     with RunHistoryIndex(db).reader() as reader:
         assert reader.run_outcome("run-engine") == "success"
-    conn = sqlite3.connect(db)
-    try:
-        assert conn.execute("SELECT staging_path, status FROM scrape_decision").fetchall() == [
-            ("/staging/Engine (2020)", "pending")
-        ]
-        assert conn.execute("SELECT op, path, actor, run_uid FROM destructive_op").fetchall() == [
-            ("delete", "/disk/Engine (2020)", "engine", "run-engine")
-        ]
-    finally:
-        conn.close()
+    # The decision and the destruction too: the application's own reads, never a SELECT of the test's.
+    from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415 — after the child ran
+    from personalscraper.indexer.destructive_journal import list_recent  # noqa: PLC0415
+
+    decision = DecisionRecords(db).of_folder("/staging/Engine (2020)")
+    assert decision is not None and (decision.status, decision.extracted_title) == ("pending", "Engine")
+    assert [(row["op"], row["path"], row["actor"], row["run_uid"]) for row in list_recent(db)] == [
+        ("delete", "/disk/Engine (2020)", "engine", "run-engine")
+    ]
 
 
 def test_a_store_held_by_another_process_delays_a_journal_line_and_loses_none(tmp_path: Path) -> None:
