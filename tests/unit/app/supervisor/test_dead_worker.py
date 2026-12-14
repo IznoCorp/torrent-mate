@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.supervisor import ORPHAN_SWEEP_INTERVAL_S, S
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -318,7 +319,7 @@ class TestAWorkerGoneWhileItsChildLives:
         """Adopted worker and child both gone, the row finalized: settled from the row, never ``killed``."""
         uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
         machine.open_row(uid, pid)
-        PipelineRunWriter(machine.library).finalize(uid, closed_as)
+        PipelineRunWriter(machine.history).finalize(uid, closed_as)
         machine.alive.discard(pid)
         machine.alive.discard(_CHILD_PID)
 
@@ -326,6 +327,24 @@ class TestAWorkerGoneWhileItsChildLives:
 
         assert machine.settlement(uid) == (RequestState.SETTLED, settled)
         assert machine.row(uid)[0] == closed_as
+
+    def test_an_unreadable_history_leaves_the_adopted_request_to_the_usual_judgment(
+        self, machine: _Machine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``app.db`` unreadable when the child is gone: the tick goes on and nothing is settled ``killed``."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.open_row(uid, pid)
+        machine.alive.discard(pid)
+        machine.alive.discard(_CHILD_PID)
+
+        def _unreadable(_request: object) -> str | None:
+            raise RunHistoryUnavailable("app.db is locked")
+
+        monkeypatch.setattr(machine.supervisor, "_row_outcome", _unreadable)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) != (RequestState.SETTLED, Settlement.KILLED)
 
     def test_a_worker_gone_with_no_child_is_settled_as_before(self, machine: _Machine) -> None:
         """No child recorded: the gone worker's request is ``interrupted`` at once, as it always was."""
