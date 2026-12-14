@@ -19,6 +19,7 @@ from personalscraper.app.reprise.source import LeftBehind
 from personalscraper.commands.library.audit import ReconcileSample
 from personalscraper.core.unread import UnreadReason
 from personalscraper.i18n import Language, _catalogue
+from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReasonCode
@@ -31,6 +32,7 @@ _FRONTEND_FR = DESIGN_SRC / "i18n" / "fr.json"
 # a coded namespace declares the pair here and ships a key per member.
 CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_refusals": RefusalCode,
+    "cli_failures": IndexerFailure,
     "cli_core.step": StepCode,
     "cli_library.issue": ScanIssue,
     "cli_library.validation": ValidationFinding,
@@ -265,7 +267,7 @@ def test_no_markup_in_the_words() -> None:
                 assert not any(marker in text for marker in _MARKUP), f"{language}/{namespace}.{key}: {text!r}"
 
 
-_CONVERTED_NAMESPACES = ("cli_core", "cli_trailers", "cli_web", "cli_maintenance")
+_CONVERTED_NAMESPACES = ("cli_core", "cli_failures", "cli_maintenance", "cli_trailers", "cli_web")
 
 
 def _orphan_keys(namespace: str, sources: list[str], coded: set[str]) -> list[str]:
@@ -380,6 +382,7 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
     "cli_trailers": frozenset({"column.type"}),
     "cli_maintenance": frozenset(),
     "cli_web": frozenset(),
+    "cli_failures": frozenset(),
 }
 
 

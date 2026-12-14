@@ -9,6 +9,7 @@ import typer
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import t
+from personalscraper.indexer.failures import failure_words
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.cli")
@@ -329,7 +330,7 @@ def library_verify_command(
             try:
                 filtered_disks = filter_disks(disks, disk)
             except IndexerConfigError as exc:
-                typer.echo(str(exc), err=True)
+                typer.echo(failure_words(exc), err=True)
                 return 2
 
             gen_row = conn.execute("SELECT MAX(scan_generation) FROM media_file").fetchone()
@@ -425,7 +426,7 @@ def library_search_command(
             try:
                 items = execute(conn, query_str, limit=limit)
             except QueryError as exc:
-                typer.echo(str(exc), err=True)
+                typer.echo(t("cli_failures.query_invalid", error=str(exc)), err=True)
                 return 2, []
 
             rows: list[dict[str, object]] = []

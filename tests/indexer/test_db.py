@@ -346,3 +346,33 @@ class TestMacFuseNtfsRejection:
                 open_db(db_path, event_bus=EventBus())
 
         assert str(resolved_tmp) in str(exc_info.value.mount_point)
+
+
+class TestFailuresCarryCodesAndFacts:
+    """The errors ``open_db`` and ``indexer_lock`` raise carry a code and their facts, and keep their text."""
+
+    def test_live_lock_error_carries_the_pid_and_the_lock_code(self, tmp_path: Path) -> None:
+        """A live lock raises ``IndexerLockError`` whose ``code`` and ``facts`` name the holder."""
+        from personalscraper.indexer.failures import IndexerFailure
+
+        db_path = tmp_path / "test.db"
+        with indexer_lock(db_path, timeout=0):
+            with pytest.raises(IndexerLockError) as raised:
+                with indexer_lock(db_path, timeout=0):
+                    pass  # pragma: no cover
+        assert raised.value.code == IndexerFailure.LOCK_HELD
+        assert raised.value.facts == {"pid": os.getpid()}
+        assert str(raised.value) == f"Indexer writer lock held by PID {os.getpid()}"
+
+    def test_corrupt_database_error_carries_both_paths(self, tmp_path: Path) -> None:
+        """A malformed file raises ``IndexerCorruptError`` carrying the database and its quarantine path."""
+        from personalscraper.indexer.failures import IndexerFailure
+
+        db_path = tmp_path / "test.db"
+        db_path.write_text("this is not a sqlite database")
+        with pytest.raises(IndexerCorruptError) as raised:
+            open_db(db_path, event_bus=EventBus())
+        assert raised.value.code == IndexerFailure.CORRUPT
+        assert raised.value.facts["db_path"] == str(db_path)
+        assert raised.value.facts["quarantine_path"] == str(raised.value.quarantine_path)
+        assert str(raised.value).startswith(f"Database at {db_path} is corrupt; quarantined to ")

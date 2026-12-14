@@ -60,7 +60,7 @@ __all__ = [
 TOMBSTONE_REASON: Final[str] = "media_deleted"
 
 #: The longest a request waits for one section's scan to end, in seconds: the deletion
-#: holds ``pipeline.lock`` meanwhile.
+#: holds its folders' locks meanwhile.
 PLEX_SCAN_WAIT_S: Final[float] = 30.0
 
 #: The pause before the first read of a section's scan state: Plex starts a requested scan

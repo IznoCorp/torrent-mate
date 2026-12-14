@@ -91,7 +91,7 @@ def info_providers(
             language=ctx.obj.config.scraper.language,
         )
     except RegistryConfigError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(t("cli_failures.registry_config", error=str(exc)), err=True)
         raise typer.Exit(code=1) from exc
 
     try:

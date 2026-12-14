@@ -6,6 +6,8 @@ requirement, the same refusal, and nothing opened, locked or reserved before it.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pytest
@@ -71,17 +73,17 @@ def test_a_reader_without_library_read_is_refused_before_the_index_opens(world: 
 
 
 def test_the_system_under_a_no_delete_ceiling_never_deletes(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``instance.forbidden_write``: ``pipeline.lock`` is not taken and the folder stays."""
+    """``instance.forbidden_write``: no folder lock is taken and the folder stays."""
     _, folder = shelf.movie("Movie (2020)", "11")
     locked: list[Path] = []
-    real_acquire = library_service.acquire_pipeline_lock
+    real_hold = library_service.library_folders_lock
 
-    def recording_acquire(lock_file: Path, *args: object, **kwargs: object) -> bool:
-        """Record the lock asked, then take it as the service would."""
-        locked.append(lock_file)
-        return real_acquire(lock_file, *args, **kwargs)  # type: ignore[arg-type]
+    def recording_hold(folders: Iterable[Path], *args: object, **kwargs: object) -> AbstractContextManager[None]:
+        """Record the folders asked, then take them as the service would."""
+        locked.extend(folders)
+        return real_hold(folders, *args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(library_service, "acquire_pipeline_lock", recording_acquire)
+    monkeypatch.setattr(library_service, "library_folders_lock", recording_hold)
     system = Actor.system(_NO_DELETE_CEILING, account_id="owner", name="Owner")
 
     with pytest.raises(AppForbidden) as refused:
