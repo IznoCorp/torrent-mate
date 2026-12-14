@@ -10,6 +10,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from typing import TYPE_CHECKING
 
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.nfo import _movie_nfo_path
@@ -56,7 +57,7 @@ class Streamdetails:
                 name="streamdetails",
                 passed=has_sd,
                 severity=Severity.WARNING,
-                message="" if has_sd else "No <streamdetails> in NFO",
+                message="" if has_sd else t("cli_verify.streamdetails.missing", tag="<streamdetails>"),
             )
         ]
 

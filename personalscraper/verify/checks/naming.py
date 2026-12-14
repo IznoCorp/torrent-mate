@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from personalscraper.i18n import t
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -44,9 +45,9 @@ class DirNaming:
         title = ctx.media_dir.name
         matched = bool(_DIR_PATTERN.match(title))
         if ctx.media_type == "movie":
-            message = f"Directory name '{title}' doesn't match 'Title (Year)' format" if not matched else ""
+            message = t("cli_verify.dir_naming.movie_mismatch", name=title) if not matched else ""
         else:
-            message = f"'{title}' doesn't match 'Title (Year)'" if not matched else ""
+            message = t("cli_verify.dir_naming.tvshow_mismatch", name=title) if not matched else ""
         return [
             CheckResult(
                 name="dir_naming",

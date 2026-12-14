@@ -22,6 +22,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from typing import TYPE_CHECKING
 
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
     from personalscraper.verify.checks.base import CheckContext
 
 log = get_logger("verify.checks.provider_ids")
+
+
+# The command the secondary-id warning suggests; one name for both languages' sentences.
+BACKFILL_COMMAND = "personalscraper indexer backfill-ids"
 
 
 @register_check
@@ -60,7 +65,7 @@ class EpisodeNfo:
                 name="episode_nfo",
                 passed=len(episode_nfos) > 0,
                 severity=Severity.WARNING,
-                message="" if episode_nfos else "No episode NFO files found",
+                message="" if episode_nfos else t("cli_verify.episode_nfo.none_found"),
             )
         ]
 
@@ -125,7 +130,13 @@ class EpisodeCanonicalUniqueidPresent:
                 passed=not missing,
                 severity=Severity.ERROR,
                 message=(
-                    f'Missing <uniqueid type="{canonical_family}"> on: {", ".join(missing[:3])}' if missing else ""
+                    t(
+                        "cli_verify.episode_canonical_uniqueid_present.missing",
+                        tag=f'<uniqueid type="{canonical_family}">',
+                        names=", ".join(missing[:3]),
+                    )
+                    if missing
+                    else ""
                 ),
             )
         ]
@@ -187,8 +198,12 @@ class EpisodeXrefSecondaryIdPresent:
                 passed=not missing,
                 severity=Severity.WARNING,
                 message=(
-                    f'Missing xref <uniqueid type="{secondary}"> on: {", ".join(missing[:3])}; '
-                    "consider 'personalscraper indexer backfill-ids'"
+                    t(
+                        "cli_verify.episode_xref_secondary_id_present.missing",
+                        tag=f'<uniqueid type="{secondary}">',
+                        names=", ".join(missing[:3]),
+                        command=BACKFILL_COMMAND,
+                    )
                     if missing
                     else ""
                 ),
@@ -240,7 +255,11 @@ class EpisodeXrefImdbIdPresent:
                 name="episode_xref_imdb_id_present",
                 passed=not missing,
                 severity=Severity.WARNING,
-                message=(f"Missing IMDb uniqueid on: {', '.join(missing[:3])}" if missing else ""),
+                message=(
+                    t("cli_verify.episode_xref_imdb_id_present.missing", names=", ".join(missing[:3]))
+                    if missing
+                    else ""
+                ),
             )
         ]
 

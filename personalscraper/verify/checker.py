@@ -16,11 +16,13 @@ from pathlib import Path
 
 from personalscraper.conf.models.config import Config
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.text_utils import _NTFS_ILLEGAL
 from personalscraper.verify.checks import registry
 from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckStage, Severity
+from personalscraper.verify.checks.provider_ids import BACKFILL_COMMAND
 
 log = get_logger("verify.checker")
 
@@ -186,7 +188,15 @@ class MediaChecker:
             name="episode_canonical_uniqueid_present",
             passed=not missing,
             severity=Severity.ERROR,
-            message=(f'Missing <uniqueid type="{canonical_family}"> on: {", ".join(missing[:3])}' if missing else ""),
+            message=(
+                t(
+                    "cli_verify.episode_canonical_uniqueid_present.missing",
+                    tag=f'<uniqueid type="{canonical_family}">',
+                    names=", ".join(missing[:3]),
+                )
+                if missing
+                else ""
+            ),
         )
 
     def _check_episode_xref_secondary_id_present(
@@ -231,8 +241,12 @@ class MediaChecker:
             passed=not missing,
             severity=Severity.WARNING,
             message=(
-                f'Missing xref <uniqueid type="{secondary}"> on: {", ".join(missing[:3])}; '
-                "consider 'personalscraper indexer backfill-ids'"
+                t(
+                    "cli_verify.episode_xref_secondary_id_present.missing",
+                    tag=f'<uniqueid type="{secondary}">',
+                    names=", ".join(missing[:3]),
+                    command=BACKFILL_COMMAND,
+                )
                 if missing
                 else ""
             ),
@@ -264,7 +278,9 @@ class MediaChecker:
             name="episode_xref_imdb_id_present",
             passed=not missing,
             severity=Severity.WARNING,
-            message=(f"Missing IMDb uniqueid on: {', '.join(missing[:3])}" if missing else ""),
+            message=(
+                t("cli_verify.episode_xref_imdb_id_present.missing", names=", ".join(missing[:3])) if missing else ""
+            ),
         )
 
     # --- NTFS safety helpers ---
@@ -288,8 +304,10 @@ class MediaChecker:
 
         if illegal_files:
             sample = ", ".join(illegal_files[:3])
-            suffix = f" (+{len(illegal_files) - 3} more)" if len(illegal_files) > 3 else ""
-            message = f"NTFS-illegal filenames: {sample}{suffix}"
+            if len(illegal_files) > 3:
+                message = t("cli_verify.ntfs_safe_names.found_more", names=sample, more=len(illegal_files) - 3)
+            else:
+                message = t("cli_verify.ntfs_safe_names.found", names=sample)
         else:
             message = ""
 
@@ -369,7 +387,7 @@ class MediaChecker:
             name="no_duplicate_videos",
             passed=passed,
             severity=Severity.ERROR,
-            message="" if passed else f"Multiple video files at root: {filenames}",
+            message="" if passed else t("cli_verify.no_duplicate_videos.several", files=str(filenames)),
         )
 
     @staticmethod

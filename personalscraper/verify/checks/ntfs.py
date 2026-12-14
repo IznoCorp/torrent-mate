@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from personalscraper.i18n import t
 from personalscraper.text_utils import _NTFS_ILLEGAL
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
@@ -47,8 +48,10 @@ class NtfsSafeNames:
 
         if illegal_files:
             sample = ", ".join(illegal_files[:3])
-            suffix = f" (+{len(illegal_files) - 3} more)" if len(illegal_files) > 3 else ""
-            message = f"NTFS-illegal filenames: {sample}{suffix}"
+            if len(illegal_files) > 3:
+                message = t("cli_verify.ntfs_safe_names.found_more", names=sample, more=len(illegal_files) - 3)
+            else:
+                message = t("cli_verify.ntfs_safe_names.found", names=sample)
         else:
             message = ""
 

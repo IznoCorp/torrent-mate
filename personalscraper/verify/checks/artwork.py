@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from personalscraper.core.artwork_naming import artwork_status
+from personalscraper.i18n import t
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
@@ -69,9 +70,9 @@ class PosterPresent:
         if ctx.media_type == "movie":
             parsed_title = _parsed_movie_title(ctx)
             poster_name = ctx.patterns.format("movie_poster", Title=parsed_title)
-            message = f"Poster not found: {poster_name}" if not exists else ""
+            message = t("cli_verify.poster_present.not_found_movie", name=poster_name) if not exists else ""
         else:
-            message = "poster.jpg not found" if not exists else ""
+            message = t("cli_verify.poster_present.not_found_tvshow") if not exists else ""
         return [
             CheckResult(
                 name="poster_present",
@@ -106,7 +107,7 @@ class PosterPresent:
                     name="poster_present",
                     passed=False,
                     severity=Severity.ERROR,
-                    message="Poster missing (from index)",
+                    message=t("cli_verify.poster_present.missing_from_index"),
                 )
             ]
         return []
@@ -142,9 +143,9 @@ class ArtworkLandscape:
         if ctx.media_type == "movie":
             parsed_title = _parsed_movie_title(ctx)
             landscape_name = ctx.patterns.format("movie_landscape", Title=parsed_title)
-            message = f"Landscape not found: {landscape_name}" if not exists else ""
+            message = t("cli_verify.artwork_landscape.not_found_movie", name=landscape_name) if not exists else ""
         else:
-            message = "landscape.jpg not found" if not exists else ""
+            message = t("cli_verify.artwork_landscape.not_found_tvshow") if not exists else ""
         return [
             CheckResult(
                 name="artwork_landscape",
@@ -181,7 +182,7 @@ class ArtworkLandscape:
                     name="artwork_landscape",
                     passed=False,
                     severity=Severity.WARNING,
-                    message="Landscape missing (from index)",
+                    message=t("cli_verify.artwork_landscape.missing_from_index"),
                 )
             ]
         return []
@@ -228,7 +229,7 @@ class SeasonPosters:
                         name="season_posters",
                         passed=False,
                         severity=Severity.WARNING,
-                        message=f"Missing {poster_name}",
+                        message=t("cli_verify.season_posters.missing", name=poster_name),
                     )
                 )
         if not results:

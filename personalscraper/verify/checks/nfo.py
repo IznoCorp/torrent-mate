@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
@@ -81,11 +82,11 @@ class NfoPresent:
             nfo_path = _movie_nfo_path(ctx)
             nfo_name = nfo_path.name
             nfo_exists = nfo_path.exists()
-            message = f"NFO not found: {nfo_name}" if not nfo_exists else ""
+            message = t("cli_verify.nfo_present.not_found_movie", name=nfo_name) if not nfo_exists else ""
         else:
             nfo_path = _tvshow_nfo_path(ctx)
             nfo_exists = nfo_path.exists()
-            message = "tvshow.nfo not found" if not nfo_exists else ""
+            message = t("cli_verify.nfo_present.not_found_tvshow") if not nfo_exists else ""
         return [
             CheckResult(
                 name="nfo_present",
@@ -112,7 +113,7 @@ class NfoPresent:
                     name="nfo_present",
                     passed=False,
                     severity=Severity.ERROR,
-                    message="NFO missing (from index)",
+                    message=t("cli_verify.nfo_present.missing_from_index"),
                 )
             ]
         return []  # "valid", "invalid", or NULL → not flagged by this check
@@ -151,7 +152,9 @@ class NfoValid:
                     name="nfo_valid",
                     passed=bool(nfo_valid),
                     severity=Severity.ERROR,
-                    message="" if nfo_valid else "NFO missing <title> or <year>",
+                    message=""
+                    if nfo_valid
+                    else t("cli_verify.nfo_valid.movie_incomplete", title_tag="<title>", year_tag="<year>"),
                 )
             ]
         else:
@@ -166,7 +169,7 @@ class NfoValid:
                     name="nfo_valid",
                     passed=tv_valid,
                     severity=Severity.ERROR,
-                    message="" if tv_valid else "tvshow.nfo invalid or missing <title>",
+                    message="" if tv_valid else t("cli_verify.nfo_valid.tvshow_invalid", title_tag="<title>"),
                 )
             ]
 
@@ -187,7 +190,7 @@ class NfoValid:
                     name="nfo_valid",
                     passed=False,
                     severity=Severity.ERROR,
-                    message="NFO invalid (from index)",
+                    message=t("cli_verify.nfo_valid.invalid_from_index"),
                 )
             ]
         return []
@@ -228,7 +231,9 @@ class NfoIds:
                     name="nfo_ids",
                     passed=has_both,
                     severity=Severity.ERROR if not has_any else Severity.WARNING,
-                    message="" if has_both else f"Missing IDs: tmdb={has_tmdb}, imdb={has_imdb}",
+                    message=""
+                    if has_both
+                    else t("cli_verify.nfo_ids.movie_missing", tmdb=str(has_tmdb), imdb=str(has_imdb)),
                 )
             ]
         else:
@@ -243,7 +248,7 @@ class NfoIds:
                     name="nfo_ids",
                     passed=has_tvdb,
                     severity=Severity.ERROR,
-                    message="" if has_tvdb else "No TVDB or TMDB uniqueid",
+                    message="" if has_tvdb else t("cli_verify.nfo_ids.tvshow_missing"),
                 )
             ]
 

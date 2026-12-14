@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+from personalscraper.i18n import t
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -52,7 +53,7 @@ class NoDuplicateVideos:
                 name="no_duplicate_videos",
                 passed=passed,
                 severity=Severity.ERROR,
-                message="" if passed else f"Multiple video files at root: {filenames}",
+                message="" if passed else t("cli_verify.no_duplicate_videos.several", files=str(filenames)),
             )
         ]
 

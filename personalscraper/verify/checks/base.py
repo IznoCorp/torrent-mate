@@ -10,7 +10,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import Enum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -37,6 +37,40 @@ class CheckStage(Enum):
     DISPATCH = "dispatch"
 
 
+class CheckName(StrEnum):
+    """The name of every DISPATCH-stage check: the closed set their descriptions are worded by.
+
+    ``library-validate --list-checks`` words a check's description with ``t_code`` over this set
+    (``cli_verify.description.<name>``). The registry's ``CheckSpec.description`` stays the
+    developer's English line, which the web enumeration serves as it is. A check added to the
+    DISPATCH roster without a member here is caught by ``tests/verify/test_verify_i18n.py``.
+    """
+
+    CATEGORY = "category"
+    NTFS_SAFE_NAMES = "ntfs_safe_names"
+    NFO_PRESENT = "nfo_present"
+    NFO_VALID = "nfo_valid"
+    NFO_IDS = "nfo_ids"
+    EPISODE_NFO = "episode_nfo"
+    EPISODE_CANONICAL_UNIQUEID_PRESENT = "episode_canonical_uniqueid_present"
+    EPISODE_XREF_SECONDARY_ID_PRESENT = "episode_xref_secondary_id_present"
+    EPISODE_XREF_IMDB_ID_PRESENT = "episode_xref_imdb_id_present"
+    STREAMDETAILS = "streamdetails"
+    POSTER_PRESENT = "poster_present"
+    ARTWORK_LANDSCAPE = "artwork_landscape"
+    SEASON_POSTERS = "season_posters"
+    NO_DUPLICATE_VIDEOS = "no_duplicate_videos"
+    DIR_NAMING = "dir_naming"
+    VIDEO_PRESENT = "video_present"
+    NOT_SAMPLE = "not_sample"
+    NO_EMPTY_DIRS = "no_empty_dirs"
+    SEASON_STRUCTURE = "season_structure"
+    EPISODE_RENAMED = "episode_renamed"
+    MOVIE_VIDEO_RENAMED = "movie_video_renamed"
+    ROOT_VIDEO_FILES = "root_video_files"
+    NO_ARCHIVE_FILES = "no_archive_files"
+
+
 class Severity(Enum):
     """Check result severity level.
 
@@ -57,7 +91,8 @@ class CheckResult:
         name: Check identifier (e.g. "nfo_present", "category").
         passed: Whether the check passed.
         severity: ERROR (blocking) or WARNING (informational).
-        message: Human-readable description of the issue.
+        message: Human-readable description of the issue, worded through the catalogue
+            (``cli_verify``) in the language the process speaks; ``name`` is its stable code.
         fixable: Whether the issue can be auto-corrected.
     """
 
