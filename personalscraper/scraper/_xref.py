@@ -14,11 +14,11 @@ Four responsibilities are bundled here :
   ``api_episodes`` payload, never overwriting an existing value
   (DESIGN §3 cross-contamination guard).
 - :func:`family_to_client` — map a provider family name to the wired
-  client / façade (or ``None``). Shared family→client resolver the TV
+  client / facade (or ``None``). Shared family→client resolver the TV
   and movie services feed into :func:`resolve_external_ids`.
 - :func:`resolve_external_ids` — series / movie level Q5=B
   re-validation : for every non-canonical family, ask the
-  corresponding façade's ``validate_id`` ; drop the ID on rejection.
+  corresponding facade's ``validate_id`` ; drop the ID on rejection.
   Bundles the IMDb / Rotten-Tomatoes rating fetch in the same pass.
 - :func:`augment_episode_nfo_with_xref` — recovery for NFOs already on
   disk : append xref ``<uniqueid>`` rows without touching the
@@ -49,7 +49,7 @@ def safe_get_rating(client: Any, provider_id: str) -> list[Notations]:
     Raises:
         OmdbQuotaExhausted: Propagated unchanged so the caller can stop
             the rating pass entirely. Swallowing it here would defeat
-            the OMDB façade re-raise discipline — every subsequent row
+            the OMDB facade re-raise discipline — every subsequent row
             would burn another HTTP round-trip on a known-dead quota.
     """
     from personalscraper.api.metadata.omdb import OmdbQuotaExhausted  # noqa: PLC0415
@@ -135,7 +135,7 @@ def family_to_client(
     registry: Any,
     imdb_client: Any | None,
 ) -> Any | None:
-    """Map a provider family name to the wired client / façade (or ``None``).
+    """Map a provider family name to the wired client / facade (or ``None``).
 
     Shared body for both the TV and movie scrape services — the single
     family→client resolver that :func:`resolve_external_ids` is fed with
@@ -150,16 +150,16 @@ def family_to_client(
             ``"imdb"``.
         registry: The provider registry owning the canonical
             ``"tmdb"`` / ``"tvdb"`` providers.
-        imdb_client: The optional IMDb façade, or ``None`` when it is not
+        imdb_client: The optional IMDb facade, or ``None`` when it is not
             wired in the current setup.
 
     Returns:
-        The wired client / façade for ``family``, or ``None`` when the
-        family is unknown or its façade is not wired.
+        The wired client / facade for ``family``, or ``None`` when the
+        family is unknown or its facade is not wired.
     """
     from personalscraper.api.metadata.registry._errors import UnknownProviderError  # noqa: PLC0415
 
-    # ``imdb`` / ``rotten_tomatoes`` remain optional companion façades
+    # ``imdb`` / ``rotten_tomatoes`` remain optional companion facades
     # injected by other call sites ; the registry currently only owns the
     # canonical "tmdb"/"tvdb" providers (Phase 1 scope).
     if family in {"tmdb", "tvdb"}:
@@ -194,13 +194,13 @@ def resolve_external_ids(
 
     Shared body for both the TV and movie service mixins. The mixin
     methods supply the family→client mapping and the IMDb / RT clients
-    (or ``None`` when the façade is not wired in the current setup).
+    (or ``None`` when the facade is not wired in the current setup).
 
     Raises:
         OmdbQuotaExhausted: Propagated from :meth:`validate_id` or
             :func:`safe_get_rating` when the OMDb daily quota is gone.
             The scrape loop is the right level to disable the IMDb / RT
-            façades for the remainder of the run — silently swallowing
+            facades for the remainder of the run — silently swallowing
             here would waste an HTTP round-trip per remaining family.
     """
     from personalscraper.api.metadata.omdb import OmdbQuotaExhausted  # noqa: PLC0415
@@ -301,10 +301,10 @@ def _effective_ids(
 
     The canonical family is always kept. A non-canonical family is:
 
-    - **kept** when its façade CONFIRMED it (present in ``trusted``);
-    - **dropped** when a wired façade was consulted but did not confirm it —
-      rejected or errored (DESIGN §5 error table: *id non-écrit*);
-    - **kept UNVALIDATED** when no façade is wired for it (``fam_to_client``
+    - **kept** when its facade CONFIRMED it (present in ``trusted``);
+    - **dropped** when a wired facade was consulted but did not confirm it —
+      rejected or errored (DESIGN §5 error table: *id not written*);
+    - **kept UNVALIDATED** when no facade is wired for it (``fam_to_client``
       returns ``None`` — the OMDb-absent *skip silencieux* path — or a client with
       no ``validate_id``), so a working
       library's IMDb ids survive when ``OMDB_API_KEY`` is not provisioned.
@@ -326,7 +326,7 @@ def _effective_ids(
         if family == canonical_provider or family in trusted:
             effective[family] = provider_id
             continue
-        # Not confirmed. Drop only when a façade existed to attempt validation
+        # Not confirmed. Drop only when a facade existed to attempt validation
         # (rejected/errored → not written). No wired facade, or one that cannot
         # validate, means the id was never checked, so keep it unvalidated
         # rather than silently losing it.
@@ -374,11 +374,11 @@ def run_external_ids_pass(
         canonical_provider: The match's canonical family (``"tmdb"`` for movies,
             usually ``"tvdb"`` for TV) — never re-validated, never dropped.
         ids: The ``{family: provider_id}`` map extracted from the confirmed match.
-        expected_title: Title the façades re-validate the ids against.
-        expected_year: Year the façades re-validate the ids against (or ``None``).
+        expected_title: Title the facades re-validate the ids against.
+        expected_year: Year the facades re-validate the ids against (or ``None``).
         registry: The provider registry owning the canonical providers.
-        imdb_client: The wired IMDb façade, or ``None`` when OMDb is absent.
-        rt_client: The wired Rotten-Tomatoes façade, or ``None`` when OMDb absent.
+        imdb_client: The wired IMDb facade, or ``None`` when OMDb is absent.
+        rt_client: The wired Rotten-Tomatoes facade, or ``None`` when OMDb absent.
         base_notation: The canonical-provider rating to prepend to the NFO's
             ratings block, or ``None`` when the payload carried no rating.
 

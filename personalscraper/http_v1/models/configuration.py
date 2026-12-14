@@ -1,4 +1,4 @@
-"""Réglages as the wire carries it (K8-G6, G7, G11): keys, values and facts, no word."""
+"""Settings as the wire carries it (K8-G6, G7, G11): keys, values and facts, no word."""
 
 from __future__ import annotations
 

@@ -6,7 +6,7 @@ from personalscraper.conf.models._base import _StrictModel
 
 
 class VideoPrefs(_StrictModel):
-    """Préférences vidéo (reprend les champs de l'ancien VideoPreferences).
+    """Video preferences (carries the fields of the former VideoPreferences).
 
     Attributes:
         preferred_codec: Target codec for recommendations.
@@ -43,7 +43,7 @@ class VideoPrefs(_StrictModel):
 
 
 class AudioPrefs(_StrictModel):
-    """Préférences audio.
+    """Audio preferences.
 
     Attributes:
         profile_priority: Ordered preference for audio profiles.
@@ -53,7 +53,7 @@ class AudioPrefs(_StrictModel):
 
 
 class SubtitlePrefs(_StrictModel):
-    """Préférences subtitles.
+    """Subtitle preferences.
 
     Language codes use ISO 639-2/T (fra, eng, jpn — NOT fre).
 
@@ -65,7 +65,7 @@ class SubtitlePrefs(_StrictModel):
 
 
 class RuleCriteria(_StrictModel):
-    """Critères encoding rule.
+    """Criteria of an encoding rule.
 
     String fields use case-insensitive substring matching. ``tmdb_id``
     uses exact matching. At least one field must be non-None.
@@ -102,7 +102,7 @@ class RuleCriteria(_StrictModel):
 
 
 class EncodingRule(_StrictModel):
-    """Règle d'override encoding (reprend les champs de l'ancien EncodingRule).
+    """Encoding override rule (carries the fields of the former EncodingRule).
 
     Attributes:
         criteria: What to match against.
@@ -132,7 +132,7 @@ class EncodingRule(_StrictModel):
 
 
 class LibraryPrefs(_StrictModel):
-    """Préférences library (reprend la structure de l'ancien library_preferences.json).
+    """Library preferences (carries the structure of the former library_preferences.json).
 
     Attributes:
         video: Video encoding preferences.

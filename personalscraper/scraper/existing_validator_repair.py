@@ -127,7 +127,7 @@ def _dedup_and_move_root_episode(
     patterns: NamingPatterns,
     dry_run: bool,
     allow_synthetic_rename: bool = True,
-) -> bool:
+) -> bool:  # french-ok: the docstring quotes a French title as its example
     """Deduplicate and move a root-level episode into its season directory.
 
     When multiple files match the same ``(season, episode)``, keeps the

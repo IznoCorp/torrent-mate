@@ -6,7 +6,7 @@ the provider synchronously. ``follow detect`` is the single writer (it polls
 the catalog anyway); the web reads the cache lock-free.
 
 Lives in its own module to keep ``store.py`` under the 1000-line ceiling —
-same precedent as ``_watch_store.py`` / ``_wanted_store.py``.
+same pattern as ``_watch_store.py`` / ``_wanted_store.py``.
 """
 
 from __future__ import annotations

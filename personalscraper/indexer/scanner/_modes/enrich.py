@@ -69,7 +69,7 @@ _ITEM_ROOT_SKIP_DIRS: frozenset[str] = frozenset(
         # directory) — same skip rationale.
         "bonus",
         "boni",
-        "inédits",
+        "inédits",  # french-ok: matches French release titles
         "inedits",
         "films",
     }

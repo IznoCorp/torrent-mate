@@ -1,6 +1,6 @@
 """pymediainfo wrapper for the media indexer.
 
-This module provides :class:`MediaInfoWrapper`, a thin façade over the
+This module provides :class:`MediaInfoWrapper`, a thin facade over the
 ``pymediainfo`` library that extracts per-stream metadata from a media file
 and returns typed :class:`~personalscraper.indexer.schema.MediaStreamRow`
 objects.
@@ -115,7 +115,7 @@ _TRACK_TYPE_MAP: dict[str, StreamKind] = {
 
 
 class MediaInfoWrapper:
-    """Thin façade over pymediainfo for extracting per-stream metadata.
+    """Thin facade over pymediainfo for extracting per-stream metadata.
 
     Only files at or above ``min_size_mb`` are parsed; smaller files return
     an empty list immediately without calling ``MediaInfo.parse``.

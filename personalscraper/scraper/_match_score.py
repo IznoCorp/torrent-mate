@@ -222,7 +222,7 @@ def _score_result(
     local_title: str,
     local_year: int | None,
     result: SearchResult,
-) -> float:
+) -> float:  # french-ok: the docstring quotes a French title as its example
     """Score a SearchResult against a local title/year (matching-grade score).
 
     Refines the base WRatio+year :func:`score_match` with two signals, taking

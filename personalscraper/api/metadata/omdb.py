@@ -14,8 +14,8 @@ OMDb particularities:
 name for this client. It is an *internal HTTP backend* shared by the
 :class:`~personalscraper.api.metadata.imdb.IMDbClient` and
 :class:`~personalscraper.api.metadata.rotten_tomatoes.RottenTomatoesClient`
-façades. The scraper layer must not call OMDb directly — it goes
-through the IMDb / RT façades, which expose the business semantics
+facades. The scraper layer must not call OMDb directly — it goes
+through the IMDb / RT facades, which expose the business semantics
 (``get_rating``, ``validate_id``) while sharing a
 single underlying HTTP client (one rate-limit budget, one circuit
 breaker). ``OMDBClient`` is preserved as a backward-compatible alias
@@ -113,7 +113,7 @@ class OmdbQuotaExhausted(ApiError):
 
 
 class OMDbAdapter(MetadataClient):
-    """Internal OMDb HTTP backend shared by the IMDb and Rotten Tomatoes façades.
+    """Internal OMDb HTTP backend shared by the IMDb and Rotten Tomatoes facades.
 
     Authentication via API key as query parameter (apikey=).
     Free tier: 1000 req/day.
@@ -123,7 +123,7 @@ class OMDbAdapter(MetadataClient):
     :class:`~personalscraper.api.metadata.imdb.IMDbClient` and
     :class:`~personalscraper.api.metadata.rotten_tomatoes.RottenTomatoesClient`
     instead (DESIGN §4). A single ``OMDbAdapter`` instance backs both
-    façades so the rate-limit and circuit-breaker budgets stay
+    facades so the rate-limit and circuit-breaker budgets stay
     consolidated.
     """
 
@@ -292,7 +292,7 @@ class OMDbAdapter(MetadataClient):
         Raises:
             OmdbQuotaExhausted: Daily quota exhausted (pre-call or
                 runtime detection). Subclass of :class:`ApiError`. The
-                IMDb and Rotten Tomatoes façades both depend on this
+                IMDb and Rotten Tomatoes facades both depend on this
                 propagation to discriminate "quota gone" from
                 "no rating available" in their ``get_rating`` paths.
             ApiError: Other OMDB / transport failure.

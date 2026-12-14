@@ -1,13 +1,13 @@
-"""Classification pipeline multi-niveaux.
+"""Multi-level classification pipeline.
 
-Priorité (plus fort → plus faible):
-1. NFO ``<category source="personalscraper">X</category>`` — override explicite
-2. ``Config.anime_rule`` — détection anime (ID ou string "animation") + origin JP,
-   évalué AVANT category_rules pour ne pas être masqué par des règles "animation → tv_shows_animation"
-3. ``Config.category_rules`` — patterns user (path, title, genre-string, keyword)
-4. ``Config.genre_mapping`` — ID genre → category_id
+Priority (strongest → weakest):
+1. NFO ``<category source="personalscraper">X</category>`` — explicit override
+2. ``Config.anime_rule`` — anime detection (genre ID or "animation" string) + JP origin,
+   evaluated BEFORE category_rules so it is not masked by "animation → tv_shows_animation" rules
+3. ``Config.category_rules`` — user patterns (path, title, genre-string, keyword)
+4. ``Config.genre_mapping`` — genre ID → category_id
 5. ``default_movies_category`` / ``default_tv_category`` — fallback
-6. ``None`` — caller doit skip + reporter (unreachable en pratique)
+6. ``None`` — the caller must skip and report (unreachable in practice)
 
 Note: The anime_rule runs before category_rules (unlike the conceptual design order)
 because origin-country-gated anime detection is a stronger signal than a generic

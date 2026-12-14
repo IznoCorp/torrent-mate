@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # Provider families recognised by ``external_ids_json``. ``imdb`` is
-# included because the IMDb façade lives alongside TVDB and TMDb in
+# included because the IMDb facade lives alongside TVDB and TMDb in
 # the metadata family ; rating-only providers (Rotten Tomatoes,
 # Metacritic) carry no series ID of their own.
 _ID_FAMILIES: tuple[str, ...] = ("tvdb", "tmdb", "imdb")
@@ -42,7 +42,7 @@ class BackfillGap:
 
     Attributes:
         missing_id_families: Families for which the row has no series ID
-            and whose façade may yet have one. Excludes the canonical
+            and whose facade may yet have one. Excludes the canonical
             family (already authenticated by the scrape).
         missing_rating_sources: Sources for which the row has no
             :class:`Ratings` entry — typically ``"imdb"``,
@@ -109,7 +109,7 @@ def detect_gaps(
             — ``"tvdb"`` / ``"tmdb"`` / ``None``.
         rating_sources: Rating sources the backfill considers. Defaults
             to the IMDb + Rotten Tomatoes pair which are reachable
-            via the OMDb façades shipped in phase 3.
+            via the OMDb facades shipped in phase 3.
 
     Returns:
         Populated :class:`BackfillGap`. Empty when every field is set.

@@ -353,7 +353,7 @@ class PipelineRunWriter:
                 omit.
             reasons: A bounded list of human-readable reason strings (StepReport
                 ``warnings`` + ``details``) explaining WHY a step skipped /
-                deferred / errored — e.g. "X: fichiers manquants sur le disque".
+                deferred / errored — e.g. "X: files missing from the disk".
                 Persisted (capped at :data:`_MAX_PERSISTED_REASONS`) so the
                 operator sees the "why" after the live WS stream is gone (§8);
                 without this the reasons died with the process and history

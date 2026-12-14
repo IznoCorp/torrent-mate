@@ -13,7 +13,7 @@ from personalscraper.conf.models._base import _StrictModel
 
 
 class CategoryConfig(_StrictModel):
-    """Personalisation du nom de dossier pour une catégorie.
+    """Customisation of the folder name of a category.
 
     Attributes:
         folder_name: Folder name on disk for this category.
@@ -37,10 +37,10 @@ class CategoryConfig(_StrictModel):
 
 
 class CategoryRule(_StrictModel):
-    """Règle de classification pattern-based.
+    """Pattern-based classification rule.
 
-    Exactement un des champs ``match_*`` doit être défini. Première règle qui
-    match dans ``Config.category_rules`` détermine la catégorie (avant
+    Exactly one of the ``match_*`` fields must be set. The first rule that
+    matches in ``Config.category_rules`` determines the category (before
     ``genre_mapping``).
 
     Attributes:
@@ -66,21 +66,20 @@ class CategoryRule(_StrictModel):
     path_contains: str | None = Field(
         default=None,
         description=(
-            "Substring dans str(source_path.resolve()) (path du media en staging, avant dispatch). Case-sensitive."
+            "Substring of str(source_path.resolve()) (the media path in staging, before dispatch). Case-sensitive."
         ),
     )
     path_regex: str | None = Field(
         default=None,
         description=(
-            "Regex Python (re.search, non-anchored) sur str(source_path.resolve()). "
-            "Case-sensitive sauf si tu mets (?i)."
+            "Python regex (re.search, non-anchored) on str(source_path.resolve()). Case-sensitive unless you add (?i)."
         ),
     )
     title_regex: str | None = Field(
         default=None,
         description=(
-            "Regex Python (re.search, non-anchored) sur le titre — NFO <title> si "
-            "existe, sinon filename.stem. Case-sensitive sauf (?i)."
+            "Python regex (re.search, non-anchored) on the title — NFO <title> if "
+            "present, else filename.stem. Case-sensitive unless (?i)."
         ),
     )
     tmdb_genre_contains: str | None = Field(
@@ -137,10 +136,10 @@ class CategoryRule(_StrictModel):
 
 
 class GenreMapping(_StrictModel):
-    """Mapping genre ID → category_id par provider API.
+    """Mapping genre ID → category_id per provider API.
 
-    Les IDs genre sont stables (TMDB/TVDB ne les changent pas). Les noms entre
-    ``//`` comments dans ``config.example/`` servent juste d'aide.
+    Genre IDs are stable (TMDB/TVDB do not change them). The names in the
+    ``//`` comments of ``config.example/`` are only a hint.
 
     Attributes:
         tmdb_movies: TMDB Movies genre_id → category_id.
@@ -159,10 +158,10 @@ class GenreMapping(_StrictModel):
 
 
 class AnimeRule(_StrictModel):
-    """Règle spéciale anime (pour TMDB qui n'a pas de genre Anime dédié).
+    """Special anime rule (TMDB has no dedicated Anime genre).
 
-    Si ``genre_id == requires_genre_id`` ET ``origin_country ∈ requires_origin_country``
-    → ``maps_to``. Mettre ``enabled=false`` pour désactiver.
+    If ``genre_id == requires_genre_id`` AND ``origin_country ∈ requires_origin_country``
+    → ``maps_to``. Set ``enabled=false`` to disable.
 
     Attributes:
         enabled: Whether this rule is active.

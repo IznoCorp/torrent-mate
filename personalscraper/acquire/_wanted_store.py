@@ -1,7 +1,7 @@
 """``wanted`` table sub-store (queue of episodes/movies to acquire).
 
 Lives in its own module (not in ``store.py``) to keep the concrete store under
-the 1000-line module-size hard ceiling — same precedent as ``_watch_store.py``.
+the 1000-line module-size hard ceiling — same pattern as ``_watch_store.py``.
 Reads are lock-free (WAL); writes use ``BEGIN IMMEDIATE`` via the shared
 ``_write_tx`` context manager injected by :mod:`personalscraper.acquire.store`.
 """

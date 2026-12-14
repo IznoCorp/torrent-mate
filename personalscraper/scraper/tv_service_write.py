@@ -340,8 +340,8 @@ class TvServiceWriteMixin:
         The canonical family is ``match.source`` (TVDB-primary, TMDB-fallback —
         never re-validated or dropped). The non-canonical families (the TMDb
         cross-ref and the IMDb id) are re-validated against the confirmed
-        identity: an active façade rejection clears the offending id so the NFO
-        no longer emits a stale ``<uniqueid>``; an unwired façade (OMDb absent)
+        identity: an active facade rejection clears the offending id so the NFO
+        no longer emits a stale ``<uniqueid>``; an unwired facade (OMDb absent)
         keeps the id unvalidated. Any resolved IMDb / RT ratings are merged with
         the canonical TMDb rating into ``notations`` so the show NFO renders a
         multi-source ``<ratings>`` block (DESIGN §5).
@@ -465,7 +465,7 @@ class TvServiceWriteMixin:
         the SAME canonical write as the automatic scrape
         (:meth:`_write_confirmed_show`) — folder rename, episode rename into
         ``Saison NN/``, per-episode NFOs and artwork. This is what makes a
-        resolved show complete and dispatchable (product-intent §méthode); the
+        resolved show complete and dispatchable (product-intent, method section); the
         previous NFO-only resolve left episodes with raw release names, so
         ``verify`` blocked dispatch on "unrenamed episodes / no episode NFO".
         ``drift_rescrape_episode_nfo=True`` forces a full re-sweep so a

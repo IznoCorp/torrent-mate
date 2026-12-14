@@ -1,4 +1,4 @@
-"""Réglages on v1 (K8 DESIGN § 2.7): the settings, the files, the secrets and the restart.
+"""Settings on v1 (K8 DESIGN § 2.7): the settings, the files, the secrets and the restart.
 
 Each route makes ONE call to a service of :class:`~personalscraper.app.services.ConfigurationServices`,
 which holds every guard of a write. A refusal names keys and codes; no secret's value is

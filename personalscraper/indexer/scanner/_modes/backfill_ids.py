@@ -2,7 +2,7 @@
 
 The driver iterates every ``media_item`` row, detects which provider
 families (TVDB / TMDb / IMDb) and rating sources (IMDb / Rotten
-Tomatoes) are missing, calls the matching façades to fetch the
+Tomatoes) are missing, calls the matching facades to fetch the
 missing data, and writes the merged JSON back to the row — *without*
 overwriting any canonical or already-present value (DESIGN §3, §5
 idempotence).
@@ -102,7 +102,7 @@ def run_backfill_ids(
 ) -> BackfillStats:
     """Walk ``media_item`` and backfill missing provider IDs / ratings.
 
-    The pass is fail-soft : a façade exception on a given row logs a
+    The pass is fail-soft : a facade exception on a given row logs a
     warning, increments ``items_failed`` in the returned
     :class:`BackfillStats`, and the loop continues. The DB write per
     row is wrapped in a SAVEPOINT so a partial failure inside the
@@ -590,7 +590,7 @@ def _fetch_ratings(
 
     Returns an empty list when the row has no IMDb ID to anchor the
     rating lookups — IMDb and Rotten Tomatoes both key by the IMDb
-    tt-ID, so without it neither façade can answer. Callers pass the
+    tt-ID, so without it neither facade can answer. Callers pass the
     post-IDs-merge ``external_ids_json`` so a freshly-fetched IMDb
     anchor is visible in the same pass.
 
@@ -600,7 +600,7 @@ def _fetch_ratings(
     anchor; the returned :class:`Notations` rows are serialised to
     dicts suitable for :func:`merge_ratings_without_overwrite`. The
     merge layer dedupes by ``source`` so providers that surface
-    multiple sources (the OMDb façades each surface their own source)
+    multiple sources (the OMDb facades each surface their own source)
     compose without duplication.
 
     Args:
@@ -672,7 +672,7 @@ def _call_rating_provider(
         provider: A :class:`RatingProvider` instance obtained from
             ``registry.fan_out(RatingProvider)``.
         provider_id: The IMDb tt-ID used as anchor for OMDb-backed
-            façades.
+            facades.
         source: The provider's ``provider_name`` (cached by the caller
             to avoid the attribute lookup twice).
         registry: Registry handle used to emit
