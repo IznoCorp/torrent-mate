@@ -418,7 +418,7 @@ class IngestTally:
     field for them (honest under-representation, not a metric invented here).
 
     Attributes:
-        report: The step report the counters, details and warnings go to.
+        report: The step report the counters and reasons go to.
         copied: Names of the torrents transferred.
         skipped_present: Names of the torrents skipped as already present.
         failed: ``(name, reason)`` of the torrents that failed or had no content.
@@ -493,7 +493,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     Checks, in order: already ingested → ratio → triage skip → content
     resolution → already present → disk space, then copies or moves the content
     into the ingest directory and marks it in the tracker. Emits the torrent's
-    ``ItemProgressed`` events and records its counters, details and warnings in
+    ``ItemProgressed`` events and records its counters and reasons in
     ``ctx.tally`` exactly as the batch loop always did; ``run_ingest`` loops over
     it, a tunnel calls it on its own release.
 
@@ -532,16 +532,12 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         entry = tracker.get_entry(torrent_hash)
         if entry is not None and _is_orphan_tracker_entry(entry, ctx.ingest_dir):
             dest_str = str(entry.get("dest_path", ""))
-            warning_msg = (
-                f"{name}: tracker says ingested but recorded dest_path '{dest_str}' no longer exists — orphan entry"
-            )
             log.warning(
                 "ingest.orphan_tracker_entry",
                 hash=torrent_hash,
                 name=name,
                 dest_path=dest_str,
             )
-            report.warnings.append(warning_msg)
             report.reasons.append(
                 StepReason(
                     StepReasonCode.INGEST_ORPHAN_ENTRY,
@@ -658,7 +654,6 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             tally.content_missing += 1
             report.skip_count += 1
             tally.failed.append((name, "content_missing"))
-            report.warnings.append(f"{name}: content path missing ({source})")
             report.reasons.append(StepReason(StepReasonCode.INGEST_CONTENT_MISSING, {"name": name}))
             event_bus.emit(
                 ItemProgressed(
@@ -692,7 +687,6 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     if not _check_disk_space(ctx.ingest_dir, required, min_free):
         log.warning("insufficient_space", name=name, size_mb=source_size // (1024 * 1024))
         report.skip_count += 1
-        report.warnings.append(f"{name}: insufficient disk space")
         report.reasons.append(StepReason(StepReasonCode.INGEST_INSUFFICIENT_SPACE, {"name": name}))
         event_bus.emit(
             ItemProgressed(
@@ -728,7 +722,6 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     if success:
         report.success_count += 1
         tally.copied.append(name)
-        report.details.append(f"{name} → {action}")
         done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
         report.reasons.append(StepReason(done, {"name": name}))
         # Provenance (advisory / best-effort): link this torrent's hash
@@ -774,7 +767,6 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                         name=name,
                         error=str(exc),
                     )
-                    report.warnings.append(f"{name} : déplacé mais non retiré du client torrent ({exc})")
                     report.reasons.append(
                         StepReason(
                             StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
@@ -785,7 +777,6 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     else:
         report.error_count += 1
         tally.failed.append((name, "transfer_failed"))
-        report.details.append(f"{name}: transfer failed")
         report.reasons.append(StepReason(StepReasonCode.INGEST_TRANSFER_FAILED, {"name": name}))
         event_bus.emit(
             ItemProgressed(
@@ -879,7 +870,6 @@ def run_ingest(
             hint="Set torrent.active in torrent.json5 to enable torrent ingestion",
         )
         report.error_count = 1
-        report.details.append("No torrent client configured — set torrent.active in torrent.json5")
         report.reasons.append(StepReason(StepReasonCode.INGEST_NO_TORRENT_CLIENT))
         return report
 
@@ -927,7 +917,6 @@ def run_ingest(
                     )
                     report.error_count += 1
                     _failed.append((name, f"{type(torrent_err).__name__}: {torrent_err}"))
-                    report.details.append(f"{name}: {type(torrent_err).__name__}: {torrent_err}")
                     report.reasons.append(
                         StepReason(
                             StepReasonCode.INGEST_ITEM_FAILED,
@@ -956,7 +945,6 @@ def run_ingest(
                             error_type=err_key,
                             count=consecutive_errors,
                         )
-                        report.details.append(f"Aborted: {consecutive_errors} consecutive {err_key} failures")
                         report.reasons.append(
                             StepReason(
                                 StepReasonCode.INGEST_ABORTED, {"count": consecutive_errors, "errorClass": err_key}
@@ -973,9 +961,6 @@ def run_ingest(
                     count=content_missing_count,
                 )
                 report.error_count += 1
-                report.details.append(
-                    f"ALL {content_missing_count} torrents have missing content. Check: is the source volume mounted?"
-                )
                 report.reasons.append(
                     StepReason(StepReasonCode.INGEST_ALL_CONTENT_MISSING, {"count": content_missing_count})
                 )
@@ -991,7 +976,6 @@ def run_ingest(
         # client layer translated its provider-specific lockout exception here.
         log.exception("ingest_qbit_auth_lockout", error=str(e))
         report.error_count += 1
-        report.details.append(f"qBittorrent auth lockout active: {e.message}")
         report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_LOCKED_OUT))
     except TorrentAuthError as e:
         # Family-neutral auth rejection. http_status distinguishes the operator
@@ -1003,12 +987,10 @@ def run_ingest(
         else:
             log.exception("ingest_qbit_login_failed", error=str(e))
         report.error_count += 1
-        report.details.append(e.message)
         report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_AUTH_REFUSED, {"status": e.http_status}))
     except TorrentUnreachableError as e:
         log.exception("ingest_qbit_unreachable", error=str(e))
         report.error_count += 1
-        report.details.append(e.message)
         report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_UNREACHABLE))
     # safety catch-all for tracker I/O and unexpected qbittorrentapi changes; preserves pipeline continuation on
     # unknown failures
@@ -1016,7 +998,6 @@ def run_ingest(
         # Safety catch-all for unexpected errors (e.g. tracker I/O, unexpected API changes)
         log.exception("ingest_unexpected_error", error=str(e), error_type=type(e).__name__)
         report.error_count += 1
-        report.details.append(f"Ingest failed: {type(e).__name__}: {e}")
         report.reasons.append(StepReason(StepReasonCode.INGEST_FAILED, {"errorClass": type(e).__name__}))
 
     # Typed details payload (STEP_REPORT_CONTRACT: IngestDetails), flattened to a
