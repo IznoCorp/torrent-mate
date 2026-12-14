@@ -144,7 +144,7 @@ def file_writer(lock_file: Path) -> Writer | None:
 
     Alive as :func:`~personalscraper.lock.is_lock_held` reads it (the same probe the old readers
     called, so a lock of another user's process is held and a corrupt one is not): a file that stands
-    over a dead process is read, for Système to draw it stale, and excludes nothing.
+    over a dead process is read, for System to draw it stale, and excludes nothing.
 
     Args:
         lock_file: ``pipeline.lock``.
