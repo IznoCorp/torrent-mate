@@ -1,5 +1,7 @@
 {
   "yes": "oui",
   "no": "non",
-  "none": "aucun"
+  "none": "aucun",
+  "gb": "Go",
+  "unknown": "inconnu"
 }

@@ -12,9 +12,11 @@ from _repo_paths import DESIGN_SRC
 
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library.copies import CopyVerdict, KeptWhole
+from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.app.reprise.plan import End, Reason, Table
 from personalscraper.app.reprise.refusals import Refusal
 from personalscraper.app.reprise.source import LeftBehind
+from personalscraper.commands.library.audit import ReconcileSample
 from personalscraper.core.unread import UnreadReason
 from personalscraper.i18n import Language, _catalogue
 from personalscraper.indexer.failures import IndexerFailure
@@ -39,6 +41,8 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.trial.reason": UnreadReason,
+    "cli_maintenance.audit_sample": ReconcileSample,
+    "cli_maintenance.keep_best_copy.plex_outcome": PlexOutcome,
     "cli_reprise.table": Table,
     "cli_reprise.end": End,
     "cli_reprise.reason": Reason,
@@ -263,7 +267,7 @@ def test_no_markup_in_the_words() -> None:
                 assert not any(marker in text for marker in _MARKUP), f"{language}/{namespace}.{key}: {text!r}"
 
 
-_CONVERTED_NAMESPACES = ("cli_core", "cli_failures", "cli_trailers", "cli_web")
+_CONVERTED_NAMESPACES = ("cli_core", "cli_failures", "cli_maintenance", "cli_trailers", "cli_web")
 
 
 def _orphan_keys(namespace: str, sources: list[str], coded: set[str]) -> list[str]:
@@ -376,6 +380,7 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
         }
     ),
     "cli_trailers": frozenset({"column.type"}),
+    "cli_maintenance": frozenset(),
     "cli_web": frozenset(),
     "cli_failures": frozenset(),
 }
@@ -384,7 +389,8 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
 def test_cli_catalogues_are_translated_not_copied() -> None:
     """The ``cli_*`` namespaces: no empty value, and every French one differs from its English one.
 
-    Covers ``cli_core``, ``cli_acquisition``, ``cli_library``, ``cli_trailers`` and ``cli_web``.
+    Covers ``cli_core``, ``cli_acquisition``, ``cli_library``, ``cli_trailers``, ``cli_web`` and
+    ``cli_maintenance``.
 
     A French value left equal to its English source is an untranslated key; only the named
     exceptions above may read the same in both languages, and each of them must still be identical

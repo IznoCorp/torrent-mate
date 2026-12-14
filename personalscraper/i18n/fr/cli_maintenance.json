@@ -1,0 +1,55 @@
+{
+  "recommender": {
+    "override_want": "Règle imposée : {{wanted}} attendu, {{have}} présent",
+    "override_size": "Règle imposée : {{size}} {{unit}} > {{max}} {{unit}} maximum",
+    "rejected_codec": "Codec rejeté {{codec}}",
+    "non_preferred_codec": "Codec non préféré {{codec}} → {{preferred}}",
+    "very_oversized": "Très volumineux : {{size}} {{unit}} > 2x{{max}} {{unit}}",
+    "oversized": "Volumineux : {{size}} {{unit}} > {{max}} {{unit}}",
+    "audio_not_preferred": "Audio {{profile}} (préféré : {{preferred}})",
+    "missing_subtitles": "Sous-titres requis manquants : {{languages}}",
+    "disparate_codecs": "Codecs disparates dans la série : {{codecs}}",
+    "rejected_episodes_one": "{{count}} épisode avec un codec rejeté",
+    "rejected_episodes_other": "{{count}} épisodes avec un codec rejeté",
+    "non_preferred_episodes": "{{episodes}}/{{total}} épisodes avec un codec non préféré",
+    "oversized_episodes_one": "{{count}} épisode volumineux (>{{max}} {{unit}})",
+    "oversized_episodes_other": "{{count}} épisodes volumineux (>{{max}} {{unit}})"
+  },
+  "rescrape": {
+    "api_error": "Erreur d'API : {{error}}",
+    "nfo_failed": "Échec de la génération du NFO : {{error}}",
+    "episode_rename_failed": "Échec du renommage des épisodes : {{error}}",
+    "no_artwork": "Aucun visuel téléchargé (le fournisseur n'en a pas pour cet identifiant)",
+    "artwork_failed": "Échec du téléchargement des visuels : {{error}}",
+    "episode_nfo_failed": "Échec de la génération du NFO d'épisode pour {{nfo}} : {{error}}",
+    "confirm_match": "Correspondance : '{{title}}' → '{{match}}' (confiance={{confidence}}). Accepter ? [o/N]",
+    "answer_yes": "o"
+  },
+  "clean": {
+    "deleted_folder": "Supprimé ({{kind}}) : {{entry}} ({{size}} o)",
+    "deleted_file": "Supprimé ({{kind}}) : {{entry}}",
+    "refused": "Suppression refusée ({{kind}}) : {{entry}} — {{reason}}",
+    "failed": "Échec de la suppression ({{kind}}) : {{entry}} — {{reason}}",
+    "partial_delete_one": "Suppression partielle ({{kind}}) : {{entry}} — {{count}} entrée fantôme bloque rmdir : {{names}}. Incohérence NTFS NFC/NFD ; démonter le volume puis lancer fsck.",
+    "partial_delete_other": "Suppression partielle ({{kind}}) : {{entry}} — {{count}} entrées fantômes bloquent rmdir : {{names}}. Incohérence NTFS NFC/NFD ; démonter le volume puis lancer fsck.",
+    "ghost_names_more_one": "{{names}} (et {{count}} autre)",
+    "ghost_names_more_other": "{{names}} (et {{count}} autres)",
+    "cannot_list": "Impossible de lister le dossier : {{entry}} — {{reason}}"
+  },
+  "audit_sample": {
+    "dispatch_path_missing": "Éléments au chemin de dispatch manquant",
+    "release_orphans": "Releases orphelines",
+    "season_count_drift": "Saisons dont le nombre d'épisodes diverge",
+    "items_without_files": "Éléments sans fichier",
+    "path_missing": "Chemins manquants"
+  },
+  "keep_best_copy": {
+    "plex_outcome": {
+      "refreshed": "actualisé",
+      "failed": "échec",
+      "not_configured": "non configuré",
+      "not_needed": "inutile",
+      "trash_kept": "corbeille conservée"
+    }
+  }
+}
