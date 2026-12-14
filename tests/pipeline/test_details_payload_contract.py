@@ -138,16 +138,19 @@ class TestVerifyDetailsProducer:
     """``run_verify`` populates a typed ``VerifyDetails`` payload."""
 
     def test_partitions_valid_fixed_blocked(self) -> None:
-        """Valid → verified, fixed → fixed, blocked → one VerifyIssue per error."""
+        """Valid → verified, fixed → fixed, blocked → one VerifyIssue per failed check, by code, with no message."""
         results = [
             SimpleNamespace(media_path=Path("/m/A"), status="valid", errors=[]),
             SimpleNamespace(media_path=Path("/m/B"), status="fixed", errors=[]),
-            SimpleNamespace(media_path=Path("/m/C"), status="blocked", errors=["no nfo", "no poster"]),
+            SimpleNamespace(media_path=Path("/m/C"), status="blocked", error_codes=["nfo_present", "poster_present"]),
         ]
         details = _build_verify_details(results)  # type: ignore[arg-type]
         assert details.verified == ["A"]
         assert details.fixed == ["B"]
-        assert [(i.path, i.message) for i in details.issues] == [("C", "no nfo"), ("C", "no poster")]
+        assert [(i.path, i.code, i.message) for i in details.issues] == [
+            ("C", "nfo_present", None),
+            ("C", "poster_present", None),
+        ]
 
 
 class TestScrapeDetailsProducer:

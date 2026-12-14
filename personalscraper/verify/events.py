@@ -28,8 +28,8 @@ class VerifyItemDone(Event):
     Attributes:
         item: Media folder basename (e.g. ``"Inception (2010)"``).
         status: Outcome — ``"valid"``, ``"fixed"``, or ``"blocked"``.
-        errors: List of blocking error messages (empty when status is
-            ``"valid"`` or ``"fixed"``), free text kept for v0.
+        errors: The failed checks' codes, as ``error_codes`` (empty when status is
+            ``"valid"`` or ``"fixed"``): the event carries no sentence, whatever the language.
         checks_passed: Number of individual quality checks that passed.
         checks_total: Total number of individual quality checks run.
         error_codes: The stable code of each blocking error (E9), in the order of
