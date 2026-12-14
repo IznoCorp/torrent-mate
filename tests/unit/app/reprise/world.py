@@ -17,12 +17,15 @@ from personalscraper.app.store.store import build_app_store
 from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS
+from tests._store_chains import ACQUIRE_CHAIN
 
 #: v0's library chain, frozen as the production v0 left it (001 to 018): the library baseline of v1 replaced it
 #: (k9 P17a), and the reprise still reads stores made by it.
 V0_LIBRARY_MIGRATIONS = Path(__file__).resolve().parent / "v0_library_migrations"
 
-ACQUIRE_MIGRATIONS = Path(__file__).resolve().parents[4] / "personalscraper" / "acquire" / "migrations"
+#: v0's acquire chain (001 to 037), kept as a fixture: v1's own store is one baseline script (k9 P17b), and the
+#: reprise still reads a v0 store made by the chain.
+ACQUIRE_MIGRATIONS = ACQUIRE_CHAIN
 
 #: When v0's rows were written, and when v1's index was scanned: later, as a scan stamps the present.
 V0_TIME = 1_700_000_000

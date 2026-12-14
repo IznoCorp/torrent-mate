@@ -5,8 +5,8 @@ Red-first lines of PLAN P17:
 - a run, a decision and a destruction written by the engine alone, with ``personalscraper.app`` never
   imported, are read by the history;
 - ``app.db`` held by another process delays a journal line and loses none;
-- a store older than the scripts (an engine run before the application opened it since a release) is
-  brought to the head by the writer, a store newer than the code is refused.
+- a store below the baseline is refused by the writer and left unchanged (k9 P17b), a store newer than the
+  code is refused.
 """
 
 from __future__ import annotations
@@ -25,7 +25,8 @@ import pytest
 
 from personalscraper.core import app_store
 from personalscraper.core.app_store import AppStoreUnavailable, connect_for_write, ensure_app_schema
-from personalscraper.core.sqlite import SqliteSchemaNewerError
+from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
+from tests._store_chains import APP_CHAIN, chain_upto
 
 # The child process writes with the engine's three writers only, then reports which modules it loaded.
 _ENGINE_ONLY = textwrap.dedent(
@@ -185,37 +186,42 @@ def test_the_journal_is_not_reachable_for_a_store_the_writer_refuses(tmp_path: P
         connect_for_write(db)
 
 
-def test_an_older_store_is_brought_to_the_head_by_the_writer(tmp_path: Path) -> None:
-    """A store at 26 (before this release) takes migration 027 when the engine writes first."""
-    db = tmp_path / "app.db"
-    ensure_app_schema(db)
-    conn = sqlite3.connect(db)
-    for table in ("pipeline_run", "scrape_decision", "destructive_op"):
-        conn.execute(f"DROP TABLE {table}")  # noqa: S608 — fixed names
-    conn.execute("PRAGMA user_version = 26")
-    conn.execute("DELETE FROM schema_version WHERE version = 27") if _has_schema_version(conn) else None
-    conn.commit()
-    conn.close()
-    app_store._AT_HEAD.discard(db)  # noqa: SLF001 — a fresh process has probed nothing
-
-    writer = connect_for_write(db)
-    try:
-        assert writer.execute("PRAGMA user_version").fetchone()[0] == 28
-        assert writer.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0] == 0
-    finally:
-        writer.close()
-
-
-def _has_schema_version(conn: sqlite3.Connection) -> bool:
-    """Tell whether the store keeps a ``schema_version`` audit table.
+def _shape(db: Path) -> tuple[int, list[tuple[str, str]]]:
+    """Read a store's version and its objects, whatever the journal mode left in its header.
 
     Args:
-        conn: An open connection.
+        db: The store file.
 
     Returns:
-        ``True`` when the table exists.
+        ``(user_version, [(type, name), ...])``.
     """
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'schema_version'").fetchone() is not None
+    conn = sqlite3.connect(db)
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        return version, conn.execute("SELECT type, name FROM sqlite_master ORDER BY name").fetchall()
+    finally:
+        conn.close()
+
+
+def test_a_store_below_the_baseline_is_refused_by_the_writer_and_left_unchanged(tmp_path: Path) -> None:
+    """A store the old chain left at 26 is below the baseline (28): the engine writes nothing and says why.
+
+    The application's stores are rebuilt or migrated by their owner before this code runs on them (k9 P17b);
+    a journal line must never half-write one.
+    """
+    db = tmp_path / "app.db"
+    conn = sqlite3.connect(db)
+    apply_migrations(conn, chain_upto(APP_CHAIN, 26, tmp_path / "old"))
+    conn.close()
+    before = _shape(db)
+    app_store._AT_HEAD.discard(db)  # noqa: SLF001 — a fresh process has probed nothing
+    app_store._REFUSED.discard(db)  # noqa: SLF001
+
+    with pytest.raises(AppStoreUnavailable):
+        connect_for_write(db)
+
+    assert _shape(db) == before
+    assert not list(tmp_path.glob("*.bak"))
 
 
 def test_a_store_newer_than_the_code_is_refused_untouched(tmp_path: Path) -> None:

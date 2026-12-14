@@ -1,11 +1,11 @@
 """How the engine reaches ``app.db`` without importing the application layer.
 
 The run history, the scraping decisions and the destructive journal live in the environment's ``app``
-store (``app/store/migrations/027_history_decisions_journal.sql``). The engine writes them from
+store (``app/store/migrations/028_baseline.sql``). The engine writes them from
 processes that never build the application layer (a direct CLI step, a scraper run, a dispatch): each
-of its writers opens the file with :func:`connect_for_write`, which brings a missing or older store
-to the head of its scripts first, under the same short ``db_lock`` the :class:`AppStore` takes around
-open + migrate, so the two never migrate at once.
+of its writers opens the file with :func:`connect_for_write`, which brings a missing store to the head of
+its scripts first (a store below the baseline is refused, left as it was), under the same short ``db_lock`` the
+:class:`AppStore` takes around open + migrate, so the two never migrate at once.
 
 Nothing here imports ``personalscraper.app``: the scripts' folder is located by path.
 """

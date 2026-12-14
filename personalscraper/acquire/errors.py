@@ -57,8 +57,8 @@ class AcquireMigrationError(SqliteMigrationError):
     exception propagates (see the core applier's closed-connection invariant).
 
     Args:
-        version: The migration version number that failed (e.g. ``1`` for
-            ``001_init.sql``).
+        version: The migration version number that failed (e.g. ``38`` for
+            ``038_<name>.sql``).
     """
 
     def __init__(self, version: int) -> None:

@@ -6,7 +6,6 @@ row's own rising key, so a stale cursor never skips a row of a newer deck.
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,9 +15,6 @@ import pytest
 from personalscraper.acquire.domain import SuggestionRow
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.core.sqlite import apply_migrations, open_db
-
-MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 
 def _row(provider_id: str, *, provider: str = "trakt", kind: str = "show", **extra: object) -> SuggestionRow:
@@ -89,28 +85,6 @@ class TestMigration028:
         assert conn.execute("PRAGMA user_version").fetchone()[0] >= 28
         assert conn.execute("SELECT 1 FROM schema_version WHERE version = 28").fetchone() is not None
         assert {row[1] for row in conn.execute("PRAGMA table_info(suggestion_seed)")} == {"seed_key", "asked_at"}
-
-    def test_a_027_store_gains_the_table_and_keeps_its_rows(self, tmp_path: Path) -> None:
-        """Additive: a store migrated to 027 keeps its follow when 028 applies."""
-        partial = tmp_path / "migrations"
-        partial.mkdir()
-        for script in MIGRATIONS_DIR.glob("*.sql"):
-            if int(script.name.split("_", 1)[0]) <= 27:
-                shutil.copy(script, partial / script.name)
-        conn = open_db(tmp_path / "acquire.db")
-        apply_migrations(conn, partial)
-        conn.execute(
-            "INSERT INTO followed_series (media_ref_json, title, active, added_at, kind) "
-            "VALUES ('{\"tvdb_id\": 81189}', 'Breaking Bad', 1, 1, 'show')"
-        )
-        conn.commit()
-        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'suggestion'").fetchone() is None
-
-        apply_migrations(conn, MIGRATIONS_DIR)
-
-        assert conn.execute("SELECT title FROM followed_series").fetchall() == [("Breaking Bad",)]
-        assert conn.execute("SELECT COUNT(*) FROM suggestion").fetchone()[0] == 0
-        conn.close()
 
     @pytest.mark.parametrize(
         ("column", "value"),

@@ -7,7 +7,6 @@ has expired or its holder is gone.
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
+from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.model import (
     MaintenanceJob,
@@ -29,7 +28,6 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.queue_repository import QueueRepository
 from personalscraper.core.identity import ItemId
-from personalscraper.core.sqlite import apply_migrations, open_db
 
 ASKER = AccountId("account-a")
 NOW = 1_000.0
@@ -102,36 +100,6 @@ class TestMigration:
         """A fresh store has the queue and the lease."""
         assert store.runs.get("0" * 32) is None
         assert store.lease.read() is None
-
-    def test_a_store_left_at_006_migrates_and_keeps_its_rows(self, tmp_path: Path) -> None:
-        """A store left at 006 migrates and keeps its rows."""
-        scripts = tmp_path / "scripts"
-        scripts.mkdir()
-        for script in sorted(_MIGRATIONS_DIR.glob("*.sql")):
-            if int(script.stem.split("_")[0]) <= 6:
-                shutil.copy(script, scripts / script.name)
-        db_path = tmp_path / "data" / "app.db"
-        db_path.parent.mkdir()
-        conn = open_db(db_path)
-        try:
-            apply_migrations(conn, scripts)
-            conn.execute("INSERT INTO app_setting (key, value) VALUES ('k', 'v')")
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
-        finally:
-            conn.close()
-
-        migrated = AppStore(db_path)
-        try:
-            assert migrated.settings.setting("k") == "v"
-            migrated.runs.insert(_ask())
-            assert migrated.lease.read() is None
-            conn = sqlite3.connect(db_path)
-            try:
-                assert conn.execute("PRAGMA user_version").fetchone()[0] == 28
-            finally:
-                conn.close()
-        finally:
-            migrated.close()
 
     def test_the_base_refuses_a_state_the_model_does_not_know(self, store: AppStore) -> None:
         """The base refuses a state the model does not know."""
