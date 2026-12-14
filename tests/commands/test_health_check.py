@@ -8,6 +8,7 @@ window), and a stuck pipeline lock.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -368,3 +369,21 @@ class TestCheckStuckWriter:
         state.config.paths.data_dir = str(tmp_path)
 
         assert hc._check_stuck_lock(state, 60) == []
+
+    def test_an_unreadable_store_is_reported_by_this_check_alone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The store that names the writer cannot be opened: an anomaly, not an exception out of the pass."""
+        from personalscraper.app.supervisor import hold  # noqa: PLC0415
+
+        def unreadable(*_args: object, **_kwargs: object) -> object:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(hold, "reading", unreadable)
+        state = MagicMock()
+        state.config.paths.data_dir = str(tmp_path)
+
+        out = hc._check_stuck_lock(state, 60)
+
+        assert len(out) == 1
+        assert "cannot read the pipeline writer" in out[0] and "database is locked" in out[0]

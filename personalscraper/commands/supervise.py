@@ -34,7 +34,7 @@ from personalscraper.app.composition import (
 from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
-from personalscraper.app.supervisor import watching
+from personalscraper.app.supervisor import hold, watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -244,6 +244,29 @@ class WatchHelpers:
             self._store.watch.set_last_successful_run_at(now)
 
 
+def vanished_tunnels(services: AppServices, config: Config, event_bus: EventBus) -> VanishedTunnels:
+    """The supervisor's closure of the tunnels whose torrent left the client, over its own store.
+
+    A tunnel is not closed while a writer of the staging and the library is alive, so the port reads
+    the writer (:func:`~personalscraper.app.supervisor.hold.reader`) of the supervisor's store.
+
+    Args:
+        services: The supervisor's services (its ``app.db``).
+        config: Loaded configuration.
+        event_bus: Where the closures are announced.
+
+    Returns:
+        The port.
+    """
+    read_writer = hold.reader(services.app_store, config.paths.data_dir / "pipeline.lock")
+    return VanishedTunnels(
+        tunnels=services.app_store.tunnels,
+        data_dir=config.paths.data_dir,
+        event_bus=event_bus,
+        writer_running=lambda: hold.excludes(read_writer()),
+    )
+
+
 def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable[[str], bool]:
     """Build the lift probes' « does this tracker answer » read over the engine's health record.
 
@@ -408,9 +431,7 @@ def supervise(ctx: typer.Context) -> None:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), asks
         # again those waiting inside their Plex check, and ends those blocked by hand before their
         # staging whose torrent left the client (P25 D-2: a direct add has no wanted row for the sweep).
-        vanished = VanishedTunnels(
-            tunnels=services.app_store.tunnels, data_dir=config.paths.data_dir, event_bus=app_context.event_bus
-        )
+        vanished = vanished_tunnels(services, config, app_context.event_bus)
         lifts = LiftWatch(
             services.app_store.tunnels,
             resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),

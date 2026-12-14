@@ -118,8 +118,8 @@ class VanishedTunnels:
         tunnels: TunnelsByHash,
         data_dir: Path,
         event_bus: EventBus,
+        writer_running: Callable[[], bool],
         clock: Callable[[], float] = time.time,
-        writer_running: Callable[[], bool] = lambda: False,
     ) -> None:
         """Hold what a closure needs.
 
@@ -127,10 +127,10 @@ class VanishedTunnels:
             tunnels: Where the tunnels are read and written.
             data_dir: The pipeline data directory (the tunnel locks under it).
             event_bus: Where the closures are announced.
-            clock: The epoch clock.
             writer_running: Whether a writer of the staging and the library is alive; a tunnel is not
-                closed while one is. :meth:`for_environment` reads the environment's; one built
-                without sees none.
+                closed while one is. Required: a port built without one would read « no writer ».
+                :meth:`for_environment` reads the environment's.
+            clock: The epoch clock.
         """
         self._tunnels = tunnels
         self._data_dir = data_dir

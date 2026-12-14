@@ -221,7 +221,12 @@ def _context(store: AppStore, data_dir: Path, bus: EventBus, raises_on: Rung | N
         The context.
     """
     return TunnelRunContext(
-        tunnels=store.tunnels, kernels=_kernels(raises_on), data_dir=data_dir, event_bus=bus, clock=lambda: 1000.0
+        tunnels=store.tunnels,
+        kernels=_kernels(raises_on),
+        data_dir=data_dir,
+        event_bus=bus,
+        clock=lambda: 1000.0,
+        writer_running=lambda: False,
     )
 
 

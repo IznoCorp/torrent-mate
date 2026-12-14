@@ -331,7 +331,7 @@ class TunnelRunOutcome(StrEnum):
 
 
 def _never() -> bool:
-    """Nothing asked: the default of a run no lever can kill, and of a context with no writer to read.
+    """Nothing asked: the default of a run no lever can kill.
 
     Returns:
         ``False``.
@@ -358,7 +358,8 @@ class TunnelRunContext:
             then raises a machine's SIGTERM it held since the move (a ``BaseException``).
         writer_running: Whether a writer of the staging and the library is alive (the store's writer,
             :mod:`personalscraper.app.supervisor.hold`): a tunnel's lock is refused while one is. The
-            worker passes the real read; a context built without one sees no writer.
+            worker passes the real read. Required and keyword-only: a context built without one would
+            read « no writer ».
     """
 
     tunnels: TunnelStore
@@ -368,7 +369,7 @@ class TunnelRunContext:
     clock: Callable[[], float] = field(default=time.time)
     killed: Callable[[], bool] = field(default=_never)
     filing_settled: Callable[[], None] = field(default=_nothing_held)
-    writer_running: Callable[[], bool] = field(default=_never)
+    writer_running: Callable[[], bool] = field(kw_only=True)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.

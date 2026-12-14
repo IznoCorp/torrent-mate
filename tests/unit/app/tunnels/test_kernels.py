@@ -443,6 +443,7 @@ def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
         kernels={Rung.SORT: _kernels(config).by_rung()[Rung.SORT]},
         data_dir=data_dir,
         event_bus=EventBus(),
+        writer_running=lambda: False,
     )
     held = acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(data_dir))
     assert held is not None

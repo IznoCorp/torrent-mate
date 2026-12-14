@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -128,6 +130,56 @@ def test_rescrape_survives_a_raising_scrape(test_config: Any, tmp_path: Path) ->
         assert store.provenance.by_hash("h").status == "ingested"  # type: ignore[union-attr]
     finally:
         store.close()
+
+
+def _admit_a_pipeline_run(config: Any) -> None:
+    """Store a pipeline-lane request admitted just now, its worker alive, in the environment's ``app.db``.
+
+    No ``pipeline.lock`` is written: the request alone is the writer.
+
+    Args:
+        config: The configuration (its data directory names the store).
+    """
+    from personalscraper.app.accounts.ids import AccountId  # noqa: PLC0415
+    from personalscraper.app.store.store import AppStore  # noqa: PLC0415
+    from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger  # noqa: PLC0415
+    from personalscraper.conf.environment import StoreName, store_path  # noqa: PLC0415
+
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    store = AppStore(store_path(config.paths.data_dir, StoreName.APP))
+    try:
+        run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time())
+        store.runs.insert(run)
+        run.admit(os.getpid(), time.time())
+        assert store.runs.save(run)
+    finally:
+        store.close()
+
+
+def test_rescrape_skips_an_item_while_a_run_is_admitted(test_config: Any, tmp_path: Path) -> None:
+    """The writer is read from ``app.db``: a pipeline run admitted, no ``pipeline.lock``, the item is skipped."""
+    staging = tmp_path / "staging" / "001-MOVIES" / "Busy"
+    staging.mkdir(parents=True)
+    cfg = _cfg_with_acquire(test_config, tmp_path / "acquire.db")
+    store = build_acquire_store(cfg.acquire)
+    try:
+        store.provenance.upsert_grab("h", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
+        store.provenance.set_ingest("h", ingest_path=str(staging), ingested_at=2)
+    finally:
+        store.close()
+    _admit_a_pipeline_run(cfg)
+
+    with (
+        patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
+        patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+        patch("personalscraper.commands.spine.per_step_boundary", _mock_boundary(MagicMock())),
+        patch(_PATCH_MOVIE_FORCED) as forced,
+    ):
+        result = runner.invoke(app, ["acquisition-rescrape", "--hash", "h"])
+
+    assert result.exit_code == 0, result.output
+    forced.assert_not_called()
+    assert not (cfg.paths.data_dir / "pipeline.lock").exists()
 
 
 def test_requeue_dry_run_does_not_touch_wanted(test_config: Any, tmp_path: Path) -> None:

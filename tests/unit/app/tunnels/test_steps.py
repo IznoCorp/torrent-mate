@@ -195,7 +195,12 @@ def _context(store: AppStore, kernels: _Kernels, data_dir: Path) -> TunnelRunCon
         The context.
     """
     return TunnelRunContext(
-        tunnels=store.tunnels, kernels=kernels.all(), data_dir=data_dir, event_bus=EventBus(), clock=_Clock()
+        tunnels=store.tunnels,
+        kernels=kernels.all(),
+        data_dir=data_dir,
+        event_bus=EventBus(),
+        clock=_Clock(),
+        writer_running=lambda: False,
     )
 
 
@@ -288,6 +293,14 @@ class TestTheClimb:
         """No such tunnel: nothing to run."""
         assert run_tunnel(TunnelId("nobody"), _context(store, kernels, data_dir)) is TunnelRunOutcome.IDLE
         assert kernels.calls == []
+
+
+def test_a_context_built_without_a_writer_read_is_refused(store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+    """No silent « no writer »: the read of the writer is a required argument of the run's context."""
+    with pytest.raises(TypeError, match="writer_running"):
+        TunnelRunContext(  # type: ignore[call-arg]
+            tunnels=store.tunnels, kernels=kernels.all(), data_dir=data_dir, event_bus=EventBus()
+        )
 
 
 class TestTheWriter:
@@ -536,7 +549,12 @@ def test_each_rung_is_saved_done_before_the_next_is_entered(store: AppStore, ker
     _queued(store)
     recording = _RecordingStore(store.tunnels)
     context = TunnelRunContext(
-        tunnels=recording, kernels=kernels.all(), data_dir=data_dir, event_bus=EventBus(), clock=_Clock()
+        tunnels=recording,
+        kernels=kernels.all(),
+        data_dir=data_dir,
+        event_bus=EventBus(),
+        clock=_Clock(),
+        writer_running=lambda: False,
     )
 
     run_tunnel(TunnelId("tunnel-1"), context)
@@ -576,6 +594,7 @@ class TestTwoTunnelsOnOneMedium:
             data_dir=data_dir,
             event_bus=EventBus(),
             clock=_Clock(),
+            writer_running=lambda: False,
         )
         _queued(store, "tunnel-a")
         store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=900, updated_at=900, info_hash="b" * 40))
@@ -634,6 +653,7 @@ class TestSuperseded:
             data_dir=data_dir,
             event_bus=bus,
             clock=_Clock(),
+            writer_running=lambda: False,
         )
 
         outcome = run_tunnel(TunnelId("tunnel-1"), context)
@@ -744,7 +764,12 @@ class TestTheSortUnderTheFolderLock:
         sort = _PlacedSort(kernels[Rung.SORT], show)
         kernels[Rung.SORT] = sort
         context = TunnelRunContext(
-            tunnels=store.tunnels, kernels=kernels, data_dir=data_dir, clock=_Clock(), event_bus=EventBus()
+            tunnels=store.tunnels,
+            kernels=kernels,
+            data_dir=data_dir,
+            clock=_Clock(),
+            event_bus=EventBus(),
+            writer_running=lambda: False,
         )
         holder.append(context)
         return context, ran, sort
@@ -797,7 +822,12 @@ class TestTheSortUnderTheFolderLock:
         all_kernels = kernels.all()
         all_kernels[Rung.SORT] = _PlacedSort(all_kernels[Rung.SORT], show)
         context = TunnelRunContext(
-            tunnels=store.tunnels, kernels=all_kernels, data_dir=data_dir, clock=_Clock(), event_bus=EventBus()
+            tunnels=store.tunnels,
+            kernels=all_kernels,
+            data_dir=data_dir,
+            clock=_Clock(),
+            event_bus=EventBus(),
+            writer_running=lambda: False,
         )
         _queued(store)
         locks = tunnel_locks_dir_for(data_dir)
@@ -858,7 +888,12 @@ class TestTheSortMovesOnlyIntoTheFolderHeld:
         sort = _MovedSort(all_kernels[Rung.SORT], placed, real)
         all_kernels[Rung.SORT] = sort
         context = TunnelRunContext(
-            tunnels=store.tunnels, kernels=all_kernels, data_dir=data_dir, clock=_Clock(), event_bus=EventBus()
+            tunnels=store.tunnels,
+            kernels=all_kernels,
+            data_dir=data_dir,
+            clock=_Clock(),
+            event_bus=EventBus(),
+            writer_running=lambda: False,
         )
         _queued(store)
         locks = tunnel_locks_dir_for(data_dir)
@@ -920,6 +955,7 @@ class TestAPause:
             data_dir=data_dir,
             event_bus=context.event_bus,
             clock=_Clock(),
+            writer_running=lambda: False,
         )
 
         outcome = run_tunnel(TunnelId("tunnel-1"), paused)
@@ -974,6 +1010,7 @@ class TestAKillAtABoundary:
             event_bus=context.event_bus,
             clock=_Clock(),
             killed=lambda: bool(asked),
+            writer_running=lambda: False,
         )
 
         outcome = run_tunnel(TunnelId("tunnel-1"), killed)
@@ -996,6 +1033,7 @@ class TestAKillAtABoundary:
             event_bus=context.event_bus,
             clock=_Clock(),
             killed=lambda: True,
+            writer_running=lambda: False,
         )
 
         assert run_tunnel(TunnelId("tunnel-1"), killed) is TunnelRunOutcome.KILLED
@@ -1054,6 +1092,7 @@ class TestAFiledMediumsCorrection:
             data_dir=data_dir,
             event_bus=EventBus(),
             clock=_Clock(),
+            writer_running=lambda: False,
         )
 
         outcome = run_tunnel(TunnelId("tunnel-1"), context, action=TunnelAction.RESUME)
@@ -1083,6 +1122,7 @@ def test_a_filing_tunnel_given_its_plex_check_back_runs_it_again(
         data_dir=data_dir,
         event_bus=EventBus(),
         clock=_Clock(),
+        writer_running=lambda: False,
     )
 
     outcome = run_tunnel(TunnelId("tunnel-1"), context, action=TunnelAction.RESUME)

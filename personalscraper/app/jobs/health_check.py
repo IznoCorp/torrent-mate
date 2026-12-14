@@ -178,12 +178,18 @@ def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
         max_run_minutes: Age beyond which a live writer is considered stuck.
 
     Returns:
-        A one-element anomaly list when a writer looks stuck, else empty.
+        A one-element anomaly list when a writer looks stuck or the store that names it cannot be read
+        (the check must not go quiet then), else empty.
     """
     from personalscraper.app.supervisor import hold  # noqa: PLC0415
 
-    with hold.reading(config) as read_writer:
-        found = read_writer()
+    try:
+        with hold.reading(config) as read_writer:
+            found = read_writer()
+    except Exception as exc:  # an unreadable store must cost this check alone, never the daemons' and the log's
+        log.warning("health_check.writer_unreadable", exc_info=True)
+        line = f"cannot read the pipeline writer ({exc})"
+        return [_Anomaly(line, _SERVICE_DOWN, service="pipeline")]
     if found is None or not found.alive or found.since is None:
         return []
     age_min = (datetime.now().timestamp() - found.since) / 60
