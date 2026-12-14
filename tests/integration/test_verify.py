@@ -15,6 +15,7 @@ from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.verify.run import run_verify
 from tests._media_files import write_placeholder_media
 
@@ -144,11 +145,12 @@ def test_verify_blocks_missing_poster(staging_tree: Path, integration_config: Co
     )
 
     # Blocked folders do NOT appear in the dispatchable list — verify via report.
-    assert any("NoPosterFilm (2024)" in d and "[blocked]" in d for d in _report.details), (
-        f"Expected [blocked] for NoPosterFilm (2024) in report details. Got: {_report.details}"
+    blocked = [r for r in _report.reasons if r.code == StepReasonCode.VERIFY_BLOCKED]
+    assert [r.params["name"] for r in blocked] == ["NoPosterFilm (2024)"], (
+        f"Expected one VERIFY_BLOCKED for NoPosterFilm (2024). Got: {_report.reasons}"
     )
     # A blocked item is a SKIP (not a run error) — it is excluded from dispatch
-    # and surfaced as a warning, but must not fail the run (watcher_run_failed fix).
+    # and surfaced as a reason, but must not fail the run (watcher_run_failed fix).
     assert _report.skip_count >= 1, f"Expected the blocked item counted as a skip. Got skip_count={_report.skip_count}"
     assert _report.error_count == 0, f"A blocked item must not be a run error. Got error_count={_report.error_count}"
-    assert any("NoPosterFilm" in w for w in _report.warnings), "Blocked item must surface as a warning"
+    assert _report.warnings == []  # the block is a reason, not a sentence
