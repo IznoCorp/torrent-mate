@@ -193,6 +193,38 @@ def test_detect_service_follows_again_a_film_acquired_then_gone(store: ConcreteA
     assert done is not None and done.status == "done", "the closed row is history and stays"
 
 
+class _FailingOwnership:
+    """Ownership stub whose library cannot be read: ``owns`` raises."""
+
+    def owns(self, media_ref: MediaRef, **_: object) -> bool:
+        raise OSError("library store unavailable")
+
+
+def test_detect_service_keeps_a_done_film_row_as_a_duplicate_when_ownership_cannot_answer(
+    store: ConcreteAcquireStore,
+) -> None:
+    """With the library unreadable, a ``done`` row may be the file it holds: the film is not enqueued again.
+
+    A grab or search reconcile closes the row (``done``) without retiring the follow; the next detect then
+    reads ownership. If that read raises, the row is the only proof the film was acquired.
+    """
+    ref = MediaRef(tmdb_id=1184918)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Le Robot sauvage", added_at=1, kind="movie"))
+    wid = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
+    store.wanted.mark_grabbed(wid, "abcd1234")
+    assert store.wanted.mark_done(wid)
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        result = _service(store, _FailingOwnership(), EventBus()).run(  # type: ignore[arg-type]
+            series=None, dry_run=False, today=date(2024, 1, 1), now=300
+        )
+
+    assert [a.outcome for a in result.actions] == [DetectOutcome.SKIPPED_DUP]
+    assert store.wanted.list_pending() == []
+    follow = store.follow.get(fid)
+    assert follow is not None and follow.active is True and follow.removed_at is None
+
+
 def test_detect_service_replaces_an_owned_film_when_authorised(store: ConcreteAcquireStore) -> None:
     """A film the operator chose to REPLACE is acquired, not closed on sight.
 

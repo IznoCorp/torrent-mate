@@ -123,6 +123,29 @@ class TestAcquisition:
             CardRequester(AccountId("account-a"), "name of account-a", RequesterVia.REQUEST),
         )
 
+    def test_a_follow_holding_no_title_is_titled_by_its_key(self, test_config: Config) -> None:
+        """Migration 038 leaves the follow it recreates untitled: the card falls back to the medium's key."""
+        with _store(test_config) as store:
+            followed = store.follow.add(
+                FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="", added_at=10, active=False)
+            )
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="episode",
+                    status="done",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=1,
+                    episode=2,
+                )
+            )
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.title == "tvdb:81189"
+
     def test_a_follow_nobody_asked_for_is_the_owner_s(self, test_config: Config) -> None:
         """No requester through the model: the owner, asking as the follow's scope does (ruling 9)."""
         with _store(test_config) as store:

@@ -547,3 +547,81 @@ def test_migrating_an_empty_acquire_db_writes_no_backup(tmp_path: Path) -> None:
     apply_migrations(conn, _MIGRATIONS_DIR)
     conn.close()
     assert list(tmp_path.glob("*.bak")) == []
+
+
+# ---------------------------------------------------------------------------
+# A failed script leaves no open transaction (regression, PR #320 review M8)
+# ---------------------------------------------------------------------------
+
+
+def _scripts_with_a_failing_038(where: Path) -> Path:
+    """Build a script directory: the shipped baseline, then a 038 that fails after it opened its transaction.
+
+    The failing script creates a table, then an index whose name the baseline already holds, so it raises
+    with its own ``BEGIN`` still open, the state a destructive rebuild (013, 038) fails in.
+
+    Args:
+        where: A directory that does not exist yet.
+
+    Returns:
+        *where*.
+    """
+    where.mkdir()
+    for script in MIGRATIONS_DIR.glob("*_baseline.sql"):
+        (where / script.name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+    (where / "038_fails.sql").write_text(
+        "BEGIN TRANSACTION;\n"
+        "CREATE TABLE half_done (id INTEGER PRIMARY KEY);\n"
+        "CREATE INDEX idx_wanted_pending ON wanted (status);\n"
+        "INSERT OR IGNORE INTO schema_version(version) VALUES (38);\n"
+        "PRAGMA user_version = 38;\n"
+        "COMMIT;\n",
+        encoding="utf-8",
+    )
+    return where
+
+
+class TestMigrationFailureLeavesNoOpenTransaction:
+    """The applier never hands back a connection stuck inside a failed script's tx."""
+
+    def test_failure_without_a_snapshot_rolls_back_and_closes(self, tmp_path: Path) -> None:
+        """Regression (PR #320 review, M8): the no-snapshot raise path must clean up.
+
+        An in-memory DB gets no ``.bak``, so the restore branch is skipped. A script that opens an explicit
+        ``BEGIN`` and then fails leaves that transaction OPEN. The applier used to raise straight through,
+        handing the caller a connection with ``in_transaction=True`` still holding the writer lock: every
+        later write on it failed for reasons no log explained. Both failure paths now leave it closed.
+        """
+        from personalscraper.core.sqlite.errors import SqliteMigrationError
+
+        conn = sqlite3.connect(":memory:")
+
+        with pytest.raises(SqliteMigrationError):
+            apply_migrations(conn, _scripts_with_a_failing_038(tmp_path / "scripts"))
+
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_a_fresh_connection_can_still_migrate_afterwards(self, tmp_path: Path) -> None:
+        """The failure is recoverable: the store is as it was, and the shipped scripts then complete."""
+        from personalscraper.core.sqlite.errors import SqliteMigrationError
+
+        db_path = tmp_path / "acquire.db"
+        baseline = tmp_path / "baseline"
+        baseline.mkdir()
+        for script in MIGRATIONS_DIR.glob("*_baseline.sql"):
+            (baseline / script.name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+        seed = sqlite3.connect(str(db_path))
+        apply_migrations(seed, baseline)
+        seed.close()
+
+        conn = sqlite3.connect(str(db_path))
+        with pytest.raises(SqliteMigrationError):
+            apply_migrations(conn, _scripts_with_a_failing_038(tmp_path / "scripts"))
+
+        repair = sqlite3.connect(str(db_path))
+        assert _user_version(repair) == 37
+        assert "half_done" not in _table_names(repair)
+        apply_migrations(repair, MIGRATIONS_DIR)
+        assert _user_version(repair) == _LATEST_VERSION
+        repair.close()

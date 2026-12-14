@@ -11,8 +11,9 @@
 --     ``movie``, anything else a ``show``), the oldest when several do;
 --   * a medium no follow holds gets one, soft-removed (``active = 0``, ``removed_at`` the newest
 --     ``enqueued_at`` of its rows, ``added_at`` the oldest), so it reads as a follow taken off and
---     stays out of every pass. Its title is lost with the deleted follow: it names the first id the
---     rows carry (``tvdb 81189``, ``tmdb 603``, ``imdb tt0000001``).
+--     stays out of every pass. Its title is lost with the deleted follow and is left EMPTY, never
+--     invented: every reader already falls back to the torrent's own name, or to the medium's key,
+--     when a follow holds no title.
 -- Step 2 rebuilds ``wanted`` (SQLite cannot add NOT NULL in place) with ``PRAGMA foreign_keys = OFF``
 -- around the transaction, as 013 did: ``wanted_candidate`` references ``wanted`` by name and is untouched.
 --
@@ -24,12 +25,7 @@ BEGIN TRANSACTION;
 
 INSERT INTO followed_series (media_ref_json, title, active, added_at, kind, scope, removed_at)
 SELECT w.media_ref_json,
-       COALESCE(
-           'tvdb ' || json_extract(w.media_ref_json, '$.tvdb_id'),
-           'tmdb ' || json_extract(w.media_ref_json, '$.tmdb_id'),
-           'imdb ' || json_extract(w.media_ref_json, '$.imdb_id'),
-           'unknown'
-       ),
+       '',
        0,
        MIN(w.enqueued_at),
        CASE WHEN w.kind = 'movie' THEN 'movie' ELSE 'show' END,

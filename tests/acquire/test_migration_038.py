@@ -96,24 +96,43 @@ def _migrated(conn: sqlite3.Connection) -> None:
     apply_migrations(conn, _MIGRATIONS_DIR)
 
 
+#: The columns 038 copies, in the table's order; ``followed_id`` is the one it may change.
+_COPIED = (
+    "id, media_ref_json, kind, season, episode, status, criteria_json, enqueued_at, last_search_at, attempts, "
+    "grabbed_hash, last_search_outcome, last_search_found, tried_hashes_json, absorbed_by, last_search_best_json, "
+    "last_grab_reason, last_grab_at, trigger"
+)
+
+
 def test_a_store_at_037_takes_038_and_keeps_every_row(tmp_path: Path) -> None:
-    """Row count, ids and columns survive; the version and its audit row are 38; a snapshot is taken."""
+    """Every column of a row, none left empty, is the same after: ids, values, candidates, version, snapshot."""
     conn = _at_037(tmp_path)
     follow = _follow(conn, _SHOW, "Show")
-    kept = _wanted(conn, _SHOW, followed_id=follow, status="grabbed", at=100)
+    conn.execute(
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, status, criteria_json, enqueued_at,"
+        " last_search_at, attempts, grabbed_hash, last_search_outcome, last_search_found, tried_hashes_json,"
+        " absorbed_by, last_search_best_json, last_grab_reason, last_grab_at, trigger)"
+        " VALUES (?, ?, 'episode', 3, 4, 'grabbed', '{\"c\": 1}', 101, 102, 5, 'abcdef0123', 'available', 6,"
+        " '[\"h1\"]', 7, '{\"best\": 2}', 'reason', 103, 'manual')",
+        (follow, _SHOW),
+    )
+    kept = conn.execute("SELECT max(id) FROM wanted").fetchone()[0]
     orphan = _wanted(conn, _SHOW, followed_id=None, at=200)
     conn.execute(
         "INSERT INTO wanted_candidate (wanted_id, rank, provider, title, size_bytes, seeders, score, searched_at)"
         " VALUES (?, 1, 'p', 'Release', 1, 1, 1, 1)",
         (kept,),
     )
+    before = conn.execute(f"SELECT {_COPIED} FROM wanted ORDER BY id").fetchall()  # noqa: S608 — constant column list
+    assert all(value is not None for value in before[0]), "the seeded row leaves no column empty"
 
     _migrated(conn)
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 38
     assert conn.execute("SELECT 1 FROM schema_version WHERE version = 38").fetchone() is not None
     assert [r[0] for r in conn.execute("SELECT id FROM wanted ORDER BY id")] == [kept, orphan]
-    assert conn.execute("SELECT status, enqueued_at FROM wanted WHERE id = ?", (kept,)).fetchone() == ("grabbed", 100)
+    assert conn.execute(f"SELECT {_COPIED} FROM wanted ORDER BY id").fetchall() == before  # noqa: S608
+    assert conn.execute("SELECT followed_id FROM wanted WHERE id = ?", (kept,)).fetchone()[0] == follow
     assert conn.execute("SELECT count(*) FROM wanted_candidate WHERE wanted_id = ?", (kept,)).fetchone()[0] == 1
     assert (tmp_path / "acquire.db.pre-migration-38.bak").exists()
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -167,8 +186,8 @@ def test_a_film_and_a_show_of_the_same_text_keep_their_own_follows(tmp_path: Pat
     assert conn.execute("SELECT followed_id FROM wanted WHERE id = ?", (row,)).fetchone()[0] == film[0]
 
 
-def test_the_title_of_a_settled_follow_names_an_id_it_held(tmp_path: Path) -> None:
-    """The deleted follow's title is gone; the id the rows carry stands in, never an empty title."""
+def test_the_title_of_a_settled_follow_is_left_empty_not_invented(tmp_path: Path) -> None:
+    """The deleted follow's title is gone: the new one holds none, and every reader falls back to the row's own name."""
     conn = _at_037(tmp_path)
     _wanted(conn, _SHOW, followed_id=None, at=200)
     _wanted(conn, _FILM, followed_id=None, kind="movie", at=300)
@@ -176,11 +195,7 @@ def test_the_title_of_a_settled_follow_names_an_id_it_held(tmp_path: Path) -> No
 
     _migrated(conn)
 
-    assert [r[0] for r in conn.execute("SELECT title FROM followed_series ORDER BY id")] == [
-        "tvdb 81189",
-        "tmdb 603",
-        "imdb tt0000001",
-    ]
+    assert [r[0] for r in conn.execute("SELECT title FROM followed_series ORDER BY id")] == ["", "", ""]
 
 
 def test_a_follow_is_required_and_a_follow_with_rows_cannot_be_deleted(tmp_path: Path) -> None:

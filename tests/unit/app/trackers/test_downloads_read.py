@@ -30,6 +30,7 @@ from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from tests._store_chains import ACQUIRE_CHAIN, chain_upto
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
@@ -563,6 +564,33 @@ def test_a_standalone_wanted_row_keeps_the_torrents_name(
     row = _read(config, stores, tunnels, FakeClient([entry(HASH_A, name="The.Matrix.1999")])).downloads[0]
 
     assert (row.title, row.kind, row.ids) == ("The.Matrix.1999", "movie", MediaRef(tmdb_id=603))
+
+
+def test_a_row_settled_by_migration_038_keeps_the_torrents_name(
+    config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path
+) -> None:
+    """A row whose follow was removed before 038 sits under the follow 038 made: the torrent's name stands.
+
+    The store is built the way the preprod's and dev's were (the old chain, at 037), holds the orphan row
+    the removal left, and is migrated by the shipped scripts: the follow under test is 038's own output.
+    """
+    stores.close()
+    db = tmp_path / "acquire.db"
+    db.unlink(missing_ok=True)
+    old = sqlite3.connect(db, isolation_level=None)
+    apply_migrations(old, chain_upto(ACQUIRE_CHAIN, 37, tmp_path / "chain"))
+    ref = MediaRef(tmdb_id=603)
+    old.execute(
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, status, enqueued_at, grabbed_hash)"
+        " VALUES (NULL, ?, 'movie', 'done', ?, ?)",
+        (json.dumps({"tvdb_id": None, "tmdb_id": 603, "imdb_id": None}), NOW, HASH_A),
+    )
+    old.close()
+    stores.open().close()  # the store opens, and 038 settles the row
+
+    row = _read(config, stores, tunnels, FakeClient([entry(HASH_A, name="The.Matrix.1999")])).downloads[0]
+
+    assert (row.title, row.kind, row.ids) == ("The.Matrix.1999", "movie", ref)
 
 
 def test_a_cross_seeds_own_entry_carries_its_origins_medium(

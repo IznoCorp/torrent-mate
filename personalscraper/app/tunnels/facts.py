@@ -147,7 +147,8 @@ class AcquireFacts:
             item: The wanted row, read from the store (its ``id`` set).
 
         Returns:
-            The acquisition; a row whose follow row cannot be read is titled by its key and asked by the owner.
+            The acquisition; a row whose follow holds no title (a follow settled by migration 038) or cannot be read
+            is titled by its key and asked by the owner.
         """
         assert item.id is not None  # read from the store
         follow = store.follow.get(item.followed_id)
@@ -157,7 +158,7 @@ class AcquireFacts:
         card = store.follow.card(item.followed_id)
         return Acquisition(
             wanted_id=item.id,
-            title=follow.title if follow is not None else key,
+            title=(follow.title if follow is not None else "") or key,
             kind=TunnelKind(item.kind),
             status=item.status,
             enqueued_at=item.enqueued_at,
