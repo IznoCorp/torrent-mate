@@ -213,6 +213,7 @@ class ScrapeStep:
             interactive=ctx.interactive,
             event_bus=ctx.app.event_bus,
             registry=registry,
+            decisions=ctx.app.decisions,
         )
 
 
@@ -361,6 +362,7 @@ class DispatchStep:
                 # Boot's _recover_from_previous_run owns the once-per-run orphan
                 # sweep (PIPELINE-CORE-07) — don't sweep again here.
                 recover_orphans=False,
+                destruction=ctx.app.destruction,
                 **resolve_dispatch_authority(ctx.app),
             )
 

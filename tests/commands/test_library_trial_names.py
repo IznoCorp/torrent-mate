@@ -426,7 +426,7 @@ def _trial_kept(
         config, run_uid="a" * 32, action_id=action_id, dry_run=True, trigger="web", holds_lock=False, asked_at=0.0
     )
 
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     try:
         (kept,) = conn.execute("SELECT output_tail FROM pipeline_run WHERE run_uid = ?", ("a" * 32,)).fetchone()
     finally:

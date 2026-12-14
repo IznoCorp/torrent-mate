@@ -93,7 +93,7 @@ def store(test_config: Config) -> Iterator[AppStore]:
 
 @pytest.fixture
 def library_db(test_config: Config) -> Path:
-    """The path of the indexer database, which holds the ``pipeline_run`` table once a writer ensured it.
+    """The path of ``app.db``, which holds the ``pipeline_run`` table once a writer ensured it.
 
     Args:
         test_config: The synthetic configuration.
@@ -101,8 +101,7 @@ def library_db(test_config: Config) -> Path:
     Returns:
         Its path.
     """
-    db_path = test_config.indexer.db_path
-    assert db_path is not None
+    db_path = test_config.app_db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
     # A first write brings the file to the current schema.
     PipelineRunWriter(db_path).insert("seed-row", trigger="cli", dry_run=False, pid=1, if_absent=True)
@@ -212,7 +211,7 @@ def _rows(db_path: Path) -> list[tuple[str, str | None, str | None, str | None]]
     """The ``pipeline_run`` rows written besides the seed one.
 
     Args:
-        db_path: The indexer database.
+        db_path: ``app.db``.
 
     Returns:
         ``(run_uid, command, outcome, steps_json)`` of each.
@@ -572,9 +571,12 @@ class TestNoQueue:
 
     @pytest.mark.parametrize(("argv", "kind"), _COMMANDS)
     def test_an_unreadable_app_db_refuses_and_runs_nothing(
-        self, argv: list[str], kind: JobKind, test_config: Config, no_direct_pass: list[str], library_db: Path
+        self, argv: list[str], kind: JobKind, test_config: Config, no_direct_pass: list[str]
     ) -> None:
-        """The lease alone authorises a pass: an unreadable store is exit 1, the file left in place."""
+        """The lease alone authorises a pass: an unreadable store is exit 1, the file left in place.
+
+        The run history lives in that same file now, so no row written means the file's bytes left as they were.
+        """
         app_db = store_path(test_config.paths.data_dir, StoreName.APP)
         app_db.parent.mkdir(parents=True, exist_ok=True)
         garbage = b"not a database, " * 64
@@ -586,4 +588,3 @@ class TestNoQueue:
         assert t("cli_core.run.supervisor_state_unreadable") in _line(result.output)
         assert no_direct_pass == []
         assert app_db.read_bytes() == garbage
-        assert _rows(library_db) == []

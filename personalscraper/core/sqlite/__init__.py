@@ -13,7 +13,7 @@ Public API:
   is_mounted(path)             — whether a path's volume is mounted
   volume_name(path)            — the name of the volume a path is on
   serialised                   — a store method run under its connection lock
-  Sqlite*Error                 — marker exception hierarchy
+  Sqlite*Error                 — marker exception hierarchy (SqliteBaselineError: a baseline store refused)
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.core.sqlite._read_only import connect_read_only
 from personalscraper.core.sqlite._serialised import serialised
 from personalscraper.core.sqlite.errors import (
+    SqliteBaselineError,
     SqliteCorruptError,
     SqliteDiskFullError,
     SqliteFKOrphansError,
@@ -37,6 +38,7 @@ from personalscraper.core.sqlite.errors import (
 
 __all__ = [
     "MountInfo",
+    "SqliteBaselineError",
     "SqliteCorruptError",
     "SqliteDiskFullError",
     "SqliteFKOrphansError",

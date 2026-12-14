@@ -73,7 +73,6 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.events import DownloadRates
@@ -107,7 +106,7 @@ from personalscraper.app.supervisor.sweeps import record_sweep
 from personalscraper.app.system.components import SUPERVISOR
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.conf.environment import current_environment
-from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
     any_scrape_resolve_active,
     release_lock,
@@ -987,7 +986,7 @@ class Supervisor:
         dead_pid = request.worker_pid if gone else None
         try:
             outcome = self._row_outcome(request)
-        except IndexUnavailable:
+        except RunHistoryUnavailable:
             reads = self._unreadable_reads.get(request.uid, 0) + 1
             self._unreadable_reads[request.uid] = reads
             log.warning("supervisor.run_row_unreadable", uid=request.uid, reads=reads, exc_info=True)
@@ -1021,15 +1020,12 @@ class Supervisor:
             request: The request; its uid is the row's.
 
         Returns:
-            The row's outcome; ``None`` when there is no row (or no library store).
+            The row's outcome; ``None`` when there is no row (or no ``app.db``).
 
         Raises:
-            IndexUnavailable: If the library store cannot be read now.
+            RunHistoryUnavailable: If ``app.db`` cannot be read now.
         """
-        db_path = self._config.indexer.db_path
-        if db_path is None:
-            return None
-        return PipelineRunWriter(Path(db_path)).outcome(request.uid)
+        return PipelineRunWriter(self._config.app_db_path).outcome(request.uid)
 
     def _close_dead_run(self, request: RunRequest, pid: int) -> None:
         """Close what a dead worker left open: its ``running`` row, then its ``pipeline.lock``.
@@ -1041,8 +1037,7 @@ class Supervisor:
             request: The settled request; its uid is the row's.
             pid: Its worker's process id.
         """
-        db_path = self._config.indexer.db_path
-        if db_path is not None and PipelineRunWriter(Path(db_path)).close_abandoned(request.uid, "killed"):
+        if PipelineRunWriter(self._config.app_db_path).close_abandoned(request.uid, "killed"):
             log.info("supervisor.run_row_closed", uid=request.uid, worker_pid=pid)
         lock_file = self._config.paths.data_dir / "pipeline.lock"
         try:
@@ -1069,13 +1064,10 @@ class Supervisor:
         if now < self._next_orphan_sweep:
             return
         self._next_orphan_sweep = now + ORPHAN_SWEEP_INTERVAL_S
-        db_path = self._config.indexer.db_path
-        if db_path is None:
-            return
-        writer = PipelineRunWriter(Path(db_path))
+        writer = PipelineRunWriter(self._config.app_db_path)
         try:
             open_rows = writer.running_runs()
-        except IndexUnavailable:
+        except RunHistoryUnavailable:
             log.warning("supervisor.orphan_sweep_unread", exc_info=True)
             return
         held = {request.uid for request in self._store.runs.running()}

@@ -22,6 +22,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.history.passages import running_passages
 from personalscraper.app.history.reads import RunHistory, RunOutcome
+from personalscraper.app.history.run_reader import RunHistoryIndex, RunRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
@@ -44,10 +45,8 @@ from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.indexer.db import ensure_library_schema
-from personalscraper.indexer.library_view import LibraryIndex, RunRow
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
@@ -114,6 +113,11 @@ class _World:
         )
         # The tunnel dates its stays with ``time.time``, read through the context's default clock.
         monkeypatch.setattr("personalscraper.app.tunnels.steps.TunnelRunContext.now", lambda _self: int(self.clock.now))
+
+    @property
+    def app_db(self) -> Path:
+        """The environment's ``app.db``, where the history is written (k9 P17a)."""
+        return self.config.app_db_path
 
     @property
     def library_db(self) -> Path:
@@ -209,7 +213,7 @@ class _World:
         Returns:
             Them.
         """
-        return list(RunHistory(self.library_db).page().runs)
+        return list(RunHistory(self.app_db, self.library_db).page().runs)
 
 
 def _passes(world: _World, *rungs: Rung) -> dict[Rung, RungKernel]:
@@ -261,28 +265,25 @@ def _plex_refusing(tunnel: Tunnel, medium: Path | None) -> Path | None:
 
 @contextmanager
 def _refused_writes(world: _World, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Hold ``library.db``'s write lock, as an index job does: the history's line is refused.
+    """Make the history writer's connection refused, as another writer's lock on ``app.db`` does.
+
+    The application's own store writes the same file, so a real lock on it would refuse the store
+    too: the writer's opening is refused, which is what its lock timeout comes to.
 
     Args:
         world: The environment.
-        monkeypatch: Pytest's patcher, so the writer does not wait for the lock.
+        monkeypatch: Pytest's patcher.
 
     Yields:
-        While the lock is held.
+        While the writer is refused.
     """
 
-    def impatient(conn: sqlite3.Connection) -> None:
-        apply_pragmas(conn)
-        conn.execute("PRAGMA busy_timeout=0")
+    def locked(db_path: Path) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr("personalscraper.pipeline_history.apply_pragmas", impatient)
-    holder = sqlite3.connect(world.library_db, isolation_level=None)
-    holder.execute("BEGIN EXCLUSIVE")
-    try:
+    with monkeypatch.context() as patch:
+        patch.setattr("personalscraper.pipeline_history.connect_for_write", locked)
         yield
-    finally:
-        holder.execute("ROLLBACK")
-        holder.close()
 
 
 def _resume(world: _World) -> None:
@@ -323,7 +324,7 @@ def _lines(world: _World) -> list[tuple[str, list[tuple[str, str]]]]:
 
 @pytest.fixture
 def config(test_config: Config, tmp_path: Path) -> Config:
-    """The synthetic configuration with the tunnels on and its own ``library.db``.
+    """The synthetic configuration with the tunnels on, its own ``library.db`` and its own ``app.db``.
 
     Args:
         test_config: The synthetic configuration.
@@ -338,6 +339,7 @@ def config(test_config: Config, tmp_path: Path) -> Config:
         update={
             "pipeline": PipelineConfig(tunnels=TunnelsConfig(enabled=True, max_parallel=2)),
             "indexer": test_config.indexer.model_copy(update={"db_path": db_path}),
+            "paths": test_config.paths.model_copy(update={"data_dir": tmp_path}),
         }
     )
 
@@ -354,7 +356,7 @@ def world(config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     Yields:
         It.
     """
-    store = AppStore(tmp_path / "app.db")
+    store = AppStore(config.app_db_path)
     try:
         yield _World(config, store, monkeypatch)
     finally:
@@ -379,7 +381,7 @@ def test_a_filed_medium_is_one_settled_line_with_its_title_and_its_duration(worl
     ]
     assert (row.failed_step, row.blocked_count) == (None, 0)
     # An empty list of reasons, never « the reasons were not kept ».
-    detail = RunHistory(world.library_db).run(uid)
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
     assert detail is not None
     assert [step.reasons for step in detail.steps] == [(), (), ()]
     assert detail.subject == "Some.Movie.2024.1080p"
@@ -432,7 +434,7 @@ def test_a_failed_step_is_a_failed_passage_with_its_error(world: _World) -> None
     (row,) = world.rows()
     assert row.outcome is RunOutcome.ERROR
     assert (row.failed_step, row.blocked_count) == ("sort", 1)
-    detail = RunHistory(world.library_db).run(uid)
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
     assert detail is not None
     assert detail.error == "disk went away"
 
@@ -565,7 +567,7 @@ def test_the_last_run_of_the_pipeline_is_the_latest_passage(world: _World) -> No
 
     uid = world.run(_passes(world, Rung.INGEST))
 
-    with LibraryIndex(world.library_db).reader() as reader:
+    with RunHistoryIndex(world.app_db).reader() as reader:
         last = reader.last_pipeline_run()
     assert last is not None
     assert last.run_uid == uid
@@ -599,7 +601,7 @@ def test_a_plex_recheck_that_ends_blocked_says_the_step_it_stayed_at(world: _Wor
 
 
 def test_a_refused_write_is_made_at_a_later_tick(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``library.db`` held while the request settles: its line is still owed, and written once it is free."""
+    """``app.db`` held while the request settles: its line is still owed, and written once it is free."""
     world.tunnel(release_name="Locked")
     uid = world.ask()
     code = world.execute(uid, _passes(world, Rung.INGEST))

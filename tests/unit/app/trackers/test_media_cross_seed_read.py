@@ -27,6 +27,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, open_db
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from tests.unit.app.trackers.read_fixtures import (
     HASH_A,
     HASH_B,
@@ -232,7 +233,7 @@ def _service(config: Config, stores: Stores, tunnels: TunnelRepository, client: 
         session=Session(client),  # type: ignore[arg-type]
         open_store=stores.open,
         event_bus=EventBus(),
-        library_db=Path("unused.db"),
+        journal=AppDestructionJournal(Path("unused.db")),
     )
 
 

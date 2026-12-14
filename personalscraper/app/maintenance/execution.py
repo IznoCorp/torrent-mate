@@ -32,7 +32,7 @@ from personalscraper.app._runner_engine import (
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, CatalogueAction, dry_run_succeeded
 from personalscraper.app.maintenance.registry import canonical_options_json
 from personalscraper.app.maintenance.runner import _build_argv
-from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import PARENT_LOCK_ENV
 from personalscraper.logger import TRIAL_ENV, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -170,7 +170,7 @@ def _refusal(
         dry_run: The mode asked.
         admitted: Whether the worker runs a pipeline-lane request the supervisor admitted: the writer's
             exclusion is the admission's, so a live write that was not admitted is refused.
-        db_path: ``library.db``, where the runs' history is.
+        db_path: ``app.db``, where the runs' history is.
         asked_at: The moment of the ask.
 
     Returns:
@@ -186,7 +186,7 @@ def _refusal(
     if action.risk is ActionRisk.DESTRUCTIVE:
         try:
             previewed = dry_run_succeeded(db_path, action.id, asked_at=asked_at)
-        except IndexUnavailable:
+        except RunHistoryUnavailable:
             return "the runs' history cannot be read"
         if not previewed:
             return "no successful dry run of the action in the 30 minutes before it was asked"
@@ -219,16 +219,12 @@ def run_action(
             (the worker records it on the request, which a worker killed outright leaves behind).
 
     Returns:
-        0 when the command succeeded; 1 otherwise (it failed, it was refused, or the configuration
-        names no library store).
+        0 when the command succeeded; 1 otherwise (it failed or it was refused).
 
     Raises:
         ActionKilled: A SIGTERM stopped the action.
     """
-    db_path = config.indexer.db_path
-    if db_path is None:
-        log.error("maintenance_action_no_db_path", run_uid=run_uid)
-        return 1
+    db_path = config.app_db_path
     writer = PipelineRunWriter(db_path)
     # No request carries an option: the canonical empty set, which the dry-run-first guard compares.
     options_json = canonical_options_json({})

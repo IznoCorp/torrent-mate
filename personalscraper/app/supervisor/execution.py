@@ -23,6 +23,7 @@ from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
 )  # re-exported: the CLI and the tests import it from here
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite import SqliteMigrationError
 from personalscraper.i18n import t
 from personalscraper.indexer.db import (
@@ -52,27 +53,26 @@ if TYPE_CHECKING:
 
 
 def _open_history_writer(config: Config) -> PipelineRunWriter | None:
-    """Migrate the library DB, then build the run-history writer over it.
+    """Migrate the ``app`` store, then build the run-history writer over it.
 
-    A fresh environment has no library DB yet (only the indexer used to create and migrate it),
-    so the run boot brings it to the current schema before the first history write. A store that
+    A fresh environment may have no ``app.db`` yet, so the run boot brings it to the current
+    schema before the first history write. A store that
     cannot be opened or migrated (locked past the wait, corrupt, newer than this code, bad path)
     is logged ONCE as an error for the run and the run proceeds without history — never one
     swallowed warning per step.
 
     Args:
-        config: Loaded configuration; ``config.indexer.db_path`` is the environment's library DB.
+        config: Loaded configuration; ``config.app_db_path`` is the environment's ``app.db``.
 
     Returns:
         The writer, or ``None`` when the store is unavailable.
     """
     try:
-        db_path = config.indexer.db_path
-        assert db_path is not None, "indexer.db_path must be resolved by the loaded Config"
-        ensure_library_schema(db_path)
+        db_path = config.app_db_path
+        ensure_app_schema(db_path)
         return PipelineRunWriter(db_path=db_path)
     except Exception as exc:  # noqa: BLE001 — history is optional; the run proceeds without it
-        get_logger("pipeline").error("pipeline_history.library_db_unavailable", error=str(exc), exc_info=True)
+        get_logger("pipeline").error("pipeline_history.app_db_unavailable", error=str(exc), exc_info=True)
         return None
 
 
@@ -471,6 +471,7 @@ def rescrape_item(
                     registry=app_context.provider_registry,
                     # The worker runs under the request's uid; a rescrape typed by hand journals none.
                     run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+                    journal=app_context.destruction,
                 )
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates

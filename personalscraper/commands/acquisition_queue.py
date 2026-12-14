@@ -140,7 +140,7 @@ def _ask_and_follow(config: Config, console: Console, jobs: Sequence[Acquisition
             with cli_run_row(config, PASS_COMMANDS[jobs[0].kind]) as run_rec:
                 code, uids = run_follow.enqueue_and_follow_acquisition(services, config, console, jobs)
                 for uid in uids:
-                    for counts in run_follow.pass_counts(config.indexer.db_path, uid):
+                    for counts in run_follow.pass_counts(config.app_db_path, uid):
                         run_rec.record_counts(counts)
     finally:
         services.close()

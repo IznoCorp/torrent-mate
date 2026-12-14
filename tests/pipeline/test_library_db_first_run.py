@@ -1,6 +1,6 @@
-"""A fresh environment's library DB is migrated before the first run-history write.
+"""A fresh environment's ``app.db`` is migrated before the first run-history write.
 
-Covers: the run boot migrates a missing / empty ``library.db`` (the row lands), a missing DB is a
+Covers: the run boot migrates a missing / empty ``app.db`` (the row lands), a missing DB is a
 named, logged condition rather than an empty file created by the writer, a DB that cannot be
 migrated is reported once for the run, the newer-schema guard still comes first, and a store
 at head is left untouched.
@@ -14,30 +14,32 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper import pipeline_history
 from personalscraper.app.supervisor.execution import _open_history_writer
+from personalscraper.core import app_store
+from personalscraper.core.app_store import APP_MIGRATIONS_DIR
 from personalscraper.core.sqlite import apply_migrations
-from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.pipeline_history import PipelineRunWriter
 
 
 @pytest.fixture(autouse=True)
 def _forget_unensurable_stores(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start each test with the writer's per-process memory of unensurable stores empty."""
-    monkeypatch.setattr(pipeline_history, "_UNENSURABLE", set())
+    monkeypatch.setattr(app_store, "_REFUSED", set())
+    monkeypatch.setattr(app_store, "_REPORTED", set())
+    monkeypatch.setattr(app_store, "_AT_HEAD", set())
 
 
 def _config_for(db_path: Path) -> MagicMock:
-    """Build a config double whose ``indexer.db_path`` is *db_path*.
+    """Build a config double whose ``app_db_path`` is *db_path*.
 
     Args:
-        db_path: The library DB path the boot must use.
+        db_path: The ``app.db`` path the boot must use.
 
     Returns:
-        A mock exposing only ``indexer.db_path``.
+        A mock exposing only ``app_db_path``.
     """
     config = MagicMock()
-    config.indexer.db_path = db_path
+    config.app_db_path = db_path
     return config
 
 
@@ -45,7 +47,7 @@ def _rows(db_path: Path) -> list[tuple[str, str | None]]:
     """Read ``(run_uid, outcome)`` of every ``pipeline_run`` row.
 
     Args:
-        db_path: The library DB path.
+        db_path: The ``app.db`` path.
 
     Returns:
         The rows, oldest first.
@@ -58,8 +60,8 @@ def _rows(db_path: Path) -> list[tuple[str, str | None]]:
 
 
 def test_run_boot_on_a_fresh_data_dir_writes_its_pipeline_run_row(tmp_path: Path) -> None:
-    """A run on a fresh data dir migrates the library DB, then its row is written."""
-    db_path = tmp_path / "data" / "library-staging.db"
+    """A run on a fresh data dir migrates ``app.db``, then its row is written."""
+    db_path = tmp_path / "data" / "app-staging.db"
     writer = _open_history_writer(_config_for(db_path))
     assert writer is not None
     writer.insert("run-1", trigger="cron", dry_run=False, pid=1)
@@ -69,7 +71,7 @@ def test_run_boot_on_a_fresh_data_dir_writes_its_pipeline_run_row(tmp_path: Path
 
 def test_run_boot_on_an_empty_db_file_migrates_it_without_backup(tmp_path: Path) -> None:
     """The empty file the old writer left behind is migrated, with no ``.bak`` to protect nothing."""
-    db_path = tmp_path / "library-staging.db"
+    db_path = tmp_path / "app-staging.db"
     sqlite3.connect(str(db_path)).close()
     writer = _open_history_writer(_config_for(db_path))
     assert writer is not None
@@ -80,9 +82,9 @@ def test_run_boot_on_an_empty_db_file_migrates_it_without_backup(tmp_path: Path)
 
 def test_run_boot_leaves_a_store_at_head_untouched(tmp_path: Path) -> None:
     """An existing store at head is a no-op: no backup, same schema version."""
-    db_path = tmp_path / "library.db"
+    db_path = tmp_path / "app.db"
     conn = sqlite3.connect(str(db_path))
-    apply_migrations(conn, MIGRATIONS_DIR)
+    apply_migrations(conn, APP_MIGRATIONS_DIR)
     head = conn.execute("PRAGMA user_version").fetchone()[0]
     conn.close()
     before = sorted(p.name for p in tmp_path.iterdir())
@@ -95,13 +97,13 @@ def test_run_boot_leaves_a_store_at_head_untouched(tmp_path: Path) -> None:
 
 def test_run_boot_refuses_a_newer_schema_before_any_migration(tmp_path: Path, logged_events) -> None:  # type: ignore[no-untyped-def]
     """A store migrated past the code is neither migrated nor written: no writer, one error event."""
-    db_path = tmp_path / "library.db"
+    db_path = tmp_path / "app.db"
     conn = sqlite3.connect(str(db_path))
     conn.execute("PRAGMA user_version = 9999")
     conn.close()
     with logged_events() as logs:
         assert _open_history_writer(_config_for(db_path)) is None
-    errors = [e for e in logs if e["log_level"] == "error" and e["event"] == "pipeline_history.library_db_unavailable"]
+    errors = [e for e in logs if e["log_level"] == "error" and e["event"] == "pipeline_history.app_db_unavailable"]
     assert len(errors) == 1
     conn = sqlite3.connect(str(db_path))
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 9999
@@ -115,8 +117,8 @@ def test_unopenable_db_is_one_error_event_and_no_per_step_warnings(tmp_path: Pat
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x")
     with logged_events() as logs:
-        assert _open_history_writer(_config_for(blocker / "library.db")) is None
-    assert [e["event"] for e in logs if e["log_level"] == "error"] == ["pipeline_history.library_db_unavailable"]
+        assert _open_history_writer(_config_for(blocker / "app.db")) is None
+    assert [e["event"] for e in logs if e["log_level"] == "error"] == ["pipeline_history.app_db_unavailable"]
     assert [e for e in logs if e["log_level"] == "warning"] == []
 
 
@@ -129,7 +131,7 @@ def test_writer_on_an_unensurable_db_creates_no_file_and_skips_silently_after_on
     """A store the writer cannot ensure is created as no file, reported once, and never raises."""
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x")
-    db_path = blocker / "library-staging.db"
+    db_path = blocker / "app-staging.db"
     writer = PipelineRunWriter(db_path)
     calls = {
         "insert": lambda: writer.insert("r", trigger="cli", dry_run=False, pid=1),
@@ -141,6 +143,4 @@ def test_writer_on_an_unensurable_db_creates_no_file_and_skips_silently_after_on
         calls[method]()
         calls[method]()
     assert not db_path.exists()
-    assert [e["event"] for e in logs if e["log_level"] in ("error", "warning")] == [
-        "pipeline_history.library_db_unavailable"
-    ]
+    assert [e["event"] for e in logs if e["log_level"] in ("error", "warning")] == ["core.app_store.unavailable"]

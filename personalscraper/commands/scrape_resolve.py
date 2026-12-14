@@ -52,7 +52,7 @@ def _lookup_decision(db_path: Path, staging_path: Path) -> tuple[int, str, str] 
     then the ``.resolve()``d form for a human who passed an equivalent path.
 
     Args:
-        db_path: Path to the indexer SQLite database.
+        db_path: Path to the ``app`` store (``Config.app_db_path``), which holds ``scrape_decision``.
         staging_path: The staging directory argument.
 
     Returns:
@@ -167,7 +167,7 @@ def scrape_resolve(
         raise typer.Exit(2)
 
     # ── 2. Validate DB path ──────────────────────────────────────────────
-    db_path = config.indexer.db_path
+    db_path = config.app_db_path
     if not db_path.exists():
         msg = t("cli_acquisition.scrape_resolve.no_db", db_path=db_path)
         console.print("[red]" + msg + "[/red]")

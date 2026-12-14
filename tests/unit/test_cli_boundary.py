@@ -37,6 +37,7 @@ def _fake_config(*, data_dir: Path, db_path: Path | None) -> SimpleNamespace:
     return SimpleNamespace(
         paths=SimpleNamespace(data_dir=data_dir),
         indexer=SimpleNamespace(db_path=db_path),
+        app_db_path=data_dir / "app.db",
     )
 
 

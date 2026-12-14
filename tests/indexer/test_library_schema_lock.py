@@ -1,14 +1,17 @@
-"""Every library DB migration takes the indexer's lock, and run history ensures the schema.
+"""Every library DB migration takes the indexer's lock, and run history ensures the app store's schema.
 
 Covers: ``MediaIndex`` and the single-item rescrape migrate through
 :func:`personalscraper.indexer.db.ensure_library_schema` (a held ``<db>.lock`` keeps them from
-touching the store), and ``PipelineRunWriter`` ensures the schema itself on a fresh environment,
-reporting a store it cannot ensure once, not once per write.
+touching the store), and ``PipelineRunWriter`` ensures the ``app`` store's schema itself on a fresh
+environment (k9 P17a: the run history lives in ``app.db``), reporting a store it cannot ensure once,
+not once per write.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,8 +19,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper import pipeline_history
 from personalscraper.app.supervisor.execution import rescrape_item
+from personalscraper.core import app_store
 from personalscraper.core.sqlite import db_lock
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.indexer import db as indexer_db
@@ -29,7 +32,10 @@ from personalscraper.pipeline_history import PipelineRunWriter
 def _short_lock_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make a held lock refuse quickly, and forget the writer's per-process ensure memory."""
     monkeypatch.setattr(indexer_db, "_MIGRATION_LOCK_TIMEOUT_S", 0.2)
-    monkeypatch.setattr(pipeline_history, "_UNENSURABLE", set(), raising=False)
+    monkeypatch.setattr(app_store, "_MIGRATION_LOCK_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(app_store, "_RETRY_PAUSE_S", 0.05)
+    monkeypatch.setattr(app_store, "_REFUSED", set())
+    monkeypatch.setattr(app_store, "_REPORTED", set())
 
 
 def _empty_store(db_path: Path) -> Path:
@@ -112,7 +118,7 @@ def test_single_item_rescrape_migration_waits_on_the_indexer_lock(tmp_path: Path
 
 def test_writer_on_a_fresh_data_dir_ensures_the_schema_and_writes_its_row(tmp_path: Path) -> None:
     """A writer built over a missing DB migrates it, so the run-history row is kept."""
-    db_path = tmp_path / "data" / "library-staging.db"
+    db_path = tmp_path / "data" / "app-staging.db"
     writer = PipelineRunWriter(db_path)
     writer.insert("run-1", trigger="cron", dry_run=False, pid=1)
     conn = sqlite3.connect(str(db_path))
@@ -126,27 +132,34 @@ def test_writer_that_cannot_ensure_the_schema_logs_once_across_writes(tmp_path: 
     """An unensurable store is one error event, never a warning per call."""
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x")
-    writer = PipelineRunWriter(blocker / "library.db")
+    writer = PipelineRunWriter(blocker / "app.db")
     with logged_events() as logs:
         writer.insert("r", trigger="cli", dry_run=False, pid=1)
         writer.update_pid("r", 2)
         writer.update_step("r", "ingest", 1.0, 2.0, "success")
         writer.finalize("r", "success")
-    assert [e["event"] for e in logs if e["log_level"] in ("error", "warning")] == [
-        "pipeline_history.library_db_unavailable"
-    ]
+    assert [e["event"] for e in logs if e["log_level"] in ("error", "warning")] == ["core.app_store.unavailable"]
 
 
-def test_writer_retries_the_ensure_after_a_lock_timeout(tmp_path: Path, logged_events) -> None:  # type: ignore[no-untyped-def]
-    """A lock timeout skips that write only; the next write, lock free, ensures and writes its row."""
-    db_path = tmp_path / "library.db"
+def test_writer_waits_for_a_held_lock_and_writes_when_it_is_released(tmp_path: Path) -> None:
+    """A lock held past the wait for it delays the write, which lands once the holder lets go (k9 P17a r1)."""
+    db_path = tmp_path / "app.db"
     writer = PipelineRunWriter(db_path)
-    with db_lock(db_path):
-        writer.insert("r-locked", trigger="cli", dry_run=False, pid=1)
-    assert not db_path.exists()
-    writer.insert("r-free", trigger="cli", dry_run=False, pid=1)
+    held = threading.Event()
+
+    def hold() -> None:
+        """Hold the migration lock for longer than the writer's wait for it, then release it."""
+        with db_lock(db_path):
+            held.set()
+            time.sleep(0.6)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert held.wait(timeout=10)
+    writer.insert("r-delayed", trigger="cli", dry_run=False, pid=1)
+    holder.join()
     conn = sqlite3.connect(str(db_path))
     try:
-        assert conn.execute("SELECT run_uid FROM pipeline_run").fetchall() == [("r-free",)]
+        assert conn.execute("SELECT run_uid FROM pipeline_run").fetchall() == [("r-delayed",)]
     finally:
         conn.close()

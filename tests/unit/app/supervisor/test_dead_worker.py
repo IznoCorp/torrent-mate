@@ -34,8 +34,8 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import ORPHAN_SWEEP_INTERVAL_S, Supervisor
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -52,7 +52,7 @@ _CHILD_PID = 8888
 
 
 class _Machine:
-    """One supervisor over fakes, with the library store its workers write their rows in.
+    """One supervisor over fakes, with the ``app.db`` its workers write their run rows in.
 
     Attributes:
         now: The epoch the clock reads.
@@ -61,16 +61,15 @@ class _Machine:
     """
 
     def __init__(self, store: AppStore, config: Config) -> None:
-        """Migrate the library store and build the supervisor.
+        """Migrate the history store and build the supervisor.
 
         Args:
             store: The ``app.db``.
             config: The configuration.
         """
-        assert config.indexer.db_path is not None
-        self.library = Path(config.indexer.db_path)
-        self.library.parent.mkdir(parents=True, exist_ok=True)
-        ensure_library_schema(self.library)
+        self.history = config.app_db_path
+        self.history.parent.mkdir(parents=True, exist_ok=True)
+        ensure_app_schema(self.history)
         self.lock = config.paths.data_dir / "pipeline.lock"
         self.now = 1000.0
         self.alive: set[int] = set()
@@ -160,7 +159,7 @@ class _Machine:
             uid: The run.
             pid: The worker.
         """
-        PipelineRunWriter(self.library).insert(uid, "web", False, pid)
+        PipelineRunWriter(self.history).insert(uid, "web", False, pid)
 
     def row(self, uid: str) -> tuple[str, float | None]:
         """Read *uid*'s outcome and end.
@@ -171,7 +170,7 @@ class _Machine:
         Returns:
             ``(outcome, ended_at)``.
         """
-        conn = sqlite3.connect(self.library)
+        conn = sqlite3.connect(self.history)
         try:
             found = conn.execute("SELECT outcome, ended_at FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
         finally:
@@ -188,7 +187,7 @@ class _Machine:
         Returns:
             Its ``started_at``.
         """
-        conn = sqlite3.connect(self.library)
+        conn = sqlite3.connect(self.history)
         try:
             found = conn.execute("SELECT started_at FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
         finally:
@@ -356,7 +355,7 @@ class TestWhatIsLeftAlone:
         """The worker finalized, then was killed before it exited: its outcome and end stand."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
-        PipelineRunWriter(machine.library).finalize(uid, closed_as)
+        PipelineRunWriter(machine.history).finalize(uid, closed_as)
         before = machine.row(uid)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
@@ -448,7 +447,7 @@ class TestCloseAbandoned:
         uid, pid = machine.start_worker()
         machine.hold_lock(pid)
         # Not a database: it fails at once, with no busy timeout to wait out.
-        machine.library.write_bytes(b"not a database " * 100)
+        machine.history.write_bytes(b"not a database " * 100)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
 
@@ -476,7 +475,7 @@ class TestAnOrphanRow:
         """No request names it, its pid is dead: the next tick closes it ``killed``, ended at its last step."""
         machine.open_row("orphan", _OTHER_PID)
         started_at = machine.started_at("orphan")
-        writer = PipelineRunWriter(machine.library)
+        writer = PipelineRunWriter(machine.history)
         writer.update_step("orphan", "ingest", started_at, started_at + 100.0, "success")
         writer.update_step("orphan", "sort", started_at + 100.0, started_at + 160.0, "success")
 
@@ -504,7 +503,7 @@ class TestAnOrphanRow:
     def test_a_row_with_no_pid_stays_running(self, machine: _Machine) -> None:
         """No pid, nothing tells it is gone: the row is left as it is."""
         machine.open_row("no-pid", _OTHER_PID)
-        conn = sqlite3.connect(machine.library)
+        conn = sqlite3.connect(machine.history)
         try:
             conn.execute("UPDATE pipeline_run SET pid = NULL WHERE run_uid = 'no-pid'")
             conn.commit()
@@ -549,7 +548,7 @@ class TestAnOrphanRow:
     ) -> None:
         """A store that cannot be read costs the sweep alone: the request still settles."""
         uid, pid = machine.start_worker()
-        machine.library.write_bytes(b"not a database " * 100)
+        machine.history.write_bytes(b"not a database " * 100)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
         machine.now += ORPHAN_SWEEP_INTERVAL_S

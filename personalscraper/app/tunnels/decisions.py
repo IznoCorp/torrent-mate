@@ -17,7 +17,7 @@ settled, with who settled each (``settledBy``), and acts on them:
   place with the identity chosen, then refreshes and checks Plex again;
 - **dismiss** (the folder left as it is) and **search** (the providers searched by hand).
 
-The decisions live in ``library.db`` (``scrape_decision``, ruling O-9 A), written by the scraper's
+The decisions live in ``app.db`` (``scrape_decision``, ruling O-9 A, moved there by k9 P17a), written by the scraper's
 :class:`~personalscraper.scraper.decision_writer.DecisionWriter` and read here, read-only. A decision is
 tied to its tunnel by its folder: the tunnel's scrape moves the decision with the folder it renames
 (:meth:`DecisionWriter.follow`), so the folder a tunnel holds names its decision. The engine's own clean
@@ -267,13 +267,13 @@ def _nfc(path: str | PurePath) -> str:
 
 
 class DecisionRecords:
-    """The decisions of ``library.db``, read-only (the scraper's writer writes them)."""
+    """The decisions of ``app.db``, read-only (the scraper's writer writes them)."""
 
     def __init__(self, db_path: Path) -> None:
         """Hold where they are; nothing is opened until a read.
 
         Args:
-            db_path: ``library.db``.
+            db_path: ``app.db``.
         """
         self._db_path = db_path
 
@@ -540,7 +540,7 @@ class DecisionService:
         """Bind the verbs to where they act.
 
         Args:
-            db_path: ``library.db``, the decisions; ``None`` when none is configured (every act refused
+            db_path: ``app.db``, the decisions; ``None`` when none is configured (every act refused
                 ``library.unavailable``).
             store: The environment's ``app.db`` (the tunnels).
             tunnels: What moves a tunnel.

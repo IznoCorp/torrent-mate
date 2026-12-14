@@ -296,7 +296,7 @@ class TestDetect:
         """
         ref = MediaRef(tvdb_id=1)
         follow_id = _follow(store, 1, "Followed")
-        # The same ids as the follow, written in another key order: ``ux_followed_media_ref`` is on the whole text.
+        # The same ids as the follow, written in another key order (a whole-text index would not tell them apart).
         store._ensure_open().execute(  # noqa: SLF001
             "INSERT INTO followed_series (media_ref_json, title, active, added_at, kind, scope) "
             "VALUES ('{\"imdb_id\": null, \"tmdb_id\": null, \"tvdb_id\": 1}', 'Request twin', 1, 1, 'show', 'request')"
@@ -639,19 +639,24 @@ class TestAddOverARequest:
         assert [f.id for f in store.follow.list_active()] == [request_id]
         assert len(store.follow.list_all()) == 1
 
-    def test_the_conflict_path_makes_a_follow_too(self, store: ConcreteAcquireStore) -> None:
-        """A row of the other kind holding the very same ids is reached by ``ON CONFLICT``, not the merge."""
+    def test_a_film_of_the_ids_a_show_row_holds_is_its_own_row(self, store: ConcreteAcquireStore) -> None:
+        """No index makes the ids' text unique (037): a film asked of a removed show's ids is a second row.
+
+        Until 037 this reached ``ON CONFLICT`` and took the show's row over; the row of the other
+        kind is now left as it was, and the film is a follow of its own.
+        """
         request_id = _request(store, 100)
         store.follow.mark_removed(request_id, now=500)
 
-        # A film asked of the ids a SHOW row holds: the lookup finds no row of its kind, the unique index catches it.
-        assert store.follow.add(
-            FollowedSeries(media_ref=MediaRef(tvdb_id=100), title="X", added_at=2, kind="movie")
-        ) == (request_id)
+        film_id = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=100), title="X", added_at=2, kind="movie"))
 
-        row = store.follow.get(request_id)
-        assert row is not None
-        assert (row.scope, row.removed_at, row.active) == ("follow", None, True)
+        assert film_id != request_id
+        film = store.follow.get(film_id)
+        assert film is not None
+        assert (film.kind, film.scope, film.removed_at, film.active) == ("movie", "follow", None, True)
+        old = store.follow.get(request_id)
+        assert old is not None
+        assert old.removed_at == 500
 
     def test_refollow_makes_a_row_a_standing_follow(self, store: ConcreteAcquireStore) -> None:
         """The CLI's writer: active, scope ``follow``, not removed, whatever the row was."""

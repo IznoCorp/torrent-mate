@@ -30,7 +30,7 @@ from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 # Latest applied migration of the full chain (bump alongside every new script).
-_LATEST_VERSION = 36
+_LATEST_VERSION = 37
 
 _EXPECTED_TABLES = {
     "followed_series",
@@ -159,19 +159,20 @@ class TestAcquireMigrations:
                 34,
                 35,
                 36,
+                37,
             )
         ]
         assert rows == expected
 
-    def test_unique_index_followed_media_ref_exists(self, tmp_path: Path) -> None:
-        """After applying the full chain, the UNIQUE index ux_followed_media_ref exists (004)."""
+    def test_unique_index_followed_media_ref_is_gone(self, tmp_path: Path) -> None:
+        """After applying the full chain, ux_followed_media_ref (004) is dropped by 037 (k9 P17a, K3)."""
         db_path = tmp_path / "acquire.db"
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
         rows = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='ux_followed_media_ref'"
         ).fetchall()
-        assert len(rows) == 1
+        assert rows == []
 
     def test_partial_index_wanted_pending_exists(self, tmp_path: Path) -> None:
         """After applying the full chain, the partial index idx_wanted_pending exists (001)."""
@@ -269,6 +270,21 @@ def _apply_up_to_003(conn: sqlite3.Connection, tmp_path: Path) -> None:
     subset.mkdir()
     for name in ("001_init.sql", "002_cross_seed.sql", "003_watch_state.sql"):
         (subset / name).write_text((MIGRATIONS_DIR / name).read_text(encoding="utf-8"), encoding="utf-8")
+    apply_migrations(conn, subset)
+
+
+def _apply_before_037(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """Apply migrations 001–036 only: the chain as it stood while ``ux_followed_media_ref`` existed.
+
+    Args:
+        conn: Open connection to the DB being migrated.
+        tmp_path: Pytest temp dir used to stage the chain without 037.
+    """
+    subset = tmp_path / "migrations_pre_037"
+    subset.mkdir()
+    for script in MIGRATIONS_DIR.glob("*.sql"):
+        if not script.name.startswith("037_"):
+            (subset / script.name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
     apply_migrations(conn, subset)
 
 
@@ -374,7 +390,7 @@ class TestMigration004Dedup:
         conn = sqlite3.connect(str(db_path))
         _apply_up_to_003(conn, tmp_path)
         self._seed_dups(conn)
-        apply_migrations(conn, MIGRATIONS_DIR)
+        _apply_before_037(conn, tmp_path)
 
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
@@ -387,12 +403,12 @@ class TestMigration004Dedup:
         """004 applies cleanly on a fresh (empty) db and still creates the UNIQUE index."""
         db_path = tmp_path / "acquire.db"
         conn = sqlite3.connect(str(db_path))
-        apply_migrations(conn, MIGRATIONS_DIR)  # full chain on an empty db
+        _apply_before_037(conn, tmp_path)  # the chain as 004 left it, on an empty db
         rows = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='ux_followed_media_ref'"
         ).fetchall()
         assert len(rows) == 1
-        assert _user_version(conn) == _LATEST_VERSION
+        assert _user_version(conn) == _LATEST_VERSION - 1
 
 
 # ---------------------------------------------------------------------------

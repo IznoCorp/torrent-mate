@@ -19,7 +19,6 @@ from typing import Any, Final
 import pytest
 from fastapi.testclient import TestClient
 
-import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.composition import LazyProviders
@@ -40,7 +39,7 @@ from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.conf.staging import folder_name
-from personalscraper.indexer.db import apply_migrations
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
 from tests.conftest import LoggedEvents
@@ -52,7 +51,7 @@ _HASH = "c" * 40
 
 @pytest.fixture
 def test_config(test_config: Config) -> Config:
-    """The synthetic config, its staging directories created and its ``library.db`` migrated.
+    """The synthetic config, its staging directories created and its ``app.db`` migrated.
 
     Args:
         test_config: The synthetic config.
@@ -62,14 +61,8 @@ def test_config(test_config: Config) -> Config:
     """
     for entry in test_config.staging_dirs:
         (test_config.paths.staging_dir / folder_name(entry)).mkdir(parents=True, exist_ok=True)
-    library = test_config.indexer.db_path
-    assert library is not None
-    library.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(library))
-    try:
-        apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-    finally:
-        conn.close()
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
     return test_config
 
 
@@ -565,8 +558,7 @@ class TestDiscardAndDelete:
 
         assert (response.status_code, response.json()) == (200, {"ok": True, "journaled": True})
         assert not folder.exists()
-        assert test_config.indexer.db_path is not None
-        assert [row["path"] for row in list_recent(test_config.indexer.db_path)] == [str(folder)]
+        assert [row["path"] for row in list_recent(test_config.app_db_path)] == [str(folder)]
 
     def test_delete_is_refused_on_the_staging_role(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -805,10 +797,10 @@ class TestRefusalsOfTheDisk:
     def test_a_deletion_with_no_journal_is_unavailable(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
-        """``library.db`` gone: 503 ``library.unavailable``; nothing is destroyed without its trace."""
+        """The journal's table gone: 503 ``library.unavailable``; nothing is destroyed without its trace."""
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
-        assert test_config.indexer.db_path is not None
-        test_config.indexer.db_path.unlink()
+        with sqlite3.connect(str(test_config.app_db_path)) as conn:
+            conn.execute("DROP TABLE destructive_op")
 
         response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}")
 

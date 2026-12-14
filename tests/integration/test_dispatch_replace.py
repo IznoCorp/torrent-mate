@@ -18,6 +18,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import run_dispatch
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from tests._media_files import write_placeholder_media
 from tests._provider_ids import write_id_nfo
 
@@ -149,7 +150,14 @@ def test_dispatch_replaces_existing_movie(
     # verify check, so the marker uses a .txt extension).
     (new_movie_dir / "new_big_file.txt").write_bytes(b"y" * 50)
 
-    report, _ = run_dispatch(_make_settings(), config, dry_run=False, verified=None, event_bus=EventBus())
+    report, _ = run_dispatch(
+        _make_settings(),
+        config,
+        dry_run=False,
+        verified=None,
+        event_bus=EventBus(),
+        destruction=AppDestructionJournal(config.app_db_path),
+    )
 
     # Dispatch must report at least one success (the replace action).
     assert report.error_count == 0, f"Expected no dispatch errors. Got: {report.details}"
@@ -180,7 +188,7 @@ def test_dispatch_replaces_existing_movie(
     # §7 / Star City — the overwrite left an append-only journal row.
     from personalscraper.indexer.destructive_journal import list_recent
 
-    journal = list_recent(index_path)
+    journal = list_recent(config.app_db_path)
     overwrite_rows = [r for r in journal if r["op"] == "overwrite" and str(r["path"]) == str(dest_dir)]
     assert overwrite_rows, f"REPLACE must record a destructive-op journal row; got {journal}"
     assert overwrite_rows[0]["actor"] == "dispatch"

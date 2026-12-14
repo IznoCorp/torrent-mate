@@ -33,7 +33,10 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.core.decision_port import DecisionPort
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.run_history_port import RunHistoryPort
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,13 @@ class AppContext:
             search's outcome to it). A process that hears of calls on its bus subscribes it with
             :func:`~personalscraper.app.composition.attach_tracker_health`. ``None`` only in legacy test fixtures
             that construct ``AppContext`` directly.
+        run_history: The writes of a run's ``pipeline_run`` row, over the environment's ``app.db`` (k9 P17a, DESIGN
+            § 2.6): the engine's run journal and reaper receive it from here, never a path. ``None`` only in
+            legacy test fixtures that construct ``AppContext`` directly.
+        decisions: The scraper's writes to the decision queue, over the same ``app.db``. ``None`` as above.
+        destruction: The destructive journal's append and its reachability probe, over the same ``app.db``:
+            the dispatch, the disk cleaner, the verifier and the maintenance actions record through it.
+            ``None`` as above.
     """
 
     config: Config
@@ -80,6 +90,9 @@ class AppContext:
     torrent_client: QBitClient | TransmissionClient | None = None
     acquire: AcquireContext | None = None  # RP5c — acquisition lobe handle
     tracker_health: TrackerHealth | None = None  # K5 — tracker health record
+    run_history: RunHistoryPort | None = None  # k9 P17a — the run history's writer
+    decisions: DecisionPort | None = None  # k9 P17a — the decision queue's writer
+    destruction: DestructionPort | None = None  # k9 P17a — the destructive journal
 
 
 __all__ = ["AppContext"]
