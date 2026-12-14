@@ -199,16 +199,12 @@ def run_dispatch(
                 index.rollback_preview()
 
     if cleaned:
-        # Honest, French label (§2/§8 — libellé clair, rien en silence). The
-        # sweep covers BOTH the staging categories AND the storage disks, so the
-        # former "staging orphan(s)" wording mislabelled disk orphans. In dry-run
+        # The sweep covers BOTH the staging categories AND the storage disks. In dry-run
         # only the storage roots REPORT (staging is SKIP) and nothing is deleted,
-        # so the preview says "à nettoyer", not "nettoyé(s)".
+        # so the preview has its own code.
         if dry_run:
-            report.details.insert(0, f"{cleaned} orphelin(s) de dispatch à nettoyer (aperçu — disques de stockage)")
             report.reasons.insert(0, StepReason(StepReasonCode.DISPATCH_WOULD_CLEAN_ORPHANS, {"count": cleaned}))
         else:
-            report.details.insert(0, f"{cleaned} orphelin(s) de dispatch nettoyé(s) (staging + disques)")
             report.reasons.insert(0, StepReason(StepReasonCode.DISPATCH_ORPHANS_CLEANED, {"count": cleaned}))
     return report, results
 
@@ -325,16 +321,15 @@ def _build_dispatch_details(results: list[DispatchResult]) -> DispatchDetails:
 def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResult) -> None:
     """Record one dispatch result's terminal ``ItemProgressed`` + report counter.
 
-    Preserves the exact counter/details/warning semantics of the former
-    the former report-conversion helper + post-hoc event loop:
+    Preserves the counter semantics of the former report-conversion helper +
+    post-hoc event loop; what happened is said by the reason code alone (no
+    sentence goes to ``details`` or ``warnings``):
 
-    * ``replaced`` / ``merged`` / ``moved`` → ``success_count``; detail
-      ``action=<pad8> <name> → <disk>``; event payload ``{dest, disk}``.
-    * ``skipped`` → ``skip_count``; detail ``action=skipped  <name>: <reason>``;
-      warning appended only when a reason is present; event payload ``{reason}``.
+    * ``replaced`` / ``merged`` / ``moved`` → ``success_count``; event payload
+      ``{dest, disk}``.
+    * ``skipped`` → ``skip_count``; event payload ``{reason}``.
       A tunnel's ``superseded`` (a later choice holds the place) is recorded as a skip.
-    * ``error`` → ``error_count``; detail ``action=error    <name>: <reason>``;
-      warning always appended; event payload ``{action, reason}``.
+    * ``error`` → ``error_count``; event payload ``{action, reason}``.
     * any other (unknown) action → emits an ``error`` event WITHOUT touching any
       counter (matches the former report-conversion helper.s fall-through).
 
@@ -353,7 +348,6 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             step="dispatch",
             item=name,
             status=r.action,
-            detail=f"action={r.action:<8} {name} → {r.disk}",
             reason=StepReason(_FILED_CODES[r.action], {"name": name, "disk": r.disk or ""}),
             event_details={"dest": str(r.destination) if r.destination else "", "disk": r.disk or ""},
         )
@@ -365,8 +359,6 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             step="dispatch",
             item=name,
             status="skipped",
-            detail=f"action=skipped  {name}: {r.reason}",
-            warning=f"{name}: {r.reason}" if r.reason else None,
             reason=r.step_reason,
             event_details={"reason": r.reason or ""},
         )
@@ -377,8 +369,6 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             step="dispatch",
             item=name,
             status="error",
-            detail=f"action=error    {name}: {r.reason}",
-            warning=f"{name}: {r.reason or 'unknown error'}",
             reason=r.step_reason or StepReason(StepReasonCode.DISPATCH_FAILED, {"name": name}),
             event_details={"action": r.action, "reason": r.reason or ""},
         )

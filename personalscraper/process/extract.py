@@ -191,7 +191,6 @@ def extract_release_archives(
         if dry_run:
             log.info("process_extract_would_extract", archive=entry.name, directory=release_dir.name)
             report.success_count += 1
-            report.details.append(f"[DRY-RUN] extract {entry.name}")
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_EXTRACT, {"name": entry.name}))
             continue
 
@@ -213,7 +212,6 @@ def extract_release_archives(
                 error=f"{type(exc).__name__}: {exc}",
             )
             report.error_count += 1
-            report.warnings.append(f"Extract failed for {entry.name}: {exc}")
             report.reasons.append(
                 StepReason(StepReasonCode.CLEAN_EXTRACT_FAILED, {"name": entry.name, "errorClass": type(exc).__name__})
             )
@@ -223,14 +221,12 @@ def extract_release_archives(
         if not _has_real_video(release_dir):
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
-            report.warnings.append(f"Extract produced no video for {entry.name}")
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
             continue
 
         _remove_extracted_set(volumes, base, release_dir)
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
-        report.details.append(f"extracted {entry.name}")
         report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": entry.name}))
 
     return report
@@ -247,7 +243,6 @@ def _record_strip_failure(report: StepReport, rel: Path, params: dict[str, Reaso
     """
     log.warning("process_sample_strip_failed", path=str(rel), exc_info=True, error=str(exc))
     report.error_count += 1
-    report.warnings.append(f"Failed to remove sample {rel}: {exc}")
     report.reasons.append(
         StepReason(StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED, {**params, "errorClass": type(exc).__name__})
     )
@@ -295,14 +290,12 @@ def strip_sample_artifacts(
         if dry_run:
             log.info("process_sample_would_strip", path=str(rel))
             report.success_count += 1
-            report.details.append(f"[DRY-RUN] {rel}")
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_STRIP_SAMPLE, params))
             continue
         try:
             shutil.rmtree(sample_dir)
             log.info("process_sample_stripped", path=str(rel))
             report.success_count += 1
-            report.details.append(str(rel))
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
         except OSError as exc:
             _record_strip_failure(report, rel, params, exc)
@@ -322,14 +315,12 @@ def strip_sample_artifacts(
         if dry_run:
             log.info("process_sample_would_strip", path=str(rel))
             report.success_count += 1
-            report.details.append(f"[DRY-RUN] {rel}")
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_STRIP_SAMPLE, params))
             continue
         try:
             f.unlink()
             log.info("process_sample_stripped", path=str(rel))
             report.success_count += 1
-            report.details.append(str(rel))
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
         except OSError as exc:
             _record_strip_failure(report, rel, params, exc)

@@ -11,6 +11,7 @@ import importlib
 from unittest.mock import patch
 
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -251,11 +252,13 @@ def test_enforce_verbose_prints_details(
     mock_release,
     mock_settings,
 ) -> None:
-    """--verbose prints per-item detail lines from the report."""
+    """--verbose prints the report's reasons, in words."""
     mock_run.return_value = StepReport(
         name="enforce",
         success_count=2,
-        details=["[sanitize:renamed] bad name.mkv → bad_name.mkv", "[structure:fix] Show: created Saison 01/"],
+        reasons=[
+            StepReason(StepReasonCode.ENFORCE_NAME_SANITIZED, {"name": "bad name.mkv", "newName": "bad_name.mkv"})
+        ],
     )
     mock_settings.return_value = make_typed_settings_stub()
 

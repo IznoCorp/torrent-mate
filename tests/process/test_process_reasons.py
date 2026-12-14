@@ -143,14 +143,7 @@ def test_a_sample_that_cannot_be_removed_is_counted_and_named(config: Config, mo
             report = clean_item(folder, config, event_bus=EventBus()).report
 
     assert report.error_count == 2
-    assert report.warnings == [
-        f"Failed to remove sample {rel}: secret"
-        for rel in (
-            [f"{_CLEAN}/Sample", f"{_CLEAN}/movie-sample.mkv"]
-            if kernel == "run_clean"
-            else ["Sample", "movie-sample.mkv"]
-        )
-    ]
+    assert report.warnings == []
     assert report.reasons == [
         StepReason(
             StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
@@ -227,7 +220,7 @@ def test_a_reclean_and_its_propagation_give_their_codes(
         StepReason(code, {"name": _RELEASE, "newName": _CLEAN}),
         StepReason(propagated, {"disks": ["disk_a"]}),
     ]
-    assert len(report.details) == len(report.reasons)
+    assert report.details == []
 
 
 def test_a_disk_holding_the_new_name_is_a_refused_rename(config: Config, movies: Path, disk_category: Path) -> None:

@@ -192,14 +192,7 @@ class RichConsoleSubscriber:
         )
 
         if self._verbose:
-            for detail in report.details:
-                if "skipped_already_done" in detail:
-                    continue
-                self.console.print("   [dim]" + detail + "[/dim]", highlight=False)
-            for warning in report.warnings:
-                self.console.print("   [yellow]! " + warning + "[/yellow]", highlight=False)
-            # The reasons say the same as the sentences above, in the reader's language; the
-            # sentences go once every one has a code twin (S-1b).
+            # The step's "why", in the reader's language: its reasons are the only text it gives.
             for reason in report.reasons:
                 self.console.print("   [dim]" + escape(reason_in_words(reason)) + "[/dim]", highlight=False)
 

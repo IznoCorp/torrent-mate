@@ -91,10 +91,9 @@ class RunHistoryPort(Protocol):
         error_count: int | None = None,
         unmatched_count: int | None = None,
         counts: dict[str, int] | None = None,
-        reasons: list[str] | None = None,
         reason_codes: list[StepReason] | None = None,
     ) -> None:
-        """Append a step's timing, counts and reasons to the row's ``steps_json``."""
+        """Append a step's timing, counts and reason codes to the row's ``steps_json``."""
         ...
 
     def finalize(

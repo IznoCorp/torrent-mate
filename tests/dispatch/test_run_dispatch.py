@@ -15,6 +15,7 @@ from personalscraper.dispatch.run import (
     run_dispatch,
 )
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -237,10 +238,9 @@ class TestRunDispatch:
             report, _ = run_dispatch(settings, config=config, dry_run=False, verified=[], event_bus=EventBus())
 
         assert report.name == "dispatch"
-        # Honest French label (§2/§8): the sweep covers staging + disks, so the
-        # detail says "orphelin(s) de dispatch nettoyé(s)", not the former
-        # (inaccurate) "staging orphan(s)" that mislabelled disk orphans.
-        assert any("orphelin" in d and "nettoyé" in d for d in report.details)
+        # The sweep covers staging + disks: its reason is the cleaned-orphans code, no sentence.
+        assert report.reasons[0].code == StepReasonCode.DISPATCH_ORPHANS_CLEANED
+        assert report.details == []
 
     def test_outbox_drain_called_after_dispatch(self, tmp_path: Path) -> None:
         """After non-dry-run dispatch, _drain_dispatch_outbox is called."""

@@ -54,9 +54,9 @@ from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReaso
 
 log = get_logger("pipeline_history")
 
-#: Max per-step reason strings, and reason codes, persisted into ``steps_json`` (§8). A run with
-#: thousands of per-item warnings would otherwise bloat the row; the raw log
-#: tail (``output_tail``) keeps the exhaustive detail.
+#: Max per-step reason codes persisted into ``steps_json`` (§8). A run with thousands of
+#: per-item reasons would otherwise bloat the row; the raw log tail (``output_tail``) keeps
+#: the exhaustive detail.
 _MAX_PERSISTED_REASONS = 20
 
 #: Close a ``running`` row now (v1's statements, torrent-mate#1204, plus the optional ``error`` text).
@@ -316,7 +316,6 @@ class PipelineRunWriter:
         error_count: int | None = None,
         unmatched_count: int | None = None,
         counts: dict[str, int] | None = None,
-        reasons: list[str] | None = None,
         reason_codes: list[StepReason] | None = None,
     ) -> None:
         """Append a step timing record to the row's ``steps_json`` array.
@@ -351,16 +350,11 @@ class PipelineRunWriter:
             counts: A small StepReport ``counts`` sub-category dict (e.g.
                 ``{"downloaded": 3, "bot_detected": 1}``), or ``None``/empty to
                 omit.
-            reasons: A bounded list of human-readable reason strings (StepReport
-                ``warnings`` + ``details``) explaining WHY a step skipped /
-                deferred / errored — e.g. "X: files missing from the disk".
-                Persisted (capped at :data:`_MAX_PERSISTED_REASONS`) so the
-                operator sees the "why" after the live WS stream is gone (§8);
-                without this the reasons died with the process and history
-                showed bare counts. ``None``/empty omits the key.
             reason_codes: The step's :class:`~personalscraper.reports.reasons.StepReason`
-                list, stored beside ``reasons`` under its own key and capped the
-                same, the cut said by ``step.more``. ``None``/empty omits the key.
+                list: WHY a step skipped / deferred / errored, as codes the interface words
+                in the reader's language. Persisted (capped at :data:`_MAX_PERSISTED_REASONS`,
+                the cut said by ``step.more``) so the operator sees the "why" after the live
+                WS stream is gone (§8). ``None``/empty omits the key. No sentence is stored.
         """
         entry: dict[str, object] = {
             "name": step_name,
@@ -380,12 +374,9 @@ class PipelineRunWriter:
             entry["unmatched_count"] = unmatched_count
         if counts:
             entry["counts"] = counts
-        if reasons:
-            # Cap so a pathological run (thousands of per-item warnings) cannot
-            # bloat steps_json; the operator needs the representative reasons,
-            # not every line (the raw log tail keeps the full detail).
-            entry["reasons"] = list(reasons[:_MAX_PERSISTED_REASONS])
         if reason_codes:
+            # Capped so a pathological run (thousands of per-item reasons) cannot bloat
+            # steps_json; the raw log tail keeps the full detail.
             entry["reason_codes"] = _capped_reason_codes(reason_codes)
         try:
             conn = self._connect()

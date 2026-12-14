@@ -118,7 +118,7 @@ def _first_provider_conflict(staging_ids: dict[str, Any], target_ids: dict[str, 
 
 
 def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
-    """Return a French reason when a REPLACE would overwrite a DIFFERENT media.
+    """Return a reason when a REPLACE would overwrite a DIFFERENT media.
 
     Compares the staging item's provider IDs against the on-disk target's NFO
     IDs. Returns a reason string ONLY on a positive mismatch (a provider on
@@ -132,7 +132,8 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
         target_dir: The existing library folder the replace would destroy.
 
     Returns:
-        A French block reason, or ``None`` to allow the replace.
+        A block reason for the log and the event payload (the report carries its
+        code, ``DISPATCH_REPLACE_IDENTITY_CONFLICT``), or ``None`` to allow the replace.
     """
     staging_ids = _movie_nfo_ids(staging_dir)
     target_ids = _movie_nfo_ids(target_dir)
@@ -153,8 +154,8 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
         provider, s_val, t_val = conflict
         label = _PROVIDER_LABELS[provider]
         reason = (
-            f"Remplacement bloqué : le dossier cible est un autre média "
-            f"({label} {t_val} ≠ {s_val}) — écrasement refusé par sécurité (§7)."
+            f"Replace blocked: the target folder is another medium "
+            f"({label} {t_val} != {s_val}) - overwrite refused for safety (§7)."
         )
         log.warning(
             "dispatch.replace_identity_conflict",
@@ -169,7 +170,7 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
 
 
 def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
-    """Return a French reason when a MERGE would write into a DIFFERENT show.
+    """Return a reason when a MERGE would write into a DIFFERENT show.
 
     TV counterpart of :func:`replace_identity_conflict`. A merge writes the
     staging show's episodes into an existing on-disk folder resolved by NAME
@@ -187,7 +188,8 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
         target_dir: The existing library show folder the merge would write into.
 
     Returns:
-        A French block reason, or ``None`` to allow the merge.
+        A block reason for the log and the event payload (the report carries its
+        code, ``DISPATCH_MERGE_IDENTITY_CONFLICT``), or ``None`` to allow the merge.
     """
     staging_ids = _tvshow_nfo_ids(staging_dir)
     target_ids = _tvshow_nfo_ids(target_dir)
@@ -208,8 +210,8 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
         provider, s_val, t_val = conflict
         label = _PROVIDER_LABELS[provider]
         reason = (
-            f"Fusion bloquée : le dossier cible est une autre série "
-            f"({label} {t_val} ≠ {s_val}) — écrasement refusé par sécurité (§7)."
+            f"Merge blocked: the target folder is another series "
+            f"({label} {t_val} != {s_val}) - overwrite refused for safety (§7)."
         )
         log.warning(
             "dispatch.merge_identity_conflict",

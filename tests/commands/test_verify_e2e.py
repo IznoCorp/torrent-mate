@@ -8,9 +8,11 @@ Follows the 8-section pattern.
 from __future__ import annotations
 
 import importlib
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -26,7 +28,7 @@ from tests.fixtures.settings_stub import make_typed_settings_stub
 _BOUNDARY_MOD = importlib.import_module("personalscraper.cli_helpers.boundary")
 
 
-def _verify_report(**kw: int) -> StepReport:
+def _verify_report(**kw: Any) -> StepReport:
     defaults = {"name": "verify", "success_count": 0, "skip_count": 0, "error_count": 0}
     return StepReport(**(defaults | kw))
 
@@ -285,11 +287,11 @@ def test_verify_verbose_prints_details(
     mock_release,
     mock_settings,
 ) -> None:
-    """--verbose prints per-item detail lines from the report."""
+    """--verbose prints the report's reasons, in words."""
     mock_run.return_value = (
         _verify_report(
             success_count=2,
-            details=["[valid] Inception (2010) [movies]", "[fixed] The.Matrix.1999 → renamed"],
+            reasons=[StepReason(StepReasonCode.VERIFY_VALID, {"name": "Inception (2010)", "category": "movies"})],
         ),
         [MagicMock(), MagicMock()],
     )

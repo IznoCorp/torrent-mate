@@ -12,6 +12,7 @@ from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import PipelineReport, StepReport
 from personalscraper.pipeline import Pipeline
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
 @pytest.fixture
@@ -99,7 +100,8 @@ class TestRunStep:
 
         assert result is None
         assert report.steps["ingest"].error_count == 1
-        assert "RuntimeError: disk full" in report.steps["ingest"].details[0]
+        assert report.steps["ingest"].reasons == [StepReason(StepReasonCode.CRASHED, {"errorClass": "RuntimeError"})]
+        assert report.steps["ingest"].details == []
 
 
 class TestPipelineRun:
@@ -183,7 +185,8 @@ class TestPipelineRun:
             report = pipeline.run()
 
         assert report.steps["dispatch"].skip_count == 1
-        assert "no verified items" in report.steps["dispatch"].details[0].lower()
+        assert report.steps["dispatch"].reasons == [StepReason(StepReasonCode.SKIPPED)]
+        assert report.steps["dispatch"].details == []
 
     @patch("personalscraper.sorter.run.run_sort")
     @patch("personalscraper.ingest.ingest.run_ingest")

@@ -17,6 +17,7 @@ from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.conf.models.scraper import ScraperConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.scraper import (
     Scraper,
@@ -2755,11 +2756,11 @@ class TestToStepReportUnmatched:
         assert report.counts.get("unmatched") == 2
 
     def test_unmatched_detail_label_is_unmatched(self, tmp_path: Path) -> None:
-        """Detail line for skipped_low_confidence uses [unmatched] prefix."""
+        """skipped_low_confidence is reported by the unmatched code."""
         from personalscraper.scraper.run import _build_scrape_report
 
         item_path = tmp_path / "The Butterfly Effect (2004)"
         results = [self._make_result("skipped_low_confidence", item_path)]
         report = _build_scrape_report(results)
 
-        assert any("[unmatched]" in d for d in report.details), f"Expected [unmatched] detail, got: {report.details}"
+        assert [r.code for r in report.reasons] == [StepReasonCode.SCRAPE_UNMATCHED]

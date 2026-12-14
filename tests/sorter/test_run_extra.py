@@ -19,6 +19,7 @@ import pytest
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import SortResult
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.sorter.run import run_sort
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -90,7 +91,7 @@ class TestRunSortStatusBranches:
     """Cover the skipped/error branches of ``run_sort``."""
 
     def test_skipped_status_increments_skip_count_with_message(self, gate_settings: MagicMock, config: Config) -> None:
-        """A ``skipped`` SortResult with a message lands in warnings + skip_count."""
+        """A ``skipped`` SortResult with a message lands in skip_count; its sentence is no report line."""
         item = _seed_ingest(config, "skip_me.mkv")
         skipped_result = _make_sort_result(item, status="skipped", message="Already exists")
 
@@ -100,7 +101,7 @@ class TestRunSortStatusBranches:
 
         assert report.skip_count == 1
         assert report.success_count == 0
-        assert any("Already exists" in w for w in report.warnings)
+        assert report.warnings == []
 
     def test_skipped_status_without_message_no_warning(self, gate_settings: MagicMock, config: Config) -> None:
         """A ``skipped`` SortResult without a message increments skip_count silently."""
@@ -115,7 +116,7 @@ class TestRunSortStatusBranches:
         assert report.warnings == []
 
     def test_error_status_increments_error_count_and_warnings(self, gate_settings: MagicMock, config: Config) -> None:
-        """An ``error`` SortResult lands in error_count + a warning entry."""
+        """An ``error`` SortResult lands in error_count + its reason, not its message."""
         item = _seed_ingest(config, "broken.mkv")
         error_result = _make_sort_result(item, status="error", message="Permission denied")
 
@@ -124,8 +125,8 @@ class TestRunSortStatusBranches:
             report = run_sort(gate_settings, staging_dir=config.paths.staging_dir, config=config, event_bus=EventBus())
 
         assert report.error_count == 1
-        assert any("Permission denied" in w for w in report.warnings)
-        assert any("ERROR" in w for w in report.warnings)
+        assert [r.code for r in report.reasons] == [StepReasonCode.SORT_FAILED]
+        assert report.warnings == []
 
 
 class TestRunSortTrackerPruneFailure:

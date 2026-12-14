@@ -11,6 +11,7 @@ import importlib
 from unittest.mock import patch
 
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -277,12 +278,12 @@ def test_dispatch_verbose_prints_details(
     mock_release,
     mock_settings,
 ) -> None:
-    """--verbose prints per-item detail lines from the report."""
+    """--verbose prints the report's reasons, in words."""
     mock_run.return_value = (
         StepReport(
             name="dispatch",
             success_count=1,
-            details=["action=moved     Inception (2010) → Disk1"],
+            reasons=[StepReason(StepReasonCode.DISPATCH_MOVED, {"name": "Inception (2010)", "disk": "Disk1"})],
         ),
         [],
     )

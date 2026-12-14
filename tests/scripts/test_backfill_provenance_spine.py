@@ -459,6 +459,36 @@ def test_the_scrape_instant_and_run_links_come_from_the_run_journal(tmp_path: Pa
     assert row["scrape_run_uid"] == "f7162f2c" + "0" * 24
 
 
+def test_a_run_is_linked_through_the_reason_codes_of_its_ingest(tmp_path: Path) -> None:
+    """A run written since the reasons became codes names its release in a code's ``name``, no sentence."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _follow(acquire, 1)
+    _wanted(acquire, 1, followed_id=1, season=1, episode=1, grabbed_hash="AABB11")
+    _own_episode(indexer, tvdb_id=555, season=1, episode=1)
+    runs = _runs_db(tmp_path)
+    steps = [
+        {
+            "name": "ingest",
+            "ended_at": 1_785_886_000.0,
+            "reason_codes": [{"code": "step.ingest.copied", "params": {"name": "Show.S01E01-GRP"}}],
+        },
+        {"name": "scrape", "ended_at": 1_785_886_396.5},
+    ]
+    runs.execute(
+        "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json) "
+        "VALUES (?,?,0,?,?, 'success', ?)",
+        ("c0de" + "0" * 28, "completion", 1_785_885_900.0, 1_785_886_900.0, json.dumps(steps)),
+    )
+    runs.commit()
+    tracker = {"AABB11": {"name": "Show.S01E01-GRP", "action": "copied", "date": "2026-08-05T03:42:47.238007"}}
+
+    backfill_spine(acquire, indexer, apply=True, now=1_785_900_000, ingest_tracker=tracker, runs_conn=runs)
+
+    row = _spine_rows(acquire)["aabb11"]
+    assert row["scraped_at"] == 1_785_886_396
+    assert row["ingest_run_uid"] == "c0de" + "0" * 28
+
+
 def test_what_is_genuinely_unrecoverable_stays_null(tmp_path: Path) -> None:
     """Aucune source, aucun instant : la ligne reste honnêtement muette.
 

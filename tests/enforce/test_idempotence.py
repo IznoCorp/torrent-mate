@@ -169,8 +169,8 @@ class TestIdempotenceCoherence:
 
         r1 = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
         r2 = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
-        assert r1.warnings == r2.warnings
-        assert len(r1.warnings) > 0
+        assert r1.reasons == r2.reasons
+        assert len(r1.reasons) > 0
 
 
 @pytest.mark.e2e_idempotence
@@ -184,8 +184,8 @@ class TestRealStagingIdempotence:
         settings = Settings()
         report = run_enforce(settings, test_config, dry_run=False, event_bus=EventBus())
         print(f"Run 1: {report.success_count} fixed, {report.skip_count} OK")
-        for d in report.details:
-            print(f"  {d}")
+        for reason in report.reasons:
+            print(f"  {reason.code.value} {reason.params}")
         assert report.error_count == 0
 
     def test_enforce_second_run_noop(self, test_config):
@@ -194,4 +194,4 @@ class TestRealStagingIdempotence:
 
         settings = Settings()
         report = run_enforce(settings, test_config, dry_run=False, event_bus=EventBus())
-        assert report.success_count == 0, f"Expected no-op, got {report.success_count} fixes: {report.details}"
+        assert report.success_count == 0, f"Expected no-op, got {report.success_count} fixes: {report.reasons}"

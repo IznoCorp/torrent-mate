@@ -11,6 +11,7 @@ import importlib
 from unittest.mock import patch
 
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -220,11 +221,16 @@ def test_sort_verbose_prints_details(
     mock_release,
     mock_settings,
 ) -> None:
-    """--verbose prints per-item detail lines from the report."""
+    """--verbose prints the report's reasons, in words."""
     mock_run.return_value = StepReport(
         name="sort",
         success_count=1,
-        details=["My.Movie.2024.1080p -> 001-MOVIES/My Movie (2024)"],
+        reasons=[
+            StepReason(
+                StepReasonCode.SORT_MOVED,
+                {"name": "My.Movie.2024.1080p", "destination": "001-MOVIES/My Movie (2024)"},
+            )
+        ],
     )
     mock_settings.return_value = make_typed_settings_stub()
 

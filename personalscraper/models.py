@@ -77,8 +77,8 @@ class StepReport:
         success_count: Number of successfully processed items.
         skip_count: Number of skipped items.
         error_count: Number of failed items.
-        warnings: Warning messages collected during execution.
-        details: Per-item detail strings for reporting.
+        warnings: Machine facts only, never a sentence: a step says what happened in ``reasons``.
+        details: Machine facts only (the paths a cleanup removed), never a sentence.
         status: Optional step-level status tag (e.g. "success", "partial", "skipped", "error").
             None means the field was not set (backward-compatible default).
         counts: Optional granular counter dict (e.g. {"downloaded": 3, "bot_detected": 1}).
@@ -102,8 +102,9 @@ class StepReport:
             instance from :mod:`personalscraper.reports` (``IngestDetails`` etc.) —
             ``__post_init__`` coerces it via :func:`dataclasses.asdict`. See
             ``personalscraper.reports.STEP_REPORT_CONTRACT``.
-        reasons: The same "why" as ``warnings`` and ``details``, as codes an
-            interface words (:class:`~personalscraper.reports.reasons.StepReason`).
+        reasons: What happened, as codes and their facts, which an interface and
+            the command line word in the reader's language
+            (:class:`~personalscraper.reports.reasons.StepReason`).
     """
 
     name: str

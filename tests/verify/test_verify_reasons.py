@@ -74,4 +74,4 @@ def test_a_blocked_medium_names_the_failed_checks_once(test_config: object, tmp_
     assert report.reasons == [
         StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": tmp_path.name, "checks": ["video", "nfo"]})
     ]
-    assert report.warnings == [f"{tmp_path.name}: video failed; video failed; nfo failed"]
+    assert report.warnings == []

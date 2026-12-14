@@ -92,7 +92,7 @@ def test_a_copy_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: Mag
     """A seeding torrent's copy."""
     report = _run(tmp_path, _client(tmp_path, "A"))
 
-    assert report.details == ["A → copied"]
+    assert report.details == []
     assert report.reasons == [StepReason(StepReasonCode.INGEST_COPIED, {"name": "A"})]
 
 
@@ -100,7 +100,7 @@ def test_a_move_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: Mag
     """A stopped torrent's move."""
     report = _run(tmp_path, _client(tmp_path, "A", seeding=False))
 
-    assert report.details == ["A → moved"]
+    assert report.details == []
     assert report.reasons == [StepReason(StepReasonCode.INGEST_MOVED, {"name": "A"})]
 
 
@@ -112,9 +112,7 @@ def test_an_orphan_entry_names_its_path_inside_the_staging(tmp_path: Path, track
 
     report = _run(tmp_path, _client(tmp_path, "Lost"))
 
-    assert report.warnings == [
-        f"Lost: tracker says ingested but recorded dest_path '{gone}' no longer exists — orphan entry"
-    ]
+    assert report.warnings == []
     assert report.reasons == [
         StepReason(StepReasonCode.INGEST_ORPHAN_ENTRY, {"name": "Lost", "path": "001-MOVIES/Lost (2024)"})
     ]
@@ -146,7 +144,7 @@ def test_no_room_gives_its_code(tmp_path: Path, tracker: MagicMock, monkeypatch:
 
     report = _run(tmp_path, _client(tmp_path, "A"))
 
-    assert report.warnings == ["A: insufficient disk space"]
+    assert report.warnings == []
     assert report.reasons == [StepReason(StepReasonCode.INGEST_INSUFFICIENT_SPACE, {"name": "A"})]
 
 
@@ -157,7 +155,8 @@ def test_a_torrent_left_in_the_client_gives_its_code(tmp_path: Path, tracker: Ma
 
     report = _run(tmp_path, client)
 
-    assert report.warnings == [f"A : déplacé mais non retiré du client torrent ({_SECRET})"]
+    assert report.warnings == []
+    assert _SECRET not in repr(report)
     assert report.reasons == [
         StepReason(StepReasonCode.INGEST_MOVED, {"name": "A"}),
         StepReason(StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED, {"name": "A", "errorClass": "RuntimeError"}),
@@ -170,17 +169,18 @@ def test_a_failed_transfer_gives_its_code(tmp_path: Path, tracker: MagicMock, tr
 
     report = _run(tmp_path, _client(tmp_path, "A"))
 
-    assert report.details == ["A: transfer failed"]
+    assert report.details == []
     assert report.reasons == [StepReason(StepReasonCode.INGEST_TRANSFER_FAILED, {"name": "A"})]
 
 
 def test_a_failed_item_gives_its_class(tmp_path: Path, tracker: MagicMock, transfer: MagicMock) -> None:
-    """One torrent raises: its message stays in the text."""
+    """One torrent raises: its message is in the log, never in the report."""
     transfer.side_effect = OSError(_SECRET)
 
     report = _run(tmp_path, _client(tmp_path, "A"))
 
-    assert report.details == [f"A: OSError: {_SECRET}"]
+    assert report.details == []
+    assert _SECRET not in repr(report.reasons)
     assert report.reasons == [StepReason(StepReasonCode.INGEST_ITEM_FAILED, {"name": "A", "errorClass": "OSError"})]
 
 
@@ -231,5 +231,6 @@ def test_a_client_that_does_not_answer_gives_its_code(tmp_path: Path, error: Exc
     report = _run(tmp_path, client)
 
     assert report.error_count == 1
-    assert len(report.details) == 1
+    assert report.details == []
+    assert _SECRET not in repr(report)
     assert report.reasons == [reason]

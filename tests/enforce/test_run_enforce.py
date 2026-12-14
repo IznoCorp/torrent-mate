@@ -10,6 +10,7 @@ import pytest
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce.run import run_enforce
+from personalscraper.reports.reasons import StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -84,11 +85,11 @@ def test_items_with_issues_produces_success(tmp_path, settings, enforce_config):
 
 
 def test_warnings_collected_from_coherence(tmp_path, settings, enforce_config):
-    """Coherence warnings appear in report."""
+    """Coherence warnings appear in the report as reasons."""
     movie = tmp_path / "001-MOVIES" / "Bad (2025)"
     movie.mkdir(parents=True)
     (movie / "Bad.nfo").write_text("<movie><title>Bad</title></movie>")  # No IDs
 
     report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
-    assert len(report.warnings) > 0
-    assert any("missing" in w.lower() for w in report.warnings)
+    assert StepReasonCode.ENFORCE_INCOHERENT in [r.code for r in report.reasons]
+    assert report.warnings == []

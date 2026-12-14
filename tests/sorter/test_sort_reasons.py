@@ -61,8 +61,7 @@ def test_a_move_names_its_destination_inside_the_staging(config: Config) -> None
 
     report = _run(config)
 
-    destination = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
-    assert report.details == [f"{_RELEASE} -> {destination}"]
+    assert report.details == []
     assert report.reasons == [
         StepReason(StepReasonCode.SORT_MOVED, {"name": _RELEASE, "destination": "001-MOVIES/Inception (2010)"})
     ]
@@ -104,7 +103,7 @@ def test_a_torrent_left_alone_gives_its_code(
 
     report = _run(config, torrent_client=client)
 
-    assert report.warnings == [f"{_RELEASE}: {triage}"]
+    assert report.warnings == []
     assert report.reasons == [StepReason(code, {"name": _RELEASE})]
 
 
@@ -131,12 +130,12 @@ def test_an_existing_destination_gives_its_code(config: Config) -> None:
 
     report = _run(config)
 
-    assert report.warnings == ["Heat.1995.mkv: Already exists at destination"]
+    assert report.warnings == []
     assert report.reasons == [StepReason(StepReasonCode.SORT_ALREADY_EXISTS, {"name": "Heat.1995.mkv"})]
 
 
 def test_a_failed_item_gives_its_class(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The exception's message stays in the text: the code carries its class."""
+    """The exception's message is in no reason: the code carries its class."""
     _ingested(config, _RELEASE)
     monkeypatch.setattr(
         "personalscraper.sorter.sorter.detect_dir_type", MagicMock(side_effect=OSError("https://x.invalid/?key=y"))
@@ -144,7 +143,8 @@ def test_a_failed_item_gives_its_class(config: Config, monkeypatch: pytest.Monke
 
     report = _run(config)
 
-    assert report.warnings == [f"ERROR {_RELEASE}: https://x.invalid/?key=y"]
+    assert report.warnings == []
+    assert "x.invalid" not in repr(report.reasons)
     assert report.reasons == [StepReason(StepReasonCode.SORT_FAILED, {"name": _RELEASE, "errorClass": "OSError"})]
 
 

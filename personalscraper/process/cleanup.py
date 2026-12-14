@@ -49,7 +49,10 @@ def cleanup_empty_dirs(
             ``category_dir``'s parent when not given.
 
     Returns:
-        StepReport with success_count = dirs removed.
+        StepReport with success_count = dirs removed. Its ``details`` hold the directories'
+        paths below ``category_dir`` (a ``[DRY-RUN] `` prefix on a dry run): the machine fact
+        the cleanup payload's ``removed`` is built from. What a directory's fate says is
+        in ``reasons``.
     """
     report = StepReport(name="cleanup")
     if not category_dir.exists():
@@ -99,7 +102,6 @@ def cleanup_empty_dirs(
             except OSError as exc:
                 log.warning("process_cleanup_remove_failed", rel_path=str(rel_path), exc_info=True, error=str(exc))
                 report.error_count += 1
-                report.warnings.append(f"Failed to remove {rel_path}: {exc}")
                 report.reasons.append(
                     StepReason(StepReasonCode.CLEANUP_REMOVE_FAILED, {"path": path, "errorClass": type(exc).__name__})
                 )

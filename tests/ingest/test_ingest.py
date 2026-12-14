@@ -30,6 +30,7 @@ from personalscraper.ingest.ingest import (
     run_ingest,
     transfer_torrent,
 )
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -878,7 +879,8 @@ class TestRunIngest:
         report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=None)
 
         assert report.error_count == 1
-        assert "no torrent client configured" in report.details[0].lower()
+        assert [r.code for r in report.reasons] == [StepReasonCode.INGEST_NO_TORRENT_CLIENT]
+        assert report.details == []
 
     @patch("personalscraper.ingest.ingest.IngestTracker")
     def test_content_path_missing(
@@ -908,7 +910,8 @@ class TestRunIngest:
         assert report.skip_count == 1
         # Escalated to error because ALL torrents had missing content
         assert report.error_count == 1
-        assert any("source volume mounted" in d for d in report.details)
+        assert StepReasonCode.INGEST_ALL_CONTENT_MISSING in [r.code for r in report.reasons]
+        assert report.details == []
 
     @patch("personalscraper.ingest.ingest.transfer_torrent")
     @patch("personalscraper.ingest.ingest.IngestTracker")
@@ -954,7 +957,8 @@ class TestRunIngest:
 
         assert report.success_count == 2
         assert report.error_count == 1
-        assert any("Bad" in d for d in report.details)
+        assert StepReason(StepReasonCode.INGEST_ITEM_FAILED, {"name": "Bad", "errorClass": "OSError"}) in report.reasons
+        assert report.details == []
 
     @patch("personalscraper.ingest.ingest.transfer_torrent")
     @patch("personalscraper.ingest.ingest.IngestTracker")
@@ -1001,7 +1005,7 @@ class TestRunIngest:
         # 2 errors, loop aborted before reaching torrent 3
         assert report.error_count == 2
         assert report.success_count == 0
-        assert any("Aborted" in d for d in report.details)
+        assert StepReasonCode.INGEST_ABORTED in [r.code for r in report.reasons]
         # Transfer was only called twice (3rd torrent never reached)
         assert mock_transfer.call_count == 2
 
@@ -1031,10 +1035,9 @@ class TestRunIngest:
         report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=mock_client)
 
         assert report.error_count >= 1
-        combined = " ".join(report.details).lower()
-        # Must mention IP ban, not generic "unreachable"
-        assert "banned" in combined or "blocked" in combined
-        assert "unreachable" not in combined
+        # The code says the client refused us; the client's text is not carried.
+        assert report.reasons == [StepReason(StepReasonCode.INGEST_CLIENT_AUTH_REFUSED, {"status": 403})]
+        assert report.details == []
 
     def test_login_failed_actionable_message(
         self,
@@ -1058,8 +1061,8 @@ class TestRunIngest:
         report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=mock_client)
 
         assert report.error_count >= 1
-        combined = " ".join(report.details).lower()
-        assert "auth" in combined or "login" in combined
+        assert report.reasons == [StepReason(StepReasonCode.INGEST_CLIENT_AUTH_REFUSED, {"status": 401})]
+        assert report.details == []
 
     def test_api_connection_error_actionable_message(
         self,
@@ -1086,8 +1089,8 @@ class TestRunIngest:
         report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=mock_client)
 
         assert report.error_count >= 1
-        combined = " ".join(report.details).lower()
-        assert "unreachable" in combined or "running" in combined
+        assert report.reasons == [StepReason(StepReasonCode.INGEST_CLIENT_UNREACHABLE)]
+        assert report.details == []
 
     @patch("personalscraper.ingest.ingest.IngestTracker")
     def test_dest_already_exists_skip(
@@ -1203,7 +1206,8 @@ class TestRunIngest:
         report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=mock_client)
 
         assert report.skip_count == 1
-        assert any("orphan entry" in w for w in report.warnings)
+        assert [r.code for r in report.reasons] == [StepReasonCode.INGEST_ORPHAN_ENTRY]
+        assert report.warnings == []
 
     @patch("personalscraper.ingest.ingest.transfer_torrent", return_value=True)
     @patch("personalscraper.ingest.ingest.IngestTracker")
@@ -1375,7 +1379,8 @@ class TestRunIngest:
             report = run_ingest(settings, config=config, event_bus=EventBus())
 
         assert report.error_count == 1
-        assert "no torrent client configured" in report.details[0].lower()
+        assert [r.code for r in report.reasons] == [StepReasonCode.INGEST_NO_TORRENT_CLIENT]
+        assert report.details == []
         events = [r.msg for r in caplog.records if isinstance(r.msg, dict)]
         assert any(e.get("event") == "ingest_no_torrent_client" for e in events)
 

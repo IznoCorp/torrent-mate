@@ -210,6 +210,26 @@ def test_the_instants_of_a_run_are_read_from_its_history(tmp_path: Path) -> None
     assert {"ingested_at", "scraped_at"} <= set(_fields(collect_gaps(acquire, runs, tracker)))
 
 
+def test_the_instants_of_a_run_are_read_from_its_reason_codes(tmp_path: Path) -> None:
+    """A run written since the reasons became codes names its release in a code's ``name``, no sentence."""
+    acquire, runs = _dbs(tmp_path)
+    _spine(acquire, "aabb11", season=3, episode=5, status="grabbed")
+    _run_row(
+        runs,
+        [
+            {
+                "name": "ingest",
+                "ended_at": 1_785_886_000.0,
+                "reason_codes": [{"code": "step.ingest.copied", "params": {"name": "Show.S03E05-GRP"}}],
+            },
+            {"name": "scrape", "ended_at": 1_785_886_396.0, "reason_codes": []},
+        ],
+    )
+    tracker = {"AABB11": {"name": "Show.S03E05-GRP"}}
+
+    assert {"ingested_at", "scraped_at"} <= set(_fields(collect_gaps(acquire, runs, tracker)))
+
+
 def test_an_unreadable_run_history_is_an_error_not_an_empty_one(tmp_path: Path) -> None:
     """With no run table the check fails: it never answers « no gap » in silence."""
     acquire, _runs = _dbs(tmp_path)

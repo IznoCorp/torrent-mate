@@ -15,6 +15,7 @@ from personalscraper.process.reclean import (
     is_title_polluted,
     reclean_folders,
 )
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -122,7 +123,8 @@ class TestRecleanFolders:
 
         assert report.success_count == 1
         assert polluted.exists()  # Not renamed
-        assert any("[DRY-RUN]" in d for d in report.details)
+        assert [r.code for r in report.reasons] == [StepReasonCode.CLEAN_WOULD_RENAME]
+        assert report.details == []
 
     def test_hidden_folders_ignored(self, movies_dir):
         """Hidden folders (.actors, .DS_Store) are not processed."""
@@ -350,8 +352,9 @@ class TestRecleanFoldersBranches:
         # Staging not renamed, disk not renamed (dry-run)
         assert (staging / polluted_name).exists()
         assert (disk_cat / polluted_name).exists()
-        # disk-propagate detail line is appended
-        assert any("disk-propagate" in d for d in report.details)
+        # the propagation is said by its reason, not by a sentence
+        assert StepReasonCode.CLEAN_WOULD_PROPAGATE_RENAME in [r.code for r in report.reasons]
+        assert report.details == []
 
     def test_rename_with_config_propagates(self, tmp_path: Path) -> None:
         """Real rename with a config: propagation also renames on disks."""
@@ -377,10 +380,11 @@ class TestRecleanFoldersBranches:
         assert (staging / new_name).is_dir()
         assert (disk_cat / new_name).is_dir()
         assert report.renames.get(new_name) == polluted_name
-        assert any("disk-propagate" in d for d in report.details)
+        assert StepReasonCode.CLEAN_RENAME_PROPAGATED in [r.code for r in report.reasons]
+        assert report.details == []
 
     def test_merge_failed_warning_recorded(self, tmp_path: Path) -> None:
-        """When _merge_dirs reports failures, they appear as warnings."""
+        """When _merge_dirs reports failures, they appear as a reason."""
         category = tmp_path / "001-MOVIES"
         category.mkdir()
         polluted_name = "Movie.Title.2024.1080p.BluRay.x264-GROUP"
@@ -398,7 +402,8 @@ class TestRecleanFoldersBranches:
             report = reclean_folders(category, dry_run=False)
 
         assert report.success_count == 1
-        assert any("2 item(s) failed during merge" in w for w in report.warnings)
+        assert StepReason(StepReasonCode.CLEAN_MERGE_INCOMPLETE, {"name": polluted_name, "count": 2}) in report.reasons
+        assert report.warnings == []
 
     def test_oserror_during_rename_recorded(self, tmp_path: Path) -> None:
         """OSError raised by Path.rename is recorded as an error."""
@@ -412,10 +417,13 @@ class TestRecleanFoldersBranches:
             report = reclean_folders(category, dry_run=False)
 
         assert report.error_count == 1
-        assert any(polluted_name in w for w in report.warnings)
+        assert report.reasons == [
+            StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": polluted_name, "errorClass": "OSError"})
+        ]
+        assert report.warnings == []
 
     def test_unexpected_exception_recorded(self, tmp_path: Path) -> None:
-        """Non-OSError exceptions are captured under 'unexpected error'."""
+        """Non-OSError exceptions are captured as a failed rename, by their class."""
         category = tmp_path / "001-MOVIES"
         category.mkdir()
         polluted_name = "Movie.Title.2024.1080p.BluRay.x264-GROUP"
@@ -426,4 +434,7 @@ class TestRecleanFoldersBranches:
             report = reclean_folders(category, dry_run=False)
 
         assert report.error_count == 1
-        assert any("unexpected error" in w for w in report.warnings)
+        assert report.reasons == [
+            StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": polluted_name, "errorClass": "RuntimeError"})
+        ]
+        assert report.warnings == []

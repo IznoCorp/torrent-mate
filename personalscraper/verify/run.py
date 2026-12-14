@@ -261,17 +261,15 @@ def _build_verify_details(results: list[VerifyResult]) -> VerifyDetails:
 def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) -> None:
     """Record one verify result's terminal ``ItemProgressed`` + report counter.
 
-    Preserves the exact counter/detail/warning + event-payload semantics of the
-    former report-conversion helper + event loop:
+    Preserves the counter and event-payload semantics of the former
+    report-conversion helper + event loop; what happened is said by the reason
+    code alone (no sentence goes to ``details`` or ``warnings``):
 
     * ``valid`` / ``fixed`` → ``success_count``; ``ok`` event with
-      ``{status, category}``; detail ``[valid] <name>[cat]`` or
-      ``[fixed] <name>[cat] — <fixes>``.
+      ``{status, category}``.
     * ``blocked`` → ``skip_count`` (NOT an error — content awaiting manual
-      attention, already excluded from ``dispatchable`` and surfaced in
-      ``warnings``), also counted in ``counts["blocked"]``; ``blocked``
-      event with ``{errors}``; detail ``[blocked] <name> — <errs>`` +
-      warning ``<name>: <errs>``.
+      attention, already excluded from ``dispatchable``), also counted in
+      ``counts["blocked"]``; ``blocked`` event with ``{errors}``.
 
     ``error_count`` is never incremented (verify has no error terminal).
 
@@ -281,15 +279,11 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
         r: One verify result.
     """
     name = r.media_path.name
-    cat = f" [{r.category}]" if r.category else ""
     if r.status in ("valid", "fixed"):
         params: dict[str, ReasonParam] = {"name": name, "category": r.category or ""}
         if r.status == "valid":
-            detail = f"[valid] {name}{cat}"
             reason = StepReason(StepReasonCode.VERIFY_VALID, params)
         else:
-            fixes = ", ".join(r.fixes_applied)
-            detail = f"[fixed] {name}{cat} — {fixes}"
             reason = StepReason(StepReasonCode.VERIFY_FIXED, {**params, "checks": list(r.fixed_checks)})
         record(
             report,
@@ -297,20 +291,16 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
             step="verify",
             item=name,
             status="ok",
-            detail=detail,
             reason=reason,
             event_details={"status": r.status, "category": r.category or ""},
         )
     elif r.status == "blocked":
-        errs = "; ".join(r.errors)
         record(
             report,
             bus,
             step="verify",
             item=name,
             status="blocked",
-            detail=f"[blocked] {name} — {errs}",
-            warning=f"{name}: {errs}",
             reason=StepReason(
                 StepReasonCode.VERIFY_BLOCKED, {"name": name, "checks": list(dict.fromkeys(r.error_codes))}
             ),

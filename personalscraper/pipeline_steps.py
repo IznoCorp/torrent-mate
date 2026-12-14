@@ -528,7 +528,7 @@ class StepSkip:
 
     ``StepSpec.skip_when`` is typed as a plain ``Callable[[StepContext], bool]``;
     this small wrapper lets a spec carry the human reason surfaced in the
-    synthesised skip report (``StepReport.details``) alongside the boolean
+    synthesised skip's log line alongside the boolean
     predicate. The reason therefore travels WITH the spec (open/closed: adding a
     skippable step touches only its spec entry) instead of being special-cased
     in the orchestrator. The instance is itself callable and returns the
@@ -536,7 +536,7 @@ class StepSkip:
 
     Attributes:
         predicate: Returns True when the step must be skipped for this run.
-        reason: Operator-facing phrase recorded as ``"Skipped: {reason}"``.
+        reason: Operator-facing phrase logged when the step is skipped.
     """
 
     predicate: Callable[[StepContext], bool]

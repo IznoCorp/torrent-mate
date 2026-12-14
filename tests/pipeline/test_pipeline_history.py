@@ -22,6 +22,7 @@ from personalscraper.core.app_store import APP_MIGRATIONS_DIR, ensure_app_schema
 from personalscraper.core.run_history_port import RunHistoryUnavailable as IndexUnavailable
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -228,13 +229,8 @@ class TestPipelineRunWriterStepSummary:
         assert steps[0]["error_count"] == 0
         assert steps[0]["unmatched_count"] == 0
 
-    def test_update_step_persists_reasons(self, tmp_path: Path) -> None:
-        """§8 — skip/defer/error reason strings are folded into the entry.
-
-        Red-on-old: ``update_step`` had no ``reasons`` parameter, so
-        StepReport warnings/details died with the process and history showed
-        bare counts. Now the "why" survives in ``steps_json``.
-        """
+    def test_update_step_persists_reason_codes(self, tmp_path: Path) -> None:
+        """§8 — the skip/defer/error reasons are folded into the entry as codes, never as a sentence."""
         db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = PipelineRunWriter(db_path)
@@ -247,19 +243,23 @@ class TestPipelineRunWriterStepSummary:
             101.0,
             "success",
             skip_count=2,
-            reasons=["Film X : espace disque insuffisant", "Série Y : contenu source introuvable"],
+            reason_codes=[
+                StepReason(StepReasonCode.INGEST_INSUFFICIENT_SPACE, {"name": "Film X"}),
+                StepReason(StepReasonCode.INGEST_CONTENT_MISSING, {"name": "Série Y"}),
+            ],
         )
 
         row = _select_row(db_path, "uid-reasons")
         assert row is not None
         steps = json.loads(row["steps_json"])
-        assert steps[0]["reasons"] == [
-            "Film X : espace disque insuffisant",
-            "Série Y : contenu source introuvable",
+        assert steps[0]["reason_codes"] == [
+            {"code": "step.ingest.insufficient_space", "params": {"name": "Film X"}},
+            {"code": "step.ingest.content_missing", "params": {"name": "Série Y"}},
         ]
+        assert "reasons" not in steps[0]
 
-    def test_update_step_reasons_capped(self, tmp_path: Path) -> None:
-        """A pathological run's reasons are capped so steps_json cannot bloat."""
+    def test_update_step_reason_codes_capped(self, tmp_path: Path) -> None:
+        """A pathological run's reasons are capped so steps_json cannot bloat, the cut said by ``step.more``."""
         db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = PipelineRunWriter(db_path)
@@ -271,25 +271,27 @@ class TestPipelineRunWriterStepSummary:
             100.0,
             101.0,
             "success",
-            reasons=[f"reason {i}" for i in range(100)],
+            reason_codes=[StepReason(StepReasonCode.INGEST_COPIED, {"name": f"reason {i}"}) for i in range(100)],
         )
 
         row = _select_row(db_path, "uid-cap")
         steps = json.loads(row["steps_json"])
-        assert len(steps[0]["reasons"]) == 20
-        assert steps[0]["reasons"][0] == "reason 0"
+        assert len(steps[0]["reason_codes"]) == 20
+        assert steps[0]["reason_codes"][0]["params"] == {"name": "reason 0"}
+        assert steps[0]["reason_codes"][-1] == {"code": "step.more", "params": {"count": 81}}
 
-    def test_update_step_empty_reasons_omitted(self, tmp_path: Path) -> None:
+    def test_update_step_empty_reason_codes_omitted(self, tmp_path: Path) -> None:
         """An empty/None reasons list omits the key (byte-identical legacy shape)."""
         db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = PipelineRunWriter(db_path)
         writer.insert("uid-no-reasons", trigger="cli", dry_run=False, pid=1)
 
-        writer.update_step("uid-no-reasons", "sort", 100.0, 100.5, "success", reasons=[])
+        writer.update_step("uid-no-reasons", "sort", 100.0, 100.5, "success", reason_codes=[])
 
         row = _select_row(db_path, "uid-no-reasons")
         steps = json.loads(row["steps_json"])
+        assert "reason_codes" not in steps[0]
         assert "reasons" not in steps[0]
 
 

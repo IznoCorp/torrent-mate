@@ -19,6 +19,7 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline import Pipeline
 from personalscraper.reports import STEP_REPORT_CONTRACT
 from personalscraper.reports.ingest import IngestDetails
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
 
 
@@ -414,7 +415,8 @@ class TestPipelineOrchestration:
 
         # Clean recorded the fatal error
         assert report.steps["clean"].error_count == 1
-        assert "reclean boom" in report.steps["clean"].details[0]
+        assert report.steps["clean"].reasons == [StepReason(StepReasonCode.CRASHED, {"errorClass": "RuntimeError"})]
+        assert report.steps["clean"].details == []
         # Scrape ran after the clean crash
         assert report.steps["scrape"].success_count == 3
         assert "cleanup" in report.steps

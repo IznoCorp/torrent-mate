@@ -39,6 +39,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -673,10 +674,17 @@ def test_the_enforce_runs_on_the_medium_alone(config: Config, monkeypatch: pytes
 def test_a_failed_enforce_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """An enforce that failed on the medium refuses the rung."""
     medium = _folder(config, "001-MOVIES", "Inception (2010)")
-    failed = StepReport(name="enforce", error_count=1, warnings=["rename refused"])
+    failed = StepReport(
+        name="enforce",
+        error_count=1,
+        reasons=[
+            StepReason(StepReasonCode.ENFORCE_NAME_SANITIZED, {"name": "a", "newName": "b"}),
+            StepReason(StepReasonCode.ENFORCE_SANITIZE_FAILED, {"name": "a"}),
+        ],
+    )
     monkeypatch.setattr("personalscraper.enforce.run.run_enforce", lambda *args, **kwargs: failed)
 
-    with pytest.raises(RungRefused, match="rename refused"):
+    with pytest.raises(RungRefused, match=r"enforce failed: step\.enforce\.sanitize_failed$"):
         _kernels(config).enforce(_tunnel(), medium)
 
 

@@ -115,12 +115,12 @@ def test_a_sanitized_file_gives_its_code(
     code: StepReasonCode,
     params: dict[str, str],
 ) -> None:
-    """One detail line, one reason."""
+    """One reason, no sentence."""
     (_movie(tmp_path) / file).write_bytes(b"\x00")
 
     report = _run(enforce_config)
 
-    assert len(report.details) == 1
+    assert report.details == []
     assert report.reasons == [StepReason(code, params)]
 
 
@@ -212,7 +212,7 @@ def test_an_episode_that_cannot_move_names_the_class(tmp_path: Path, enforce_con
             {"name": show.name, "file": "S01E02.mkv", "errorClass": "PermissionError"},
         )
     ]
-    assert len(report.warnings) == 1
+    assert report.warnings == []
 
 
 def test_a_removed_empty_folder_is_named(tmp_path: Path, enforce_config: Any) -> None:
@@ -246,7 +246,7 @@ def test_a_missing_show_nfo_gives_its_code(tmp_path: Path, enforce_config: Any) 
 
     report = _run(enforce_config)
 
-    assert report.warnings == [f"{show.name}: Missing tvshow.nfo"]
+    assert report.warnings == []
     assert report.reasons == [StepReason(StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING, {"name": show.name})]
 
 
@@ -261,4 +261,4 @@ def test_an_incoherence_names_its_check(tmp_path: Path, enforce_config: Any) -> 
 
     incoherent = _of(report, StepReasonCode.ENFORCE_INCOHERENT)
     assert incoherent == [StepReason(StepReasonCode.ENFORCE_INCOHERENT, {"name": movie.name, "check": "nfo_ids"})]
-    assert [w for w in report.warnings if w.startswith("[coherence] ")]
+    assert report.warnings == []

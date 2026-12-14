@@ -3,13 +3,13 @@ PersonalScraper Pipeline LIVE  canonical-live
 1/9 INGEST
    ingest: movie1.mkv — started
    5 OK, 1 skip (12.3s)
-   downloaded movie1
+   movie1: copied
 
 2/9 SORT
    sort: movie2.mkv — completed
    3 OK, 2 skip (5.0s)
-   moved movie3
-   ! unknown extension .xyz
+   movie3 → sorted into movies
+   movie2: does not belong to this site
 
 3/9 CLEAN
    clean: movie3.mkv — skipped
@@ -18,40 +18,40 @@ PersonalScraper Pipeline LIVE  canonical-live
 4/9 SCRAPE
    scrape: movie4.mkv — failed
    2 OK, 1 err (7.0s)
-   scraped movie4
-   ! TMDB rate limit hit
+   movie5: already identified
+   movie4: matching failed (TimeoutError)
 
 5/9 CLEANUP
    cleanup: movie5.mkv — moved
    1 OK, 1 skip (3.0s)
-   cleaned movie6
+   Removed: movie6
 
 6/9 ENFORCE
    enforce: movie6.mkv — copied
    4 OK (4.0s)
-   enforced movie7
+   movie7 → name corrected Movie 7
 
 7/9 VERIFY
    verify: movie7.mkv — fixed
    2 OK, 1 skip, 1 err (5.0s)
-   verified movie9
-   ! nfo missing on movie8
+   movie9: verified (movies)
+   movie8: blocked by verification — nfo_present
 
 8/9 TRAILERS
    trailers: movie8.mkv — blocked
    3 OK, 2 err (6.0s)
-   trailer fetched movie10
+   The trailers' state is held by another process
 
 9/9 DISPATCH
    dispatch: movie9.mkv — cleaned
    5 OK, 2 skip, 1 err (8.0s)
-   dispatched movie11
-   ! disk almost full
+   movie11 → filed on disk1
+   movie12: disk2 is full
 
  UNKNOWN_STEP
    unknown_step: movie10.mkv — error
    1 OK (1.0s)
-   handled unknown1
+   Step skipped: nothing to work on
    FATAL: RuntimeError: boom
 ╭───────────────────────────────────────────────── Pipeline OK — 45s ──────────────────────────────────────────────────╮
 │ ┏━━━━━━━━┳━━━━┳━━━━━━┳━━━━━┓                                                                                         │
