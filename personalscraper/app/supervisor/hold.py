@@ -4,9 +4,9 @@
 request the supervisor admitted is a writer, and so is a hand command that holds the supervisor's
 lease because no supervisor runs (DESIGN § 2.3). :func:`writer` is a pure read: it takes nothing,
 writes nothing and keeps no state, so every reader (the admission, the item locks, the quiet window,
-Système) asks the same question of the same rows.
+System) asks the same question of the same rows.
 
-A writer that is not :attr:`~Writer.alive` is still read, so Système can draw it stale, but it
+A writer that is not :attr:`~Writer.alive` is still read, so System can draw it stale, but it
 excludes nothing: as a dead pid in the old file excluded nothing.
 
 Not wired yet: nothing calls :func:`writer`. The columns that say which process a maintenance request
