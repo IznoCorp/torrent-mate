@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
+
+from personalscraper.indexer.failures import IndexerFailure
 
 if TYPE_CHECKING:
     import sqlite3
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
 
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.i18n import Param
     from personalscraper.indexer.breaker import DiskCircuitBreaker
     from personalscraper.indexer.schema import DiskRow
 
@@ -35,12 +38,21 @@ class IndexerConfigError(ValueError):
     - ``--disk D`` references a label that is not present in the configured disk list.
 
     Args:
-        message: Human-readable description of the configuration problem.
+        message: English diagnostic of the configuration problem (what ``str()`` returns, for the logs).
+        disk_label: The label that matched no disk.
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need.
     """
 
-    def __init__(self, message: str) -> None:
-        """Initialize with a human-readable message."""
+    code: ClassVar[IndexerFailure] = IndexerFailure.NO_SUCH_DISK
+
+    def __init__(self, message: str, *, disk_label: str) -> None:
+        """Initialize with the diagnostic and the label that matched no disk."""
         super().__init__(message)
+        self.disk_label = disk_label
+        self.facts: dict[str, Param] = {"label": disk_label}
 
 
 class IndexerScanActiveError(RuntimeError):
@@ -49,7 +61,22 @@ class IndexerScanActiveError(RuntimeError):
     Callers should catch this to avoid launching a second concurrent scan
     against the same database, which would corrupt generation counters and
     checkpoint state.
+
+    Args:
+        pid: PID of the process that holds the lock.
+
+    Attributes:
+        code: The failure's code, the key of its words in the ``cli_failures`` catalogue.
+        facts: The values those words need.
     """
+
+    code: ClassVar[IndexerFailure] = IndexerFailure.SCAN_ACTIVE
+
+    def __init__(self, pid: int) -> None:
+        """Initialize with the PID of the running scan."""
+        super().__init__(f"scan already running, PID {pid}")
+        self.pid = pid
+        self.facts: dict[str, Param] = {"pid": pid}
 
 
 # ---------------------------------------------------------------------------

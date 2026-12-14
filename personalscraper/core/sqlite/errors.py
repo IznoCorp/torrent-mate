@@ -52,4 +52,17 @@ class SqliteSchemaNewerError(SqliteMigrationError):
 
     A store migrated by a newer checkout of the code is refused, never migrated nor written:
     the code that opens it does not know the tables its newer writer relies on.
+
+    Args:
+        message: The English diagnostic (what ``str()`` returns, for the logs).
+        db_path: The store's path, or ``:memory:``.
+        found: The schema version the store is at.
+        known: The highest migration the code knows.
     """
+
+    def __init__(self, message: str, *, db_path: str, found: int, known: int) -> None:
+        """Initialize with the diagnostic and the facts a sentence needs."""
+        super().__init__(message)
+        self.db_path = db_path
+        self.found = found
+        self.known = known

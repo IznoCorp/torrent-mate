@@ -111,3 +111,31 @@ def test_writer_lock_contention_raises_ceremony_error(tmp_path, capsys) -> None:
                 pass  # pragma: no cover — never entered while the lock is held
 
     assert capsys.readouterr().err  # the lock error was echoed to stderr
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_locked_database_prints_the_remedy_in_the_language_at_the_cli_boundary(tmp_path, capsys, language: str) -> None:
+    """A held writer lock prints the catalogue's lock words under each language, not the English ``str(exc)``."""
+    from personalscraper.i18n import Language, t_code, use_language
+    from personalscraper.indexer.failures import IndexerFailure
+
+    db_path = tmp_path / "library.db"
+    with open_indexer_db(db_path, event_bus=EventBus()):
+        pass
+    capsys.readouterr()
+
+    with indexer_db.indexer_lock(db_path, timeout=0):
+        with use_language(Language(language)):
+            with pytest.raises(IndexerCeremonyError) as excinfo:
+                with open_indexer_db(db_path, event_bus=EventBus(), writer_lock_timeout=0):
+                    pass  # pragma: no cover — never entered while the lock is held
+
+    err = capsys.readouterr().err
+    error = excinfo.value
+    assert error.code == IndexerFailure.LOCK_HELD
+    assert error.facts == {"pid": error.facts["pid"]}
+    expected = t_code("cli_failures", IndexerFailure.LOCK_HELD, language=Language(language), **error.facts)
+    assert expected + "\n" in err
+    # The log-parity diagnostic is the English ``str(exc)``, carried on ``.message`` for the payload callers.
+    assert error.message == f"Indexer writer lock held by PID {error.facts['pid']}"
+    assert (language == "en") == (error.message in err)
