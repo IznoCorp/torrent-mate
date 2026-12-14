@@ -2,7 +2,7 @@
 
 ``library.db`` is the index alone (k9 P17a, DESIGN § 2.6): its migration directory holds one script,
 ``019_baseline.sql``, in place of the chain 001–018. The run history, the scraping decisions and the
-destructive journal live in ``app.db`` (``tests/unit/app/store/test_migration_026.py``).
+destructive journal live in ``app.db`` (``tests/unit/app/store/test_migration_027.py``).
 
 Covers:
 - A fresh store takes the baseline: version 19, the index's tables, its ``schema_version`` row.

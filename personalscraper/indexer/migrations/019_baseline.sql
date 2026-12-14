@@ -5,7 +5,7 @@
 -- chain 001–018 (git keeps it), which differed from this schema by four things:
 --
 --   * ``pipeline_run``, ``scrape_decision`` and ``destructive_op`` are not the index: they live
---     in ``app.db`` (``app/store/migrations/026_history_decisions_journal.sql``);
+--     in ``app.db`` (``app/store/migrations/027_history_decisions_journal.sql``);
 --   * the unique index ``idx_item_title_kind_year`` ``UNIQUE(title, kind, year)`` is gone: a
 --     medium is told by its provider ids, never by its title, and two films of the same title and
 --     year are two rows (K2);

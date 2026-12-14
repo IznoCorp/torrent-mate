@@ -186,21 +186,21 @@ def test_the_journal_is_not_reachable_for_a_store_the_writer_refuses(tmp_path: P
 
 
 def test_an_older_store_is_brought_to_the_head_by_the_writer(tmp_path: Path) -> None:
-    """A store at 25 (before this release) takes migration 026 when the engine writes first."""
+    """A store at 26 (before this release) takes migration 027 when the engine writes first."""
     db = tmp_path / "app.db"
     ensure_app_schema(db)
     conn = sqlite3.connect(db)
     for table in ("pipeline_run", "scrape_decision", "destructive_op"):
         conn.execute(f"DROP TABLE {table}")  # noqa: S608 — fixed names
-    conn.execute("PRAGMA user_version = 25")
-    conn.execute("DELETE FROM schema_version WHERE version = 26") if _has_schema_version(conn) else None
+    conn.execute("PRAGMA user_version = 26")
+    conn.execute("DELETE FROM schema_version WHERE version = 27") if _has_schema_version(conn) else None
     conn.commit()
     conn.close()
     app_store._AT_HEAD.discard(db)  # noqa: SLF001 — a fresh process has probed nothing
 
     writer = connect_for_write(db)
     try:
-        assert writer.execute("PRAGMA user_version").fetchone()[0] == 26
+        assert writer.execute("PRAGMA user_version").fetchone()[0] == 27
         assert writer.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0] == 0
     finally:
         writer.close()

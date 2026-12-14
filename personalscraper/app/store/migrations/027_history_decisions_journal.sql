@@ -71,6 +71,6 @@ CREATE TABLE destructive_op (
 
 CREATE INDEX idx_destructive_op_ts ON destructive_op(ts);
 
-PRAGMA user_version = 26;
+PRAGMA user_version = 27;
 
 COMMIT;
