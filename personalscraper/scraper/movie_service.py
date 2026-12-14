@@ -639,7 +639,7 @@ class MovieServiceMixin:
             match: The confirmed movie match (canonical title / year).
             year: Parsed folder year, used when the match omits one.
         """
-        from personalscraper.scraper._xref import run_external_ids_pass  # noqa: PLC0415
+        from personalscraper.scraper._xref import apply_effective_id, run_external_ids_pass  # noqa: PLC0415
 
         external = dict(movie_data_dict.get("external_ids") or {})
         ids: dict[str, str] = {}
@@ -674,7 +674,7 @@ class MovieServiceMixin:
         )
 
         if "imdb" in ids:
-            external["imdb_id"] = effective_ids.get("imdb", "")
+            apply_effective_id(external, "imdb_id", effective_ids, "imdb")
         movie_data_dict["external_ids"] = external
         if notations:
             movie_data_dict["notations"] = notations
