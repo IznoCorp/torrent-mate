@@ -253,9 +253,9 @@ def test_swept_orphans_are_counted_first(
     dry_run: bool,
     code: StepReasonCode,
 ) -> None:
-    """The sweep's line heads the report, its code the codes."""
+    """The sweep's code heads the codes."""
     with patch("personalscraper.dispatch.run._sweep_dispatch_orphans", return_value=2):
         report, _ = run_dispatch(Settings(), char_config, dry_run=dry_run, verified=[], event_bus=EventBus())
 
-    assert report.details[0].startswith("2 ")
+    assert report.details == []
     assert report.reasons == [StepReason(code, {"count": 2})]

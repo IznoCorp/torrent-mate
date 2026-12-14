@@ -86,10 +86,10 @@ def _result(action: str, **fields: Any) -> ScrapeResult:
     ],
 )
 def test_each_action_gives_its_code(result: ScrapeResult, expected: StepReason) -> None:
-    """One text line of the report, one reason."""
+    """One result, one reason, no sentence."""
     report = _build_scrape_report([result])
 
-    assert len(report.details) == 1
+    assert report.details == []
     assert report.reasons == [expected]
 
 

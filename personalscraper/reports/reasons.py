@@ -1,8 +1,8 @@
 """Why a pipeline step did what it did, as codes the interface words.
 
-``StepReport.warnings`` and ``.details`` hold English or French sentences, which the
-command line and v0 print. A :class:`StepReason` says the same thing beside them as a
-code and its facts, so an interface can word it in the reader's language.
+A :class:`StepReason` says what a step did or met as a code and its facts, so the interface
+and the command line word it in the reader's language. ``StepReport.warnings`` and
+``.details`` carry no sentence: they stay for counts and machine facts.
 
 A parameter is a name, a count, a path inside the staging or an exception's class.
 Never an exception's message: it can carry a URL with a key.

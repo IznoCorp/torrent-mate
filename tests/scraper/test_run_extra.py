@@ -24,6 +24,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import (
@@ -206,7 +207,10 @@ class TestToStepReportExtraActions:
         ]
         report = _build_scrape_report(results)
         assert report.success_count == 1
-        assert any("recovered" in d and "1 artwork" in d for d in report.details)
+        assert report.reasons == [
+            StepReason(StepReasonCode.SCRAPE_ARTWORK_RECOVERED, {"name": "Movie Dir", "artwork": 1})
+        ]
+        assert report.details == []
 
     def test_artwork_recovered_without_artwork(self) -> None:
         """artwork_recovered with empty artwork list still counts as success."""
@@ -219,7 +223,7 @@ class TestToStepReportExtraActions:
         ]
         report = _build_scrape_report(results)
         assert report.success_count == 1
-        assert any("recovered" in d for d in report.details)
+        assert [r.code for r in report.reasons] == [StepReasonCode.SCRAPE_ARTWORK_RECOVERED]
 
     def test_repaired_action_counts_as_success(self) -> None:
         """``repaired`` action increments success_count + adds detail."""
@@ -232,7 +236,7 @@ class TestToStepReportExtraActions:
         ]
         report = _build_scrape_report(results)
         assert report.success_count == 1
-        assert any("repaired" in d for d in report.details)
+        assert [r.code for r in report.reasons] == [StepReasonCode.SCRAPE_REPAIRED]
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +352,7 @@ def test_build_scrape_report_unknown_skipped_action() -> None:
     ]
     report = _build_scrape_report(results)
     assert report.skip_count == 1
-    assert any("skipped" in d for d in report.details)
+    assert [r.code for r in report.reasons] == [StepReasonCode.SCRAPE_NO_CATEGORY]
     # ``unmatched`` counter stays at zero — only ``skipped_low_confidence``
     # surfaces there.
     assert "unmatched" not in report.counts
@@ -732,7 +736,7 @@ class TestQueuedForDecisionReporting:
         assert report.skip_count == 0
         assert report.error_count == 0
         assert "Mid Movie" in report.unmatched_paths
-        assert any("queued_for_decision" in d for d in report.details)
+        assert [r.code for r in report.reasons] == [StepReasonCode.SCRAPE_QUEUED_FOR_DECISION]
 
     def test_build_scrape_report_additive_skipped_low_confidence(self) -> None:
         """``skipped_low_confidence`` with candidates also counted in ``queued_for_decision``.

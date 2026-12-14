@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.run import _build_scrape_report, run_scrape
 from personalscraper.scraper.scraper import ScrapeResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -48,7 +49,7 @@ class TestToStepReport:
         assert report.skip_count == 2
 
     def test_counts_errors(self) -> None:
-        """Should count error items and add to warnings."""
+        """Should count error items and give them a reason, not their message."""
         results = [
             ScrapeResult(
                 media_path=Path("bad"),
@@ -59,11 +60,12 @@ class TestToStepReport:
         ]
         report = _build_scrape_report(results)
         assert report.error_count == 1
-        assert len(report.warnings) == 1
-        assert "API down" in report.warnings[0]
+        assert [r.code for r in report.reasons] == [StepReasonCode.SCRAPE_FAILED]
+        assert report.warnings == []
+        assert "API down" not in repr(report.reasons)
 
     def test_details_include_artwork_count(self) -> None:
-        """Details should show artwork download count."""
+        """The scrape reason carries the artwork download count."""
         results = [
             ScrapeResult(
                 media_path=Path("Movie"),
@@ -73,10 +75,11 @@ class TestToStepReport:
             ),
         ]
         report = _build_scrape_report(results)
-        assert "2 artwork" in report.details[0]
+        assert report.reasons[0].params["artwork"] == 2
+        assert report.details == []
 
     def test_details_include_episode_count(self) -> None:
-        """Details should show renamed episode count."""
+        """The scrape reason carries the renamed episode count."""
         results = [
             ScrapeResult(
                 media_path=Path("Show"),
@@ -86,7 +89,8 @@ class TestToStepReport:
             ),
         ]
         report = _build_scrape_report(results)
-        assert "8 episodes" in report.details[0]
+        assert report.reasons[0].params["episodes"] == 8
+        assert report.details == []
 
 
 # ---------------------------------------------------------------------------

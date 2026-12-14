@@ -353,7 +353,6 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult, stag
             step="sort",
             item=name,
             status="moved",
-            detail=f"{name} -> {r.destination}",
             reason=StepReason(StepReasonCode.SORT_MOVED, moved_params),
             event_details={"destination": str(r.destination)},
         )
@@ -364,7 +363,6 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult, stag
             step="sort",
             item=name,
             status="moved",
-            detail=f"[DRY-RUN] {name} -> {r.destination}",
             reason=StepReason(StepReasonCode.SORT_WOULD_MOVE, moved_params),
             event_details={"destination": str(r.destination), "dry_run": True},
         )
@@ -375,7 +373,6 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult, stag
             step="sort",
             item=name,
             status="skipped",
-            warning=f"{name}: {r.message}" if r.message else None,
             reason=StepReason(r.code, {"name": name}) if r.code else None,
             event_details={"reason": r.message or ""},
         )
@@ -386,7 +383,6 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult, stag
             step="sort",
             item=name,
             status="error",
-            warning=f"ERROR {name}: {r.message}",
             reason=StepReason(StepReasonCode.SORT_FAILED, {"name": name, "errorClass": r.error_class or "Exception"}),
             event_details={"error": r.message or ""},
         )

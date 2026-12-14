@@ -12,6 +12,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckStage, Severity
 from personalscraper.verify.run import _record_verify_terminal, run_verify
 from personalscraper.verify.verifier import Verifier, VerifyResult
@@ -118,7 +119,7 @@ class TestRecordVerifyTerminal:
     """Counter/detail semantics of the per-item verify terminal reporter."""
 
     def test_counts(self) -> None:
-        """valid+fixed → success; blocked → SKIP (+warning), never an error.
+        """valid+fixed → success; blocked → SKIP (+reason), never an error.
 
         Regression: a blocked item must NOT count as ``error_count`` — it is
         content awaiting manual attention, already excluded from dispatch and
@@ -138,7 +139,12 @@ class TestRecordVerifyTerminal:
         assert report.success_count == 2
         assert report.error_count == 0
         assert report.skip_count == 1
-        assert any("No video" in w for w in report.warnings)
+        assert [r.code for r in report.reasons] == [
+            StepReasonCode.VERIFY_VALID,
+            StepReasonCode.VERIFY_FIXED,
+            StepReasonCode.VERIFY_BLOCKED,
+        ]
+        assert report.warnings == []
 
 
 # ---------------------------------------------------------------------------

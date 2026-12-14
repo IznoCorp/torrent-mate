@@ -185,16 +185,16 @@ def record(
         item: Per-item identifier (filename, IMDb id, torrent hash, …).
         status: Terminal status from :class:`StepItemStatus` (or a raw
             string normalised via ``str(status)``).
-        detail: Optional detail string appended to ``report.details``.
-        warning: Optional warning string appended to ``report.warnings``.
+        detail: Optional machine fact appended to ``report.details``; never a sentence, which is
+            a ``reason``.
+        warning: Optional machine fact appended to ``report.warnings``; never a sentence.
         event_details: Optional JSON-safe payload attached to the emitted
             :class:`ItemProgressed` event's ``details`` field (provider name,
             confidence, destination disk, error reason, …).  ``None`` leaves
             the event's ``details`` at its empty-dict default.  This is the
             structured-payload channel; it never affects ``report`` counters or
             ``report.details``/``report.warnings``.
-        reason: Optional code of what happened, appended to ``report.reasons``
-            beside the text.
+        reason: Optional code of what happened, appended to ``report.reasons``.
     """
     status_str = str(status)
     if event_details is not None:

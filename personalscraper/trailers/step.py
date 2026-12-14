@@ -247,7 +247,6 @@ def run_trailers(
             name="trailers",
             error_count=1,
             status="error",
-            details=[f"state write failed: {exc.strerror}"],
             reasons=[StepReason(StepReasonCode.TRAILERS_STATE_WRITE_FAILED, {"errorClass": type(exc).__name__})],
         )
 

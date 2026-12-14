@@ -7,6 +7,7 @@ import pytest
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.event_bus import EventBus
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.sorter.run import run_sort
 from personalscraper.sorter.sorter import Sorter
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -191,7 +192,8 @@ class TestE2ERunSort:
         _create_movie_dir(temp, "Movie.2024.1080p")
         report = run_sort(staging_settings, staging_dir=staging, config=config, dry_run=True, event_bus=EventBus())
         assert report.success_count == 1
-        assert any("[DRY-RUN]" in d for d in report.details)
+        assert [r.code for r in report.reasons] == [StepReasonCode.SORT_WOULD_MOVE]
+        assert report.details == []
 
     def test_run_sort_empty_staging(self, staging_settings, staging, config):
         """run_sort on empty staging returns zero counts."""

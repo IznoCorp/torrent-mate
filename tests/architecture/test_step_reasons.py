@@ -1,23 +1,22 @@
-"""AST guard: a step report gains no text without its reason code (i18n OPEN-5 = B).
+"""AST guard: a step report carries no sentence (i18n OPEN-5 = B, S-1b).
 
-A step writes its "why" in ``details`` and ``warnings``, which the command line and v0
-print, and the same thing as a :class:`~personalscraper.reports.reasons.StepReason` in
-``reasons``, which the interface words. Three shapes are walked in the step packages:
+A step says what happened as a :class:`~personalscraper.reports.reasons.StepReason` in
+``reasons``: a code and its parameters, which the interface and the command line word in the
+reader's language. ``StepReport.details`` and ``.warnings`` stay for counts and machine facts
+(the paths a cleanup removed, which :class:`~personalscraper.reports.cleanup.CleanupDetails`
+reads), never for English or French text. Three shapes are walked in the step packages:
 
-* ``x.details.append(...)`` / ``x.warnings.append(...)`` (``extend``, ``insert``, ``+=``,
-  or a local ``details``/``warnings`` list): the same block adds to ``x.reasons`` at least
-  as many times as to the longer of the two texts;
-* ``record(..., detail=|warning=)``: it passes ``reason=``;
-* ``StepReport(..., details=|warnings=)``: it passes ``reasons=``.
+* ``x.details.append(...)`` / ``x.warnings.append(...)`` (``extend``, ``insert``, ``+=``, or a
+  local ``details``/``warnings`` list);
+* ``record(..., detail=|warning=)``;
+* ``StepReport(..., details=|warnings=)``.
 
-:data:`_TO_CONVERT` holds the files whose sites do not give their code yet. It only
-shrinks: a listed file with nothing left to convert fails until it is removed.
+:data:`_EXEMPT` holds the files whose lists are no step report's text, with why.
 """
 
 from __future__ import annotations
 
 import ast
-from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -31,29 +30,34 @@ _STEP_MODULES = ("pipeline.py", "pipeline_protocol.py", "pipeline_steps.py")
 
 #: Files the walk reads past, with why their ``details``/``warnings`` are no step report's text.
 _EXEMPT = {
-    "pipeline_protocol.py": "record() itself adds each argument under its own guard; its callers are walked",
+    "pipeline_protocol.py": "record() itself carries the machine-fact channel; its callers are walked",
+    "process/cleanup.py": "the removed paths, machine facts: CleanupDetails.removed is built from them",
+    "process/run.py": "merges the cleanup's removed paths of each category, machine facts",
     "verify/config_home.py": "the warnings of the configuration directory's check, no step",
     "verify/library_checks.py": "the check names of a library verification, no step",
+    "enforce/structure_validator.py": "a StructureResult's warnings, logged by the step; its reasons go to the report",
+    "scraper/_writeback.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
+    "scraper/movie_service.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
+    "scraper/rename_service.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
+    "scraper/tv_service.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
+    "scraper/tv_service_nfo.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
+    "scraper/tv_service_write.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
 }
-
-#: Files whose sites do not give their code yet.
-_TO_CONVERT: set[str] = set()
 
 _TEXT_LISTS = ("details", "warnings")
 _ADDERS = ("append", "extend", "insert")
-#: A call that takes texts, with the keyword that carries their codes.
-_TEXT_CALLS = {"record": (("detail", "warning"), "reason"), "StepReport": (_TEXT_LISTS, "reasons")}
+#: A call that takes texts, with the keywords that carry them.
+_TEXT_CALLS = {"record": ("detail", "warning"), "StepReport": _TEXT_LISTS}
 
 
-def _added_list(statement: ast.stmt) -> tuple[str, str] | None:
-    """Name the list a statement adds to, as ``(owner, list name)``.
+def _added_list(statement: ast.stmt) -> str | None:
+    """Name the list a statement adds to.
 
     Args:
         statement: Any statement of a block.
 
     Returns:
-        The owner's syntax dump (empty for a local list) and the list's name; ``None``
-        when the statement adds to no named list.
+        The list's name; ``None`` when the statement adds to no named list.
     """
     target: ast.expr | None = None
     if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
@@ -63,26 +67,24 @@ def _added_list(statement: ast.stmt) -> tuple[str, str] | None:
     elif isinstance(statement, ast.AugAssign):
         target = statement.target
     if isinstance(target, ast.Attribute):
-        return ast.dump(target.value), target.attr
+        return target.attr
     if isinstance(target, ast.Name):
-        return "", target.id
+        return target.id
     return None
 
 
-def _blocks(tree: ast.AST) -> Iterator[list[ast.stmt]]:
-    """Yield every statement block of a module.
+def _statements(tree: ast.AST) -> Iterator[ast.stmt]:
+    """Yield every statement of a module.
 
     Args:
         tree: The parsed module.
 
     Yields:
-        Each ``body``, ``orelse`` and ``finalbody`` statement list.
+        Each statement, in any block.
     """
     for node in ast.walk(tree):
-        for name in ("body", "orelse", "finalbody"):
-            block = getattr(node, name, None)
-            if isinstance(block, list) and block and isinstance(block[0], ast.stmt):
-                yield block
+        if isinstance(node, ast.stmt):
+            yield node
 
 
 def _passes(call: ast.Call, keyword: str) -> bool:
@@ -101,8 +103,8 @@ def _passes(call: ast.Call, keyword: str) -> bool:
     )
 
 
-def _lines_without_reason(source: str) -> list[int]:
-    """Find the lines of *source* that give a step report a text without its code.
+def _lines_with_text(source: str) -> list[int]:
+    """Find the lines of *source* that give a step report a sentence.
 
     Args:
         source: A module's source.
@@ -111,24 +113,10 @@ def _lines_without_reason(source: str) -> list[int]:
         The offending line numbers, sorted.
     """
     tree = ast.parse(source)
-    lines: set[int] = set()
-    for block in _blocks(tree):
-        added: Counter[tuple[str, str]] = Counter()
-        first: dict[str, int] = {}
-        for statement in block:
-            found = _added_list(statement)
-            if found is None:
-                continue
-            added[found] += 1
-            if found[1] in _TEXT_LISTS:
-                first.setdefault(found[0], statement.lineno)
-        for owner, line in first.items():
-            if added[owner, "reasons"] < max(added[owner, name] for name in _TEXT_LISTS):
-                lines.add(line)
+    lines = {s.lineno for s in _statements(tree) if _added_list(s) in _TEXT_LISTS}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _TEXT_CALLS:
-            texts, codes = _TEXT_CALLS[node.func.id]
-            if any(_passes(node, text) for text in texts) and not _passes(node, codes):
+            if any(_passes(node, text) for text in _TEXT_CALLS[node.func.id]):
                 lines.add(node.lineno)
     return sorted(lines)
 
@@ -146,21 +134,29 @@ def _step_files() -> list[str]:
 
 
 @pytest.mark.parametrize("name", _step_files())
-def test_a_step_text_comes_with_its_code(name: str) -> None:
-    """A converted file has no bare text; a file still listed has one left."""
-    lines = _lines_without_reason((_PACKAGE_ROOT / name).read_text(encoding="utf-8"))
+def test_a_step_report_carries_no_sentence(name: str) -> None:
+    """A step module adds nothing to ``details``/``warnings`` and passes no ``detail``/``warning``."""
+    lines = _lines_with_text((_PACKAGE_ROOT / name).read_text(encoding="utf-8"))
 
-    if name in _TO_CONVERT:
-        assert lines, f"{name} gives every code: remove it from _TO_CONVERT"
-    else:
-        assert not lines, f"{name}: text without its StepReason at line(s) {lines}"
+    assert not lines, f"{name}: a sentence for a step report at line(s) {lines}: give a StepReason instead"
 
 
-def test_the_listed_files_exist() -> None:
-    """A renamed or removed file does not linger in a list."""
-    missing = sorted(name for name in _TO_CONVERT | set(_EXEMPT) if not (_PACKAGE_ROOT / name).is_file())
+def test_the_exempt_files_exist() -> None:
+    """A renamed or removed file does not linger in the list."""
+    missing = sorted(name for name in _EXEMPT if not (_PACKAGE_ROOT / name).is_file())
 
     assert not missing
+
+
+def test_an_exempt_file_still_needs_its_exemption() -> None:
+    """A file with nothing left to exempt leaves the list."""
+    idle = sorted(
+        name
+        for name in _EXEMPT
+        if name != "pipeline_protocol.py" and not _lines_with_text((_PACKAGE_ROOT / name).read_text(encoding="utf-8"))
+    )
+
+    assert not idle, f"remove from _EXEMPT: {idle}"
 
 
 @pytest.mark.parametrize(
@@ -171,31 +167,28 @@ def test_the_listed_files_exist() -> None:
         "report.details.insert(0, 'x')",
         "report.details += ['x']",
         "details.append('x')",
-        "report.details.append('x')\nother.reasons.append(r)",
-        "report.details.append('x')\nreport.details.append('y')\nreport.reasons.append(r)",
-        "if broken:\n    report.warnings.append('x')\nreport.reasons.append(r)",
+        "if broken:\n    report.warnings.append('x')",
         "record(report, bus, detail='x')",
-        "record(report, bus, warning='x', reason=None)",
+        "record(report, bus, warning='x', reason=r)",
         "StepReport(name='sort', details=['x'])",
+        "StepReport(name='sort', warnings=['x'], reasons=[r])",
     ],
 )
-def test_the_walk_sees_a_bare_text(source: str) -> None:
-    """Each way of adding a text without its code is caught."""
-    assert _lines_without_reason(source)
+def test_the_walk_sees_a_sentence(source: str) -> None:
+    """Each way of adding a sentence to a step report is caught, a code beside it or not."""
+    assert _lines_with_text(source)
 
 
 @pytest.mark.parametrize(
     "source",
     [
-        "report.details.append('x')\nreport.reasons.append(r)",
-        "report.warnings.append('x')\nreport.details.append('x')\nreport.reasons.append(r)",
-        "details.append('x')\nreasons.append(r)",
-        "record(report, bus, detail='x', reason=r)",
-        "record(report, bus, status='skipped')",
-        "StepReport(name='sort', details=['x'], reasons=[r])",
+        "report.reasons.append(r)",
+        "record(report, bus, status='skipped', reason=r)",
+        "record(report, bus, detail=None, reason=r)",
+        "StepReport(name='sort', reasons=[r])",
         "details.moved.append('x')",
     ],
 )
-def test_the_walk_accepts_a_coded_text(source: str) -> None:
-    """A text beside its code, and a typed payload's list, pass."""
-    assert not _lines_without_reason(source)
+def test_the_walk_accepts_a_reason(source: str) -> None:
+    """A reason, and a typed payload's list, pass."""
+    assert not _lines_with_text(source)

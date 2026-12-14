@@ -91,8 +91,7 @@ def run_enforce(
     coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus, item=item)
 
     success = 0
-    warnings_list: list[str] = []
-    details: list[str] = []
+    warning_count = 0
     reasons: list[StepReason] = []
     # Typed-payload accumulators (STEP_REPORT_CONTRACT: EnforceDetails). Coherence
     # results only warn (never correct or fail), so they feed neither list.
@@ -108,10 +107,6 @@ def run_enforce(
                 failed.append((sanitize_result.old_name or "", "error"))
             else:
                 corrected.append(sanitize_result.old_name or "")
-            details.append(
-                f"[sanitize:{sanitize_result.action}] {sanitize_result.old_name}"
-                + (f" → {sanitize_result.new_name}" if sanitize_result.new_name else "")
-            )
             params: dict[str, ReasonParam] = {"name": sanitize_result.old_name or ""}
             if sanitize_result.action == "renamed":
                 params["newName"] = sanitize_result.new_name or ""
@@ -152,7 +147,6 @@ def run_enforce(
             corrected.append(item_name)
             for fix in structure_result.fixes:
                 log.info("enforce_structure_fix", item=item_name, fix=fix)
-            details.extend(f"[structure:fix] {item_name}: {fix}" for fix in structure_result.fixes)
             reasons.extend(getattr(structure_result, "fix_reasons", []))
             event_bus.emit(
                 ItemProgressed(step="enforce", item=item_name, status="fixed", details={"component": "structure"})
@@ -173,7 +167,7 @@ def run_enforce(
             log.info("enforce_structure_ok", item=item_name)
         for w in structure_result.warnings:
             log.warning("enforce_structure_warning", item=item_name, warning=w)
-        warnings_list.extend(f"{item_name}: {w}" for w in structure_result.warnings)
+        warning_count += len(structure_result.warnings)
         reasons.extend(getattr(structure_result, "reasons", []))
 
     # Coherence warnings (``started`` already emitted by ``check_coherence``, F8)
@@ -195,7 +189,7 @@ def run_enforce(
             log.info("enforce_coherence_ok", item=item_name)
         for w in coherence_result.warnings:
             log.warning("enforce_coherence_warning", item=item_name, warning=w)
-        warnings_list.extend(f"[coherence] {item_name}: {w}" for w in coherence_result.warnings)
+        warning_count += len(coherence_result.warnings)
         reasons.extend(getattr(coherence_result, "reasons", []))
 
     skip_count = sum(1 for sr in sanitize_results if sr.action == "skipped") + sum(
@@ -211,7 +205,7 @@ def run_enforce(
         success=success,
         skip=skip_count,
         error=error_count,
-        warnings=len(warnings_list),
+        warnings=warning_count,
     )
 
     return StepReport(
@@ -219,8 +213,6 @@ def run_enforce(
         success_count=success,
         skip_count=skip_count,
         error_count=error_count,
-        warnings=warnings_list,
-        details=details,
         reasons=reasons,
         details_payload=EnforceDetails(  # type: ignore[arg-type]  # coerced to dict via StepReport.__post_init__
             corrected=corrected,
