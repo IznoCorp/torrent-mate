@@ -10,6 +10,8 @@ not once per write.
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,7 +33,9 @@ def _short_lock_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make a held lock refuse quickly, and forget the writer's per-process ensure memory."""
     monkeypatch.setattr(indexer_db, "_MIGRATION_LOCK_TIMEOUT_S", 0.2)
     monkeypatch.setattr(app_store, "_MIGRATION_LOCK_TIMEOUT_S", 0.2)
-    monkeypatch.setattr(app_store, "_UNENSURABLE", set())
+    monkeypatch.setattr(app_store, "_RETRY_PAUSE_S", 0.05)
+    monkeypatch.setattr(app_store, "_REFUSED", set())
+    monkeypatch.setattr(app_store, "_REPORTED", set())
 
 
 def _empty_store(db_path: Path) -> Path:
@@ -137,16 +141,25 @@ def test_writer_that_cannot_ensure_the_schema_logs_once_across_writes(tmp_path: 
     assert [e["event"] for e in logs if e["log_level"] in ("error", "warning")] == ["core.app_store.unavailable"]
 
 
-def test_writer_retries_the_ensure_after_a_lock_timeout(tmp_path: Path, logged_events) -> None:  # type: ignore[no-untyped-def]
-    """A lock timeout skips that write only; the next write, lock free, ensures and writes its row."""
+def test_writer_waits_for_a_held_lock_and_writes_when_it_is_released(tmp_path: Path) -> None:
+    """A lock held past the wait for it delays the write, which lands once the holder lets go (k9 P17a r1)."""
     db_path = tmp_path / "app.db"
     writer = PipelineRunWriter(db_path)
-    with db_lock(db_path):
-        writer.insert("r-locked", trigger="cli", dry_run=False, pid=1)
-    assert not db_path.exists()
-    writer.insert("r-free", trigger="cli", dry_run=False, pid=1)
+    held = threading.Event()
+
+    def hold() -> None:
+        """Hold the migration lock for longer than the writer's wait for it, then release it."""
+        with db_lock(db_path):
+            held.set()
+            time.sleep(0.6)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert held.wait(timeout=10)
+    writer.insert("r-delayed", trigger="cli", dry_run=False, pid=1)
+    holder.join()
     conn = sqlite3.connect(str(db_path))
     try:
-        assert conn.execute("SELECT run_uid FROM pipeline_run").fetchall() == [("r-free",)]
+        assert conn.execute("SELECT run_uid FROM pipeline_run").fetchall() == [("r-delayed",)]
     finally:
         conn.close()

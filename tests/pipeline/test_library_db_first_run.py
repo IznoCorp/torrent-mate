@@ -24,7 +24,8 @@ from personalscraper.pipeline_history import PipelineRunWriter
 @pytest.fixture(autouse=True)
 def _forget_unensurable_stores(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start each test with the writer's per-process memory of unensurable stores empty."""
-    monkeypatch.setattr(app_store, "_UNENSURABLE", set())
+    monkeypatch.setattr(app_store, "_REFUSED", set())
+    monkeypatch.setattr(app_store, "_REPORTED", set())
     monkeypatch.setattr(app_store, "_AT_HEAD", set())
 
 

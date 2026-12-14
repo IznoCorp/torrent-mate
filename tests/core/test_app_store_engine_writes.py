@@ -100,6 +100,91 @@ def test_a_store_held_by_another_process_delays_a_journal_line_and_loses_none(tm
     assert [row["path"] for row in list_recent(db)] == ["/disk/Held (2021)"]
 
 
+# The child holds the store's migration lock for a while, then lets go: a second process at work on the file.
+_LOCK_HOLDER = textwrap.dedent(
+    """
+    import sys, time
+    from pathlib import Path
+
+    from personalscraper.core.sqlite import db_lock
+
+    with db_lock(Path(sys.argv[1])):
+        print("held", flush=True)
+        time.sleep(float(sys.argv[2]))
+    """
+)
+
+
+def test_a_migration_lock_held_past_its_timeout_by_another_process_delays_the_line_and_loses_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real second process holds ``db_lock`` longer than the writer's wait for it: the line still lands."""
+    from personalscraper.indexer.destructive_journal import list_recent, record_destruction  # noqa: PLC0415
+
+    db = tmp_path / "app.db"
+    monkeypatch.setattr(app_store, "_MIGRATION_LOCK_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(app_store, "_RETRY_PAUSE_S", 0.05)
+    holder = subprocess.Popen(  # noqa: S603 — fixed interpreter and script
+        [sys.executable, "-c", _LOCK_HOLDER, str(db), "2.0"], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        started = time.monotonic()
+        record_destruction(db, op="delete", path="/disk/Waited (2022)", actor="engine")
+        waited = time.monotonic() - started
+    finally:
+        holder.wait(timeout=30)
+
+    assert waited >= 1.0, "the write did not wait for the other process"
+    assert [row["path"] for row in list_recent(db)] == ["/disk/Waited (2022)"]
+
+
+def test_a_transient_failure_to_ensure_does_not_disable_the_writes_of_the_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store that fails to ensure once (an I/O error) is tried again by the next write, not refused for good."""
+    from personalscraper.indexer.destructive_journal import list_recent, record_destruction  # noqa: PLC0415
+
+    db = tmp_path / "app.db"
+    real = app_store.ensure_app_schema
+    failures = [sqlite3.OperationalError("disk I/O error")]
+
+    def flaky(path: Path) -> None:
+        """Fail once, then ensure for real.
+
+        Args:
+            path: The store.
+        """
+        if failures:
+            raise failures.pop()
+        real(path)
+
+    monkeypatch.setattr(app_store, "_ENSURE_BUDGET_S", 0.0)
+    monkeypatch.setattr(app_store, "ensure_app_schema", flaky)
+    record_destruction(db, op="delete", path="/disk/Lost (2022)", actor="engine")
+    record_destruction(db, op="delete", path="/disk/Kept (2022)", actor="engine")
+
+    assert [row["path"] for row in list_recent(db)] == ["/disk/Kept (2022)"]
+
+
+def test_the_journal_is_not_reachable_for_a_store_the_writer_refuses(tmp_path: Path) -> None:
+    """A store newer than the code answers a read but takes no write: the guard before a destruction says no."""
+    from personalscraper.indexer.destructive_journal import journal_reachable  # noqa: PLC0415
+
+    db = tmp_path / "app.db"
+    ensure_app_schema(db)
+    assert journal_reachable(db) is True
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA user_version = 99")
+    conn.commit()
+    conn.close()
+    app_store._AT_HEAD.discard(db)  # noqa: SLF001 — a fresh process has probed nothing
+
+    assert journal_reachable(db) is False
+    with pytest.raises(AppStoreUnavailable):
+        connect_for_write(db)
+
+
 def test_an_older_store_is_brought_to_the_head_by_the_writer(tmp_path: Path) -> None:
     """A store at 25 (before this release) takes migration 026 when the engine writes first."""
     db = tmp_path / "app.db"

@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.app_store import connect_for_write, write_refused
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.sqlite._pragmas import apply_pragmas
@@ -237,6 +237,10 @@ def journal_reachable(db_path: Path) -> bool:
     Returns:
         True when ``destructive_op`` answers a read.
     """
+    if write_refused(db_path):
+        # The writer would refuse this store for good (no database, or newer than the code): the act
+        # could not be traced, whatever a read says.
+        return False
     try:
         conn = connect_read_only(db_path)
     except Exception:

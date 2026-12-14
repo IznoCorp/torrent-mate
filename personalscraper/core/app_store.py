@@ -13,6 +13,7 @@ Nothing here imports ``personalscraper.app``: the scripts' folder is located by 
 from __future__ import annotations
 
 import sqlite3
+import time
 from pathlib import Path
 from typing import Final
 
@@ -25,7 +26,7 @@ from personalscraper.core.sqlite import (
 )
 from personalscraper.core.sqlite._migrate import _migration_version
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.core.sqlite.errors import SqliteLockError
+from personalscraper.core.sqlite.errors import SqliteLockError, SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 
 log = get_logger("core.app_store")
@@ -37,8 +38,19 @@ APP_MIGRATIONS_DIR: Final = Path(__file__).resolve().parent.parent / "app" / "st
 #: supervisor, the web) may open the store at the same moment on a first boot.
 _MIGRATION_LOCK_TIMEOUT_S: Final = 10.0
 
-#: Stores this process failed to ensure: reported once, then every write skips silently.
-_UNENSURABLE: set[Path] = set()
+#: How long a write waits for the store to become ensurable (another process holds the migration lock,
+#: or the store is busy beyond ``busy_timeout``): a journal line is delayed that long, then dropped.
+_ENSURE_BUDGET_S: Final = 120.0
+
+#: The pause between two attempts to ensure a store that is held.
+_RETRY_PAUSE_S: Final = 0.25
+
+#: Stores this process found PERMANENTLY unfit to write (no database, or newer than the code): the
+#: refusal is reported once, and every later write and probe meets it without touching the file.
+_REFUSED: set[Path] = set()
+
+#: Stores whose failure to ensure was already reported: the next failure of the same store logs nothing.
+_REPORTED: set[Path] = set()
 
 #: Stores this process found at the head of the scripts (or brought there): not probed again.
 _AT_HEAD: set[Path] = set()
@@ -156,16 +168,71 @@ def ensure_app_schema(db_path: Path) -> None:
     log.info("core.app_store.ensured", db_path=str(db_path))
 
 
+def write_refused(db_path: Path) -> bool:
+    """Tell whether a write to the store is permanently refused: the file is no database, or is newer than the code.
+
+    A read-only probe, so a guard that must know BEFORE an irreversible act (the destructive journal's
+    reachability) asks the same question :func:`connect_for_write` answers, and agrees with it. A store
+    that is merely held, missing or older is not refused: its write waits or brings it to the head.
+
+    Args:
+        db_path: The ``app`` store's file.
+
+    Returns:
+        ``True`` when :func:`connect_for_write` would refuse it for good.
+    """
+    if not isinstance(db_path, Path):
+        return True
+    if db_path in _REFUSED:
+        return True
+    try:
+        _at_head(db_path)
+    except (SqliteSchemaNewerError, AppStoreUnavailable) as exc:
+        _REFUSED.add(db_path)
+        log.error("core.app_store.refused", db_path=str(db_path), error=str(exc))
+        return True
+    return False
+
+
+def _ensure_waiting(db_path: Path) -> None:
+    """Bring the store to the head, waiting for whoever holds it instead of giving up.
+
+    A migration lock held past its timeout, or a store busy beyond ``busy_timeout``, is another process
+    at work on the file: the attempt is repeated until :data:`_ENSURE_BUDGET_S` is spent, so a journal
+    line is delayed and not lost. A refusal that waiting cannot change is raised at once.
+
+    Args:
+        db_path: The ``app`` store's file.
+
+    Raises:
+        SqliteSchemaNewerError: The store is newer than the code.
+        AppStoreUnavailable: The file is no database.
+        SqliteLockError: The store stayed held for the whole budget.
+        sqlite3.OperationalError: The store stayed busy for the whole budget.
+    """
+    deadline = time.monotonic() + _ENSURE_BUDGET_S
+    while True:
+        try:
+            ensure_app_schema(db_path)
+            return
+        except (AppStoreUnavailable, SqliteSchemaNewerError):
+            raise
+        except (SqliteLockError, sqlite3.OperationalError):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(_RETRY_PAUSE_S)
+
+
 def connect_for_write(db_path: Path) -> sqlite3.Connection:
     """Open the ``app`` store for a short write — never create an empty file.
 
     A missing file, or one older than the scripts (an engine that runs before the application has
     opened the store since a release), is first brought to the current schema, once per process: a plain
-    ``sqlite3.connect`` would create an EMPTY file that every write then fails on. A store that cannot
-    be ensured is logged ONCE as ``core.app_store.unavailable`` and refused silently afterwards; a lock
-    timeout is not memoised (that write is skipped and logged, the next one tries again). A writer that
-    meets another process's write waits for it (``busy_timeout``, the canonical PRAGMA set): a journal
-    line is delayed, never lost.
+    ``sqlite3.connect`` would create an EMPTY file that every write then fails on. A store held by another
+    process (its migration lock, a write beyond ``busy_timeout``) is waited for, so a journal line is
+    delayed and not lost. Only a store that is no database, or is newer than the code, is refused for
+    good (:func:`write_refused`): reported once, then refused without touching the file. Any other failure
+    is reported once and leaves the next write free to try again.
 
     Args:
         db_path: The ``app`` store's file.
@@ -174,22 +241,24 @@ def connect_for_write(db_path: Path) -> sqlite3.Connection:
         An open autocommit connection, with the newer-schema guard and the PRAGMAs applied.
 
     Raises:
-        AppStoreUnavailable: *db_path* is not a path, or the store is missing or older and could not be ensured.
+        AppStoreUnavailable: *db_path* is not a path, or the store is refused, or could not be ensured.
         sqlite3.Error: The file cannot be opened.
     """
     _require_path(db_path)
+    if db_path in _REFUSED:
+        raise AppStoreUnavailable(str(db_path))
     if not db_path.exists() or db_path not in _AT_HEAD:
-        if db_path in _UNENSURABLE:
-            raise AppStoreUnavailable(str(db_path))
         try:
-            ensure_app_schema(db_path)
+            _ensure_waiting(db_path)
         except Exception as exc:
-            # A lock timeout is transient (a migration holds the lock): skip this write, retry on the next.
-            if not isinstance(exc, SqliteLockError):
-                _UNENSURABLE.add(db_path)
-            log.error("core.app_store.unavailable", db_path=str(db_path), error=str(exc), exc_info=True)
+            if isinstance(exc, (SqliteSchemaNewerError, AppStoreUnavailable)):
+                _REFUSED.add(db_path)
+            if db_path not in _REPORTED:
+                _REPORTED.add(db_path)
+                log.error("core.app_store.unavailable", db_path=str(db_path), error=str(exc), exc_info=True)
             raise AppStoreUnavailable(str(db_path)) from exc
         _AT_HEAD.add(db_path)
+        _REPORTED.discard(db_path)
     # mode=rw: SQLite itself refuses to create the file if it vanishes between the check and here.
     conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=rw", uri=True, isolation_level=None)
     refuse_newer_schema(conn, APP_MIGRATIONS_DIR)
@@ -197,4 +266,4 @@ def connect_for_write(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-__all__ = ["APP_MIGRATIONS_DIR", "AppStoreUnavailable", "connect_for_write", "ensure_app_schema"]
+__all__ = ["APP_MIGRATIONS_DIR", "AppStoreUnavailable", "connect_for_write", "ensure_app_schema", "write_refused"]
