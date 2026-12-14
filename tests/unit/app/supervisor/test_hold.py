@@ -14,7 +14,6 @@ import pytest
 
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.hold import Writer, writer
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
@@ -229,33 +228,34 @@ def test_an_alive_writer_is_read_before_a_dead_one(store: AppStore) -> None:
     [(True, HOST, True), (False, HOST, False), (False, "host-b", True)],
 )
 def test_a_lease_of_a_command_is_a_writer_while_its_holder_runs(
-    store: AppStore, monkeypatch: pytest.MonkeyPatch, holder_alive: bool, host: str, expected: bool
+    store: AppStore, holder_alive: bool, host: str, expected: bool
 ) -> None:
-    """A lease whose holder is a hand command is a writer: alive while live and its holder runs on this host.
-
-    P2 adds the column that says so; until then the kind of a lease is read as the supervisor's, so the
-    command branch is reached here by naming its kind.
-    """
-    monkeypatch.setattr(hold, "_holder_kind", lambda lease: hold.COMMAND)
-    assert store.lease.claim(777, host, NOW - 5, LEASE_TTL_S, lambda pid: True) is not None
+    """A lease whose holder is a hand command is a writer: alive while live and its holder runs on this host."""
+    claimed = store.lease.claim(
+        777, host, NOW - 5, LEASE_TTL_S, lambda pid: True, holder_kind="command", holder_command="library-gc"
+    )
+    assert claimed is not None
 
     found = _write(alive={777} if holder_alive else set(), store=store)
 
     assert found is not None
-    assert (found.kind, found.uid, found.request_kind, found.pid, found.since, found.alive) == (
-        "command",
-        None,
-        None,
-        777,
-        NOW - 5,
-        expected,
+    assert found == Writer(
+        kind="command",
+        uid=None,
+        request_kind=None,
+        command="library-gc",
+        pid=777,
+        since=NOW - 5,
+        alive=expected,
     )
 
 
-def test_an_expired_lease_of_a_command_is_not_alive(store: AppStore, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_expired_lease_of_a_command_is_not_alive(store: AppStore) -> None:
     """A lapsed lease is read, but it holds nothing."""
-    monkeypatch.setattr(hold, "_holder_kind", lambda lease: hold.COMMAND)
-    assert store.lease.claim(777, HOST, NOW - 1000, LEASE_TTL_S, lambda pid: True) is not None
+    claimed = store.lease.claim(
+        777, HOST, NOW - 1000, LEASE_TTL_S, lambda pid: True, holder_kind="command", holder_command="library-gc"
+    )
+    assert claimed is not None
 
     found = _write(alive={777}, store=store)
 
@@ -365,3 +365,75 @@ def test_a_reader_asks_again_each_time(store: AppStore, tmp_path: Path) -> None:
 def test_excludes_is_false_for_nobody(store: AppStore) -> None:
     """No writer, no exclusion."""
     assert hold.excludes(None) is False
+
+
+CHILD_PID = 4101
+
+
+def test_a_lease_claimed_by_a_command_without_its_name_is_still_a_writer(store: AppStore) -> None:
+    """A command not named yet holds the lease all the same: its name is read as absent."""
+    assert store.lease.claim(777, HOST, NOW - 5, LEASE_TTL_S, lambda pid: True, holder_kind="command") is not None
+
+    found = _write(alive={777}, store=store)
+
+    assert found is not None
+    assert (found.kind, found.command, found.alive) == ("command", None, True)
+
+
+def test_a_dead_worker_whose_child_lives_is_an_alive_writer(store: AppStore) -> None:
+    """The worker was killed outright: its command goes on writing, so the request still excludes."""
+    request = _running(store, RunKind.MAINTENANCE)
+    assert store.runs.record_child(request.uid, CHILD_PID)
+
+    found = _write(alive={CHILD_PID}, store=store)
+
+    assert found == Writer(
+        kind="request",
+        uid=request.uid,
+        request_kind=RunKind.MAINTENANCE,
+        command=None,
+        pid=CHILD_PID,
+        since=request.admitted_at,
+        alive=True,
+    )
+
+
+def test_a_stale_heartbeat_with_a_live_child_is_an_alive_writer(store: AppStore) -> None:
+    """A worker silent for three heartbeats, its pid answering: the child still runs, so the writer is alive."""
+    request = _running(store, RunKind.MAINTENANCE)
+    store.runs.record_child(request.uid, CHILD_PID)
+
+    found = _write(alive={WORKER_PID, CHILD_PID}, store=store, now=NOW - 10 + STALE_AFTER_S + 1)
+
+    assert found is not None
+    assert (found.uid, found.pid, found.alive) == (request.uid, CHILD_PID, True)
+
+
+def test_a_dead_worker_and_a_dead_child_is_a_writer_not_alive(store: AppStore) -> None:
+    """Both gone: the writer is read for Système, and excludes nothing."""
+    request = _running(store, RunKind.MAINTENANCE)
+    store.runs.record_child(request.uid, CHILD_PID)
+
+    found = _write(alive=set(), store=store)
+
+    assert found is not None
+    assert (found.uid, found.pid, found.alive) == (request.uid, WORKER_PID, False)
+
+
+def test_a_live_worker_is_named_before_its_child(store: AppStore) -> None:
+    """While the worker runs, it is the process that writes: the child is its own."""
+    request = _running(store, RunKind.MAINTENANCE)
+    store.runs.record_child(request.uid, CHILD_PID)
+
+    found = _write(alive={WORKER_PID, CHILD_PID}, store=store)
+
+    assert found is not None
+    assert (found.pid, found.alive) == (WORKER_PID, True)
+
+
+def test_the_child_of_the_request_a_command_runs_under_is_not_its_writer(store: AppStore) -> None:
+    """``but`` excuses the request whole, its child with it."""
+    request = _running(store, RunKind.MAINTENANCE)
+    store.runs.record_child(request.uid, CHILD_PID)
+
+    assert _write(alive={CHILD_PID}, store=store, but=request.uid) is None
