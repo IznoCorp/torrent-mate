@@ -14,6 +14,7 @@ import pytest
 
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.hold import Writer, writer
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
