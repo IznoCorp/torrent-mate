@@ -162,7 +162,13 @@ def _print(groups: Sequence[GroupReport], *, apply: bool, count: int) -> None:
             detail = f" ({group.detail})" if group.detail else ""
             typer.echo("  " + t("cli_library.keep_best_copy.kept_whole", reason=reason) + detail)
         if group.plex is not None:
-            typer.echo("  " + t("cli_library.keep_best_copy.plex", outcome=str(group.plex)))
+            typer.echo(
+                "  "
+                + t(
+                    "cli_library.keep_best_copy.plex",
+                    outcome=t_code("cli_maintenance.keep_best_copy.plex_outcome", group.plex),
+                )
+            )
     kept = sum(1 for group in groups if group.reason is not None)
     if apply:
         typer.echo(t("cli_library.keep_best_copy.summary_applied", copies=count, kept=kept))

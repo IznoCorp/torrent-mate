@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 from personalscraper.conf.models.preferences import LibraryPrefs
 from personalscraper.core.languages import language_code
+from personalscraper.i18n import format_decimal, t
 from personalscraper.insights.models import (
     PRIORITY_HIGH,
     PRIORITY_LOW,
@@ -59,6 +60,7 @@ def _evaluate_movie(
     matched_rule: int | None = None
 
     vp = prefs.video
+    unit = t("units.gb")
 
     # Check encoding rules first (override defaults). Provider-ids
     # feature (sub-phase 10.3) dropped the ``imdb_id`` criterion —
@@ -79,17 +81,26 @@ def _evaluate_movie(
         if match:
             if rule.resolution and f.video.resolution != rule.resolution:
                 target_resolution = rule.resolution
-                reasons.append(f"Override rule: want {rule.resolution}, have {f.video.resolution}")
+                reasons.append(
+                    t("cli_maintenance.recommender.override_want", wanted=rule.resolution, have=f.video.resolution)
+                )
                 priority = PRIORITY_HIGH
                 matched_rule = i
             if rule.codec and f.video.codec != rule.codec:
                 target_codec = rule.codec
-                reasons.append(f"Override rule: want {rule.codec}, have {f.video.codec}")
+                reasons.append(t("cli_maintenance.recommender.override_want", wanted=rule.codec, have=f.video.codec))
                 priority = PRIORITY_HIGH
                 matched_rule = i
             if rule.max_size_gb and f.size_gb > rule.max_size_gb:
                 target_max_size = rule.max_size_gb
-                reasons.append(f"Override rule: {f.size_gb:.1f} GB > {rule.max_size_gb:.1f} GB max")
+                reasons.append(
+                    t(
+                        "cli_maintenance.recommender.override_size",
+                        size=format_decimal(f.size_gb),
+                        max=format_decimal(rule.max_size_gb),
+                        unit=unit,
+                    )
+                )
                 priority = PRIORITY_HIGH
                 matched_rule = i
             break  # First matching rule wins
@@ -98,21 +109,41 @@ def _evaluate_movie(
     if target_codec is None:
         if f.video.codec in vp.rejected_codecs:
             target_codec = vp.preferred_codec
-            reasons.append(f"Rejected codec {f.video.codec}")
+            reasons.append(t("cli_maintenance.recommender.rejected_codec", codec=f.video.codec))
             priority = _max_priority(priority, PRIORITY_HIGH)
         elif f.video.codec != vp.preferred_codec and f.video.codec not in vp.fallback_codecs:
             target_codec = vp.preferred_codec
-            reasons.append(f"Non-preferred codec {f.video.codec} → {vp.preferred_codec}")
+            reasons.append(
+                t(
+                    "cli_maintenance.recommender.non_preferred_codec",
+                    codec=f.video.codec,
+                    preferred=vp.preferred_codec,
+                )
+            )
             priority = _max_priority(priority, PRIORITY_MEDIUM)
 
     # Size check (if no rule override)
     if target_max_size is None and f.size_gb > vp.max_size_movie_gb:
         target_max_size = vp.max_size_movie_gb
         if f.size_gb > vp.max_size_movie_gb * 2:
-            reasons.append(f"Very oversized: {f.size_gb:.1f} GB > 2x{vp.max_size_movie_gb:.1f} GB")
+            reasons.append(
+                t(
+                    "cli_maintenance.recommender.very_oversized",
+                    size=format_decimal(f.size_gb),
+                    max=format_decimal(vp.max_size_movie_gb),
+                    unit=unit,
+                )
+            )
             priority = _max_priority(priority, PRIORITY_HIGH)
         else:
-            reasons.append(f"Oversized: {f.size_gb:.1f} GB > {vp.max_size_movie_gb:.1f} GB")
+            reasons.append(
+                t(
+                    "cli_maintenance.recommender.oversized",
+                    size=format_decimal(f.size_gb),
+                    max=format_decimal(vp.max_size_movie_gb),
+                    unit=unit,
+                )
+            )
             priority = _max_priority(priority, PRIORITY_MEDIUM)
 
     # Audio check
@@ -120,7 +151,13 @@ def _evaluate_movie(
     if profile_priority and f.audio_profile in profile_priority:
         rank = profile_priority.index(f.audio_profile)
         if rank > 0:  # Not the best profile
-            reasons.append(f"Audio {f.audio_profile} (preferred: {profile_priority[0]})")
+            reasons.append(
+                t(
+                    "cli_maintenance.recommender.audio_not_preferred",
+                    profile=f.audio_profile,
+                    preferred=profile_priority[0],
+                )
+            )
             priority = _max_priority(priority, PRIORITY_MEDIUM)
 
     # Subtitle check
@@ -128,7 +165,7 @@ def _evaluate_movie(
         held = {language_code(language) for language in f.subtitle_languages}
         missing = {language for language in prefs.subtitles.required_languages if language_code(language) not in held}
         if missing:
-            reasons.append(f"Missing required subtitles: {', '.join(sorted(missing))}")
+            reasons.append(t("cli_maintenance.recommender.missing_subtitles", languages=", ".join(sorted(missing))))
             priority = _max_priority(priority, PRIORITY_LOW)
 
     if not reasons:
@@ -196,11 +233,12 @@ def _evaluate_tvshow(
     reasons: list[str] = []
     priority = PRIORITY_LOW
     vp = prefs.video
+    unit = t("units.gb")
 
     # Detect disparate codecs
     codecs = {f.video.codec for f in item.files}
     if len(codecs) > 1:
-        reasons.append(f"Disparate codecs in series: {', '.join(sorted(codecs))}")
+        reasons.append(t("cli_maintenance.recommender.disparate_codecs", codecs=", ".join(sorted(codecs))))
         priority = _max_priority(priority, PRIORITY_MEDIUM)
 
     # Check individual episodes
@@ -211,14 +249,27 @@ def _evaluate_tvshow(
     oversized = [f for f in item.files if f.size_gb > vp.max_size_episode_gb]
 
     if rejected:
-        reasons.append(f"{len(rejected)} episodes with rejected codec")
+        reasons.append(t("cli_maintenance.recommender.rejected_episodes", count=len(rejected)))
         priority = _max_priority(priority, PRIORITY_HIGH)
     elif non_preferred:
-        reasons.append(f"{len(non_preferred)}/{len(item.files)} episodes with non-preferred codec")
+        reasons.append(
+            t(
+                "cli_maintenance.recommender.non_preferred_episodes",
+                episodes=len(non_preferred),
+                total=len(item.files),
+            )
+        )
         priority = _max_priority(priority, PRIORITY_MEDIUM)
 
     if oversized:
-        reasons.append(f"{len(oversized)} oversized episodes (>{vp.max_size_episode_gb:.1f} GB)")
+        reasons.append(
+            t(
+                "cli_maintenance.recommender.oversized_episodes",
+                count=len(oversized),
+                max=format_decimal(vp.max_size_episode_gb),
+                unit=unit,
+            )
+        )
         priority = _max_priority(priority, PRIORITY_MEDIUM)
 
     if not reasons:

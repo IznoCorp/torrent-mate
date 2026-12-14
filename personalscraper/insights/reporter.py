@@ -510,7 +510,7 @@ def format_report_text(report: LibraryReport) -> str:
             prio_mark = _PRIORITY_MARKS.get(rec["priority"], "?")
             lines.append(
                 f"      {prio_mark} {rec['title']} — {rec['codec']} {rec['resolution']} "
-                f"{rec['size_gb']:.1f}GB {rec['audio_profile']}"
+                f"{rec['size_gb']:.1f}{t('units.gb')} {rec['audio_profile']}"
             )
             for reason in rec["reasons"]:
                 lines.append(f"           → {reason}")
@@ -528,7 +528,7 @@ def format_report_text(report: LibraryReport) -> str:
         lines.append(sep)
         lines.append("")
         for i, (title, size) in enumerate(report.top_largest, 1):
-            lines.append(f"    {i:>2}. {size:>7.1f} GB  {title}")
+            lines.append(f"    {i:>2}. {size:>7.1f} {t('units.gb')}  {title}")
         lines.append("")
 
     # === SECTION 6: RESCRAPE ===
