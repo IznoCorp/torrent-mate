@@ -25,6 +25,7 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -37,7 +38,7 @@ from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_state import state
 from personalscraper.core.event_bus import EventBus
-from personalscraper.i18n import t
+from personalscraper.i18n import Language, t, use_language
 
 # ---------------------------------------------------------------------------
 # Check result model
@@ -160,15 +161,15 @@ def _check_integrity(conn: sqlite3.Connection) -> CheckResult:
         return CheckResult(
             name="integrity_check",
             status=CheckStatus.FAIL,
-            message="PRAGMA integrity_check raised an error",
+            message=t("cli_library.doctor.integrity.raised"),
             detail=str(exc),
         )
     if result == "ok":
-        return CheckResult(name="integrity_check", status=CheckStatus.OK, message="Database integrity OK")
+        return CheckResult(name="integrity_check", status=CheckStatus.OK, message=t("cli_library.doctor.integrity.ok"))
     return CheckResult(
         name="integrity_check",
         status=CheckStatus.FAIL,
-        message="PRAGMA integrity_check returned non-ok result",
+        message=t("cli_library.doctor.integrity.not_ok"),
         detail=str(result),
     )
 
@@ -189,13 +190,13 @@ def _check_foreign_keys_pragma(conn: sqlite3.Connection) -> CheckResult:
         return CheckResult(
             name="foreign_keys_pragma",
             status=CheckStatus.OK,
-            message="PRAGMA foreign_keys = 1 (enforced)",
+            message=t("cli_library.doctor.foreign_keys.enforced"),
         )
     return CheckResult(
         name="foreign_keys_pragma",
         status=CheckStatus.FAIL,
-        message="PRAGMA foreign_keys is not 1 — FK enforcement disabled",
-        detail=f"foreign_keys = {value!r}",
+        message=t("cli_library.doctor.foreign_keys.disabled"),
+        detail=t("cli_library.doctor.foreign_keys.disabled_detail", value=repr(value)),
     )
 
 
@@ -211,13 +212,15 @@ def _check_fk_orphans(conn: sqlite3.Connection) -> CheckResult:
     """
     orphans = conn.execute("PRAGMA foreign_key_check").fetchall()
     if not orphans:
-        return CheckResult(name="foreign_key_check", status=CheckStatus.OK, message="No FK orphan rows")
+        return CheckResult(
+            name="foreign_key_check", status=CheckStatus.OK, message=t("cli_library.doctor.fk_orphans.none")
+        )
     sample = str(orphans[:5])
     return CheckResult(
         name="foreign_key_check",
         status=CheckStatus.FAIL,
-        message=f"{len(orphans)} FK orphan row(s) detected",
-        detail=f"sample: {sample}",
+        message=t("cli_library.doctor.fk_orphans.found", number=len(orphans)),
+        detail=t("cli_library.doctor.fk_orphans.found_detail", sample=sample),
     )
 
 
@@ -241,20 +244,20 @@ def _check_schema_version(conn: sqlite3.Connection) -> CheckResult:
         return CheckResult(
             name="schema_version_coherent",
             status=CheckStatus.SKIP,
-            message="schema_version table missing (pre-migration DB)",
-            detail=f"user_version = {user_version}",
+            message=t("cli_library.doctor.schema_version.table_missing"),
+            detail=t("cli_library.doctor.schema_version.table_missing_detail", user_version=user_version),
         )
     if sv == user_version:
         return CheckResult(
             name="schema_version_coherent",
             status=CheckStatus.OK,
-            message=f"schema_version matches user_version ({sv})",
+            message=t("cli_library.doctor.schema_version.matches", version=sv),
         )
     return CheckResult(
         name="schema_version_coherent",
         status=CheckStatus.FAIL,
-        message="schema_version diverges from user_version",
-        detail=f"schema_version.max = {sv}, PRAGMA user_version = {user_version}",
+        message=t("cli_library.doctor.schema_version.diverges"),
+        detail=t("cli_library.doctor.schema_version.diverges_detail", schema_version=sv, user_version=user_version),
     )
 
 
@@ -286,16 +289,18 @@ def _check_no_stuck_scan_run(conn: sqlite3.Connection, stuck_threshold_s: int = 
         return CheckResult(
             name="no_stuck_scan_run",
             status=CheckStatus.SKIP,
-            message="scan_run table missing (pre-migration DB)",
+            message=t("cli_library.doctor.stuck_scan.table_missing"),
         )
     if not rows:
-        return CheckResult(name="no_stuck_scan_run", status=CheckStatus.OK, message="No stuck scan_run rows")
+        return CheckResult(
+            name="no_stuck_scan_run", status=CheckStatus.OK, message=t("cli_library.doctor.stuck_scan.none")
+        )
     sample = [(r[0], r[1], r[2]) for r in rows[:5]]
     return CheckResult(
         name="no_stuck_scan_run",
         status=CheckStatus.WARN,
-        message=f"{len(rows)} scan_run row(s) stuck in 'running' > {stuck_threshold_s}s",
-        detail=f"sample (id, mode, started_at): {sample}",
+        message=t("cli_library.doctor.stuck_scan.found", number=len(rows), threshold=stuck_threshold_s),
+        detail=t("cli_library.doctor.stuck_scan.found_detail", sample=str(sample)),
     )
 
 
@@ -317,20 +322,20 @@ def _check_repair_queue_backlog(conn: sqlite3.Connection, threshold: int = 100) 
         return CheckResult(
             name="repair_queue_backlog",
             status=CheckStatus.SKIP,
-            message="repair_queue table missing (pre-migration DB)",
+            message=t("cli_library.doctor.repair_queue.table_missing"),
         )
     count = row[0] if row else 0
     if count < threshold:
         return CheckResult(
             name="repair_queue_backlog",
             status=CheckStatus.OK,
-            message=f"repair_queue pending = {count} (< {threshold})",
+            message=t("cli_library.doctor.repair_queue.ok", number=count, limit=f"< {threshold}"),
         )
     return CheckResult(
         name="repair_queue_backlog",
         status=CheckStatus.WARN,
-        message=f"repair_queue backlog high: {count} pending rows (threshold {threshold})",
-        detail=f"pending = {count}",
+        message=t("cli_library.doctor.repair_queue.backlog", number=count, threshold=threshold),
+        detail=t("cli_library.doctor.repair_queue.backlog_detail", number=count),
     )
 
 
@@ -356,7 +361,7 @@ def _check_index_outbox_lag(conn: sqlite3.Connection, lag_threshold_s: int = 360
         return CheckResult(
             name="index_outbox_lag",
             status=CheckStatus.SKIP,
-            message="index_outbox table missing (pre-migration DB)",
+            message=t("cli_library.doctor.index_outbox.table_missing"),
         )
     oldest_ts = row[0] if row else None
     if oldest_ts is None:
@@ -364,20 +369,20 @@ def _check_index_outbox_lag(conn: sqlite3.Connection, lag_threshold_s: int = 360
         return CheckResult(
             name="index_outbox_lag",
             status=CheckStatus.OK,
-            message="No pending index_outbox rows (outbox is empty)",
+            message=t("cli_library.doctor.index_outbox.empty"),
         )
     age_s = int(time.time()) - oldest_ts
     if age_s < lag_threshold_s:
         return CheckResult(
             name="index_outbox_lag",
             status=CheckStatus.OK,
-            message=f"Oldest pending outbox row is {age_s}s old (< {lag_threshold_s}s)",
+            message=t("cli_library.doctor.index_outbox.fresh", age=age_s, limit=f"< {lag_threshold_s}"),
         )
     return CheckResult(
         name="index_outbox_lag",
         status=CheckStatus.WARN,
-        message=f"Oldest pending index_outbox row is {age_s}s old (threshold {lag_threshold_s}s)",
-        detail=f"oldest created_at = {oldest_ts}, age = {age_s}s",
+        message=t("cli_library.doctor.index_outbox.lagging", age=age_s, threshold=lag_threshold_s),
+        detail=t("cli_library.doctor.index_outbox.lagging_detail", created_at=oldest_ts, age=age_s),
     )
 
 
@@ -413,7 +418,7 @@ def _check_merkle_drift(
         return CheckResult(
             name="merkle_drift",
             status=CheckStatus.SKIP,
-            message="detect_merkle_drift unavailable",
+            message=t("cli_library.doctor.merkle.unavailable"),
             detail=str(exc),
         )
     try:
@@ -422,16 +427,16 @@ def _check_merkle_drift(
         return CheckResult(
             name="merkle_drift",
             status=CheckStatus.SKIP,
-            message="merkle_drift check failed (schema not ready?)",
+            message=t("cli_library.doctor.merkle.failed"),
             detail=str(exc),
         )
     if not drifted:
-        return CheckResult(name="merkle_drift", status=CheckStatus.OK, message="Merkle roots match for all disks")
+        return CheckResult(name="merkle_drift", status=CheckStatus.OK, message=t("cli_library.doctor.merkle.match"))
     return CheckResult(
         name="merkle_drift",
         status=CheckStatus.WARN,
-        message=f"{len(drifted)} disk(s) have drifted merkle root",
-        detail=f"drifted disk ids: {drifted}",
+        message=t("cli_library.doctor.merkle.drifted", number=len(drifted)),
+        detail=t("cli_library.doctor.merkle.drifted_detail", disks=str(drifted)),
     )
 
 
@@ -458,7 +463,7 @@ def _check_canonical_provider_populated(conn: sqlite3.Connection, threshold_pct:
         return CheckResult(
             name="canonical_provider_populated",
             status=CheckStatus.SKIP,
-            message="media_item table missing (pre-migration DB)",
+            message=t("cli_library.doctor.canonical.table_missing"),
         )
     total = row[0] if row else 0
     if total == 0:
@@ -466,7 +471,7 @@ def _check_canonical_provider_populated(conn: sqlite3.Connection, threshold_pct:
         return CheckResult(
             name="canonical_provider_populated",
             status=CheckStatus.OK,
-            message="No media_item rows — library is empty",
+            message=t("cli_library.doctor.canonical.empty"),
         )
 
     try:
@@ -476,7 +481,7 @@ def _check_canonical_provider_populated(conn: sqlite3.Connection, threshold_pct:
         return CheckResult(
             name="canonical_provider_populated",
             status=CheckStatus.SKIP,
-            message="canonical_provider column missing (pre-migration 005 DB)",
+            message=t("cli_library.doctor.canonical.column_missing"),
         )
     populated = row[0] if row else 0
     pct = (populated / total) * 100.0 if total else 0.0
@@ -484,13 +489,13 @@ def _check_canonical_provider_populated(conn: sqlite3.Connection, threshold_pct:
         return CheckResult(
             name="canonical_provider_populated",
             status=CheckStatus.OK,
-            message=f"canonical_provider populated on {pct:.1f}% of items ({populated}/{total})",
+            message=t("cli_library.doctor.canonical.populated", pct=f"{pct:.1f}", populated=populated, total=total),
         )
     return CheckResult(
         name="canonical_provider_populated",
         status=CheckStatus.WARN,
-        message=f"canonical_provider populated on {pct:.1f}% of items — run library-init-canonical",
-        detail=f"populated={populated}, total={total}, threshold={threshold_pct}%",
+        message=t("cli_library.doctor.canonical.low", pct=f"{pct:.1f}"),
+        detail=t("cli_library.doctor.canonical.low_detail", populated=populated, total=total, threshold=threshold_pct),
     )
 
 
@@ -519,19 +524,19 @@ def _check_nfo_missing(conn: sqlite3.Connection) -> CheckResult:
         return CheckResult(
             name="nfo_missing",
             status=CheckStatus.SKIP,
-            message="item_issue table missing (pre-migration DB)",
+            message=t("cli_library.doctor.nfo.table_missing"),
         )
     count = row[0] if row else 0
     if count == 0:
         return CheckResult(
             name="nfo_missing",
             status=CheckStatus.OK,
-            message="All items have a valid NFO.",
+            message=t("cli_library.doctor.nfo.ok"),
         )
     return CheckResult(
         name="nfo_missing",
         status=CheckStatus.WARN,
-        message=(f"{count} item(s) without a valid NFO — run `library-rescrape --only nfo` to repair."),
+        message=t("cli_library.doctor.nfo.missing", number=count),
     )
 
 
@@ -555,7 +560,7 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
         return CheckResult(
             name="phantom_paths",
             status=CheckStatus.SKIP,
-            message="detect_path_missing unavailable",
+            message=t("cli_library.doctor.phantom.unavailable"),
             detail=str(exc),
         )
     try:
@@ -564,16 +569,16 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
         return CheckResult(
             name="phantom_paths",
             status=CheckStatus.SKIP,
-            message="phantom_paths check failed (schema not ready?)",
+            message=t("cli_library.doctor.phantom.failed"),
             detail=str(exc),
         )
     if not missing:
-        return CheckResult(name="phantom_paths", status=CheckStatus.OK, message="No phantom paths detected")
+        return CheckResult(name="phantom_paths", status=CheckStatus.OK, message=t("cli_library.doctor.phantom.none"))
     return CheckResult(
         name="phantom_paths",
         status=CheckStatus.WARN,
-        message=f"{len(missing)} phantom path(s) detected (paths gone from filesystem)",
-        detail=f"path ids (first 10): {missing[:10]}",
+        message=t("cli_library.doctor.phantom.found", number=len(missing)),
+        detail=t("cli_library.doctor.phantom.found_detail", ids=str(missing[:10])),
     )
 
 
@@ -701,15 +706,18 @@ def library_doctor(
     conn = open_db(db_path, event_bus=event_bus)
     apply_migrations(conn, Path(migrations_dir))
 
+    # A script parses --format json: its sentences stay English whatever the process language.
+    sentences = use_language(Language.EN) if state["format"] == "json" else contextlib.nullcontext()
     try:
-        report = run_doctor(
-            conn,
-            repair_queue_threshold=repair_queue_threshold,
-            outbox_lag_threshold_s=outbox_lag_threshold_s,
-            canonical_provider_threshold_pct=canonical_threshold_pct,
-            stuck_scan_threshold_s=stuck_scan_threshold_s,
-            fs_type_overrides=fs_type_overrides,
-        )
+        with sentences:
+            report = run_doctor(
+                conn,
+                repair_queue_threshold=repair_queue_threshold,
+                outbox_lag_threshold_s=outbox_lag_threshold_s,
+                canonical_provider_threshold_pct=canonical_threshold_pct,
+                stuck_scan_threshold_s=stuck_scan_threshold_s,
+                fs_type_overrides=fs_type_overrides,
+            )
     finally:
         conn.close()
 
@@ -744,17 +752,17 @@ def _print_table(report: DoctorReport) -> None:
         CheckStatus.SKIP: "yellow",
     }
     _STATUS_LABELS = {
-        CheckStatus.OK: "OK",
-        CheckStatus.WARN: "WARN",
-        CheckStatus.FAIL: "FAIL",
-        CheckStatus.SKIP: "SKIP",
+        CheckStatus.OK: t("cli_library.doctor.status_ok"),
+        CheckStatus.WARN: t("cli_library.doctor.status_warn"),
+        CheckStatus.FAIL: t("cli_library.doctor.status_fail"),
+        CheckStatus.SKIP: t("cli_library.doctor.status_skip"),
     }
 
-    table = Table(title="Library Doctor Report", show_header=True, header_style="bold")
-    table.add_column("Check", style="bold", no_wrap=True)
-    table.add_column("Status", justify="center", no_wrap=True)
-    table.add_column("Message")
-    table.add_column("Detail", overflow="fold")
+    table = Table(title=t("cli_library.doctor.table_title"), show_header=True, header_style="bold")
+    table.add_column(t("cli_library.doctor.column_check"), style="bold", no_wrap=True)
+    table.add_column(t("cli_library.doctor.column_status"), justify="center", no_wrap=True)
+    table.add_column(t("cli_library.doctor.column_message"))
+    table.add_column(t("cli_library.doctor.column_detail"), overflow="fold")
 
     for c in report.checks:
         color = _STATUS_COLORS[c.status]
