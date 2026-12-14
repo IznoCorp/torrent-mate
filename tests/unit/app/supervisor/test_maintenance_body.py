@@ -19,6 +19,7 @@ import textwrap
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -311,8 +312,11 @@ class TestTheChildsPid:
         _script(
             monkeypatch,
             f"""
-            import os, pathlib, sqlite3, time
+            import os, pathlib, sqlite3, sys, time
+            deadline = time.monotonic() + 10
             while not pathlib.Path({str(gate)!r}).exists():
+                if time.monotonic() > deadline:
+                    sys.exit(1)  # the pid was never recorded: fail, never hang
                 time.sleep(0.01)
             conn = sqlite3.connect({str(db_path)!r})
             (child_pid,) = conn.execute("SELECT child_pid FROM run_request WHERE state = 'running'").fetchone()
@@ -328,6 +332,26 @@ class TestTheChildsPid:
         stored = store.runs.get(request.uid)
         assert stored is not None
         assert stored.child_pid == int(own)
+
+    def test_the_pid_is_recorded_when_the_child_spawns(self) -> None:
+        """The hook of the engine tells ``on_child`` the child's pid and raises nothing when no stop is pending."""
+        told: list[int] = []
+        switch = execution._KillSwitch({}, told.append)
+
+        switch.spawned(SimpleNamespace(pid=4321))  # type: ignore[arg-type] — the hook reads only the pid
+
+        assert told == [4321]
+
+    def test_the_pid_is_recorded_before_a_stop_asked_before_the_spawn_is_raised(self) -> None:
+        """A child stopped as it starts is still a spawned child: its pid is known before the stop is raised."""
+        told: list[int] = []
+        switch = execution._KillSwitch({}, told.append)
+        switch._on_sigterm(signal.SIGTERM, None)  # no child yet: the stop is kept for the spawn
+
+        with pytest.raises(execution.ActionKilled):
+            switch.spawned(SimpleNamespace(pid=4321))  # type: ignore[arg-type] — the hook reads only the pid
+
+        assert told == [4321]
 
     def test_a_job_runs_its_command_without_recording_a_child(
         self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
