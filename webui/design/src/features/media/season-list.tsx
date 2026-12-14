@@ -12,6 +12,7 @@ import { EpisodeLegend } from "./episode-legend";
 import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
+import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
@@ -95,6 +96,9 @@ export function SeasonList({
   // The seasons whose whole recovery is live, followed or not (Q5), and those a
   // tunnel carries, matched by the sheet's identity (row 414, D20).
   const asked = useAskedSeasons(followTitle, sheet?.ids);
+  // THE SEASONS WHOSE TUNNEL JUST ENDED and whose count is being read again (row 478): not
+  // « in flight » any more, not yet counted — neither missing nor offered.
+  const settling = useSettlingSeasons(followTitle);
   // The cache the shared ask re-reads and redraws from. Taken here
   // rather than threaded through props: this component is rendered, so
   // it has a hook to read it from, which the panel's producer does not.
@@ -305,7 +309,7 @@ export function SeasonList({
               ) : (
                 ""
               )}{" "}
-              {ownershipKnown && owns && missing != null && missing > 0 ? (
+              {ownershipKnown && owns && missing != null && missing > 0 && !settling.has(row.n) ? (
                 <span className={chip({ tone: "warning" })} data-part="season/missing" data-tone="warning">
                   {missing}{" "}
                   {missing > 1
@@ -373,7 +377,7 @@ export function SeasonList({
                 `askForSeason` — so the two surfaces cannot drift apart. */}
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. */}
-            {asked.has(row.n) ? null : (owns || followed) && takeOffered && !complete && !seasonUpcoming ? (
+            {asked.has(row.n) || settling.has(row.n) ? null : (owns || followed) && takeOffered && !complete && !seasonUpcoming ? (
               <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
