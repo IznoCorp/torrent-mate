@@ -455,7 +455,7 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     assert _residue(char_disks[0]) == []
 
     # Journal side-effect: a movie replace records ONE destructive overwrite row.
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
     assert len(overwrite_rows) == 1, f"movie replace must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
@@ -541,7 +541,7 @@ def test_dispatch_tvshow_merge_overwrite_pins_destination_action_and_journal(
     # ``dispatch`` for the show folder — parity with the movie replace above
     # (DESIGN §6/§7 F1). Passes since P2.3 routed dispatch_tvshow through the
     # shared _dispatch_item template that journals a genuine episode supersede.
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
     assert len(overwrite_rows) == 1, f"F1: TV merge-overwrite must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
@@ -608,7 +608,7 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
     # F1: the destroyed on-disk episode is journaled as exactly one ``overwrite``
     # row by actor ``dispatch`` for the show folder. Passes since P2.3 landed the
     # journal call in the shared _dispatch_item template (DESIGN §6/§7 F1).
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
     assert len(overwrite_rows) == 1, f"F1: re-scrape rename overwrite must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
@@ -721,7 +721,7 @@ def test_dispatch_tvshow_merge_wrong_tvdb_id_is_blocked_identity(
     assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"x" * 16
     assert source.exists()
     # No destruction journaled — the merge was refused before touching disk.
-    rows = list_recent(char_db_path)
+    rows = list_recent(char_config.app_db_path)
     assert [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)] == []
     assert _residue(char_disks[0]) == []
 

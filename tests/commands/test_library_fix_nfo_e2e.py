@@ -502,13 +502,14 @@ def test_fix_nfo_does_not_mutate_db(tmp_path: Path, test_config) -> None:
     conn.close()
 
     before = _db_content_but_journal(db_path)
-    assert list_recent(db_path) == []
+    assert list_recent(test_config.app_db_path) == []
 
     result = _run_fix_nfo(["--apply"], db_path)
     assert result.exit_code == 0, result.output
 
     assert _db_content_but_journal(db_path) == before, "DB was mutated by library-fix-nfo"
-    assert [(r["op"], r["path"]) for r in list_recent(db_path)] == [("metadata-refresh", str(show_dir / "tvshow.nfo"))]
+    journal = list_recent(test_config.app_db_path)
+    assert [(r["op"], r["path"]) for r in journal] == [("metadata-refresh", str(show_dir / "tvshow.nfo"))]
 
 
 def _show_with_trailing_nfo_and_old_backup(tmp_path: Path) -> tuple[Path, Path]:
@@ -541,7 +542,7 @@ def test_fix_nfo_apply_journals_the_runs_uid(tmp_path: Path, test_config, monkey
     result = _run_fix_nfo(["--apply"], db_path)
 
     assert result.exit_code == 0, result.output
-    assert sorted((r["path"], r["actor"], r["run_uid"]) for r in list_recent(db_path)) == [
+    assert sorted((r["path"], r["actor"], r["run_uid"]) for r in list_recent(test_config.app_db_path)) == [
         (str(show_dir / "tvshow.nfo"), "maintenance", "fixnforun"),
         (str(show_dir / "tvshow.nfo.bak"), "maintenance", "fixnforun"),
     ]
@@ -555,7 +556,7 @@ def test_fix_nfo_apply_outside_a_run_journals_no_uid(tmp_path: Path, test_config
     result = _run_fix_nfo(["--apply"], db_path)
 
     assert result.exit_code == 0, result.output
-    assert [r["run_uid"] for r in list_recent(db_path)] == [None, None]
+    assert [r["run_uid"] for r in list_recent(test_config.app_db_path)] == [None, None]
 
 
 # ── 9. Events ──

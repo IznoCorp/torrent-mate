@@ -618,7 +618,9 @@ class TestInternalHelpers:
         result = _dc.CleanResult(dry_run=False)
         # Disable outbox publish to keep this hermetic.
         monkeypatch.setattr(_dc, "_publish_deleted", lambda *a, **k: None)
-        _dc._delete_file(f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite")
+        _dc._delete_file(
+            f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite", journal_db=tmp_path / "app.sqlite"
+        )
         # Restore stat so the existence check below works normally.
         monkeypatch.undo()
         assert result.deleted_count == 1
@@ -638,7 +640,9 @@ class TestInternalHelpers:
         monkeypatch.setattr(_dc.Path, "unlink", boom)
 
         result = _dc.CleanResult(dry_run=False)
-        _dc._delete_file(f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite")
+        _dc._delete_file(
+            f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite", journal_db=tmp_path / "app.sqlite"
+        )
         assert result.error_count == 1
         assert result.deleted_count == 0
 
@@ -659,7 +663,14 @@ class TestInternalHelpers:
         monkeypatch.setattr(_deletion, "_scandir_rmtree", fake_rmtree)
 
         result = _dc.CleanResult(dry_run=False)
-        _dc._delete_dir(d, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite")
+        _dc._delete_dir(
+            d,
+            result,
+            dry_run=False,
+            label=".actors",
+            db_path=tmp_path / "db.sqlite",
+            journal_db=tmp_path / "app.sqlite",
+        )
 
         assert result.error_count == 1
         assert any("ghost dirent" in e for e in result.errors)
@@ -961,7 +972,13 @@ class TestDeletePermitConsultFailOpen:
         monkeypatch.setattr("personalscraper.indexer.deletion._publish_deleted", lambda *a, **k: None)
         with caplog.at_level("WARNING"):
             _dc._delete_dir(
-                d, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite", permit=_RaisingPermit()
+                d,
+                result,
+                dry_run=False,
+                label=".actors",
+                db_path=tmp_path / "db.sqlite",
+                journal_db=tmp_path / "app.sqlite",
+                permit=_RaisingPermit(),
             )
 
         # Real deletion happened (fail-open ALLOW), NOT skipped, NOT aborted.
@@ -982,7 +999,13 @@ class TestDeletePermitConsultFailOpen:
         monkeypatch.setattr(_dc, "_publish_deleted", lambda *a, **k: None)
         with caplog.at_level("WARNING"):
             _dc._delete_file(
-                f, result, dry_run=False, label="junk", db_path=tmp_path / "db.sqlite", permit=_RaisingPermit()
+                f,
+                result,
+                dry_run=False,
+                label="junk",
+                db_path=tmp_path / "db.sqlite",
+                journal_db=tmp_path / "app.sqlite",
+                permit=_RaisingPermit(),
             )
 
         assert not f.exists(), "Raising permit MUST fail OPEN → file deleted"

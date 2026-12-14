@@ -39,7 +39,13 @@ def _deletion_over(world: World, index_db: Path) -> LibraryDeletion:
     Returns:
         The deletion; it opens nothing until a deletion asks.
     """
-    return LibraryDeletion(index=LibraryIndex(index_db), index_db=index_db, data_dir=world.data_dir, bus=EventBus())
+    return LibraryDeletion(
+        index=LibraryIndex(index_db),
+        index_db=index_db,
+        journal_db=world.data_dir / "app.db",
+        data_dir=world.data_dir,
+        bus=EventBus(),
+    )
 
 
 @pytest.mark.parametrize("case", ["zero_byte", "schema_less"])

@@ -34,6 +34,7 @@ from personalscraper.app.system.reads import SystemReads
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.lock import dispatch_disk_lock
 
@@ -77,16 +78,17 @@ def config(test_config: Config) -> Config:
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> Iterator[AppStore]:
-    """An ``app.db``.
+def store(config: Config) -> Iterator[AppStore]:
+    """The configuration's ``app.db``, where the run history lives too.
 
     Args:
-        tmp_path: The test's temporary directory.
+        config: The configuration, whose ``app_db_path`` is opened.
 
     Yields:
         The store.
     """
-    app_store = AppStore(tmp_path / "app.db")
+    ensure_app_schema(config.app_db_path)
+    app_store = AppStore(config.app_db_path)
     try:
         yield app_store
     finally:
@@ -127,19 +129,22 @@ def _reads(config: Config, store: AppStore, clock: _Clock, schedules: SchedulesC
     )
 
 
-def _sql(config: Config, statement: str, *params: Any) -> int:
-    """Write one row in ``library.db``.
+def _sql(config: Config, statement: str, *params: Any, app: bool = False) -> int:
+    """Write one row in ``library.db`` (or in ``app.db`` when *app*).
 
     Args:
         config: The configuration.
         statement: The statement.
         *params: Its values.
+        app: Write in ``app.db`` (migrated first) instead of ``library.db``.
 
     Returns:
         The inserted row's id.
     """
     assert config.indexer.db_path is not None
-    conn = sqlite3.connect(config.indexer.db_path)
+    if app:
+        ensure_app_schema(config.app_db_path)
+    conn = sqlite3.connect(config.app_db_path if app else config.indexer.db_path)
     try:
         cursor = conn.execute(statement, params)
         conn.commit()
@@ -194,6 +199,7 @@ def _run_row(
         command,
         ended_at,
         options_json,
+        app=True,
     )
 
 
@@ -287,7 +293,21 @@ def test_an_unreadable_index_is_refused(config: Config, store: AppStore, clock: 
     Path(config.indexer.db_path).write_bytes(b"not a database")
     system = _reads(config, store, clock)
 
-    for read in (system.errors, system.index_health, system.deletion_journal, system.schedulers):
+    for read in (system.index_health, system.schedulers):
+        with pytest.raises(AppUnavailable):
+            read()
+
+
+def test_an_unreadable_run_history_is_refused(config: Config, store: AppStore, clock: _Clock, tmp_path: Path) -> None:
+    """The errors and the journal of deletions moved to ``app.db`` (k9 P17a): they refuse a broken one too."""
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "app.db").write_bytes(b"not a database")
+    moved = config.model_copy(update={"paths": config.paths.model_copy(update={"data_dir": broken})})
+    assert moved.app_db_path == broken / "app.db"
+    system = _reads(moved, store, clock)
+
+    for read in (system.errors, system.deletion_journal):
         with pytest.raises(AppUnavailable):
             read()
 
@@ -818,6 +838,7 @@ def _journal(config: Config, at: float, path: str, actor: str = "dispatch", op: 
         path,
         actor,
         "a French sentence",
+        app=True,
     )
 
 

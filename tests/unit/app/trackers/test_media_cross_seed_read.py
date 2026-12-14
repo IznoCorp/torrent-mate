@@ -232,7 +232,7 @@ def _service(config: Config, stores: Stores, tunnels: TunnelRepository, client: 
         session=Session(client),  # type: ignore[arg-type]
         open_store=stores.open,
         event_bus=EventBus(),
-        library_db=Path("unused.db"),
+        journal_db=Path("unused.db"),
     )
 
 

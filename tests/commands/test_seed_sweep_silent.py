@@ -426,17 +426,21 @@ def _hold_lease(config: Config, *, expires_in: float) -> None:
     app_store.close()
 
 
-def _assert_refused(world: _World, result: Result) -> None:
+def _assert_refused(world: _World, result: Result, *, journal_readable: bool = True) -> None:
     """Assert a refusal: exit 2, the client never asked, no obligation written, no run row.
 
     Args:
         world: The production.
         result: The command's result.
+        journal_readable: ``False`` when ``app.db``, which holds the run rows, is itself the unreadable
+            file: no row can be counted in it.
     """
     assert result.exit_code == 2, result.output
     assert world.client.calls == 0
     assert {row["satisfied_at"] for row in world.rows().values()} == {None}
-    conn = sqlite3.connect(world.config.indexer.db_path)
+    if not journal_readable:
+        return
+    conn = sqlite3.connect(world.config.app_db_path)
     try:
         assert conn.execute("SELECT COUNT(*) FROM pipeline_run").fetchone() == (0,)
     finally:
@@ -462,7 +466,7 @@ def test_a_silent_sweep_is_refused_when_the_lease_cannot_be_read(world: _World) 
 
     result = world.sweep("--silent")
 
-    _assert_refused(world, result)
+    _assert_refused(world, result, journal_readable=False)
 
 
 def test_a_lapsed_lease_does_not_refuse_a_silent_sweep(world: _World) -> None:

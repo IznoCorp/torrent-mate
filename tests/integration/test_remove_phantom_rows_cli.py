@@ -121,7 +121,7 @@ def test_apply_removes_the_phantom_and_keeps_the_row_and_its_files(tmp_path: Pat
     assert _read(db_path, "SELECT id FROM media_item ORDER BY id") == [(1,), (3,), (4,)]
     assert _read(db_path, "SELECT id, release_id, path_id, deleted_at FROM media_file ORDER BY id") == files_before
     assert len(list((mount / _SEASON).iterdir())) == _EPISODES
-    assert _read(db_path, "SELECT op, path, actor FROM destructive_op") == [
+    assert _read(test_config.app_db_path, "SELECT op, path, actor FROM destructive_op") == [
         ("delete", "index:media_item/2", "maintenance")
     ]
 

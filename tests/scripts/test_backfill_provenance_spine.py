@@ -26,6 +26,7 @@ import sys
 import time
 from pathlib import Path
 
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite import apply_migrations as apply_acquire_migrations
 from personalscraper.indexer.db import apply_migrations as apply_indexer_migrations
 
@@ -75,6 +76,13 @@ def _indexer_db(tmp_path: Path) -> sqlite3.Connection:
     apply_indexer_migrations(conn, INDEXER_MIGRATIONS)
     conn.commit()
     return conn
+
+
+def _runs_db(tmp_path: Path) -> sqlite3.Connection:
+    """Temp ``app.db`` at the head of its scripts: where the run history lives."""
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
+    return sqlite3.connect(str(path))
 
 
 def _follow(conn: sqlite3.Connection, followed_id: int, *, ref: str = _REF_SHOW, kind: str = "show") -> None:
@@ -432,8 +440,9 @@ def test_the_scrape_instant_and_run_links_come_from_the_run_journal(tmp_path: Pa
     _follow(acquire, 1)
     _wanted(acquire, 1, followed_id=1, season=1, episode=1, grabbed_hash="AABB11")
     _own_episode(indexer, tvdb_id=555, season=1, episode=1)
+    runs = _runs_db(tmp_path)
     _run_row(
-        indexer,
+        runs,
         "f7162f2c" + "0" * 24,
         ingest_reasons=["Show.S01E01-GRP → copied"],
         ingest_ended=1_785_886_000.0,
@@ -442,7 +451,7 @@ def test_the_scrape_instant_and_run_links_come_from_the_run_journal(tmp_path: Pa
     )
     tracker = {"AABB11": {"name": "Show.S01E01-GRP", "action": "copied", "date": "2026-08-05T03:42:47.238007"}}
 
-    backfill_spine(acquire, indexer, apply=True, now=1_785_900_000, ingest_tracker=tracker)
+    backfill_spine(acquire, indexer, apply=True, now=1_785_900_000, ingest_tracker=tracker, runs_conn=runs)
 
     row = _spine_rows(acquire)["aabb11"]
     assert row["scraped_at"] == 1_785_886_396
@@ -646,15 +655,16 @@ class TestEstimatedStages:
         _obligation(acquire, "aabb11", added_at=1_000)
         _own_episode(indexer, tvdb_id=555, season=1, episode=1, verified_at=1_900)
         tracker = {"AABB11": {"name": "S.S01E01-GRP", "date": "2026-08-05T03:42:47"}}
+        runs = _runs_db(tmp_path)
         _run_row(
-            indexer,
+            runs,
             "r" + "0" * 31,
             ingest_reasons=["S.S01E01-GRP → copied"],
             ingest_ended=1_200.0,
             scrape_ended=1_400.0,
         )
 
-        backfill_spine(acquire, indexer, apply=True, now=9_999, ingest_tracker=tracker)
+        backfill_spine(acquire, indexer, apply=True, now=9_999, ingest_tracker=tracker, runs_conn=runs)
 
         row = _spine_rows(acquire)["aabb11"]
         assert row["scraped_at"] == 1_400, "l'instant observé est conservé tel quel"

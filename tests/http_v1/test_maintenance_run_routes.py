@@ -32,6 +32,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import ensure_library_schema
 
 _VIEW = frozenset({Right.SYSTEM_VIEW})
@@ -86,12 +87,11 @@ def _previewed(config: Config, action: str) -> None:
     """Write the row of a successful dry run of *action* that has just ended.
 
     Args:
-        config: The configuration, its library store migrated.
+        config: The configuration, its ``app`` store migrated.
         action: The action's id.
     """
-    assert config.indexer.db_path is not None
     now = time.time()
-    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     try:
         conn.execute(
             "INSERT INTO pipeline_run (run_uid, pid, trigger, dry_run, started_at, ended_at, outcome, kind, command,"
@@ -105,7 +105,7 @@ def _previewed(config: Config, action: str) -> None:
 
 @pytest.fixture
 def library(test_config: Config) -> Path:
-    """The environment's ``library.db``, migrated, and its data directory.
+    """The environment's ``library.db`` and ``app.db`` (the run history), migrated, and its data directory.
 
     Args:
         test_config: The synthetic configuration.
@@ -118,6 +118,7 @@ def library(test_config: Config) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
     ensure_library_schema(path)
+    ensure_app_schema(test_config.app_db_path)
     return path
 
 

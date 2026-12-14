@@ -73,24 +73,34 @@ class TestRemoveItemRows:
         index.movie_file(doomed, "films/Doomed")
         index.movie_file(kept, "films/Kept")
 
-        assert remove_items(index.path, [doomed, doomed], actor="web:owner", reason="media_deleted") == 1
+        assert (
+            remove_items(
+                index.path, [doomed, doomed], journal_db=tmp_path / "app.db", actor="web:owner", reason="media_deleted"
+            )
+            == 1
+        )
 
         conn = index.conn
         assert [r[0] for r in conn.execute("SELECT id FROM media_item")] == [kept]
         assert conn.execute("SELECT COUNT(*) FROM media_release").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0] == 1
         assert conn.execute("SELECT original_id, reason FROM deleted_item").fetchall() == [(doomed, "media_deleted")]
-        assert conn.execute("SELECT op, path, actor FROM destructive_op").fetchall() == [
+        journal = sqlite3.connect(tmp_path / "app.db")
+        assert journal.execute("SELECT op, path, actor FROM destructive_op").fetchall() == [
             ("delete", f"index:media_item/{doomed}", "web:owner")
         ]
+        journal.close()
         index.conn.close()
 
     def test_a_row_already_gone_is_not_counted(self, tmp_path: Path) -> None:
         """An id no row holds any more removes nothing and journals nothing."""
         index = FixtureIndex(tmp_path / "library.db")
 
-        assert remove_items(index.path, [999], actor="web:owner", reason="media_deleted") == 0
-        assert index.conn.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0] == 0
+        assert (
+            remove_items(index.path, [999], journal_db=tmp_path / "app.db", actor="web:owner", reason="media_deleted")
+            == 0
+        )
+        assert not (tmp_path / "app.db").exists()  # nothing removed, nothing journaled, no journal made
         index.conn.close()
 
 
@@ -256,7 +266,7 @@ def test_tombstone_snapshot_is_readable(tmp_path: Path) -> None:
     index = FixtureIndex(tmp_path / "library.db")
     doomed = index.item("Doomed", tmdb="2")
 
-    remove_items(index.path, [doomed], actor="web:owner", reason="media_deleted")
+    remove_items(index.path, [doomed], journal_db=tmp_path / "app.db", actor="web:owner", reason="media_deleted")
 
     conn = sqlite3.connect(str(index.path))
     payload = conn.execute("SELECT payload_json FROM deleted_item").fetchone()[0]

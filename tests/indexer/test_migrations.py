@@ -132,11 +132,11 @@ class TestBaseline:
         assert _table_names(conn) == _EXPECTED_TABLES
 
     def test_schema_version_row_exists(self, tmp_path: Path) -> None:
-        """The ``schema_version`` audit table records the baseline's number."""
+        """The ``schema_version`` audit table holds one row per number up to the baseline's, as the chain left it."""
         conn = open_db(tmp_path / "lib.db", event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
         rows = conn.execute("SELECT version FROM schema_version ORDER BY version").fetchall()
-        assert rows == [(_BASELINE_VERSION,)]
+        assert rows == [(number,) for number in range(1, _BASELINE_VERSION + 1)]
 
     def test_no_build_leaves_a_snapshot_behind(self, tmp_path: Path) -> None:
         """A new store has nothing to protect: no ``.bak`` is written."""

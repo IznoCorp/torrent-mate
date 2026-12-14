@@ -336,8 +336,8 @@ def test_supersede_destroyed_journals_exactly_one_row(
     assert transfer.calls[0][0] == source
     assert transfer.calls[0][1] == existing
 
-    rows = _overwrite_rows(char_db_path, existing)
-    assert len(rows) == 1, f"exactly one overwrite row expected; got {list_recent(char_db_path)}"
+    rows = _overwrite_rows(char_config.app_db_path, existing)
+    assert len(rows) == 1, f"exactly one overwrite row expected; got {list_recent(char_config.app_db_path)}"
     assert rows[0]["actor"] == "dispatch"
     assert rows[0]["op"] == OP_OVERWRITE
     assert name in str(rows[0]["detail"])  # spec.journal_detail(src) was used
@@ -377,8 +377,8 @@ def test_supersede_add_only_never_journals(
 
     assert result.action == "replaced"
     assert len(transfer.calls) == 1  # the transfer still ran
-    assert _overwrite_rows(char_db_path, existing) == []
-    assert _journal_rows(char_db_path, existing, OP_METADATA_REFRESH) == []
+    assert _overwrite_rows(char_config.app_db_path, existing) == []
+    assert _journal_rows(char_config.app_db_path, existing, OP_METADATA_REFRESH) == []
 
 
 def test_supersede_metadata_refresh_journals_non_destructive_row(
@@ -408,9 +408,9 @@ def test_supersede_metadata_refresh_journals_non_destructive_row(
     finally:
         index.close()
 
-    assert _overwrite_rows(char_db_path, existing) == [], "a metadata refresh is NOT an overwrite"
-    rows = _journal_rows(char_db_path, existing, OP_METADATA_REFRESH)
-    assert len(rows) == 1, f"exactly one metadata-refresh row expected; got {list_recent(char_db_path)}"
+    assert _overwrite_rows(char_config.app_db_path, existing) == [], "a metadata refresh is NOT an overwrite"
+    rows = _journal_rows(char_config.app_db_path, existing, OP_METADATA_REFRESH)
+    assert len(rows) == 1, f"exactly one metadata-refresh row expected; got {list_recent(char_config.app_db_path)}"
     assert rows[0]["actor"] == "dispatch"
     assert name in str(rows[0]["detail"])
 
@@ -449,7 +449,7 @@ def test_identity_guard_veto_short_circuits(
     assert result.action == "skipped"
     assert result.reason == block_reason
     assert transfer.calls == []  # transfer never invoked
-    assert _overwrite_rows(char_db_path, existing) == []
+    assert _overwrite_rows(char_config.app_db_path, existing) == []
     assert [e for e in events if isinstance(e, ItemDispatched)] == []
     # Source is untouched (nothing consumed the staging folder).
     assert source.exists()
@@ -501,7 +501,7 @@ def test_existing_action_and_journal_op_passthrough_for_merge(
         index.close()
 
     assert result.action == "merged"
-    rows = _overwrite_rows(char_db_path, existing)
+    rows = _overwrite_rows(char_config.app_db_path, existing)
     assert len(rows) == 1
     assert rows[0]["op"] == OP_OVERWRITE
     dispatched = [e for e in events if isinstance(e, ItemDispatched)]
@@ -570,7 +570,7 @@ def test_new_media_moves_via_move_new_and_never_journals(
     assert len(move_calls) == 1
     assert transfer.calls == []  # new-media path never uses the supersede transfer
     # No destruction journaled on a new placement (any op, any path).
-    assert [r for r in list_recent(char_db_path) if r["op"] == "overwrite"] == []
+    assert [r for r in list_recent(char_config.app_db_path) if r["op"] == "overwrite"] == []
     dispatched = [e for e in events if isinstance(e, ItemDispatched)]
     assert len(dispatched) == 1
     assert dispatched[0].action == "moved"
@@ -619,7 +619,7 @@ def test_existing_copy_outside_every_preprod_root_is_refused_under_staging(
     assert transfer.calls == []
     assert [p.name for p in source.iterdir()] == ["new.mkv"]
     assert [p.name for p in existing.iterdir()] == ["old.mkv"]
-    assert _overwrite_rows(char_db_path, existing) == []
+    assert _overwrite_rows(char_config.app_db_path, existing) == []
 
 
 def test_new_media_on_an_unmarked_disk_is_refused_under_staging(
@@ -702,7 +702,7 @@ def test_failed_transfer_reports_error_and_never_journals(
 
     assert result.action == "error"
     assert len(transfer.calls) == 1
-    assert _overwrite_rows(char_db_path, existing) == []
+    assert _overwrite_rows(char_config.app_db_path, existing) == []
     assert [e for e in events if isinstance(e, ItemDispatched)] == []
 
 
@@ -765,7 +765,7 @@ def test_permit_veto_marks_breach_but_supersede_proceeds(
     assert result.action == "replaced"
     assert permit.breaches == [existing]  # breach recorded on the destroyed target
     assert len(transfer.calls) == 1  # supersede proceeded anyway
-    assert len(_overwrite_rows(char_db_path, existing)) == 1
+    assert len(_overwrite_rows(char_config.app_db_path, existing)) == 1
 
 
 def test_permit_error_is_fail_open_no_breach(

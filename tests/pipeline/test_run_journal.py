@@ -27,36 +27,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 import typer
 
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.run_journal import LogTailHandler, cli_step_journal
 
-PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_uid      TEXT    UNIQUE NOT NULL,
-    trigger      TEXT    NOT NULL,
-    dry_run      INTEGER NOT NULL DEFAULT 0,
-    started_at   REAL    NOT NULL,
-    ended_at     REAL,
-    outcome      TEXT,
-    steps_json   TEXT,
-    error        TEXT,
-    pid          INTEGER,
-    kind         TEXT    NOT NULL DEFAULT 'pipeline',
-    command      TEXT    NULL,
-    options_json TEXT    NULL,
-    output_tail  TEXT    NULL
-)
-"""
-
 
 def _create_db(db_path: Path) -> None:
-    """Create a SQLite database with the ``pipeline_run`` table."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(PIPELINE_RUN_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``pipeline_run`` table."""
+    ensure_app_schema(db_path)
 
 
 def _fetch_only_row(db_path: Path) -> dict:
@@ -73,9 +51,9 @@ def _fetch_only_row(db_path: Path) -> dict:
 
 
 def _config_with_db(db_path: Path) -> MagicMock:
-    """Minimal config stub exposing ``indexer.db_path``."""
+    """Minimal config stub exposing ``app_db_path``."""
     config = MagicMock()
-    config.indexer.db_path = db_path
+    config.app_db_path = db_path
     return config
 
 
@@ -138,7 +116,7 @@ class TestCliStepJournal:
     def test_success_records_row_with_output_tail(self) -> None:
         """A clean block yields one finalized row with the captured log tail."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             with cli_step_journal(_config_with_db(db_path), command="dispatch", dry_run=False):
@@ -158,7 +136,7 @@ class TestCliStepJournal:
     def test_exception_finalizes_error_and_reraises(self) -> None:
         """A raising block finalizes outcome='error' with the message, re-raised."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             with pytest.raises(RuntimeError, match="boom"):
@@ -173,7 +151,7 @@ class TestCliStepJournal:
     def test_clean_typer_exit_is_success(self) -> None:
         """typer.Exit(0) is a normal CLI termination, not an error."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             with pytest.raises(typer.Exit):
@@ -185,7 +163,7 @@ class TestCliStepJournal:
     def test_nonzero_typer_exit_is_error(self) -> None:
         """typer.Exit(1) finalizes outcome='error'."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             with pytest.raises(typer.Exit):
@@ -196,7 +174,7 @@ class TestCliStepJournal:
 
     def test_fail_soft_on_unusable_db(self) -> None:
         """A missing/unwritable DB never breaks the wrapped command."""
-        config = _config_with_db(Path("/nonexistent/dir/library.db"))
+        config = _config_with_db(Path("/nonexistent/dir/app.db"))
         ran = False
         with cli_step_journal(config, command="sort", dry_run=False):
             ran = True

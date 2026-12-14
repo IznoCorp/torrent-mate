@@ -25,6 +25,7 @@ from personalscraper.app.jobs import backfill_ids, catalogue, health_check, inde
 from personalscraper.app.notifications.wiring import AttachedRelay
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus, current_correlation_id
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.indexer.scanner._modes.backfill_ids import BackfillStats
@@ -331,8 +332,8 @@ def test_a_boundary_job_called_bare_opens_the_commands_boundary(test_config: Con
 def test_seed_purge_gives_its_counts(test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """On the preprod the purged and kept figures come back."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
-    journal = tmp_path / "library-staging.db"
-    journal.touch()
+    journal = tmp_path / "app-staging.db"
+    ensure_app_schema(journal)
     decisions = [
         PurgeDecision("aaaa", "Release.A", PurgeVerdict.PURGED, 1),
         PurgeDecision("bbbb", "Release.B", PurgeVerdict.KEPT_UNKNOWN, None),
@@ -361,8 +362,8 @@ def test_seed_purge_outside_the_preprod_gives_2(
 ) -> None:
     """Refused before any client, its journal present: no boundary opened, nothing purged."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
-    journal = tmp_path / "library.db"
-    journal.touch()
+    journal = tmp_path / "app.db"
+    ensure_app_schema(journal)
     asked: list[bool] = []
     purge, refusals = MagicMock(), []
 

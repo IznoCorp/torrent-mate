@@ -22,10 +22,10 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import create_v1_app
 from personalscraper.http_v1.perimeter import ActorResolver
-from personalscraper.indexer.db import ensure_library_schema
 
 # An ordinary role holding no right: readVersion asks a session, never a right.
 _GUEST = Actor(
@@ -247,10 +247,8 @@ def test_with_the_engine_down_a_dependency_is_unknown_since_its_last_look(reader
 
 def test_the_errors_of_the_week(test_config: Config, reader: TestClient) -> None:
     """A history with no run: nothing failed out of nothing."""
-    assert test_config.indexer.db_path is not None
-    path = Path(test_config.indexer.db_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ensure_library_schema(path)
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
 
     response = reader.get("/system/errors")
 
@@ -258,8 +256,11 @@ def test_the_errors_of_the_week(test_config: Config, reader: TestClient) -> None
     assert response.json() == {"total": 0, "outOf": 0, "latest": None}
 
 
-def test_the_errors_without_an_index_are_a_503(reader: TestClient) -> None:
-    """No ``library.db``: ``library.unavailable``, never a week without a fault."""
+def test_the_errors_without_an_index_are_a_503(test_config: Config, reader: TestClient) -> None:
+    """The run history unreadable (no ``pipeline_run``): ``library.unavailable``, never a week without a fault."""
+    with sqlite3.connect(str(test_config.app_db_path)) as conn:
+        conn.execute("DROP TABLE pipeline_run")
+    conn.close()
     response = reader.get("/system/errors")
 
     assert (response.status_code, response.json()["code"]) == (503, "library.unavailable")

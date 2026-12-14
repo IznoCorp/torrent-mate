@@ -298,7 +298,9 @@ def world(tmp_path: Path) -> Iterator[World]:
     app_store = AppStore(tmp_path / "app.db")
     runs = RunService(store=app_store, data_dir=tmp_path)
     rescrape = LibraryRescrape(index=library_index, runs=runs)
-    deletion = LibraryDeletion(index=library_index, index_db=index.path, data_dir=tmp_path, bus=EventBus())
+    deletion = LibraryDeletion(
+        index=library_index, index_db=index.path, journal_db=tmp_path / "app.db", data_dir=tmp_path, bus=EventBus()
+    )
     actor = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), account_id="owner", name="Owner")
     yield World(
         index, store, tvdb, tmdb, view, library, sheets, rescrape, deletion, actor, clock, tmp_path, app_store, runs

@@ -14,33 +14,21 @@ from types import SimpleNamespace
 import pytest
 
 from personalscraper.commands._cli_run_row import cli_run_row
-from personalscraper.core.sqlite._pragmas import apply_pragmas
-
-DDL = """
-CREATE TABLE pipeline_run (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, run_uid TEXT UNIQUE NOT NULL, trigger TEXT NOT NULL,
-    dry_run INTEGER NOT NULL DEFAULT 0, started_at REAL NOT NULL, ended_at REAL, outcome TEXT,
-    steps_json TEXT, error TEXT, pid INTEGER, kind TEXT NOT NULL DEFAULT 'pipeline',
-    command TEXT NULL, options_json TEXT NULL, output_tail TEXT NULL
-)
-"""
+from personalscraper.core.app_store import ensure_app_schema
 
 
 @pytest.fixture
 def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """A config whose indexer DB holds an empty ``pipeline_run`` table."""
+    """A config whose ``app.db`` holds an empty ``pipeline_run`` table."""
     monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
-    db = tmp_path / "library.db"
-    conn = sqlite3.connect(str(db), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(DDL)
-    conn.close()
-    return SimpleNamespace(indexer=SimpleNamespace(db_path=db))
+    db = tmp_path / "app.db"
+    ensure_app_schema(db)
+    return SimpleNamespace(app_db_path=db)
 
 
 def _only_row(config: SimpleNamespace) -> sqlite3.Row:
     """The single row the test's run wrote."""
-    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT * FROM pipeline_run").fetchone()
     conn.close()

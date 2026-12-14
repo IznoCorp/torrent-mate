@@ -25,6 +25,7 @@ from unittest.mock import MagicMock, patch
 
 from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.cli import app
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.lock import is_lock_held
 from tests.conftest import make_cli_runner
@@ -175,34 +176,10 @@ runner = make_cli_runner()
 # Helpers
 # ---------------------------------------------------------------------------
 
-SCRAPE_DECISION_DDL = """
-CREATE TABLE scrape_decision (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    staging_path    TEXT    UNIQUE NOT NULL,
-    media_kind      TEXT    NOT NULL,
-    extracted_title TEXT    NOT NULL,
-    extracted_year  INTEGER,
-    "trigger"       TEXT    NOT NULL,
-    candidates_json TEXT    NOT NULL,
-    status          TEXT    NOT NULL DEFAULT 'pending',
-    resolution_json TEXT,
-    run_uid         TEXT,
-    created_at      REAL    NOT NULL,
-    updated_at      REAL    NOT NULL,
-    resolved_at     REAL,
-    settled_by      TEXT CHECK (settled_by IN ('operator', 'engine'))
-);
-CREATE INDEX idx_scrape_decision_status ON scrape_decision(status);
-"""
-
 
 def _create_db(db_path: Path) -> None:
-    """Create an on-disk SQLite DB with the ``scrape_decision`` table."""
-    conn = _sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(SCRAPE_DECISION_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``scrape_decision`` table."""
+    ensure_app_schema(db_path)
 
 
 def _insert_decision(
@@ -377,8 +354,8 @@ class TestScrapeResolveExit2:
 
         # Create DB so the provider check fires before the DB check.
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         with (
             patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
@@ -395,7 +372,7 @@ class TestScrapeResolveExit2:
         staging.mkdir(parents=True)
 
         # Ensure the DB does NOT exist.
-        db_path = test_config.indexer.db_path
+        db_path = test_config.app_db_path
         if db_path.exists():
             db_path.unlink()
         # But the parent dir must exist.
@@ -416,7 +393,7 @@ class TestScrapeResolveExit2:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
+        _create_db(test_config.app_db_path)
         # Do NOT insert any decision row.
 
         with (
@@ -434,8 +411,8 @@ class TestScrapeResolveExit2:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        _insert_decision(test_config.indexer.db_path, str(staging.resolve()), status="resolved")
+        _create_db(test_config.app_db_path)
+        _insert_decision(test_config.app_db_path, str(staging.resolve()), status="resolved")
 
         with (
             patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
@@ -452,8 +429,8 @@ class TestScrapeResolveExit2:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        _insert_decision(test_config.indexer.db_path, str(staging.resolve()), media_kind="movie")
+        _create_db(test_config.app_db_path)
+        _insert_decision(test_config.app_db_path, str(staging.resolve()), media_kind="movie")
 
         with (
             patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
@@ -479,8 +456,8 @@ class TestScrapeResolveExit1:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         # Pre-create the lock file with our own PID so acquire_lock refuses it.
         (test_config.paths.data_dir / "pipeline.lock").write_text(str(__import__("os").getpid()))
@@ -503,8 +480,8 @@ class TestScrapeResolveExit1:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        decision_id = _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        decision_id = _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         mock_client = MagicMock()
         mock_client.get_movie.side_effect = RuntimeError("TMDB API down")
@@ -526,7 +503,7 @@ class TestScrapeResolveExit1:
 
         assert result.exit_code == 1
         # Decision must still be pending.
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "pending"
 
@@ -552,8 +529,8 @@ class TestScrapeResolveExit0:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        decision_id = _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        decision_id = _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         mock_client = MagicMock()
         mock_client.get_movie.return_value = REALISTIC_MOVIE_PAYLOAD
@@ -578,7 +555,7 @@ class TestScrapeResolveExit0:
         assert "Successfully resolved decision" in result.output
 
         # Verify the decision row was resolved.
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "resolved"
         resolution = json.loads(row["resolution_json"])
@@ -605,8 +582,8 @@ class TestScrapeResolveExit0:
 
         acquire_db = tmp_path / "acquire.db"
         cfg = test_config.model_copy(update={"acquire": test_config.acquire.model_copy(update={"db_path": acquire_db})})
-        _create_db(cfg.indexer.db_path)
-        decision_id = _insert_decision(cfg.indexer.db_path, str(staging.resolve()))
+        _create_db(cfg.app_db_path)
+        decision_id = _insert_decision(cfg.app_db_path, str(staging.resolve()))
 
         # Spine: a tracked follow-driven item ingested at the PRE-rename folder.
         store = build_acquire_store(cfg.acquire)
@@ -637,7 +614,7 @@ class TestScrapeResolveExit0:
             result = runner.invoke(app, _setup_command_args(staging, "tmdb", 550))
 
         assert result.exit_code == 0, result.output
-        row = _select_decision(cfg.indexer.db_path, decision_id)
+        row = _select_decision(cfg.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "resolved"  # authoritative resolve unchanged
 
@@ -666,8 +643,8 @@ class TestScrapeResolveExit0:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        decision_id = _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        decision_id = _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         mock_client = MagicMock()
         mock_client.get_movie.return_value = REALISTIC_MOVIE_PAYLOAD
@@ -691,7 +668,7 @@ class TestScrapeResolveExit0:
         assert result.exit_code == 1, result.output
         assert "No NFO on disk" in result.output
         # The decision must stay pending (retryable), not falsely resolved.
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "pending"
 
@@ -701,9 +678,9 @@ class TestScrapeResolveExit0:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
+        _create_db(test_config.app_db_path)
         decision_id = _insert_decision(
-            test_config.indexer.db_path,
+            test_config.app_db_path,
             str(staging.resolve()),
             media_kind="tvshow",
             extracted_title="Top Chef",
@@ -732,7 +709,7 @@ class TestScrapeResolveExit0:
         assert result.exit_code == 0
         assert "Successfully resolved decision" in result.output
 
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "resolved"
         resolution = json.loads(row["resolution_json"])
@@ -746,9 +723,9 @@ class TestScrapeResolveExit0:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
+        _create_db(test_config.app_db_path)
         decision_id = _insert_decision(
-            test_config.indexer.db_path,
+            test_config.app_db_path,
             str(staging.resolve()),
             media_kind="tvshow",
             extracted_title="Top Chef",
@@ -777,7 +754,7 @@ class TestScrapeResolveExit0:
         assert result.exit_code == 0
         assert "Successfully resolved decision" in result.output
 
-        row = _select_decision(test_config.indexer.db_path, decision_id)
+        row = _select_decision(test_config.app_db_path, decision_id)
         assert row is not None
         assert row["status"] == "resolved"
         resolution = json.loads(row["resolution_json"])
@@ -809,9 +786,9 @@ class TestNFCNormalization:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
+        _create_db(test_config.app_db_path)
         _insert_decision(
-            test_config.indexer.db_path,
+            test_config.app_db_path,
             unicodedata.normalize("NFC", str(staging.resolve())),
             extracted_title="Pokémon",
         )
@@ -868,8 +845,8 @@ class TestScrapeResolveLockLifecycle:
         staging.mkdir(parents=True)
 
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.indexer.db_path)
-        _insert_decision(test_config.indexer.db_path, str(staging.resolve()))
+        _create_db(test_config.app_db_path)
+        _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
         pipeline_lock_path = test_config.paths.data_dir / "pipeline.lock"
         scrape_dir = scrape_locks_dir_for(test_config.paths.data_dir)

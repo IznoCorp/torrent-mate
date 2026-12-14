@@ -180,7 +180,7 @@ def test_dispatch_replaces_existing_movie(
     # §7 / Star City — the overwrite left an append-only journal row.
     from personalscraper.indexer.destructive_journal import list_recent
 
-    journal = list_recent(index_path)
+    journal = list_recent(config.app_db_path)
     overwrite_rows = [r for r in journal if r["op"] == "overwrite" and str(r["path"]) == str(dest_dir)]
     assert overwrite_rows, f"REPLACE must record a destructive-op journal row; got {journal}"
     assert overwrite_rows[0]["actor"] == "dispatch"

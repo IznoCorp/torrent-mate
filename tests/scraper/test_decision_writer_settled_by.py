@@ -14,9 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import apply_migrations, open_db
-from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.scraper.decision_writer import DecisionWriter
 
 _CANDIDATES = json.dumps([{"provider": "tmdb", "provider_id": 27205, "title": "Inception", "score": 0.95}])
@@ -24,18 +22,16 @@ _CANDIDATES = json.dumps([{"provider": "tmdb", "provider_id": 27205, "title": "I
 
 @pytest.fixture
 def db_path(tmp_path: Path) -> Path:
-    """A library index migrated to the latest version.
+    """An ``app.db`` migrated to the latest version.
 
     Args:
         tmp_path: The test's temporary directory.
 
     Returns:
-        The index's path.
+        The store's path.
     """
-    path = tmp_path / "lib.db"
-    conn = open_db(path, event_bus=EventBus())
-    apply_migrations(conn, MIGRATIONS_DIR)
-    conn.close()
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
     return path
 
 
@@ -150,6 +146,8 @@ def test_the_engine_never_overwrites_an_operator_verdict(db_path: Path, verdict:
 
 def test_the_engine_match_is_fail_soft(tmp_path: Path) -> None:
     """On the pipeline's side: a store that cannot be written logs and returns ``None``."""
-    writer = DecisionWriter(tmp_path / "missing" / "lib.db")
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x")
+    writer = DecisionWriter(blocker / "app.db")
 
     assert writer.record_engine_match("/staging/x", "movie", "X", None, "[]", "tmdb", 1, None) is None

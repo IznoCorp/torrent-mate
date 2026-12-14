@@ -25,38 +25,13 @@ import pytest
 
 from personalscraper.app import _runner_engine as engine
 from personalscraper.app.errors import AppConflict
-from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.pipeline_history import PipelineRunWriter
-
-PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_uid      TEXT    UNIQUE NOT NULL,
-    trigger      TEXT    NOT NULL,
-    dry_run      INTEGER NOT NULL DEFAULT 0,
-    started_at   REAL    NOT NULL,
-    ended_at     REAL,
-    outcome      TEXT,
-    steps_json   TEXT,
-    error        TEXT,
-    pid          INTEGER,
-    kind         TEXT    NOT NULL DEFAULT 'pipeline',
-    command      TEXT    NULL,
-    options_json TEXT    NULL,
-    output_tail  TEXT    NULL
-);
-CREATE INDEX idx_pipeline_run_started ON pipeline_run(started_at);
-CREATE INDEX idx_pipeline_run_kind ON pipeline_run(kind);
-"""
 
 
 def _create_db(db_path: Path) -> None:
-    """Create an on-disk SQLite DB with the ``pipeline_run`` table."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(PIPELINE_RUN_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``pipeline_run`` table."""
+    ensure_app_schema(db_path)
 
 
 def _row(db_path: Path, run_uid: str) -> dict | None:
@@ -109,7 +84,7 @@ class TestReserveRunRow:
 
     def test_inserts_running_row_with_columns(self, tmp_path: Path) -> None:
         """A fresh reserve inserts a running row with the canonical shape."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         engine.reserve_run_row(
             db_path, run_uid="r1", kind="maintenance", command="grab", options_json='{"followed_id":7}', dry_run=False
@@ -125,7 +100,7 @@ class TestReserveRunRow:
 
     def test_guard_rejection_rolls_back_and_propagates(self, tmp_path: Path) -> None:
         """A guard that raises AppConflict leaves NO row and re-raises."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
 
         def guard(_conn: sqlite3.Connection) -> None:
@@ -140,7 +115,7 @@ class TestReserveRunRow:
 
     def test_db_error_fail_closed_returns_409(self, tmp_path: Path) -> None:
         """A missing table with fail_closed=True raises the French 409 detail."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         # DB file exists but has no pipeline_run table → OperationalError.
         conn = sqlite3.connect(str(db_path))
         conn.execute("CREATE TABLE unrelated (x INTEGER)")
@@ -191,7 +166,7 @@ class TestLifecycleTerminalStatus:
 
     def test_success_finalizes_success_with_tail(self, tmp_path: Path) -> None:
         """Exit 0 → outcome success, output_tail captured, exit 0."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["hello\n", "world\n"], returncode=0)
         spec = _spec(db_path, "run-ok", ["x"])
@@ -208,7 +183,7 @@ class TestLifecycleTerminalStatus:
 
     def test_crash_finalizes_error_and_exits_child_code(self, tmp_path: Path) -> None:
         """A child exiting non-zero (no requeue) → outcome error, exit that code."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["boom\n"], returncode=3)
         spec = _spec(db_path, "run-crash", ["x"])
@@ -224,7 +199,7 @@ class TestLifecycleTerminalStatus:
 
     def test_spawn_failure_finalizes_error_exit_2(self, tmp_path: Path) -> None:
         """Popen raising OSError → outcome error, exit 2."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         spec = _spec(db_path, "run-spawnfail", ["x"])
         with (
@@ -239,7 +214,7 @@ class TestLifecycleTerminalStatus:
 
     def test_stream_exception_finalizes_error_not_running(self, tmp_path: Path) -> None:
         """An exception mid-stream finalizes 'error', never 'running'; kills child."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["l1\n", "l2\n"], returncode=0)
         spec = _spec(db_path, "run-streamfail", ["x"])
@@ -261,7 +236,7 @@ class TestLifecycleTerminalStatus:
 
     def test_on_success_hook_runs_on_rc0(self, tmp_path: Path) -> None:
         """The on_success hook fires after a rc==0 finalize."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["ok\n"], returncode=0)
         called = {"n": 0}
@@ -277,7 +252,7 @@ class TestLifecycleTerminalStatus:
         """Each output line is published to Redis with the maintenance.run_log envelope."""
         import json
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["a\n", "b\n"], returncode=0)
         redis = MagicMock()
@@ -303,7 +278,7 @@ class TestLockTenure:
 
     def test_hold_lock_acquires_before_spawn_releases_after(self, tmp_path: Path) -> None:
         """hold_lock acquires with (lock_file, scrape_dir) and releases in finally."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["ok\n"], returncode=0)
         acquire = MagicMock(return_value=True)
@@ -338,7 +313,7 @@ class TestLockTenure:
         """
         import json
 
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["ok\n"], returncode=0)
         acquire = MagicMock(side_effect=[False, True])
@@ -368,7 +343,7 @@ class TestLockTenure:
 
     def test_busy_lock_deadline_finalizes_error_no_spawn(self, tmp_path: Path) -> None:
         """A lock never freed → deadline passes → finalize error, child never spawned."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         acquire = MagicMock(return_value=False)
         spec = _spec(
@@ -400,7 +375,7 @@ class TestSerialRequeue:
 
     def test_exit3_requeues_until_free_then_succeeds(self, tmp_path: Path) -> None:
         """Probe + requeue: the child exits 3 once, then the second spawn succeeds."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         # First spawn's child exits 3 (lock busy at claim); second exits 0.
         procs = [_fake_popen(["busy\n"], returncode=3), _fake_popen(["done\n"], returncode=0)]
@@ -426,7 +401,7 @@ class TestSerialRequeue:
 
     def test_exit3_requeue_deadline_finalizes_error(self, tmp_path: Path) -> None:
         """A child that exits 3 past the deadline finalizes error (never infinite spin)."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["busy\n"], returncode=3)
         spec = _spec(
@@ -508,7 +483,7 @@ class TestStepTimeout:
         every retry — no stop surface anywhere. The ceiling kills the process
         group, finalizes 'error', and says WHY in French.
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _HangingProc()
         spec = _spec(db_path, "run-hang", ["x"], step_timeout_s=0.2)
@@ -530,7 +505,7 @@ class TestStepTimeout:
 
     def test_no_timeout_configured_leaves_the_lifecycle_untouched(self, tmp_path: Path) -> None:
         """``step_timeout_s=None`` (the default) arms nothing — existing runners unchanged."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["ok\n"], returncode=0)
         spec = _spec(db_path, "run-nolimit", ["x"])
@@ -546,7 +521,7 @@ class TestStepTimeout:
 
     def test_a_step_finishing_in_time_is_never_killed(self, tmp_path: Path) -> None:
         """A generous ceiling on a fast step changes nothing."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["fast\n"], returncode=0)
         spec = _spec(db_path, "run-fast", ["x"], step_timeout_s=30.0)
@@ -566,7 +541,7 @@ class TestPerStepBookkeeping:
 
     def test_chain_records_one_step_entry_per_step(self, tmp_path: Path) -> None:
         """A three-step chain writes three ``steps_json`` entries with their rcs."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         procs = [_fake_popen([f"s{i}\n"], returncode=0) for i in range(3)]
         spec = _spec(
@@ -602,7 +577,7 @@ class TestPerStepBookkeeping:
         characters — placed after, a chatty step truncates it away entirely and
         the operator is left with « the run failed » and no idea which step.
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         procs = [
             _fake_popen(["step one ok\n"], returncode=0),
@@ -635,7 +610,7 @@ class TestPerStepBookkeeping:
 
     def test_single_step_failure_still_names_its_step(self, tmp_path: Path) -> None:
         """The attribution is not a chain-only nicety."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["nope\n"], returncode=2)
         spec = _spec(db_path, "run-one", [sys.executable, "-m", "personalscraper", "grab", "--followed-id", "3"])
@@ -649,7 +624,7 @@ class TestPerStepBookkeeping:
 
     def test_step_bookkeeping_failure_never_sinks_the_run(self, tmp_path: Path) -> None:
         """``update_step`` blowing up is logged, not fatal — the outcome is the contract."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["ok\n"], returncode=0)
         spec = _spec(db_path, "run-bookfail", ["x"])
@@ -673,14 +648,14 @@ class TestSpecGuards:
         second tracker search per retry. Fail at construction rather than ship
         that the first time someone combines them.
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         with pytest.raises(ValueError, match="requeue_on_exit3"):
             _spec(db_path, "run-bad", ["a"], extra_steps=[["b"]], requeue_on_exit3=True)
 
     def test_each_flag_alone_is_still_allowed(self, tmp_path: Path) -> None:
         """Neither flag is forbidden on its own — only the untested pairing."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         assert _spec(db_path, "run-chain-ok", ["a"], extra_steps=[["b"]]) is not None
         assert _spec(db_path, "run-requeue-ok", ["a"], requeue_on_exit3=True) is not None

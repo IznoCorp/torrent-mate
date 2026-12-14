@@ -1,0 +1,163 @@
+"""The engine writes the three tables of ``app.db`` alone, and the history reads them (k9 P17a, DESIGN § 2.6).
+
+Red-first lines of PLAN P17:
+
+- a run, a decision and a destruction written by the engine alone, with ``personalscraper.app`` never
+  imported, are read by the history;
+- ``app.db`` held by another process delays a journal line and loses none;
+- a store older than the scripts (an engine run before the application opened it since a release) is
+  brought to the head by the writer, a store newer than the code is refused.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from personalscraper.core import app_store
+from personalscraper.core.app_store import AppStoreUnavailable, connect_for_write, ensure_app_schema
+from personalscraper.core.sqlite import SqliteSchemaNewerError
+
+# The child process writes with the engine's three writers only, then reports which modules it loaded.
+_ENGINE_ONLY = textwrap.dedent(
+    """
+    import json, sys
+    from pathlib import Path
+
+    from personalscraper.indexer.destructive_journal import record_destruction
+    from personalscraper.pipeline_history import PipelineRunWriter
+    from personalscraper.scraper.decision_writer import DecisionWriter
+
+    db = Path(sys.argv[1])
+    PipelineRunWriter(db).insert("run-engine", trigger="cli", dry_run=False, pid=1)
+    PipelineRunWriter(db).finalize("run-engine", "success")
+    DecisionWriter(db).upsert("/staging/Engine (2020)", "movie", "Engine", 2020, "ambiguous", "[]", "run-engine")
+    record_destruction(db, op="delete", path="/disk/Engine (2020)", actor="engine", run_uid="run-engine")
+    print(json.dumps(sorted(name for name in sys.modules if name.startswith("personalscraper.app."))))
+    """
+)
+
+
+def test_the_three_writes_of_the_engine_alone_are_read_by_the_history(tmp_path: Path) -> None:
+    """A process that never imports ``personalscraper.app`` creates ``app.db`` and writes the three tables."""
+    db = tmp_path / "app.db"
+
+    done = subprocess.run(  # noqa: S603 — fixed interpreter and script
+        [sys.executable, "-c", _ENGINE_ONLY, str(db)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PERSONALSCRAPER_ENV": "prod"},
+        timeout=120,
+    )
+
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == [], "the engine loaded the application layer"
+    # The history is read by the application's reader, here in the test process.
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415 — after the child ran
+
+    with RunHistoryIndex(db).reader() as reader:
+        assert reader.run_outcome("run-engine") == "success"
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("SELECT staging_path, status FROM scrape_decision").fetchall() == [
+            ("/staging/Engine (2020)", "pending")
+        ]
+        assert conn.execute("SELECT op, path, actor, run_uid FROM destructive_op").fetchall() == [
+            ("delete", "/disk/Engine (2020)", "engine", "run-engine")
+        ]
+    finally:
+        conn.close()
+
+
+def test_a_store_held_by_another_process_delays_a_journal_line_and_loses_none(tmp_path: Path) -> None:
+    """The write waits for the holder's lock (busy_timeout) and lands once it is released."""
+    from personalscraper.indexer.destructive_journal import list_recent, record_destruction  # noqa: PLC0415
+
+    db = tmp_path / "app.db"
+    ensure_app_schema(db)
+    holder = sqlite3.connect(db, isolation_level=None, check_same_thread=False)
+    holder.execute("BEGIN EXCLUSIVE")
+    started = time.monotonic()
+
+    def release() -> None:
+        time.sleep(0.6)
+        holder.execute("ROLLBACK")
+
+    threading.Thread(target=release).start()
+    record_destruction(db, op="delete", path="/disk/Held (2021)", actor="engine")
+    waited = time.monotonic() - started
+    holder.close()
+
+    assert waited >= 0.5, "the write did not wait for the lock"
+    assert [row["path"] for row in list_recent(db)] == ["/disk/Held (2021)"]
+
+
+def test_an_older_store_is_brought_to_the_head_by_the_writer(tmp_path: Path) -> None:
+    """A store at 25 (before this release) takes migration 026 when the engine writes first."""
+    db = tmp_path / "app.db"
+    ensure_app_schema(db)
+    conn = sqlite3.connect(db)
+    for table in ("pipeline_run", "scrape_decision", "destructive_op"):
+        conn.execute(f"DROP TABLE {table}")  # noqa: S608 — fixed names
+    conn.execute("PRAGMA user_version = 25")
+    conn.execute("DELETE FROM schema_version WHERE version = 26") if _has_schema_version(conn) else None
+    conn.commit()
+    conn.close()
+    app_store._AT_HEAD.discard(db)  # noqa: SLF001 — a fresh process has probed nothing
+
+    writer = connect_for_write(db)
+    try:
+        assert writer.execute("PRAGMA user_version").fetchone()[0] == 26
+        assert writer.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0] == 0
+    finally:
+        writer.close()
+
+
+def _has_schema_version(conn: sqlite3.Connection) -> bool:
+    """Tell whether the store keeps a ``schema_version`` audit table.
+
+    Args:
+        conn: An open connection.
+
+    Returns:
+        ``True`` when the table exists.
+    """
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'schema_version'").fetchone() is not None
+
+
+def test_a_store_newer_than_the_code_is_refused_untouched(tmp_path: Path) -> None:
+    """A store at 24 above no script... here: above the head, the writer refuses and writes nothing."""
+    db = tmp_path / "app.db"
+    ensure_app_schema(db)
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA user_version = 999")
+    conn.commit()
+    conn.close()
+    before = db.read_bytes()
+    app_store._AT_HEAD.discard(db)  # noqa: SLF001
+
+    with pytest.raises((SqliteSchemaNewerError, AppStoreUnavailable)):
+        connect_for_write(db)
+
+    assert db.read_bytes() == before
+
+
+def test_a_missing_store_is_created_once_at_the_head(tmp_path: Path) -> None:
+    """The writer creates a missing ``app.db`` at the head, never an empty file."""
+    db = tmp_path / "data" / "app.db"
+
+    conn = connect_for_write(db)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == app_store._head()  # noqa: SLF001
+        assert conn.execute("SELECT COUNT(*) FROM pipeline_run").fetchone()[0] == 0
+    finally:
+        conn.close()

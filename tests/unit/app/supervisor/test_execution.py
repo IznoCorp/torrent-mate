@@ -18,9 +18,10 @@ from rich.console import Console
 
 from personalscraper.app.supervisor.execution import rescrape_item
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import t
 from personalscraper.indexer import migrations
-from personalscraper.indexer.db import IndexerInvalidPathError, apply_migrations
+from personalscraper.indexer.db import IndexerInvalidPathError, ensure_library_schema
 from personalscraper.maintenance.rescraper import LibraryRescrapeResult
 
 
@@ -39,10 +40,9 @@ def _run_rows(db_path: Path) -> list[tuple[str, str, str | None]]:
 def test_an_item_that_is_not_found_leaves_its_run_row_as_an_error(test_config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A failed repair is recorded ``error`` on a self-owned row (CLI / cron), not ``success``."""
     monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
-    db_path = test_config.indexer.db_path
+    db_path = test_config.app_db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db_path) as conn:
-        apply_migrations(conn, Path(migrations.__file__).parent)
+    ensure_app_schema(db_path)
 
     code = rescrape_item(
         test_config,
@@ -61,8 +61,8 @@ def _migrated_index(test_config) -> Path:
     """Create the configured indexer DB, migrated, and return its path."""
     db_path = test_config.indexer.db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db_path) as conn:
-        apply_migrations(conn, Path(migrations.__file__).parent)
+    ensure_library_schema(db_path)
+    ensure_app_schema(test_config.app_db_path)
     return db_path
 
 
@@ -125,7 +125,7 @@ def test_an_index_that_cannot_be_opened_returns_1_and_records_an_error(
     )
 
     assert code == 1
-    assert _run_rows(db_path) == [("library-rescrape-item", "error", "1")]
+    assert _run_rows(test_config.app_db_path) == [("library-rescrape-item", "error", "1")]
     # An item that is merely not found leaves the same row: the open-failure label tells the two apart.
     assert t("cli_library.analyze.open_failed_label") in output.getvalue()
 

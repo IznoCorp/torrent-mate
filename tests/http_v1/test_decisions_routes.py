@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
@@ -19,7 +18,6 @@ import pytest
 from _repo_paths import CONTRACT
 from fastapi.testclient import TestClient
 
-import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.decisions import search as search_module
 from personalscraper.app.services import AppServices
@@ -27,7 +25,7 @@ from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelI
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
-from personalscraper.indexer.db import apply_migrations
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
 
@@ -54,7 +52,7 @@ _FOUND: Final = [DecisionCandidate(provider="tmdb", provider_id=438631, title="D
 
 @pytest.fixture
 def test_config(test_config: Config) -> Config:
-    """The synthetic config, its staging directories created and its ``library.db`` migrated.
+    """The synthetic config, its staging directories created and its ``app.db`` migrated.
 
     Args:
         test_config: The synthetic config.
@@ -64,14 +62,8 @@ def test_config(test_config: Config) -> Config:
     """
     for entry in test_config.staging_dirs:
         (test_config.paths.staging_dir / folder_name(entry)).mkdir(parents=True, exist_ok=True)
-    library = test_config.indexer.db_path
-    assert library is not None
-    library.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(library))
-    try:
-        apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-    finally:
-        conn.close()
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
     return test_config
 
 
@@ -143,14 +135,13 @@ def _pending(config: Config, folder: Path) -> int:
     """File a pending decision on a folder, as the scrape does.
 
     Args:
-        config: The config whose ``library.db`` holds it.
+        config: The config whose ``app.db`` holds it.
         folder: The folder.
 
     Returns:
         Its id.
     """
-    assert config.indexer.db_path is not None
-    decision_id = DecisionWriter(config.indexer.db_path).upsert(
+    decision_id = DecisionWriter(config.app_db_path).upsert(
         folder, "movie", "Dune", 2021, "mid_band", _CANDIDATES, "run-1"
     )
     assert decision_id is not None
@@ -161,15 +152,14 @@ def _resolved(config: Config, folder: Path) -> int:
     """File a decision on a folder and resolve it as the operator, on the first candidate.
 
     Args:
-        config: The config whose ``library.db`` holds it.
+        config: The config whose ``app.db`` holds it.
         folder: The folder.
 
     Returns:
         Its id.
     """
     decision_id = _pending(config, folder)
-    assert config.indexer.db_path is not None
-    assert DecisionWriter(config.indexer.db_path).resolve(decision_id, "tmdb", 438631, via="pick")
+    assert DecisionWriter(config.app_db_path).resolve(decision_id, "tmdb", 438631, via="pick")
     return decision_id
 
 
@@ -664,9 +654,8 @@ class TestCandidateYear:
     ) -> None:
         """``year`` is served ``null``, and the contract declares it so: required, an integer or null."""
         folder, _ = _movie_folder(test_config)
-        assert test_config.indexer.db_path is not None
         yearless = json.dumps([{"provider": "tmdb", "provider_id": 7, "title": "Dune", "score": 0.5}])
-        DecisionWriter(test_config.indexer.db_path).upsert(folder, "movie", "Dune", None, "mid_band", yearless, "run-1")
+        DecisionWriter(test_config.app_db_path).upsert(folder, "movie", "Dune", None, "mid_band", yearless, "run-1")
 
         [pending] = v1_client(rights=_READER).get("/decisions/").json()["pending"]
 

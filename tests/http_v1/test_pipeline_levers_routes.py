@@ -14,7 +14,6 @@ import json
 import signal
 import sqlite3
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -244,13 +243,13 @@ class TestReadPipeline:
     def test_an_unreadable_library_is_unavailable(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
-        """``library.db`` present but no database: 503 ``library.unavailable``, never a run-less ``last``."""
-        assert test_config.indexer.db_path is not None
-        index = Path(test_config.indexer.db_path)
-        index.parent.mkdir(parents=True, exist_ok=True)
-        index.write_bytes(b"not a database, " * 64)
+        """The run history unreadable (no ``pipeline_run``): 503 ``library.unavailable``, never a run-less ``last``."""
+        client = v1_client(rights=_VIEW)
+        with sqlite3.connect(str(test_config.app_db_path)) as conn:
+            conn.execute("DROP TABLE pipeline_run")
+        conn.close()
 
-        response = v1_client(rights=_VIEW).get("/pipeline/status")
+        response = client.get("/pipeline/status")
 
         assert response.status_code == 503
         assert response.json()["code"] == "library.unavailable"
@@ -259,8 +258,7 @@ class TestReadPipeline:
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
         """``last`` reads ``pipeline_run``: the newest settled pipeline row, as facts (row 106, D-L08-5)."""
-        assert test_config.indexer.db_path is not None
-        writer = PipelineRunWriter(Path(test_config.indexer.db_path))
+        writer = PipelineRunWriter(test_config.app_db_path)
         writer.insert("run-old", trigger="cli", dry_run=False, pid=1)
         writer.finalize("run-old", "error")
         writer.insert("run-new", trigger="completion", dry_run=False, pid=1)
@@ -316,8 +314,7 @@ class TestReadPipeline:
         The start and the end are written apart, and the four counts differ: a ``when`` read off the end, a
         duration of zero or two counts swapped each fails.
         """
-        assert test_config.indexer.db_path is not None
-        index = Path(test_config.indexer.db_path)
+        index = test_config.app_db_path
         writer = PipelineRunWriter(index)
         writer.insert("run-1", trigger="cli", dry_run=False, pid=1)
         writer.update_step(
@@ -352,8 +349,7 @@ class TestReadPipeline:
         A count spelled as a string or a boolean, a status that is no string, ``counts`` a list or holding
         non-integers: each is no fact, and the read still answers.
         """
-        assert test_config.indexer.db_path is not None
-        index = Path(test_config.indexer.db_path)
+        index = test_config.app_db_path
         writer = PipelineRunWriter(index)
         writer.insert("run-1", trigger="cli", dry_run=False, pid=1)
         writer.finalize("run-1", "success")

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.run_reaper import ReapedRun, reap_stale_runs
 
@@ -25,9 +25,9 @@ LIVE_PID = 222
 
 @pytest.fixture
 def db(tmp_path: Path) -> Path:
-    """An empty library store at the current schema (the writer reads it through the library view)."""
-    path = tmp_path / "library.db"
-    ensure_library_schema(path)
+    """An empty ``app.db`` at the current schema (the writer reads it through the run-history view)."""
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
     return path
 
 
@@ -131,7 +131,7 @@ class TestReapStaleRuns:
         assert reap_stale_runs(db, pid_alive=_alive(set())) == []
 
     def test_a_missing_store_is_not_created_nor_raised_on(self, tmp_path: Path) -> None:
-        """No library.db (fresh clone, tests): nothing to do, no empty file left behind."""
+        """No app.db (fresh clone, tests): nothing to do, no empty file left behind."""
         missing = tmp_path / "nope.db"
 
         assert reap_stale_runs(missing, pid_alive=_alive(set())) == []

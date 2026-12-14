@@ -165,16 +165,16 @@ class TestReapStaleRuns:
 
     @staticmethod
     def _state(db_path: Path) -> MagicMock:
-        """A CLI state whose config points the indexer at ``db_path``."""
+        """A CLI state whose config points ``app_db_path`` at ``db_path``."""
         state = MagicMock()
-        state.config.indexer.db_path = db_path
+        state.config.app_db_path = db_path
         return state
 
     def test_it_closes_the_rows_of_gone_processes_and_counts_them(self, tmp_path: Path) -> None:
         """Rows the reaper closed are counted for the report."""
         from personalscraper.run_reaper import ReapedRun
 
-        db = tmp_path / "library.db"
+        db = tmp_path / "app.db"
         db.write_bytes(b"")
         reaped = [ReapedRun(run_uid="a", pid=1)]
         with patch("personalscraper.run_reaper.reap_stale_runs", return_value=reaped) as sweep:
@@ -183,14 +183,14 @@ class TestReapStaleRuns:
 
     def test_a_failing_sweep_is_swallowed(self, tmp_path: Path) -> None:
         """Housekeeping never crashes the health check."""
-        db = tmp_path / "library.db"
+        db = tmp_path / "app.db"
         with patch("personalscraper.run_reaper.reap_stale_runs", side_effect=RuntimeError("boom")):
             assert hc._reap_stale_runs(self._state(db)) == 0
 
     def test_a_config_without_a_db_path_is_skipped(self) -> None:
-        """No indexer DB configured: nothing to sweep."""
+        """No ``app.db`` configured: nothing to sweep."""
         state = MagicMock()
-        state.config.indexer.db_path = None
+        state.config.app_db_path = None
         assert hc._reap_stale_runs(state) == 0
 
     def test_the_command_sweeps_and_a_reap_is_not_an_anomaly(self, tmp_path: Path) -> None:
@@ -200,10 +200,10 @@ class TestReapStaleRuns:
         from typer.testing import CliRunner
 
         from personalscraper.cli import app
-        from personalscraper.indexer.db import ensure_library_schema
+        from personalscraper.core.app_store import ensure_app_schema
 
-        db = tmp_path / "library.db"
-        ensure_library_schema(db)
+        db = tmp_path / "app.db"
+        ensure_app_schema(db)
         conn = sqlite3.connect(str(db), isolation_level=None)
         conn.execute(
             "INSERT INTO pipeline_run (run_uid, trigger, started_at, outcome, steps_json, pid, kind, command)"
@@ -211,7 +211,7 @@ class TestReapStaleRuns:
         )
         conn.close()
         config = MagicMock()
-        config.indexer.db_path = db
+        config.app_db_path = db
         config.paths.data_dir = tmp_path
         with (
             patch.object(hc, "_check_daemons", return_value=[]),
