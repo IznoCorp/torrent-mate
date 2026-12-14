@@ -760,7 +760,7 @@ class EngineKernels:
         folder = _required(medium)
         result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
-            raise RungRefused(f"verify {result.status}: {'; '.join(result.errors)}")
+            raise RungRefused(f"verify {result.status}: {'; '.join(result.error_codes)}")
         self._follow(folder, result.media_path)
         return result.media_path
 
@@ -825,7 +825,7 @@ class EngineKernels:
 
         verified = verify_one(_required(medium), self.settings, self.config, fix=False, event_bus=self.event_bus)
         if verified.status not in _DISPATCHABLE:
-            raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.errors)}")
+            raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.error_codes)}")
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(self.event_bus, self.acquire)
         try:

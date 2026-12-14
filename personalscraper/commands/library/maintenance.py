@@ -15,7 +15,7 @@ from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.unread import Unread
-from personalscraper.i18n import format_decimal, t
+from personalscraper.i18n import format_decimal, t, t_code
 
 
 @app.command("library-verify", help=t("cli_library.maintenance.verify_help"))
@@ -394,7 +394,8 @@ def library_validate(
                 # Rich would read a bare ``[group]`` as a style tag and drop it from the row.
                 f"  {spec.name:<34} {escape(f'[{spec.group}]')} "
                 f"{spec.default_severity.value:<7} {fix_label:<8} {idx_label:<9} "
-                f"{spec.description}"
+                # ``tag`` is the one placeholder a description holds (an XML tag the catalogue cannot carry).
+                f"{t_code('cli_verify.description', spec.name, tag='<streamdetails>')}"
             )
             console.print(row)
         raise typer.Exit(0)

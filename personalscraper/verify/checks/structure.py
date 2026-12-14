@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.core.completeness import media_completeness
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename
+from personalscraper.i18n import t
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import parse_title_year
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
@@ -60,10 +61,10 @@ class VideoPresent:
         """
         if ctx.media_type == "movie":
             video_files = _find_video_files(ctx.media_dir)
-            message = "" if video_files else "No video file found"
+            message = "" if video_files else t("cli_verify.video_present.none_movie")
         else:
             video_files = _find_video_files_recursive(ctx.media_dir)
-            message = "" if video_files else "No video files found"
+            message = "" if video_files else t("cli_verify.video_present.none_tvshow")
         return [
             CheckResult(
                 name="video_present",
@@ -106,7 +107,9 @@ class NotSample:
                 name="not_sample",
                 passed=not is_sample,
                 severity=Severity.WARNING,
-                message=f"Largest video is {largest // (1024 * 1024)} MB (possible sample)" if is_sample else "",
+                message=(
+                    t("cli_verify.not_sample.possible_sample", size=largest // (1024 * 1024)) if is_sample else ""
+                ),
             )
         ]
 
@@ -137,7 +140,11 @@ class NoEmptyDirs:
                 name="no_empty_dirs",
                 passed=len(empty_dirs) == 0,
                 severity=Severity.ERROR,
-                message=f"Empty subdirs: {', '.join(d.name for d in empty_dirs[:3])}" if empty_dirs else "",
+                message=(
+                    t("cli_verify.no_empty_dirs.found", names=", ".join(d.name for d in empty_dirs[:3]))
+                    if empty_dirs
+                    else ""
+                ),
                 fixable=True,
             )
         ]
@@ -210,7 +217,7 @@ class SeasonStructure:
                 name="season_structure",
                 passed=has_episodes_in_seasons,
                 severity=Severity.ERROR,
-                message="" if has_episodes_in_seasons else "No Saison XX/ with properly named episodes",
+                message="" if has_episodes_in_seasons else t("cli_verify.season_structure.none"),
             )
         ]
 
@@ -246,7 +253,11 @@ class EpisodeRenamed:
                 name="episode_renamed",
                 passed=len(unrenamed) == 0,
                 severity=Severity.ERROR,
-                message=f"Unrenamed episodes: {', '.join(f.name for f in unrenamed[:3])}" if unrenamed else "",
+                message=(
+                    t("cli_verify.episode_renamed.found", names=", ".join(f.name for f in unrenamed[:3]))
+                    if unrenamed
+                    else ""
+                ),
             )
         ]
 
@@ -294,7 +305,7 @@ class MovieVideoRenamed:
                 name="movie_video_renamed",
                 passed=passed,
                 severity=Severity.ERROR,
-                message="" if passed else f"Movie video not renamed to canonical '{title}' stem",
+                message="" if passed else t("cli_verify.movie_video_renamed.not_renamed", title=title),
             )
         ]
 
@@ -331,8 +342,10 @@ class RootVideoFiles:
         )
         if root_videos:
             names = ", ".join(f.name for f in root_videos[:3])
-            suffix = f" (+{len(root_videos) - 3} more)" if len(root_videos) > 3 else ""
-            message = f"Unprocessed video files at root: {names}{suffix}"
+            if len(root_videos) > 3:
+                message = t("cli_verify.root_video_files.found_more", names=names, more=len(root_videos) - 3)
+            else:
+                message = t("cli_verify.root_video_files.found", names=names)
         else:
             message = ""
         return [
@@ -376,8 +389,10 @@ class NoArchiveFiles:
         archives = sorted(f for f in ctx.media_dir.rglob("*") if f.is_file() and is_archive_filename(f.name))
         if archives:
             names = ", ".join(f.name for f in archives[:3])
-            suffix = f" (+{len(archives) - 3} more)" if len(archives) > 3 else ""
-            message = f"Un-extracted archives present: {names}{suffix}"
+            if len(archives) > 3:
+                message = t("cli_verify.no_archive_files.found_more", names=names, more=len(archives) - 3)
+            else:
+                message = t("cli_verify.no_archive_files.found", names=names)
         else:
             message = ""
         return [

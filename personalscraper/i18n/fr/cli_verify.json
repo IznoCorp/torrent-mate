@@ -1,0 +1,110 @@
+{
+  "nfo_present": {
+    "not_found_movie": "NFO introuvable : {{name}}",
+    "not_found_tvshow": "tvshow.nfo introuvable",
+    "missing_from_index": "NFO manquant (d'après l'index)"
+  },
+  "nfo_valid": {
+    "movie_incomplete": "NFO sans {{title_tag}} ou sans {{year_tag}}",
+    "tvshow_invalid": "tvshow.nfo invalide ou sans {{title_tag}}",
+    "invalid_from_index": "NFO invalide (d'après l'index)"
+  },
+  "nfo_ids": {
+    "movie_missing": "Identifiants manquants : tmdb={{tmdb}}, imdb={{imdb}}",
+    "tvshow_missing": "Aucun uniqueid TVDB ni TMDB"
+  },
+  "episode_nfo": {
+    "none_found": "Aucun fichier NFO d'épisode trouvé"
+  },
+  "episode_canonical_uniqueid_present": {
+    "missing": "{{tag}} manquant sur : {{names}}"
+  },
+  "episode_xref_secondary_id_present": {
+    "missing": "{{tag}} de référence croisée manquant sur : {{names}} ; envisagez '{{command}}'"
+  },
+  "episode_xref_imdb_id_present": {
+    "missing": "uniqueid IMDb manquant sur : {{names}}"
+  },
+  "streamdetails": {
+    "missing": "Aucun {{tag}} dans le NFO"
+  },
+  "poster_present": {
+    "not_found_movie": "Affiche introuvable : {{name}}",
+    "not_found_tvshow": "poster.jpg introuvable",
+    "missing_from_index": "Affiche manquante (d'après l'index)"
+  },
+  "artwork_landscape": {
+    "not_found_movie": "Visuel horizontal introuvable : {{name}}",
+    "not_found_tvshow": "landscape.jpg introuvable",
+    "missing_from_index": "Visuel horizontal manquant (d'après l'index)"
+  },
+  "season_posters": {
+    "missing": "{{name}} manquant"
+  },
+  "no_duplicate_videos": {
+    "several": "Plusieurs fichiers vidéo à la racine : {{files}}"
+  },
+  "dir_naming": {
+    "movie_mismatch": "Le nom de dossier '{{name}}' ne respecte pas le format 'Title (Year)'",
+    "tvshow_mismatch": "'{{name}}' ne respecte pas le format 'Title (Year)'"
+  },
+  "category": {
+    "undetermined": "Impossible de déterminer la catégorie à partir des genres"
+  },
+  "ntfs_safe_names": {
+    "found": "Noms de fichiers interdits sur NTFS : {{names}}",
+    "found_more": "Noms de fichiers interdits sur NTFS : {{names}} (+{{more}} de plus)"
+  },
+  "video_present": {
+    "none_movie": "Aucun fichier vidéo trouvé",
+    "none_tvshow": "Aucun fichier vidéo trouvé dans la série"
+  },
+  "not_sample": {
+    "possible_sample": "La plus grosse vidéo fait {{size}} Mo (échantillon possible)"
+  },
+  "no_empty_dirs": {
+    "found": "Sous-dossiers vides : {{names}}"
+  },
+  "season_structure": {
+    "none": "Aucun dossier Saison XX/ avec des épisodes correctement nommés"
+  },
+  "episode_renamed": {
+    "found": "Épisodes non renommés : {{names}}"
+  },
+  "movie_video_renamed": {
+    "not_renamed": "La vidéo du film n'est pas renommée selon le nom canonique '{{title}}'"
+  },
+  "root_video_files": {
+    "found": "Fichiers vidéo non traités à la racine : {{names}}",
+    "found_more": "Fichiers vidéo non traités à la racine : {{names}} (+{{more}} de plus)"
+  },
+  "no_archive_files": {
+    "found": "Archives non extraites présentes : {{names}}",
+    "found_more": "Archives non extraites présentes : {{names}} (+{{more}} de plus)"
+  },
+  "description": {
+    "category": "La catégorie doit pouvoir se déduire des genres du NFO",
+    "ntfs_safe_names": "Les noms de fichiers doivent être sûrs sur NTFS",
+    "nfo_present": "Le fichier NFO doit être présent",
+    "nfo_valid": "Le NFO doit contenir les champs requis",
+    "nfo_ids": "Le NFO doit contenir les identifiants externes requis",
+    "episode_nfo": "Au moins quelques épisodes devraient avoir un fichier NFO",
+    "episode_canonical_uniqueid_present": "Chaque NFO d'épisode doit porter l'uniqueid canonique",
+    "episode_xref_secondary_id_present": "Les épisodes devraient porter l'uniqueid secondaire (de référence croisée)",
+    "episode_xref_imdb_id_present": "Les épisodes devraient porter un uniqueid IMDb",
+    "streamdetails": "Le NFO devrait contenir un bloc {{tag}}",
+    "poster_present": "L'affiche doit être présente",
+    "artwork_landscape": "Le visuel horizontal devrait être présent",
+    "season_posters": "Chaque saison devrait avoir une affiche de saison",
+    "no_duplicate_videos": "La racine d'un film doit contenir au plus une vidéo principale",
+    "dir_naming": "Le dossier doit être nommé 'Title (Year)'",
+    "video_present": "Au moins un fichier vidéo doit être présent",
+    "not_sample": "La plus grosse vidéo ne doit pas ressembler à un échantillon",
+    "no_empty_dirs": "Aucun sous-dossier vide n'est permis",
+    "season_structure": "Les dossiers de saison doivent contenir des épisodes correctement nommés",
+    "episode_renamed": "Toutes les vidéos des dossiers de saison doivent suivre le motif SxxExx",
+    "movie_video_renamed": "La vidéo du film doit être renommée selon le nom canonique {Title}",
+    "root_video_files": "Aucun fichier vidéo non traité à la racine de la série",
+    "no_archive_files": "Aucune archive non extraite (.rar/.r00/.zip/.7z) n'est permise"
+  }
+}

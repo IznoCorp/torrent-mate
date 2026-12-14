@@ -643,7 +643,7 @@ class TestTheEngineCodes:
         run_verify(Settings(), verify_config, event_bus=bus)
 
         [event] = done
-        assert (event.status, event.errors, event.error_codes) == ("blocked", ["unreadable"], ["verify_error"])
+        assert (event.status, event.errors, event.error_codes) == ("blocked", ["verify_error"], ["verify_error"])
 
     def test_the_batch_verify_event_carries_the_failed_checks_codes(self, verify_config: Config) -> None:
         """``run_verify`` over an unscraped movie: its ``VerifyItemDone`` names each blocking error by its code."""

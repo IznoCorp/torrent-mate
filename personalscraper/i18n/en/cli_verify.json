@@ -1,0 +1,110 @@
+{
+  "nfo_present": {
+    "not_found_movie": "NFO not found: {{name}}",
+    "not_found_tvshow": "tvshow.nfo not found",
+    "missing_from_index": "NFO missing (from index)"
+  },
+  "nfo_valid": {
+    "movie_incomplete": "NFO missing {{title_tag}} or {{year_tag}}",
+    "tvshow_invalid": "tvshow.nfo invalid or missing {{title_tag}}",
+    "invalid_from_index": "NFO invalid (from index)"
+  },
+  "nfo_ids": {
+    "movie_missing": "Missing IDs: tmdb={{tmdb}}, imdb={{imdb}}",
+    "tvshow_missing": "No TVDB or TMDB uniqueid"
+  },
+  "episode_nfo": {
+    "none_found": "No episode NFO files found"
+  },
+  "episode_canonical_uniqueid_present": {
+    "missing": "Missing {{tag}} on: {{names}}"
+  },
+  "episode_xref_secondary_id_present": {
+    "missing": "Missing xref {{tag}} on: {{names}}; consider '{{command}}'"
+  },
+  "episode_xref_imdb_id_present": {
+    "missing": "Missing IMDb uniqueid on: {{names}}"
+  },
+  "streamdetails": {
+    "missing": "No {{tag}} in NFO"
+  },
+  "poster_present": {
+    "not_found_movie": "Poster not found: {{name}}",
+    "not_found_tvshow": "poster.jpg not found",
+    "missing_from_index": "Poster missing (from index)"
+  },
+  "artwork_landscape": {
+    "not_found_movie": "Landscape not found: {{name}}",
+    "not_found_tvshow": "landscape.jpg not found",
+    "missing_from_index": "Landscape missing (from index)"
+  },
+  "season_posters": {
+    "missing": "Missing {{name}}"
+  },
+  "no_duplicate_videos": {
+    "several": "Multiple video files at root: {{files}}"
+  },
+  "dir_naming": {
+    "movie_mismatch": "Directory name '{{name}}' doesn't match 'Title (Year)' format",
+    "tvshow_mismatch": "'{{name}}' doesn't match 'Title (Year)'"
+  },
+  "category": {
+    "undetermined": "Cannot determine category from genres"
+  },
+  "ntfs_safe_names": {
+    "found": "NTFS-illegal filenames: {{names}}",
+    "found_more": "NTFS-illegal filenames: {{names}} (+{{more}} more)"
+  },
+  "video_present": {
+    "none_movie": "No video file found",
+    "none_tvshow": "No video files found"
+  },
+  "not_sample": {
+    "possible_sample": "Largest video is {{size}} MB (possible sample)"
+  },
+  "no_empty_dirs": {
+    "found": "Empty subdirs: {{names}}"
+  },
+  "season_structure": {
+    "none": "No Saison XX/ with properly named episodes"
+  },
+  "episode_renamed": {
+    "found": "Unrenamed episodes: {{names}}"
+  },
+  "movie_video_renamed": {
+    "not_renamed": "Movie video not renamed to canonical '{{title}}' stem"
+  },
+  "root_video_files": {
+    "found": "Unprocessed video files at root: {{names}}",
+    "found_more": "Unprocessed video files at root: {{names}} (+{{more}} more)"
+  },
+  "no_archive_files": {
+    "found": "Un-extracted archives present: {{names}}",
+    "found_more": "Un-extracted archives present: {{names}} (+{{more}} more)"
+  },
+  "description": {
+    "category": "Category must be resolvable from NFO genres",
+    "ntfs_safe_names": "Filenames must be NTFS-safe",
+    "nfo_present": "NFO file must be present",
+    "nfo_valid": "NFO must contain required fields",
+    "nfo_ids": "NFO must contain required external IDs",
+    "episode_nfo": "At least some episodes should have NFO files",
+    "episode_canonical_uniqueid_present": "Every episode NFO must carry the canonical uniqueid",
+    "episode_xref_secondary_id_present": "Episodes should carry the secondary (xref) uniqueid",
+    "episode_xref_imdb_id_present": "Episodes should carry an IMDb uniqueid",
+    "streamdetails": "NFO should contain a {{tag}} block",
+    "poster_present": "Poster artwork must be present",
+    "artwork_landscape": "Landscape artwork should be present",
+    "season_posters": "Each season should have a season poster",
+    "no_duplicate_videos": "Movie root must hold at most one feature video",
+    "dir_naming": "Directory must be named 'Title (Year)'",
+    "video_present": "At least one video file must be present",
+    "not_sample": "Largest video must not look like a sample",
+    "no_empty_dirs": "No empty subdirectories allowed",
+    "season_structure": "Season directories must contain properly named episodes",
+    "episode_renamed": "All season-dir videos must match SxxExx pattern",
+    "movie_video_renamed": "Movie video must be renamed to the canonical {Title} stem",
+    "root_video_files": "No unprocessed video files at the show root",
+    "no_archive_files": "No un-extracted archive files (.rar/.r00/.zip/.7z) allowed"
+  }
+}

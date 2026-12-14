@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from personalscraper.conf.classifier import classify_from_nfo
+from personalscraper.i18n import t
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.nfo import _movie_nfo_path, _tvshow_nfo_path
 from personalscraper.verify.checks.registry import register_check
@@ -57,6 +58,6 @@ class Category:
                 name="category",
                 passed=category is not None,
                 severity=Severity.ERROR,
-                message="" if category else "Cannot determine category from genres",
+                message="" if category else t("cli_verify.category.undetermined"),
             )
         ]

@@ -136,7 +136,7 @@ def run_verify(
             "verify_item_done",
             item=r.media_path.name,
             status=r.status,
-            errors=list(r.errors),
+            error_codes=list(r.error_codes),
             checks_passed=r.checks_passed,
             checks_total=r.checks_total,
         )
@@ -146,7 +146,7 @@ def run_verify(
             VerifyItemDone(
                 item=r.media_path.name,
                 status=r.status,
-                errors=list(r.errors),
+                errors=list(r.error_codes),
                 checks_passed=r.checks_passed,
                 checks_total=r.checks_total,
                 error_codes=list(r.error_codes),
@@ -213,7 +213,7 @@ def verify_one(
         "verify_item_done",
         item=result.media_path.name,
         status=result.status,
-        errors=list(result.errors),
+        error_codes=list(result.error_codes),
         checks_passed=result.checks_passed,
         checks_total=result.checks_total,
     )
@@ -221,7 +221,7 @@ def verify_one(
         VerifyItemDone(
             item=result.media_path.name,
             status=result.status,
-            errors=list(result.errors),
+            errors=list(result.error_codes),
             checks_passed=result.checks_passed,
             checks_total=result.checks_total,
             error_codes=list(result.error_codes),
@@ -236,8 +236,8 @@ def _build_verify_details(results: list[VerifyResult]) -> VerifyDetails:
     """Build the typed :class:`VerifyDetails` payload from verify results.
 
     Partitions by status: ``valid`` → ``verified`` (names), ``fixed`` →
-    ``fixed`` (names), ``blocked`` → one :class:`VerifyIssue` per error
-    (``code="blocked"``, ``message`` = the error string).
+    ``fixed`` (names), ``blocked`` → one :class:`VerifyIssue` per failed check
+    (``code`` = the failed check's code, no message: a sentence is worded in the process's language).
 
     Args:
         results: Per-item verify results from the Verifier.
@@ -253,8 +253,7 @@ def _build_verify_details(results: list[VerifyResult]) -> VerifyDetails:
         elif r.status == "fixed":
             details.fixed.append(name)
         elif r.status == "blocked":
-            for err in r.errors:
-                details.issues.append(VerifyIssue(path=name, code="blocked", message=err))
+            details.issues.extend(VerifyIssue(path=name, code=code) for code in dict.fromkeys(r.error_codes))
     return details
 
 
@@ -269,7 +268,7 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
       ``{status, category}``.
     * ``blocked`` → ``skip_count`` (NOT an error — content awaiting manual
       attention, already excluded from ``dispatchable``), also counted in
-      ``counts["blocked"]``; ``blocked`` event with ``{errors}``.
+      ``counts["blocked"]``; ``blocked`` event with ``{error_codes}``.
 
     ``error_count`` is never incremented (verify has no error terminal).
 
@@ -304,7 +303,7 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
             reason=StepReason(
                 StepReasonCode.VERIFY_BLOCKED, {"name": name, "checks": list(dict.fromkeys(r.error_codes))}
             ),
-            event_details={"errors": list(r.errors)},
+            event_details={"error_codes": list(r.error_codes)},
         )
         # skip_count also holds ordinary skips: the history needs the blocked media apart.
         report.counts["blocked"] = report.counts.get("blocked", 0) + 1

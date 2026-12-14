@@ -23,6 +23,7 @@ from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.verify.checks.base import CheckName
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _PACKAGE_ROOT = _REPO_ROOT / "personalscraper"
@@ -49,6 +50,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_reprise.left_behind": LeftBehind,
     "cli_reprise.refusal": Refusal,
     "cli_reasons": StepReasonCode,
+    "cli_verify.description": CheckName,
 }
 
 _MARKUP = ("**", "<", "[/", "[bold", "[cyan", "[red", "[green", "[yellow", "[dim")
@@ -267,7 +269,7 @@ def test_no_markup_in_the_words() -> None:
                 assert not any(marker in text for marker in _MARKUP), f"{language}/{namespace}.{key}: {text!r}"
 
 
-_CONVERTED_NAMESPACES = ("cli_core", "cli_failures", "cli_maintenance", "cli_trailers", "cli_web")
+_CONVERTED_NAMESPACES = ("cli_core", "cli_failures", "cli_maintenance", "cli_trailers", "cli_verify", "cli_web")
 
 
 def _orphan_keys(namespace: str, sources: list[str], coded: set[str]) -> list[str]:
@@ -381,6 +383,7 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
     ),
     "cli_trailers": frozenset({"column.type"}),
     "cli_maintenance": frozenset(),
+    "cli_verify": frozenset(),
     "cli_web": frozenset(),
     "cli_failures": frozenset(),
 }
@@ -389,8 +392,8 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
 def test_cli_catalogues_are_translated_not_copied() -> None:
     """The ``cli_*`` namespaces: no empty value, and every French one differs from its English one.
 
-    Covers ``cli_core``, ``cli_acquisition``, ``cli_library``, ``cli_trailers``, ``cli_web`` and
-    ``cli_maintenance``.
+    Covers ``cli_core``, ``cli_acquisition``, ``cli_library``, ``cli_trailers``, ``cli_web``,
+    ``cli_maintenance`` and ``cli_verify``.
 
     A French value left equal to its English source is an untranslated key; only the named
     exceptions above may read the same in both languages, and each of them must still be identical
