@@ -97,7 +97,8 @@ class TestExternalIdsRefresh:
         item_id = item_repo.upsert(conn, first)
 
         corrected = _row(external_ids_json='{"tmdb": {"series_id": "1420", "episode_id": null}}')
-        assert item_repo.upsert(conn, corrected) == item_id
+        # The scanner hands the folder's own row (found by its dispatch path): one folder, one film.
+        assert item_repo.upsert(conn, corrected, existing_id=item_id) == item_id
 
         stored = json.loads(
             conn.execute("SELECT external_ids_json FROM media_item WHERE id = ?", (item_id,)).fetchone()[0]
@@ -117,7 +118,7 @@ class TestExternalIdsRefresh:
         item_id = item_repo.upsert(conn, first)
 
         corrected = _row(external_ids_json='{"tmdb": {"series_id": "1420", "episode_id": null}}')
-        item_repo.upsert(conn, corrected)
+        item_repo.upsert(conn, corrected, existing_id=item_id)
 
         stored = json.loads(
             conn.execute("SELECT external_ids_json FROM media_item WHERE id = ?", (item_id,)).fetchone()[0]

@@ -333,6 +333,51 @@ def test_two_films_of_the_same_title_kind_and_year_are_two_rows(conn: sqlite3.Co
     assert count == 3
 
 
+def _movie_with_tmdb(title: str, year: int | None, tmdb: int) -> MediaItemRow:
+    """Return a movie row holding one TMDB id.
+
+    Args:
+        title: Display title.
+        year: Release year, or ``None``.
+        tmdb: The TMDB id.
+
+    Returns:
+        The row.
+    """
+    return _make_item(
+        title=title, year=year, external_ids_json=f'{{"tmdb": {{"series_id": "{tmdb}", "episode_id": null}}}}'
+    )
+
+
+def test_upsert_keeps_two_films_of_the_same_title_and_year_apart_by_their_ids(conn: sqlite3.Connection) -> None:
+    """Two films of one title and year with different TMDB ids are two rows, through ``upsert`` (K2).
+
+    The title path used to fold the second into the first: it matched on title, kind and year alone,
+    whatever the ids said. Two works whose provider names a different id are two works.
+    """
+    first = item_repo.upsert(conn, _movie_with_tmdb("Dune", 1984, 11))
+    second = item_repo.upsert(conn, _movie_with_tmdb("Dune", 1984, 22))
+
+    assert first != second
+    assert conn.execute("SELECT COUNT(*) FROM media_item WHERE title = 'Dune'").fetchone()[0] == 2
+
+
+def test_upsert_still_folds_a_rescan_of_the_same_film(conn: sqlite3.Connection) -> None:
+    """The same title, year and id is the same row: a rescan updates, it never doubles."""
+    first = item_repo.upsert(conn, _movie_with_tmdb("Dune", 1984, 11))
+    again = item_repo.upsert(conn, _movie_with_tmdb("Dune", 1984, 11))
+
+    assert first == again
+
+
+def test_upsert_folds_an_id_less_dispatch_re_index_into_the_row_it_names(conn: sqlite3.Connection) -> None:
+    """An incoming row with no id conflicts with nothing: the title path still finds its row."""
+    first = item_repo.upsert(conn, _movie_with_tmdb("Dune", 1984, 11))
+    again = item_repo.upsert(conn, _make_item(title="Dune", year=1984, external_ids_json="{}"))
+
+    assert first == again
+
+
 # ---------------------------------------------------------------------------
 # _canonical_title helper
 # ---------------------------------------------------------------------------
