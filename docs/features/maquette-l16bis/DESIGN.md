@@ -504,7 +504,7 @@ uploadedBytes, trend, alertThreshold, identifierRefusedSince, brokenObligations`
 | a 132-character name | real NAME, posed entry | `poseLongName`, on a real entry, the name of § 0.1 item 6 (RULINGS 7) |
 | an unlinked entry | posed | `poseUnlinked`, a real entry's `ids` removed, declared a derivation |
 | one entry, none | posed | the list reduced to one / emptied (the empty already exists) |
-| each engine state | posed | `stalled`, `paused`, `queued`, `errored` (its `errorReason`), `missing` on real entries |
+| each engine state | posed | `stalled`, `paused`, `queued`, `errored` (its `errorCode`), `missing` on real entries |
 
 ---
 

@@ -629,7 +629,7 @@ export function trackersStates(): NamedState[] {
       () =>
         oneCard(SEEDING_ENTRY, {
           state: "errored",
-          errorReason: "No space left on device",
+          errorCode: "local_error",
         }),
     ],
     [

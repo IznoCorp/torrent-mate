@@ -2922,8 +2922,8 @@ export interface components {
             sizeBytes: number;
             /** @description the time left to download, or null when none is running */
             etaSeconds: number | null;
-            /** @description why the client refuses it, or null */
-            errorReason: string | null;
+            /** @description why the client refuses it, as a code the interface words, or null — never the client's own text, which can carry a tracker URL */
+            errorCode: components["schemas"]["TorrentErrorCode"] | null;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
@@ -3376,6 +3376,11 @@ export interface components {
             /** @description whether « Ne plus partager ce titre » excluded the whole title from every future pass, on every tracker */
             titleExcluded: boolean;
         };
+        /**
+         * @description WHY THE DOWNLOAD CLIENT REFUSES A TORRENT, as a closed code the interface words in the account's language (`screens.torrents.errorReasons.<code>`): `client_error`, the client reports a generic error; `missing_files`, the payload vanished on disk; `local_error`, a local error of the daemon (disk, permissions); `tracker_error`, the tracker answered with an error; `other`, any other error number. The client's own text is never served: it can carry a tracker URL (and its passkey) and it is in the client's language; the backend logs it.
+         * @enum {string}
+         */
+        TorrentErrorCode: "client_error" | "missing_files" | "local_error" | "tracker_error" | "other";
         /** @description the engine's own bounds on a search, shown and never set here (Réglages sets them): the daily quota and the delay between two searches. The 3-day exclusion window governs the automatic sweep only and is never a bound on a hand-provoked search (F45). invented: no fixture exists for the cross-seed (L17 DESIGN § 2.3) */
         CrossSeedQuota: {
             /** @description searches spent today */

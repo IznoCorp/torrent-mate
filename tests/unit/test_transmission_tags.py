@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.api.torrent.transmission import _torrent_item
 
 
@@ -46,26 +47,26 @@ def test_labels_none():
     assert item.tags == []
 
 
-def test_no_error_has_no_error_reason():
-    """error=0 → error_reason=None (healthy torrent)."""
-    assert _torrent_item(_mock(error=0)).error_reason is None
+def test_no_error_has_no_error_code():
+    """error=0 → error_code=None (healthy torrent)."""
+    assert _torrent_item(_mock(error=0)).error_code is None
 
 
 def test_tracker_warning_is_not_surfaced_as_error():
     """error=1 (tracker warning) is transient — not surfaced as an error."""
-    assert _torrent_item(_mock(error=1, error_string="tracker warning")).error_reason is None
+    assert _torrent_item(_mock(error=1, error_string="tracker warning")).error_code is None
 
 
-def test_local_error_surfaces_error_string():
-    """error=3 (local error, data missing) → the daemon's errorString (§8).
+def test_local_error_surfaces_its_code():
+    """error=3 (local error, data missing) → the local_error code (§8).
 
     Red-on-old: get_by_hashes already requested error/errorString but the
     mapper dropped them, so a broken Transmission torrent looked healthy.
     """
     item = _torrent_item(_mock(error=3, error_string="No data found!"))
-    assert item.error_reason == "No data found!"
+    assert item.error_code is TorrentErrorCode.LOCAL_ERROR
 
 
-def test_error_without_string_falls_back_to_french():
-    """error=3 with an empty errorString → a French fallback reason."""
-    assert _torrent_item(_mock(error=3, error_string="")).error_reason == "Erreur locale (fichiers manquants ?)"
+def test_error_without_string_still_has_its_code():
+    """error=3 with an empty errorString → the same code: the string is not what is read."""
+    assert _torrent_item(_mock(error=3, error_string="")).error_code is TorrentErrorCode.LOCAL_ERROR
