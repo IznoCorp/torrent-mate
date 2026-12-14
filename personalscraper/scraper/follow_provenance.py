@@ -150,7 +150,7 @@ def resolve_followed_tvdb(
             if item.kind != "episode" or item.season is None or item.episode is None:
                 continue
             tvdb = item.media_ref.tvdb_id
-            if tvdb is None or item.followed_id is None:
+            if tvdb is None:
                 continue
             title = follow_titles.get(item.followed_id)
             if not title or not _title_matches(show_dir.name, title):

@@ -311,7 +311,8 @@ class WantedItem:
         kind: ``"movie"`` or ``"episode"``.
         status: Current acquisition state.
         enqueued_at: Unix epoch seconds when the item was enqueued.
-        followed_id: FK to followed_series row (optional when standalone).
+        followed_id: The ``followed_series`` rowid the row belongs to. Required since migration 038: a
+            follow is never deleted under its rows (it is marked removed), so no row is left without one.
         season: Season number (episodes only).
         episode: Episode number (episodes only).
         criteria_json: Nullable JSON for search criteria (RP3a).
@@ -385,7 +386,7 @@ class WantedItem:
     kind: WantedKind
     status: WantedStatus
     enqueued_at: int
-    followed_id: int | None = None
+    followed_id: int
     season: int | None = None
     episode: int | None = None
     criteria_json: str | None = None

@@ -548,9 +548,15 @@ def test_an_unscoped_instance_leaves_the_sandboxes_out(
 def test_a_standalone_wanted_row_keeps_the_torrents_name(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:
-    """A wanted row with no follow has no title of its own: the torrent's name stands, its ids are kept."""
+    """A wanted row whose follow holds no title has none of its own: the torrent's name stands, its ids are kept."""
     wanted_id = stores.seeding.wanted.add(
-        WantedItem(media_ref=MediaRef(tmdb_id=603), kind="movie", status="pending", enqueued_at=NOW)
+        WantedItem(
+            media_ref=MediaRef(tmdb_id=603),
+            kind="movie",
+            status="pending",
+            enqueued_at=NOW,
+            followed_id=stores.follow("", ref=MediaRef(tmdb_id=603), kind="movie"),
+        )
     )
     stores.seeding.wanted.mark_grabbed(wanted_id, HASH_A)
 

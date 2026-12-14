@@ -701,9 +701,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         ``active = 0`` for both) — is dropped from the queue, counted in
         :attr:`_PassQueue.paused` and logged ``acquire.service.follow_paused_skip``. The row
         itself is NOT written: it keeps its ``pending``/``available``/``searching`` status and
-        resumes with its follow. A row with no follow (``followed_id`` ``None``, or a follow
-        row that is gone) is untouched. The gate runs BEFORE ``limit``, so a capped pass
-        counts takeable rows only.
+        resumes with its follow. A row whose follow row is gone is untouched. The gate runs BEFORE
+        ``limit``, so a capped pass counts takeable rows only.
 
         Args:
             head: The pass's own queue (``list_pending`` or ``list_available``).
@@ -744,7 +743,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         takeable: list[WantedItem] = []
         paused = 0
         for item in queue:
-            fs = follow_map.get(item.followed_id) if item.followed_id is not None else None
+            fs = follow_map.get(item.followed_id)
             if fs is not None and not fs.active:
                 log.info("acquire.service.follow_paused_skip", wanted_id=item.id, followed_id=item.followed_id)
                 paused += 1
@@ -758,7 +757,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
     def _load_follow_map(self, queue: list[WantedItem]) -> dict[int, FollowedSeries]:
         """Load each queued item's followed series ONCE (DESIGN §7).
 
-        Each distinct non-``None`` ``followed_id`` is looked up once, so the
+        Each distinct ``followed_id`` is looked up once, so the
         per-item cadence resolution in :meth:`_cadence_for` is a dict hit rather
         than a store read.
 
@@ -770,7 +769,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         """
         follow_map: dict[int, FollowedSeries] = {}
         for item in queue:
-            if item.followed_id is not None and item.followed_id not in follow_map:
+            if item.followed_id not in follow_map:
                 fs = self._store.follow.get(item.followed_id)
                 if fs is not None:
                     follow_map[item.followed_id] = fs
@@ -792,7 +791,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         Returns:
             The effective :class:`Cadence` for this item.
         """
-        fs = follow_map.get(item.followed_id) if item.followed_id is not None else None
+        fs = follow_map.get(item.followed_id)
         override = None
         if fs is not None and fs.cadence_json is not None:
             override = cadence_from_json(fs.cadence_json)

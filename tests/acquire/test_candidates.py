@@ -382,7 +382,9 @@ def test_the_verdict_carries_the_ranking_the_grab_takes_from() -> None:
         ranking=RankingConfig(min_seeders=0),
         bandwidth=BandwidthConfig(),
     )
-    movie = WantedItem(media_ref=MediaRef(tmdb_id=1), kind="movie", status="searching", enqueued_at=1, id=1)
+    movie = WantedItem(
+        media_ref=MediaRef(tmdb_id=1), kind="movie", status="searching", enqueued_at=1, id=1, followed_id=1
+    )
 
     verdict = orchestrator.search(movie, QualityProfile())
 

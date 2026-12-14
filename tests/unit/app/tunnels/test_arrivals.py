@@ -109,6 +109,7 @@ from personalscraper.lock import (
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
+from tests._follows import follow_of
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _ADMIN = Actor.system(
@@ -1523,7 +1524,13 @@ def test_a_closed_acquisition_still_holding_the_hash_names_none(store: AppStore,
     """Row 100: a wanted row closed (done) keeps its grabbed hash, but no longer asks for the torrent."""
     with closing(build_acquire_store(config.acquire)) as acquire:
         wanted = acquire.wanted.add(
-            WantedItem(media_ref=MediaRef(tmdb_id=438631), kind="movie", status="pending", enqueued_at=20)
+            WantedItem(
+                media_ref=MediaRef(tmdb_id=438631),
+                kind="movie",
+                status="pending",
+                enqueued_at=20,
+                followed_id=follow_of(acquire, MediaRef(tmdb_id=438631), "movie"),
+            )
         )
         acquire.wanted.mark_grabbed(wanted, "a" * 40)
         assert acquire.wanted.mark_done(wanted)
@@ -1582,7 +1589,13 @@ def test_a_direct_add_s_tunnel_carries_no_acquisition(store: AppStore, config: C
     """Row 100: no wanted row holds the torrent's hash (another torrent's alone): no acquisition, no follow."""
     with closing(build_acquire_store(config.acquire)) as acquire:
         wanted = acquire.wanted.add(
-            WantedItem(media_ref=MediaRef(tmdb_id=438631), kind="movie", status="pending", enqueued_at=20)
+            WantedItem(
+                media_ref=MediaRef(tmdb_id=438631),
+                kind="movie",
+                status="pending",
+                enqueued_at=20,
+                followed_id=follow_of(acquire, MediaRef(tmdb_id=438631), "movie"),
+            )
         )
         acquire.wanted.mark_grabbed(wanted, "b" * 40)
 

@@ -47,13 +47,14 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import follow_of, seeded
 
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """Yield a store on a temp acquire.db and close it afterwards."""
     cfg = AcquireConfig(db_path=tmp_path / "acquire.db")
-    s = build_acquire_store(cfg)
+    s = seeded(build_acquire_store(cfg))
     try:
         yield s
     finally:
@@ -84,10 +85,7 @@ def _pin_service_clock() -> Iterator[None]:
 
 def _pending_item(tvdb_id: int = 99) -> WantedItem:
     return WantedItem(
-        media_ref=MediaRef(tvdb_id=tvdb_id),
-        kind="movie",
-        status="pending",
-        enqueued_at=1_700_000_000,
+        media_ref=MediaRef(tvdb_id=tvdb_id), kind="movie", status="pending", enqueued_at=1_700_000_000, followed_id=1
     )
 
 
@@ -105,6 +103,7 @@ def _available_item(tvdb_id: int = 99, *, found: int = 5) -> WantedItem:
         enqueued_at=1_700_000_000,
         last_search_outcome="available",
         last_search_found=found,
+        followed_id=1,
     )
 
 
@@ -160,7 +159,7 @@ def test_claim_for_search_atomic_only_one_wins(tmp_path: Path) -> None:
     → False) and must NOT proceed.
     """
     cfg = AcquireConfig(db_path=tmp_path / "acquire2.db")
-    store1 = build_acquire_store(cfg)
+    store1 = seeded(build_acquire_store(cfg))
     store2 = build_acquire_store(cfg)
     try:
         rowid = store1.wanted.add(_pending_item())
@@ -725,6 +724,7 @@ def test_negative_no_seed_write_during_run(store: ConcreteAcquireStore) -> None:
     seed_spy = MagicMock(wraps=store.seed)
     spy_store = MagicMock()
     spy_store.wanted = store.wanted
+    spy_store.follow = store.follow
     spy_store.seed = seed_spy
     orch = _success_orch()
     service = _service(spy_store, orch)
@@ -930,6 +930,7 @@ def test_run_isolates_corrupt_criteria_json_keeps_that_row_queued(store: Concret
             status="available",
             enqueued_at=1_700_000_000,
             criteria_json="{not valid json",
+            followed_id=follow_of(store, MediaRef(tvdb_id=1), "movie"),
         )
     )
     id2 = store.wanted.add(_available_item(tvdb_id=2))

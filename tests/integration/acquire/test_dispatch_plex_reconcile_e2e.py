@@ -37,6 +37,7 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.indexer.events import LibraryScanCompleted
 from personalscraper.subscribers.dispatch_reconcile import PostDispatchReconcileSubscriber
 from personalscraper.subscribers.plex import PlexSubscriber
+from tests._follows import follow_of
 
 
 @pytest.fixture
@@ -141,8 +142,10 @@ def test_dispatch_triggers_plex_refresh_and_closes_acquisition(store: ConcreteAc
     assert row is not None and row.status == "done"
     follow = store.follow.get(followed_id)
     # An acquired film LEAVES the follows (it is not « paused ») — the file is
-    # confirmed at its destination, so the follow has nothing left to want.
-    assert follow is None
+    # confirmed at its destination, so the follow has nothing left to want. Its closed
+    # wanted row keeps it (k9 P17b): removed, no longer active, listed nowhere.
+    assert follow is not None and follow.removed_at is not None and follow.active is False
+    assert store.follow.list_active() == []
     assert len(acquired) == 1 and acquired[0].followed_id == followed_id
 
 
@@ -197,10 +200,22 @@ def test_reconcile_closes_only_owned_rows(store: ConcreteAcquireStore) -> None:
     owned_ref = MediaRef(tmdb_id=40_004)
     unowned_ref = MediaRef(tmdb_id=50_005)
     owned_id = store.wanted.add(
-        WantedItem(media_ref=owned_ref, kind="movie", status="pending", enqueued_at=1, followed_id=None)
+        WantedItem(
+            media_ref=owned_ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=1,
+            followed_id=follow_of(store, owned_ref, "movie"),
+        )
     )
     unowned_id = store.wanted.add(
-        WantedItem(media_ref=unowned_ref, kind="movie", status="pending", enqueued_at=1, followed_id=None)
+        WantedItem(
+            media_ref=unowned_ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=1,
+            followed_id=follow_of(store, unowned_ref, "movie"),
+        )
     )
     store.wanted.mark_grabbed(owned_id, "aaaa1111")
     store.wanted.mark_grabbed(unowned_id, "bbbb2222")

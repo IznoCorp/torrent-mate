@@ -26,6 +26,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 _NOW = 2_000_000_000.0
 
@@ -43,7 +44,13 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 def _grab_row(store: ConcreteAcquireStore, info_hash: str, tvdb_id: int = 42) -> int:
     """Insert + grab a wanted row with *info_hash*; return its id."""
     rowid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=tvdb_id), kind="episode", status="pending", enqueued_at=1_900_000_000)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=tvdb_id),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_900_000_000,
+            followed_id=follow_of(store, MediaRef(tvdb_id=tvdb_id), "episode"),
+        )
     )
     assert store.wanted.claim_for_search(rowid, 1_900_000_100) is True
     store.wanted.mark_grabbed(rowid, info_hash)

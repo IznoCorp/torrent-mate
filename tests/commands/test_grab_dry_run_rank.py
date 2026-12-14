@@ -39,6 +39,7 @@ from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import seeded
 
 runner = CliRunner()
 
@@ -126,14 +127,9 @@ def test_grab_dry_run_top_is_real_ranked_candidate(tmp_path: Path, monkeypatch) 
     # 1. Seed a pending movie item.
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg), "Alpha", 2024)
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=media_ref,
-            kind="movie",
-            status="pending",
-            enqueued_at=int(time.time()),
-        )
+        WantedItem(media_ref=media_ref, kind="movie", status="pending", enqueued_at=int(time.time()), followed_id=1)
     )
     seed_store.close()
 
@@ -186,14 +182,10 @@ def test_grab_dry_run_season_previews_as_tv(tmp_path: Path, monkeypatch) -> None
 
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg), "Alpha", 2024)
     seed_store.wanted.add(
         WantedItem(
-            media_ref=media_ref,
-            kind="season",
-            season=1,
-            status="pending",
-            enqueued_at=int(time.time()),
+            media_ref=media_ref, kind="season", season=1, status="pending", enqueued_at=int(time.time()), followed_id=1
         )
     )
     seed_store.close()

@@ -28,6 +28,7 @@ from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import follow_of
 from tests.fixtures.torrent_scope import OTHER_CATEGORY, SCOPED_TORRENT_CONFIG, torrent
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
@@ -492,7 +493,15 @@ class TestDueTrackers:
         """The acquisition's ids name the title, whatever the torrent."""
         ref = MediaRef(tmdb_id=603)
         store.cross_seed_pairs.exclude_title(title_keys("9" * 40, "movie", ref))
-        wanted_id = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="searching", enqueued_at=1))
+        wanted_id = store.wanted.add(
+            WantedItem(
+                media_ref=ref,
+                kind="movie",
+                status="searching",
+                enqueued_at=1,
+                followed_id=follow_of(store, ref, "movie"),
+            )
+        )
         store.wanted.mark_grabbed(wanted_id, _SOURCE_HASH)
         scene = _scene(tmp_path, store, {"draupnirr": []})
 
@@ -532,7 +541,15 @@ class TestDueTrackers:
         ref = MediaRef(tvdb_id=7)
         store.cross_seed_pairs.exclude_title(title_keys("9" * 40, "show", ref))
         wanted_id = store.wanted.add(
-            WantedItem(media_ref=ref, kind=kind, season=1, episode=episode, status="searching", enqueued_at=1)
+            WantedItem(
+                media_ref=ref,
+                kind=kind,
+                season=1,
+                episode=episode,
+                status="searching",
+                enqueued_at=1,
+                followed_id=follow_of(store, ref, kind),
+            )
         )
         store.wanted.mark_grabbed(wanted_id, _SOURCE_HASH)
         scene = _scene(tmp_path, store, {"draupnirr": []})

@@ -63,6 +63,7 @@ from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
+from tests._follows import follow_of
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -217,7 +218,13 @@ def _grabbed(acquire: ConcreteAcquireStore) -> int:
         Its wanted row.
     """
     wanted_id = acquire.wanted.add(
-        WantedItem(media_ref=MediaRef(tmdb_id=27205), kind="movie", status="pending", enqueued_at=1_750_000_000)
+        WantedItem(
+            media_ref=MediaRef(tmdb_id=27205),
+            kind="movie",
+            status="pending",
+            enqueued_at=1_750_000_000,
+            followed_id=follow_of(acquire, MediaRef(tmdb_id=27205), "movie"),
+        )
     )
     acquire.wanted.mark_grabbed(wanted_id, _HASH)
     return wanted_id

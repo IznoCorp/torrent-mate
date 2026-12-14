@@ -26,6 +26,7 @@ from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.movie_service import MovieServiceMixin
 from personalscraper.scraper.run import _build_followed_ids
 from personalscraper.scraper.tv_service import TvServiceMixin
+from tests._follows import follow_of
 
 FOLLOWED = 1368337
 OTHER_A = 1698863
@@ -168,8 +169,18 @@ def test_grabbed_episode_settles_a_show_tie(tmp_path: Path) -> None:
     store = build_acquire_store(AcquireConfig(db_path=db))
     try:
         for tvdb_id, status in ((350665, "grabbed"), (999001, "abandoned")):
+            # The follow a wanted row belongs to is paused: the active follows speak for their own
+            # ids, and this test is about what the wanted rows alone settle.
+            follow = follow_of(store, MediaRef(tvdb_id=tvdb_id))
+            store.follow.set_active(follow, False)
             store.wanted.add(
-                WantedItem(media_ref=MediaRef(tvdb_id=tvdb_id), kind="episode", status=status, enqueued_at=1)  # type: ignore[arg-type]
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=tvdb_id),
+                    kind="episode",
+                    status=status,
+                    enqueued_at=1,
+                    followed_id=follow,
+                )  # type: ignore[arg-type]
             )
     finally:
         store.close()

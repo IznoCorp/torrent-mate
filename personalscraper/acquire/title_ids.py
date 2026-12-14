@@ -45,7 +45,7 @@ class AcquireTitleIds:
         for wanted in self._store.wanted.list_by_grabbed_hashes([info_hash]):
             # A season's or an episode's torrent is its show's.
             keys += title_keys(info_hash, "movie" if wanted.kind == "movie" else "show", wanted.media_ref)
-            follow = None if wanted.followed_id is None else self._store.follow.get(wanted.followed_id)
+            follow = self._store.follow.get(wanted.followed_id)
             if follow is not None:
                 keys += title_keys(info_hash, follow.kind, follow.media_ref)
         return tuple(dict.fromkeys(keys))

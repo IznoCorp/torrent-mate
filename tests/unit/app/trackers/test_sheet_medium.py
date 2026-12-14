@@ -170,7 +170,8 @@ def test_the_acquisition_names_it_before_the_tunnel(
     stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium
 ) -> None:
     """As the downloads read names it."""
-    stores.grabbed(HASH_A, None, kind="movie", season=None, episode=None, ref=MediaRef(tmdb_id=1))
+    followed = stores.follow("Grabbed", ref=MediaRef(tmdb_id=1), kind="movie")
+    stores.grabbed(HASH_A, followed, kind="movie", season=None, episode=None, ref=MediaRef(tmdb_id=1))
     _tunnel(tunnels)
     library.item("Grabbed", tmdb="1")
     library.item("Tunnelled", tmdb="603")
@@ -227,8 +228,9 @@ def test_a_torrent_nothing_knows_is_unidentified(library: FixtureIndex, reader: 
 
 
 def test_ids_that_nothing_names_identify_no_medium(stores: Stores, reader: LibrarySheetMedium) -> None:
-    """A lone grab not filed: no title to describe it by."""
-    stores.grabbed(HASH_A, None, kind="movie", season=None, episode=None, ref=MediaRef(tmdb_id=603))
+    """A lone grab not filed, its follow holding no title: no title to describe it by."""
+    followed = stores.follow("", ref=MediaRef(tmdb_id=603), kind="movie")
+    stores.grabbed(HASH_A, followed, kind="movie", season=None, episode=None, ref=MediaRef(tmdb_id=603))
 
     assert reader.medium_of(HASH_A) is None
 

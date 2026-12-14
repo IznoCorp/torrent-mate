@@ -27,6 +27,7 @@ from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 _HASH = "feed0001"
 
@@ -55,6 +56,8 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 def _grabbed(store: ConcreteAcquireStore, *, info_hash: str = _HASH, followed_id: int | None = None) -> int:
     """Insert one grabbed episode row carrying *info_hash* and return its id."""
+    if followed_id is None:
+        followed_id = follow_of(store, MediaRef(tvdb_id=403245))
     wanted_id = store.wanted.add(
         WantedItem(
             media_ref=MediaRef(tvdb_id=403245),
@@ -115,9 +118,9 @@ def test_already_complete_first_sighting_emits_completed_only(store: ConcreteAcq
     """Progress >= 1.0 on first sighting → ONLY Completed, no synthetic backfill.
 
     Without a recorded obligation the provider is an honest ``"unknown"``, and
-    without a follow the title falls back to the client's own display name.
+    with a follow of no title the title falls back to the client's own display name.
     """
-    _grabbed(store)
+    _grabbed(store, followed_id=follow_of(store, MediaRef(tvdb_id=403245), title=""))
     bus = EventBus()
     events = _collector(bus)
 

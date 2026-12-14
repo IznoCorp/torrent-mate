@@ -56,6 +56,7 @@ event names ``acquire.store.*``.  Imports: ``core/``, ``conf/`` + stdlib only.
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -808,19 +809,22 @@ class _FollowSubStore:
             )
 
     def delete(self, followed_id: int) -> None:
-        """REMOVE a follow and everything still queued for it.
+        """REMOVE a follow: everything still queued for it goes, and the follow with it when nothing else is left.
 
         Distinct from :meth:`set_active` (« mettre en pause »), which the API
         used to call for BOTH verbs: « Retirer le suivi » and « Mettre en
         pause » wrote the same row, so a removal the operator asked for never
         happened (their report, 2026-08-08).
 
-        Open ``wanted`` rows go with it: the schema's ``ON DELETE SET NULL``
-        would otherwise leave them orphaned yet still queued, and the search
-        pass would keep working for a follow that no longer exists. Rows that
-        already reached the client (``grabbed``/``done``/…) are KEPT — their
-        acquisition is real and its provenance must stay readable; they simply
-        lose their back-link.
+        Open ``wanted`` rows go with it, or the search pass would keep working for
+        a follow that no longer exists. Rows that already reached the client
+        (``grabbed``/``done``/…) are KEPT — their acquisition is real and its
+        provenance must stay readable — and a ``wanted`` row always belongs to a
+        follow (``followed_id`` is NOT NULL since 038): so a follow still holding
+        such a row is not deleted but marked removed (``removed_at`` set,
+        ``active = 0``, as :meth:`mark_removed` does), which every list of the
+        follows already leaves out. A follow holding no row at all is deleted
+        outright, its requesters with it.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -830,10 +834,14 @@ class _FollowSubStore:
                 "DELETE FROM wanted WHERE followed_id = ? AND status IN ('pending', 'searching', 'available')",
                 (followed_id,),
             )
-            self._conn.execute(
-                "DELETE FROM followed_series WHERE id = ?",
-                (followed_id,),
-            )
+            if self._conn.execute("SELECT 1 FROM wanted WHERE followed_id = ? LIMIT 1", (followed_id,)).fetchone():
+                # A closed row keeps its follow: removed, not deleted (the first stamp is kept).
+                self._conn.execute(
+                    "UPDATE followed_series SET removed_at = COALESCE(removed_at, ?), active = 0 WHERE id = ?",
+                    (int(time.time()), followed_id),
+                )
+            else:
+                self._conn.execute("DELETE FROM followed_series WHERE id = ?", (followed_id,))
 
     def set_titles(self, followed_id: int, *, title: str, original_title: str) -> None:
         """Replace a follow's display title and original title together.

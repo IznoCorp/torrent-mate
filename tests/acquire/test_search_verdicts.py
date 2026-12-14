@@ -29,6 +29,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._follows import seeded
 
 # ---------------------------------------------------------------------------
 # Store fixture (mirrors test_service.py — no acquire/ conftest yet).
@@ -39,7 +40,7 @@ from personalscraper.core.identity import MediaRef
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """Yield a store on a temp acquire.db and close it afterwards."""
     cfg = AcquireConfig(db_path=tmp_path / "acquire.db")
-    s = build_acquire_store(cfg)
+    s = seeded(build_acquire_store(cfg))
     try:
         yield s
     finally:
@@ -68,10 +69,7 @@ def _pin_service_clock() -> Iterator[None]:
 def _pending_item(tvdb_id: int = 99) -> WantedItem:
     """Minimal pending WantedItem — mirrors test_service._pending_item."""
     return WantedItem(
-        media_ref=MediaRef(tvdb_id=tvdb_id),
-        kind="movie",
-        status="pending",
-        enqueued_at=1_700_000_000,
+        media_ref=MediaRef(tvdb_id=tvdb_id), kind="movie", status="pending", enqueued_at=1_700_000_000, followed_id=1
     )
 
 

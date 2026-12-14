@@ -162,7 +162,7 @@ def test_a_torrent_the_tunnel_identified_is_found_too(
 
 def test_a_medium_without_a_torrent_is_an_empty_list(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """No origin carries it: empty, not unknown."""
-    stores.grabbed(HASH_A, None, ref=MediaRef(tvdb_id=81189))
+    stores.grabbed(HASH_A, stores.follow("Show"), ref=MediaRef(tvdb_id=81189))
 
     assert _read(config, stores, tunnels, FakeClient([entry(HASH_B)])).read(MediaRef(tvdb_id=81189)) == ()
 
@@ -173,7 +173,7 @@ def test_a_tracker_switched_on_since_the_boot_is_listed(
     """The pairs follow the switches asked at the read, not the configuration the process booted with."""
     off = {name: held.model_copy(update={"cross_seed": False}) for name, held in config.tracker.providers.items()}
     boot = config.model_copy(update={"tracker": config.tracker.model_copy(update={"providers": off})})
-    stores.grabbed(HASH_A, None, ref=MediaRef(tvdb_id=81189))
+    stores.grabbed(HASH_A, stores.follow("Show"), ref=MediaRef(tvdb_id=81189))
     read = MediaCrossSeedRead(
         boot,
         stores.open,

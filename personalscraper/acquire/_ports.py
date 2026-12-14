@@ -132,7 +132,11 @@ class FollowSubStore(Protocol):
         ...
 
     def delete(self, followed_id: int) -> None:
-        """REMOVE a follow and its still-queued wanted rows (not a pause)."""
+        """REMOVE a follow (not a pause).
+
+        Its queued wanted rows go; the follow goes with them when nothing else is left, else it is
+        marked removed (a closed row keeps its follow).
+        """
         ...
 
     def clear_replace_owned(self, followed_id: int) -> None:
@@ -357,7 +361,7 @@ class WantedSubStore(Protocol):
     def find(
         self,
         *,
-        followed_id: int | None,
+        followed_id: int,
         kind: WantedKind,
         season: int | None,
         episode: int | None,

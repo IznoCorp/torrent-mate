@@ -30,7 +30,7 @@ from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 # Latest applied migration of the full chain (bump alongside every new script).
-_LATEST_VERSION = 37
+_LATEST_VERSION = 38
 
 _EXPECTED_TABLES = {
     "followed_series",
@@ -92,6 +92,15 @@ def _user_version(conn: sqlite3.Connection) -> int:
 # ---------------------------------------------------------------------------
 # Test: apply full migration chain to fresh DB
 # ---------------------------------------------------------------------------
+
+
+def _add_follow(conn: sqlite3.Connection) -> None:
+    """Make follow 1 (a wanted row belongs to a follow since 038), once.
+
+    Args:
+        conn: A migrated store.
+    """
+    conn.execute("INSERT OR IGNORE INTO followed_series (id, media_ref_json, title, added_at) VALUES (1, '{}', 'F', 1)")
 
 
 class TestAcquireMigrations:
@@ -160,6 +169,7 @@ class TestAcquireMigrations:
                 35,
                 36,
                 37,
+                38,
             )
         ]
         assert rows == expected
@@ -285,9 +295,10 @@ class TestMigration008:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, status, enqueued_at) "
-            "VALUES (NULL, '{}', 'episode', 'available', 1)"
+            "VALUES (1, '{}', 'episode', 'available', 1)"
         )
         conn.commit()
         row = conn.execute("SELECT status FROM wanted WHERE id = 1").fetchone()
@@ -303,9 +314,10 @@ class TestMigration008:
         version_after_first = _user_version(conn)
 
         # Insert a row so we can verify it survives a second apply untouched.
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, status, enqueued_at) "
-            "VALUES (NULL, '{}', 'episode', 'available', 1)"
+            "VALUES (1, '{}', 'episode', 'available', 1)"
         )
         conn.commit()
 
@@ -350,10 +362,11 @@ class TestMigration008:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, "
             "status, enqueued_at) "
-            "VALUES (NULL, '{}', 'episode', 1, 1, 'available', 1)"
+            "VALUES (1, '{}', 'episode', 1, 1, 'available', 1)"
         )
         conn.commit()
         assert conn.execute("SELECT COUNT(*) FROM wanted WHERE status = 'available'").fetchone()[0] == 1
@@ -364,10 +377,11 @@ class TestMigration008:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
                 "INSERT INTO wanted (followed_id, media_ref_json, kind, status, enqueued_at) "
-                "VALUES (NULL, '{}', 'episode', 'bogus', 1)"
+                "VALUES (1, '{}', 'episode', 'bogus', 1)"
             )
             conn.commit()
 
@@ -388,10 +402,11 @@ class TestMigration013:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, "
             "status, enqueued_at) "
-            "VALUES (NULL, '{}', 'season', 3, NULL, 'pending', 1)"
+            "VALUES (1, '{}', 'season', 3, NULL, 'pending', 1)"
         )
         conn.commit()
         row = conn.execute("SELECT kind, season, episode FROM wanted WHERE id = 1").fetchone()
@@ -403,10 +418,11 @@ class TestMigration013:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, "
             "status, enqueued_at) "
-            "VALUES (NULL, '{}', 'episode', 1, 1, 'absorbed', 1)"
+            "VALUES (1, '{}', 'episode', 1, 1, 'absorbed', 1)"
         )
         conn.commit()
         assert conn.execute("SELECT COUNT(*) FROM wanted WHERE status = 'absorbed'").fetchone()[0] == 1
@@ -417,10 +433,11 @@ class TestMigration013:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, "
             "status, enqueued_at) "
-            "VALUES (NULL, '{}', 'season', 3, NULL, 'fallback_episodes', 1)"
+            "VALUES (1, '{}', 'season', 3, NULL, 'fallback_episodes', 1)"
         )
         conn.commit()
         assert conn.execute("SELECT COUNT(*) FROM wanted WHERE status = 'fallback_episodes'").fetchone()[0] == 1
@@ -440,10 +457,11 @@ class TestMigration013:
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
 
+        _add_follow(conn)
         conn.execute(
             "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, "
             "status, enqueued_at) "
-            "VALUES (NULL, '{}', 'episode', 1, 2, 'pending', 1)"
+            "VALUES (1, '{}', 'episode', 1, 2, 'pending', 1)"
         )
         conn.commit()
         row = conn.execute("SELECT absorbed_by FROM wanted WHERE id = 1").fetchone()
