@@ -875,7 +875,7 @@ class Supervisor:
             return False
         try:
             outcome = self._row_outcome(request)
-        except RunHistoryUnavailable:
+        except IndexUnavailable:
             # Not read now: the usual judgment reads it again, and bounds its retries.
             return False
         if outcome in _ROW_SETTLEMENTS:
