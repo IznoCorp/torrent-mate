@@ -165,7 +165,7 @@ def enqueue_and_follow(
 
     Args:
         services: The application services, with a live lease.
-        config: The loaded configuration (the run's row lives in ``indexer.db_path``).
+        config: The loaded configuration (the run's row lives in ``app_db_path``).
         console: Where the follower prints.
         options: What the run is asked to do.
         trigger_reason: The validated ``--trigger-reason``; empty for a plain CLI run.
@@ -211,7 +211,7 @@ def enqueue_and_follow_acquisition(
 
     Args:
         services: The application services, with a live lease.
-        config: The loaded configuration (the rows live in ``indexer.db_path``).
+        config: The loaded configuration (the rows live in ``app_db_path``).
         console: Where it prints.
         jobs: What is asked.
 
@@ -328,7 +328,7 @@ def _follow(services: AppServices, config: Config, console: Console, uid: RunUid
     while True:
         live = services.runs.queue_view().lease_live
         request = services.runs.request(uid)
-        steps = _closed_steps(config.indexer.db_path, uid)
+        steps = _closed_steps(config.app_db_path, uid)
         for step in steps[printed:]:
             console.print(
                 t("cli_core.run.step_done", step=str(step.get("name", "?")), status=str(step.get("status", "?"))),
@@ -456,7 +456,7 @@ def pass_counts(db_path: Path | None, uid: RunUid) -> list[dict[str, int]]:
     """Read the numbers each pass recorded on a request's ``pipeline_run`` row.
 
     Args:
-        db_path: The indexer database, or ``None`` when the configuration names none.
+        db_path: ``app.db``, or ``None`` when none is named.
         uid: The request's uid.
 
     Returns:
@@ -467,10 +467,10 @@ def pass_counts(db_path: Path | None, uid: RunUid) -> list[dict[str, int]]:
 
 @contextmanager
 def _read_only(db_path: Path) -> Iterator[sqlite3.Connection]:
-    """Open the indexer database read-only (``mode=ro``): the worker writes it, the follower only reads.
+    """Open ``app.db`` read-only (``mode=ro``): the worker writes it, the follower only reads.
 
     Args:
-        db_path: The indexer database.
+        db_path: ``app.db``.
 
     Yields:
         The connection, closed afterwards.
@@ -490,7 +490,7 @@ def _closed_steps(db_path: Path | None, uid: RunUid) -> list[dict[str, object]]:
     row, or an unreadable ``steps_json``, is simply « no step yet ».
 
     Args:
-        db_path: The indexer database, or ``None`` when the configuration names none.
+        db_path: ``app.db``, or ``None`` when none is named.
         uid: The run's uid.
 
     Returns:

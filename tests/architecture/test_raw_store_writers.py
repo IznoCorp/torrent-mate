@@ -30,7 +30,6 @@ _READERS: dict[str, str] = {
     "core/sqlite/_open.py::_quarantine_if_corrupt": "integrity_check probe; open_db's callers then migrate",
     "core/sqlite/_open.py::open_db": "the stores' opener; its callers run apply_migrations",
     "core/sqlite/_read_only.py::_open": "mode=ro (then mode=rw on SQLITE_CANTOPEN), query_only, never written",
-    "indexer/destructive_journal.py::list_recent": "SELECT on destructive_op",
     "indexer/outbox/_disk.py::disk_id_for_path": "SELECT on disk",
     "indexer/ownership.py::_ensure_open": "PRAGMA query_only=ON",
     "scraper/run.py::_read_follow_years": "SELECT on followed_series",

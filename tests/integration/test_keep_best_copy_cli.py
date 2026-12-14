@@ -31,6 +31,7 @@ from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunReq
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import Language, t, use_language
 from personalscraper.indexer.repair import repair_content_drift
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
@@ -166,7 +167,15 @@ class Shelf:
 
     def journal(self) -> list[str]:
         """The paths the destruction journal holds."""
-        return [row[0] for row in self.conn.execute("SELECT path FROM destructive_op ORDER BY id")]
+        return [row[0] for row in self.journal_rows("SELECT path FROM destructive_op ORDER BY id")]
+
+    def journal_rows(self, sql: str) -> list[tuple[Any, ...]]:
+        """Run one read query on the destruction journal (``app.db``)."""
+        journal = sqlite3.connect(str(self.config.app_db_path))
+        try:
+            return journal.execute(sql).fetchall()
+        finally:
+            journal.close()
 
 
 @pytest.fixture
@@ -183,6 +192,7 @@ def shelf(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) 
     store = build_acquire_store(config.acquire)
     store.seed.find_active_by_hash("")  # the store opens, and creates its file, on first use
     store.close()
+    ensure_app_schema(config.app_db_path)
     conn = sqlite3.connect(str(db_path), isolation_level=None)
     for disk, root in roots.items():
         root.mkdir(parents=True)
@@ -543,7 +553,7 @@ def test_the_lesser_copy_is_journaled_under_the_runs_uid(
 
     assert shelf.payload("--apply")["deleted"] == 1
 
-    rows = shelf.conn.execute("SELECT path, actor, run_uid FROM destructive_op").fetchall()
+    rows = shelf.journal_rows("SELECT path, actor, run_uid FROM destructive_op")
     assert [(path, run_uid) for path, _actor, run_uid in rows] == [(str(lesser.parent), journaled)]
     assert rows[0][1].startswith("cli:")
 

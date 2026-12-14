@@ -248,7 +248,7 @@ def _epoch_from_iso(raw: object) -> int | None:
         return None
 
 
-def _runs_by_release(indexer_conn: sqlite3.Connection) -> dict[str, tuple[str, dict[str, int]]]:
+def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, tuple[str, dict[str, int]]]:
     """Index ``pipeline_run`` as ``{release name: (run_uid, {stage: epoch})}``.
 
     Each run's INGEST step records, in its ``reasons``, the exact release names it copied
@@ -261,7 +261,7 @@ def _runs_by_release(indexer_conn: sqlite3.Connection) -> dict[str, tuple[str, d
     actually ingested it; a later run re-listing it would be a re-processing.
 
     Args:
-        indexer_conn: Open connection to ``library.db``.
+        runs_conn: Open connection to ``app.db``, where the run history lives.
 
     Returns:
         The release-name index; empty on any read error (fail-soft — the caller then
@@ -269,7 +269,7 @@ def _runs_by_release(indexer_conn: sqlite3.Connection) -> dict[str, tuple[str, d
     """
     index: dict[str, tuple[str, dict[str, int]]] = {}
     try:
-        rows = indexer_conn.execute(
+        rows = runs_conn.execute(
             "SELECT run_uid, steps_json, started_at FROM pipeline_run "
             "WHERE steps_json IS NOT NULL ORDER BY started_at ASC"
         ).fetchall()
@@ -361,6 +361,7 @@ def backfill_spine(
     apply: bool,
     now: int | None = None,
     ingest_tracker: dict[str, dict[str, object]] | None = None,
+    runs_conn: sqlite3.Connection | None = None,
 ) -> list[RebuiltRow]:
     """Rebuild every missing provenance journey; write them only when *apply*.
 
@@ -380,6 +381,9 @@ def backfill_spine(
             key that ties a torrent to the pipeline run that carried it. « Inconnue » is
             only legitimate for what genuinely is: whatever these sources can prove is
             recovered rather than left blank.
+        runs_conn: Open connection to ``app.db`` (read access only is used), or None. Its
+            ``pipeline_run`` table ties a release to its run; without it the run links and
+            the scrape and dispatch instants are simply recovered less.
 
     Returns:
         The rebuilt rows, ordered by grab instant then hash. Empty when the spine has no
@@ -387,7 +391,7 @@ def backfill_spine(
     """
     stamped_at = int(time.time()) if now is None else now
     tracker = {k.lower(): v for k, v in (ingest_tracker or {}).items()}
-    runs_by_release = _runs_by_release(indexer_conn)
+    runs_by_release = {} if runs_conn is None else _runs_by_release(runs_conn)
     acquire_conn.row_factory = sqlite3.Row
     existing = {
         (r["info_hash"] or "").lower() for r in acquire_conn.execute("SELECT info_hash FROM staging_provenance")
@@ -565,11 +569,18 @@ def main() -> int:
 
     acquire_conn = sqlite3.connect(str(acquire_path)) if args.apply else _open_ro(str(acquire_path))
     indexer_conn = _open_ro(str(indexer_path))
+    # The run history lives in app.db: an absent store simply recovers less.
+    app_path = config.app_db_path
+    runs_conn = _open_ro(str(app_path)) if app_path.exists() else None
     try:
-        rebuilt = backfill_spine(acquire_conn, indexer_conn, apply=args.apply, ingest_tracker=tracker)
+        rebuilt = backfill_spine(
+            acquire_conn, indexer_conn, apply=args.apply, ingest_tracker=tracker, runs_conn=runs_conn
+        )
     finally:
         acquire_conn.close()
         indexer_conn.close()
+        if runs_conn is not None:
+            runs_conn.close()
 
     if args.json:
         print(json.dumps([asdict(r) for r in rebuilt], indent=2, ensure_ascii=False))

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
 from personalscraper.verify.library_checks import validate_library
 from tests.commands._e2e_helpers import (
     make_synthetic_db,
@@ -89,16 +89,22 @@ def test_library_repair_commands_journal_their_deletions_and_overwrites(tmp_path
             rescrape = ["library-rescrape", "--item-id", str(show_id), *([] if apply else ["--dry-run"])]
             result = run_cli(rescrape)
             assert result.exit_code == 0, result.output
-            validate_library(config, fix=True, apply=apply, only=frozenset({"no_empty_dirs"}))
+            validate_library(
+                config,
+                fix=True,
+                apply=apply,
+                journal=AppDestructionJournal(config.app_db_path),
+                only=frozenset({"no_empty_dirs"}),
+            )
             result = run_cli(["library-fix-nfo", "--db", str(db_path), *(["--apply"] if apply else [])])
             assert result.exit_code == 0, result.output
 
     run_all(apply=False)
-    assert list_recent(db_path) == []
+    assert list_recent(config.app_db_path) == []
 
     run_all(apply=True)
 
-    assert sorted((str(r["op"]), str(r["path"]), str(r["actor"])) for r in list_recent(db_path)) == sorted(
+    assert sorted((str(r["op"]), str(r["path"]), str(r["actor"])) for r in list_recent(config.app_db_path)) == sorted(
         (op, str(path), "maintenance")
         for op, path in (
             ("metadata-refresh", show / "tvshow.nfo"),
@@ -153,14 +159,20 @@ def test_library_repair_commands_journal_their_renames_and_moves(tmp_path, test_
             rescrape = ["library-rescrape", "--item-id", str(show_id), *([] if apply else ["--dry-run"])]
             result = run_cli(rescrape)
             assert result.exit_code == 0, result.output
-            validate_library(config, fix=True, apply=apply, only=frozenset({"dir_naming", "ntfs_safe_names"}))
+            validate_library(
+                config,
+                fix=True,
+                apply=apply,
+                journal=AppDestructionJournal(config.app_db_path),
+                only=frozenset({"dir_naming", "ntfs_safe_names"}),
+            )
 
     run_all(apply=False)
-    assert list_recent(db_path) == []
+    assert list_recent(config.app_db_path) == []
 
     run_all(apply=True)
 
-    moves = [r for r in list_recent(db_path) if r["op"] == "move"]
+    moves = [r for r in list_recent(config.app_db_path) if r["op"] == "move"]
     assert sorted((str(r["path"]), str(r["detail"]), str(r["actor"])) for r in moves) == sorted(
         (str(old), f"{command}: {old} -> {new}", "maintenance")
         for command, old, new in (
@@ -218,7 +230,7 @@ def test_library_rescrape_journals_the_runs_uid(tmp_path, test_config, monkeypat
         result = run_cli(["library-rescrape", "--item-id", str(show_id)])
 
     assert result.exit_code == 0, result.output
-    rows = list_recent(db_path)
+    rows = list_recent(config.app_db_path)
     assert {str(r["op"]) for r in rows} == {"metadata-refresh", "delete", "move"}
     assert {(r["actor"], r["run_uid"]) for r in rows} == {("maintenance", "rescraperun")}
 
@@ -232,6 +244,6 @@ def test_library_rescrape_outside_a_run_journals_no_uid(tmp_path, test_config, m
         result = run_cli(["library-rescrape", "--item-id", str(show_id)])
 
     assert result.exit_code == 0, result.output
-    rows = list_recent(db_path)
+    rows = list_recent(config.app_db_path)
     assert {str(r["op"]) for r in rows} == {"metadata-refresh", "delete", "move"}
     assert {r["run_uid"] for r in rows} == {None}

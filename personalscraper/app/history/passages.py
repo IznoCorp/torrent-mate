@@ -9,7 +9,7 @@ tunnel had then. Kept across a pause or an interrupted worker, so the request's 
 its executions. A request that only went back into a wait (a Plex re-check) added none: it writes a line
 only when it ends that wait blocked.
 
-The line is computed once, when the request is seen settled, and kept in its mark until ``library.db``
+The line is computed once, when the request is seen settled, and kept in its mark until ``app.db``
 takes it: what a later request does to the tunnel changes nothing of it. A request given up from outside
 the supervisor, or one the supervisor stopped before recording, is computed at a later tick.
 
@@ -24,6 +24,7 @@ from contextlib import closing
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
+from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, RequestState, RunKind, RunRequest, Settlement
 from personalscraper.app.tunnels.model import (
@@ -35,7 +36,6 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.indexer.library_view import PipelineStepRecord, RunRow
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -102,7 +102,7 @@ def record_passage(config: Config, store: AppStore, request: RunRequest) -> None
 def record_left_passages(config: Config, store: AppStore) -> None:
     """Record the settled requests whose line is not written yet.
 
-    Every line is computed first, then written until ``library.db`` refuses one: a held database costs
+    Every line is computed first, then written until ``app.db`` refuses one: a held database costs
     one wait a tick, not one a line.
 
     Args:
@@ -168,15 +168,15 @@ def _write(config: Config, uid: RunUid, line: dict[str, Any]) -> bool:
     """Insert a kept line, its mark removed with it.
 
     Args:
-        config: Loaded configuration, its ``library.db`` set.
+        config: Loaded configuration, naming ``app.db``.
         uid: The request's uid, the row's.
         line: The arguments of ``insert_settled``.
 
     Returns:
-        ``False`` when ``library.db`` refused the line, which stays owed.
+        ``False`` when ``app.db`` refused the line, which stays owed.
     """
     try:
-        if not PipelineRunWriter(Path(str(config.indexer.db_path))).insert_settled(uid, **line):
+        if not PipelineRunWriter(config.app_db_path).insert_settled(uid, **line):
             return False
         (config.paths.data_dir / _MARKS_DIR / uid).unlink()
     except Exception:  # the history is a record of the run, never a condition of it
@@ -244,7 +244,7 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
 def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
     """The tunnel requests climbing now, each as a running line on the rung its tunnel is on.
 
-    Nothing of them is in ``library.db`` until they settle: the history lists these beside its rows,
+    Nothing of them is in ``pipeline_run`` until they settle: the history lists these beside its rows,
     so a tunnel running is never a pipeline said busy with nothing named (row 414 D22).
 
     Args:

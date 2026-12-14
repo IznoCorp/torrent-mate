@@ -430,10 +430,10 @@ class V1Stores:
         Returns:
             ``(date, operation, path)`` to the ``(actor, detail, run)`` held under it.
         """
-        if self._library is None:
+        if self._app is None:
             return {}
         held: dict[tuple[float, str, str], set[tuple[object, ...]]] = {}
-        for ts, op, path, actor, detail, run_uid in self._library.execute(
+        for ts, op, path, actor, detail, run_uid in self._app.execute(
             "SELECT ts, op, path, actor, detail, run_uid FROM destructive_op"
         ):
             held.setdefault((float(ts), op, path), set()).add((actor, detail, run_uid))

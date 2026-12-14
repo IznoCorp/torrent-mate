@@ -18,42 +18,17 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 
 # ---------------------------------------------------------------------------
 # Helpers — DB setup
 # ---------------------------------------------------------------------------
 
-PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_uid      TEXT    UNIQUE NOT NULL,
-    trigger      TEXT    NOT NULL,
-    dry_run      INTEGER NOT NULL DEFAULT 0,
-    started_at   REAL    NOT NULL,
-    ended_at     REAL,
-    outcome      TEXT,
-    steps_json   TEXT,
-    error        TEXT,
-    pid          INTEGER,
-    kind         TEXT    NOT NULL DEFAULT 'pipeline',
-    command      TEXT    NULL,
-    options_json TEXT    NULL,
-    output_tail  TEXT    NULL
-);
-
-CREATE INDEX idx_pipeline_run_started ON pipeline_run(started_at);
-CREATE INDEX idx_pipeline_run_kind ON pipeline_run(kind);
-"""
-
 
 def _create_db(db_path: Path) -> None:
-    """Create an on-disk SQLite DB with the ``pipeline_run`` table."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(PIPELINE_RUN_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``pipeline_run`` table."""
+    ensure_app_schema(db_path)
 
 
 def _select_row(db_path: Path, run_uid: str) -> dict | None:
@@ -75,10 +50,10 @@ def _make_mock_config(tmp_path: Path) -> MagicMock:
     runner resolves ``data_dir / "pipeline.lock"`` for the R11 lock-ownership
     logic, and ``acquire_lock`` performs real filesystem operations on it.
     """
-    db_path = tmp_path / "library.db"
+    db_path = tmp_path / "app.db"
     _create_db(db_path)
     config = MagicMock()
-    config.indexer.db_path = db_path
+    config.app_db_path = db_path
     config.paths.data_dir = tmp_path
     config.web.enabled = True
     config.web.redis_url = "redis://127.0.0.1:6379/0"
@@ -149,7 +124,7 @@ class TestRunnerLifecycleIntegration:
         both lines, pid set.
         """
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         child_code = "print('line1'); print('line2')"
         argv = self._trivial_argv(child_code)
 
@@ -202,7 +177,7 @@ class TestRunnerLifecycleIntegration:
     def test_lifecycle_error(self, tmp_path: Path) -> None:
         """Child exits 3 after printing → outcome='error', error tail captured, rc=3."""
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         child_code = "import sys; print('before crash'); print('BOOM'); sys.exit(3)"
         argv = self._trivial_argv(child_code)
 
@@ -250,7 +225,7 @@ class TestRunnerLifecycleIntegration:
         finalizes with a real outcome (success), never left 'running'.
         """
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         child_code = r"import sys; sys.stdout.buffer.write(b'good\xff\xfebad\n'); sys.stdout.flush()"
         argv = self._trivial_argv(child_code)
 
@@ -280,7 +255,7 @@ class TestRunnerLifecycleIntegration:
         unreachable.  Every output line is still captured in output_tail.
         """
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         child_code = "print('lineA'); print('lineB')"
         argv = self._trivial_argv(child_code)
 
@@ -339,7 +314,7 @@ class TestRunnerLifecycleIntegration:
         os.environ["PERSONALSCRAPER_MAINT_COMMAND"] = "library-repair"
 
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         child_code = "print('roundtrip-ok')"
         argv = self._trivial_argv(child_code)
 
@@ -383,7 +358,7 @@ class TestRunnerLifecycleIntegration:
         fails (regression proof).
         """
         mock_config = _make_mock_config(tmp_path)
-        db_path = mock_config.indexer.db_path
+        db_path = mock_config.app_db_path
         lock_file = tmp_path / "pipeline.lock"
         child_code = (
             f"import pathlib; print('LOCK_HELD' if pathlib.Path({str(lock_file)!r}).exists() else 'LOCK_MISSING')"

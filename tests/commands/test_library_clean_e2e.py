@@ -302,7 +302,7 @@ def _journal_rows(db_path: Path) -> list[tuple[str, str, str | None]]:
     """Read the ``destructive_op`` rows as ``(path, actor, run_uid)``, oldest first.
 
     Args:
-        db_path: The library database the clean journaled into.
+        db_path: ``app.db``, where the clean journaled.
 
     Returns:
         One tuple per journal row.
@@ -335,7 +335,7 @@ def test_clean_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -
         result = run_cli(["library-clean", "--apply"])
 
     assert result.exit_code == 0, result.output
-    assert sorted(_journal_rows(db_path)) == sorted(
+    assert sorted(_journal_rows(cfg.app_db_path)) == sorted(
         (str(path), "disk-clean", "8fc8ad86run") for path in (actors_dir, junk, empty, release)
     )
 
@@ -350,7 +350,7 @@ def test_clean_orphans_apply_journals_the_runs_uid(tmp_path, test_config, monkey
         result = run_cli(["library-clean", "--apply", "--only", "orphans"])
 
     assert result.exit_code == 0, result.output
-    assert _journal_rows(db_path) == [(str(orphan), "disk-clean", "orphanrun")]
+    assert _journal_rows(cfg.app_db_path) == [(str(orphan), "disk-clean", "orphanrun")]
 
 
 def test_clean_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkeypatch) -> None:
@@ -362,7 +362,7 @@ def test_clean_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkey
         result = run_cli(["library-clean", "--apply"])
 
     assert result.exit_code == 0, result.output
-    assert _journal_rows(db_path) == [(str(actors_dir), "disk-clean", None)]
+    assert _journal_rows(cfg.app_db_path) == [(str(actors_dir), "disk-clean", None)]
 
 
 # ── 9. Closure-of-loop ──

@@ -491,6 +491,7 @@ def _rescrape(
                     run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
                     doomed=doomed,
                     unread=unread,
+                    journal=app_context.destruction,
                 )
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates

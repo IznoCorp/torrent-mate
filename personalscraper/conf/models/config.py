@@ -1,6 +1,7 @@
 """Top-level Config model with all validators and helper methods."""
 
 import re
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import Field, field_validator, model_validator
@@ -176,6 +177,21 @@ class Config(_StrictModel):
             object.__setattr__(self.trailers, "state_file", str(self.paths.data_dir / "trailers_state.json"))
         assert_isolated(self)
         return self
+
+    @property
+    def app_db_path(self) -> Path:
+        """Locate the environment's ``app`` store: the file the history, the decisions and the journal live in.
+
+        Unlike ``indexer.db_path`` and ``acquire.db_path`` it is not a setting: the file is the one
+        ``paths.data_dir`` holds for the environment (``app.db``, ``app-staging.db``, ``app-dev.db``).
+
+        Returns:
+            The ``app`` store's path.
+
+        Raises:
+            EnvironmentSettingError: ``PERSONALSCRAPER_ENV`` is unset or invalid.
+        """
+        return store_path(self.paths.data_dir, StoreName.APP)
 
     @property
     def all_category_ids(self) -> frozenset[str]:

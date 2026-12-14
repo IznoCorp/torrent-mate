@@ -142,29 +142,23 @@ def test_a_crash_mid_script_leaves_the_store_as_before(script: Path, tmp_path: P
     conn.close()
 
 
-def test_the_retry_after_a_crash_migrates_and_snapshots_the_state_before_it(tmp_path: Path) -> None:
-    """A crash inside 017, then the next open: 017 applies, and its ``.bak`` is the clean 016.
+def test_the_retry_after_a_crash_in_the_baseline_builds_the_store(tmp_path: Path) -> None:
+    """A crash inside the baseline, then the next open: the baseline applies on the store left empty.
 
-    Before every script ran in one transaction, the crash left 017's first ``ADD COLUMN``
-    committed; the retry snapshotted that half-applied store, failed on the duplicate column
-    and restored the half-applied store.
+    The script runs in one transaction, so the crash leaves no table behind; the retry builds the whole
+    schema, and there is nothing to snapshot (the store was, and is again, empty).
 
     Args:
         tmp_path: The test's temporary directory.
     """
-    script = MIGRATIONS_DIR / "017_item_facts.sql"
+    script = MIGRATIONS_DIR / "019_baseline.sql"
     db_path = _store_before(script, tmp_path)
-    with sqlite3.connect(db_path) as conn:
-        schema_before = _schema(conn)
-    conn.close()
     _crash_mid_script(db_path, script)
 
     conn = open_db(db_path, event_bus=EventBus())
     apply_migrations(conn, MIGRATIONS_DIR)
 
-    assert _user_version(conn) == 18
+    assert _user_version(conn) == 19
+    assert "media_item" in {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()
-    with sqlite3.connect(db_path.parent / "library.db.pre-migration-17.bak") as bak:
-        assert _user_version(bak) == 16
-        assert _schema(bak) == schema_before
-    bak.close()
+    assert list(tmp_path.glob("*.bak")) == []

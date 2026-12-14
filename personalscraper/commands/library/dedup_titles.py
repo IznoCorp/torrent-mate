@@ -40,6 +40,7 @@ from typing import Any
 
 import typer
 
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
@@ -310,8 +311,9 @@ def library_dedup_titles(
                 conn.rollback()
                 raise
             run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID") or uuid.uuid4().hex
+            journal = build_engine_ports(cfg).destruction
             for item_id in to_delete:
-                journal_item_removal(db_path, item_id, run_uid=run_uid)
+                journal_item_removal(journal, item_id, run_uid=run_uid)
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             log.info("dedup_titles.done", deleted=stats.deleted, normalized=stats.normalized)
 

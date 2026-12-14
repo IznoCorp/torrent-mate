@@ -1,18 +1,20 @@
-"""Indexer schema migrations — applied in numeric order by ``apply_migrations``.
+"""Library schema: one baseline, then ordinary migrations (k9 P17a, DESIGN § 2.6).
 
-Each ``NNN_*.sql`` script is the canonical source for one schema version.
-The script must:
+``library.db`` is the index alone. Its schema starts at a baseline, ``019_baseline.sql``, which builds
+the whole schema at version 19 in one script: the schema the old chain 001-018 produced, less the three
+tables that moved to ``app.db`` (``pipeline_run``, ``scrape_decision``, ``destructive_op``), their
+indexes, the ``UNIQUE(title, kind, year)`` index and the ``_migration_007_changes`` scratch table. The
+chain is gone: ``apply_migrations`` gives an empty store the baseline, leaves a store at 19 alone and
+refuses any other (``SqliteBaselineError``, the store unchanged): a store made by the chain is rebuilt.
+
+A later migration is a script ``NNN_*.sql`` numbered above 19. Each script must:
 
 1. Apply its DDL changes (``CREATE TABLE``, ``ALTER TABLE``, ``CREATE INDEX``).
-2. ``INSERT INTO schema_version(version) VALUES (N);`` (use ``INSERT OR IGNORE``
-   when the migration is also safe to re-run on a partially-upgraded DB).
-3. ``PRAGMA user_version = N;`` in lockstep — the runtime gates further
-   migrations on this PRAGMA.
+2. ``INSERT INTO schema_version(version) VALUES (N);``.
+3. ``PRAGMA user_version = N;`` in lockstep — the runtime gates further migrations on this PRAGMA.
 
-See ``personalscraper/indexer/db.py:apply_migrations`` for the applier and
-``tests/indexer/test_migrations.py`` for the contract assertions
-(every version 1..N must appear in ``schema_version``; PRAGMA user_version
-must equal the latest version after a fresh apply).
+See ``personalscraper/core/sqlite/_migrate.py:apply_migrations`` for the applier and
+``tests/core/test_sqlite_baseline.py`` for the baseline's contract.
 """
 
 from __future__ import annotations

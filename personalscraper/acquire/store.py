@@ -203,10 +203,9 @@ def _widened_ref(held: MediaRef, offered: MediaRef, others: list[MediaRef]) -> M
 
     The separation of ids: a slot the follow fills is never overwritten, and an id that
     another row of the same medium and kind (*others*, a duplicate) already holds is not
-    copied: a duplicate already shares an id with the follow, so copying its other ids can
-    make the two rows the same whole JSON, which ``ux_followed_media_ref`` refuses. Every
-    id learned is held by no duplicate; a row of the other kind is checked by the caller
-    before the write.
+    copied: a duplicate already shares an id with the follow, so copying its other ids would
+    make the two rows the same whole JSON, and the merge would learn what it is meant to
+    keep apart. Every id learned is held by no duplicate.
 
     Args:
         held: The ids of the row merged into.
@@ -327,25 +326,19 @@ class _FollowSubStore:
         logged as ``acquire.follow.kind_conflict`` and the add goes on within its own
         kind. The first row of its kind found is the follow: the ids it lacks are
         merged into its ``media_ref_json`` (widened, never narrowed, a held id never
-        overwritten, a clash logged as ``acquire.follow.id_conflict``) and it is
-        reactivated and refreshed exactly as the
-        ``ON CONFLICT`` path below does. Both paths also make the row a standing follow
-        (``scope = 'follow'``, ``removed_at`` cleared): adding a medium a one-off request
-        or a removed row holds is how it becomes a follow, on the same row. So the same show stored ``{tvdb: X}`` and
-        later followed from its TMDB card as ``{tvdb: X, tmdb: Y}`` stays ONE row,
-        which the whole-JSON ``ux_followed_media_ref`` index (migration 004) never
-        caught. Two or more rows of its kind found are a duplicate written before this
-        merge existed: the first is the follow, the duplicate is logged, and it learns
-        only the ids no other row of its kind holds (copying one can make the two rows'
-        JSON equal, which the unique index refuses; a row of the other kind is checked
-        for that too, a ``kind_conflict`` when it holds them all); nothing is folded.
+        overwritten, a clash logged as ``acquire.follow.id_conflict``), and it is
+        reactivated and refreshed. The row is made a standing follow (``scope = 'follow'``,
+        ``removed_at`` cleared): adding a medium a one-off request or a removed row holds is
+        how it becomes a follow, on the same row. So the same show stored ``{tvdb: X}`` and
+        later followed from its TMDB card as ``{tvdb: X, tmdb: Y}`` stays ONE row, which the
+        whole-JSON unique index (migration 004, dropped by 037) never caught. Two or more rows
+        of its kind found are a duplicate written before this merge existed: the first is the
+        follow, the duplicate is logged, and it learns only the ids no other row of its kind
+        holds; nothing is folded.
 
-        No row of its kind found inserts, as before: ``ON CONFLICT(media_ref_json)``
-        stays the backstop and ``RETURNING id`` reads the surviving rowid on both
-        branches (``cur.lastrowid`` is unreliable on the DO-UPDATE path). A row of the
-        other kind holding the very same JSON (a film once followed as a show) leaves
-        the unique index no room for a second row: it is reactivated and takes the new
-        kind, as before, its ``kind_conflict`` logged first when its IMDb id found it.
+        No row of its kind found inserts a new row, ``RETURNING id`` reading its rowid. No
+        index makes the whole text of the ids unique: a film and a show may hold the same
+        text, each found by its own kind.
 
         The lookup and the write share one ``BEGIN IMMEDIATE``: a second
         concurrent add serialises behind the first, then finds its row and merges
@@ -373,20 +366,6 @@ class _FollowSubStore:
                    quality_profile_json, cadence_json, added_at, kind, year, replace_owned,
                    original_title)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(media_ref_json) DO UPDATE SET
-                  active = 1,
-                  -- Adding a medium makes it a standing follow, whatever the row was: a
-                  -- one-off request or a removed row comes back as the follow asked for.
-                  scope = 'follow',
-                  removed_at = NULL,
-                  title = excluded.title,
-                  kind = excluded.kind,
-                  -- Re-following an owned film to replace it must carry the
-                  -- authorisation even when the row already exists.
-                  replace_owned = MAX(followed_series.replace_owned, excluded.replace_owned),
-                  -- A re-add that does not know the original title (older
-                  -- client, manual form) must not erase a healed value (#435).
-                  original_title = COALESCE(excluded.original_title, followed_series.original_title)
                 RETURNING id
                 """,
                 (
@@ -411,8 +390,7 @@ class _FollowSubStore:
         The row keeps its kind: *target* is of the series' kind, so the merge never
         rewrites a film as a show. Only the other rows of that kind are its duplicates:
         a row of the other kind numbers its TVDB and TMDB ids apart, so it neither counts
-        as one nor keeps *target* from learning an id (the exact-JSON check below still
-        guards the unique index).
+        as one nor keeps *target* from learning an id.
 
         Args:
             target: The row merged into, of the series' kind.
@@ -432,10 +410,9 @@ class _FollowSubStore:
         widened = _widened_ref(target.media_ref, series.media_ref, [other.media_ref for other in others])
         widened_json = _media_ref_to_json(widened) if widened is not None else None
         if widened_json is not None:
-            # A row of the other kind is never among `others`, yet it may hold exactly the
-            # widened ids: the whole-JSON unique index would refuse the write. Only such a
-            # row can: one of the target's kind holding them holds an offered id, so it was
-            # found, and an id it holds is never learned.
+            # A row of the other kind is never among `others`, yet it may hold exactly the widened
+            # ids: the follow would then be that row's twin, and the two kinds would be told apart
+            # by nothing but their kind. Learning them is skipped, as before the index went (K3).
             clash = self._conn.execute(
                 "SELECT id, kind FROM followed_series WHERE media_ref_json = ? AND id != ?",
                 (widened_json, target.id),

@@ -25,7 +25,7 @@ With tunnels the pipeline is N workers, not one run, and the levers act on all o
 The pause, the resume and the kill each publish ``PipelineStateChanged`` with the state they leave,
 so another screen's pipeline status moves with them.
 
-The last run is the newest settled pipeline run of ``library.db`` (:meth:`LibraryReader.last_pipeline_run`).
+The last run is the newest settled pipeline run of ``app.db`` (:meth:`RunHistoryReader.last_pipeline_run`).
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from typing import Final, Literal
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.history.run_reader import PipelineRunRecord, RunHistoryReader
 from personalscraper.app.library.listing import library_unavailable
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.launcher import mark_killed
@@ -49,7 +50,7 @@ from personalscraper.app.tunnels.events import PipelineState as AnnouncedState
 from personalscraper.app.tunnels.events import PipelineStateChanged
 from personalscraper.app.tunnels.model import Rung
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.library_view import IndexUnavailable, LibraryReader, PipelineRunRecord
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.logger import get_logger
 
 __all__ = ["PipelineLevers", "PipelineState", "PipelineView", "send_signal"]
@@ -114,7 +115,7 @@ class PipelineLevers:
         *,
         store: AppStore,
         data_dir: Path,
-        open_index: Callable[[], AbstractContextManager[LibraryReader]],
+        open_index: Callable[[], AbstractContextManager[RunHistoryReader]],
         index_path: Path | None,
         bus: EventBus,
         watch_enabled: bool,
@@ -125,8 +126,8 @@ class PipelineLevers:
         Args:
             store: The environment's ``app.db`` (the queue and the lease).
             data_dir: The pipeline data directory, where the sentinels live.
-            open_index: Opens a reader over ``library.db``.
-            index_path: ``library.db``'s path; absent, no run has ever been recorded.
+            open_index: Opens a reader over the run history of ``app.db``.
+            index_path: ``app.db``'s path; absent, no run has ever been recorded.
             bus: The process's bus, where a lever's new state is published.
             watch_enabled: ``watch.enabled``: off, the supervisor opens no arrival, whatever the sentinel says.
             clock: The epoch clock.
@@ -150,7 +151,7 @@ class PipelineLevers:
             The view.
 
         Raises:
-            AppUnavailable: ``library.unavailable`` when ``library.db`` exists but cannot be read.
+            AppUnavailable: ``library.unavailable`` when ``app.db`` exists but cannot be read.
         """
         with self._store.snapshot():
             lease = self._store.lease.read()
@@ -312,15 +313,15 @@ class PipelineLevers:
         """The newest settled pipeline run.
 
         Returns:
-            It; ``None`` before any, or with no ``library.db`` at all.
+            It; ``None`` before any, or with no ``app.db`` at all.
 
         Raises:
-            AppUnavailable: ``library.unavailable`` when ``library.db`` exists but cannot be read.
+            AppUnavailable: ``library.unavailable`` when ``app.db`` exists but cannot be read.
         """
         if self._index_path is None or not self._index_path.exists():
             return None
         try:
             with self._open_index() as reader:
                 return reader.last_pipeline_run()
-        except IndexUnavailable as exc:
+        except RunHistoryUnavailable as exc:
             raise library_unavailable(exc) from exc

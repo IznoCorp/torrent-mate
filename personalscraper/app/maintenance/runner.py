@@ -368,10 +368,7 @@ def main() -> None:
         log.error("maintenance_runner_config_load_failed", run_uid=run_uid, error=str(exc))
         sys.exit(2)
 
-    db_path = config.indexer.db_path
-    if db_path is None:
-        log.error("maintenance_runner_no_db_path", run_uid=run_uid)
-        sys.exit(2)
+    db_path = config.app_db_path
     web_config = config.web
 
     action = _resolve_action(command)

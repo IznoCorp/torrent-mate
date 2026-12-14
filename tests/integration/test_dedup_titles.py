@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.core.app_store import ensure_app_schema
 from tests.commands._e2e_helpers import make_synthetic_db, run_cli, seed_disk
 
 _NFC = unicodedata.normalize
@@ -604,11 +605,15 @@ def test_apply_journals_every_deletion(tmp_path: Path, test_config: Any, monkeyp
 
     _dedup(db_path, test_config, "--apply")
 
-    conn = sqlite3.connect(str(db_path))
+    journal = sqlite3.connect(str(test_config.app_db_path))
     try:
-        assert conn.execute("SELECT op, path, actor, run_uid FROM destructive_op").fetchall() == [
+        assert journal.execute("SELECT op, path, actor, run_uid FROM destructive_op").fetchall() == [
             ("delete", f"index:media_item/{newer}", "maintenance", "run-abc")
         ]
+    finally:
+        journal.close()
+    conn = sqlite3.connect(str(db_path))
+    try:
         assert conn.execute("SELECT kind, original_id, reason FROM deleted_item").fetchall() == [
             ("item", newer, "dedup_titles_removed")
         ]
@@ -619,13 +624,14 @@ def test_apply_journals_every_deletion(tmp_path: Path, test_config: Any, monkeyp
 def test_dry_run_plan_names_the_survivor_and_why_and_mutates_nothing(tmp_path: Path, test_config: Any) -> None:
     """The dry run lists, per group, the survivor and the reason; nothing is written or journaled."""
     db_path = make_synthetic_db(tmp_path)
+    ensure_app_schema(test_config.app_db_path)
     older, newer = _seed_group(db_path, holders=(True, False))
 
     data = _dedup(db_path, test_config)
 
     assert data["plan"] == [{"survivor": older, "reason": "holds_files", "deleted": [newer]}]
     assert _ids(db_path) == {older, newer}
-    assert _count(db_path, "destructive_op") == 0
+    assert _count(test_config.app_db_path, "destructive_op") == 0
     assert _count(db_path, "deleted_item") == 0
 
 

@@ -22,8 +22,8 @@ from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, Catal
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest
 from personalscraper.app.supervisor.service import RunAsked, RunService
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.indexer.destructive_journal import journal_reachable
-from personalscraper.indexer.library_view import IndexUnavailable
 
 #: The actions that remove files from the disks, each deletion traced in the journal.
 _DELETES_FILES: Final = frozenset({"library-clean", "library-keep-best-copy"})
@@ -92,7 +92,7 @@ class MaintenanceRuns:
         Args:
             runs: The queue's one enqueue.
             store: The environment's ``app.db``, the queue's.
-            db_path: ``library.db``: the runs' history and the deletion journal.
+            db_path: ``app.db``: the runs' history and the deletion journal.
         """
         self._runs = runs
         self._store = store
@@ -166,7 +166,7 @@ class MaintenanceRuns:
         if action.risk is ActionRisk.DESTRUCTIVE:
             try:
                 previewed = dry_run_succeeded(self._db_path, action.id, asked_at=asked_at)
-            except IndexUnavailable as exc:
+            except RunHistoryUnavailable as exc:
                 raise AppUnavailable("The runs' history cannot be read.", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
             if not previewed:
                 raise AppConflict(

@@ -54,21 +54,23 @@ def _asked(world: World) -> list[tuple[int, RequestState, str]]:
     return [(r.options.item_id, r.state, r.uid) for r in requests if r.kind is RunKind.RESCRAPE]
 
 
-def _runs(index_path: Path) -> list[tuple[str, str]]:
-    """Read the maintenance runs reserved in ``library.db``.
+def _runs(app_db: Path) -> list[tuple[str, str]]:
+    """Read the maintenance runs reserved in ``app.db`` (the run history's home).
 
     Args:
-        index_path: ``library.db``.
+        app_db: ``app.db``.
 
     Returns:
         ``(run_uid, command)`` per row.
     """
-    with sqlite3.connect(index_path) as conn:
+    if not app_db.exists():
+        return []
+    with sqlite3.connect(app_db) as conn:
         return conn.execute("SELECT run_uid, command FROM pipeline_run WHERE kind='maintenance'").fetchall()
 
 
 def test_a_held_movie_is_queued_for_rescrape(world: World, no_process: list[tuple[object, ...]]) -> None:
-    """One request is queued for the holding row; nothing is spawned nor reserved in ``library.db``."""
+    """One request is queued for the holding row; nothing is spawned nor reserved in ``app.db``."""
     movie = world.index.item("Heat", tmdb="949", imdb="tt0113277")
     world.index.movie_file(movie, "films/Heat")
 
@@ -77,7 +79,7 @@ def test_a_held_movie_is_queued_for_rescrape(world: World, no_process: list[tupl
     assert (accepted.provider, accepted.provider_id, accepted.queued) == (Provider.TMDB, "949", True)
     assert _asked(world) == [(movie, RequestState.QUEUED, accepted.run_uid)]
     assert no_process == []
-    assert _runs(world.index.path) == []
+    assert _runs(world.data_dir / "app.db") == []
 
 
 def test_a_show_is_rescraped_by_its_tvdb_id(world: World) -> None:

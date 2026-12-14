@@ -324,7 +324,7 @@ def _journal_rows(db_path: Path) -> list[tuple[str, str, str, str | None]]:
     """Read the ``destructive_op`` rows as ``(op, path, actor, run_uid)``, sorted.
 
     Args:
-        db_path: The library database the fixes journaled into.
+        db_path: ``app.db``, where the fixes journaled.
 
     Returns:
         One tuple per journal row.
@@ -345,7 +345,7 @@ def test_validate_fix_apply_journals_the_runs_uid(tmp_path, test_config, monkeyp
         result = run_cli(["library-validate", "--fix", "--apply"])
 
     assert result.exit_code == 0, result.output
-    assert _journal_rows(db_path) == [
+    assert _journal_rows(cfg.app_db_path) == [
         ("delete", str(empty_sub), "maintenance", "validaterun"),
         ("move", str(unsafe), "maintenance", "validaterun"),
     ]
@@ -360,7 +360,7 @@ def test_validate_fix_apply_outside_a_run_journals_no_uid(tmp_path, test_config,
         result = run_cli(["library-validate", "--fix", "--apply"])
 
     assert result.exit_code == 0, result.output
-    assert [row[3] for row in _journal_rows(db_path)] == [None, None]
+    assert [row[3] for row in _journal_rows(cfg.app_db_path)] == [None, None]
 
 
 # ── 3. Errors ──

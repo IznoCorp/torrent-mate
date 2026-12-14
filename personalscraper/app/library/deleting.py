@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
     from personalscraper.api.tracker import RankingConfig
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("app.library.deleting")
@@ -367,6 +368,7 @@ class LibraryDeletion:
         *,
         index: LibraryIndex,
         index_db: Path,
+        journal: DestructionPort,
         data_dir: Path,
         bus: EventBus,
         plex: PlexClient | None = None,
@@ -381,6 +383,7 @@ class LibraryDeletion:
         Args:
             index: ``library.db``, read-only.
             index_db: Path of ``library.db``, which the deletion writes through the indexer.
+            journal: The destructive journal, given by the composition root, that records the files that went.
             data_dir: The pipeline data directory holding the library folder locks and ``pipeline.lock``.
             bus: The process's bus, where a deletion that removed something is published.
             plex: The Plex server a deletion tells; ``None`` when none is configured.
@@ -396,6 +399,7 @@ class LibraryDeletion:
         """
         self._index = index
         self._index_db = index_db
+        self._journal = journal
         self._data_dir = data_dir
         self._bus = bus
         self._plex = plex
@@ -820,6 +824,7 @@ class LibraryDeletion:
                 result = delete_media_folder(
                     directory,
                     db_path=self._index_db,
+                    journal=self._journal,
                     actor=who,
                     label=f"media {provider.value}/{provider_id}",
                     permit=permit,
@@ -854,7 +859,13 @@ class LibraryDeletion:
                         kept_folder=plan.kept_folder,
                     )
                 else:
-                    rows = remove_items(self._index_db, [plan.item_id], actor=who, reason=TOMBSTONE_REASON)
+                    rows = remove_items(
+                        self._index_db,
+                        [plan.item_id],
+                        journal=self._journal,
+                        actor=who,
+                        reason=TOMBSTONE_REASON,
+                    )
             except sqlite3.Error as exc:
                 # The folders are gone already: the request goes on, the rows stay live
                 # (the indexer's next scan sees the files gone) and the medium is reported

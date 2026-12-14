@@ -842,8 +842,7 @@ class TestWorker:
 
         _run_worker(store, test_config, request.uid, _engine([]))
 
-        assert test_config.indexer.db_path is not None
-        conn = sqlite3.connect(test_config.indexer.db_path)
+        conn = sqlite3.connect(test_config.app_db_path)
         try:
             (options,) = conn.execute(
                 "SELECT options_json FROM pipeline_run WHERE run_uid = ?", (request.uid,)

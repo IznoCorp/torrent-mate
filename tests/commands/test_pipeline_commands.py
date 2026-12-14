@@ -538,7 +538,7 @@ def test_migrated_command_journals_under_its_command_name(
         result = runner.invoke(app, argv)
 
     assert result.exit_code == 0, result.output
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(cfg.app_db_path))
     try:
         rows = conn.execute("SELECT command, trigger, kind, outcome FROM pipeline_run").fetchall()
     finally:

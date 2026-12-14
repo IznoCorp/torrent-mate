@@ -1,6 +1,7 @@
 """Tests for personalscraper.maintenance.disk_cleaner — library cleanup."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -9,9 +10,25 @@ from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
-from personalscraper.maintenance.disk_cleaner import clean_library
+from personalscraper.maintenance.disk_cleaner import CleanResult
+from personalscraper.maintenance.disk_cleaner import clean_library as _clean_library
+from tests._destruction_journal import RecordingJournal
 from tests._media_files import write_placeholder_media
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+
+def clean_library(config: Config, **kwargs: Any) -> CleanResult:
+    """Run the cleaner with a recording journal, as its composition root hands it one.
+
+    Args:
+        config: The configuration.
+        **kwargs: The cleaner's own arguments; ``journal`` overrides the recorder.
+
+    Returns:
+        The cleaner's result.
+    """
+    kwargs.setdefault("journal", RecordingJournal())
+    return _clean_library(config, **kwargs)
 
 
 def _make_v15_config(
@@ -618,7 +635,9 @@ class TestInternalHelpers:
         result = _dc.CleanResult(dry_run=False)
         # Disable outbox publish to keep this hermetic.
         monkeypatch.setattr(_dc, "_publish_deleted", lambda *a, **k: None)
-        _dc._delete_file(f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite")
+        _dc._delete_file(
+            f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite", journal=RecordingJournal()
+        )
         # Restore stat so the existence check below works normally.
         monkeypatch.undo()
         assert result.deleted_count == 1
@@ -638,7 +657,9 @@ class TestInternalHelpers:
         monkeypatch.setattr(_dc.Path, "unlink", boom)
 
         result = _dc.CleanResult(dry_run=False)
-        _dc._delete_file(f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite")
+        _dc._delete_file(
+            f, result, dry_run=False, label="x", db_path=tmp_path / "db.sqlite", journal=RecordingJournal()
+        )
         assert result.error_count == 1
         assert result.deleted_count == 0
 
@@ -659,7 +680,14 @@ class TestInternalHelpers:
         monkeypatch.setattr(_deletion, "_scandir_rmtree", fake_rmtree)
 
         result = _dc.CleanResult(dry_run=False)
-        _dc._delete_dir(d, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite")
+        _dc._delete_dir(
+            d,
+            result,
+            dry_run=False,
+            label=".actors",
+            db_path=tmp_path / "db.sqlite",
+            journal=RecordingJournal(),
+        )
 
         assert result.error_count == 1
         assert any("ghost dirent" in e for e in result.errors)
@@ -961,7 +989,13 @@ class TestDeletePermitConsultFailOpen:
         monkeypatch.setattr("personalscraper.indexer.deletion._publish_deleted", lambda *a, **k: None)
         with caplog.at_level("WARNING"):
             _dc._delete_dir(
-                d, result, dry_run=False, label=".actors", db_path=tmp_path / "db.sqlite", permit=_RaisingPermit()
+                d,
+                result,
+                dry_run=False,
+                label=".actors",
+                db_path=tmp_path / "db.sqlite",
+                journal=RecordingJournal(),
+                permit=_RaisingPermit(),
             )
 
         # Real deletion happened (fail-open ALLOW), NOT skipped, NOT aborted.
@@ -982,7 +1016,13 @@ class TestDeletePermitConsultFailOpen:
         monkeypatch.setattr(_dc, "_publish_deleted", lambda *a, **k: None)
         with caplog.at_level("WARNING"):
             _dc._delete_file(
-                f, result, dry_run=False, label="junk", db_path=tmp_path / "db.sqlite", permit=_RaisingPermit()
+                f,
+                result,
+                dry_run=False,
+                label="junk",
+                db_path=tmp_path / "db.sqlite",
+                journal=RecordingJournal(),
+                permit=_RaisingPermit(),
             )
 
         assert not f.exists(), "Raising permit MUST fail OPEN → file deleted"

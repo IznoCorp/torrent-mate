@@ -5,8 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import personalscraper.indexer.migrations as _migrations_pkg
-from personalscraper.indexer.db import apply_migrations
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_OVERWRITE,
@@ -17,11 +16,9 @@ from personalscraper.indexer.destructive_journal import (
 
 
 def _db(tmp_path: Path) -> Path:
-    """Create a migrated library.db and return its path."""
-    db_path = tmp_path / "library.db"
-    conn = sqlite3.connect(str(db_path))
-    apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-    conn.close()
+    """Create a migrated app.db (where the journal lives, k9 P17a) and return its path."""
+    db_path = tmp_path / "app.db"
+    ensure_app_schema(db_path)
     return db_path
 
 

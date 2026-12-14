@@ -1,6 +1,6 @@
 """Unit tests for :class:`StagedMedia` — the staged medium's verbs (K4b P15, DESIGN § 2.12).
 
-Over a ``tmp_path`` staging tree, a migrated ``library.db`` (the deletion journal, the decisions), a
+Over a ``tmp_path`` staging tree, a migrated ``app.db`` (the deletion journal, the decisions), a
 ``tmp_path`` ``app.db`` (the tunnels, the reclassifications), a fake candidate search, a fake torrent
 client and an ingest tracker file of the test's own.
 """
@@ -19,7 +19,6 @@ from unittest.mock import MagicMock
 import pytest
 
 import personalscraper.app.tunnels.staging as staging_module
-import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -62,8 +61,8 @@ from personalscraper.app.tunnels.staging import (
 from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -178,9 +177,8 @@ def config(test_config: Config, tmp_path: Path) -> Config:
     """
     staging = tmp_path / "staging"
     library = tmp_path / "library.db"
-    conn = sqlite3.connect(str(library))
-    apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-    conn.close()
+    ensure_app_schema(tmp_path / "data" / "app.db")
+    ensure_app_schema(tmp_path / "data" / "app-staging.db")  # the file a test that turns preprod reads
     cfg = test_config.model_copy(
         update={
             "paths": test_config.paths.model_copy(update={"staging_dir": staging, "data_dir": tmp_path / "data"}),
@@ -259,7 +257,7 @@ def _media(
         config=config,
         store=store,
         tunnels=TunnelService(store=store, event_bus=EventBus(), clock=lambda: 2000.0),
-        journal=journal if journal is not None else LibraryJournal(config.indexer.db_path),
+        journal=journal if journal is not None else LibraryJournal(config.app_db_path),
         search=search if search is not None else _Search([]),
         client=_Client({_HASH}) if client is _DEFAULT else client,  # type: ignore[arg-type]
         tracker_path=tracker,
@@ -331,8 +329,7 @@ def _journal_rows(config: Config) -> list[dict[str, object]]:
     Returns:
         Its rows, newest first.
     """
-    assert config.indexer.db_path is not None
-    return list_recent(config.indexer.db_path)
+    return list_recent(config.app_db_path)
 
 
 class _DownJournal:
@@ -784,8 +781,7 @@ class TestEnqueue:
         Returns:
             Its path, kind, status, title, year and trigger.
         """
-        assert config.indexer.db_path is not None
-        conn = sqlite3.connect(str(config.indexer.db_path))
+        conn = sqlite3.connect(str(config.app_db_path))
         try:
             row = conn.execute(
                 "SELECT staging_path, media_kind, status, extracted_title, extracted_year, trigger"
@@ -999,7 +995,9 @@ class TestEnqueueGuards:
         """Without a library there is no decision to show: the AUTRES item stays, nothing in the film directory."""
         folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
         media = _media(config, store, tracker)
-        bare = config.model_copy(update={"indexer": config.indexer.model_copy(update={"db_path": None})})
+        bare = config.model_copy(
+            update={"paths": config.paths.model_copy(update={"data_dir": config.paths.staging_dir.parent / "bare"})}
+        )
         media._config = bare
 
         with pytest.raises(LibraryUnavailable):
@@ -1014,8 +1012,8 @@ class TestEnqueueGuards:
         """A configured library that is absent: nothing moves."""
         folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
         media = _media(config, store, tracker)
-        absent = config.indexer.model_copy(update={"db_path": config.paths.staging_dir.parent / "absent.db"})
-        media._config = config.model_copy(update={"indexer": absent})
+        absent = config.paths.model_copy(update={"data_dir": config.paths.staging_dir.parent / "absent"})
+        media._config = config.model_copy(update={"paths": absent})
 
         def never(*args: object) -> Path:
             raise AssertionError("reclassed before the library was known to answer")
@@ -1034,7 +1032,8 @@ class TestEnqueueGuards:
         _, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         search = _Search([])
         media = _media(config, store, tracker, search=search)
-        media._config = config.model_copy(update={"indexer": config.indexer.model_copy(update={"db_path": None})})
+        bare = config.paths.model_copy(update={"data_dir": config.paths.staging_dir.parent / "bare"})
+        media._config = config.model_copy(update={"paths": bare})
 
         with pytest.raises(LibraryUnavailable):
             media.enqueue(_OPERATOR, media_id)
@@ -1263,8 +1262,7 @@ class TestRealJournal:
 
     def test_the_library_journal_answers(self, config: Config) -> None:
         """The migrated library holds the table."""
-        assert config.indexer.db_path is not None
-        assert LibraryJournal(config.indexer.db_path).reachable()
+        assert LibraryJournal(config.app_db_path).reachable()
 
 
 class TestDeleteSafety:

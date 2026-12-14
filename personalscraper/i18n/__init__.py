@@ -248,6 +248,22 @@ def t_code(namespace: str, code: str, /, *, language: Language | None = None, **
     return t(f"{namespace}.{code}", language=language, **params)
 
 
+def has_text(key: str, /, *, language: Language | None = None) -> bool:
+    """Tell whether ``key`` has a text in ``language``, without the warning a missing key logs.
+
+    For a key whose last segment is an open value (a category id the configuration can add), the
+    caller words it when the catalogue knows it and says it as it comes when not.
+
+    Args:
+        key: The dotted key, as for :func:`t`.
+        language: The language to look in; ``None`` is the current one.
+
+    Returns:
+        True when ``key`` is worded in ``language`` or in the other one.
+    """
+    return _find(key, _coerce_language(language), None) is not None
+
+
 def format_decimal(value: float, places: int = 1) -> str:
     """Write a number with the current language's decimal mark.
 
