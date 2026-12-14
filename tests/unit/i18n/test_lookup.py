@@ -230,3 +230,16 @@ def test_unreadable_catalogue_degrades(fixture_root: Path, lenient: None, logged
 def test_t_code_is_t_of_the_joined_key() -> None:
     """``t_code`` looks up ``<namespace>.<code>``."""
     assert i18n.t_code("units", "yes", language=Language.FR) == "oui"
+
+
+def test_has_text_tells_a_worded_key_from_an_open_value(
+    fixture_root: Path, lenient: None, logged_events: LoggedEvents
+) -> None:
+    """``has_text`` is true for a key in either language and false for another, without a missing-key warning."""
+    _write(fixture_root, "en", "demo", {"known": "Known"})
+    _write(fixture_root, "fr", "demo", {"only_french": "Seulement"})
+    with logged_events() as logs:
+        assert i18n.has_text("demo.known", language=Language.EN)
+        assert i18n.has_text("demo.only_french", language=Language.EN)
+        assert not i18n.has_text("demo.open_value", language=Language.EN)
+    assert [e for e in logs if e["event"] == "i18n_key_missing"] == []
