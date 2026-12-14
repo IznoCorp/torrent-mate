@@ -20,6 +20,7 @@ import pytest
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.maintenance.registry import REGISTRY
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT
@@ -45,6 +46,9 @@ _ADMIN = Actor.system(
 
 #: A process id that is not the worker's.
 _OTHER_PID = 9999
+
+#: The process a maintenance worker spawned to run its command.
+_CHILD_PID = 8888
 
 
 class _Machine:
@@ -97,6 +101,48 @@ class _Machine:
         pid = self.launcher.pid_of(uid)
         self.alive.add(pid)
         return uid, pid
+
+    def start_maintenance(self, action: str, *, child: int | None) -> tuple[RunUid, int]:
+        """Ask a live maintenance write and admit it; its worker is alive, its child recorded and alive.
+
+        Args:
+            action: The catalogue action's id.
+            child: The process id its worker spawned (``None``: it spawned nothing yet).
+
+        Returns:
+            The request's uid and its worker's process id.
+        """
+        entry = next(candidate for candidate in REGISTRY if candidate.id == action)
+        uid = self._runs.ask_maintenance(_ADMIN, entry, dry_run=False).uid
+        self.supervisor.tick_admission()
+        pid = self.launcher.pid_of(uid)
+        self.alive.add(pid)
+        if child is not None:
+            assert self._store.runs.record_child(uid, child)
+            self.alive.add(child)
+        return uid, pid
+
+    def beat(self, uid: RunUid) -> None:
+        """Let *uid*'s worker beat its heartbeat once, a second after its admission.
+
+        Args:
+            uid: The request.
+        """
+        self.now += 1
+        self._store.runs.touch_heartbeat(uid, self.now)
+
+    def ask_maintenance(self, action: str) -> RunUid:
+        """Ask a live maintenance write.
+
+        Args:
+            action: The catalogue action's id.
+
+        Returns:
+            The request's uid.
+        """
+        entry = next(candidate for candidate in REGISTRY if candidate.id == action)
+        self.now += 1
+        return self._runs.ask_maintenance(_ADMIN, entry, dry_run=False).uid
 
     def hold_lock(self, pid: int) -> None:
         """Write ``pipeline.lock`` naming *pid*.
@@ -215,6 +261,72 @@ class TestAKilledWorker:
         assert outcome == "killed"
         assert ended_at is not None
         assert not machine.lock.exists()
+
+
+class TestAWorkerGoneWhileItsChildLives:
+    """A maintenance worker killed outright leaves its command running: the request is held while it does."""
+
+    @pytest.mark.parametrize("worker_exit", [None, -15], ids=["adopted", "child-of-the-supervisor"])
+    def test_the_request_stays_running_and_a_second_write_stays_queued(
+        self, machine: _Machine, logged_events: LoggedEvents, worker_exit: int | None
+    ) -> None:
+        """Worker gone, child alive: still ``running``, logged once, the next write waits behind it."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        second = machine.ask_maintenance("library-gc")
+        if worker_exit is not None:
+            machine.launcher.exit(uid, worker_exit)
+        machine.alive.discard(pid)
+
+        with logged_events() as events:
+            machine.supervisor.tick_admission()
+            machine.now += 1
+            machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
+        assert machine.settlement(second)[0] is RequestState.QUEUED
+        held = [event for event in events if event["event"] == "supervisor.child_outlives_worker"]
+        assert len(held) == 1
+        assert held[0]["uid"] == uid
+
+    @pytest.mark.parametrize("worker_exit", [None, -15], ids=["adopted", "child-of-the-supervisor"])
+    def test_once_the_child_is_gone_the_request_is_killed_its_row_closed_and_the_next_admitted(
+        self, machine: _Machine, worker_exit: int | None
+    ) -> None:
+        """Child gone too: ``killed``, the row closed ``killed``, the second write admitted."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.open_row(uid, pid)
+        second = machine.ask_maintenance("library-gc")
+        if worker_exit is not None:
+            machine.launcher.exit(uid, worker_exit)
+        machine.alive.discard(pid)
+        machine.supervisor.tick_admission()
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
+
+        machine.alive.discard(_CHILD_PID)
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.KILLED)
+        assert machine.row(uid)[0] == "killed"
+        assert machine.settlement(second)[0] is RequestState.RUNNING
+
+    def test_a_worker_gone_with_no_child_is_settled_as_before(self, machine: _Machine) -> None:
+        """No child recorded: the gone worker's request is ``interrupted`` at once, as it always was."""
+        uid, pid = machine.start_maintenance("library-clean", child=None)
+        machine.beat(uid)
+        machine.alive.discard(pid)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.INTERRUPTED)
+
+    def test_a_worker_alive_keeps_its_request_whatever_its_child(self, machine: _Machine) -> None:
+        """The worker runs: nothing is held back or settled on the child's account."""
+        uid, _pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.alive.discard(_CHILD_PID)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
 
 
 class TestWhatIsLeftAlone:
