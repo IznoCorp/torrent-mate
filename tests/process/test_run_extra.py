@@ -23,6 +23,7 @@ from unittest.mock import MagicMock, patch
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.process.run import _revert_unmatched_recleans, run_clean, run_process
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -154,15 +155,16 @@ class TestRunCleanDedupFailures:
         _mock_cleanup,
         tmp_path: Path,
     ) -> None:
-        """Failed dedup merges land in error_count and a warning entry."""
+        """Failed dedup merges land in error_count and a reason."""
         mock_reclean.return_value = StepReport(name="reclean")
         mock_dedup.return_value = (0, 3)  # 0 merged, 3 failed
         report = run_clean(_make_settings(), _make_config(tmp_path), event_bus=EventBus())
 
         # 3 failures per category × 2 categories.
         assert report.error_count == 3 + 3
-        # At least one warning per category.
-        assert sum("Dedup" in w for w in report.warnings) >= 2
+        # One reason per category.
+        assert [r.code for r in report.reasons].count(StepReasonCode.CLEAN_DEDUP_FAILED) == 2
+        assert report.warnings == []
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +195,8 @@ class TestRunProcessErrorIsolation:
 
         assert clean.name == "clean"
         assert clean.error_count == 1
-        assert any("clean boom" in d for d in clean.details)
+        assert clean.reasons == [StepReason(StepReasonCode.CRASHED, {"errorClass": "RuntimeError"})]
+        assert clean.details == []
         assert scrape.name == "scrape"
         assert cleanup.name == "cleanup"
 
@@ -217,7 +220,8 @@ class TestRunProcessErrorIsolation:
 
         assert scrape.name == "scrape"
         assert scrape.error_count == 1
-        assert any("scrape boom" in d for d in scrape.details)
+        assert scrape.reasons == [StepReason(StepReasonCode.CRASHED, {"errorClass": "RuntimeError"})]
+        assert scrape.details == []
         assert cleanup.name == "cleanup"
 
     @patch("personalscraper.process.run.run_cleanup", side_effect=RuntimeError("cleanup boom"))
@@ -240,7 +244,8 @@ class TestRunProcessErrorIsolation:
 
         assert cleanup.name == "cleanup"
         assert cleanup.error_count == 1
-        assert any("cleanup boom" in d for d in cleanup.details)
+        assert cleanup.reasons == [StepReason(StepReasonCode.CRASHED, {"errorClass": "RuntimeError"})]
+        assert cleanup.details == []
 
 
 class TestRunProcessRevertWiring:

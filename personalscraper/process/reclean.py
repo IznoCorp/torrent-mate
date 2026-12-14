@@ -248,8 +248,6 @@ def reclean_folders(
         report.success_count += folder_report.success_count
         report.skip_count += folder_report.skip_count
         report.error_count += folder_report.error_count
-        report.details.extend(folder_report.details)
-        report.warnings.extend(folder_report.warnings)
         report.reasons.extend(folder_report.reasons)
         report.renames.update(folder_report.renames)
 
@@ -317,14 +315,12 @@ def reclean_folder(
         action = "merge into" if target.exists() else "rename"
         log.info("process_reclean_dry_run", action=action, folder=folder.name, clean_name=clean_name)
         report.success_count += 1
-        report.details.append(f"[DRY-RUN] {folder.name} → {clean_name}")
         report.reasons.append(
             StepReason(StepReasonCode.CLEAN_WOULD_RENAME, {"name": folder.name, "newName": clean_name})
         )
         if config is not None and not target.exists():
             touched = _propagate_rename_to_disks(config, folder.name, clean_name, dry_run=True, reasons=propagation)
             if touched:
-                report.details.append(f"  [DRY-RUN] disk-propagate: {', '.join(touched)}")
                 report.reasons.extend(propagation)
         return RecleanResult(report, folder)
 
@@ -332,12 +328,10 @@ def reclean_folder(
         if target.exists():
             moved, merge_failed = _merge_dirs(folder, target)
             log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
-            report.details.append(f"{folder.name} → {clean_name} (merged {moved} items)")
             report.reasons.append(
                 StepReason(StepReasonCode.CLEAN_MERGED, {"name": folder.name, "newName": clean_name, "count": moved})
             )
             if merge_failed:
-                report.warnings.append(f"{folder.name}: {merge_failed} item(s) failed during merge")
                 report.reasons.append(
                     StepReason(StepReasonCode.CLEAN_MERGE_INCOMPLETE, {"name": folder.name, "count": merge_failed})
                 )
@@ -347,18 +341,15 @@ def reclean_folder(
             # Record rename so run_process can revert when scrape fails to match.
             report.renames[clean_name] = old_name
             log.info("process_reclean_renamed", old_name=old_name, clean_name=clean_name)
-            report.details.append(f"{old_name} → {clean_name}")
             report.reasons.append(StepReason(StepReasonCode.CLEAN_RENAMED, {"name": old_name, "newName": clean_name}))
             if config is not None:
                 touched = _propagate_rename_to_disks(config, old_name, clean_name, dry_run=False, reasons=propagation)
                 if touched:
-                    report.details.append(f"  disk-propagate: {', '.join(touched)}")
                     report.reasons.extend(propagation)
         report.success_count += 1
     except OSError as exc:
         log.warning("process_reclean_failed", folder=folder.name, exc_info=True, error=str(exc))
         report.error_count += 1
-        report.warnings.append(f"{folder.name}: {exc}")
         report.reasons.append(
             StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": folder.name, "errorClass": type(exc).__name__})
         )
@@ -366,7 +357,6 @@ def reclean_folder(
     except Exception as exc:
         log.error("process_reclean_unexpected_error", folder=folder.name, exc_info=True, error=str(exc))
         report.error_count += 1
-        report.warnings.append(f"{folder.name}: unexpected error: {exc}")
         report.reasons.append(
             StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": folder.name, "errorClass": type(exc).__name__})
         )

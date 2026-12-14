@@ -8,6 +8,7 @@ import pytest
 from personalscraper.core.event_bus import EventBus
 from personalscraper.process.cleanup import cleanup_empty_dirs
 from personalscraper.process.run import run_cleanup
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -129,4 +130,7 @@ def test_the_batch_cleanup_keeps_a_failed_removal(tmp_path: Path) -> None:
         report = run_cleanup(MagicMock(), config, event_bus=EventBus())
 
     assert report.error_count == 1
-    assert report.warnings == ["Failed to remove Empty: denied"]
+    assert report.warnings == []
+    assert report.reasons == [
+        StepReason(StepReasonCode.CLEANUP_REMOVE_FAILED, {"path": "001-MOVIES/Empty", "errorClass": "PermissionError"})
+    ]

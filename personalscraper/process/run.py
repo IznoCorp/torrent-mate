@@ -228,11 +228,7 @@ def run_clean(
         extracted_total += extract_report.success_count
         stripped_total += strip_report.success_count
         extract_failed_total += extract_report.error_count
-        clean_report.details.extend(extract_report.details)
-        clean_report.details.extend(strip_report.details)
         clean_report.error_count += strip_report.error_count
-        clean_report.warnings.extend(extract_report.warnings)
-        clean_report.warnings.extend(strip_report.warnings)
         clean_report.reasons.extend(extract_report.reasons)
         clean_report.reasons.extend(strip_report.reasons)
 
@@ -242,8 +238,6 @@ def run_clean(
             clean_report.success_count += reclean_report.success_count
             clean_report.skip_count += reclean_report.skip_count
             clean_report.error_count += reclean_report.error_count
-            clean_report.details.extend(reclean_report.details)
-            clean_report.warnings.extend(reclean_report.warnings)
             clean_report.reasons.extend(reclean_report.reasons)
             # Accumulate rename maps so run_process can revert unmatched recleans.
             clean_report.renames.update(reclean_report.renames)
@@ -252,13 +246,11 @@ def run_clean(
         dedup_merged, dedup_failed = dedup_folders(category_dir, dry_run=dry_run, fuzzy_config=config.fuzzy_match)
         if dedup_merged:
             clean_report.success_count += dedup_merged
-            clean_report.details.append(f"Dedup: {dedup_merged} duplicates merged in {category_dir.name}")
             clean_report.reasons.append(
                 StepReason(StepReasonCode.CLEAN_DEDUPLICATED, {"name": category_dir.name, "count": dedup_merged})
             )
         if dedup_failed:
             clean_report.error_count += dedup_failed
-            clean_report.warnings.append(f"Dedup: {dedup_failed} merge(s) failed in {category_dir.name}")
             clean_report.reasons.append(
                 StepReason(StepReasonCode.CLEAN_DEDUP_FAILED, {"name": category_dir.name, "count": dedup_failed})
             )
@@ -339,11 +331,7 @@ def clean_item(
 
     extract_report = extract_release_archives(folder, dry_run=dry_run)
     strip_report = strip_sample_artifacts(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
-    report.details.extend(extract_report.details)
-    report.details.extend(strip_report.details)
     report.error_count += strip_report.error_count
-    report.warnings.extend(extract_report.warnings)
-    report.warnings.extend(strip_report.warnings)
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)
 
@@ -351,8 +339,6 @@ def clean_item(
     report.success_count += reclean.report.success_count
     report.skip_count += reclean.report.skip_count
     report.error_count += reclean.report.error_count
-    report.details.extend(reclean.report.details)
-    report.warnings.extend(reclean.report.warnings)
     report.reasons.extend(reclean.report.reasons)
     report.renames.update(reclean.report.renames)
     report.details_payload = asdict(CleanDetails(renamed=dict(report.renames)))
@@ -465,13 +451,12 @@ def run_cleanup(
         cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus)
         cleanup_report.success_count += cat_report.success_count
         cleanup_report.error_count += cat_report.error_count
-        cleanup_report.warnings.extend(cat_report.warnings)
         cleanup_report.details.extend(cat_report.details)
         cleanup_report.reasons.extend(cat_report.reasons)
 
     # Typed details payload (STEP_REPORT_CONTRACT: CleanupDetails). ``removed``
-    # is the set of removed empty-dir rel-paths (the per-category cleanup detail
-    # lines); a failed removal is in ``warnings``, with no (path, error) pair for ``errors``.
+    # is the set of removed empty-dir rel-paths: the one machine fact ``details`` still holds
+    # (a path, never a sentence). A failed removal is a reason, with no (path, error) pair for ``errors``.
     cleanup_report.details_payload = asdict(CleanupDetails(removed=list(cleanup_report.details), errors=[]))
 
     log.info("process_cleanup_complete", removed=cleanup_report.success_count)
@@ -520,7 +505,6 @@ def run_process(
         clean_report = StepReport(
             name="clean",
             error_count=1,
-            details=[f"Fatal: {type(exc).__name__}: {exc}"],
             reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
@@ -539,7 +523,6 @@ def run_process(
         scrape_report = StepReport(
             name="scrape",
             error_count=1,
-            details=[f"Fatal: {type(exc).__name__}: {exc}"],
             reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
@@ -556,7 +539,6 @@ def run_process(
         cleanup_report = StepReport(
             name="cleanup",
             error_count=1,
-            details=[f"Fatal: {type(exc).__name__}: {exc}"],
             reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
