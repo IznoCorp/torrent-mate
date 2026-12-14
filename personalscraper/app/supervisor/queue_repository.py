@@ -34,8 +34,12 @@ from personalscraper.core.sqlite import serialised
 
 _COLUMNS: Final = (
     "uid, kind, trigger, options_json, asked_by, asked_at, state, admitted_at, worker_pid,"
-    " heartbeat_at, settled_at, settlement, wait_reason"
+    " heartbeat_at, settled_at, settlement, wait_reason, child_pid"
 )
+
+#: The columns :meth:`QueueRepository.save` writes: every one but the child's pid, which only
+#: :meth:`QueueRepository.record_child` writes, so a copy read before the worker spawned never erases it.
+_SAVED: Final = _COLUMNS.rsplit(",", 1)[0]
 
 #: Oldest ask first; the row id breaks a tie in insertion order.
 _FIFO: Final = "ORDER BY asked_at, rowid"
@@ -51,7 +55,7 @@ def _request(row: tuple[Any, ...]) -> RunRequest:
         The request.
     """
     (uid, kind, trigger, options_json, asked_by, asked_at, state, admitted_at, worker_pid, heartbeat_at) = row[:10]
-    settled_at, settlement, wait_reason = row[10:]
+    settled_at, settlement, wait_reason, child_pid = row[10:]
     return RunRequest(
         uid=RunUid(str(uid)),
         kind=RunKind(kind),
@@ -66,6 +70,7 @@ def _request(row: tuple[Any, ...]) -> RunRequest:
         settled_at=None if settled_at is None else float(settled_at),
         settlement=None if settlement is None else Settlement(settlement),
         wait_reason=None if wait_reason is None else WaitReason(wait_reason),
+        child_pid=None if child_pid is None else int(child_pid),
     )
 
 
@@ -92,6 +97,7 @@ def _values(request: RunRequest) -> tuple[object, ...]:
         request.settled_at,
         None if request.settlement is None else request.settlement.value,
         None if request.wait_reason is None else request.wait_reason.value,
+        request.child_pid,
     )
 
 
@@ -135,7 +141,7 @@ class QueueRepository:
             sqlite3.IntegrityError: If its uid is already taken.
         """
         self._conn.execute(
-            f"INSERT INTO run_request ({_COLUMNS}) VALUES ({', '.join('?' * 13)})",  # noqa: S608 — fixed columns
+            f"INSERT INTO run_request ({_COLUMNS}) VALUES ({', '.join('?' * 14)})",  # noqa: S608 — fixed columns
             _values(request),
         )
         request.read_state = request.state
@@ -302,6 +308,27 @@ class QueueRepository:
         return cursor.rowcount == 1
 
     @serialised
+    def record_child(self, uid: RunUid, pid: int) -> bool:
+        """Record the process a running request's worker spawned to run its command.
+
+        A targeted write, never :meth:`save`: the worker and the supervisor both write the row, and
+        neither may carry the other's field over a stale copy.
+
+        Args:
+            uid: The request's key.
+            pid: The child's process id.
+
+        Returns:
+            ``True`` when a running request's child was recorded; ``False`` when nothing matched
+            (unknown, queued or settled).
+        """
+        cursor = self._conn.execute(
+            "UPDATE run_request SET child_pid = ? WHERE uid = ? AND state = ?",
+            (pid, uid, RequestState.RUNNING.value),
+        )
+        return cursor.rowcount == 1
+
+    @serialised
     def save(self, request: RunRequest) -> bool:
         """Write a request's every field back, if its row is still in the state it was read in.
 
@@ -319,10 +346,12 @@ class QueueRepository:
         Raises:
             LookupError: If no row has its uid.
         """
-        assignments = ", ".join(f"{column.strip()} = ?" for column in _COLUMNS.split(",")[1:])
+        assignments = ", ".join(f"{column.strip()} = ?" for column in _SAVED.split(",")[1:])
+        # A request queued again has no child: the one its last worker spawned is not its next worker's.
+        forget = ", child_pid = NULL" if request.state is RequestState.QUEUED else ""
         cursor = self._conn.execute(
-            f"UPDATE run_request SET {assignments} WHERE uid = ? AND state = ?",  # noqa: S608 — fixed columns
-            (*_values(request)[1:], request.uid, request.read_state.value),
+            f"UPDATE run_request SET {assignments}{forget} WHERE uid = ? AND state = ?",  # noqa: S608 — fixed columns
+            (*_values(request)[1:-1], request.uid, request.read_state.value),
         )
         if cursor.rowcount == 1:
             request.read_state = request.state
