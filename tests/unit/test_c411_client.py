@@ -56,9 +56,13 @@ class TestC411Policy:
         policy = C411Client.policy("k")
         assert policy.response_format == "xml"
 
-    def test_policy_defensive_rate_limit(self) -> None:
-        """Rate limit set to 0.5 rps (the family's defensive default)."""
-        assert C411Client.policy("k").rate_limit.requests_per_second == 0.5
+    def test_policy_paces_under_fifteen_queries_per_thirty_seconds(self) -> None:
+        """One search pass never trips C411's 429.
+
+        Measured on prod 2026-12-14 03:10 Paris: at one query every 2 s, the 16th query in a
+        30 s window gets « Rate limit exceeded. Retry in 29 seconds. », twice in one pass.
+        """
+        assert C411Client.policy("k").rate_limit.requests_per_second * 30 < 15
 
     def test_required_creds(self) -> None:
         """REQUIRED_CREDS lists exactly C411_API_KEY."""

@@ -726,13 +726,15 @@ _METRO = "M\u00e9tro"
 
 
 def _normalization_insensitive(directory: Path) -> bool:
-    """Whether *directory*'s filesystem treats NFC and NFD spellings as one name (APFS does)."""
-    probe = directory / unicodedata.normalize("NFD", "\u00e9-probe")
-    probe.write_text("probe")
-    try:
-        return (directory / unicodedata.normalize("NFC", "\u00e9-probe")).exists()
-    finally:
-        probe.unlink()
+    """Whether *directory*'s filesystem treats NFC and NFD spellings as one name (APFS does).
+
+    The probe lives in a private directory of its own: pytest-xdist workers collect this module
+    at once, and a probe at a fixed path in *directory* is unlinked by one worker under another.
+    """
+    with tempfile.TemporaryDirectory(dir=directory) as private:
+        probe = Path(private) / unicodedata.normalize("NFD", "\u00e9-probe")
+        probe.write_text("probe")
+        return (Path(private) / unicodedata.normalize("NFC", "\u00e9-probe")).exists()
 
 
 class TestRenameOntoTheSameFileKeepsItsSidecars:

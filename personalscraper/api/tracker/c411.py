@@ -44,6 +44,7 @@ from personalscraper.api.tracker._base import TrackerAccountStats, wrap_parser_d
 from personalscraper.api.tracker._contracts import AccountStatsReadable
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker.torznab import TorznabClient, TorznabDescriptor
+from personalscraper.api.transport._policy import RateLimitPolicy
 from personalscraper.core.units import ByteSize
 
 if TYPE_CHECKING:
@@ -59,12 +60,15 @@ C411_RESERVE_ANNOUNCE_HOST = "tk.c411.tw"
 #: expressed as data. ``item_category_element=False`` (the category exists only
 #: as a ``torznab:attr``), ``guid_is_infohash=True`` (``<guid>`` is the raw
 #: infohash), no ``search_categories`` (caps advertises no ``cat`` support).
+#: ``rate_limit``: C411 refuses the 16th query in a 30 s window (« Retry in 29 seconds »,
+#: measured on prod); 0.4 per second is 12 per window, so a search pass never waits on a 429.
 C411_DESCRIPTOR = TorznabDescriptor(
     provider=ProviderName.C411,
     display_name="C411",
     base_url="https://c411.org",
     item_category_element=False,
     guid_is_infohash=True,
+    rate_limit=RateLimitPolicy(requests_per_second=0.4),
 )
 
 
