@@ -35,7 +35,7 @@ from personalscraper.cli import app
 from personalscraper.commands.run_follow import _read_only
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
-from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import t, t_code
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests._doubles.ceiling import make_read_only
@@ -46,14 +46,6 @@ _SLEEP = "personalscraper.commands.run_follow.time.sleep"
 _UID_ENV = "PERSONALSCRAPER_RUN_UID"
 _BUILD_SERVICES = "personalscraper.commands.run_follow.build_app_services"
 _EXECUTE_RUN = "personalscraper.commands.pipeline.execute_run"
-_PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, run_uid TEXT UNIQUE NOT NULL, trigger TEXT NOT NULL,
-    dry_run INTEGER NOT NULL DEFAULT 0, started_at REAL NOT NULL, ended_at REAL, outcome TEXT,
-    steps_json TEXT, error TEXT, pid INTEGER, kind TEXT NOT NULL DEFAULT 'pipeline',
-    command TEXT NULL, options_json TEXT NULL, output_tail TEXT NULL
-)
-"""
 
 
 @pytest.fixture
@@ -76,8 +68,8 @@ def store(test_config: Config) -> Iterator[AppStore]:
 
 
 @pytest.fixture
-def library_db(test_config: Config) -> Path:
-    """The indexer database, holding the ``pipeline_run`` table.
+def history_db(test_config: Config) -> Path:
+    """The environment's ``app.db``, holding the ``pipeline_run`` table.
 
     Args:
         test_config: The synthetic configuration.
@@ -85,13 +77,9 @@ def library_db(test_config: Config) -> Path:
     Returns:
         Its path.
     """
-    db_path = test_config.indexer.db_path
-    assert db_path is not None
+    db_path = test_config.app_db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(_PIPELINE_RUN_DDL)
-    conn.close()
+    ensure_app_schema(db_path)
     return db_path
 
 
@@ -219,7 +207,7 @@ class TestLiveLeaseEnqueues:
     """A live lease: nothing runs in this process."""
 
     def test_asks_one_request_under_the_env_uid_and_runs_nothing(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """One request is stored under the env uid, its trigger ``cli``; ``Pipeline.run`` is never called."""
         monkeypatch.setenv(_UID_ENV, "promised-uid")
@@ -238,7 +226,7 @@ class TestLiveLeaseEnqueues:
         assert "promised-uid" in result.output
 
     def test_trigger_reason_is_the_requests_trigger(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """``--trigger-reason scrape-resolve`` is stored as that trigger, not widened to ``cli``."""
         monkeypatch.setenv(_UID_ENV, "resolve-uid")
@@ -254,7 +242,7 @@ class TestLiveLeaseEnqueues:
         assert stored.trigger is RunTrigger.SCRAPE_RESOLVE
 
     def test_follows_the_answered_uid_when_the_ask_joined(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A uid-less ask joins the waiting equal request; the follower follows THAT uid and mirrors its end."""
         monkeypatch.delenv(_UID_ENV, raising=False)
@@ -271,7 +259,7 @@ class TestLiveLeaseEnqueues:
         pipeline_run.assert_not_called()
 
     def test_a_promised_uid_already_settled_exits_on_its_settlement_at_once(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The service answers ``idle`` for a settled promised uid: no wait, the exit code of its settlement."""
         monkeypatch.setenv(_UID_ENV, "done-uid")
@@ -285,20 +273,20 @@ class TestLiveLeaseEnqueues:
         assert sleeps == []
 
     def test_prints_each_step_as_it_closes_and_the_end(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A step is printed once, when ``steps_json`` holds it; the end line follows the settlement."""
         monkeypatch.setenv(_UID_ENV, "steps-uid")
 
         def _first() -> None:
             _admit(store, "steps-uid")
-            _row(library_db, "steps-uid", ("ingest",))
+            _row(history_db, "steps-uid", ("ingest",))
 
         def _second() -> None:
-            _row(library_db, "steps-uid", ("sort",))
+            _row(history_db, "steps-uid", ("sort",))
 
         def _end() -> None:
-            _row(library_db, "steps-uid", outcome="success")
+            _row(history_db, "steps-uid", outcome="success")
             _settle(store, "steps-uid", Settlement.SUCCESS)
 
         with patch(_SLEEP, _script(_first, _second, _end)):
@@ -314,7 +302,7 @@ class TestLiveLeaseEnqueues:
     def test_a_vanished_request_ends_abandoned(
         self,
         store: AppStore,
-        library_db: Path,
+        history_db: Path,
         pipeline_run: MagicMock,
         test_config: Config,
         monkeypatch: pytest.MonkeyPatch,
@@ -328,7 +316,7 @@ class TestLiveLeaseEnqueues:
         assert t("cli_core.run.finished", uid="gone-uid", settlement="abandoned") in result.output
 
     def test_the_following_line_is_printed_only_when_following(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A followed run says it is followed; a detached one does not."""
         monkeypatch.setenv(_UID_ENV, "followed-uid")
@@ -354,7 +342,7 @@ class TestASweptRun:
     def test_prints_one_line_per_tunnel_the_sweep_opened(
         self,
         store: AppStore,
-        library_db: Path,
+        history_db: Path,
         pipeline_run: MagicMock,
         test_config: Config,
         monkeypatch: pytest.MonkeyPatch,
@@ -384,7 +372,7 @@ class TestASweptRun:
     def test_a_sweep_that_opened_nothing_says_so(
         self,
         store: AppStore,
-        library_db: Path,
+        history_db: Path,
         pipeline_run: MagicMock,
         test_config: Config,
         monkeypatch: pytest.MonkeyPatch,
@@ -404,7 +392,7 @@ class TestASweptRun:
         assert t("cli_core.run.swept_none") in result.output
 
     def test_a_batch_run_prints_no_sweep_line(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """No sweep answered the run (tunnels off): no tunnel line, no none line."""
         monkeypatch.setenv(_UID_ENV, "batch-uid")
@@ -424,7 +412,7 @@ class TestLeaseLost:
 
     @pytest.mark.timeout(20)
     def test_a_queued_request_stays_queued_and_the_exit_is_non_zero(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A clean stop releases the lease: the follower says the run stays queued and exits 1."""
         monkeypatch.setenv(_UID_ENV, "stays-uid")
@@ -438,7 +426,7 @@ class TestLeaseLost:
 
     @pytest.mark.timeout(20)
     def test_a_running_request_is_reported_interrupted(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The lease lapses while the run runs: the follower says it was interrupted and exits 1."""
         monkeypatch.setenv(_UID_ENV, "cut-uid")
@@ -450,7 +438,7 @@ class TestLeaseLost:
 
     @pytest.mark.timeout(20)
     def test_a_settlement_seen_with_the_lease_gone_still_wins(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A supervisor that settles then stops: the follower reports the settlement, not a lost lease."""
         monkeypatch.setenv(_UID_ENV, "last-uid")
@@ -470,7 +458,7 @@ class TestRefused:
     """The instance refuses the ask."""
 
     def test_a_read_only_instance_refuses_and_exits_non_zero(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The read-only ceiling refuses the system actor: the refusal text, exit 1, nothing stored."""
         monkeypatch.setenv(_UID_ENV, "refused-uid")
@@ -499,7 +487,7 @@ class TestExitCodes:
     def test_settlement_maps_to_its_code(
         self,
         store: AppStore,
-        library_db: Path,
+        history_db: Path,
         pipeline_run: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
         settlement: Settlement,
@@ -513,13 +501,13 @@ class TestExitCodes:
         assert result.exit_code == code, result.output
 
     def test_error_with_a_trailer_abort_row_exits_2(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An ``error`` settlement whose ``pipeline_run`` row closed ``trailers`` in error is the trailer abort: 2."""
         monkeypatch.setenv(_UID_ENV, "abort-uid")
 
         def _end() -> None:
-            writer = PipelineRunWriter(library_db)
+            writer = PipelineRunWriter(history_db)
             writer.insert("abort-uid", trigger="cli", dry_run=False, pid=4242, if_absent=True)
             writer.update_step("abort-uid", "trailers", 10.0, 11.0, "error")
             writer.finalize("abort-uid", "error")
@@ -531,13 +519,13 @@ class TestExitCodes:
         assert result.exit_code == 2, result.output
 
     def test_trailer_error_with_continue_flag_is_a_plain_error(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """With ``--continue-on-trailer-error`` a failed trailers step does not abort: the run's error is 1."""
         monkeypatch.setenv(_UID_ENV, "cont-uid")
 
         def _end() -> None:
-            writer = PipelineRunWriter(library_db)
+            writer = PipelineRunWriter(history_db)
             writer.insert("cont-uid", trigger="cli", dry_run=False, pid=4242, if_absent=True)
             writer.update_step("cont-uid", "trailers", 10.0, 11.0, "error")
             writer.finalize("cont-uid", "error")
@@ -551,7 +539,7 @@ class TestExitCodes:
     def test_trailer_error_with_continue_in_config_is_a_plain_error(
         self,
         store: AppStore,
-        library_db: Path,
+        history_db: Path,
         pipeline_run: MagicMock,
         test_config: Config,
         monkeypatch: pytest.MonkeyPatch,
@@ -561,7 +549,7 @@ class TestExitCodes:
         monkeypatch.setattr(test_config.trailers.pipeline, "continue_on_error", True)
 
         def _end() -> None:
-            writer = PipelineRunWriter(library_db)
+            writer = PipelineRunWriter(history_db)
             writer.insert("conf-uid", trigger="cli", dry_run=False, pid=4242, if_absent=True)
             writer.update_step("conf-uid", "trailers", 10.0, 11.0, "error")
             writer.finalize("conf-uid", "error")
@@ -577,7 +565,7 @@ class TestDetachAndInterrupt:
     """The follower may leave; the request stays."""
 
     def test_detach_returns_zero_at_once(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """``--detach`` enqueues, prints the detached line and never polls."""
         monkeypatch.setenv(_UID_ENV, "detach-uid")
@@ -592,7 +580,7 @@ class TestDetachAndInterrupt:
         assert stored is not None and stored.state is RequestState.QUEUED
 
     def test_ctrl_c_detaches_and_leaves_the_request(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A ``KeyboardInterrupt`` while following prints the detached line and leaves the request untouched."""
         monkeypatch.setenv(_UID_ENV, "ctrlc-uid")
@@ -615,7 +603,7 @@ class TestInteractiveRefused:
     """``--interactive`` needs the direct path."""
 
     def test_refused_with_a_live_lease_and_nothing_is_asked(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The refusal line is printed, the exit is 1 and no request is stored."""
         monkeypatch.setenv(_UID_ENV, "inter-uid")
@@ -627,7 +615,7 @@ class TestInteractiveRefused:
         pipeline_run.assert_not_called()
 
     def test_refused_before_the_services_are_built(
-        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+        self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The refusal needs only the lease: building the services is never reached."""
         monkeypatch.delenv(_UID_ENV, raising=False)
@@ -737,7 +725,7 @@ class TestNoLiveLease:
 class TestReadOnlyRow:
     """The follower reads the run's row without being able to write it."""
 
-    def test_the_indexer_connection_refuses_a_write(self, library_db: Path) -> None:
+    def test_the_indexer_connection_refuses_a_write(self, history_db: Path) -> None:
         """The connection is opened read-only: a write raises."""
-        with _read_only(library_db) as conn, pytest.raises(sqlite3.OperationalError):
+        with _read_only(history_db) as conn, pytest.raises(sqlite3.OperationalError):
             conn.execute("CREATE TABLE intruder (a INTEGER)")

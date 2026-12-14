@@ -26,6 +26,7 @@ import pytest
 
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.app_context import AppContext
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.models import StepReport
@@ -41,24 +42,6 @@ from personalscraper.verify.verifier import VerifyResult
 # Helpers
 # ---------------------------------------------------------------------------
 
-PIPELINE_RUN_DDL = """
-CREATE TABLE pipeline_run (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_uid      TEXT    UNIQUE NOT NULL,
-    trigger      TEXT    NOT NULL,
-    dry_run      INTEGER NOT NULL DEFAULT 0,
-    started_at   REAL    NOT NULL,
-    ended_at     REAL,
-    outcome      TEXT,
-    steps_json   TEXT,
-    error        TEXT,
-    pid          INTEGER,
-    kind         TEXT    NOT NULL DEFAULT 'pipeline',
-    command      TEXT    NULL,
-    options_json TEXT    NULL,
-    output_tail  TEXT    NULL
-)
-"""
 
 NINE_STEP_NAMES = (
     "ingest",
@@ -74,12 +57,8 @@ NINE_STEP_NAMES = (
 
 
 def _create_db(db_path: Path) -> None:
-    """Create a SQLite database with the ``pipeline_run`` table."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.executescript(PIPELINE_RUN_DDL)
-    conn.commit()
-    conn.close()
+    """Create an on-disk ``app.db`` at the head, holding the ``pipeline_run`` table."""
+    ensure_app_schema(db_path)
 
 
 def _fetch_row(db_path: Path, run_uid: str) -> dict | None:
@@ -188,7 +167,7 @@ class TestHistoryWriterInsert:
         At insert time, finalized to ``'success'`` at the end.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -213,7 +192,7 @@ class TestHistoryWriterInsert:
     def test_insert_stores_trigger_reason(self) -> None:
         """The ``trigger_reason`` kwarg is stored in the ``trigger`` column."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -229,7 +208,7 @@ class TestHistoryWriterInsert:
     def test_dry_run_still_records_row(self) -> None:
         """A ``--dry-run`` invocation still creates a history row."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -264,7 +243,7 @@ class TestHistoryWriterUpdateStep:
     def test_all_nine_steps_recorded(self) -> None:
         """A clean 9-step run records 9 entries in ``steps_json``."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -296,7 +275,7 @@ class TestHistoryWriterUpdateStep:
         A crashing step records ``error_count=1``.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -323,7 +302,7 @@ class TestHistoryWriterUpdateStep:
     def test_error_step_recorded_as_error(self) -> None:
         """A crashing non-critical step (scrape) is recorded with status 'error'."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -354,7 +333,7 @@ class TestHistoryWriterUpdateStep:
         from ``run_verify`` to the stored row.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -396,7 +375,7 @@ class TestHistoryWriterUpdateStep:
         epoch_2020 = 1577836800.0  # 2020-01-01T00:00:00Z
 
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -426,7 +405,7 @@ class TestHistoryWriterFinalize:
     def test_finalize_sets_success_outcome(self) -> None:
         """A clean run is finalized with ``outcome='success'``."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -451,7 +430,7 @@ class TestHistoryWriterFinalize:
         at its start, so the flag would be clobbered.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -486,7 +465,7 @@ class TestHistoryWriterFinalize:
         boundary follows the last step, so the row read ``success`` and the adopting supervisor
         settled the run ``success`` (row 407, run fd4dc0d5).
         """
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -525,7 +504,7 @@ class TestHistoryWriterCrashedRun:
         self, tmp_path: Path, crashing: str, recorded: tuple[str, ...]
     ) -> None:
         """A crashed critical step ends the run there, ``'error'``, with its class."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
 
@@ -541,7 +520,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_non_critical_step_crash_finalizes_error(self, tmp_path: Path) -> None:
         """A crashed scrape lets the nine steps run and the run is still ``'error'``."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
 
@@ -555,7 +534,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_first_crash_is_the_one_named(self, tmp_path: Path) -> None:
         """Two crashed steps: ``error`` keeps the first one's class and message."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry(raise_on="scrape")
@@ -569,7 +548,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_crash_does_not_leak_into_the_next_run(self, tmp_path: Path) -> None:
         """The same ``Pipeline`` instance records a clean run after a crashed one."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         writer = PipelineRunWriter(db_path)
         pipeline = Pipeline(_stub_app())
@@ -584,7 +563,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_credential_in_crash_message_is_not_persisted(self, tmp_path: Path) -> None:
         """A key carried by a URL in the exception message is redacted in the row."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
 
@@ -603,7 +582,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_aborting_trailers_error_marks_its_step(self, tmp_path: Path) -> None:
         """A trailers error that aborts the run is recorded ``'error'`` on its step."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -622,7 +601,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_a_carried_on_trailers_error_marks_its_step(self, tmp_path: Path) -> None:
         """Opting out of the abort lets dispatch run; the trailers step is still ``'error'``."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -648,7 +627,7 @@ class TestHistoryWriterCrashedRun:
         self, tmp_path: Path, reason: StepReason, error_class: str
     ) -> None:
         """Dispatch still runs, and the run is ``'error'``, its failing step the trailers."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -667,7 +646,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_trailers_items_in_error_stay_success(self, tmp_path: Path) -> None:
         """A trailers step that ran to its end with items in error changes nothing."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -687,7 +666,7 @@ class TestHistoryWriterCrashedRun:
     @pytest.mark.parametrize("escaping", [KeyboardInterrupt, SystemExit])
     def test_an_interrupted_run_is_killed(self, tmp_path: Path, escaping: type[BaseException]) -> None:
         """A ``BaseException`` escaping the run (Ctrl-C in a dry run) is not a success."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -706,7 +685,7 @@ class TestHistoryWriterCrashedRun:
 
     def test_items_in_error_without_a_crash_stay_success(self, tmp_path: Path) -> None:
         """A step that ran to its end with items in error changes nothing."""
-        db_path = tmp_path / "library.db"
+        db_path = tmp_path / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
         registry = _step_registry()
@@ -763,7 +742,7 @@ class TestHistoryWriterOutputTail:
     def test_finalize_persists_output_tail_from_provider(self) -> None:
         """The tail returned by ``output_tail_provider`` lands in the row."""
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "library.db"
+            db_path = Path(tmp) / "app.db"
             _create_db(db_path)
 
             app = _stub_app()
@@ -809,7 +788,7 @@ class TestHistoryWriterReasonCodes:
     @staticmethod
     def _entries(tmp: str, registry: dict) -> dict[str, dict]:
         """Run *registry* into a fresh history and return its step entries by name."""
-        db_path = Path(tmp) / "library.db"
+        db_path = Path(tmp) / "app.db"
         _create_db(db_path)
         pipeline = Pipeline(_stub_app())
 

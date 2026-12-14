@@ -42,7 +42,7 @@ def carry_destruction(
     """Append a line of v0's destructive journal, with its own date.
 
     Args:
-        db_path: v1's ``library.db``.
+        db_path: v1's ``app.db``, where the destructive journal is.
         ts: When it happened, epoch seconds.
         op: The operation kind.
         path: What it was done to.

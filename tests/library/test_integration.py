@@ -12,6 +12,7 @@ from personalscraper.indexer.scanner._modes._item_stage_types import (
     ISSUE_ACTORS_DIR,
     ISSUE_JUNK_FILES,
 )
+from tests._destruction_journal import RecordingJournal
 from tests.conftest import LoggedEvents
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
@@ -212,7 +213,7 @@ class TestCleanIntegration:
         """Clean should remove .actors/ directories."""
         from personalscraper.maintenance.disk_cleaner import clean_library
 
-        result = clean_library(mini_library["config"], apply=True, only="actors")
+        result = clean_library(mini_library["config"], journal=RecordingJournal(), apply=True, only="actors")
 
         assert result.deleted_count == 2  # Matrix + Fallout .actors
         assert not (mini_library["matrix"] / ".actors").exists()
@@ -222,7 +223,7 @@ class TestCleanIntegration:
         """Clean should remove .DS_Store files."""
         from personalscraper.maintenance.disk_cleaner import clean_library
 
-        clean_library(mini_library["config"], apply=True, only="junk")
+        clean_library(mini_library["config"], journal=RecordingJournal(), apply=True, only="junk")
 
         assert not (mini_library["matrix"] / ".DS_Store").exists()
 
@@ -230,7 +231,7 @@ class TestCleanIntegration:
         """Dry-run should not delete anything."""
         from personalscraper.maintenance.disk_cleaner import clean_library
 
-        result = clean_library(mini_library["config"], apply=False)
+        result = clean_library(mini_library["config"], journal=RecordingJournal(), apply=False)
 
         assert result.dry_run is True
         assert result.deleted_count > 0  # counted
@@ -340,7 +341,7 @@ class TestFullWorkflow:
         assert initial_issues >= 2  # .actors + .DS_Store
 
         # Clean both .actors and junk
-        clean_library(mini_library["config"], apply=True)
+        clean_library(mini_library["config"], journal=RecordingJournal(), apply=True)
 
         # Rescan — issues for Matrix should be gone
         stage_library_items(conn, mini_library["config"])

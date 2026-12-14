@@ -17,9 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import apply_migrations, open_db
-from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.scraper.decision_writer import DecisionFolderTaken, DecisionWriteError, DecisionWriter, SettledRow
 
 _CANDIDATES = json.dumps([{"provider": "tmdb", "provider_id": 27205, "title": "Inception", "score": 0.95}])
@@ -29,18 +27,16 @@ _FOLDER = "/staging/Inception"
 
 @pytest.fixture
 def db_path(tmp_path: Path) -> Path:
-    """A library index migrated to the latest version.
+    """An ``app.db`` migrated to the latest version.
 
     Args:
         tmp_path: The test's temporary directory.
 
     Returns:
-        The index's path.
+        The store's path.
     """
-    path = tmp_path / "lib.db"
-    conn = open_db(path, event_bus=EventBus())
-    apply_migrations(conn, MIGRATIONS_DIR)
-    conn.close()
+    path = tmp_path / "app.db"
+    ensure_app_schema(path)
     return path
 
 

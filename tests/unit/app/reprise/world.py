@@ -18,6 +18,10 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS
 
+#: v0's library chain, frozen as the production v0 left it (001 to 018): the library baseline of v1 replaced it
+#: (k9 P17a), and the reprise still reads stores made by it.
+V0_LIBRARY_MIGRATIONS = Path(__file__).resolve().parent / "v0_library_migrations"
+
 ACQUIRE_MIGRATIONS = Path(__file__).resolve().parents[4] / "personalscraper" / "acquire" / "migrations"
 
 #: When v0's rows were written, and when v1's index was scanned: later, as a scan stamps the present.
@@ -123,7 +127,7 @@ class V0:
         self.library = root / "library.db"
         self.tracker = root / "ingested_torrents.json"
         _migrate_to(self.acquire, ACQUIRE_MIGRATIONS, acquire_schema, root.parent / "scripts")
-        _migrate_to(self.library, LIBRARY_MIGRATIONS, library_schema, root.parent / "scripts")
+        _migrate_to(self.library, V0_LIBRARY_MIGRATIONS, library_schema, root.parent / "scripts")
         self.tracker.write_text("{}", encoding="utf-8")
 
     def follow(

@@ -6,11 +6,13 @@ given hash, and that list filters completed torrents by the SEED_PURE tag.
 
 from __future__ import annotations
 
-from pathlib import Path
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
+
+from personalscraper.core.app_store import ensure_app_schema
 
 runner = CliRunner()
 
@@ -213,7 +215,7 @@ def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", cli
     """Run ``seed sweep`` over a real tmp acquire.db and a fake torrent client.
 
     Args:
-        tmp_path: Pytest temp directory holding ``acquire.db`` and the run-journal ``library.db``.
+        tmp_path: Pytest temp directory holding ``acquire.db`` and the synthetic index.
         test_config: The ``test_config`` fixture, re-pointed at a synthetic ``library.db`` so the
             run row the command records has a real database to land in.
         torrents: The :class:`TorrentItem` list the fake client holds.
@@ -223,7 +225,7 @@ def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", cli
 
     Returns:
         ``(result, store, events, db_path)`` — the CLI result, the store, the events emitted on the
-        bus and the path of the ``library.db`` holding the run journal.
+        bus and the path of the ``app.db`` holding the run journal.
     """
     from types import SimpleNamespace
 
@@ -262,7 +264,7 @@ def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", cli
         mock_boundary.return_value.__enter__ = MagicMock(return_value=app_context)
         mock_boundary.return_value.__exit__ = MagicMock(return_value=False)
         result = runner.invoke(_make_app(), ["seed", "sweep"], obj=AppCtx(config=config, config_override=None))
-    return result, store, events, db_path
+    return result, store, events, config.app_db_path
 
 
 def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_config):
@@ -448,7 +450,10 @@ def _invoke_purge(args, config, app_context, monkeypatch, *, env="staging"):
 
     app = _make_app()
     monkeypatch.setenv("PERSONALSCRAPER_ENV", env)
+    # A mock config names no store file: the journal check passes as it would over a real store.
+    reachable = patch("personalscraper.app.jobs.seed_purge.journal_reachable", return_value=True)
     with (
+        reachable if isinstance(config, MagicMock) else nullcontext(),
         patch("personalscraper.conf.loader.load_config", return_value=config),
         patch("personalscraper.commands.seed.per_step_boundary") as mock_boundary,
         patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=MagicMock()),
@@ -558,8 +563,8 @@ def test_seed_purge_client_failure_exits_1(monkeypatch):
     assert result.exit_code == 1, result.output
 
 
-def test_seed_purge_journals_each_purge_in_the_preprod_library_db(tmp_path, monkeypatch):
-    """A real purge writes one ``destructive_op`` row, actor ``preprod-purge``, in ``library-staging.db``."""
+def test_seed_purge_journals_each_purge_in_the_preprod_app_db(tmp_path, monkeypatch):
+    """A real purge writes one ``destructive_op`` row, actor ``preprod-purge``, in ``app-staging.db``."""
     import sqlite3
     from types import SimpleNamespace
 
@@ -567,17 +572,14 @@ def test_seed_purge_journals_each_purge_in_the_preprod_library_db(tmp_path, monk
     from personalscraper.acquire.store import build_acquire_store
     from personalscraper.conf import sandbox_guard
     from personalscraper.conf.models.acquire import AcquireConfig
+    from personalscraper.core.app_store import ensure_app_schema
     from personalscraper.core.event_bus import EventBus
-    from personalscraper.indexer import migrations as migrations_pkg
-    from personalscraper.indexer.db import apply_migrations
     from tests.acquire.test_preprod_purge import FakeClient, Roots, _config, _item
 
     roots = Roots(tmp_path)
     config = _config(roots)
-    library_db = roots.data / "library-staging.db"
-    conn = sqlite3.connect(str(library_db), isolation_level=None)
-    apply_migrations(conn, Path(migrations_pkg.__file__).parent)
-    conn.close()
+    library_db = roots.data / "app-staging.db"
+    ensure_app_schema(library_db)
     monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
     store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire-staging.db"))
     try:
@@ -598,9 +600,13 @@ def test_seed_purge_journals_each_purge_in_the_preprod_library_db(tmp_path, monk
         store.close()
 
 
-@pytest.mark.parametrize("args", [[], ["--dry-run"]])
+@pytest.mark.parametrize("args", [["--dry-run"]])
 def test_seed_purge_without_its_journal_db_is_refused_before_any_client_call(tmp_path, monkeypatch, args):
-    """Without ``library-staging.db`` the purge is refused, dry run included: nothing listed, deleted or created."""
+    """Without ``app-staging.db`` the purge is refused: nothing listed, deleted or created.
+
+    A real run is not in this list: its own run row creates ``app-staging.db`` before the job looks
+    (see the unreadable-store test below).
+    """
     from types import SimpleNamespace
 
     from personalscraper.acquire.domain import SeedObligation
@@ -620,10 +626,40 @@ def test_seed_purge_without_its_journal_db_is_refused_before_any_client_call(tmp
         ctx = SimpleNamespace(torrent_client=client, acquire=SimpleNamespace(store=store), event_bus=EventBus())
         result, _ = _invoke_purge(args, config, ctx, monkeypatch)
         assert result.exit_code == 2, result.output
-        assert "library-staging.db" in result.output
+        assert "app-staging.db" in result.output
         assert client.calls == []
         assert client.deleted == []
-        assert not (roots.data / "library-staging.db").exists()
+        assert not (roots.data / "app-staging.db").exists()
+    finally:
+        store.close()
+
+
+def test_seed_purge_with_an_unreadable_journal_db_is_refused_before_any_client_call(tmp_path, monkeypatch):
+    """A real run over an ``app-staging.db`` that is no database exits 2: nothing listed or deleted, the file kept."""
+    from types import SimpleNamespace
+
+    from personalscraper.acquire.domain import SeedObligation
+    from personalscraper.acquire.store import build_acquire_store
+    from personalscraper.conf import sandbox_guard
+    from personalscraper.conf.models.acquire import AcquireConfig
+    from personalscraper.core.event_bus import EventBus
+    from tests.acquire.test_preprod_purge import FakeClient, Roots, _config, _item
+
+    roots = Roots(tmp_path)
+    config = _config(roots)
+    garbage = b"not a database, " * 64
+    (roots.data / "app-staging.db").write_bytes(garbage)
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire-staging.db"))
+    try:
+        store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5, satisfied_at=10))
+        client = FakeClient([_item(roots, "aaaa")])
+        ctx = SimpleNamespace(torrent_client=client, acquire=SimpleNamespace(store=store), event_bus=EventBus())
+        result, _ = _invoke_purge([], config, ctx, monkeypatch)
+        assert result.exit_code == 2, result.output
+        assert client.calls == []
+        assert client.deleted == []
+        assert (roots.data / "app-staging.db").read_bytes() == garbage
     finally:
         store.close()
 
@@ -638,8 +674,8 @@ def test_seed_purge_records_its_run_like_the_other_scheduled_jobs(tmp_path, test
 
     db_path = make_synthetic_db(tmp_path)
     config = make_test_config_with_db(test_config, db_path)
-    journal = tmp_path / "library-staging.db"
-    journal.touch()
+    journal = tmp_path / "app-staging.db"
+    ensure_app_schema(journal)
     decisions = [
         PurgeDecision("aaaa", "Release.A", PurgeVerdict.PURGED, 1),
         PurgeDecision("bbbb", "Release.B", PurgeVerdict.KEPT_UNKNOWN, None),
@@ -650,7 +686,7 @@ def test_seed_purge_records_its_run_like_the_other_scheduled_jobs(tmp_path, test
     ):
         result, _ = _invoke_purge([], config, _fake_context(), monkeypatch)
     assert result.exit_code == 0, result.output
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(config.app_db_path))
     try:
         rows = conn.execute("SELECT command, kind, outcome, steps_json FROM pipeline_run").fetchall()
     finally:
@@ -663,7 +699,7 @@ def _purge_rows(db_path):
     """Read every ``pipeline_run`` row of *db_path* as ``(command, outcome)``.
 
     Args:
-        db_path: The ``library.db`` holding the run journal.
+        db_path: The ``app.db`` holding the run journal.
 
     Returns:
         The rows.
@@ -683,15 +719,17 @@ def test_seed_purge_dry_run_leaves_no_run_row(tmp_path, test_config, monkeypatch
 
     db_path = make_synthetic_db(tmp_path)
     config = make_test_config_with_db(test_config, db_path)
-    journal = tmp_path / "library-staging.db"
-    journal.touch()
+    journal = tmp_path / "app-staging.db"
+    ensure_app_schema(journal)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    ensure_app_schema(config.app_db_path)
     with (
         patch("personalscraper.commands.seed.purge_preprod_downloads", return_value=[]),
         patch("personalscraper.commands.seed.store_path", return_value=journal),
     ):
         result, _ = _invoke_purge(["--dry-run"], config, _fake_context(), monkeypatch)
     assert result.exit_code == 0, result.output
-    assert _purge_rows(db_path) == []
+    assert _purge_rows(config.app_db_path) == []
 
 
 def test_seed_purge_without_its_journal_fails_its_run_row(tmp_path, test_config, monkeypatch):
@@ -707,4 +745,4 @@ def test_seed_purge_without_its_journal_fails_its_run_row(tmp_path, test_config,
         result, _ = _invoke_purge([], config, _fake_context(), monkeypatch)
     assert result.exit_code == 2, result.output
     purge.assert_not_called()
-    assert _purge_rows(db_path) == [("seed-purge", "error")]
+    assert _purge_rows(config.app_db_path) == [("seed-purge", "error")]

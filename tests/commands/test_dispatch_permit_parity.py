@@ -55,6 +55,7 @@ class _FakeAppContext:
     def __init__(self, authority: Any) -> None:
         self.event_bus = EventBus()
         self.acquire = _FakeAcquire(authority)
+        self.destruction = None
 
 
 def _patch_boundary(authority: Any):

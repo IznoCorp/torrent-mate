@@ -85,14 +85,15 @@ def _reap_stale_runs(state: AppCtx) -> int:
     Returns:
         The number of rows closed (``0`` on any failure: the sweep is housekeeping, fail-soft).
     """
+    from personalscraper.app.composition import build_engine_ports  # noqa: PLC0415
     from personalscraper.run_reaper import reap_stale_runs  # noqa: PLC0415
 
     config = state.config
-    db_path = getattr(getattr(config, "indexer", None), "db_path", None)
-    if not isinstance(db_path, Path):
+    db_path = getattr(config, "app_db_path", None)
+    if config is None or not isinstance(db_path, Path):
         return 0
     try:
-        reaped = reap_stale_runs(db_path)
+        reaped = reap_stale_runs(build_engine_ports(config).run_history)
     except Exception as exc:  # noqa: BLE001 - housekeeping must never crash the health check
         log.warning("health_check_reap_failed", error=str(exc), exc_info=True)
         return 0

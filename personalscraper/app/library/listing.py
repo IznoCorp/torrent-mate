@@ -108,11 +108,11 @@ def page_of(rows: Sequence[IndexItem], page: int, size: int = LIBRARY_PAGE_SIZE)
     return rows[page * size : (page + 1) * size]
 
 
-def library_unavailable(exc: IndexUnavailable) -> AppUnavailable:
+def library_unavailable(exc: Exception) -> AppUnavailable:
     """Log why ``library.db`` cannot be read, and build the refusal the wire answers.
 
     Args:
-        exc: The indexer's refusal to open the index; its cause is the SQLite failure.
+        exc: The refusal to open the store (the index's, or the run history's); its cause is the SQLite failure.
 
     Returns:
         The 503 ``library.unavailable`` refusal; it names no path and no SQLite text.

@@ -30,6 +30,7 @@ from personalscraper.naming_patterns import PATTERNS
 from personalscraper.verify.checker import MediaChecker
 from personalscraper.verify.library_checks import validate_from_index, validate_library
 from personalscraper.verify.verifier import Verifier
+from tests._destruction_journal import RecordingJournal
 from tests.verify.golden import _corpus
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
@@ -128,7 +129,7 @@ def test_verifier_tvshow(test_config: Config, tmp_path: Path) -> None:
 def test_library_validate(test_config: Config, tmp_path: Path) -> None:
     """Capture or assert ``validate_library`` over the disk-layout corpus (fix+apply)."""
     cfg = _corpus.build_disk_corpus(tmp_path / "disk", test_config)  # returns a Config with a disk at tmp
-    _check("library_validate", lambda: validate_library(cfg, fix=True, apply=True))
+    _check("library_validate", lambda: validate_library(cfg, fix=True, apply=True, journal=RecordingJournal()))
 
 
 def test_library_from_index(tmp_path: Path) -> None:

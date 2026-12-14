@@ -41,6 +41,7 @@ from personalscraper.text_utils import _NTFS_ILLEGAL
 from personalscraper.verify.verifier import VerifyResult
 
 if TYPE_CHECKING:
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("dispatcher")
@@ -91,6 +92,7 @@ class Dispatcher:
         event_bus: EventBus,
         permit: DeletePermit = AllowAllPermit(),
         recorder: SeedObligationRecorder = AllowAllPermit(),
+        destruction: DestructionPort | None = None,
     ):
         """Initialize the dispatcher.
 
@@ -108,6 +110,9 @@ class Dispatcher:
             recorder: Injected :class:`SeedObligationRecorder` for recording
                 seed obligations at dispatch time (default:
                 ``AllowAllPermit`` — no-op).
+            destruction: The destructive journal, given by the composition root, that every
+                overwrite, delete or metadata refresh of the library is recorded in; ``None``
+                records nothing (a caller that has none, a preview).
 
         Raises:
             DispatchError: If rsync is not available.
@@ -119,6 +124,7 @@ class Dispatcher:
         self._event_bus = event_bus
         self._permit = permit
         self._recorder = recorder
+        self._destruction = destruction
         self._disk_configs = get_disk_configs(config)
 
         # Resolve the filesystem capability per dest disk once (not per file).

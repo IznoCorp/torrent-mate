@@ -20,6 +20,7 @@ import pytest
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.maintenance.registry import REGISTRY
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT
@@ -33,8 +34,8 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import ORPHAN_SWEEP_INTERVAL_S, Supervisor
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -46,9 +47,12 @@ _ADMIN = Actor.system(
 #: A process id that is not the worker's.
 _OTHER_PID = 9999
 
+#: The process a maintenance worker spawned to run its command.
+_CHILD_PID = 8888
+
 
 class _Machine:
-    """One supervisor over fakes, with the library store its workers write their rows in.
+    """One supervisor over fakes, with the ``app.db`` its workers write their run rows in.
 
     Attributes:
         now: The epoch the clock reads.
@@ -57,16 +61,15 @@ class _Machine:
     """
 
     def __init__(self, store: AppStore, config: Config) -> None:
-        """Migrate the library store and build the supervisor.
+        """Migrate the history store and build the supervisor.
 
         Args:
             store: The ``app.db``.
             config: The configuration.
         """
-        assert config.indexer.db_path is not None
-        self.library = Path(config.indexer.db_path)
-        self.library.parent.mkdir(parents=True, exist_ok=True)
-        ensure_library_schema(self.library)
+        self.history = config.app_db_path
+        self.history.parent.mkdir(parents=True, exist_ok=True)
+        ensure_app_schema(self.history)
         self.lock = config.paths.data_dir / "pipeline.lock"
         self.now = 1000.0
         self.alive: set[int] = set()
@@ -98,6 +101,48 @@ class _Machine:
         self.alive.add(pid)
         return uid, pid
 
+    def start_maintenance(self, action: str, *, child: int | None) -> tuple[RunUid, int]:
+        """Ask a live maintenance write and admit it; its worker is alive, its child recorded and alive.
+
+        Args:
+            action: The catalogue action's id.
+            child: The process id its worker spawned (``None``: it spawned nothing yet).
+
+        Returns:
+            The request's uid and its worker's process id.
+        """
+        entry = next(candidate for candidate in REGISTRY if candidate.id == action)
+        uid = self._runs.ask_maintenance(_ADMIN, entry, dry_run=False).uid
+        self.supervisor.tick_admission()
+        pid = self.launcher.pid_of(uid)
+        self.alive.add(pid)
+        if child is not None:
+            assert self._store.runs.record_child(uid, child)
+            self.alive.add(child)
+        return uid, pid
+
+    def beat(self, uid: RunUid) -> None:
+        """Let *uid*'s worker beat its heartbeat once, a second after its admission.
+
+        Args:
+            uid: The request.
+        """
+        self.now += 1
+        self._store.runs.touch_heartbeat(uid, self.now)
+
+    def ask_maintenance(self, action: str) -> RunUid:
+        """Ask a live maintenance write.
+
+        Args:
+            action: The catalogue action's id.
+
+        Returns:
+            The request's uid.
+        """
+        entry = next(candidate for candidate in REGISTRY if candidate.id == action)
+        self.now += 1
+        return self._runs.ask_maintenance(_ADMIN, entry, dry_run=False).uid
+
     def hold_lock(self, pid: int) -> None:
         """Write ``pipeline.lock`` naming *pid*.
 
@@ -114,7 +159,7 @@ class _Machine:
             uid: The run.
             pid: The worker.
         """
-        PipelineRunWriter(self.library).insert(uid, "web", False, pid)
+        PipelineRunWriter(self.history).insert(uid, "web", False, pid)
 
     def row(self, uid: str) -> tuple[str, float | None]:
         """Read *uid*'s outcome and end.
@@ -125,7 +170,7 @@ class _Machine:
         Returns:
             ``(outcome, ended_at)``.
         """
-        conn = sqlite3.connect(self.library)
+        conn = sqlite3.connect(self.history)
         try:
             found = conn.execute("SELECT outcome, ended_at FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
         finally:
@@ -142,7 +187,7 @@ class _Machine:
         Returns:
             Its ``started_at``.
         """
-        conn = sqlite3.connect(self.library)
+        conn = sqlite3.connect(self.history)
         try:
             found = conn.execute("SELECT started_at FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
         finally:
@@ -217,6 +262,91 @@ class TestAKilledWorker:
         assert not machine.lock.exists()
 
 
+class TestAWorkerGoneWhileItsChildLives:
+    """A maintenance worker killed outright leaves its command running: the request is held while it does."""
+
+    @pytest.mark.parametrize("worker_exit", [None, -15], ids=["adopted", "child-of-the-supervisor"])
+    def test_the_request_stays_running_and_a_second_write_stays_queued(
+        self, machine: _Machine, logged_events: LoggedEvents, worker_exit: int | None
+    ) -> None:
+        """Worker gone, child alive: still ``running``, logged once, the next write waits behind it."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        second = machine.ask_maintenance("library-gc")
+        if worker_exit is not None:
+            machine.launcher.exit(uid, worker_exit)
+        machine.alive.discard(pid)
+
+        with logged_events() as events:
+            machine.supervisor.tick_admission()
+            machine.now += 1
+            machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
+        assert machine.settlement(second)[0] is RequestState.QUEUED
+        held = [event for event in events if event["event"] == "supervisor.child_outlives_worker"]
+        assert len(held) == 1
+        assert held[0]["uid"] == uid
+
+    @pytest.mark.parametrize("worker_exit", [None, -15], ids=["adopted", "child-of-the-supervisor"])
+    def test_once_the_child_is_gone_the_request_is_killed_its_row_closed_and_the_next_admitted(
+        self, machine: _Machine, worker_exit: int | None
+    ) -> None:
+        """Child gone too: ``killed``, the row closed ``killed``, the second write admitted."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.open_row(uid, pid)
+        second = machine.ask_maintenance("library-gc")
+        if worker_exit is not None:
+            machine.launcher.exit(uid, worker_exit)
+        machine.alive.discard(pid)
+        machine.supervisor.tick_admission()
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
+
+        machine.alive.discard(_CHILD_PID)
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.KILLED)
+        assert machine.row(uid)[0] == "killed"
+        assert machine.settlement(second)[0] is RequestState.RUNNING
+
+    @pytest.mark.parametrize(
+        ("closed_as", "settled"),
+        [("success", Settlement.SUCCESS), ("error", Settlement.ERROR)],
+    )
+    def test_an_adopted_worker_that_finished_is_settled_from_its_row(
+        self, machine: _Machine, closed_as: str, settled: Settlement
+    ) -> None:
+        """Adopted worker and child both gone, the row finalized: settled from the row, never ``killed``."""
+        uid, pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.open_row(uid, pid)
+        PipelineRunWriter(machine.library).finalize(uid, closed_as)
+        machine.alive.discard(pid)
+        machine.alive.discard(_CHILD_PID)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.SETTLED, settled)
+        assert machine.row(uid)[0] == closed_as
+
+    def test_a_worker_gone_with_no_child_is_settled_as_before(self, machine: _Machine) -> None:
+        """No child recorded: the gone worker's request is ``interrupted`` at once, as it always was."""
+        uid, pid = machine.start_maintenance("library-clean", child=None)
+        machine.beat(uid)
+        machine.alive.discard(pid)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.INTERRUPTED)
+
+    def test_a_worker_alive_keeps_its_request_whatever_its_child(self, machine: _Machine) -> None:
+        """The worker runs: nothing is held back or settled on the child's account."""
+        uid, _pid = machine.start_maintenance("library-clean", child=_CHILD_PID)
+        machine.alive.discard(_CHILD_PID)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.settlement(uid) == (RequestState.RUNNING, None)
+
+
 class TestWhatIsLeftAlone:
     """Only the dead worker's own, unfinished things are closed."""
 
@@ -225,7 +355,7 @@ class TestWhatIsLeftAlone:
         """The worker finalized, then was killed before it exited: its outcome and end stand."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
-        PipelineRunWriter(machine.library).finalize(uid, closed_as)
+        PipelineRunWriter(machine.history).finalize(uid, closed_as)
         before = machine.row(uid)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
@@ -317,7 +447,7 @@ class TestCloseAbandoned:
         uid, pid = machine.start_worker()
         machine.hold_lock(pid)
         # Not a database: it fails at once, with no busy timeout to wait out.
-        machine.library.write_bytes(b"not a database " * 100)
+        machine.history.write_bytes(b"not a database " * 100)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
 
@@ -345,7 +475,7 @@ class TestAnOrphanRow:
         """No request names it, its pid is dead: the next tick closes it ``killed``, ended at its last step."""
         machine.open_row("orphan", _OTHER_PID)
         started_at = machine.started_at("orphan")
-        writer = PipelineRunWriter(machine.library)
+        writer = PipelineRunWriter(machine.history)
         writer.update_step("orphan", "ingest", started_at, started_at + 100.0, "success")
         writer.update_step("orphan", "sort", started_at + 100.0, started_at + 160.0, "success")
 
@@ -373,7 +503,7 @@ class TestAnOrphanRow:
     def test_a_row_with_no_pid_stays_running(self, machine: _Machine) -> None:
         """No pid, nothing tells it is gone: the row is left as it is."""
         machine.open_row("no-pid", _OTHER_PID)
-        conn = sqlite3.connect(machine.library)
+        conn = sqlite3.connect(machine.history)
         try:
             conn.execute("UPDATE pipeline_run SET pid = NULL WHERE run_uid = 'no-pid'")
             conn.commit()
@@ -418,7 +548,7 @@ class TestAnOrphanRow:
     ) -> None:
         """A store that cannot be read costs the sweep alone: the request still settles."""
         uid, pid = machine.start_worker()
-        machine.library.write_bytes(b"not a database " * 100)
+        machine.history.write_bytes(b"not a database " * 100)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
         machine.now += ORPHAN_SWEEP_INTERVAL_S

@@ -11,14 +11,12 @@ holding fixed entries and recording every delete. No tracker, client or provider
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-import personalscraper.indexer.migrations as _library_migrations
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -42,10 +40,10 @@ from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
 from personalscraper.app.trackers.service import DownloadService
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
-from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import list_recent
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
@@ -717,12 +715,9 @@ class TestRemoveDownload:
         content: Path,
     ) -> None:
         """Review 1042 r1 finding 11: the app's own bus carries ``TorrentRemoved``; the journal names the account."""
-        library_db = test_config.indexer.db_path
-        assert library_db is not None
-        library_db.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(library_db))
-        apply_migrations(conn, Path(_library_migrations.__file__).parent)
-        conn.close()
+        journal_db = test_config.app_db_path
+        journal_db.parent.mkdir(parents=True, exist_ok=True)
+        ensure_app_schema(journal_db)
         seen: list[Event] = []
         bus.subscribe(TorrentRemoved, seen.append)
         client = v1_client(rights=CONTROL)
@@ -732,7 +727,7 @@ class TestRemoveDownload:
 
         assert response.status_code == 200, response.text
         assert sorted(e.info_hash for e in seen if isinstance(e, TorrentRemoved)) == [HASH_A, HASH_B]
-        assert [(row["op"], row["path"], row["actor"]) for row in list_recent(library_db)] == [
+        assert [(row["op"], row["path"], row["actor"]) for row in list_recent(journal_db)] == [
             ("delete", str(content), f"web:{account}")
         ]
 

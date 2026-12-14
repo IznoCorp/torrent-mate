@@ -16,8 +16,9 @@ them on its connection: ``tm_fold(text)`` (:func:`fold`), ``tm_has_ids(json)`` (
 (:func:`french_key`). The « missing » order crosses ``acquire.db``: it stays in the
 application, over :meth:`LibraryReader.live_items`.
 
-The reader also answers what the system and maintenance pages read of the same file: the history of
-``pipeline_run``, the index's health figures and the last scan.
+The reader also answers what the system and maintenance pages read of the same file: the index's health
+figures and the last scan. The history of the runs is not the index's: it is read from ``app.db``
+(``personalscraper.app.history.run_reader``).
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.repos import item_repo
-from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
@@ -48,8 +48,6 @@ __all__ = [
     "LibraryReader",
     "ListingOrder",
     "ListingPage",
-    "PipelineStepRecord",
-    "RunRow",
     "ScanRecord",
     "folder_holders",
     "fold",
@@ -153,12 +151,6 @@ _LIVE_PAIRS_SQL: Final[str] = (
 )
 
 
-# The columns of a run as a list reads it; its error and its output are read with one run only.
-_RUN_COLUMNS: Final[str] = (
-    "id, run_uid, trigger, dry_run, started_at, ended_at, outcome, kind, command, options_json, steps_json"
-)
-
-
 class IndexUnavailable(Exception):
     """library.db is absent, unopenable or not a database."""
 
@@ -227,68 +219,6 @@ class IndexItem:
 
 
 @dataclass(frozen=True)
-class PipelineStepRecord:
-    """What one step of a run recorded in ``steps_json``: its outcome, its counts, its times, its reasons.
-
-    Attributes:
-        name: The step.
-        status: How it ended (``success``, ``error``…), ``None`` when the entry names none.
-        success_count: What it did, ``None`` when the entry does not hold it.
-        skip_count: What it skipped, likewise.
-        error_count: What failed, likewise.
-        unmatched_count: What the scraper could not match, likewise.
-        counts: Its own tally keyed by what it counted, ``None`` when it holds none.
-        started_at: When it started, epoch seconds, ``None`` when not recorded.
-        ended_at: When it ended, likewise.
-        reasons: Why it did what it did, as codes; ``None`` when the entry stores no code.
-    """
-
-    name: str
-    status: str | None = None
-    success_count: int | None = None
-    skip_count: int | None = None
-    error_count: int | None = None
-    unmatched_count: int | None = None
-    counts: dict[str, int] | None = None
-    started_at: float | None = None
-    ended_at: float | None = None
-    reasons: tuple[StepReason, ...] | None = None
-
-
-@dataclass(frozen=True)
-class RunRow:
-    """One ``pipeline_run`` row, whatever its kind and wherever it stands.
-
-    Attributes:
-        run_uid: The run's uid.
-        trigger: What started it.
-        dry_run: Whether it only previewed.
-        started_at: When it started, epoch seconds.
-        ended_at: When it ended; ``None`` while it runs.
-        outcome: How it ended, or ``running``; ``None`` when the row says nothing.
-        kind: ``pipeline`` or ``maintenance``.
-        command: The command it ran; ``None`` for a pipeline run.
-        options_json: What it was asked, as recorded.
-        steps: The steps it recorded, in order.
-        error: The error as recorded; read with one run only.
-        output_tail: The tail of its output; read with one run only.
-    """
-
-    run_uid: str
-    trigger: str
-    dry_run: bool
-    started_at: float
-    ended_at: float | None
-    outcome: str | None
-    kind: str
-    command: str | None
-    options_json: str | None
-    steps: tuple[PipelineStepRecord, ...]
-    error: str | None = None
-    output_tail: str | None = None
-
-
-@dataclass(frozen=True)
 class ScanRecord:
     """One ``scan_run`` row.
 
@@ -330,154 +260,6 @@ class IndexFigures:
     outbox_pending: int
     soft_deleted: int
     unidentified: int
-
-
-@dataclass(frozen=True)
-class PipelineRunRecord:
-    """One settled pipeline run, as ``pipeline_run`` holds it.
-
-    Attributes:
-        run_uid: The run's uid.
-        trigger: What started it.
-        started_at: When it started, epoch seconds.
-        ended_at: When it ended, epoch seconds.
-        outcome: How it ended (``success``, ``error``, ``killed``…).
-        steps: The steps it recorded, in the order it ran them.
-    """
-
-    run_uid: str
-    trigger: str
-    started_at: float
-    ended_at: float
-    outcome: str
-    steps: tuple[PipelineStepRecord, ...]
-
-
-def _count(value: object) -> int | None:
-    """A count of a ``steps_json`` entry; anything but an integer is no count.
-
-    Args:
-        value: The entry's value.
-
-    Returns:
-        The integer; ``None`` for a missing or malformed one.
-    """
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _moment(value: object) -> float | None:
-    """A time of a ``steps_json`` entry; anything but a number is no time.
-
-    Args:
-        value: The entry's value.
-
-    Returns:
-        The epoch seconds; ``None`` for a missing or malformed one.
-    """
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
-
-
-def _reasons(value: object) -> tuple[StepReason, ...] | None:
-    """The reason codes of a ``steps_json`` entry; a code or a parameter of no known shape is left out.
-
-    Args:
-        value: The entry's ``reason_codes``.
-
-    Returns:
-        The reasons; ``None`` when the entry stores no list of them.
-    """
-    if not isinstance(value, list):
-        return None
-    reasons: list[StepReason] = []
-    for stored in value:
-        if not isinstance(stored, dict) or not isinstance(stored.get("params"), dict):
-            continue
-        try:
-            reasons.append(StepReason(StepReasonCode(str(stored.get("code"))), stored["params"]))
-        except (ValueError, TypeError):
-            continue
-    return tuple(reasons)
-
-
-def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
-    """One ``steps_json`` entry as a record; a malformed value is read as absent.
-
-    Args:
-        entry: The entry.
-        name: Its step's name, already read.
-
-    Returns:
-        The record.
-    """
-    status = entry.get("status")
-    raw_counts = entry.get("counts")
-    counts = (
-        {key: value for key, value in raw_counts.items() if isinstance(key, str) and _count(value) is not None}
-        if isinstance(raw_counts, dict)
-        else None
-    )
-    return PipelineStepRecord(
-        name=name,
-        status=status if isinstance(status, str) else None,
-        success_count=_count(entry.get("success_count")),
-        skip_count=_count(entry.get("skip_count")),
-        error_count=_count(entry.get("error_count")),
-        unmatched_count=_count(entry.get("unmatched_count")),
-        counts=counts or None,
-        started_at=_moment(entry.get("started_at")),
-        ended_at=_moment(entry.get("ended_at")),
-        reasons=_reasons(entry.get("reason_codes")),
-    )
-
-
-def _step_records(steps_json: str | None) -> tuple[PipelineStepRecord, ...]:
-    """The steps of a ``steps_json`` array; a malformed one records none, an entry with no name is skipped.
-
-    Args:
-        steps_json: The column, ``None`` for a run that recorded no step.
-
-    Returns:
-        The records, in order.
-    """
-    if not steps_json:
-        return ()
-    try:
-        steps = json.loads(steps_json)
-    except ValueError:
-        return ()
-    if not isinstance(steps, list):
-        return ()
-    return tuple(
-        _step_record(step, step["name"])
-        for step in steps
-        if isinstance(step, dict) and isinstance(step.get("name"), str)
-    )
-
-
-def _run_row(row: sqlite3.Row) -> RunRow:
-    """A ``pipeline_run`` row selected with ``_RUN_COLUMNS``, with or without its error and output.
-
-    Args:
-        row: The row.
-
-    Returns:
-        The run.
-    """
-    columns = row.keys()
-    return RunRow(
-        run_uid=str(row["run_uid"]),
-        trigger=str(row["trigger"]),
-        dry_run=bool(row["dry_run"]),
-        started_at=float(row["started_at"]),
-        ended_at=_moment(row["ended_at"]),
-        outcome=None if row["outcome"] is None else str(row["outcome"]),
-        kind=str(row["kind"]),
-        command=None if row["command"] is None else str(row["command"]),
-        options_json=None if row["options_json"] is None else str(row["options_json"]),
-        steps=_step_records(row["steps_json"]),
-        error=row["error"] if "error" in columns else None,
-        output_tail=row["output_tail"] if "output_tail" in columns else None,
-    )
 
 
 @dataclass(frozen=True)
@@ -1029,172 +811,6 @@ class LibraryReader:
             Whether one is.
         """
         return self._conn.execute("SELECT 1 FROM disk WHERE is_mounted = 0 LIMIT 1").fetchone() is not None
-
-    def run_outcome(self, run_uid: str) -> str | None:
-        """The outcome of one run's ``pipeline_run`` row.
-
-        Args:
-            run_uid: The run's uid.
-
-        Returns:
-            Its ``outcome`` (``'running'`` while unfinished); ``None`` when no row has that uid.
-        """
-        row = self._conn.execute("SELECT outcome FROM pipeline_run WHERE run_uid = ?", (run_uid,)).fetchone()
-        return None if row is None else str(row["outcome"])
-
-    def dry_run_succeeded_since(self, command: str, options_json: str, since: float) -> bool:
-        """Whether a maintenance dry run of *command* succeeded and ended at *since* or later.
-
-        Args:
-            command: The action's id.
-            options_json: The canonical options it ran with.
-            since: The earliest end that counts (epoch).
-
-        Returns:
-            ``True`` when a ``pipeline_run`` row says so.
-        """
-        row = self._conn.execute(
-            "SELECT 1 FROM pipeline_run WHERE kind = 'maintenance' AND command = ? AND options_json = ? "
-            "AND dry_run = 1 AND outcome = 'success' AND ended_at >= ? LIMIT 1",
-            (command, options_json, since),
-        ).fetchone()
-        return row is not None
-
-    def last_pipeline_run(self) -> PipelineRunRecord | None:
-        """The newest settled pipeline run: its ``kind`` ``pipeline``, its outcome no longer ``running``.
-
-        Returns:
-            The run; ``None`` when none has ended yet.
-        """
-        row = self._conn.execute(
-            "SELECT run_uid, trigger, started_at, ended_at, outcome, steps_json FROM pipeline_run "
-            "WHERE kind = 'pipeline' AND outcome IS NOT NULL AND outcome != 'running' AND ended_at IS NOT NULL "
-            "ORDER BY started_at DESC, id DESC LIMIT 1"
-        ).fetchone()
-        if row is None:
-            return None
-        return PipelineRunRecord(
-            run_uid=str(row["run_uid"]),
-            trigger=str(row["trigger"]),
-            started_at=float(row["started_at"]),
-            ended_at=float(row["ended_at"]),
-            outcome=str(row["outcome"]),
-            steps=_step_records(row["steps_json"]),
-        )
-
-    def history_page(
-        self, *, kind: str | None, ascending: bool, limit: int, offset: int, quiet_commands: frozenset[str]
-    ) -> tuple[tuple[RunRow, ...], int]:
-        """Read one page of the history and how many runs it is a page of, in one statement.
-
-        A successful run of a quiet command is in neither; a quiet run that failed, or still runs, is in both.
-        A run is placed by its start, a tunnel's passage by its filing.
-
-        Args:
-            kind: ``pipeline`` or ``maintenance``; ``None`` keeps both.
-            ascending: Oldest first instead of newest first.
-            limit: The most rows.
-            offset: How many to skip.
-            quiet_commands: The commands whose successful runs are left out.
-
-        Returns:
-            The page's runs and the total of the listed ones.
-        """
-        quiet = sorted(quiet_commands)
-        way = "ASC" if ascending else "DESC"
-        # A tunnel's passage is dated by its filing: its row is written settled, and two seasons of one
-        # show opened together are filed one after the other (row 414 D22).
-        at = "COALESCE(CASE WHEN command = 'tunnel' THEN ended_at END, started_at)"
-        # The count joins the page, so a page past the end still answers the total.
-        rows = self._conn.execute(
-            f"WITH listed AS (SELECT {_RUN_COLUMNS}, {at} AS listed_at FROM pipeline_run WHERE (? IS NULL OR kind = ?)"
-            f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({', '.join('?' for _ in quiet)})))"
-            " SELECT counted.total, page.* FROM (SELECT COUNT(*) AS total FROM listed) counted"
-            f" LEFT JOIN (SELECT * FROM listed ORDER BY listed_at {way}, id {way} LIMIT ? OFFSET ?) page ON 1"
-            f" ORDER BY page.listed_at {way}, page.id {way}",
-            (kind, kind, *quiet, limit, offset),
-        ).fetchall()
-        return tuple(_run_row(row) for row in rows if row["id"] is not None), int(rows[0]["total"])
-
-    def run(self, run_uid: str) -> RunRow | None:
-        """One run, with its error and its output.
-
-        Args:
-            run_uid: The run's uid.
-
-        Returns:
-            It; ``None`` when no row has that uid.
-        """
-        row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS}, error, output_tail FROM pipeline_run WHERE run_uid = ?", (run_uid,)
-        ).fetchone()
-        return None if row is None else _run_row(row)
-
-    def runs_since(self, since: float) -> tuple[int, int, RunRow | None]:
-        """How many runs started since an instant failed, out of how many, and the latest that did.
-
-        Args:
-            since: The instant, epoch seconds.
-
-        Returns:
-            ``(failed, ran, latest failed run or None)``.
-        """
-        ran, failed = self._conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM(outcome IS 'error'), 0) FROM pipeline_run WHERE started_at >= ?", (since,)
-        ).fetchone()
-        row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE started_at >= ? AND outcome = 'error'"
-            " ORDER BY started_at DESC, id DESC LIMIT 1",
-            (since,),
-        ).fetchone()
-        return int(failed), int(ran), None if row is None else _run_row(row)
-
-    def running_runs(self) -> list[tuple[str, int | None]]:
-        """Every run still ``running``, with the process that wrote it.
-
-        Returns:
-            ``(run_uid, pid)`` per row, oldest first; ``pid`` is ``None`` when the row names none.
-        """
-        rows = self._conn.execute(
-            "SELECT run_uid, pid FROM pipeline_run WHERE outcome = 'running' ORDER BY started_at, id"
-        ).fetchall()
-        return [(str(row["run_uid"]), None if row["pid"] is None else int(row["pid"])) for row in rows]
-
-    def running_run_of_pid(self, pid: int) -> RunRow | None:
-        """The newest run still ``running`` under a process id.
-
-        Args:
-            pid: The process.
-
-        Returns:
-            The run; ``None`` when no running row names it.
-        """
-        row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE outcome = 'running' AND pid = ?"
-            " ORDER BY started_at DESC, id DESC LIMIT 1",
-            (pid,),
-        ).fetchone()
-        return None if row is None else _run_row(row)
-
-    def last_run_of(self, command: str) -> RunRow | None:
-        """The newest run of a command that wrote for real, over the whole of what it works on.
-
-        A dry run is not one, nor is a run whose options name a follow: it passed over that follow alone.
-
-        Args:
-            command: The command, exactly as recorded.
-
-        Returns:
-            The run; ``None`` when it never ran.
-        """
-        row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE command = ? AND dry_run = 0"
-            # ``json_extract`` raises on a malformed text, hence the ``CASE``.
-            " AND (CASE WHEN json_valid(options_json) THEN json_extract(options_json, '$.followed_id') END) IS NULL"
-            " ORDER BY started_at DESC, id DESC LIMIT 1",
-            (command,),
-        ).fetchone()
-        return None if row is None else _run_row(row)
 
     def last_scan(self, mode: str | None = None) -> ScanRecord | None:
         """The newest scan, of one mode or of any.

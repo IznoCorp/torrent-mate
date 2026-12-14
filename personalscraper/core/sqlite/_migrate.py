@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
-from personalscraper.core.sqlite.errors import SqliteMigrationError, SqliteSchemaNewerError
+from personalscraper.core.sqlite.errors import SqliteBaselineError, SqliteMigrationError, SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 
 log = get_logger("core.sqlite.migrate")
@@ -129,6 +129,61 @@ def refuse_newer_schema(conn: sqlite3.Connection, dir_: Path) -> None:
     )
 
 
+def _baseline_of(dir_: Path) -> int | None:
+    """Return the number of the baseline a script directory holds, if it holds one.
+
+    A baseline is a script named ``<NNN>_baseline.sql``: it builds the whole schema at version
+    ``NNN`` instead of stepping from an older one.
+
+    Args:
+        dir_: Directory that holds the store's ``*.sql`` scripts.
+
+    Returns:
+        The baseline's number, or ``None`` for a plain chain of migrations.
+    """
+    numbers = [_migration_version(p) for p in dir_.glob("*_baseline.sql") if p.is_file()]
+    return max(numbers) if numbers else None
+
+
+def refuse_unbaselined(conn: sqlite3.Connection, dir_: Path) -> None:
+    """Refuse a store of a baseline directory that is neither empty nor at the baseline's number or above.
+
+    A baseline has no step from an older schema: applying it on a store made by the chain it
+    replaced would half-write it. The store is left as it is, *conn* is closed, and the error names
+    the file and the two numbers, so its owner knows what to rebuild. A directory that holds no
+    baseline is not concerned.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` to the store.
+        dir_: Directory that holds the store's ``*.sql`` scripts.
+
+    Raises:
+        SqliteBaselineError: The directory holds a baseline, and the store has a schema (a table, or
+            a ``PRAGMA user_version``) below the baseline's number; ``store.not_at_baseline``
+            is logged (path, found, baseline).
+    """
+    baseline = _baseline_of(dir_)
+    if baseline is None:
+        return
+    found: int = conn.execute("PRAGMA user_version").fetchone()[0]
+    if found >= baseline:
+        return  # at the baseline, or past it by the ordinary migrations that follow it
+    if found == 0 and conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
+        return
+    db_path = _db_path_from_conn(conn)
+    log.error(
+        "store.not_at_baseline",
+        path=str(db_path) if db_path is not None else ":memory:",
+        found=found,
+        baseline=baseline,
+    )
+    conn.close()
+    raise SqliteBaselineError(
+        f"{db_path or ':memory:'} is at schema version {found}, neither empty nor at or above the baseline "
+        f"({baseline}); refusing to open it, rebuild it"
+    )
+
+
 def apply_migrations(
     conn: sqlite3.Connection,
     dir_: Path,
@@ -162,6 +217,10 @@ def apply_migrations(
        ``core.sqlite.migration.failed``, and raise an exception
        (chained from the original exception).
 
+    A directory that holds a baseline (``<NNN>_baseline.sql``, the whole schema at version ``NNN``)
+    is no chain: an empty store takes the script, a store at ``NNN`` is left alone, and any other
+    is refused by :func:`refuse_unbaselined` before anything is snapshotted or written.
+
     The function is idempotent: if all migrations are already applied
     (``PRAGMA user_version`` = highest script number), it is a no-op.
 
@@ -182,6 +241,8 @@ def apply_migrations(
     Raises:
         SqliteSchemaNewerError: When the store's ``user_version`` is higher than
             the highest script number in *dir_*.
+        SqliteBaselineError: When *dir_* holds a baseline (``<NNN>_baseline.sql``) and the store
+            is neither empty nor at ``NNN``; it is refused whole, before any snapshot.
         SqliteMigrationError: When a migration script fails and no
             ``error_factory`` is supplied.
         BaseException: Whatever ``error_factory(version)`` returns, when supplied.
@@ -208,6 +269,7 @@ def apply_migrations(
     db_path: Path | None = _db_path_from_conn(conn)
 
     refuse_newer_schema(conn, dir_)
+    refuse_unbaselined(conn, dir_)
 
     # A store with no schema object at all (a file just created, or left empty) has nothing a
     # snapshot could protect: judged once, before the first script, so the later scripts of the

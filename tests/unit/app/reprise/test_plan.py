@@ -255,11 +255,10 @@ def test_what_v1_already_holds_is_left_as_it_is(ready: World) -> None:
         "INSERT INTO staging_provenance (info_hash, status, grabbed_at) VALUES ('dd02', 'ingested', ?)", (V0_TIME,)
     )
     conn.close()
-    assert config.indexer.db_path is not None
     record_destruction(
-        config.indexer.db_path, op="delete", path="/invented/old-folder", actor="disk-clean", detail="invented"
+        config.app_db_path, op="delete", path="/invented/old-folder", actor="disk-clean", detail="invented"
     )
-    conn = sqlite3.connect(config.indexer.db_path, isolation_level=None)
+    conn = sqlite3.connect(config.app_db_path, isolation_level=None)
     conn.execute("UPDATE destructive_op SET ts = ?", (float(V0_TIME),))
     conn.close()
     IngestTracker(tracker_file(config.paths.data_dir)).mark_ingested("cc01", "Some.Film.2020", "copied")

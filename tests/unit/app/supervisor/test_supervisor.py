@@ -40,8 +40,9 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor, pid_alive
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.core.run_history_port import RunHistoryUnavailable as IndexUnavailable
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.conftest import LoggedEvents
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
@@ -287,23 +288,17 @@ def _state(store: AppStore, uid: RunUid) -> tuple[RequestState, Settlement | Non
 
 
 def _library(config: Config) -> Path:
-    """Migrate the configuration's library store, where ``pipeline_run`` lives.
+    """Migrate the configuration's ``app.db``, where ``pipeline_run`` lives.
 
     Args:
         config: The configuration.
 
     Returns:
-        The library store's path.
+        The history store's path.
     """
-    from personalscraper.indexer import migrations
-    from personalscraper.indexer.db import apply_migrations, open_db
-
-    db_path = Path(config.indexer.db_path)  # type: ignore[arg-type] — resolved by the config
+    db_path = config.app_db_path
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = open_db(db_path, event_bus=EventBus())
-    apply_migrations(conn, Path(migrations.__file__).parent)
-    conn.commit()
-    conn.close()
+    ensure_app_schema(db_path)
     return db_path
 
 

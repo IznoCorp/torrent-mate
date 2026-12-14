@@ -1,7 +1,7 @@
 """K5 P13 — ``DownloadRemoval.remove``: « Retirer de qBittorrent » (DESIGN § 2.6, E6).
 
 Fake client, real acquire store over a tmp ``acquire.db``, a real event bus, and a real migrated
-``library.db`` whose ``destructive_op`` rows are read back. The guard cases run on a real tree under
+``app.db`` whose ``destructive_op`` rows are read back. The guard cases run on a real tree under
 ``tmp_path`` (symlinks, sibling disk names, accented names).
 """
 
@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-import personalscraper.indexer.migrations as _library_migrations
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.reconcile import reconcile_wanted
@@ -34,11 +33,12 @@ from personalscraper.conf.models.api_config import (
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
+from personalscraper.core.app_store import APP_MIGRATIONS_DIR
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.tags import SEED_PURE
-from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 from tests.fixtures.torrent_scope import torrent as scoped_torrent
 
@@ -53,7 +53,7 @@ _FLOOR_S = 259_200
 #: The files a cross-seed lists the same as its origin: siblings are entries listing these under one path.
 _SAME_FILES: dict[str, list[str]] = {hash_: ["Release/e01.mkv"] for hash_ in ("a" * 40, "b" * 40, "c" * 40)}
 
-#: Reads the rows the removal journaled in the real ``library.db``, newest first.
+#: Reads the rows the removal journaled in the real ``app.db``, newest first.
 type Journal = Callable[[], list[dict[str, object]]]
 
 
@@ -152,7 +152,7 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 @pytest.fixture
 def journal(tmp_path: Path) -> Journal:
-    """Create a migrated ``library.db`` where ``_removal`` expects it, and read its destructive journal.
+    """Create a migrated ``app.db`` where ``_removal`` expects it, and read its destructive journal.
 
     Args:
         tmp_path: The test's scratch directory.
@@ -160,9 +160,9 @@ def journal(tmp_path: Path) -> Journal:
     Returns:
         A reader of the ``destructive_op`` rows, newest first.
     """
-    db_path = tmp_path / "library.db"
+    db_path = tmp_path / "app.db"
     conn = sqlite3.connect(str(db_path))
-    apply_migrations(conn, Path(_library_migrations.__file__).parent)
+    apply_migrations(conn, APP_MIGRATIONS_DIR)
     conn.close()
     return lambda: list_recent(db_path)
 
@@ -209,7 +209,9 @@ def _removal(
     Returns:
         The service, its clock fixed.
     """
-    return DownloadRemoval(_config(disks), client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        _config(disks), client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def _released(store: ConcreteAcquireStore, obligation_id: int) -> tuple[int | None, str | None, int | None]:
@@ -721,7 +723,9 @@ def _scoped_removal(client: FakeClient, store: ConcreteAcquireStore, bus: EventB
         The service, its clock fixed.
     """
     config = _config().model_copy(update={"torrent": SCOPED_TORRENT_CONFIG})
-    return DownloadRemoval(config, client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        config, client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def test_an_entry_of_another_instance_is_not_found_and_not_touched(
@@ -1019,7 +1023,9 @@ def _sandbox_removal(
     config = _config([tmp_path / "preprod" / "disk"]).model_copy(
         update={"torrent": torrent, "paths": _paths(tmp_path / "preprod" / "staging")}
     )
-    return DownloadRemoval(config, client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        config, client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def replace_scope_root(downloads: Path) -> TorrentScope:
@@ -1089,7 +1095,9 @@ def _unscoped_removal(
     entry = UNSCOPED_TORRENT_CONFIG.clients["qbit"].model_copy(update={"sandbox_categories": ("tm-preprod",)})
     torrent = UNSCOPED_TORRENT_CONFIG.model_copy(update={"clients": {"qbit": entry}})
     config = _config().model_copy(update={"torrent": torrent})
-    return DownloadRemoval(config, client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        config, client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def test_prod_does_not_find_a_sandbox_entry(

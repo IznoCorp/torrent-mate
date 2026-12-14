@@ -73,7 +73,6 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.events import DownloadRates
@@ -107,7 +106,7 @@ from personalscraper.app.supervisor.sweeps import record_sweep
 from personalscraper.app.system.components import SUPERVISOR
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.conf.environment import current_environment
-from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
     any_scrape_resolve_active,
     release_lock,
@@ -453,6 +452,7 @@ class Supervisor:
         self._seen: set[str] = set()
         self._start_failures: dict[str, int] = {}
         self._unreadable_reads: dict[str, int] = {}
+        self._child_outlives_logged: set[str] = set()
         self._next_orphan_sweep = 0.0
         self.watcher_state = WatcherState()
         if watcher is not None:
@@ -813,7 +813,7 @@ class Supervisor:
         for request in self._store.runs.running():
             pid = request.worker_pid
             code = None if pid is None else self._launcher.exit_code(pid)
-            if self._requeue_nothing_ran(request, code):
+            if self._requeue_nothing_ran(request, code) or self._judged_by_child(request, code, now):
                 continue
             if code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
                 # A rescrape whose tunnel ended before it ran: nothing ran, so never ``success``.
@@ -840,6 +840,49 @@ class Supervisor:
         self._launcher.reap(
             keep={request.worker_pid for request in self._store.runs.running() if request.worker_pid is not None}
         )
+
+    def _judged_by_child(self, request: RunRequest, code: int | None, now: float) -> bool:
+        """Judge a request whose worker is gone by the command it spawned, when it spawned one.
+
+        A maintenance worker killed outright does not stop its child, which goes on writing with no
+        heartbeat of its own. While the child runs the request stays ``running`` (the lane stays full,
+        the next write waits). Once it is gone too, a worker that was adopted (no exit code) and left
+        its row unfinished is settled ``killed``, its row closed; one that finalized its row is
+        settled from it, and one the supervisor spawned by its exit code.
+
+        Args:
+            request: The running request.
+            code: Its worker's exit code, if one was read.
+            now: The tick's epoch.
+
+        Returns:
+            ``True`` when the request was left ``running`` or settled here; ``False`` when the usual
+            judgment of the worker applies (no child recorded, its worker not gone, or its row
+            finalized or unreadable).
+        """
+        child = request.child_pid
+        pid = request.worker_pid
+        worker_gone = code is not None or (pid is not None and not self._pid_alive(pid))
+        if child is None or not worker_gone:
+            return False
+        if self._pid_alive(child):
+            if request.uid not in self._child_outlives_logged:
+                self._child_outlives_logged.add(request.uid)
+                log.info("supervisor.child_outlives_worker", uid=request.uid, worker_pid=pid, child_pid=child)
+            return True
+        self._child_outlives_logged.discard(request.uid)
+        if code is not None:
+            return False
+        try:
+            outcome = self._row_outcome(request)
+        except IndexUnavailable:
+            # Not read now: the usual judgment reads it again, and bounds its retries.
+            return False
+        if outcome in _ROW_SETTLEMENTS:
+            # The worker finished its command and finalized its row before it went: the row tells how.
+            return False
+        self._settle(request, Settlement.KILLED, now, exit_code=None, dead_pid=pid)
+        return True
 
     def _requeue_nothing_ran(self, request: RunRequest, code: int | None) -> bool:
         """Put back in the queue a request whose worker's exit code says it ran nothing.
@@ -943,7 +986,7 @@ class Supervisor:
         dead_pid = request.worker_pid if gone else None
         try:
             outcome = self._row_outcome(request)
-        except IndexUnavailable:
+        except RunHistoryUnavailable:
             reads = self._unreadable_reads.get(request.uid, 0) + 1
             self._unreadable_reads[request.uid] = reads
             log.warning("supervisor.run_row_unreadable", uid=request.uid, reads=reads, exc_info=True)
@@ -977,15 +1020,12 @@ class Supervisor:
             request: The request; its uid is the row's.
 
         Returns:
-            The row's outcome; ``None`` when there is no row (or no library store).
+            The row's outcome; ``None`` when there is no row (or no ``app.db``).
 
         Raises:
-            IndexUnavailable: If the library store cannot be read now.
+            RunHistoryUnavailable: If ``app.db`` cannot be read now.
         """
-        db_path = self._config.indexer.db_path
-        if db_path is None:
-            return None
-        return PipelineRunWriter(Path(db_path)).outcome(request.uid)
+        return PipelineRunWriter(self._config.app_db_path).outcome(request.uid)
 
     def _close_dead_run(self, request: RunRequest, pid: int) -> None:
         """Close what a dead worker left open: its ``running`` row, then its ``pipeline.lock``.
@@ -997,8 +1037,7 @@ class Supervisor:
             request: The settled request; its uid is the row's.
             pid: Its worker's process id.
         """
-        db_path = self._config.indexer.db_path
-        if db_path is not None and PipelineRunWriter(Path(db_path)).close_abandoned(request.uid, "killed"):
+        if PipelineRunWriter(self._config.app_db_path).close_abandoned(request.uid, "killed"):
             log.info("supervisor.run_row_closed", uid=request.uid, worker_pid=pid)
         lock_file = self._config.paths.data_dir / "pipeline.lock"
         try:
@@ -1025,13 +1064,10 @@ class Supervisor:
         if now < self._next_orphan_sweep:
             return
         self._next_orphan_sweep = now + ORPHAN_SWEEP_INTERVAL_S
-        db_path = self._config.indexer.db_path
-        if db_path is None:
-            return
-        writer = PipelineRunWriter(Path(db_path))
+        writer = PipelineRunWriter(self._config.app_db_path)
         try:
             open_rows = writer.running_runs()
-        except IndexUnavailable:
+        except RunHistoryUnavailable:
             log.warning("supervisor.orphan_sweep_unread", exc_info=True)
             return
         held = {request.uid for request in self._store.runs.running()}
@@ -1115,6 +1151,7 @@ class Supervisor:
         self._seen &= live
         self._start_failures = {uid: count for uid, count in self._start_failures.items() if uid in live}
         self._unreadable_reads = {uid: count for uid, count in self._unreadable_reads.items() if uid in live}
+        self._child_outlives_logged &= live
 
     def _admit(self, now: float) -> None:
         """Admit each lane: start its heads while the lane has room and nothing blocks it.
