@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
+from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
@@ -34,7 +35,15 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["CrossSeedQuota", "Download", "DownloadDeferral", "DownloadState", "Downloads", "DownloadsRead"]
+__all__ = [
+    "CrossSeedQuota",
+    "Download",
+    "DownloadDeferral",
+    "DownloadState",
+    "Downloads",
+    "DownloadsRead",
+    "TorrentErrorCode",
+]
 
 log = get_logger("app.trackers.downloads")
 
@@ -117,7 +126,7 @@ class Download:
         progress: ``0.0`` to ``1.0``.
         size_bytes: The size.
         eta_seconds: Time left, ``None`` when none runs.
-        error_reason: Why the client refuses it.
+        error_code: Why the client refuses it, as a closed code, ``None`` when it does not.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
         provenance: ``"published"``, built here and taken by its tracker; ``"draft"``, the same while
@@ -147,7 +156,7 @@ class Download:
     progress: float
     size_bytes: int
     eta_seconds: int | None
-    error_reason: str | None
+    error_code: TorrentErrorCode | None
     ids: MediaRef | None
     tracker: str | None
     provenance: Provenance
@@ -343,12 +352,12 @@ class DownloadsRead:
             season=medium.season,
             episode=medium.episode,
             state=DownloadState.ERRORED
-            if item.error_reason
+            if item.error_code is not None
             else _STATES.get(item.state.strip().lower(), DownloadState.IN_CLIENT),
             progress=item.progress,
             size_bytes=item.size_bytes,
             eta_seconds=item.eta_seconds,
-            error_reason=item.error_reason or None,
+            error_code=item.error_code,
             ids=medium.ids,
             tracker=self._entry_tracker.of(item),
             provenance=marks.get(info_hash, "downloaded" if info_hash in cross_seed else "crossSeed"),

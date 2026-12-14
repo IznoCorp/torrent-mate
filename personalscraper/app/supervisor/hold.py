@@ -4,9 +4,9 @@
 request the supervisor admitted is a writer, and so is a hand command that holds the supervisor's
 lease because no supervisor runs (DESIGN § 2.3). :func:`writer` is a pure read: it takes nothing,
 writes nothing and keeps no state, so every reader (the admission, the item locks, the quiet window,
-Système) asks the same question of the same rows.
+System) asks the same question of the same rows.
 
-A writer that is not :attr:`~Writer.alive` is still read, so Système can draw it stale, but it
+A writer that is not :attr:`~Writer.alive` is still read, so System can draw it stale, but it
 excludes nothing: as a dead pid in the old file excluded nothing.
 
 While the file lasts (the transition, until the last holder of it goes), a live ``pipeline.lock`` is a
@@ -133,7 +133,7 @@ def file_writer(lock_file: Path) -> Writer | None:
 
     Alive as :func:`~personalscraper.lock.is_lock_held` reads it (the same probe the old readers
     called, so a lock of another user's process is held and a corrupt one is not): a file that stands
-    over a dead process is read, for Système to draw it stale, and excludes nothing.
+    over a dead process is read, for System to draw it stale, and excludes nothing.
 
     Args:
         lock_file: ``pipeline.lock``.

@@ -10,7 +10,7 @@ import qbittorrentapi
 
 from personalscraper.acquire.orchestrator import _sandbox_refusal
 from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource, lookup_scoped
+from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem, TorrentLimits, TorrentSource, lookup_scoped
 from personalscraper.api.torrent._errors import (
     QBitAuthLockoutError,
     TorrentAuthError,
@@ -52,17 +52,17 @@ class TestTorrentItemMapping:
         assert item.category == "movies"
         assert item.added_on == datetime.fromtimestamp(1712345678)
 
-    def test_healthy_state_has_no_error_reason(self) -> None:
-        """A normal torrent carries error_reason=None."""
+    def test_healthy_state_has_no_error_code(self) -> None:
+        """A normal torrent carries error_code=None."""
         mock = MagicMock()
         mock.state = "uploading"
         mock.content_path = "/x"
         mock.category = ""
         mock.added_on = 0
-        assert _torrent_item(mock).error_reason is None
+        assert _torrent_item(mock).error_code is None
 
-    def test_missing_files_state_sets_french_error_reason(self) -> None:
-        """QBit ``missingFiles`` → a French error_reason (§8 — data vanished).
+    def test_missing_files_state_sets_error_code(self) -> None:
+        """QBit ``missingFiles`` → the missing_files code (§8 — data vanished).
 
         Red-on-old: this state fell through to a neutral ``in_client`` bucket
         with no reason, so the operator never saw the breakage.
@@ -74,16 +74,16 @@ class TestTorrentItemMapping:
         mock.added_on = 0
         item = _torrent_item(mock)
         assert item.state == "missingFiles"
-        assert item.error_reason == "Fichiers manquants sur le disque"
+        assert item.error_code is TorrentErrorCode.MISSING_FILES
 
-    def test_error_state_sets_error_reason(self) -> None:
-        """QBit ``error`` state → a generic French error_reason."""
+    def test_error_state_sets_error_code(self) -> None:
+        """QBit ``error`` state → the client_error code."""
         mock = MagicMock()
         mock.state = "error"
         mock.content_path = "/x"
         mock.category = ""
         mock.added_on = 0
-        assert _torrent_item(mock).error_reason == "Torrent en erreur (voir qBittorrent)"
+        assert _torrent_item(mock).error_code is TorrentErrorCode.CLIENT_ERROR
 
     def test_eta_maps_to_eta_seconds(self) -> None:
         """Map qBit `eta` (seconds) onto TorrentItem.eta_seconds."""

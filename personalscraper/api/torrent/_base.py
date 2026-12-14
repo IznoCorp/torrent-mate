@@ -12,6 +12,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
@@ -31,6 +32,20 @@ log = get_logger("api.torrent.scope")
 # (top-level dict → info dict → a few lists); anything deeper is adversarial
 # and could blow the Python recursion stack (Md2 hardening).
 _MAX_BENCODE_DEPTH = 100
+
+
+class TorrentErrorCode(StrEnum):
+    """Why a client refuses a torrent: a closed set the interface words (the contract's ``Download.errorCode``).
+
+    The client's own text is never served: it can carry a tracker URL (and its passkey) and it is
+    in the client's language, not the reader's. The mappers log it and keep only the code.
+    """
+
+    CLIENT_ERROR = "client_error"
+    MISSING_FILES = "missing_files"
+    LOCAL_ERROR = "local_error"
+    TRACKER_ERROR = "tracker_error"
+    OTHER = "other"
 
 
 @dataclass
@@ -57,12 +72,12 @@ class TorrentItem:
         completion_on: Unix timestamp of completion, or ``None`` if never
             completed (default ``None``). qBittorrent returns 0 or -1 for
             never-completed — the mapper normalizes values ≤ 0 to ``None``.
-        error_reason: A human-readable error string when the client reports the
-            torrent as errored (qBittorrent ``error`` / ``missingFiles`` states;
-            Transmission ``error != 0`` with its ``errorString``), or ``None``
-            when the torrent is healthy. Surfaced so a broken torrent (data
-            vanished on disk, tracker error) is VISIBLE (§8) instead of bucketed
-            as a neutral "in client" state.
+        error_code: Why the client reports the torrent as errored, as a closed
+            :class:`TorrentErrorCode` (qBittorrent ``error`` / ``missingFiles`` states;
+            Transmission ``error`` 2 or above), or ``None`` when the torrent is healthy.
+            Surfaced so a broken torrent (data vanished on disk, tracker error) is
+            VISIBLE (§8) instead of bucketed as a neutral "in client" state. The
+            client's own text is logged by the mapper, never carried.
         swarm_seeds: The number of complete copies (seeds) the tracker reports in
             the swarm, or ``None`` when the client does not expose it. Populated by
             the qBittorrent mapper from ``num_complete`` in ``torrents/info``.
@@ -111,7 +126,7 @@ class TorrentItem:
     ratio: float = 0.0
     save_path: str = ""
     completion_on: int | None = None
-    error_reason: str | None = None
+    error_code: TorrentErrorCode | None = None
     swarm_seeds: int | None = None
     # Estimated seconds until completion, as the client reports it. None when
     # unknown (qBit sentinel 8640000, Transmission -1/-2, or absent).

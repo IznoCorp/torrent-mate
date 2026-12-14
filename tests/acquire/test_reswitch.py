@@ -20,7 +20,7 @@ from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.api.torrent.qbittorrent import _torrent_item
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope
@@ -56,7 +56,7 @@ def _torrent(
     state: str = "stalledDL",
     progress: float = 0.0,
     swarm_seeds: int | None = 0,
-    error_reason: str | None = None,
+    error_code: TorrentErrorCode | None = None,
     added_on_ts: float = _NOW - 900,
 ) -> TorrentItem:
     """A TorrentItem as the client would report it."""
@@ -67,7 +67,7 @@ def _torrent(
         progress=progress,
         state=state,
         swarm_seeds=swarm_seeds,
-        error_reason=error_reason,
+        error_code=error_code,
         added_on=datetime.fromtimestamp(added_on_ts),
     )
 
@@ -249,7 +249,7 @@ def test_delete_failure_still_requeues_and_emits(store: ConcreteAcquireStore) ->
 def test_broken_torrent_reason_is_broken(store: ConcreteAcquireStore) -> None:
     """An errored torrent switches with reason 'broken'."""
     _grab_row(store, "deadbeef")
-    client = _FakeClient([_torrent("deadbeef", state="error", error_reason="boom", swarm_seeds=5)])
+    client = _FakeClient([_torrent("deadbeef", state="error", error_code=TorrentErrorCode.CLIENT_ERROR, swarm_seeds=5)])
     bus, seen = _bus_capturing()
 
     reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None)

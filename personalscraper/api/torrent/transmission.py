@@ -27,7 +27,7 @@ from typing import ClassVar, NoReturn
 import transmission_rpc
 
 from personalscraper.api._contracts import ApiError, ProviderName
-from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource
+from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem, TorrentLimits, TorrentSource
 from personalscraper.api.torrent._contracts import (
     TorrentAdder,
     TorrentController,
@@ -51,6 +51,10 @@ from personalscraper.logger import get_logger
 log = get_logger("api.torrent.transmission")
 
 # Status values that mean "download complete"
+#: Transmission's ``error`` number (2 tracker error, 3 local error) → the code the interface words; any other
+#: number from 2 up is ``other``. ``1`` is a transient tracker warning, never an error.
+_TRANSMISSION_ERROR_CODES = {2: TorrentErrorCode.TRACKER_ERROR, 3: TorrentErrorCode.LOCAL_ERROR}
+
 _COMPLETED_STATES = frozenset({transmission_rpc.Status.SEEDING, transmission_rpc.Status.SEED_PENDING})
 
 
@@ -652,11 +656,18 @@ def _torrent_item(t: transmission_rpc.Torrent) -> TorrentItem:
         else None
     )
 
-    error_code = getattr(t, "error", 0) or 0
-    error_string = str(getattr(t, "error_string", "") or "").strip()
-    error_reason: str | None = None
-    if isinstance(error_code, int) and error_code >= 2:
-        error_reason = error_string or ("Erreur locale (fichiers manquants ?)" if error_code == 3 else "Erreur tracker")
+    daemon_error = getattr(t, "error", 0) or 0
+    error_code: TorrentErrorCode | None = None
+    if isinstance(daemon_error, int) and daemon_error >= 2:
+        error_code = _TRANSMISSION_ERROR_CODES.get(daemon_error, TorrentErrorCode.OTHER)
+        # The daemon's own text can carry a tracker URL (and its passkey): the log keeps it, the item does not.
+        log.debug(
+            "torrent_refused",
+            info_hash=t.hash_string,
+            error_code=error_code.value,
+            daemon_error=daemon_error,
+            daemon_text=str(getattr(t, "error_string", "") or "").strip(),
+        )
 
     return TorrentItem(
         hash=t.hash_string,
@@ -671,7 +682,7 @@ def _torrent_item(t: transmission_rpc.Torrent) -> TorrentItem:
         added_on=added_on,
         save_path=str(t.download_dir) if t.download_dir else "",
         completion_on=completion_on,
-        error_reason=error_reason,
+        error_code=error_code,
         eta_seconds=eta_seconds,
         seeding_time_s=seeding_time_s,
         upload_speed=upload_speed,
