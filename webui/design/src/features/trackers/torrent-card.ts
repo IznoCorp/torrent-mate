@@ -129,6 +129,17 @@ export function sourcesOf(entry: Download): string {
 }
 
 /**
+ * Why the client refuses the entry, in the reader's language: the code's words, never the
+ * client's own text (which the backend does not serve).
+ *
+ * @param entry The download client's entry.
+ * @returns The reason in words, `null` when the client does not refuse it.
+ */
+export function errorOf(entry: Download): string | null {
+  return entry.errorCode === null ? null : i18next.t(`screens.torrents.errorReasons.${entry.errorCode}`);
+}
+
+/**
  * The day the client added the entry, or « unknown ».
  *
  * @param entry The download client's entry.
@@ -303,8 +314,8 @@ export function torrentItemMarkup(
       ? { value: entry.progress, label: say("progress", { percent: written(entry.progress * 100, 0) }) }
       : undefined,
     notes: [
-      // WHY THE CLIENT REFUSES IT, in the client's own words, before anything else.
-      ...(entry.errorReason === null ? [] : [{ label: entry.errorReason, attributes: { "data-part": "torrents/error" } }]),
+      // WHY THE CLIENT REFUSES IT, in the reader's language (the code's words), before anything else.
+      ...(entry.errorCode === null ? [] : [{ label: errorOf(entry)!, attributes: { "data-part": "torrents/error" } }]),
       { label: transfer.text, attributes: { "data-part": "torrents/transfer", "data-transfer": transfer.mode } },
       { label: sourcesOf(entry), attributes: { "data-part": "torrents/sources" } },
       { label: addedOf(entry), attributes: { "data-part": "torrents/added" } },

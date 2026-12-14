@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S, StallVerdict, classify_stall
-from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 
 _DEAD_AFTER = 3600.0  # 1 h hard deadline for these cases.
 _PAST_GRACE = DEAD_SWARM_MIN_AGE_S + 300.0  # old enough for a confirmed 0 to count, young enough for the deadline.
@@ -22,7 +22,7 @@ def _item(
     state: str,
     progress: float = 0.0,
     swarm_seeds: int | None = None,
-    error_reason: str | None = None,
+    error_code: TorrentErrorCode | None = None,
 ) -> TorrentItem:
     """A TorrentItem carrying only the fields classify_stall reads."""
     return TorrentItem(
@@ -32,16 +32,16 @@ def _item(
         progress=progress,
         state=state,
         swarm_seeds=swarm_seeds,
-        error_reason=error_reason,
+        error_code=error_code,
     )
 
 
 class TestBroken:
     """A broken INCOMPLETE torrent is dead; a COMPLETE one is left alone (review M2)."""
 
-    def test_error_reason_is_dead_when_incomplete(self) -> None:
-        """An error_reason on an unfinished download ⇒ dead (switch it)."""
-        item = _item(state="downloading", progress=0.5, swarm_seeds=50, error_reason="boom")
+    def test_error_code_is_dead_when_incomplete(self) -> None:
+        """An error_code on an unfinished download ⇒ dead (switch it)."""
+        item = _item(state="downloading", progress=0.5, swarm_seeds=50, error_code=TorrentErrorCode.CLIENT_ERROR)
         assert classify_stall(item, 1.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
 
     def test_complete_errored_torrent_is_not_dead(self) -> None:
@@ -51,7 +51,7 @@ class TestBroken:
         seeding under an obligation) that transiently errors must fall through to
         HEALTHY, not STALLED_DEAD.
         """
-        item = _item(state="error", progress=1.0, swarm_seeds=0, error_reason="missingFiles")
+        item = _item(state="error", progress=1.0, swarm_seeds=0, error_code=TorrentErrorCode.MISSING_FILES)
         assert classify_stall(item, 1.0, dead_after_s=_DEAD_AFTER) is StallVerdict.HEALTHY
 
 
@@ -141,7 +141,7 @@ class TestDeadSwarmGrace:
 
     def test_broken_torrent_is_dead_whatever_its_age(self) -> None:
         """The grace is for the swarm count only: an error state switches at once."""
-        item = _item(state="error", progress=0.0, swarm_seeds=0, error_reason="boom")
+        item = _item(state="error", progress=0.0, swarm_seeds=0, error_code=TorrentErrorCode.CLIENT_ERROR)
         assert classify_stall(item, 5.0, dead_after_s=_DEAD_AFTER) is StallVerdict.STALLED_DEAD
 
     def test_grace_is_a_parameter(self) -> None:

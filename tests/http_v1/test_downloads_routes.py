@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
@@ -319,7 +320,7 @@ class TestReadDownloads:
                 "progress": 0.5,
                 "sizeBytes": 1_000,
                 "etaSeconds": 70,
-                "errorReason": None,
+                "errorCode": None,
                 "ids": None,
                 "tracker": "c411",
                 "provenance": "downloaded",
@@ -749,7 +750,7 @@ class TestServedWhole:
             progress=1.0,
             size_bytes=1_000,
             eta_seconds=60,
-            error_reason="tracker said no",
+            error_code=TorrentErrorCode.TRACKER_ERROR,
             ids=MediaRef(tvdb_id=81189, tmdb_id=1396, imdb_id="tt0903747"),
             tracker="c411",
             provenance="crossSeed",
@@ -788,7 +789,7 @@ class TestServedWhole:
             "progress": 1.0,
             "sizeBytes": 1_000,
             "etaSeconds": 60,
-            "errorReason": "tracker said no",
+            "errorCode": "tracker_error",
             "ids": {"tvdb": 81189, "tmdb": 1396, "imdb": "tt0903747"},
             "tracker": "c411",
             "provenance": "crossSeed",

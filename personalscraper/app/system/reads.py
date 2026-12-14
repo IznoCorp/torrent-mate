@@ -267,7 +267,7 @@ class IndexFact:
 
 @dataclass(frozen=True)
 class LockState:
-    """The writer of the staging and the library: Système's « Verrou du pipeline ».
+    """The writer of the staging and the library: System's "Pipeline lock".
 
     Attributes:
         held: A writer is alive.
@@ -954,7 +954,7 @@ class SystemReads:
         )
 
     def _lock_state(self, now: float) -> LockState:
-        """Describe the writer: the lock row of Système. A dry run writes nothing, so none is drawn.
+        """Describe the writer: the lock row of System. A dry run writes nothing, so none is drawn.
 
         Args:
             now: The epoch.

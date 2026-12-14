@@ -577,6 +577,13 @@
         "missing": "Fichiers introuvables",
         "errored": "En erreur"
       },
+      "errorReasons": {
+        "client_error": "Torrent en erreur (voir qBittorrent)",
+        "missing_files": "Fichiers manquants sur le disque",
+        "local_error": "Erreur locale (fichiers manquants ?)",
+        "tracker_error": "Erreur du tracker",
+        "other": "Erreur du client"
+      },
       "units": {
         "b": "o",
         "kb": "Ko",

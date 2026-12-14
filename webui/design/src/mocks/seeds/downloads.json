@@ -10,7 +10,7 @@
     "progress": 1,
     "sizeBytes": 803859794,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tvdb": "466198",
       "tmdb": "296756",
@@ -42,7 +42,7 @@
     "progress": 1,
     "sizeBytes": 9040170236,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tvdb": "73141",
       "tmdb": "1433",
@@ -74,7 +74,7 @@
     "progress": 1,
     "sizeBytes": 1233124362,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tmdb": 103516,
       "imdb": "tt12327578",
@@ -106,7 +106,7 @@
     "progress": 1,
     "sizeBytes": 1365328906,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tmdb": 97546,
       "imdb": "tt10986410",
@@ -138,7 +138,7 @@
     "progress": 1,
     "sizeBytes": 1476180815,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tvdb": "376098"
     },
@@ -172,7 +172,7 @@
     "progress": 1,
     "sizeBytes": 803859794,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tvdb": "466198",
       "tmdb": "296756",
@@ -204,7 +204,7 @@
     "progress": 0.34,
     "sizeBytes": 1200000000,
     "etaSeconds": null,
-    "errorReason": null,
+    "errorCode": null,
     "ids": {
       "tmdb": 11801,
       "imdb": "tt0118343",

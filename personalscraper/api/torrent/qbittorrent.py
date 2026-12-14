@@ -25,6 +25,7 @@ import requests
 
 from personalscraper.api._contracts import ApiError, ProviderName
 from personalscraper.api.torrent._base import (
+    TorrentErrorCode,
     TorrentItem,
     TorrentLimits,
     TorrentSource,
@@ -1091,12 +1092,12 @@ def _raise_neutral_torrent_error(op: str, exc: BaseException) -> NoReturn:
     ) from exc
 
 
-#: qBittorrent error state strings (lower-cased) → French reason. These states
+#: qBittorrent error state strings (lower-cased) → the code the interface words. These states
 #: mean the torrent is registered but broken; without this they fell through to
 #: a neutral "in client" bucket and the operator never saw the breakage (§8).
-_QBIT_ERROR_REASONS: dict[str, str] = {
-    "error": "Torrent en erreur (voir qBittorrent)",
-    "missingfiles": "Fichiers manquants sur le disque",
+_QBIT_ERROR_CODES: dict[str, TorrentErrorCode] = {
+    "error": TorrentErrorCode.CLIENT_ERROR,
+    "missingfiles": TorrentErrorCode.MISSING_FILES,
 }
 
 
@@ -1116,10 +1117,10 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
     save_path = save_path_raw if isinstance(save_path_raw, str) else ""
     # qBittorrent signals a broken torrent through its state string, not a
     # separate error field: "error" (generic) or "missingFiles" (the payload
-    # vanished on disk). Surface a French reason so the download panel shows it
-    # as errored (§8) instead of bucketing it to a neutral "in client" state.
+    # vanished on disk). Surface a code so the download panel shows it as errored
+    # (§8) instead of bucketing it to a neutral "in client" state.
     raw_state = str(t.state or "")
-    error_reason = _QBIT_ERROR_REASONS.get(raw_state.strip().lower())
+    error_code = _QBIT_ERROR_CODES.get(raw_state.strip().lower())
     # num_complete = seeds the tracker reports in the swarm. qBittorrent returns
     # -1 when it does not know (never announced / private tracker silent), which
     # we normalize to None ("unknown") so a genuine 0 ("dead swarm") stays
@@ -1179,7 +1180,7 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
         added_on=datetime.fromtimestamp(t.added_on) if t.added_on else None,
         save_path=save_path,
         completion_on=completion_on,
-        error_reason=error_reason,
+        error_code=error_code,
         swarm_seeds=swarm_seeds,
         eta_seconds=eta_seconds,
         download_speed=download_speed,

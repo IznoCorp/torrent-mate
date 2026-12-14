@@ -12,6 +12,7 @@ import pytest
 
 import personalscraper.app.store as app_store_package
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
     DownloadDeferral,
@@ -202,11 +203,14 @@ def test_a_tracker_switched_on_since_the_boot_is_listed(
     assert [pair.tracker for pair in row.cross_seed.pairs] == ["v3x"]
 
 
-def test_a_client_error_reason_reads_errored(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
-    """A broken torrent reads errored whatever its raw state, with the client's reason."""
-    read = _read(config, stores, tunnels, FakeClient([entry(HASH_A, error_reason="missing files")]))
+def test_a_client_error_code_reads_errored(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
+    """A broken torrent reads errored whatever its raw state, with its code."""
+    read = _read(config, stores, tunnels, FakeClient([entry(HASH_A, error_code=TorrentErrorCode.MISSING_FILES)]))
 
-    assert (read.downloads[0].state, read.downloads[0].error_reason) == (DownloadState.ERRORED, "missing files")
+    assert (read.downloads[0].state, read.downloads[0].error_code) == (
+        DownloadState.ERRORED,
+        TorrentErrorCode.MISSING_FILES,
+    )
 
 
 def test_a_direct_add_matched_by_host_shows_its_tracker(

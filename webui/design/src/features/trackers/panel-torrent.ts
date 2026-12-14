@@ -20,7 +20,7 @@ import { read } from "../../lib/query-client";
 import { sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
 import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
-import { ORIGIN_MARK, episodeCode, owedBy, sourcesOf, transferOf } from "./torrent-card";
+import { ORIGIN_MARK, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
 import { messageOf } from "./obligation-outcome";
 // The cross-seed block an origin's panel draws, declared to the panel as it evaluates.
@@ -70,7 +70,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].word}`) },
     {
       c: say("state"),
-      v: [i18next.t(`screens.torrents.states.${entry.state}`), entry.errorReason].filter(Boolean).join(" — "),
+      v: [i18next.t(`screens.torrents.states.${entry.state}`), errorOf(entry)].filter(Boolean).join(" — "),
     },
     { c: say("size"), v: sizeOf(entry.sizeBytes) },
   ];

@@ -262,7 +262,7 @@ def _can_validate(client: Any) -> bool:
     :class:`IDValidator`), so it is read from the attribute, not from a base class.
 
     Args:
-        client: A wired family client / façade.
+        client: A wired family client / facade.
 
     Returns:
         ``True`` when ``client.validate_id`` is callable.
@@ -327,7 +327,7 @@ def _effective_ids(
             effective[family] = provider_id
             continue
         # Not confirmed. Drop only when a façade existed to attempt validation
-        # (rejected/errored → non-écrit). No wired façade, or one that cannot
+        # (rejected/errored → not written). No wired facade, or one that cannot
         # validate, means the id was never checked, so keep it unvalidated
         # rather than silently losing it.
         client = fam_to_client(family)

@@ -66,7 +66,7 @@ def classify_stall(
     """Classify why a grabbed torrent is (not) stuck.
 
     Args:
-        item: The torrent as read from the client. ``item.error_reason`` marks a
+        item: The torrent as read from the client. ``item.error_code`` marks a
             broken torrent (qBittorrent ``error`` / ``missingFiles``);
             ``item.progress`` is 0.0–1.0; ``item.swarm_seeds`` is the tracker's
             complete-copies count (``0`` = dead swarm, ``None`` = unknown).
@@ -88,7 +88,7 @@ def classify_stall(
     # obligation; the reswitch deletes files, so it must never discard a complete
     # download over a transient error state (review M2). A complete-but-errored
     # torrent falls through to the state check below → HEALTHY (left alone).
-    if item.error_reason is not None and item.progress < 1.0:
+    if item.error_code is not None and item.progress < 1.0:
         return StallVerdict.STALLED_DEAD
 
     state = item.state.strip().lower()
