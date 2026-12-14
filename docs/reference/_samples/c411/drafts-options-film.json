@@ -1,0 +1,358 @@
+{
+  "request": "GET /api/categories/{subcategory}/options",
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "data": [
+      {
+        "id": 1,
+        "name": "Langue",
+        "slug": "langue",
+        "allowsMultiple": true,
+        "isRequired": true,
+        "sortOrder": 1,
+        "values": [
+          {
+            "id": 1,
+            "value": "Anglais",
+            "slug": "anglais",
+            "sortOrder": 1
+          },
+          {
+            "id": 2,
+            "value": "Français (VFF/TrueFrench)",
+            "slug": "francais-vff-truefrench",
+            "sortOrder": 2
+          },
+          {
+            "id": 3,
+            "value": "Muet",
+            "slug": "muet",
+            "sortOrder": 3
+          },
+          {
+            "id": 4,
+            "value": "Multi (Français inclus)",
+            "slug": "multi-francais-inclus",
+            "sortOrder": 4
+          },
+          {
+            "id": 422,
+            "value": "Multi VF2 (FR + QC inclus)",
+            "slug": "multi-vf2",
+            "sortOrder": 5
+          },
+          {
+            "id": 5,
+            "value": "Multi (Québecois inclus)",
+            "slug": "multi-quebecois-inclus",
+            "sortOrder": 6
+          },
+          {
+            "id": 6,
+            "value": "Québecois (VFQ/French)",
+            "slug": "quebecois-vfq-french",
+            "sortOrder": 7
+          },
+          {
+            "id": 7,
+            "value": "VFSTFR",
+            "slug": "vfstfr",
+            "sortOrder": 8
+          },
+          {
+            "id": 8,
+            "value": "VOSTFR",
+            "slug": "vostfr",
+            "sortOrder": 9
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Genre",
+        "slug": "genre",
+        "allowsMultiple": true,
+        "isRequired": false,
+        "sortOrder": 2,
+        "values": [
+          {
+            "id": 39,
+            "value": "Action",
+            "slug": "action",
+            "sortOrder": 1
+          },
+          {
+            "id": 40,
+            "value": "Animalier",
+            "slug": "animalier",
+            "sortOrder": 2
+          },
+          {
+            "id": 41,
+            "value": "Animation",
+            "slug": "animation",
+            "sortOrder": 3
+          },
+          {
+            "id": 42,
+            "value": "Arts",
+            "slug": "arts",
+            "sortOrder": 4
+          },
+          {
+            "id": 43,
+            "value": "Arts martiaux",
+            "slug": "arts-martiaux",
+            "sortOrder": 5
+          },
+          {
+            "id": 44,
+            "value": "Aventure",
+            "slug": "aventure",
+            "sortOrder": 6
+          },
+          {
+            "id": 45,
+            "value": "Ballet",
+            "slug": "ballet",
+            "sortOrder": 7
+          },
+          {
+            "id": 46,
+            "value": "Biopic",
+            "slug": "biopic",
+            "sortOrder": 8
+          },
+          {
+            "id": 47,
+            "value": "Chorégraphie",
+            "slug": "choregraphie",
+            "sortOrder": 9
+          },
+          {
+            "id": 48,
+            "value": "Classique",
+            "slug": "classique",
+            "sortOrder": 10
+          },
+          {
+            "id": 49,
+            "value": "Comédie",
+            "slug": "comedie",
+            "sortOrder": 11
+          },
+          {
+            "id": 50,
+            "value": "Comédie dramatique",
+            "slug": "comedie-dramatique",
+            "sortOrder": 12
+          },
+          {
+            "id": 51,
+            "value": "Court-métrage",
+            "slug": "court-metrage",
+            "sortOrder": 13
+          },
+          {
+            "id": 423,
+            "value": "Crime",
+            "slug": "crime",
+            "sortOrder": 14
+          },
+          {
+            "id": 52,
+            "value": "Culinaire",
+            "slug": "culinaire",
+            "sortOrder": 15
+          },
+          {
+            "id": 53,
+            "value": "Danse contemporaine",
+            "slug": "danse-contemporaine",
+            "sortOrder": 16
+          },
+          {
+            "id": 54,
+            "value": "Découverte",
+            "slug": "decouverte",
+            "sortOrder": 17
+          },
+          {
+            "id": 55,
+            "value": "Divers",
+            "slug": "divers",
+            "sortOrder": 18
+          },
+          {
+            "id": 56,
+            "value": "Documentaire",
+            "slug": "documentaire",
+            "sortOrder": 19
+          },
+          {
+            "id": 57,
+            "value": "Drame",
+            "slug": "drame",
+            "sortOrder": 20
+          },
+          {
+            "id": 58,
+            "value": "Enquête",
+            "slug": "enquete",
+            "sortOrder": 21
+          },
+          {
+            "id": 59,
+            "value": "Épouvante & Horreur",
+            "slug": "epouvante-horreur",
+            "sortOrder": 22
+          },
+          {
+            "id": 60,
+            "value": "Espionnage",
+            "slug": "espionnage",
+            "sortOrder": 23
+          },
+          {
+            "id": 61,
+            "value": "Famille",
+            "slug": "famille",
+            "sortOrder": 24
+          },
+          {
+            "id": 62,
+            "value": "Fantastique",
+            "slug": "fantastique",
+            "sortOrder": 25
+          },
+          {
+            "id": 63,
+            "value": "Fiction",
+            "slug": "fiction",
+            "sortOrder": 26
+          },
+          {
+            "id": 64,
+            "value": "Film noir",
+            "slug": "film-noir",
+            "sortOrder": 27
+          },
+          {
+            "id": 65,
+            "value": "Gore",
+            "slug": "gore",
+            "sortOrder": 28
+          },
+          {
+            "id": 66,
+            "value": "Guerre",
+            "slug": "guerre",
+            "sortOrder": 29
+          },
+          {
+            "id": 67,
+            "value": "Historique",
+            "slug": "historique",
+            "sortOrder": 30
+          },
+          {
+            "id": 68,
+            "value": "Humour",
+            "slug": "humour",
+            "sortOrder": 31
+          },
+          {
+            "id": 69,
+            "value": "Interactif",
+            "slug": "interactif",
+            "sortOrder": 32
+          },
+          {
+            "id": 70,
+            "value": "Judiciaire",
+            "slug": "judiciaire",
+            "sortOrder": 33
+          },
+          {
+            "id": 71,
+            "value": "Littérature",
+            "slug": "litterature",
+            "sortOrder": 34
+          },
+          {
+            "id": 72,
+            "value": "Manga",
+            "slug": "manga",
+            "sortOrder": 35
+          },
+          {
+            "id": 73,
+            "value": "Musical",
+            "slug": "musical",
+            "sortOrder": 36
+          },
+          {
+            "id": 74,
+            "value": "Nanar",
+            "slug": "nanar",
+            "sortOrder": 37
+          },
+          {
+            "id": 75,
+            "value": "Nature",
+            "slug": "nature",
+            "sortOrder": 38
+          },
+          {
+            "id": 76,
+            "value": "Opéra",
+            "slug": "opera",
+            "sortOrder": 39
+          },
+          {
+            "id": 77,
+            "value": "Opéra rock",
+            "slug": "opera-rock",
+            "sortOrder": 40
+          },
+          "<18 more>"
+        ]
+      },
+      {
+        "id": 4,
+        "name": "Type",
+        "slug": "type",
+        "allowsMultiple": false,
+        "isRequired": false,
+        "sortOrder": 3,
+        "values": [
+          {
+            "id": 35,
+            "value": "2D",
+            "slug": "2d",
+            "sortOrder": 1
+          },
+          {
+            "id": 424,
+            "value": "3D FSBS",
+            "slug": "3d-fsbs",
+            "sortOrder": 3
+          },
+          {
+            "id": 38,
+            "value": "3D",
+            "slug": "3d",
+            "sortOrder": 4
+          },
+          {
+            "id": 425,
+            "value": "3D HSBS",
+            "slug": "3d-hsbs",
+            "sortOrder": 4
+          }
+        ]
+      }
+    ]
+  }
+}

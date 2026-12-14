@@ -113,19 +113,19 @@ class TestRegistryTaxonomy:
         """A mixed failure set is reported per tracker, not collapsed."""
         outcome = _registry(
             c411=_auth("c411"),
-            tr4ker=CircuitOpenError(provider="tr4ker", remaining_seconds=42.0),
+            draupnirr=CircuitOpenError(provider="draupnirr", remaining_seconds=42.0),
         ).search_candidates("q", MediaType.MOVIE, None)
 
-        assert outcome.errors == {"c411": "auth", "tr4ker": "circuit"}
-        assert sorted(outcome.errored_names) == ["c411", "tr4ker"]
+        assert outcome.errors == {"c411": "auth", "draupnirr": "circuit"}
+        assert sorted(outcome.errored_names) == ["c411", "draupnirr"]
 
     def test_a_healthy_tracker_contributes_no_error(self) -> None:
         """Only failures land in ``errors`` — a success is simply absent."""
         healthy = MagicMock()
         healthy.search.return_value = []
         registry = TrackerRegistry(
-            trackers={"c411": _RaisingTracker(_auth()), "tr4ker": healthy},  # type: ignore[dict-item]
-            priority=["c411", "tr4ker"],
+            trackers={"c411": _RaisingTracker(_auth()), "draupnirr": healthy},  # type: ignore[dict-item]
+            priority=["c411", "draupnirr"],
             ranking=RankingConfig(min_seeders=0),
         )
 
@@ -152,7 +152,7 @@ class TestSearchVerdictFromTaxa:
 
     def test_all_auth_is_terminal_tracker_auth(self) -> None:
         """A broken key on EVERY tracker is permanent — abandon, never retry forever."""
-        verdict = self._search(_registry(c411=_auth("c411"), tr4ker=_auth("tr4ker")))
+        verdict = self._search(_registry(c411=_auth("c411"), draupnirr=_auth("draupnirr")))
 
         assert (verdict.disposition, verdict.outcome, verdict.found) == ("terminal", "tracker_auth", None)  # type: ignore[attr-defined]
 
@@ -161,7 +161,7 @@ class TestSearchVerdictFromTaxa:
         verdict = self._search(
             _registry(
                 c411=CircuitOpenError(provider="c411", remaining_seconds=42.0),
-                tr4ker=CircuitOpenError(provider="tr4ker", remaining_seconds=42.0),
+                draupnirr=CircuitOpenError(provider="draupnirr", remaining_seconds=42.0),
             )
         )
 
@@ -170,16 +170,16 @@ class TestSearchVerdictFromTaxa:
     @pytest.mark.parametrize(
         ("first", "second"),
         [
-            (_auth("c411"), CircuitOpenError(provider="tr4ker", remaining_seconds=42.0)),
-            (_auth("c411"), _api("tr4ker")),
-            (CircuitOpenError(provider="c411", remaining_seconds=42.0), _api("tr4ker")),
-            (_api("c411"), _api("tr4ker")),
+            (_auth("c411"), CircuitOpenError(provider="draupnirr", remaining_seconds=42.0)),
+            (_auth("c411"), _api("draupnirr")),
+            (CircuitOpenError(provider="c411", remaining_seconds=42.0), _api("draupnirr")),
+            (_api("c411"), _api("draupnirr")),
         ],
         ids=["auth+circuit", "auth+api", "circuit+api", "api+api"],
     )
     def test_mixed_or_generic_stays_trackers_unavailable(self, first: Exception, second: Exception) -> None:
         """Anything not unanimous keeps the historical outage verdict."""
-        verdict = self._search(_registry(c411=first, tr4ker=second))
+        verdict = self._search(_registry(c411=first, draupnirr=second))
 
         assert (verdict.disposition, verdict.outcome, verdict.found) == ("retryable", "trackers_unavailable", None)  # type: ignore[attr-defined]
 

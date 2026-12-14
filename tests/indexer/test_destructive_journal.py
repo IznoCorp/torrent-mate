@@ -10,6 +10,7 @@ from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_OVERWRITE,
+    journal_reachable,
     list_recent,
     record_destruction,
 )
@@ -60,3 +61,27 @@ def test_append_only_accumulates(tmp_path: Path) -> None:
     for i in range(5):
         record_destruction(db_path, op=OP_DELETE, path=f"/disk/item{i}", actor="disk-clean")
     assert len(list_recent(db_path)) == 5
+
+
+def test_journal_reachable_on_a_migrated_library(tmp_path: Path) -> None:
+    """A library holding the table answers the probe."""
+    assert journal_reachable(_db(tmp_path))
+
+
+def test_journal_unreachable_when_the_library_is_absent(tmp_path: Path) -> None:
+    """No file: the probe says no, and creates none."""
+    absent = tmp_path / "absent.db"
+
+    assert not journal_reachable(absent)
+    assert not absent.exists()
+
+
+def test_journal_unreachable_without_the_table(tmp_path: Path) -> None:
+    """A database without ``destructive_op`` could not trace a destruction."""
+    db_path = tmp_path / "other.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("CREATE TABLE unrelated (x INTEGER)")
+    conn.commit()
+    conn.close()
+
+    assert not journal_reachable(db_path)

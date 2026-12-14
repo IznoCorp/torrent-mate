@@ -10,12 +10,29 @@ the DB.  Tests that previously exercised JSON round-trips now verify
 equivalent behaviour via ``add()`` / ``find()`` / ``count``.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from tests._provider_ids import write_id_nfo
+
+
+def _on_disk(tmp_path: Path, path: str, kind: str) -> str:
+    """Create an entry's folder under *tmp_path*, with the provider id the index requires.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        path: The folder's path as the test names it.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        The folder's real path.
+    """
+    return str(write_id_nfo(tmp_path / path.lstrip("/"), kind))
+
 
 # ---------------------------------------------------------------------------
 # Index CRUD
@@ -33,7 +50,7 @@ class TestMediaIndexCRUD:
                 name="The Matrix (1999)",
                 disk="drive_a",
                 category="movies",
-                path="/drive_a/movies/The Matrix (1999)",
+                path=_on_disk(tmp_path, "/drive_a/movies/The Matrix (1999)", "movie"),
                 media_type="movie",
             )
         )
@@ -49,7 +66,7 @@ class TestMediaIndexCRUD:
                 name="The Matrix (1999)",
                 disk="drive_a",
                 category="movies",
-                path="/drive_a/movies/The Matrix (1999)",
+                path=_on_disk(tmp_path, "/drive_a/movies/The Matrix (1999)", "movie"),
                 media_type="movie",
             )
         )
@@ -64,7 +81,7 @@ class TestMediaIndexCRUD:
                 name="Test",
                 disk="drive_a",
                 category="movies",
-                path="/drive_a/movies/Test",
+                path=_on_disk(tmp_path, "/drive_a/movies/Test", "movie"),
                 media_type="movie",
             )
         )
@@ -92,7 +109,7 @@ class TestMediaIndexCRUD:
                 name=nfd_name,
                 disk="disk_1",
                 category="tv_programs",
-                path=f"/disk_1/emissions/{nfd_name}",
+                path=_on_disk(tmp_path, f"/disk_1/emissions/{nfd_name}", "show"),
                 media_type="tvshow",
             )
         )
@@ -110,7 +127,7 @@ class TestMediaIndexCRUD:
                 name=nfd_name,
                 disk="disk_1",
                 category="tv_shows",
-                path=f"/disk_1/series/{nfd_name}",
+                path=_on_disk(tmp_path, f"/disk_1/series/{nfd_name}", "show"),
                 media_type="tvshow",
             )
         )
@@ -119,7 +136,7 @@ class TestMediaIndexCRUD:
                 name=nfc_name,
                 disk="disk_2",
                 category="tv_shows",
-                path=f"/disk_2/series/{nfc_name}",
+                path=_on_disk(tmp_path, f"/disk_2/series/{nfc_name}", "show"),
                 media_type="tvshow",
             )
         )
@@ -148,7 +165,7 @@ class TestMediaIndexPersistence:
                 name="Test",
                 disk="drive_a",
                 category="movies",
-                path="/drive_a/movies/Test",
+                path=_on_disk(tmp_path, "/drive_a/movies/Test", "movie"),
                 media_type="movie",
             )
         )
@@ -170,7 +187,7 @@ class TestMediaIndexPersistence:
                 name="Test",
                 disk="drive_a",
                 category="movies",
-                path="/drive_a/movies/Test",
+                path=_on_disk(tmp_path, "/drive_a/movies/Test", "movie"),
                 media_type="movie",
             )
         )
@@ -185,7 +202,7 @@ class TestMediaIndexPersistence:
                 name="Inception (2010)",
                 disk="disk_1",
                 category="movies",
-                path="/disk_1/movies/Inception (2010)",
+                path=_on_disk(tmp_path, "/disk_1/movies/Inception (2010)", "movie"),
                 media_type="movie",
             )
         )
@@ -212,7 +229,7 @@ class TestCanonicalIdLoad:
                 name="Inception (2010)",
                 disk="drive_a",
                 category="movies",
-                path="/drive_a/movies/Inception (2010)",
+                path=_on_disk(tmp_path, "/drive_a/movies/Inception (2010)", "movie"),
                 media_type="movie",
                 last_updated="2024-01-01T00:00:00+00:00",
             )
@@ -238,9 +255,9 @@ class TestMediaIndexRebuild:
 
         # Create fake disk structure using V15 category IDs as folder names
         disk = tmp_path / "medias"
-        (disk / "movies" / "The Matrix (1999)").mkdir(parents=True)
-        (disk / "movies" / "Inception (2010)").mkdir(parents=True)
-        (disk / "tv_shows" / "Fallout (2024)").mkdir(parents=True)
+        write_id_nfo(disk / "movies" / "The Matrix (1999)")
+        write_id_nfo(disk / "movies" / "Inception (2010)")
+        write_id_nfo(disk / "tv_shows" / "Fallout (2024)", "show")
 
         config = DiskConfig(
             id="drive_a",
@@ -260,7 +277,7 @@ class TestMediaIndexRebuild:
         from personalscraper.conf.models.disks import DiskConfig
 
         disk = tmp_path / "medias"
-        (disk / "movies" / "Movie A").mkdir(parents=True)
+        write_id_nfo(disk / "movies" / "Movie A")
 
         config = DiskConfig(id="my_nas", path=disk, categories=["movies"])
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -282,9 +299,9 @@ class TestMediaIndexRebuild:
         from personalscraper.conf.models.disks import DiskConfig
 
         disk = tmp_path / "medias"
-        (disk / "series" / "Fallout (2024)").mkdir(parents=True)
-        (disk / "emissions" / "Top Chef (France) (2010)").mkdir(parents=True)
-        (disk / "films" / "The Matrix (1999)").mkdir(parents=True)
+        write_id_nfo(disk / "series" / "Fallout (2024)", "show")
+        write_id_nfo(disk / "emissions" / "Top Chef (France) (2010)", "show")
+        write_id_nfo(disk / "films" / "The Matrix (1999)")
 
         config = DiskConfig(
             id="drive_a",
@@ -327,6 +344,7 @@ class TestMediaIndexRebuild:
 
         disk = tmp_path / "medias2"
         (disk / "series" / "Frozen Show (2019)" / "Saison 01").mkdir(parents=True)
+        write_id_nfo(disk / "series" / "Frozen Show (2019)", "show")
         config = DiskConfig(id="frozen_disk", path=disk, categories=["audiobooks"])
         categories = {
             "tv_shows": CategoryConfig(folder_name="series"),
@@ -353,7 +371,7 @@ class TestMediaIndexRebuild:
         from personalscraper.conf.models.disks import DiskConfig
 
         disk = tmp_path / "medias"
-        (disk / "films" / "A Movie (2020)").mkdir(parents=True)
+        write_id_nfo(disk / "films" / "A Movie (2020)")
         book = disk / "livres audios" / "Isaac Asimov"
         book.mkdir(parents=True)
         (book / "Foundation.m4b").write_bytes(b"\x00")
@@ -381,8 +399,8 @@ class TestMediaIndexRebuild:
 
         # Create a real disk structure so rebuild() can scan it.
         disk = tmp_path / "medias"
-        (disk / "movies" / "The Matrix (1999)").mkdir(parents=True)
-        (disk / "tv_shows" / "Fallout (2024)").mkdir(parents=True)
+        write_id_nfo(disk / "movies" / "The Matrix (1999)")
+        write_id_nfo(disk / "tv_shows" / "Fallout (2024)", "show")
 
         disk_config = DiskConfig(
             id="drive_a",
@@ -408,6 +426,34 @@ class TestMediaIndexRebuild:
         idx2 = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         assert idx2.count == 2
 
+    @pytest.mark.parametrize("failure", ["half_written_nfo", "io_error"])
+    def test_rebuild_keeps_a_row_the_walk_cannot_create_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+    ) -> None:
+        """A medium holding a provider id does not leave the index when its folder cannot be read back."""
+        from personalscraper.conf.models.disks import DiskConfig
+
+        disk = tmp_path / "medias"
+        movie = write_id_nfo(disk / "movies" / "The Matrix (1999)")
+        config = DiskConfig(id="drive_a", path=disk, categories=["movies"])
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        idx.rebuild([config])
+        before = idx._conn.execute("SELECT id, external_ids_json FROM media_item").fetchall()
+
+        if failure == "half_written_nfo":
+            (movie / "The Matrix.nfo").write_text("<movie><uniq", encoding="utf-8")
+        else:
+
+            def _raise(*args: object, **kwargs: object) -> int:
+                raise OSError("Input/output error")
+
+            monkeypatch.setattr("personalscraper.dispatch.media_index.scan_and_stage_dir", _raise)
+        idx.rebuild([config])
+
+        after = idx._conn.execute("SELECT id, external_ids_json FROM media_item").fetchall()
+        assert [tuple(row) for row in after] == [tuple(row) for row in before]
+        assert idx.find("The Matrix (1999)", "movie") is not None
+
     def test_rebuild_without_categories_falls_back_to_legacy(self, tmp_path: Path) -> None:
         """When no ``categories`` provided, rebuild keeps legacy behaviour.
 
@@ -417,8 +463,8 @@ class TestMediaIndexRebuild:
         from personalscraper.conf.models.disks import DiskConfig
 
         disk = tmp_path / "medias"
-        (disk / "movies" / "Movie A").mkdir(parents=True)
-        (disk / "series" / "Show B").mkdir(parents=True)  # Will be skipped — no mapping
+        write_id_nfo(disk / "movies" / "Movie A")
+        write_id_nfo(disk / "series" / "Show B", "show")  # Will be skipped — no mapping
 
         config = DiskConfig(id="drive_a", path=disk, categories=["movies", "tv_shows"])
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -445,7 +491,7 @@ class TestMediaIndexRemoveStale:
                 name="Gone Movie",
                 disk="drive_a",
                 category="movies",
-                path="/nonexistent/path",
+                path=_on_disk(tmp_path, "gone/Gone Movie", "movie"),
                 media_type="movie",
             )
         )
@@ -454,10 +500,11 @@ class TestMediaIndexRemoveStale:
                 name="Exists",
                 disk="drive_a",
                 category="movies",
-                path=str(tmp_path),
+                path=str(write_id_nfo(tmp_path)),
                 media_type="movie",
             )
         )
+        shutil.rmtree(tmp_path / "gone")
 
         removed = idx.remove_stale([])
         assert removed == 1
@@ -480,7 +527,7 @@ class TestFuzzyGuards:
                 name="The Matrix Reloaded (2003)",
                 disk="drive_a",
                 category="movies",
-                path="/d/movies/The Matrix Reloaded (2003)",
+                path=_on_disk(tmp_path, "/d/movies/The Matrix Reloaded (2003)", "movie"),
                 media_type="movie",
             )
         )
@@ -496,7 +543,7 @@ class TestFuzzyGuards:
                 name="Aliens (1986)",
                 disk="drive_a",
                 category="movies",
-                path="/d/movies/Aliens (1986)",
+                path=_on_disk(tmp_path, "/d/movies/Aliens (1986)", "movie"),
                 media_type="movie",
             )
         )
@@ -512,7 +559,7 @@ class TestFuzzyGuards:
                 name="Jumanji (1995)",
                 disk="drive_a",
                 category="movies",
-                path="/d/movies/Jumanji (1995)",
+                path=_on_disk(tmp_path, "/d/movies/Jumanji (1995)", "movie"),
                 media_type="movie",
             )
         )
@@ -542,7 +589,7 @@ class TestFuzzyGuards:
                 name="Mulan (1998)",
                 disk="drive_a",
                 category="movies",
-                path="/d/movies/Mulan (1998)",
+                path=_on_disk(tmp_path, "/d/movies/Mulan (1998)", "movie"),
                 media_type="movie",
             )
         )
@@ -910,7 +957,7 @@ class TestMediaIndexConnectionLifecycle:
                     name="Configured DB (2026)",
                     disk="drive_a",
                     category="movies",
-                    path="/drive_a/movies/Configured DB (2026)",
+                    path=_on_disk(tmp_path, "/drive_a/movies/Configured DB (2026)", "movie"),
                     media_type="movie",
                 )
             )
@@ -959,7 +1006,7 @@ class TestMediaIndexConnectionLifecycle:
                     name="Connection Test (2024)",
                     disk="drive_a",
                     category="movies",
-                    path=str(tmp_path / "drive_a" / "Connection Test (2024)"),
+                    path=_on_disk(tmp_path, "drive_a/Connection Test (2024)", "movie"),
                     media_type="movie",
                 )
             )

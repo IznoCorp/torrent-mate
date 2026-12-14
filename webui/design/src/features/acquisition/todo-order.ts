@@ -1,0 +1,234 @@
+// What « À traiter » shows, and in what order — ONE derivation, read by the tab,
+// its filter pill's count and the filter panel's counts (§13).
+//
+// THE LIST IS FLAT (DECIDED 1 of maquette-blocked, the operator's word: « Liste à
+// plat avec filtre. »): no section says what unblocks a card; its cause line
+// does. The order by default is URGENCY — what needs his judgement, then the
+// external blocks the engine lifts on its own, then the closures not yet seen —
+// newest first inside each group. The filter keeps one cause; the sort may also
+// order every card by its time alone.
+import type { QueueCard } from "../../lib/engine-queue";
+import type { TrackerOutage } from "../../lib/arrival-slots";
+import type { TriggerHold } from "./trigger-wait";
+import { titleMatches } from "./title-search";
+
+/** The filter's choices, in the order its panel offers them. */
+export const TODO_FILTERS = ["all", "resolve", "plex", "step", "disks", "ratio", "unreachable", "closed"] as const;
+export type TodoFilter = (typeof TODO_FILTERS)[number];
+
+/** The sort's choices, in the order its panel offers them. */
+export const TODO_SORTS = ["urgency", "newest", "oldest"] as const;
+export type TodoSort = (typeof TODO_SORTS)[number];
+
+/** A card's cause, as the filter names it. */
+export type TodoCause = Exclude<TodoFilter, "all">;
+
+// Which filter an external cause's token belongs to (maquette-blocked § 1.2).
+const EXTERNAL_CAUSE: Record<string, TodoCause> = {
+  insufficient_space: "disks",
+  library_full: "disks",
+  content_missing: "disks",
+  ratio_below_threshold: "ratio",
+  tracker_unreachable: "unreachable",
+  provider_unreachable: "unreachable",
+  plex_unreachable: "unreachable",
+  client_unreachable: "unreachable",
+};
+
+// The urgency groups: his judgement, the engine's own lifts, the closures.
+const JUDGEMENT = 0;
+const EXTERNAL = 1;
+const CLOSED = 2;
+const GROUP: Record<TodoCause, number> = {
+  resolve: JUDGEMENT, plex: JUDGEMENT, step: JUDGEMENT,
+  disks: EXTERNAL, ratio: EXTERNAL, unreachable: EXTERNAL,
+  closed: CLOSED,
+};
+
+/**
+ * The rung a card is stopped on: blocked for his hand, or classified stopped
+ * by the engine (`resumes` set).
+ *
+ * @param card The card.
+ * @returns The rung, or undefined.
+ */
+function stoppedRung(card: QueueCard) {
+  return (card.ladder ?? []).find((rung) => rung.state === "blocked" || rung.resumes != null);
+}
+
+/**
+ * Why a card is in « À traiter », as the filter names it.
+ *
+ * THE ENGINE CLASSIFIES (BK1): an external block is one whose rung the engine
+ * says resumes on its own; its token only says WHICH cause.
+ *
+ * @param card A card of « À traiter ».
+ * @returns Its cause.
+ */
+export function causeOf(card: QueueCard): TodoCause {
+  if (card.closure != null) return "closed";
+  if (card.plexMatch !== undefined) return "plex";
+  if (card.failedStep !== undefined) return "step";
+  const rung = stoppedRung(card);
+  if (rung?.resumes === "auto" && rung.reason !== undefined && EXTERNAL_CAUSE[rung.reason] !== undefined)
+    return EXTERNAL_CAUSE[rung.reason];
+  return "resolve";
+}
+
+/**
+ * When a card stopped: its closure's time, else its rung's — epoch seconds.
+ *
+ * @param card The card.
+ * @returns The time, or null when the answer carries none.
+ */
+export function stoppedAt(card: QueueCard): number | null {
+  return card.closure?.at ?? stoppedRung(card)?.blockedSince ?? null;
+}
+
+/**
+ * Newest first; a card with no time last, in the order it came.
+ *
+ * @param left One card's time.
+ * @param right The other's.
+ * @returns The comparison.
+ */
+function newestFirst(left: number | null, right: number | null): number {
+  if (left === null || right === null) return (left === null ? 1 : 0) - (right === null ? 1 : 0);
+  return right - left;
+}
+
+/**
+ * The cards « À traiter » draws, filtered and ordered.
+ *
+ * @param cards Every card of the list (`todoCards`).
+ * @param filter The filter in force.
+ * @param sort The sort in force.
+ * @param search What was typed in the filter zone; the cards whose title holds it are kept.
+ * @returns The cards drawn, in their order.
+ */
+export function orderTodo(cards: QueueCard[], filter: TodoFilter, sort: TodoSort, search = ""): QueueCard[] {
+  return orderTodoItems(cards, [], filter, sort, search).flatMap((item) => (item.card ? [item.card] : []));
+}
+
+/**
+ * One item « À traiter » draws: a medium's card, a tracker's outage (ruling A of 2026-12-10), or the
+ * automatic trigger's hold (row 403).
+ */
+export type TodoItem =
+  | { card: QueueCard; outage?: undefined; hold?: undefined }
+  | { card?: undefined; outage: TrackerOutage; hold?: undefined }
+  | { card?: undefined; outage?: undefined; hold: TriggerHold };
+
+// AN OUTAGE IS AN EXTERNAL CAUSE THE ENGINE LIFTS ON ITS OWN: the filter « injoignable » keeps it.
+const OUTAGE_CAUSE: TodoCause = "unreachable";
+// THE TRIGGER'S HOLD IS AN EXTERNAL CAUSE: its downloads leave on their own once it is back on. No filter
+// names it yet — « Tout » keeps it, and its group is the external causes'.
+
+/**
+ * An item's cause, as the filter names it.
+ *
+ * @param item The item.
+ * @returns Its cause, or undefined for the trigger's hold, which no filter names.
+ */
+function causeOfItem(item: TodoItem): TodoCause | undefined {
+  if (item.card) return causeOf(item.card);
+  return item.outage ? OUTAGE_CAUSE : undefined;
+}
+
+/**
+ * An item's urgency group: its cause's, the external causes' for the trigger's hold.
+ *
+ * @param item The item.
+ * @returns The group.
+ */
+function groupOf(item: TodoItem): number {
+  const cause = causeOfItem(item);
+  return cause === undefined ? EXTERNAL : GROUP[cause];
+}
+
+/**
+ * When an item stopped: a card's, an outage's since when its tracker does not answer; the hold carries no time.
+ *
+ * @param item The item.
+ * @returns The time, or null when the answer carries none.
+ */
+function stoppedAtItem(item: TodoItem): number | null {
+  if (item.card) return stoppedAt(item.card);
+  return item.outage ? item.outage.since : null;
+}
+
+/**
+ * Whether an item holds what was typed: a card by its title, an outage by its tracker's name; the
+ * hold names no title, and is kept only while nothing is typed.
+ *
+ * @param item The item.
+ * @param search What was typed.
+ * @returns True when it holds it.
+ */
+function itemMatches(item: TodoItem, search: string): boolean {
+  if (item.card) return titleMatches(item.card.title, search);
+  return titleMatches(item.outage ? item.outage.tracker : "", search);
+}
+
+/**
+ * Every item of the list, before any filter: the cards, the outages, the trigger's hold.
+ *
+ * @param cards Every card of the list.
+ * @param outages Every outage the queue serves.
+ * @param holds The trigger's hold, if any.
+ * @returns The items, in that order.
+ */
+function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHold[]): TodoItem[] {
+  return [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage })), ...holds.map((hold) => ({ hold }))];
+}
+
+/**
+ * The items « À traiter » draws — its cards and its outages, ONE card per
+ * tracker that does not answer — filtered and ordered as one list.
+ *
+ * @param cards Every card of the list (`todoCards`).
+ * @param outages Every outage the queue serves (`outageCards`).
+ * @param filter The filter in force.
+ * @param sort The sort in force.
+ * @param search What was typed in the filter zone.
+ * @param holds The automatic trigger's hold, when it is off and holds downloads (`triggerHolds`).
+ * @returns The items drawn, in their order.
+ */
+export function orderTodoItems(
+  cards: QueueCard[], outages: TrackerOutage[], filter: TodoFilter, sort: TodoSort, search = "",
+  holds: TriggerHold[] = [],
+): TodoItem[] {
+  const items = itemsOf(cards, outages, holds);
+  const kept = items.filter((item) => (filter === "all" || causeOfItem(item) === filter) && itemMatches(item, search));
+  const time = stoppedAtItem;
+  if (sort === "newest") return kept.sort((left, right) => newestFirst(time(left), time(right)));
+  if (sort === "oldest") return kept.sort((left, right) => {
+    const [one, other] = [time(left), time(right)];
+    if (one === null || other === null) return newestFirst(one, other);
+    return one - other;
+  });
+  return kept.sort((left, right) => groupOf(left) - groupOf(right) || newestFirst(time(left), time(right)));
+}
+
+/**
+ * How many cards each filter keeps.
+ *
+ * @param cards Every card of the list.
+ * @param search What was typed in the filter zone: the pill says what the list shows, so each cause counts with it applied.
+ * @param outages Every outage the queue serves: one card each, under « injoignable ».
+ * @param holds The automatic trigger's hold: one card, counted in « all » alone.
+ * @returns The count per filter, « all » included.
+ */
+export function todoCounts(
+  cards: QueueCard[], search = "", outages: TrackerOutage[] = [], holds: TriggerHold[] = [],
+): Record<TodoFilter, number> {
+  const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
+  const items = itemsOf(cards, outages, holds);
+  const found = items.filter((item) => itemMatches(item, search));
+  counts.all = found.length;
+  for (const item of found) {
+    const cause = causeOfItem(item);
+    if (cause !== undefined) counts[cause] += 1;
+  }
+  return counts;
+}

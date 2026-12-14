@@ -1,4 +1,4 @@
-.PHONY: check-contract-types help clean test test-unit test-integration test-cov test-impacte lint check check-frontend format install-dev version update-ytdlp perf-rebaseline openapi fixture harness
+.PHONY: check-contract-types help clean test test-unit test-integration test-cov test-impacte lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi fixture harness
 
 THRESHOLD := $(shell python3 scripts/get_coverage_threshold.py)
 # Half the processors: the machine also serves production, so a test run
@@ -21,7 +21,7 @@ help:
 	@echo "  make version         - Show current version"
 	@echo "  make update-ytdlp    - Upgrade yt-dlp + run network integration smoke test"
 	@echo "  make perf-rebaseline - Run slow perf tests and write new baseline.json"
-	@echo "  make openapi         - Export OpenAPI schema + regenerate frontend TS types"
+	@echo "  make openapi         - Export v1's OpenAPI schema"
 	@echo "  make fixture         - Refresh the maquette follow fixture from acquire.db"
 
 clean:
@@ -67,9 +67,9 @@ test-cov:
 
 lint:
 	@echo "Running linter..."
-	python -m ruff check personalscraper/ tests/ scripts/ frontend/maquette/ frontend/scripts/
-	python -m ruff format --check personalscraper/ tests/
-	python -m mypy personalscraper/
+	uv run --locked --extra dev ruff check personalscraper/ tests/ scripts/ webui/
+	uv run --locked --extra dev ruff format --check personalscraper/ tests/
+	uv run --locked --extra dev mypy personalscraper/
 
 check: lint
 	python3 scripts/check-typed-api.py
@@ -82,11 +82,11 @@ check: lint
 	python3 scripts/check-command-safety.py
 	python3 scripts/check-viewport-directives.py
 	python3 scripts/check-poster-box.py
+	python3 scripts/compare-contracts.py --check --have v1
 	@echo "Checking OpenAPI drift..."
-	@if [ -d frontend/node_modules ]; then $(MAKE) openapi && git diff --exit-code frontend/openapi.json frontend/src/api/schema.d.ts; else echo "openapi-drift: skipped (frontend/node_modules absent)"; fi
-	@if [ -d frontend/node_modules ]; then $(MAKE) check-contract-types; else echo "contract-types: skipped (frontend/node_modules absent)"; fi
-	@if git rev-parse --verify origin/develop >/dev/null 2>&1; then python3 scripts/check_version_bump.py --base origin/develop; else echo "version-bump: skipped (origin/develop unavailable)"; fi
-	@if [ -d frontend/node_modules ]; then $(MAKE) check-frontend; else echo "check-frontend: skipped (frontend/node_modules absent)"; fi
+	$(MAKE) openapi && git diff --exit-code contract/openapi.generated.json
+	@if [ -d webui/design/node_modules ]; then (test -d webui/design/tools/contract-types/node_modules || (cd webui/design/tools/contract-types && npm ci)) && $(MAKE) check-contract-types; else echo "contract-types: skipped (webui/design/node_modules absent)"; fi
+	@if [ -d webui/design/node_modules ]; then $(MAKE) check-maquette; else echo "check-maquette: skipped (webui/design/node_modules absent)"; fi
 
 format:
 	@echo "Formatting code..."
@@ -95,7 +95,7 @@ format:
 
 install-dev:
 	@echo "Installing PersonalScraper in development mode..."
-	pip install -e ".[dev]"
+	uv sync --locked --extra dev
 
 version:
 	@echo "Current version:"
@@ -103,7 +103,8 @@ version:
 
 update-ytdlp:
 	@echo "Updating yt-dlp..."
-	python -m pip install -U yt-dlp
+	uv lock --upgrade-package yt-dlp
+	uv sync --locked --extra dev
 	@echo "Running yt-dlp integration test (requires TRAILER_INTEGRATION_TESTS=1)..."
 	TRAILER_INTEGRATION_TESTS=1 python -m pytest tests/scraper/test_ytdlp_downloader.py -v -m network
 
@@ -115,14 +116,12 @@ perf-rebaseline:
 fixture:
 	@echo "Refreshing the maquette fixture from acquire.db..."
 	python3 scripts/refresh-maquette-fixture.py --apply
-	@echo "Then: frontend/maquette/harness/run.sh (the script rebuilds and re-copies itself)"
+	@echo "Then: webui/harness/run.sh (the script rebuilds and re-copies itself)"
 
 openapi:
 	@echo "Exporting OpenAPI schema..."
-	python scripts/export-openapi.py
-	@echo "Regenerating frontend TypeScript types..."
-	cd frontend && npm run gen-api
-	@echo "OpenAPI schema and TS types are up to date."
+	uv run --locked --extra dev python scripts/export-openapi.py
+	@echo "OpenAPI schema is up to date."
 
 check-contract-types:
 	@echo "Regenerating the maquette contract types and refusing any difference..."
@@ -132,23 +131,17 @@ check-contract-types:
 	@# file is regenerated from the contract and any difference is refused, so a
 	@# file carrying a line a human typed fails here. Both guards name this
 	@# target as the proof behind their exemption.
-	cd frontend/maquette/design && npm run generate-contract-types
-	git diff --exit-code frontend/maquette/design/src/contract/types.d.ts
+	cd webui/design && npm run generate-contract-types
+	git diff --exit-code webui/design/src/contract/types.d.ts
 
-check-frontend:
-	@echo "Running frontend typecheck..."
-	cd frontend && npm run typecheck
-	@echo "Running maquette shell typecheck..."
-	@if [ -d frontend/maquette/design/node_modules ]; then cd frontend/maquette/design && npm run typecheck; else echo "maquette-typecheck: skipped (frontend/maquette/design/node_modules absent)"; fi
-	@echo "Running frontend lint..."
-	cd frontend && npm run lint
-	cd frontend && npm run lint:ds
-	@echo "Running frontend tests..."
-	cd frontend && npm run test -- --run
-	@if [ -d frontend/maquette/design/node_modules ]; then cd frontend/maquette/design && npm test; else echo "maquette-tests: skipped (frontend/maquette/design/node_modules absent)"; fi
-	@echo "Running frontend build..."
-	cd frontend && npm run build
+check-maquette:
+	@echo "Running the maquette's typecheck..."
+	cd webui/design && npm run typecheck
+	@echo "Running the operation-rights stamp under node..."
+	cd webui/design && npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
+	@echo "Running the maquette's tests..."
+	cd webui/design && npm test
 
 harness:
 	@echo "Running every maquette rule (CI runs it on a lot's pull request)..."
-	frontend/maquette/harness/run.sh
+	webui/harness/run.sh

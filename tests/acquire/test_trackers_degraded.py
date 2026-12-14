@@ -88,7 +88,7 @@ class TestPartialOutageIsRetryable:
                 trackers_queried=2,
                 trackers_errored=1,
                 errored_names=["c411"],
-                queried_names=["c411", "tr4ker"],
+                queried_names=["c411", "draupnirr"],
                 errors={"c411": "api"},
             )
         )
@@ -107,7 +107,7 @@ class TestPartialOutageIsRetryable:
                 trackers_queried=2,
                 trackers_errored=0,
                 errored_names=[],
-                queried_names=["c411", "tr4ker"],
+                queried_names=["c411", "draupnirr"],
                 errors={},
             )
         )
@@ -125,15 +125,33 @@ class TestPartialOutageIsRetryable:
                 results=[],
                 trackers_queried=2,
                 trackers_errored=2,
-                errored_names=["c411", "tr4ker"],
-                queried_names=["c411", "tr4ker"],
-                errors={"c411": "api", "tr4ker": "api"},
+                errored_names=["c411", "draupnirr"],
+                queried_names=["c411", "draupnirr"],
+                errors={"c411": "api", "draupnirr": "api"},
             )
         )
 
         verdict = orchestrator.search(_item(), QualityProfile())
 
         assert verdict.outcome == "trackers_unavailable"
+        assert verdict.found is None
+
+    def test_a_search_that_queried_no_tracker_concludes_nothing(self) -> None:
+        """Every priority tracker without a client ⇒ trackers_unavailable, never a concluded no_candidates.
+
+        Live evidence (2026-12-10 14:24, row 393): tm-design's two priority trackers were
+        off, the registry logged ``tracker_unavailable`` for each and queried none, and The
+        Rookie's eight season rows persisted ``no_candidates`` / ``found=0``.
+        """
+        orchestrator = _orchestrator_returning(SearchOutcome(results=[], trackers_queried=0, trackers_errored=0))
+        season = WantedItem(
+            media_ref=MediaRef(tvdb_id=99), kind="season", season=1, status="pending", enqueued_at=1_700_000_000
+        )
+
+        verdict = orchestrator.search(season, QualityProfile())
+
+        assert verdict.outcome == "trackers_unavailable"
+        assert verdict.disposition == "retryable"
         assert verdict.found is None
 
 
@@ -165,7 +183,7 @@ class TestDegradedEpisodeReadsAsNotVerified:
         'unverified'. Adding ``trackers_degraded`` to that frozenset is what stops a
         rate-limited tracker from being displayed as « searched, nothing exists ».
         """
-        from personalscraper.web.acquisition.states import derive_episode_state
+        from personalscraper.app.acquisition.states import derive_episode_state
 
         state = derive_episode_state(
             owned=False,
@@ -213,7 +231,7 @@ class TestDegradedSearchDoesNotBurnAnAttempt:
                 trackers_queried=2,
                 trackers_errored=1,
                 errored_names=["c411"],
-                queried_names=["c411", "tr4ker"],
+                queried_names=["c411", "draupnirr"],
                 errors={"c411": "api"},
             )
         )

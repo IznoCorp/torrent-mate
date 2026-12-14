@@ -1,0 +1,496 @@
+"""Every reason the scrape step gives has its code, one test per code.
+
+Each test drives the site that writes the text, then reads what the step report makes of the
+result: the codes are what the interface words, the texts stay what the command line prints.
+"""
+
+# ruff: noqa: F811 — an imported fixture is a test's parameter of the same name
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+
+from personalscraper.api._contracts import CircuitOpenError
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._writeback import recover_artwork
+from personalscraper.scraper.confidence import MatchResult
+from personalscraper.scraper.run import _build_scrape_report
+from personalscraper.scraper.scraper import Scraper
+from tests.scraper.test_movie_service_extra import (  # noqa: F401 — fixtures
+    _match,
+    _patch_transport,
+    movie_data,
+    scraper,
+    settings,
+)
+from tests.scraper.test_tv_service_extra import _make_mixin, _make_scrape_mocks
+from tests.scraper.test_tv_service_write_collisions import _scrape, _show_with_a_taken_destination
+
+
+def _reasons(result: ScrapeResult) -> list[StepReason]:
+    """Give the codes the scrape report makes of one result.
+
+    Args:
+        result: One folder's scrape result.
+
+    Returns:
+        The report's reasons.
+    """
+    return _build_scrape_report([result]).reasons
+
+
+def _result(action: str, **fields: Any) -> ScrapeResult:
+    """Build a movie result of one action.
+
+    Args:
+        action: The result's action.
+        fields: Other fields of :class:`ScrapeResult`.
+
+    Returns:
+        The result, for a folder named ``Film``.
+    """
+    return ScrapeResult(media_path=Path("Film"), media_type="movie", action=action, **fields)
+
+
+# ---------------------------------------------------------------------------
+# What an action says
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (
+            _result("scraped", nfo_written=True, artwork_downloaded=["a.jpg", "b.jpg"], episodes_renamed=3),
+            StepReason(StepReasonCode.SCRAPE_SCRAPED, {"name": "Film", "nfo": 1, "artwork": 2, "episodes": 3}),
+        ),
+        (
+            _result("artwork_recovered", artwork_downloaded=["a.jpg"]),
+            StepReason(StepReasonCode.SCRAPE_ARTWORK_RECOVERED, {"name": "Film", "artwork": 1}),
+        ),
+        (_result("repaired"), StepReason(StepReasonCode.SCRAPE_REPAIRED, {"name": "Film"})),
+        (_result("skipped_low_confidence"), StepReason(StepReasonCode.SCRAPE_UNMATCHED, {"name": "Film"})),
+        (_result("queued_for_decision"), StepReason(StepReasonCode.SCRAPE_QUEUED_FOR_DECISION, {"name": "Film"})),
+        (_result("skipped_already_done"), StepReason(StepReasonCode.SCRAPE_ALREADY_DONE, {"name": "Film"})),
+        (_result("skipped_no_category"), StepReason(StepReasonCode.SCRAPE_NO_CATEGORY, {"name": "Film"})),
+        (
+            _result("skipped_other"),
+            StepReason(StepReasonCode.SCRAPE_SKIPPED, {"name": "Film", "action": "skipped_other"}),
+        ),
+    ],
+)
+def test_each_action_gives_its_code(result: ScrapeResult, expected: StepReason) -> None:
+    """One text line of the report, one reason."""
+    report = _build_scrape_report([result])
+
+    assert len(report.details) == 1
+    assert report.reasons == [expected]
+
+
+def test_an_error_nobody_coded_is_a_failure() -> None:
+    """A result with a text alone still gets a code, and no message in it."""
+    result = _result("error", error="boom with https://example.invalid?api_key=x")
+
+    assert _reasons(result) == [StepReason(StepReasonCode.SCRAPE_FAILED, {"name": "Film"})]
+
+
+# ---------------------------------------------------------------------------
+# Why an item failed
+# ---------------------------------------------------------------------------
+
+
+def test_a_match_that_fails_names_the_class(scraper: Scraper, tmp_path: Path) -> None:
+    """The provider's message stays in the text; the code carries its class."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+
+    with patch("personalscraper.scraper.confidence.match_movie_detailed", side_effect=RuntimeError("secret url")):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_MATCH_FAILED, {"name": movie_dir.name, "errorClass": "RuntimeError"})
+    ]
+
+
+def test_a_show_match_that_fails_names_the_class(tmp_path: Path) -> None:
+    """The TV lookup gives the same code."""
+    mixin = _make_mixin()
+    result = ScrapeResult(media_path=tmp_path, media_type="tvshow")
+
+    with patch(
+        "personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed",
+        side_effect=RuntimeError("boom"),
+    ):
+        mixin._lookup_series("X", None, set(), result)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_MATCH_FAILED, {"name": tmp_path.name, "errorClass": "RuntimeError"})
+    ]
+
+
+def test_details_that_fail_name_the_class(scraper: Scraper, tmp_path: Path) -> None:
+    """A match was found; fetching it failed."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+
+    with (
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", side_effect=ConnectionError("down")),
+    ):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": movie_dir.name, "errorClass": "ConnectionError"})
+    ]
+
+
+def test_forced_details_that_fail_name_the_class(scraper: Scraper, tmp_path: Path) -> None:
+    """An operator's chosen id that cannot be fetched gives the same code."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+
+    with patch.object(scraper._registry.get("tmdb"), "get_movie", side_effect=ValueError("bad id")):
+        result = scraper.scrape_movie_forced(movie_dir, 603)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": movie_dir.name, "errorClass": "ValueError"})
+    ]
+
+
+def test_no_provider_for_the_match_is_unavailability(scraper: Scraper, tmp_path: Path) -> None:
+    """Every provider filtered out of the details chain: none is available."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    elsewhere = MatchResult(api_id=1, api_title="The Matrix", api_year=1999, confidence=0.95, source="nowhere")
+
+    with patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(elsewhere, [])):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [StepReason(StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, {"name": movie_dir.name})]
+
+
+@pytest.mark.parametrize("folder_scrape", ["scrape_movie_folder", "scrape_tvshow_folder"])
+def test_an_open_circuit_is_unavailability(scraper: Scraper, tmp_path: Path, folder_scrape: str) -> None:
+    """No eligible provider before the folder is touched."""
+    folder = tmp_path / "Film (2020)"
+    folder.mkdir()
+
+    with patch.object(scraper._registry, "chain", return_value=[]):
+        result = getattr(scraper, folder_scrape)(folder)
+
+    assert _reasons(result) == [StepReason(StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, {"name": folder.name})]
+
+
+@pytest.mark.parametrize(
+    ("folder_scrape", "scrape"), [("scrape_movie_folder", "scrape_movie"), ("scrape_tvshow_folder", "scrape_tvshow")]
+)
+@pytest.mark.parametrize(
+    ("raised", "code", "params"),
+    [
+        (CircuitOpenError("tmdb", 30.0), StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, {}),
+        (KeyError("missing"), StepReasonCode.SCRAPE_FAILED, {"errorClass": "KeyError"}),
+    ],
+)
+def test_what_a_folder_scrape_raises_gives_its_code(
+    scraper: Scraper,
+    tmp_path: Path,
+    folder_scrape: str,
+    scrape: str,
+    raised: Exception,
+    code: StepReasonCode,
+    params: dict[str, str],
+) -> None:
+    """A circuit opening mid-item is unavailability; anything else is a failure."""
+    folder = tmp_path / "Film (2020)"
+    folder.mkdir()
+
+    with (
+        patch.object(scraper._registry, "chain", return_value=[MagicMock()]),
+        patch.object(scraper, "_follow_movie_resolver", None),
+        patch.object(scraper, "_follow_tvdb_resolver", None),
+        patch.object(scraper, scrape, side_effect=raised),
+    ):
+        result = getattr(scraper, folder_scrape)(folder)
+
+    assert _reasons(result) == [StepReason(code, {"name": folder.name, **params})]
+
+
+def test_a_folder_that_cannot_be_renamed_names_the_class(
+    scraper: Scraper,
+    tmp_path: Path,
+    movie_data: dict[str, Any],
+) -> None:
+    """The canonical rename failed."""
+    movie_dir = tmp_path / "The Matrix"
+    movie_dir.mkdir()
+
+    with (
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=movie_data),
+        patch("pathlib.Path.rename", side_effect=PermissionError("denied")),
+    ):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_RENAME_FAILED, {"name": movie_dir.name, "errorClass": "PermissionError"})
+    ]
+
+
+def test_a_movie_nfo_that_fails_names_the_class(
+    scraper: Scraper,
+    tmp_path: Path,
+    movie_data: dict[str, Any],
+) -> None:
+    """The NFO generation raised."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+
+    with (
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=movie_data),
+        patch.object(scraper._nfo, "generate_movie_nfo", side_effect=TypeError("field")),
+    ):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": movie_dir.name, "errorClass": "TypeError"})
+    ]
+
+
+def test_a_drifted_show_nfo_that_cannot_go_names_the_class(tmp_path: Path) -> None:
+    """The stale tvshow.nfo cannot be removed."""
+    show = tmp_path / "Show (2020)"
+    show.mkdir()
+    (show / "tvshow.nfo").write_text("<x/>")
+    mixin = _make_scrape_mocks()
+    mixin._verify_existing_scrape = MagicMock(return_value=(False, "drifted"))  # type: ignore[assignment]
+
+    with (
+        patch("personalscraper.scraper.tv_service._is_nfo_complete", return_value=True),
+        patch("pathlib.Path.unlink", side_effect=PermissionError("perm")),
+    ):
+        result = mixin.scrape_tvshow(show)
+
+    assert _reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": show.name, "errorClass": "PermissionError"})
+    ]
+
+
+# ---------------------------------------------------------------------------
+# What went wrong beside a result (``ScrapeResult.warnings``)
+# ---------------------------------------------------------------------------
+
+
+def _movie_scraped(
+    scraper: Scraper,
+    movie_dir: Path,
+    data: dict[str, Any],
+    *extra: Any,
+) -> ScrapeResult:
+    """Scrape a movie with a confident match and no artwork to fetch.
+
+    Args:
+        scraper: The orchestrator.
+        movie_dir: The movie folder.
+        data: The provider's details.
+        extra: Further patchers, entered after the base ones.
+
+    Returns:
+        The folder's result.
+    """
+    patchers = [
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=data),
+        patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+        patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+        *extra,
+    ]
+    for patcher in patchers:
+        patcher.start()
+    try:
+        return scraper.scrape_movie(movie_dir)
+    finally:
+        for patcher in reversed(patchers):
+            patcher.stop()
+
+
+def _warning_reasons(result: ScrapeResult) -> list[StepReason]:
+    """Give the report's codes beyond the result's own action.
+
+    Args:
+        result: A scraped result carrying warnings.
+
+    Returns:
+        The reasons after the action's.
+    """
+    reasons = _reasons(result)
+    assert reasons[0].code is StepReasonCode.SCRAPE_SCRAPED
+    return reasons[1:]
+
+
+def test_a_partial_merge_is_counted(
+    scraper: Scraper,
+    tmp_path: Path,
+    movie_data: dict[str, Any],
+) -> None:
+    """Two items stayed behind; the name is the folder the item now has."""
+    movie_dir = tmp_path / "The Matrix"
+    movie_dir.mkdir()
+    (tmp_path / "The Matrix (1999)").mkdir()
+
+    result = _movie_scraped(
+        scraper,
+        movie_dir,
+        movie_data,
+        patch("personalscraper.scraper.rename_service._merge_dirs", return_value=(1, 2)),
+    )
+
+    assert _warning_reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_MERGE_INCOMPLETE, {"name": "The Matrix (1999)", "count": 2})
+    ]
+
+
+def test_a_video_not_renamed_names_the_file(
+    scraper: Scraper,
+    tmp_path: Path,
+    movie_data: dict[str, Any],
+) -> None:
+    """The report's text stays as it was; the warning reaches it as a code."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    (movie_dir / "raw.mkv").write_text("x")
+
+    result = _movie_scraped(
+        scraper, movie_dir, movie_data, patch("pathlib.Path.rename", side_effect=PermissionError("EACCES"))
+    )
+
+    assert _warning_reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
+            {"name": movie_dir.name, "file": "raw.mkv", "errorClass": "PermissionError"},
+        )
+    ]
+    assert _build_scrape_report([result]).warnings == []
+
+
+def test_an_orphan_video_kept_names_the_file(
+    scraper: Scraper,
+    tmp_path: Path,
+    movie_data: dict[str, Any],
+) -> None:
+    """A second video at the root that cannot be removed."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    canonical = movie_dir / "The Matrix.mkv"
+    orphan = movie_dir / "old.mkv"
+    orphan.write_text("old")
+    canonical.write_text("new, written last")
+
+    with patch("personalscraper.scraper.movie_service._find_video_file", return_value=canonical):
+        result = _movie_scraped(
+            scraper, movie_dir, movie_data, patch("pathlib.Path.unlink", side_effect=PermissionError("EACCES"))
+        )
+
+    assert _warning_reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
+            {"name": movie_dir.name, "file": "old.mkv", "errorClass": "PermissionError"},
+        )
+    ]
+
+
+def test_artwork_that_fails_names_the_class(
+    scraper: Scraper,
+    tmp_path: Path,
+    movie_data: dict[str, Any],
+) -> None:
+    """The download raised after the NFO was written."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+
+    with (
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=movie_data),
+        patch.object(scraper._artwork, "download_movie_artwork", side_effect=requests.ConnectionError("url?key=x")),
+    ):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _warning_reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_ARTWORK_FAILED, {"name": movie_dir.name, "errorClass": "ConnectionError"})
+    ]
+
+
+def test_an_artwork_recovery_that_fails_names_the_class(tmp_path: Path) -> None:
+    """A valid NFO whose missing artwork cannot be fetched again."""
+    nfo = tmp_path / "Film.nfo"
+    nfo.write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+    registry = MagicMock()
+    registry.get.return_value.get_movie.side_effect = ConnectionError("down")
+    result = ScrapeResult(media_path=tmp_path, media_type="movie", action="skipped_already_done")
+
+    recover_artwork(nfo, tmp_path, result, kind="movie", registry=registry, artwork=MagicMock(), patterns=MagicMock())
+
+    assert _reasons(result)[1:] == [
+        StepReason(
+            StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED, {"name": tmp_path.name, "errorClass": "ConnectionError"}
+        )
+    ]
+
+
+@pytest.mark.parametrize("season_pack", [False, True])
+def test_an_episode_nfo_that_fails_names_the_episode(tmp_path: Path, season_pack: bool) -> None:
+    """One code per episode NFO that could not be written, a season pack's included."""
+    show = tmp_path / "Show"
+    show.mkdir()
+    video = show / "v.mkv"
+    video.write_bytes(b"x")
+    mixin = _make_mixin()
+    mixin._nfo.generate_episode_nfo.side_effect = ValueError("xml")  # type: ignore[union-attr]
+    info: dict[str, Any] = {"season": 2, "episode": 3, "api_title": "T", "still_path": ""}
+    if season_pack:
+        info |= {"is_season_pack": True, "episode_end": 9}
+    reasons: list[StepReason] = []
+
+    warnings = mixin._generate_episode_nfos({video: info}, show, {"name": "Show"}, reasons=reasons)
+
+    assert len(warnings) == 1
+    assert reasons == [
+        StepReason(StepReasonCode.SCRAPE_EPISODE_NFO_FAILED, {"season": 2, "episode": 3, "errorClass": "ValueError"})
+    ]
+
+
+def test_a_taken_destination_names_both_paths_and_the_count(scraper: Scraper, tmp_path: Path) -> None:
+    """One code per skipped episode, then the count, as the two text lines say."""
+    result = _scrape(scraper, _show_with_a_taken_destination(tmp_path))
+
+    name = result.media_path.name
+    assert _warning_reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_EPISODE_EXISTS,
+            {
+                "name": name,
+                "file": "Fallout.S01.REPACK/Fallout.S01E01.REPACK.mkv",
+                "destination": "Saison 01/S01E01 - The End.mkv",
+            },
+        ),
+        StepReason(StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED, {"name": name, "count": 1}),
+    ]
+
+
+def test_unmatched_episodes_are_listed(scraper: Scraper, tmp_path: Path) -> None:
+    """No video moved into a season folder: the files are named."""
+    show = tmp_path / "Fallout (2024)"
+    show.mkdir()
+    (show / "loose.mkv").write_text("x")
+
+    result = _scrape(scraper, show)
+
+    assert _warning_reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_EPISODES_UNMATCHED, {"name": result.media_path.name, "files": ["loose.mkv"]})
+    ]

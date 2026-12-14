@@ -1,0 +1,391 @@
+// THE FOLLOWS' VERBS, answered here rather than by the dying engine.
+//
+// « Ajouter » / « Suivre la série » is the acquisition's act: it puts a medium
+// into what the operator is waiting for. Its EMITTERS were React already — a
+// suggestion's panel and a medium's own sheet — and what moves here is the
+// READER. The engine's branch and its body are deleted in the same commit; the
+// engine dies by SUBTRACTION (D5) and the size ledger refuses it upward.
+//
+// TWO EMITTERS, ONE ACT, AND THEY DIFFER BY WHAT THEY CARRY BESIDE THE NAME.
+// A suggestion carries `sugid`, its card's handle in the reserve; a sheet carries
+// `fkind`, the medium's KIND — spelled here as the emitters spell them, since
+// the prefixed form is a name and this file is not where either is coined. The handle is what lets the deck
+// know the card is spent — following something is answering the question the
+// deck asked — and the kind is what decides which sentence the act says, since
+// §5 has a film ADDED and a series FOLLOWED: the one has an end and the other
+// does not.
+//
+// THE BUMP IS EXPLICIT, twice, and it was the engine's reason as much as ours.
+// `add` writes the follows cache IN PLACE and no re-render follows on this
+// path: the sheet's button becomes « done » only if React is told, and the
+// dismissed suggestion leaves the deck only if it is told again. A `write`
+// would have given both for free; a Set mutated in place does not.
+import i18next from "i18next";
+import type { ActOutcome, Follow, FollowOutcome } from "./types";
+import { registerVerb } from "../../lib/verbs";
+import { store } from "../../lib/store-access";
+import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
+import { panel, toast } from "../../lib/shell-doors";
+import { followActions, suggestions } from "./queries";
+import { baseTitle } from "../../lib/titles";
+
+/** A suggestion as the reserve holds it — the two fields this act reads. */
+type Suggestion = { id: string; title: string; kind: string; ids?: Follow["ids"] | null };
+
+/**
+ * The identity an emitter wrote onto the element the act was taken on.
+ *
+ * THE THIRD EMITTER CARRIES ITS OWN. A suggestion is found by its HANDLE in the
+ * reserve and a search result by the visit that holds it, but a medium's sheet
+ * is reached from anywhere and has no list behind it — so it writes what it
+ * knows on the element, exactly as it writes the kind.
+ *
+ * Args:
+ *     element: The element the tap was answered on.
+ *
+ * Returns:
+ *     What it carries, or null when it carries nothing readable — an absent
+ *     attribute and an unreadable one are the same answer here, because both
+ *     mean the act has no identity to send.
+ */
+function identityOn(element: HTMLElement): Follow["ids"] | null {
+  const written = element.dataset.followIds;
+  if (written === undefined || written === "") return null;
+  try {
+    return JSON.parse(written) as Follow["ids"];
+  } catch (unreadable) {
+    return null;
+  }
+}
+
+/** How long a dismissed row takes to collapse, in milliseconds. */
+const COLLAPSE = 320;
+
+/**
+ * Whether this medium is already followed, under any spelling of its title.
+ *
+ * THROUGH `baseTitle` ON BOTH SIDES, which is the engine's own test and not a
+ * refinement of it: a follow recorded as « Silo (2023) » and a sheet titled
+ * « Silo » are one medium, and adding the second would leave the operator with
+ * two rows for one thing and no way to tell them apart.
+ *
+ * Args:
+ *     title: The medium's title, as the emitter carries it.
+ *
+ * Returns:
+ *     True when the follows already hold it.
+ */
+function alreadyFollowed(title: string): boolean {
+  return (followActions?.all() ?? []).some(
+    (follow) => baseTitle(follow.title) === baseTitle(title));
+}
+
+/**
+ * Takes a suggestion out of the deck, with the collapse the row is drawn for.
+ *
+ * `sugGone` is a Set of POSITIONS mutated in place, so the store is touched
+ * rather than written — and the row is collapsed by hand because the pile is
+ * not rebuilt on this path: a replaced node cannot animate, which is why the
+ * engine did it this way and why moving the reader does not change it.
+ *
+ * Args:
+ *     position: The suggestion's index into the reserve.
+ */
+function takeSuggestionOutOfTheDeck(position: number): void {
+  (store.read().state.sugGone as Set<number>).add(position);
+  store.touch();
+  const row = document.querySelector<HTMLElement>(
+    `[data-dismissable="${position}"]`);
+  if (!row) return;
+  row.style.height = `${row.getBoundingClientRect().height}px`;
+  requestAnimationFrame(() => row.classList.add("gone"));
+  setTimeout(() => row.remove(), COLLAPSE);
+}
+
+/**
+ * Follows a medium, and says which of the two things it did.
+ *
+ * IT RETURNS EARLY ON A MEDIUM ALREADY FOLLOWED, and says nothing: the act has
+ * already happened, and a second message about it would report an event that
+ * did not occur.
+ *
+ * Args:
+ *     title: The medium's title.
+ *     kind: What the emitter said it is — the suggestion's `k`, or the sheet's
+ *         `fkind`. ANYTHING THAT IS NOT A FILM IS A SERIES, which is the
+ *         engine's own default and the safe one: a series is followed
+ *         indefinitely and a film is not, so a kind nobody supplied errs
+ *         towards the state that keeps looking.
+ */
+async function follow(title: string, kind: string,
+                      ids?: Follow["ids"] | null): Promise<boolean> {
+  // ALREADY FOLLOWED IS NOT A REFUSAL: the act has already happened, so what
+  // the caller drew for it stands, and nothing is said about an event that did
+  // not occur.
+  if (alreadyFollowed(title)) return true;
+  // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
+  // emits — the same literal, compared where it arrives; a suggestion and a
+  // search result carry the contract's own value (K3-G7, K3-G8)
+  const film = kind === "Film" || kind === "movie";
+  // THE MESSAGE FOLLOWS THE LAYER'S ANSWER, and this is the whole of the
+  // repair. It was shown here, before the request left, so a create the layer
+  // REFUSED was announced as a success — the exact sentence of the thing that
+  // did not happen — while the list rolled back underneath it with nothing
+  // said (§2, §13; §7, §8). The panel still leaves in the tap's own commit
+  // (B-249, below): only the message waits, and only for as long as the
+  // answer takes.
+  //
+  // A HELD ACT KEEPS TODAY'S MESSAGE. Offline, the outbox holds the create and
+  // the optimistic write stands: the operator's act has not failed, it has not
+  // departed, and announcing a refusal over it would be the lie in the other
+  // direction (R107).
+  const outcome: FollowOutcome | undefined = await followActions?.add({
+    title,
+    kind: film ? "movie" : "show",
+    status: "unverified",
+    fresh: true,
+    // THE IDENTITY TRAVELS WITH THE ACT when its caller holds one: a follow
+    // with none has no sheet, and the layer refuses to record one (B-366).
+    ...(ids ? { ids } : {}),
+  });
+  if (outcome === "refused") {
+    toast?.show({ message: i18next.t("verbs.follows.refused", { title }) });
+    // AND WHAT THE ACT WROTE IN PLACE IS PUT BACK by whoever wrote it: the
+    // cache is `queries.ts`'s and it has already rolled back; the visit's mark
+    // is the add screen's, and this answer is how it learns.
+    store.touch();
+    return false;
+  }
+  toast?.show({
+    message: i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed",
+                       { title }),
+  });
+  return true;
+}
+
+/**
+ * Stops looking for a medium, or starts again — the same act, both ways.
+ *
+ * IT TOGGLES, and that is why nothing here names a destination. The row and
+ * the panel both offer one button whose meaning is « change this », so a
+ * caller that passed a status would be deciding what the operator can only
+ * have meant by pressing it once.
+ *
+ * WHAT A LIFTED PAUSE GOES BACK TO DEPENDS ON THE KIND, and it is §5 again: a
+ * film is still being looked for, so it returns to `pending`; a series has no
+ * end, so it returns to `up_to_date` and resumes watching for what comes next.
+ * There is no third answer, and a status this function invented would be a
+ * fact about the medium that nothing measured.
+ *
+ * Args:
+ *     title: The medium's title, which is the only key the follows are held
+ *         by — the row reads it off its own heading and the panel carries it
+ *         in the attribute, so both arrive here spelled the same way.
+ */
+function pause(title: string): void {
+  const found = (followActions?.all() ?? []).find(
+    (follow) => follow.title === title);
+  if (!found) return;
+  const before = found.status;
+  // WHERE A LIFTED PAUSE GOES BACK TO: the two values `updateFollow` accepts besides
+  // `disabled` (K3-G10), which is also why the undo cannot replay the status it read.
+  const resumedTo = found.kind === "movie" ? "pending" : "up_to_date";
+  const after = before === "disabled" ? resumedTo : "disabled";
+  // THE BUMP IS EXPLICIT, and for the same reason it is in `follow`: the
+  // status is written into the query cache, which moves what React observes
+  // and moves nothing the engine still draws. The undo needs it just as much
+  // as the act does, so both go through this one door.
+  const put = (status: string) => {
+    const answered = followActions?.setStatus(title, status);
+    store.touch();
+    return answered;
+  };
+  const resumed = after !== "disabled";
+  void said(put(after), found.title, () => ({
+    message: i18next.t(
+      resumed
+        ? "verbs.follows.resumed"
+        // french-ok: an attribute VALUE frozen with the follows contract — the
+        // same literal the layer answers with, compared where it arrives
+        : found.kind === "movie"
+          ? "verbs.follows.searchStopped"
+          : "verbs.follows.paused",
+      { title: found.title }),
+    // THE UNDO MOVES WITH THE VERB IT UNDOES. It names the side the act left
+    // rather than toggling again: a second toggle is the same act repeated, and
+    // it would land on the wrong side of anything that moved in between. It
+    // sends a value of the contract's enum, never the status the follow was
+    // READ at (`acquiring`, `to_grab`…): the layer refuses those with a 400 and
+    // the list is re-read against the server, which owns what the follow is
+    // doing.
+    undo: () => { void put(after === "disabled" ? resumedTo : "disabled"); },
+  }));
+}
+
+/**
+ * Says what became of a pause or a removal — ONCE THE LAYER HAS ANSWERED.
+ *
+ * The row moved in the tap's own task; the sentence waits, so a refusal is
+ * never announced as done first (the reader's L18 round: « retiré », then a
+ * silent 403 and the row back). A HELD act keeps its done sentence: offline, the
+ * outbox holds it and it has not failed (R107).
+ *
+ * @param answered The act's outcome, once the layer answers.
+ * @param title The medium, for the refusal's sentence.
+ * @param done The message the act says when it stood.
+ */
+async function said(
+  answered: Promise<ActOutcome> | undefined,
+  title: string,
+  done: () => { message: string; undo?: () => void },
+): Promise<void> {
+  const outcome = await answered;
+  if (outcome === "forbidden") {
+    toast?.show({ message: i18next.t("verbs.follows.forbidden", { title }) });
+    return;
+  }
+  if (outcome === "refused") {
+    toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
+    return;
+  }
+  toast?.show(done());
+}
+
+/**
+ * Takes a medium out of the follows, and offers to put it back.
+ *
+ * THE WHOLE FOLLOW IS HELD, not its title, and the undo RESTORES rather than
+ * adds. A follow rebuilt by a create comes back without its year, without
+ * « suivi depuis » and without how many times it had been looked for — a
+ * different medium wearing the same name, which is what this did until the
+ * layer gained an operation that puts one back (B-353).
+ *
+ * IT RETURNS TO THE HEAD OF THE LIST rather than to the position it held.
+ * That is what the act has always done and this move does not change it: the
+ * follows are held as a list with no place for a position, so restoring one
+ * would mean inventing where it belonged.
+ *
+ * Args:
+ *     title: The medium's title — the only key the follows are held by.
+ */
+function removeFollow(title: string): void {
+  const removed = (followActions?.all() ?? []).find(
+    (follow) => follow.title === title);
+  if (!removed) return;
+  const answered = followActions?.remove(title);
+  store.touch();
+  void said(answered, removed.title, () => ({
+    message: i18next.t("verbs.follows.removed", { title: removed.title }),
+    undo: () => {
+      followActions?.restore(removed);
+      store.touch();
+    },
+  }));
+}
+
+/**
+ * The follows' acts, for the callers the tap registry is not.
+ *
+ * TWO OF THEM NOW, and they are not the same kind of caller — the door was
+ * opened for the first and this says why the second uses it, since a door
+ * whose reason is stale is one nobody dares close.
+ *
+ * · The add screen follows a medium after a confirmation it draws itself,
+ *   so it reaches the act without a `data-*` ever being tapped.
+ * · A swiped-open ROW's revealed action is dispatched by CLASS — the
+ *   engine reads `.act` then `.pause`, and takes the subject from the
+ *   row's own heading text. There is no attribute on that button for a
+ *   registry to answer, and giving it one is DRAWING, which is not this
+ *   lot's. So the engine's branch keeps the gesture's bookkeeping — the
+ *   drawer it must collapse — and calls the act through here.
+ *
+ * Both callers are the engine's and die with it; until then they call
+ * through this door rather than keeping a second copy of an act, which is
+ * how two truths about one follow start.
+ */
+type FollowVerbs = {
+  /** Follows a medium, and answers whether the act STOOD — false on a refusal. */
+  follow: (title: string, kind: string,
+           ids?: Follow["ids"] | null) => Promise<boolean>;
+  pause: (title: string) => void;
+  removeFollow: (title: string) => void;
+};
+
+// THE DECLARATION RUNS AT MODULE EVALUATION, exactly as a panel producer's
+// does, and the boot names this module in `app/panel-contributions.ts` — the
+// list whose job is to name what each feature contributes. It is not an
+// `install…()` the shell calls: `app/shell.tsx` stood ONE LINE under a 400-line
+// hard block, and two acts with an import and a call each took it over. That
+// list exists so a feature's contribution costs the shell nothing.
+//
+// ONE VERB, TWO EMITTERS, and the element is what tells them apart — which is
+// why the registry hands the element to the act rather than the value alone.
+export const followVerbs: FollowVerbs = { follow, pause, removeFollow };
+
+/**
+ * Puts a swipe row back at rest after one of its actions is tapped.
+ *
+ * Exactly what the delegation did: the open card collapses, any other card
+ * loses its drag offset. A tap from the panel has no row, and nothing moves.
+ *
+ * IT ASKS THE GESTURE DIRECTLY NOW. The row's state was the engine's and this
+ * module reached it through `window.openCard` / `window.collapseCard` — two
+ * reaches the gesture's move takes away (ruling 79-bis's owed): the arbitration
+ * is `lib/`'s, and a feature may read `lib/`.
+ *
+ * @param element The action tapped.
+ */
+export function settleSwipeRow(element: HTMLElement): void {
+  const card = element
+    .closest('[data-part="swipe"]')
+    ?.querySelector<HTMLElement>('[data-part="card"]');
+  if (!card) return;
+  if (openRow() === card) collapseOpenRow();
+  else card.style.transform = "";
+}
+registerVerb("follow", (title, element) => {
+  const id = element.dataset.sugid;
+  const reserve = (suggestions?.() ?? []) as Suggestion[];
+  const at = id === undefined ? -1 : reserve.findIndex((one) => one.id === id);
+  const suggestion = reserve[at] ?? null;
+  // THE PANEL LEAVES FIRST, in the tap's own commit. The act happens beside
+  // it rather than after a wait: the 240 ms the engine spent here is B-249's
+  // shape, and a panel that is still on screen while the follows move is a
+  // reader watching two things happen in the wrong order.
+  panel.close();
+  if (at !== -1) takeSuggestionOutOfTheDeck(at);
+  // AN ABSENT KIND IS SPELLED AS ONE, not as the series' own word: the test
+  // below asks whether it is a film, so the empty string answers « series »
+  // without this file holding a second interface word to keep in step.
+  void follow(title, suggestion?.kind ?? element.dataset.fkind ?? "",
+              suggestion?.ids ?? identityOn(element));
+  // AND THE STORE IS TOUCHED AGAIN, for the sheet's own button: `add` writes
+  // the cache in place, so without this the button never learns the follow
+  // happened and stays « Suivre » under the finger that pressed it.
+  store.touch();
+});
+
+// THE PANEL'S OWN ACT, whose target is `data-pause`. Only the panel emits it:
+// the row's button carries a class instead, and is dispatched above through
+// `__followVerbs`.
+//
+// THE PANEL LEAVES FIRST, in the tap's own commit, and the 240 ms the engine
+// waited here goes with the branch (B-249). The panel leaves inside the
+// navigation's own commit, so the wait bought nothing but a state that had
+// already moved being announced late.
+registerVerb("pause", (title, element) => {
+  settleSwipeRow(element);
+  panel.close();
+  pause(title);
+});
+
+// THE PANEL'S OWN REMOVAL, whose target is `data-remove`. As with the pause,
+// the ROW's « Retirer » carries a class instead and is dispatched through
+// `__followVerbs` — and there it is one of TWO destinations, since the same
+// class on a library row opens a confirmation dialog rather than removing a
+// follow. That arbitration is the engine's drawing and stays with it.
+registerVerb("remove", (title, element) => {
+  settleSwipeRow(element);
+  panel.close();
+  removeFollow(title);
+});

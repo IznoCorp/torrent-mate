@@ -54,7 +54,7 @@ def test_info_providers_lists_configured_providers(monkeypatch):
 
 
 def test_info_providers_exits_nonzero_on_missing_creds_real_validation(
-    monkeypatch: "pytest.MonkeyPatch",
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``info providers`` exits non-zero through the REAL validator (ACC-04b).
 
@@ -76,8 +76,6 @@ def test_info_providers_exits_nonzero_on_missing_creds_real_validation(
         qbit_password="dummy_qbit_password",
         tmdb_api_key="",  # ← the regression target
         tvdb_api_key="dummy_tvdb_key",
-        telegram_bot_token="dummy_telegram_token",
-        telegram_chat_id="dummy_chat_id",
         healthcheck_url="https://example.invalid/ping/dummy",
     )
     # Also clear the env var so the real ``_credential_value`` lookup
@@ -142,7 +140,7 @@ def test_info_providers_uses_config_override_with_real_bad_config(tmp_path: Path
 # the same scaffolding (real Settings, no ProviderRegistry mock).
 def test_top_level_config_override_malformed_dir_exits_with_friendly_error(
     tmp_path: Path,
-    monkeypatch: "pytest.MonkeyPatch",
+    monkeypatch: pytest.MonkeyPatch,
     real_loader,
 ) -> None:
     """``personalscraper --config <bad_dir> info`` exits non-zero via load_config.

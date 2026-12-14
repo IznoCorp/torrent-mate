@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from personalscraper.indexer._macos_io import disable_cache, sequential_hint
+from personalscraper.core.macos_io import disable_cache, sequential_hint
 from personalscraper.indexer.fingerprint import (
     OSHASH_EXTENSIONS,
     fingerprint_tier1,
@@ -258,13 +258,13 @@ class TestIsRacy:
 
 
 class TestSequentialHint:
-    """Tests for ``personalscraper.indexer._macos_io.sequential_hint``.
+    """Tests for ``personalscraper.core.macos_io.sequential_hint``.
 
     Two complementary scenarios are covered:
 
     * **Non-Darwin** — the function must be a genuine no-op: no system calls,
       no imports, no exceptions.  Verified by patching
-      ``_macos_io._IS_DARWIN`` to ``False`` so the test is deterministic on
+      ``macos_io._IS_DARWIN`` to ``False`` so the test is deterministic on
       any CI platform (including macOS).
 
     * **Darwin (real call)** — when the test runner is on macOS the function
@@ -275,7 +275,7 @@ class TestSequentialHint:
     def test_sequential_hint_noop_on_non_darwin(self, tmp_path: Path) -> None:
         """``sequential_hint`` must be a no-op and not raise on non-Darwin.
 
-        We patch ``_macos_io._IS_DARWIN`` to ``False`` to simulate a Linux or
+        We patch ``macos_io._IS_DARWIN`` to ``False`` to simulate a Linux or
         Windows host regardless of where this test actually runs.  The fd is a
         valid open file descriptor; a no-op implementation must simply return
         without touching it.
@@ -285,7 +285,7 @@ class TestSequentialHint:
 
         fd = os.open(f, os.O_RDONLY)
         try:
-            import personalscraper.indexer._macos_io as _macos_io_mod
+            import personalscraper.core.macos_io as _macos_io_mod
 
             # Force non-Darwin code path regardless of the real platform.
             with mock.patch.object(_macos_io_mod, "_IS_DARWIN", False):
@@ -323,12 +323,12 @@ class TestSequentialHint:
 
 
 class TestDisableCache:
-    """Tests for ``personalscraper.indexer._macos_io.disable_cache``.
+    """Tests for ``personalscraper.core.macos_io.disable_cache``.
 
     Mirrors the structure of ``TestSequentialHint``:
 
     * **Non-Darwin** — must be a genuine no-op: no system calls, no imports,
-      no exceptions.  Verified by patching ``_macos_io._IS_DARWIN`` to ``False``
+      no exceptions.  Verified by patching ``macos_io._IS_DARWIN`` to ``False``
       so the test is deterministic on any CI platform.
 
     * **Darwin (real call)** — when running on macOS, ``F_NOCACHE`` must be
@@ -351,7 +351,7 @@ class TestDisableCache:
 
         fd = os.open(f, os.O_RDONLY)
         try:
-            import personalscraper.indexer._macos_io as _macos_io_mod
+            import personalscraper.core.macos_io as _macos_io_mod
 
             with mock.patch.object(_macos_io_mod, "_IS_DARWIN", False):
                 # Must not raise — on a non-Darwin host the call is a no-op.
@@ -387,7 +387,7 @@ class TestDisableCache:
         silently so that cache-bypass failure never breaks the surrounding
         read path.
         """
-        import personalscraper.indexer._macos_io as _macos_io_mod
+        import personalscraper.core.macos_io as _macos_io_mod
 
         # Force the Darwin code path so the fcntl call is actually attempted.
         with mock.patch.object(_macos_io_mod, "_IS_DARWIN", True):

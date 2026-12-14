@@ -30,7 +30,6 @@ from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.dispatch.run import run_dispatch
 from personalscraper.enforce.run import run_enforce
 from personalscraper.indexer import cli as _indexer_cli  # noqa: F401 — imported first to break circular import
-from personalscraper.indexer._disk_guard import handle_disk_full
 from personalscraper.indexer.breaker import DiskCircuitBreaker
 from personalscraper.indexer.commands.diagnose import config_migrate_category_command
 from personalscraper.indexer.commands.query import (
@@ -82,7 +81,6 @@ REQUIRED_BUS_SITES: list[tuple[str, Callable[..., Any] | type]] = [
     ("indexer.commands.repair.library_repair_command", library_repair_command),
     ("indexer.db.open_db", open_db),
     ("indexer.db.check_free_space", check_free_space),
-    ("indexer._disk_guard.handle_disk_full", handle_disk_full),
     ("maintenance.rescraper.rescrape_library", rescrape_library),
     ("MediaIndex.__init__", MediaIndex),
 ]

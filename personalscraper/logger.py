@@ -26,8 +26,8 @@ _SECRET_KEY_EXACT_RE = re.compile(r"^(api[_-]?key|authorization|cookie|secret|to
 # which are legitimate integer fields that must NOT be redacted.
 # Compound FIELD names. ``(?!count)`` keeps the hard-won exclusion of legitimate
 # counters (``token_count``, ``secret_count``…) while covering the names the
-# process actually holds: qbit_password, telegram_bot_token, plex_token,
-# web_jwt_secret, tr4ker_passkey, access_token…
+# process actually holds: qbit_password, tmdb_api_key, plex_token,
+# web_jwt_secret, c411_passkey, access_token…
 _SECRET_KEY_COMPOUND_RE = re.compile(
     r"(?i)(^|[_\-])(api[_\-]?key|authorization|cookies?[_\-]file|passkey|password|token|secret|credentials?)"
     r"($|[_\-](?!count\b))"
@@ -49,7 +49,7 @@ _MIN_SECRET_VALUE_LEN = 8
 #
 # The previous form was ``([?&])key=[^&]*`` — it required the separator to sit
 # IMMEDIATELY before ``key=``, so ``?apikey=<secret>`` never matched (the char
-# before ``key`` is an ``i``). That is exactly how four tr4ker API keys reached
+# before ``key`` is an ``i``). That is exactly how four tracker API keys reached
 # the production log in clear text on 2026-08-02, inside the ``url`` field of an
 # ``api_error_body_unparsable`` event.
 #
@@ -70,6 +70,9 @@ _URL_SECRET_PARAM_RE = re.compile(
     r"(?:[_\-]?[a-z0-9]+)?)"
     r"(=|%3D)[^&\s\"'\\;#]*"
 )
+# A device's push token named in a request path (``DELETE /notifications/devices/{token}``): the
+# contract puts it there, so every server's access line would otherwise carry that credential.
+_URL_PUSH_TOKEN_RE = re.compile(r"(/notifications/devices/)[^/?#\s\"']+")
 # ``scheme://user:password@host`` — the other classic in-URL credential.
 _URL_USERINFO_RE = re.compile(r"(//[^/:@\s]+):([^@/\s]+)@")
 
@@ -77,10 +80,11 @@ _URL_USERINFO_RE = re.compile(r"(//[^/:@\s]+):([^@/\s]+)@")
 def _redact_in_url(value: str) -> str:
     """Redact credentials embedded in a URL-ish string.
 
-    Covers secret-bearing query parameters (plain or percent-encoded) and
-    ``user:password@`` userinfo. Applied to EVERY string in the event dict —
-    a secret does not announce itself by the name of the field carrying it (the
-    production leak rode in a field simply called ``url``).
+    Covers secret-bearing query parameters (plain or percent-encoded),
+    ``user:password@`` userinfo and a push token named in a path. Applied to
+    EVERY string in the event dict — a secret does not announce itself by the
+    name of the field carrying it (the production leak rode in a field simply
+    called ``url``).
 
     Args:
         value: Any string from the event dict.
@@ -90,6 +94,7 @@ def _redact_in_url(value: str) -> str:
     """
     out = _URL_SECRET_PARAM_RE.sub(r"\1\2\3***REDACTED***", value)
     out = _URL_USERINFO_RE.sub(r"\1:***REDACTED***@", out)
+    out = _URL_PUSH_TOKEN_RE.sub(r"\1***REDACTED***", out)
     # Value-based pass LAST: catches what no shape rule can — a key echoed back
     # in a server error body, sitting in a URL path segment, or dumped by a
     # third-party library in an unforeseen format.
@@ -195,13 +200,14 @@ def _register_settings_secrets() -> None:
     because that function is ``@lru_cache``'d.  Calling it during logging setup
     primes the cache with the ambient ``.env`` credentials BEFORE the test-suite
     fixture ``_neutralize_external_notify_creds`` can blank them, which would
-    cause the pipeline to build a REAL ``TelegramNotifier`` and attempt a real
-    send during tests (the "phantom Telegram reports on every git push" incident
-    this repo already fixed once).
+    cause the pipeline to build a REAL notifier and attempt a real send during
+    tests (messages sent on every git push, an incident this repo already fixed
+    once).
 
-    Every ``.env`` credential is already in ``os.environ`` by the time this runs
-    — ``personalscraper/__init__.py`` calls ``_load_dotenv()`` at package import,
-    so TMDB_API_KEY, TR4KER_API_KEY, TELEGRAM_BOT_TOKEN, QBIT_PASSWORD, and all
+    Every env-file credential is already in ``os.environ`` by the time this runs
+    — ``personalscraper/__init__.py`` loads at package import the explicit
+    ``PERSONALSCRAPER_ENV_FILE`` alone when it is set, else the clone's ``.env``,
+    so TMDB_API_KEY, C411_API_KEY, PLEX_TOKEN, QBIT_PASSWORD, and all
     tracker credentials are present under their own names.
 
     Fail-soft by construction: logging must never be the thing that breaks a
@@ -211,6 +217,11 @@ def _register_settings_secrets() -> None:
     for env_name, env_value in os.environ.items():
         if _SECRET_KEY_EXACT_RE.match(env_name) or _SECRET_KEY_COMPOUND_RE.search(env_name):
             register_secret_values(env_value)
+
+
+#: Set by v1's worker on a deleting command's trial, whose output a person reads before the real
+#: run: the console then carries no log line below an error, and no colour. The file keeps all.
+TRIAL_ENV = "PERSONALSCRAPER_TRIAL"
 
 
 def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
@@ -232,6 +243,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
         log_level = "WARNING"
     else:
         log_level = "INFO"
+    trial = bool(os.environ.get(TRIAL_ENV))
 
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -280,7 +292,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                         # The console is captured by PM2, so those locals land in
                         # a file on disk. Six such leaks were found live.
                         structlog.dev.ConsoleRenderer(
-                            colors=True,
+                            colors=not trial,
                             exception_formatter=_RedactingTracebackFormatter(),
                         ),
                     ],
@@ -291,7 +303,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                 "console": {
                     "class": "logging.StreamHandler",
                     "formatter": "colored",
-                    "level": log_level,
+                    "level": "ERROR" if trial else log_level,
                 },
                 "file": {
                     "class": "logging.handlers.TimedRotatingFileHandler",

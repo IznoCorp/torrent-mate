@@ -263,6 +263,28 @@ class DownloadMarksStore:
             (threshold, h, threshold),
         )
 
+    def try_mark_gone(self, info_hash: str) -> bool:
+        """Atomically claim the ``TorrentRemoved`` emission for *info_hash*.
+
+        Guarded on ``gone_announced = 0``: the application's removal and the reconcile pass that sees the
+        hash gone both ask, and only the first is told ``True`` and emits; every later asker, a later
+        pass included, stays silent.
+
+        Args:
+            info_hash: Torrent info-hash (case-insensitive — stored lowercase).
+
+        Returns:
+            ``True`` iff THIS call transitioned ``gone_announced`` 0 → 1.
+        """
+        h = info_hash.lower()
+        return self._claim(
+            h,
+            "UPDATE download_marks SET gone_announced = 1, "
+            "updated_at = CAST(strftime('%s', 'now') AS REAL) "
+            "WHERE info_hash = ? AND gone_announced = 0",
+            (h,),
+        )
+
     def prune_stale(self, active_hashes: Iterable[str]) -> int:
         """Delete marks whose info-hash is not in *active_hashes*.
 

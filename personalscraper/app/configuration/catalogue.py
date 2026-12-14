@@ -1,0 +1,392 @@
+"""The settings by topic, built from the ``Config`` model and the files (K8, DESIGN § 2.7).
+
+Every key of the model is a setting, whether or not a file holds it: a key left unset is
+answered with its default, a job's cadence with the scheduler catalogue's for the environment.
+The type comes from the field; ``schedule`` and ``duration`` from a marker on it. A list is one
+setting, an object is its keys. No word is served: the interface words topics and keys.
+"""
+
+from __future__ import annotations
+
+import types
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, replace
+from enum import Enum, StrEnum
+from pathlib import Path
+from typing import Annotated, Any, Final, Union, get_args, get_origin
+
+from pydantic import BaseModel
+from pydantic_core import PydanticUndefined, to_jsonable_python
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.configuration.files import MASTER_NAME, load_files
+from personalscraper.app.schedulers.jobs import JOBS
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.schedules import JobScheduleConfig, SchedulesConfig
+
+
+class TopicId(StrEnum):
+    """The topics, by the address the interface opens each at, in the page's order."""
+
+    PLACEMENT = "rangement"  # french-ok: the interface's topic address
+    NAMING = "nommage"  # french-ok: the interface's topic address
+    ACQUISITION = "acquisition"
+    IDENTITY = "identite"  # french-ok: the interface's topic address
+    SERVICE = "service"
+    SCHEDULES = "passages"  # french-ok: the interface's topic address
+
+
+class SettingType(StrEnum):
+    """What a setting's value is, as the contract names the kinds."""
+
+    BOOLEAN = "boolean"
+    DURATION = "duration"
+    EMPTY = "empty"
+    LIST = "list"
+    NUMBER = "number"
+    PATH = "path"
+    SCHEDULE = "schedule"
+    STRUCTURE = "structure"
+    TEXT = "text"
+
+
+#: Each topic's files, in the order its settings are listed.
+_TOPIC_FILES: Final[Mapping[TopicId, tuple[str, ...]]] = {
+    TopicId.PLACEMENT: ("paths", "disks", "categories"),
+    TopicId.NAMING: ("patterns", "encoding"),
+    TopicId.ACQUISITION: ("acquire", "tracker", "ranking", "thresholds", "torrent", "watch_seed"),
+    TopicId.IDENTITY: ("metadata", "providers", "scraper", "trailers"),
+    TopicId.SERVICE: ("indexer", "notify", "web", "pipeline", MASTER_NAME),
+    TopicId.SCHEDULES: ("schedules",),
+}
+
+#: The topic of each configuration file.
+FILE_TOPICS: Final[Mapping[str, TopicId]] = {name: topic for topic, names in _TOPIC_FILES.items() for name in names}
+
+#: The file each top-level key of ``Config`` belongs to, as ``config.example`` lays them out.
+#: It names a key's topic, and the file of a key no declared file holds.
+HOME_FILES: Final[Mapping[str, str]] = {
+    "config_version": MASTER_NAME,
+    "paths": "paths",
+    "disks": "disks",
+    "custom_categories": "categories",
+    "categories": "categories",
+    "category_rules": "categories",
+    "anime_rule": "categories",
+    "genre_mapping": "categories",
+    "fuzzy_match": "scraper",
+    "scraper": "scraper",
+    "ingest": "scraper",
+    "sort": "scraper",
+    "process_clean": "scraper",
+    "library": "encoding",
+    "staging_dirs": "patterns",
+    "trailers": "trailers",
+    "thresholds": "thresholds",
+    "indexer": "indexer",
+    "acquire": "acquire",
+    "cross_seed": "watch_seed",
+    "watch": "watch_seed",
+    "web": "web",
+    "pipeline": "pipeline",
+    "schedules": "schedules",
+    "metadata": "metadata",
+    "torrent": "torrent",
+    "tracker": "tracker",
+    "ranking": "ranking",
+    "notify": "notify",
+    "push": "notify",
+    "providers": "providers",
+}
+
+#: The one setting the Système page's levers draw, readable with ``system.view`` alone.
+_BOUND_KEY: Final = "pipeline.tunnels.max_parallel"
+
+#: What the keys of the Trackers page start with, readable with ``trackers.view`` alone.
+_TRACKER_PREFIX: Final = "tracker."
+
+#: The master's own key, which no model field holds.
+_OVERLAYS_KEY: Final = "overlays"
+
+#: Marks a key no file holds and no default answers.
+_MISSING: Final = PydanticUndefined
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One setting.
+
+    Attributes:
+        file: The configuration file its value comes from, ``local`` where it overrides.
+        key: Its full dotted key.
+        type: What its value is.
+        raw: The value as that file holds it, or the default where it holds none.
+        precision: How many decimals a whole number is written with, when it has any.
+    """
+
+    file: str
+    key: str
+    type: SettingType
+    raw: Any
+    precision: int | None = None
+
+
+@dataclass(frozen=True)
+class TopicFile:
+    """One file a topic's settings live in.
+
+    Attributes:
+        name: The file's name.
+        digest: The SHA-256 of its bytes; empty for a file the environment does not declare.
+    """
+
+    name: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class SettingsTopic:
+    """One topic and its settings.
+
+    Attributes:
+        id: The topic.
+        file_names: The files its settings live in.
+        files: The same files, each with its digest.
+        settings: The settings.
+    """
+
+    id: TopicId
+    file_names: tuple[str, ...]
+    files: tuple[TopicFile, ...]
+    settings: tuple[Setting, ...]
+
+
+def _unwrap(annotation: Any) -> Any:
+    """Strip ``Annotated`` and an optional's ``None`` from a field's annotation.
+
+    Args:
+        annotation: The annotation.
+
+    Returns:
+        The type underneath; the annotation unchanged when it unites several types.
+    """
+    while True:
+        origin = get_origin(annotation)
+        if origin is Annotated:
+            annotation = get_args(annotation)[0]
+            continue
+        if origin in (Union, types.UnionType):
+            members = [member for member in get_args(annotation) if member is not type(None)]
+            if len(members) == 1:
+                annotation = members[0]
+                continue
+        return annotation
+
+
+def _type_of(annotation: Any, value: Any, marks: Mapping[str, Any]) -> SettingType:
+    """Type a leaf from its field, and from its value where the field does not say.
+
+    Args:
+        annotation: The field's type, unwrapped.
+        value: The value answered.
+        marks: The field's ``json_schema_extra``.
+
+    Returns:
+        The setting's type.
+    """
+    if marks.get("schedule"):
+        return SettingType.SCHEDULE
+    if marks.get("duration"):
+        return SettingType.DURATION
+    # A list holding objects is a structure; a list of words is a list.
+    if isinstance(value, list):
+        return SettingType.STRUCTURE if any(isinstance(item, Mapping) for item in value) else SettingType.LIST
+    kind = annotation if isinstance(annotation, type) else type(value)
+    if get_origin(annotation) in (list, tuple):
+        return SettingType.LIST
+    if issubclass(kind, bool):
+        return SettingType.BOOLEAN
+    if issubclass(kind, (int, float)):
+        return SettingType.NUMBER
+    if issubclass(kind, Path):
+        return SettingType.PATH
+    if issubclass(kind, Mapping):
+        return SettingType.STRUCTURE
+    if kind is type(None):
+        return SettingType.EMPTY
+    return SettingType.TEXT
+
+
+def _walk(annotation: Any, value: Any, default: Any, key: str, marks: Mapping[str, Any]) -> Iterator[Setting]:
+    """List the settings under one key, with no file named yet.
+
+    Args:
+        annotation: The key's type.
+        value: What the file holds there, or ``_MISSING``.
+        default: What applies where the file holds nothing, or ``_MISSING``.
+        key: The dotted key.
+        marks: The field's ``json_schema_extra``.
+
+    Yields:
+        One setting per leaf; none under an optional object that is not set.
+    """
+    base = _unwrap(annotation)
+    if isinstance(base, type) and issubclass(base, BaseModel):
+        instance = default if isinstance(default, BaseModel) else None
+        # Not set: the file says so (``null``), or says nothing and no default stands for it.
+        if not isinstance(value, Mapping) and (value is not _MISSING or instance is None):
+            return
+        yield from _walk_model(base, value if isinstance(value, Mapping) else {}, instance, f"{key}.")
+        return
+    if get_origin(base) is dict:
+        key_type, value_type = get_args(base)
+        defaults = default if isinstance(default, Mapping) else {}
+        held = value if isinstance(value, Mapping) else {}
+        # A closed set of keys is listed whole; an open one as the file, or its default, names it.
+        if isinstance(key_type, type) and issubclass(key_type, Enum):
+            names = [member.value for member in key_type]
+        else:
+            names = list(defaults if value is _MISSING else held)
+        for name in names:
+            yield from _walk(value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", {})
+        return
+    if value is _MISSING:
+        value = None if default is _MISSING else to_jsonable_python(default)
+    yield Setting(
+        file="",
+        key=key,
+        type=_type_of(base, value, marks),
+        raw=value,
+        precision=1 if isinstance(value, float) and value.is_integer() else None,
+    )
+
+
+def _walk_model(
+    model: type[BaseModel], held: Mapping[str, Any], default: BaseModel | None, prefix: str
+) -> Iterator[Setting]:
+    """List the settings of a model's every field.
+
+    Args:
+        model: The model.
+        held: What the file holds of it.
+        default: The instance that applies where the file holds nothing, when there is one.
+        prefix: The dotted key of the object, with its final dot.
+
+    Yields:
+        The settings, in the model's field order.
+    """
+    for name, field in model.model_fields.items():
+        fallback = getattr(default, name) if default is not None else field.get_default(call_default_factory=True)
+        marks = field.json_schema_extra if isinstance(field.json_schema_extra, Mapping) else {}
+        yield from _walk(field.annotation, held.get(name, _MISSING), fallback, f"{prefix}{name}", marks)
+
+
+class SettingsCatalogue:
+    """The read of the settings, topic by topic."""
+
+    def __init__(self, config_dir: Path, environment: Environment) -> None:
+        """Read one environment's settings.
+
+        Args:
+            config_dir: The directory the process booted with.
+            environment: The environment, whose job cadences apply where the files set none.
+        """
+        self._config_dir = config_dir
+        self._environment = environment
+
+    @requires("readSettings")
+    def topics(self, actor: Actor) -> list[SettingsTopic]:
+        """Answer the topics the actor's rights open, from the files as they are now.
+
+        Args:
+            actor: Who reads. ``configuration.view`` reads every setting; without it,
+                ``trackers.view`` reads the tracker settings and ``system.view`` the
+                parallelism bound.
+
+        Returns:
+            The topics holding at least one readable setting, in the page's order.
+
+        Raises:
+            ConfigLoadError: A declared file is missing.
+            ConfigValidationError: A file is not valid JSON5.
+            ConfigConflictError: Two overlays hold one top-level key.
+        """
+        loaded = load_files(self._config_dir)
+        settings = self._settings({name: file.values for name, file in loaded.items()})
+        if not actor.holds(Right.CONFIGURATION_VIEW):
+            settings = [pair for pair in settings if self._readable(actor, pair[1].key)]
+
+        topics = []
+        for topic in TopicId:
+            held = tuple(setting for placed, setting in settings if placed is topic)
+            if not held:
+                continue
+            names = tuple(dict.fromkeys(setting.file for setting in held))
+            # An undeclared file has no digest.
+            files = tuple(TopicFile(name=name, digest=loaded[name].digest if name in loaded else "") for name in names)
+            topics.append(SettingsTopic(id=topic, file_names=names, files=files, settings=held))
+        return topics
+
+    @staticmethod
+    def _readable(actor: Actor, key: str) -> bool:
+        """Whether a narrow right opens one setting.
+
+        Args:
+            actor: An actor without ``configuration.view``.
+            key: The setting's key.
+
+        Returns:
+            True for a tracker setting with ``trackers.view``, and for the parallelism bound
+            with ``system.view``.
+        """
+        if actor.holds(Right.TRACKERS_VIEW) and key.startswith(_TRACKER_PREFIX):
+            return True
+        return actor.holds(Right.SYSTEM_VIEW) and key == _BOUND_KEY
+
+    def _settings(self, contents: Mapping[str, Mapping[str, Any]]) -> list[tuple[TopicId, Setting]]:
+        """List every setting with its topic.
+
+        Args:
+            contents: What each declared file holds, by name.
+
+        Returns:
+            The settings, each file's in the model's order.
+        """
+        # A later file wins, as the loader merges them: ``local.json5`` owns every key it holds.
+        owners = {key: name for name, content in contents.items() for key in content}
+        defaults = self._schedules_default()
+        settings: list[tuple[TopicId, Setting]] = []
+        for topic, names in _TOPIC_FILES.items():
+            for home in names:
+                for key, field in Config.model_fields.items():
+                    if HOME_FILES[key] != home:
+                        continue
+                    owner = owners.get(key, home)
+                    fallback = defaults if key == "schedules" else field.get_default(call_default_factory=True)
+                    # An undeclared file is not read, whatever lies on disk.
+                    value = contents.get(owner, {}).get(key, _MISSING)
+                    settings.extend(
+                        (topic, replace(setting, file=owner))
+                        for setting in _walk(field.annotation, value, fallback, key, {})
+                    )
+                if home == MASTER_NAME:
+                    overlays = list(contents[MASTER_NAME].get(_OVERLAYS_KEY, []))
+                    settings.append(
+                        (topic, Setting(file=MASTER_NAME, key=_OVERLAYS_KEY, type=SettingType.LIST, raw=overlays))
+                    )
+        return settings
+
+    def _schedules_default(self) -> SchedulesConfig:
+        """What the ``schedules`` file means where it says nothing, in this environment.
+
+        Returns:
+            The scheduler off, each job at its catalogue cadence.
+        """
+        jobs = {}
+        for job, spec in JOBS.items():
+            cadence = spec.default(self._environment)
+            jobs[job] = JobScheduleConfig(enabled=cadence.enabled, cron=cadence.cron)
+        return SchedulesConfig(jobs=jobs)

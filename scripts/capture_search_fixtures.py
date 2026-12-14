@@ -39,6 +39,8 @@ CAPTURES: tuple[tuple[str, str, str, str], ...] = (
     ("matrix", "tmdb", "/search/movie", "matrix"),
     ("top chef", "tmdb", "/search/tv", "top-chef"),
     ("top chef", "tvdb", "/search", "top-chef"),
+    ("L'Institut", "tvdb", "/search", "l-apostrophe-institut"),
+    ("L Institut", "tvdb", "/search", "l-institut-no-apostrophe"),
     ("les evades", "tmdb", "/search/movie", "les-evades"),
     ("기생충", "tmdb", "/search/movie", "hangul-parasite"),
     ("進撃の巨人", "tmdb", "/search/tv", "kanji-attack-on-titan"),
@@ -77,7 +79,7 @@ def _fetch(registry: Any, query: str, provider: str, endpoint: str) -> Any:
         params: dict[str, Any] = {"query": query, "type": "series"}
     else:
         params = {"query": query, "language": "fr-FR", "page": 1}
-    return client._transport.get(endpoint, params=params)  # noqa: SLF001 — capture tool
+    return client._transport.get(endpoint, params=params)  # capture tool
 
 
 def main() -> int:
@@ -90,12 +92,12 @@ def main() -> int:
     parser.add_argument("--out", default="tests/fixtures/search", type=Path)
     args = parser.parse_args()
 
-    from personalscraper.cli_helpers import _build_app_context
+    from personalscraper.app.composition import build_app_context
     from personalscraper.conf.loader import load_config
     from personalscraper.config import Settings
 
     args.out.mkdir(parents=True, exist_ok=True)
-    context = _build_app_context(load_config(), Settings())
+    context = build_app_context(load_config(), Settings())
     try:
         for query, provider, endpoint, label in CAPTURES:
             payload = _fetch(context.provider_registry, query, provider, endpoint)

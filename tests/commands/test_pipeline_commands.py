@@ -435,10 +435,6 @@ class TestRunTrailerFailure:
                 "personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured",
                 return_value=False,
             ),
-            patch(
-                "personalscraper.api.notify.telegram.TelegramNotifier.is_configured",
-                return_value=False,
-            ),
         ):
             result = runner.invoke(app, ["run"])
         assert result.exit_code == 2

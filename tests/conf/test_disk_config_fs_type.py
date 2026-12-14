@@ -11,7 +11,7 @@ Covers Phase 4 of the multi-filesystem feature:
 """
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -87,10 +87,12 @@ class TestDispatcherCapabilityOverride:
 
         # Even if probe_mount would say "unknown", the override wins and the
         # probe is never invoked.  The single real call site is the lazy import
-        # inside ``resolve_capability`` (``_fs_probe.probe_mount``); when an
-        # override is set ``resolve_capability`` returns before that import, so
-        # ``assert_not_called`` still holds after the consistency refactor.
-        with patch("personalscraper.core.sqlite._fs_probe.probe_mount") as mock_probe:
+        # inside ``resolve_capability``, which binds the name re-exported by
+        # ``personalscraper.indexer._fs_probe`` at call time: that is the name to
+        # patch (patching ``core.sqlite._fs_probe`` leaves the mock inert, so
+        # ``assert_not_called`` would hold whatever the code does).  When an
+        # override is set ``resolve_capability`` returns before that import.
+        with patch("personalscraper.indexer._fs_probe.probe_mount") as mock_probe:
             mock_probe.return_value = None  # probe would say "unknown"
             cap = _resolve_disk_capability(disk)
 
@@ -109,13 +111,19 @@ class TestDispatcherCapabilityOverride:
             flags=frozenset({"local", "noatime"}),
         )
         # The single real call site is the lazy import inside
-        # ``resolve_capability`` — patch ``_fs_probe.probe_mount`` (not the
-        # dispatcher namespace, which no longer imports the symbol).
-        monkeypatch.setattr("personalscraper.core.sqlite._fs_probe.probe_mount", lambda _: fake_info)
+        # ``resolve_capability``, which binds the name re-exported by
+        # ``personalscraper.indexer._fs_probe`` at call time — patch that name
+        # (not ``core.sqlite._fs_probe``, nor the dispatcher namespace, which no
+        # longer imports the symbol). The mock must be asserted called: the
+        # unknown-fs fallback also equals ``NTFS_MACFUSE``, so a mock without
+        # effect would pass on a host whose real probe finds nothing.
+        probe = MagicMock(return_value=fake_info)
+        monkeypatch.setattr("personalscraper.indexer._fs_probe.probe_mount", probe)
 
         disk = DiskConfig(id="disk1", path=Path("/Volumes/Disk1"), categories=["movies"])
         cap = mod._resolve_disk_capability(disk)
         assert cap == NTFS_MACFUSE
+        probe.assert_called_once_with("/Volumes/Disk1")
 
     def test_unrecognised_override_rejected_at_config_load(self) -> None:
         """FIX-1: an unrecognised DiskConfig.fs_type fails loud at construction.

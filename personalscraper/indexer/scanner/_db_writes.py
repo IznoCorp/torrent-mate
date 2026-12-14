@@ -39,11 +39,15 @@ _INSERT_BATCH_SIZE: int = 5000
 # file: the old content hashes, the release it was linked to and its enrichment
 # stamp belong to the file that was retired, so they are dropped and recomputed
 # for the new one. Both sighting writes below share it (one guarantee, one SQL).
-# A live row's tier-1 drift is not judged here: incremental repairs it.
+# A live row keeps its release and its xxh3 hashes.
 _ANOTHER_FILE_UNDER_A_TOMBSTONE = (
     "media_file.deleted_at IS NOT NULL AND (media_file.size_bytes IS NOT excluded.size_bytes"
     " OR media_file.mtime_ns IS NOT excluded.mtime_ns)"
 )
+# Live or not, a row whose content changed is due for another enrichment. Its mtime cannot
+# say so: a copy carries its source's over, so the new file may be dated before the stamp,
+# and the next incremental finds tier 1 equal and repairs nothing.
+_ANOTHER_CONTENT = "(media_file.size_bytes IS NOT excluded.size_bytes OR media_file.oshash <> excluded.oshash)"
 _FILE_ROW_UPSERT_SQL = f"""
         INSERT INTO media_file (
             release_id, path_id, filename, size_bytes, mtime_ns, ctime_ns,
@@ -54,7 +58,10 @@ _FILE_ROW_UPSERT_SQL = f"""
             release_id = CASE WHEN {_ANOTHER_FILE_UNDER_A_TOMBSTONE} THEN NULL ELSE release_id END,
             xxh3_partial = CASE WHEN {_ANOTHER_FILE_UNDER_A_TOMBSTONE} THEN NULL ELSE xxh3_partial END,
             xxh3_full = CASE WHEN {_ANOTHER_FILE_UNDER_A_TOMBSTONE} THEN NULL ELSE xxh3_full END,
-            enriched_at = CASE WHEN {_ANOTHER_FILE_UNDER_A_TOMBSTONE} THEN NULL ELSE enriched_at END,
+            enriched_at = CASE
+                WHEN {_ANOTHER_FILE_UNDER_A_TOMBSTONE} OR {_ANOTHER_CONTENT} THEN NULL
+                ELSE enriched_at
+            END,
             size_bytes = excluded.size_bytes,
             mtime_ns = excluded.mtime_ns,
             ctime_ns = excluded.ctime_ns,
@@ -223,7 +230,8 @@ def _upsert_file_row(
     # — plus ``miss_strikes`` and ``deleted_at``, see below. The other columns
     # (release_id, xxh3_*, enriched_at) are intentionally preserved, save on a
     # tombstoned row whose tier 1 says it is another file
-    # (``_ANOTHER_FILE_UNDER_A_TOMBSTONE``).
+    # (``_ANOTHER_FILE_UNDER_A_TOMBSTONE``) and, for ``enriched_at``, on any row
+    # whose content changed (``_ANOTHER_CONTENT``).
     #
     # ``miss_strikes = 0`` because THIS CALL IS THE SIGHTING. Reaching here means
     # the walk stat'd the file and it is there, which is precisely the event both

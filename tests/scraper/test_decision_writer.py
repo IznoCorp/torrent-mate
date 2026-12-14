@@ -11,9 +11,8 @@ Covers the scenarios required by DESIGN §4 and sub-phase 1.3 plan:
 - ``dismiss`` → status dismissed, ``updated_at`` refreshed.
 - Fail-soft: a broken DB path never raises — the method logs a warning and returns.
 
-The DB is created from the **real** migration file
-``personalscraper/indexer/migrations/013_scrape_decision.sql`` via
-``executescript``, mirroring the ``test_pipeline_history.py`` convention.
+The DB is created from **every** real migration of
+``personalscraper/indexer/migrations/``, as the indexer leaves a library index.
 """
 
 from __future__ import annotations
@@ -25,16 +24,11 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.indexer.db import apply_migrations, open_db
+from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter
-
-# ---------------------------------------------------------------------------
-# Path to the real migration artefact
-# ---------------------------------------------------------------------------
-
-_MIGRATION_013 = (
-    Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations" / "013_scrape_decision.sql"
-)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -42,20 +36,13 @@ _MIGRATION_013 = (
 
 
 def _create_db(db_path: Path) -> None:
-    """Create a SQLite DB with the ``scrape_decision`` table from the real migration.
-
-    The migration 013 script inserts into ``schema_version``, so the helper
-    creates that table first, then runs the full migration via ``executescript``.
+    """Create a library index migrated to the latest version, ``scrape_decision`` included.
 
     Args:
         db_path: Path to the on-disk SQLite database file to create.
     """
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    apply_pragmas(conn)
-    conn.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY)")
-    conn.commit()
-    migration_sql = _MIGRATION_013.read_text(encoding="utf-8")
-    conn.executescript(migration_sql)
+    conn = open_db(db_path, event_bus=EventBus())
+    apply_migrations(conn, LIBRARY_MIGRATIONS_DIR)
     conn.close()
 
 
@@ -847,3 +834,23 @@ class TestDecisionWriterFailSoft:
             candidates_json="[]",
             run_uid="run-fs",
         )
+
+
+def test_upsert_writes_nothing_on_a_newer_store(tmp_path: Path) -> None:
+    """A ``library.db`` past the last library migration gets no decision row and keeps its version."""
+    db_path = tmp_path / "library.db"
+    _create_db(db_path)
+    newer = max(int(p.name.split("_")[0]) for p in LIBRARY_MIGRATIONS_DIR.glob("*.sql")) + 1
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(f"PRAGMA user_version = {newer}")
+    conn.close()
+
+    result = DecisionWriter(db_path).upsert(
+        tmp_path / "Some.Show", "tv", "Some Show", None, "pipeline", "[]", run_uid=None
+    )
+
+    assert result is None
+    with sqlite3.connect(str(db_path)) as check:
+        assert check.execute("SELECT COUNT(*) FROM scrape_decision").fetchone()[0] == 0
+        assert check.execute("PRAGMA user_version").fetchone()[0] == newer
+    check.close()

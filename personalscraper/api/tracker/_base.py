@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import TypeVar
 
 from personalscraper.api._contracts import ApiError
-from personalscraper.api._units import ByteSize
+from personalscraper.core.units import ByteSize
 
 T = TypeVar("T")
 
@@ -50,7 +50,7 @@ def wrap_parser_drift(provider: str, parse: Callable[[], T]) -> T:
         raise ApiError(
             provider=provider,
             http_status=0,
-            message=f"{provider} response shape drift while parsing search response: {exc!r}",
+            message=f"{provider} response shape drift while parsing the response: {exc!r}",
         ) from exc
 
 
@@ -60,7 +60,7 @@ class TrackerResult:
 
     Attributes:
         provider: Tracker provider name as the lowercase wire value
-            (e.g. "c411", "tr4ker"). This is the key used to look up the
+            (e.g. "c411", "v3x"). This is the key used to look up the
             matching transport in ``resolve_source``'s ``transports`` map.
         tracker_id: Provider-specific identifier for this torrent.
         title: Human-readable torrent title.
@@ -90,8 +90,8 @@ class TrackerResult:
             score ``field: "language"`` to prefer ``MULTI`` releases — a
             preference the codec-only ``audio`` field could never serve.
         tmdb_id: TMDB id when the tracker exposes it, else None. The generic
-            Torznab client maps the ``tmdbid`` attr (2026-07-28), so c411 and
-            tr4ker both populate this whenever their indexer publishes it —
+            Torznab client maps the ``tmdbid`` attr (2026-07-28), so every Torznab
+            client populates this whenever its indexer publishes it —
             which restores the TMDB identity hard-filter (the anti-remake
             guard) that lost its only producer when a legacy tracker was
             decommissioned. A
@@ -99,6 +99,15 @@ class TrackerResult:
             ONLY when the result AND the wanted item's ``media_ref`` both
             carry a TMDB id; either side ``None`` makes it a no-op, so an
             un-tagged release is never dropped for lack of an id.
+        tracker_ratio_state: Where this release's tracker's ratio stands against that
+            tracker's own economy — ``under_floor`` (below ``min_ratio``), ``under_target``
+            (below ``target_ratio``) or ``comfortable``; ``None`` when the tracker declares
+            no economy or no ratio was ever observed. Never set by a tracker client: the
+            grab orchestrator fills it before ``dedup()`` and ``rank()``
+            (``acquire/standing.py``), so a ranking criterion
+            ``{field: "tracker_ratio_state", values: {...}}`` scores it the way
+            ``provider`` is scored. ``None`` everywhere until a criterion names it,
+            and for a tracker with no ``ratio_state`` row.
     """
 
     provider: str
@@ -121,23 +130,30 @@ class TrackerResult:
     audio: str | None = None
     language: str | None = None
     tmdb_id: int | None = None
+    tracker_ratio_state: str | None = None
 
 
 @dataclass(frozen=True)
 class TrackerAccountStats:
-    """The account's standing AS THE TRACKER RECOGNISES IT (NE-DOIT-PAS-1) — never computed locally.
+    """The account's standing AS THE TRACKER RECOGNISES IT (NE-DOIT-PAS-1) — never a local estimate.
 
     Read from a tracker's own documented statistics endpoint only; a tracker that
     publishes none shows its ratio as UNKNOWN rather than a figure derived here.
+    The one exception is C411, which publishes volumes and no ratio field: its
+    client applies the site's own formula to the site's own totals.
 
     Attributes:
         provider: The tracker's wire name.
         uploaded: Total uploaded, as the tracker counts it.
         downloaded: Total downloaded, as the tracker counts it.
-        ratio: The tracker's own ratio figure; ``None`` when it publishes volumes but
-            no ratio — an absent figure stays absent, nothing divides the volumes.
+        ratio: The tracker's own ratio figure; ``None`` when it publishes none — an
+            absent figure stays absent, and nothing divides the volumes (C411 excepted,
+            see above).
         bonus: The tracker's bonus points / credits, when published.
         observed_at: When the tracker answered (epoch seconds, ``time.time()``).
+        infinite: ``True`` when the tracker's ratio is infinite (draupnirr's ``null``, C411's
+            total download of 0): ``ratio`` is then ``None``, and it is not an unknown one.
+        hnr_count: The account's hit-and-run count, when published.
     """
 
     provider: str
@@ -146,6 +162,8 @@ class TrackerAccountStats:
     ratio: float | None
     bonus: float | None
     observed_at: float
+    infinite: bool = False
+    hnr_count: int | None = None
 
 
 # NOTE — provider-ids feature, sub-phase 11.1 :
