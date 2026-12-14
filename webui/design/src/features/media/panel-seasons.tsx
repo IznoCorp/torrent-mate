@@ -27,6 +27,7 @@ import { episodeStateLabel } from "./format";
 import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
+import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 
@@ -97,12 +98,15 @@ function SeasonDetails({
   season,
   served,
   owns,
+  settling,
 }: {
   follow: Follow;
   season: Season;
   served: Served;
   /** Whether the library holds the medium. */
   owns: boolean;
+  /** Whether the season's tunnel just ended and its count is being read again (row 478). */
+  settling: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -194,7 +198,7 @@ function SeasonDetails({
         ) : null}{" "}
         {/* A shortfall is an episode that AIRED and is not held — never one
             of a medium nobody holds, nor of a count nobody knows. */}
-        {complete || !owns || rawAired === null ? null : (
+        {complete || !owns || rawAired === null || settling ? null : (
           <span className={chip({ tone: "warning" })} data-part="season/missing" data-tone="warning">
             {missing}{" "}
             {missing > 1 ? t("common.missingPlural") : t("common.missing")}
@@ -225,7 +229,7 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {complete || askedOnce || !takeOffered ? null : (
+      {complete || askedOnce || settling || !takeOffered ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
@@ -299,6 +303,8 @@ function SeasonsDrawn({
   owns: boolean;
 }) {
   const { follow, seasons } = block;
+  // THE SEASONS JUST FILED whose count is being read again: neither missing nor offered.
+  const settling = useSettlingSeasons(follow.title);
   const hasUpcoming = seasons.some((season) =>
     (catalogFor(served, season[0]) ?? []).some(
       (episode) => episode.airDate && episode.airDate > today(),
@@ -323,6 +329,7 @@ function SeasonsDrawn({
           season={season}
           served={served}
           owns={owns}
+          settling={settling.has(season[0])}
         />
       ))}
     </>
