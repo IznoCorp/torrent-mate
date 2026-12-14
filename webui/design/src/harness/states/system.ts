@@ -315,6 +315,15 @@ export function systemStates(): NamedState[] {
       () => openRun((run) => run.outcome === "error"),
     ],
     [
+      "run-detail-timed-out",
+      "Un passage — abandonné après l'attente du verrou (un code, des faits)",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunTimedOut(true);
+        openRun((run) => run.kind === "maintenance");
+      },
+    ],
+    [
       "run-detail-log",
       "Un passage — le journal brut déplié",
       () => {

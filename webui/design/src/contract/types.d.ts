@@ -2654,6 +2654,11 @@ export interface components {
          * @enum {string}
          */
         RunOutcome: "success" | "error" | "killed" | "running" | "paused";
+        /**
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
+         * @enum {string}
+         */
+        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout";
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
@@ -2743,8 +2748,14 @@ export interface components {
             command?: string | null;
             /** @description the steps as far as the run got, each with its status, its counts and its reasons; a step that failed is recorded `error` */
             steps: components["schemas"]["StepTiming"][];
-            /** @description the error as the run recorded it, verbatim */
+            /** @description the error as the run recorded it, verbatim: an exception's text, a child's output, or — for a failure the engine composed — the English line of the log. For such a failure the interface words `errorCode` with `errorParams`, never this line */
             error?: string | null;
+            /** @description the code of a failure the engine itself composed (a timeout), which the interface words in the reader's language; null for an exception, whose text is `error` */
+            errorCode?: components["schemas"]["RunErrorCode"] | null;
+            /** @description the facts `errorCode`'s words name (`seconds`, `step`); null without a code */
+            errorParams?: {
+                [key: string]: string | number | string[];
+            } | null;
             /** @description a maintenance run's options, as the run recorded them */
             optionsJson?: string | null;
             /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */

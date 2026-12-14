@@ -10,6 +10,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { diskName } from "./compose";
 
 type StepReason = Schemas["StepReason"];
+type RunDetail = Schemas["RunDetail"];
 
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
@@ -67,4 +68,19 @@ export function reasonInWords(reason: StepReason): string {
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
   return i18next.t(`reasons.${reason.code}`, { ...values, defaultValue: reason.code });
+}
+
+/**
+ * The failure a passage recorded, in the reader's words.
+ *
+ * A FAILURE THE ENGINE COMPOSED (a timeout) ARRIVES AS A CODE AND ITS FACTS, worded under
+ * `screens.run.errors`; the English line it keeps in `error` is the log's, never shown beside it.
+ * An exception's text is data and is shown as recorded.
+ *
+ * @param run The passage.
+ * @returns The failure in words; `null` when the passage recorded none.
+ */
+export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams">): string | null {
+  if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
+  return run.error ?? null;
 }
