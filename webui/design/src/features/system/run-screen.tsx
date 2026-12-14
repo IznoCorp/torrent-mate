@@ -17,7 +17,7 @@ import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Fragment, type ReactElement } from "react";
 import { useRun } from "./queries";
-import { reasonInWords } from "./reasons";
+import { reasonInWords, runErrorInWords } from "./reasons";
 import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
@@ -226,6 +226,7 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         }))
       : [];
   const duration = durationInWords(run.durationS, t);
+  const failure = runErrorInWords(run);
   const ended = passageOutcome(run) ?? { word: outcomeWord(run.outcome), tone: OUTCOME_TONE[RUNNING] };
   return (
     <>
@@ -259,15 +260,16 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         </span>
       </div>
 
-      {run.error ? (
+      {failure ? (
         // THE FAILURE IS LOUD, and whole: the reason is data, and cutting it
-        // short would be the interface deciding which part of it matters.
+        // short would be the interface deciding which part of it matters. One the
+        // engine composed is worded from its code; an exception's text is shown as recorded.
         <div role="alert">
           <h2 className={sectionHeading()} data-part="heading">
             {t("screens.run.error")}
           </h2>
           <p className={runError()} data-part="run/error">
-            {run.error}
+            {failure}
           </p>
         </div>
       ) : null}

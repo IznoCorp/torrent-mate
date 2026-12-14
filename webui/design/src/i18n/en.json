@@ -1264,6 +1264,11 @@
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
+      "errors": {
+        "queue_timeout": "Timed out: the pipeline lock stayed held for {{seconds}} s. Action abandoned, run it again.",
+        "requeue_timeout": "Timed out: the lock stayed busy through {{seconds}} s of retries. Action abandoned.",
+        "step_timeout": "Step {{step}} interrupted after {{seconds}} s."
+      },
       "options": "Options",
       "rawLog": "Raw log",
       "noLog": "Output not kept for this pass.",

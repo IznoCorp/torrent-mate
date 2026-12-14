@@ -6485,7 +6485,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.",
         "properties": {
           "command": {
             "anyOf": [
@@ -6534,6 +6534,43 @@
               }
             ],
             "title": "Error"
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorParams": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errorparams"
           },
           "kind": {
             "enum": [
@@ -6616,6 +6653,16 @@
         ],
         "title": "RunDetail",
         "type": "object"
+      },
+      "RunErrorCode": {
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language.",
+        "enum": [
+          "queue_timeout",
+          "requeue_timeout",
+          "step_timeout"
+        ],
+        "title": "RunErrorCode",
+        "type": "string"
       },
       "RunHistory": {
         "additionalProperties": false,

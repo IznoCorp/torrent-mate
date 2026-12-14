@@ -30,7 +30,7 @@ STATES = (
     "system", "system-outage", "system-loading", "system-error", "system-services-unavailable",
     "system-disks-unavailable", "system-index-unavailable", "system-dependencies-unavailable",
     "levers-running", "runs-list", "runs-empty", "runs-degraded", "watch-running",
-    "run-detail", "run-detail-running", "run-detail-failed", "run-detail-log", "run-detail-no-log",
+    "run-detail", "run-detail-running", "run-detail-failed", "run-detail-timed-out", "run-detail-log", "run-detail-no-log",
     "run-detail-maintenance", "run-not-found",
     "maintenance", "maintenance-topic", "maintenance-loading",
 )

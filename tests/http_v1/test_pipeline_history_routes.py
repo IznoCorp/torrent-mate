@@ -58,6 +58,8 @@ def _row(
     options_json: str | None = None,
     error: str | None = None,
     output_tail: str | None = None,
+    error_code: str | None = None,
+    error_params: str | None = None,
 ) -> None:
     """Insert one ``pipeline_run`` row, ended 10 s after its start unless it still runs.
 
@@ -72,13 +74,16 @@ def _row(
         options_json: Its options.
         error: Its recorded error.
         output_tail: Its output's tail.
+        error_code: The code of a failure the engine composed.
+        error_params: That code's facts, as a JSON object.
     """
     ended_at = None if outcome == "running" else started_at + 10
     conn = sqlite3.connect(db_path)
     try:
         conn.execute(
             "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, error,"
-            " kind, command, options_json, output_tail) VALUES (?, 'web', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " kind, command, options_json, output_tail, error_code, error_params)"
+            " VALUES (?, 'web', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 uid,
                 started_at,
@@ -90,6 +95,8 @@ def _row(
                 command,
                 options_json,
                 output_tail,
+                error_code,
+                error_params,
             ),
         )
         conn.commit()
@@ -339,6 +346,45 @@ class TestReadOneRun:
         # A count stays an integer: the interface words « 3 », never « 3.0 ».
         assert '"params":{"count":3}' in response.text
         assert (clean["startedAt"], clean["endedAt"], clean["elapsedS"], clean["reasons"]) == (None, None, None, None)
+
+    def test_a_failure_the_engine_composed_is_a_code_with_its_facts(
+        self, v1_client: Callable[..., TestClient], library: Path
+    ) -> None:
+        """The interface words ``errorCode`` and ``errorParams``; ``error`` is the English line of the log."""
+        _row(
+            library,
+            "timed-out",
+            outcome="error",
+            kind="maintenance",
+            command="library-gc",
+            error="Step library-gc interrupted after 600s",
+            error_code="step_timeout",
+            error_params='{"step": "library-gc", "seconds": 600}',
+        )
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history/timed-out").json()
+
+        assert body["errorCode"] == "step_timeout"
+        assert body["errorParams"] == {"step": "library-gc", "seconds": 600}
+        assert body["error"] == "Step library-gc interrupted after 600s"
+
+    def test_an_exception_has_no_code(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """An exception's text stays in ``error`` verbatim; the code and its facts are ``null``."""
+        _row(library, "raised", outcome="error", kind="maintenance", command="library-gc", error="OSError: boom")
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history/raised").json()
+
+        assert (body["error"], body["errorCode"], body["errorParams"]) == ("OSError: boom", None, None)
+
+    def test_a_code_no_reader_knows_is_served_as_none(
+        self, v1_client: Callable[..., TestClient], library: Path
+    ) -> None:
+        """A row written by a newer build does not fail the read: its code is left out, its text stays."""
+        _row(library, "newer", outcome="error", error="Some line", error_code="no_such_code", error_params="{}")
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history/newer").json()
+
+        assert (body["error"], body["errorCode"], body["errorParams"]) == ("Some line", None, None)
 
     def test_an_unknown_run_is_not_found(self, v1_client: Callable[..., TestClient], library: Path) -> None:
         """404, with the code of an address nothing answers."""

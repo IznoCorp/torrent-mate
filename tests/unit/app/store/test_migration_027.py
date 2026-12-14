@@ -20,6 +20,24 @@ from personalscraper.core.sqlite import apply_migrations, open_db
 _VERSION = 27
 
 
+def _scripts_up_to(tmp_path: Path, version: int) -> Path:
+    """Copy the shipped migration scripts numbered at or below *version* into a scratch directory.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        version: The last script to copy.
+
+    Returns:
+        The directory holding the copies.
+    """
+    scripts = tmp_path / f"scripts-{version}"
+    scripts.mkdir()
+    for script in _MIGRATIONS_DIR.glob("*.sql"):
+        if int(script.name.split("_", 1)[0]) <= version:
+            shutil.copy(script, scripts / script.name)
+    return scripts
+
+
 def _store_at(tmp_path: Path, version: int) -> sqlite3.Connection:
     """Migrate a new ``app.db`` up to *version* only.
 
@@ -30,13 +48,8 @@ def _store_at(tmp_path: Path, version: int) -> sqlite3.Connection:
     Returns:
         The open connection.
     """
-    scripts = tmp_path / f"scripts-{version}"
-    scripts.mkdir()
-    for script in _MIGRATIONS_DIR.glob("*.sql"):
-        if int(script.name.split("_", 1)[0]) <= version:
-            shutil.copy(script, scripts / script.name)
     conn = open_db(tmp_path / "app.db")
-    apply_migrations(conn, scripts)
+    apply_migrations(conn, _scripts_up_to(tmp_path, version))
     return conn
 
 
@@ -94,7 +107,7 @@ def test_a_026_store_keeps_its_rows_and_gains_the_three_tables(tmp_path: Path) -
     before = _tables(conn)
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 26
 
-    apply_migrations(conn, _MIGRATIONS_DIR)
+    apply_migrations(conn, _scripts_up_to(tmp_path, _VERSION))
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == _VERSION
     assert _tables(conn) - before == {"pipeline_run", "scrape_decision", "destructive_op"}
@@ -104,9 +117,11 @@ def test_a_026_store_keeps_its_rows_and_gains_the_three_tables(tmp_path: Path) -
     conn.close()
 
 
-def test_pipeline_run_has_the_columns_the_library_chain_ended_on(store: sqlite3.Connection) -> None:
-    """A run keeps every column it had: 011, 012 (maintenance) and 016's open-run index."""
+def test_pipeline_run_has_the_columns_the_library_chain_ended_on(tmp_path: Path) -> None:
+    """A run keeps every column it had: 011, 012 (maintenance) and 016's open-run index (the store at 027)."""
+    store = _store_at(tmp_path, _VERSION)
     columns = _columns(store, "pipeline_run")
+    store.close()
 
     assert set(columns) == {
         "id",
