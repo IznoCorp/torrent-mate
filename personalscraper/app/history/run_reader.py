@@ -476,16 +476,21 @@ class RunHistoryIndex:
             The reader; its connection can take no writer lock.
 
         Raises:
-            RunHistoryUnavailable: When ``app.db`` is absent, cannot be opened, is not a database or holds no
-                ``pipeline_run`` table; the ``sqlite3.Error`` is its cause.
+            RunHistoryUnavailable: When ``app.db`` is not a path, is absent, cannot be opened, is not a
+                database or holds no ``pipeline_run`` table; the ``sqlite3.Error`` is its cause.
         """
+        if not isinstance(self._db_path, Path):  # a configuration double: no file is made out of its text
+            raise RunHistoryUnavailable("the app store's file is not a path")
         try:
             conn = connect_read_only(self._db_path, isolation_level=None, check_same_thread=False)
         except sqlite3.Error as exc:
             raise RunHistoryUnavailable(str(exc)) from exc
         try:
             conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
-            conn.execute("SELECT 1 FROM pipeline_run LIMIT 1").fetchone()
+            # The table list is read, not the table: a page then costs the one statement it is.
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "pipeline_run" not in tables:
+                raise sqlite3.OperationalError("no such table: pipeline_run")
         except sqlite3.Error as exc:
             conn.close()
             raise RunHistoryUnavailable(str(exc)) from exc

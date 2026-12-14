@@ -73,21 +73,58 @@ def _at_head(db_path: Path) -> bool:
 
     Raises:
         SqliteSchemaNewerError: The store is newer than the code: refused on this read-only probe.
+        AppStoreUnavailable: The file is no database (it is left untouched).
     """
     if not db_path.exists():
         return False
     try:
         conn = connect_read_only(db_path)
-    except sqlite3.Error:
-        return False
+    except sqlite3.OperationalError:
+        return False  # busy or not yet readable: the migration lock decides
+    except sqlite3.DatabaseError as exc:
+        raise _not_a_store(db_path, exc) from exc
     try:
         refuse_newer_schema(conn, APP_MIGRATIONS_DIR)
         version: int = conn.execute("PRAGMA user_version").fetchone()[0]
         return version == _head()
-    except sqlite3.Error:
+    except sqlite3.OperationalError:
         return False
+    except sqlite3.DatabaseError as exc:
+        raise _not_a_store(db_path, exc) from exc
     finally:
         conn.close()
+
+
+def _not_a_store(db_path: Path, cause: sqlite3.Error) -> AppStoreUnavailable:
+    """Name the refusal of a file that is no database: it is left where it is, never quarantined by a writer.
+
+    Moving the operator's ``app.db`` aside is the application's decision at its own boot, not an engine
+    writer's on a failed write.
+
+    Args:
+        db_path: The file.
+        cause: What SQLite said.
+
+    Returns:
+        The error to raise.
+    """
+    return AppStoreUnavailable(f"{db_path} is not a readable app store: {cause}")
+
+
+def _require_path(db_path: object) -> None:
+    """Refuse anything but a path before a lock or a file is made out of it.
+
+    A configuration double hands a mock where a path is expected; its text would otherwise name a lock
+    file and a database in the working directory.
+
+    Args:
+        db_path: What was given as the store's file.
+
+    Raises:
+        AppStoreUnavailable: *db_path* is not a :class:`~pathlib.Path`.
+    """
+    if not isinstance(db_path, Path):
+        raise AppStoreUnavailable(f"the app store's file is not a path: {type(db_path).__name__}")
 
 
 def ensure_app_schema(db_path: Path) -> None:
@@ -101,10 +138,12 @@ def ensure_app_schema(db_path: Path) -> None:
         db_path: The ``app`` store's file, from ``Config.app_db_path``.
 
     Raises:
+        AppStoreUnavailable: *db_path* is not a path.
         SqliteLockError: The brief migration lock could not be taken in time.
         SqliteMigrationError: A pending script failed.
         SqliteSchemaNewerError: The store's schema is newer than the code's.
     """
+    _require_path(db_path)
     if _at_head(db_path):
         return
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -135,9 +174,10 @@ def connect_for_write(db_path: Path) -> sqlite3.Connection:
         An open autocommit connection, with the newer-schema guard and the PRAGMAs applied.
 
     Raises:
-        AppStoreUnavailable: The store is missing or older and could not be ensured.
+        AppStoreUnavailable: *db_path* is not a path, or the store is missing or older and could not be ensured.
         sqlite3.Error: The file cannot be opened.
     """
+    _require_path(db_path)
     if not db_path.exists() or db_path not in _AT_HEAD:
         if db_path in _UNENSURABLE:
             raise AppStoreUnavailable(str(db_path))

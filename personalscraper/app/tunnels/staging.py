@@ -823,6 +823,8 @@ class StagedMedia:
         if staged.entry.role is not None or file_type in _TERMINAL_FILE_TYPES:
             raise NotEnqueueable(f"staged medium {media_id} is not one a decision resolves")
         if file_type in _MEDIA_FILE_TYPES:
+            if not journal_reachable(db_path):  # nothing to file the decision in: no search is wasted on it
+                raise LibraryUnavailable("the app database does not answer")
             return file_type, folder, title, year
         if media_kind is None:
             raise KindRequired(f"staged medium {media_id} is unsorted: name its kind")

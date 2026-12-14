@@ -10,7 +10,8 @@
 --     medium is told by its provider ids, never by its title, and two films of the same title and
 --     year are two rows (K2);
 --   * ``_migration_007_changes``, the scratch table of one data migration, is gone;
---   * ``schema_version`` holds the one row of the baseline.
+--   * ``schema_version`` holds a row for every number up to the baseline's, as the chain it replaces
+--     left it: the audit table stays one row per version, whatever built the store.
 --
 -- A store that is neither empty nor at 19 is refused (``core/sqlite/_baseline.py``), never
 -- half-written: the scan rebuilds it.
@@ -292,7 +293,8 @@ CREATE INDEX idx_file_deleted ON media_file(deleted_at) WHERE deleted_at IS NOT 
 
 CREATE INDEX idx_file_enrich_pending ON media_file(enriched_at) WHERE enriched_at IS NULL AND deleted_at IS NULL;
 
-INSERT INTO schema_version (version) VALUES (19);
+INSERT INTO schema_version (version)
+VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12), (13), (14), (15), (16), (17), (18), (19);
 PRAGMA user_version = 19;
 
 COMMIT;

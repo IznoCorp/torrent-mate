@@ -127,11 +127,14 @@ class PipelineRunWriter:
 
         Raises:
             _DbMissing: The DB file does not exist and could not be ensured.
-            sqlite3.Error: The DB cannot be opened.
+            sqlite3.Error: The DB cannot be opened or used (:class:`~personalscraper.core.app_store.AppStoreUnavailable`
+                is one).
         """
         try:
             return connect_for_write(self._db_path)
         except AppStoreUnavailable as exc:
+            if self._db_path.exists():
+                raise  # a file that cannot be used is a failure of the write, logged as such by the caller
             raise _DbMissing(str(self._db_path)) from exc
 
     # ------------------------------------------------------------------

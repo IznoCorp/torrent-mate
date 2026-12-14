@@ -626,10 +626,10 @@ class EngineKernels:
         """
         from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415 — the service loads here
 
-        db_path = self._library_db()
+        db_path = self._app_db()
         return DecisionRecords(db_path) if db_path is not None else None
 
-    def _library_db(self) -> Path | None:
+    def _app_db(self) -> Path | None:
         """``app.db``, where the decisions are read and written.
 
         Returns:
@@ -650,7 +650,7 @@ class EngineKernels:
         """
         from personalscraper.scraper.run import record_engine_decision  # noqa: PLC0415 — the engine loads here
 
-        db_path = self._library_db()
+        db_path = self._app_db()
         if db_path is not None:
             record_engine_decision(folder, result, db_path)
 
@@ -693,7 +693,7 @@ class EngineKernels:
         """
         from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
 
-        db_path = self._library_db()
+        db_path = self._app_db()
         if db_path is not None and renamed != folder:
             DecisionWriter(db_path).follow(folder, renamed)
 

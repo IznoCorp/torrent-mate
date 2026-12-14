@@ -560,7 +560,7 @@ def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool)
 
     Args:
         results: The scrape results, in scrape order.
-        config: Loaded config locating the library index and the acquire store.
+        config: Loaded config locating the app store (the decisions) and the acquire store.
         dry_run: A preview writes nothing.
     """
     # Enqueue ambiguous / mid-band / below-threshold items into the
@@ -572,11 +572,11 @@ def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool)
     # identically but the standing operator rule is "always --dry-run first",
     # so persisting rows / flipping pending→superseded during a preview would
     # mutate durable state before the operator approved the real run.
-    db_path = config.indexer.db_path
+    db_path = config.app_db_path
     if dry_run:
         log.debug("scrape_arbiter_skip_dry_run", reason="dry-run does not mutate the decision queue")
     elif not isinstance(db_path, Path):
-        log.debug("scrape_arbiter_skip_no_db", reason="indexer.db_path is not a Path")
+        log.debug("scrape_arbiter_skip_no_db", reason="the app store's path is not a Path")
     else:
         from personalscraper.core.event_bus import current_correlation_id
         from personalscraper.scraper.decision_writer import DecisionWriter
@@ -789,7 +789,7 @@ def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) ->
     Args:
         folder: The folder as it was scraped, before any rename (the decision's key).
         result: The scrape's result.
-        db_path: ``library.db``.
+        db_path: ``app.db`` (``Config.app_db_path``), where the decisions live.
     """
     from personalscraper.scraper.decision_candidate import DecisionCandidate
     from personalscraper.scraper.decision_writer import DecisionWriter

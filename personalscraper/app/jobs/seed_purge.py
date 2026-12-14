@@ -95,7 +95,7 @@ def run(
         max_purged: The most torrents this run deletes.
         step_boundary: Opens the context; ``None`` opens ``per_step_boundary``.
         purge: The purge itself.
-        resolve_store: Names the library store the journal is written in.
+        resolve_store: Names the ``app`` store the journal is written in.
         on_refusal: Told why the purge did not run, in words.
         on_report: Told every decision, then how many were purged and kept.
 
@@ -115,7 +115,7 @@ def run(
         return refused(outside, 2)
     # No purge without its journal: checked before the client is built, dry run included,
     # so the operator's dry run shows the refusal a real run would meet.
-    app_db = config.app_db_path
+    app_db = resolve_store(config.paths.data_dir, StoreName.APP, current_environment())
     if not journal_reachable(app_db):
         log.error("seed_purge_no_journal", db_path=str(app_db))
         return refused(t("cli_acquisition.seed.purge.no_journal", path=str(app_db)), 2)

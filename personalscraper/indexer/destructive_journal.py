@@ -156,7 +156,9 @@ def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
         ``run_uid``), newest first. Empty on any error or missing table.
     """
     try:
-        conn = sqlite3.connect(str(db_path), isolation_level=None)
+        if not db_path.exists():
+            return []  # no store holds no line; a read never creates the file
+        conn = connect_read_only(db_path, isolation_level=None)
         try:
             apply_pragmas(conn)
             conn.row_factory = sqlite3.Row
