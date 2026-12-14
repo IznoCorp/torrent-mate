@@ -28,12 +28,13 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
 
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
-from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE, record_destruction
+from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import parse_title_year
@@ -264,6 +265,7 @@ def validate_library(
     deletions: list[str] | None = None,
     unread: list[Unread] | None = None,
     run_uid: str | None = None,
+    journal: DestructionPort | None = None,
 ) -> LibraryValidationResult:
     """Validate all library items on storage disks.
 
@@ -285,10 +287,17 @@ def validate_library(
         unread: When given, receives the disks and folders the walk could not read.
         run_uid: The ``pipeline_run`` uid of the run that asked the fixes, written on every journal
             row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
+        journal: The destructive journal, given by the composition root, that an applied fix is recorded in;
+            ``None`` only for a report that applies nothing.
 
     Returns:
         LibraryValidationResult with per-item validation status.
+
+    Raises:
+        ValueError: *fix* and *apply* without a *journal*: a deletion or a rename must leave its trace.
     """
+    if fix and apply and journal is None:
+        raise ValueError("an applied fix is journalled: it needs the destructive journal")
     from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk
 
     patterns = NamingPatterns()
@@ -399,11 +408,10 @@ def validate_library(
                             if not fix or not actions:
                                 continue
                             fixes_applied.extend(a.description for a in actions)
-                            journal_db = config.app_db_path
                             if apply and c.name == "no_empty_dirs":
+                                assert journal is not None  # checked at entry: an applied fix is journalled
                                 for a in actions:
-                                    record_destruction(
-                                        journal_db,
+                                    journal.record(
                                         op=OP_DELETE,
                                         path=a.old_path,
                                         actor="maintenance",
@@ -412,9 +420,9 @@ def validate_library(
                                     )
                             # The other two fixes rename; a rename left undone yields no action.
                             elif apply:
+                                assert journal is not None  # checked at entry
                                 for a in actions:
-                                    record_destruction(
-                                        journal_db,
+                                    journal.record(
                                         op=OP_MOVE,
                                         path=a.old_path,
                                         actor="maintenance",

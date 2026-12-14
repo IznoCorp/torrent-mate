@@ -73,7 +73,7 @@ class TestReapStaleRuns:
         """The orphan of the Sunday 04:29:58 SIGKILL: closed ``killed``, ended where it started."""
         _add(db, "orphan", pid=DEAD_PID, started_at=1000.0)
 
-        reaped = reap_stale_runs(db, pid_alive=_alive({LIVE_PID}))
+        reaped = reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive({LIVE_PID}))
 
         assert reaped == [ReapedRun(run_uid="orphan", pid=DEAD_PID)]
         row = _row(db, "orphan")
@@ -86,7 +86,7 @@ class TestReapStaleRuns:
         steps = [{"name": "scan", "ended_at": 1500.0}, {"name": "enrich", "ended_at": 1800.0}]
         _add(db, "found-late", pid=DEAD_PID, started_at=1000.0, steps=steps)
 
-        reap_stale_runs(db, pid_alive=_alive(set()))
+        reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive(set()))
 
         assert _row(db, "found-late")["ended_at"] == 1800.0
 
@@ -94,21 +94,21 @@ class TestReapStaleRuns:
         """A run in flight is not touched."""
         _add(db, "in-flight", pid=LIVE_PID)
 
-        assert reap_stale_runs(db, pid_alive=_alive({LIVE_PID})) == []
+        assert reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive({LIVE_PID})) == []
         assert _row(db, "in-flight")["outcome"] == "running"
 
     def test_a_row_naming_no_pid_is_left_to_its_owner(self, db: Path) -> None:
         """A web-reserved row not yet claimed by a runner names no pid: not ours to close."""
         _add(db, "reserved", pid=None)
 
-        assert reap_stale_runs(db, pid_alive=_alive(set())) == []
+        assert reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive(set())) == []
         assert _row(db, "reserved")["outcome"] == "running"
 
     def test_a_finished_row_is_never_rewritten(self, db: Path) -> None:
         """What the process recorded itself stands, dead pid or not."""
         _add(db, "done", pid=DEAD_PID, outcome="success", ended_at=1200.0)
 
-        assert reap_stale_runs(db, pid_alive=_alive(set())) == []
+        assert reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive(set())) == []
         row = _row(db, "done")
         assert (row["outcome"], row["ended_at"]) == ("success", 1200.0)
 
@@ -118,7 +118,7 @@ class TestReapStaleRuns:
             _add(db, f"orphan-{index}", pid=DEAD_PID + index)
         _add(db, "alive", pid=LIVE_PID)
 
-        reaped = reap_stale_runs(db, pid_alive=_alive({LIVE_PID}))
+        reaped = reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive({LIVE_PID}))
 
         assert [r.run_uid for r in reaped] == ["orphan-0", "orphan-1", "orphan-2"]
         assert _row(db, "alive")["outcome"] == "running"
@@ -126,15 +126,15 @@ class TestReapStaleRuns:
     def test_a_second_sweep_has_nothing_left_to_close(self, db: Path) -> None:
         """Idempotent."""
         _add(db, "orphan", pid=DEAD_PID)
-        reap_stale_runs(db, pid_alive=_alive(set()))
+        reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive(set()))
 
-        assert reap_stale_runs(db, pid_alive=_alive(set())) == []
+        assert reap_stale_runs(PipelineRunWriter(db), pid_alive=_alive(set())) == []
 
     def test_a_missing_store_is_not_created_nor_raised_on(self, tmp_path: Path) -> None:
         """No app.db (fresh clone, tests): nothing to do, no empty file left behind."""
         missing = tmp_path / "nope.db"
 
-        assert reap_stale_runs(missing, pid_alive=_alive(set())) == []
+        assert reap_stale_runs(PipelineRunWriter(missing), pid_alive=_alive(set())) == []
         assert not missing.exists()
 
     def test_a_store_without_the_table_is_fail_soft(self, tmp_path: Path) -> None:
@@ -142,7 +142,7 @@ class TestReapStaleRuns:
         bare = tmp_path / "bare.db"
         sqlite3.connect(str(bare)).close()
 
-        assert reap_stale_runs(bare, pid_alive=_alive(set())) == []
+        assert reap_stale_runs(PipelineRunWriter(bare), pid_alive=_alive(set())) == []
 
     def test_the_default_probe_sees_this_very_process_as_alive(self, db: Path) -> None:
         """``os.kill(pid, 0)`` on the test process: alive, so its row stays."""
@@ -150,7 +150,7 @@ class TestReapStaleRuns:
 
         _add(db, "mine", pid=os.getpid())
 
-        assert reap_stale_runs(db) == []
+        assert reap_stale_runs(PipelineRunWriter(db)) == []
         assert _row(db, "mine")["outcome"] == "running"
 
 

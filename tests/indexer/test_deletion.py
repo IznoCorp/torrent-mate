@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,7 +11,11 @@ import personalscraper.indexer.deletion as deletion
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.delete_permit import PermitDecision, veto
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder
-from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent, record_destruction
+from personalscraper.indexer.destructive_journal import (
+    OP_DELETE,
+    AppDestructionJournal,
+    list_recent,
+)
 
 
 class _Veto:
@@ -31,7 +36,12 @@ def test_dry_run_measures_and_keeps_folder(tmp_path: Path) -> None:
     """A dry run measures the folder and deletes nothing."""
     folder = _folder(tmp_path)
     res = delete_media_folder(
-        folder, db_path=tmp_path / "x.db", journal_db=tmp_path / "x.db", actor="t", label="l", dry_run=True
+        folder,
+        db_path=tmp_path / "x.db",
+        journal=AppDestructionJournal(tmp_path / "x.db"),
+        actor="t",
+        label="l",
+        dry_run=True,
     )
     assert res.outcome is DeleteOutcome.DELETED
     assert (res.size_bytes, res.deleted_count) == (5, 1)
@@ -42,7 +52,11 @@ def test_delete_removes_folder_without_journal_db(tmp_path: Path) -> None:
     """A missing journal DB never blocks the deletion."""
     folder = _folder(tmp_path)
     res = delete_media_folder(
-        folder, db_path=tmp_path / "missing.db", journal_db=tmp_path / "missing.db", actor="t", label="l"
+        folder,
+        db_path=tmp_path / "missing.db",
+        journal=AppDestructionJournal(tmp_path / "missing.db"),
+        actor="t",
+        label="l",
     )
     assert res.outcome is DeleteOutcome.DELETED
     assert not folder.exists()
@@ -52,7 +66,12 @@ def test_veto_keeps_folder(tmp_path: Path) -> None:
     """A vetoed deletion leaves the folder in place."""
     folder = _folder(tmp_path)
     res = delete_media_folder(
-        folder, db_path=tmp_path / "x.db", journal_db=tmp_path / "x.db", actor="t", label="l", permit=_Veto()
+        folder,
+        db_path=tmp_path / "x.db",
+        journal=AppDestructionJournal(tmp_path / "x.db"),
+        actor="t",
+        label="l",
+        permit=_Veto(),
     )
     assert res.outcome is DeleteOutcome.VETOED
     assert folder.exists()
@@ -61,7 +80,11 @@ def test_veto_keeps_folder(tmp_path: Path) -> None:
 def test_failure_reports_error(tmp_path: Path) -> None:
     """A removal that raises is reported as FAILED with its error."""
     res = delete_media_folder(
-        tmp_path / "absent", db_path=tmp_path / "x.db", journal_db=tmp_path / "x.db", actor="t", label="l"
+        tmp_path / "absent",
+        db_path=tmp_path / "x.db",
+        journal=AppDestructionJournal(tmp_path / "x.db"),
+        actor="t",
+        label="l",
     )
     assert res.outcome is DeleteOutcome.FAILED
     assert res.error
@@ -81,17 +104,54 @@ class _Spies:
         self.journal: list[dict[str, object]] = []
         self.published: list[tuple[Path, str, Path]] = []
 
+    def journal_for(self, db_path: Path) -> _SpyJournal:
+        """Give the primitive a journal over *db_path* that also notes each line it is told.
+
+        Args:
+            db_path: The ``app`` store the lines are really written to.
+
+        Returns:
+            The spying port.
+        """
+        return _SpyJournal(AppDestructionJournal(db_path), self.journal)
+
+
+class _SpyJournal:
+    """A :class:`~personalscraper.core.destruction_port.DestructionPort` that notes each line and still writes it."""
+
+    def __init__(self, real: AppDestructionJournal, seen: list[dict[str, object]]) -> None:
+        """Wrap the real journal.
+
+        Args:
+            real: The journal that really writes.
+            seen: Where each recorded line is noted.
+        """
+        self._real = real
+        self._seen = seen
+
+    def record(self, **kwargs: Any) -> None:
+        """Note the line, then write it.
+
+        Args:
+            **kwargs: The journal's keyword arguments.
+        """
+        self._seen.append(kwargs)
+        self._real.record(**kwargs)
+
+    def reachable(self) -> bool:
+        """Say whether the real journal answers.
+
+        Returns:
+            The real journal's answer.
+        """
+        return self._real.reachable()
+
 
 @pytest.fixture
 def spies(monkeypatch: pytest.MonkeyPatch) -> _Spies:
-    """Spy on the journal (still writing for real) and the outbox publish."""
+    """Spy on the outbox publish; the journal it hands out still writes for real."""
     spy = _Spies()
 
-    def journal(db_path: Path, **kwargs: object) -> None:
-        spy.journal.append(kwargs)
-        record_destruction(db_path, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(deletion, "record_destruction", journal)
     monkeypatch.setattr(deletion, "_publish_deleted", lambda *args: spy.published.append(args))
     return spy
 
@@ -101,7 +161,12 @@ def test_deleted_writes_one_journal_row(tmp_path: Path, spies: _Spies) -> None:
     folder = _folder(tmp_path)
     db_path = _journal_db(tmp_path)
     res = delete_media_folder(
-        folder, db_path=db_path, journal_db=db_path, actor="disk-clean", label=".actors", run_uid="run-1"
+        folder,
+        db_path=db_path,
+        journal=spies.journal_for(db_path),
+        actor="disk-clean",
+        label=".actors",
+        run_uid="run-1",
     )
     assert res.outcome is DeleteOutcome.DELETED
     rows = list_recent(db_path)
@@ -118,14 +183,16 @@ def test_deleted_publishes_outbox_event(tmp_path: Path, spies: _Spies) -> None:
     """A real deletion publishes exactly one outbox event for the removed path."""
     folder = _folder(tmp_path)
     db_path = _journal_db(tmp_path)
-    delete_media_folder(folder, db_path=db_path, journal_db=db_path, actor="t", label="l")
+    delete_media_folder(folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l")
     assert spies.published == [(folder, "l", db_path)]
 
 
 def test_dry_run_neither_journals_nor_publishes(tmp_path: Path, spies: _Spies) -> None:
     """A dry run leaves no journal row and publishes nothing."""
     db_path = _journal_db(tmp_path)
-    delete_media_folder(_folder(tmp_path), db_path=db_path, journal_db=db_path, actor="t", label="l", dry_run=True)
+    delete_media_folder(
+        _folder(tmp_path), db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l", dry_run=True
+    )
     assert spies.journal == []
     assert spies.published == []
     assert list_recent(db_path) == []
@@ -134,7 +201,9 @@ def test_dry_run_neither_journals_nor_publishes(tmp_path: Path, spies: _Spies) -
 def test_veto_neither_journals_nor_publishes(tmp_path: Path, spies: _Spies) -> None:
     """A vetoed deletion leaves no journal row and publishes nothing."""
     db_path = _journal_db(tmp_path)
-    delete_media_folder(_folder(tmp_path), db_path=db_path, journal_db=db_path, actor="t", label="l", permit=_Veto())
+    delete_media_folder(
+        _folder(tmp_path), db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l", permit=_Veto()
+    )
     assert spies.journal == []
     assert spies.published == []
     assert list_recent(db_path) == []
@@ -143,7 +212,9 @@ def test_veto_neither_journals_nor_publishes(tmp_path: Path, spies: _Spies) -> N
 def test_failure_neither_journals_nor_publishes(tmp_path: Path, spies: _Spies) -> None:
     """A failed removal leaves no journal row and publishes nothing."""
     db_path = _journal_db(tmp_path)
-    res = delete_media_folder(tmp_path / "absent", db_path=db_path, journal_db=db_path, actor="t", label="l")
+    res = delete_media_folder(
+        tmp_path / "absent", db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l"
+    )
     assert res.outcome is DeleteOutcome.FAILED
     assert spies.journal == []
     assert spies.published == []
@@ -165,7 +236,9 @@ def test_staging_refuses_a_folder_outside_the_preprod_roots(
     folder = _folder(tmp_path)
     db_path = _journal_db(tmp_path)
     with pytest.raises(SandboxGuardError):
-        delete_media_folder(folder, db_path=db_path, journal_db=db_path, actor="t", label="l", config=config)
+        delete_media_folder(
+            folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l", config=config
+        )
     assert folder.exists()
     assert list_recent(db_path) == []
     assert spies.journal == []
@@ -186,7 +259,12 @@ def test_staging_deletes_a_folder_inside_a_preprod_root(
     folder = disk / "Movie (2024)"
     folder.mkdir()
     res = delete_media_folder(
-        folder, db_path=_journal_db(tmp_path), journal_db=_journal_db(tmp_path), actor="t", label="l", config=config
+        folder,
+        db_path=_journal_db(tmp_path),
+        journal=spies.journal_for(_journal_db(tmp_path)),
+        actor="t",
+        label="l",
+        config=config,
     )
     assert res.outcome is DeleteOutcome.DELETED
     assert not folder.exists()
@@ -207,7 +285,9 @@ def test_dev_refuses_a_folder_outside_the_dev_roots(
     folder = _folder(tmp_path)
     db_path = _journal_db(tmp_path)
     with pytest.raises(SandboxGuardError):
-        delete_media_folder(folder, db_path=db_path, journal_db=db_path, actor="t", label="l", config=config)
+        delete_media_folder(
+            folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l", config=config
+        )
     assert folder.exists()
     assert list_recent(db_path) == []
     assert spies.journal == []
@@ -219,7 +299,11 @@ def test_prod_unchanged_deletes_without_a_config(tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
     folder = _folder(tmp_path)
     res = delete_media_folder(
-        folder, db_path=_journal_db(tmp_path), journal_db=_journal_db(tmp_path), actor="t", label="l"
+        folder,
+        db_path=_journal_db(tmp_path),
+        journal=AppDestructionJournal(_journal_db(tmp_path)),
+        actor="t",
+        label="l",
     )
     assert res.outcome is DeleteOutcome.DELETED
     assert not folder.exists()
@@ -232,5 +316,7 @@ def test_staging_without_a_config_refuses(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
     folder = _folder(tmp_path)
     with pytest.raises(SandboxGuardError):
-        delete_media_folder(folder, db_path=tmp_path / "x.db", journal_db=tmp_path / "x.db", actor="t", label="l")
+        delete_media_folder(
+            folder, db_path=tmp_path / "x.db", journal=AppDestructionJournal(tmp_path / "x.db"), actor="t", label="l"
+        )
     assert folder.exists()

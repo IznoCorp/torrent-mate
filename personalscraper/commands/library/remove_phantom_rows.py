@@ -25,6 +25,7 @@ from pathlib import Path
 
 import typer
 
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands.library._trial import emit_with_trial, would_delete_row
@@ -81,7 +82,7 @@ def library_remove_phantom_rows(
         removed = remove_phantom_rows(
             conn,
             ids,
-            journal_db=cfg.app_db_path,
+            journal=build_engine_ports(cfg).destruction,
             run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or uuid.uuid4().hex,
             dry_run=not apply,
             chosen=chosen,

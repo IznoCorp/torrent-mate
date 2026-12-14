@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.core.decision_port import DecisionPort
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 
@@ -376,6 +377,7 @@ def run_scrape(
     *,
     event_bus: EventBus,
     registry: "ProviderRegistry",
+    decisions: "DecisionPort | None" = None,
 ) -> StepReport:
     """Run the scrape pipeline step.
 
@@ -399,6 +401,8 @@ def run_scrape(
         registry: Required :class:`ProviderRegistry` from the pipeline boot
             sequence. Owns provider instantiation and exposes capability-
             keyed access (DESIGN §6.1 / §6.2).
+        decisions: The decision queue's writer, given by the composition root; ``None`` files no
+            decision (a preview, or a caller that has none).
 
     Returns:
         StepReport with success/skip/error counts and details.
@@ -474,7 +478,7 @@ def run_scrape(
     for r in all_results:
         _emit_scrape_events(r, event_bus)
 
-    _write_decisions(all_results, config, dry_run)
+    _write_decisions(all_results, config, dry_run, decisions)
 
     # Convert to StepReport
     return _build_scrape_report(all_results)
@@ -555,13 +559,16 @@ def _emit_scrape_events(r: ScrapeResult, event_bus: EventBus) -> None:
         )
 
 
-def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool) -> None:
+def _write_decisions(
+    results: list[ScrapeResult], config: Config, dry_run: bool, decisions: "DecisionPort | None"
+) -> None:
     """Write the scraped folders a decision must settle to the scrape-arbiter queue.
 
     Args:
         results: The scrape results, in scrape order.
         config: Loaded config locating the app store (the decisions) and the acquire store.
         dry_run: A preview writes nothing.
+        decisions: The decision queue's writer; ``None`` files nothing.
     """
     # Enqueue ambiguous / mid-band / below-threshold items into the
     # scrape-arbiter decision queue so the operator can later resolve them
@@ -572,14 +579,12 @@ def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool)
     # identically but the standing operator rule is "always --dry-run first",
     # so persisting rows / flipping pending→superseded during a preview would
     # mutate durable state before the operator approved the real run.
-    db_path = config.app_db_path
     if dry_run:
         log.debug("scrape_arbiter_skip_dry_run", reason="dry-run does not mutate the decision queue")
-    elif not isinstance(db_path, Path):
-        log.debug("scrape_arbiter_skip_no_db", reason="the app store's path is not a Path")
+    elif decisions is None:
+        log.debug("scrape_arbiter_skip_no_writer", reason="no decision writer was given")
     else:
         from personalscraper.core.event_bus import current_correlation_id
-        from personalscraper.scraper.decision_writer import DecisionWriter
         from personalscraper.scraper.scraper import _parse_folder_name
 
         # Correlate every enqueued/refreshed row with the run that produced it
@@ -594,7 +599,7 @@ def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool)
             except (ValueError, TypeError):
                 run_uid = None
 
-        writer = DecisionWriter(db_path)
+        writer = decisions
         # F2 (decisions-spine): mirror each 'awaiting' verdict onto the provenance spine
         # so the acquisition timeline shows the item needs resolution. ADVISORY — a fresh
         # store (apart from the scrape's own, which the batch has closed by now), path-keyed on
@@ -644,6 +649,7 @@ class ScrapeContext:
         dry_run: A preview: no decision is written.
         provenance: The live provenance writer, which a forced scrape's rename is moved in
             (:func:`scrape_item_forced`); ``None`` without an acquire store.
+        decisions: The decision queue's writer, given by the composition root; ``None`` files no decision.
     """
 
     scraper: Scraper
@@ -651,6 +657,7 @@ class ScrapeContext:
     event_bus: EventBus
     dry_run: bool = False
     provenance: "StagingProvenanceWriter | None" = None
+    decisions: "DecisionPort | None" = None
 
 
 @contextmanager
@@ -661,6 +668,7 @@ def open_scrape_context(
     *,
     event_bus: EventBus,
     registry: "ProviderRegistry",
+    decisions: "DecisionPort | None" = None,
 ) -> "Iterator[ScrapeContext]":
     """Build the scraper :func:`scrape_item` runs in, as :func:`run_scrape` builds its own.
 
@@ -674,6 +682,7 @@ def open_scrape_context(
         dry_run: A preview: no file written, no decision.
         event_bus: The bus the scrape's events go to.
         registry: The provider registry of the boundary.
+        decisions: The decision queue's writer, given by the composition root.
 
     Yields:
         The scrape context, its provenance store open.
@@ -700,6 +709,7 @@ def open_scrape_context(
             event_bus=event_bus,
             dry_run=dry_run,
             provenance=prov_store.provenance if prov_store is not None else None,
+            decisions=decisions,
         )
     finally:
         if prov_store is not None:
@@ -736,7 +746,7 @@ def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
     else:
         raise ValueError(f"not a staged movie or TV medium: {path}")
     _emit_scrape_events(result, ctx.event_bus)
-    _write_decisions([result], ctx.config, ctx.dry_run)
+    _write_decisions([result], ctx.config, ctx.dry_run, ctx.decisions)
     return result
 
 
@@ -779,7 +789,7 @@ def scrape_item_forced(
     return result
 
 
-def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) -> None:
+def record_engine_decision(folder: Path, result: ScrapeResult, decisions: "DecisionPort") -> None:
     """Record a scrape's clean match as a decision the engine settled: the tunnel path only (ruling O-3 A).
 
     Only a match the scrape made now (``scraped`` with its match): a folder already scraped, or
@@ -789,10 +799,9 @@ def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) ->
     Args:
         folder: The folder as it was scraped, before any rename (the decision's key).
         result: The scrape's result.
-        db_path: ``app.db`` (``Config.app_db_path``), where the decisions live.
+        decisions: The decision queue's writer, given by the composition root.
     """
     from personalscraper.scraper.decision_candidate import DecisionCandidate
-    from personalscraper.scraper.decision_writer import DecisionWriter
     from personalscraper.scraper.scraper import _parse_folder_name
 
     match = result.match
@@ -813,7 +822,7 @@ def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) ->
     except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
         candidates = []
     title, year = _parse_folder_name(folder.name)
-    DecisionWriter(db_path).record_engine_match(
+    decisions.record_engine_match(
         folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
     )
 

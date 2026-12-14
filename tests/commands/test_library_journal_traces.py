@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
 from personalscraper.verify.library_checks import validate_library
 from tests.commands._e2e_helpers import (
     make_synthetic_db,
@@ -89,7 +89,13 @@ def test_library_repair_commands_journal_their_deletions_and_overwrites(tmp_path
             rescrape = ["library-rescrape", "--item-id", str(show_id), *([] if apply else ["--dry-run"])]
             result = run_cli(rescrape)
             assert result.exit_code == 0, result.output
-            validate_library(config, fix=True, apply=apply, only=frozenset({"no_empty_dirs"}))
+            validate_library(
+                config,
+                fix=True,
+                apply=apply,
+                journal=AppDestructionJournal(config.app_db_path),
+                only=frozenset({"no_empty_dirs"}),
+            )
             result = run_cli(["library-fix-nfo", "--db", str(db_path), *(["--apply"] if apply else [])])
             assert result.exit_code == 0, result.output
 
@@ -153,7 +159,13 @@ def test_library_repair_commands_journal_their_renames_and_moves(tmp_path, test_
             rescrape = ["library-rescrape", "--item-id", str(show_id), *([] if apply else ["--dry-run"])]
             result = run_cli(rescrape)
             assert result.exit_code == 0, result.output
-            validate_library(config, fix=True, apply=apply, only=frozenset({"dir_naming", "ntfs_safe_names"}))
+            validate_library(
+                config,
+                fix=True,
+                apply=apply,
+                journal=AppDestructionJournal(config.app_db_path),
+                only=frozenset({"dir_naming", "ntfs_safe_names"}),
+            )
 
     run_all(apply=False)
     assert list_recent(config.app_db_path) == []

@@ -56,7 +56,7 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
-from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
+from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.lock import dispatch_disk_lock
@@ -949,18 +949,16 @@ def _dispatch_item_holding(
             # keeps meaning "library content was lost". An add-only merge
             # touched nothing pre-existing and journals nothing. Best-effort
             # (never breaks the dispatch); the journal is the environment's ``app.db``.
-            _journal_db = dispatcher.config.app_db_path
-            if outcome.destroyed:
-                record_destruction(
-                    _journal_db,
+            journal = dispatcher._destruction
+            if journal is not None and outcome.destroyed:
+                journal.record(
                     op=spec.journal_op,
                     path=dest,
                     actor="dispatch",
                     detail=spec.journal_detail(src),
                 )
-            elif outcome.metadata_refreshed and spec.metadata_journal_detail is not None:
-                record_destruction(
-                    _journal_db,
+            elif journal is not None and outcome.metadata_refreshed and spec.metadata_journal_detail is not None:
+                journal.record(
                     op=OP_METADATA_REFRESH,
                     path=dest,
                     actor="dispatch",

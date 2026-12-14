@@ -60,7 +60,12 @@ from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import dispatch_one
-from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, OP_OVERWRITE, list_recent
+from personalscraper.indexer.destructive_journal import (
+    OP_METADATA_REFRESH,
+    OP_OVERWRITE,
+    AppDestructionJournal,
+    list_recent,
+)
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.verify.verifier import VerifyResult
 from tests._provider_ids import seed_entry
@@ -322,7 +327,9 @@ def test_supersede_destroyed_journals_exactly_one_row(
     bus = EventBus()
     bus.subscribe(Event, events.append)
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus)
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=bus, destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -369,7 +376,9 @@ def test_supersede_add_only_never_journals(
     spec = _spec(existing_action="replaced", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -402,7 +411,9 @@ def test_supersede_metadata_refresh_journals_non_destructive_row(
     spec = _spec(existing_action="merged", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -440,7 +451,9 @@ def test_identity_guard_veto_short_circuits(
     bus = EventBus()
     bus.subscribe(Event, events.append)
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus)
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=bus, destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -494,7 +507,9 @@ def test_existing_action_and_journal_op_passthrough_for_merge(
     bus = EventBus()
     bus.subscribe(Event, events.append)
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus)
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=bus, destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.TV_SHOWS, spec)
     finally:
@@ -552,7 +567,9 @@ def test_new_media_moves_via_move_new_and_never_journals(
     bus = EventBus()
     bus.subscribe(Event, events.append)
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus)
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=bus, destruction=AppDestructionJournal(char_config.app_db_path)
+    )
 
     def _fake_move_new(src: Path, dst: Path, capability: object = None) -> bool:
         move_calls.append((src, dst))
@@ -605,7 +622,9 @@ def test_existing_copy_outside_every_preprod_root_is_refused_under_staging(
     spec = _spec(existing_action="replaced", transfer_fn=transfer, bus_source="dispatch.movie")
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
     try:
@@ -640,7 +659,9 @@ def test_new_media_on_an_unmarked_disk_is_refused_under_staging(
     spec = _spec(existing_action="replaced", transfer_fn=transfer, bus_source="dispatch.movie")
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     move_calls: list[tuple[Path, Path]] = []
 
     def _fake_move_new(src: Path, dst: Path, capability: object = None) -> bool:
@@ -694,7 +715,9 @@ def test_failed_transfer_reports_error_and_never_journals(
     bus = EventBus()
     bus.subscribe(Event, events.append)
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus)
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=bus, destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -756,7 +779,15 @@ def test_permit_veto_marks_breach_but_supersede_proceeds(
     spec = _spec(existing_action="replaced", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus(), permit=permit, recorder=permit)
+    dispatcher = Dispatcher(
+        char_config,
+        Settings(),
+        index,
+        event_bus=EventBus(),
+        permit=permit,
+        recorder=permit,
+        destruction=AppDestructionJournal(char_config.app_db_path),
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -785,7 +816,15 @@ def test_permit_error_is_fail_open_no_breach(
     spec = _spec(existing_action="replaced", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus(), permit=permit, recorder=permit)
+    dispatcher = Dispatcher(
+        char_config,
+        Settings(),
+        index,
+        event_bus=EventBus(),
+        permit=permit,
+        recorder=permit,
+        destruction=AppDestructionJournal(char_config.app_db_path),
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -843,7 +882,14 @@ def test_acquired_events_from_recorder_flow_onto_the_bus(
     bus = EventBus()
     bus.subscribe(Event, events.append)
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus, recorder=recorder)
+    dispatcher = Dispatcher(
+        char_config,
+        Settings(),
+        index,
+        event_bus=bus,
+        recorder=recorder,
+        destruction=AppDestructionJournal(char_config.app_db_path),
+    )
     try:
         _dispatch_item(dispatcher, source, CID.MOVIES, spec)
     finally:
@@ -1138,7 +1184,9 @@ def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
     spec = _spec(existing_action="replaced", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     held_at_index_write = _probe_the_index_write(monkeypatch, dispatcher, data_dir, ("disk1",))
     try:
         if disk_lock:
@@ -1178,7 +1226,9 @@ def test_a_new_media_move_holds_the_picked_disk_lock(
     data_dir = char_config.paths.data_dir
     spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     held: dict[str, bool] = {}
 
     def _probing_move_new(src: Path, dst: Path, capability: object = None) -> bool:
@@ -1253,7 +1303,9 @@ def test_a_supersede_rereads_its_disk_free_space_under_the_lock(
     spec = _spec(existing_action="replaced", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=disk_lock)
     finally:
@@ -1283,7 +1335,9 @@ def test_a_new_media_move_rereads_the_picked_disk_free_space_under_the_lock(
     source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
     spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     moved: list[Path] = []
 
     def _recording_move_new(src: Path, dst: Path, capability: object = None) -> bool:
@@ -1337,7 +1391,14 @@ def test_dispatch_one_files_the_medium_under_its_disk_lock_with_its_events(
     bus.subscribe(ItemProgressed, progress.append)
     verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
 
-    result = dispatch_one(verified, Settings(), char_config, event_bus=bus, disk_lock=True)
+    result = dispatch_one(
+        verified,
+        Settings(),
+        char_config,
+        event_bus=bus,
+        disk_lock=True,
+        destruction=AppDestructionJournal(char_config.app_db_path),
+    )
 
     assert result.action == "moved"
     assert result.disk == "disk2"
@@ -1405,7 +1466,9 @@ def test_new_media_with_no_disk_to_take_it_names_the_room_it_needed(
     _patch_disk_usage(monkeypatch, {str(d): 0 for d in char_disks})
     source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(
             dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
@@ -1432,7 +1495,9 @@ def test_a_supersede_onto_a_full_disk_names_that_disk_and_the_room_it_needed(
     _patch_disk_usage(monkeypatch, {str(char_disks[0]): 0})
     source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     try:
         result = _dispatch_item(
             dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
@@ -1456,7 +1521,9 @@ def test_a_filed_medium_names_no_room_needed(
     _patch_disk_usage(monkeypatch, {str(d): 500 * _GB for d in char_disks})
     source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
     index = MediaIndex(char_db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
     monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None: True)
     try:
         result = _dispatch_item(

@@ -15,6 +15,7 @@ from personalscraper.app.library.deletion import (
     remove_empty_parents,
 )
 from personalscraper.indexer.deletion import remove_items
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from tests.unit.app.library.plex_fakes import FakePlex, FakeTime
 from tests.unit.app.library.world import FixtureIndex
 
@@ -75,7 +76,11 @@ class TestRemoveItemRows:
 
         assert (
             remove_items(
-                index.path, [doomed, doomed], journal_db=tmp_path / "app.db", actor="web:owner", reason="media_deleted"
+                index.path,
+                [doomed, doomed],
+                journal=AppDestructionJournal(tmp_path / "app.db"),
+                actor="web:owner",
+                reason="media_deleted",
             )
             == 1
         )
@@ -97,7 +102,13 @@ class TestRemoveItemRows:
         index = FixtureIndex(tmp_path / "library.db")
 
         assert (
-            remove_items(index.path, [999], journal_db=tmp_path / "app.db", actor="web:owner", reason="media_deleted")
+            remove_items(
+                index.path,
+                [999],
+                journal=AppDestructionJournal(tmp_path / "app.db"),
+                actor="web:owner",
+                reason="media_deleted",
+            )
             == 0
         )
         assert not (tmp_path / "app.db").exists()  # nothing removed, nothing journaled, no journal made
@@ -266,7 +277,13 @@ def test_tombstone_snapshot_is_readable(tmp_path: Path) -> None:
     index = FixtureIndex(tmp_path / "library.db")
     doomed = index.item("Doomed", tmdb="2")
 
-    remove_items(index.path, [doomed], journal_db=tmp_path / "app.db", actor="web:owner", reason="media_deleted")
+    remove_items(
+        index.path,
+        [doomed],
+        journal=AppDestructionJournal(tmp_path / "app.db"),
+        actor="web:owner",
+        reason="media_deleted",
+    )
 
     conn = sqlite3.connect(str(index.path))
     payload = conn.execute("SELECT payload_json FROM deleted_item").fetchone()[0]

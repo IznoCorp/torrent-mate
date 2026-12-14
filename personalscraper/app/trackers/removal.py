@@ -29,7 +29,7 @@ from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.conf.environment import EnvironmentSettingError, current_environment, is_sandboxed
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
-from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentController, TorrentLister
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
 
     class _RemovableTorrentClient(TorrentLister, TorrentController, Protocol):
@@ -307,7 +308,7 @@ class DownloadRemoval:
         _client: The download client, listed and deleted from.
         _store: The acquire store whose running obligations are released and cross-seed pairs stopped.
         _event_bus: The bus ``TorrentRemoved`` is emitted on.
-        _journal_db: The environment's ``app.db``, whose destructive journal records the files that went.
+        _journal: The destructive journal that records the files that went.
         _clock: The wall clock, in epoch seconds.
         _torrent: The ``torrent`` section: which entries of a shared client are this instance's.
         _library_roots: The configured disks' resolved, composed, case-folded paths.
@@ -324,7 +325,7 @@ class DownloadRemoval:
         store: AcquireStore,
         event_bus: EventBus,
         *,
-        journal_db: Path,
+        journal: DestructionPort,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Wire the removal.
@@ -334,13 +335,13 @@ class DownloadRemoval:
             client: The download client.
             store: The acquire store.
             event_bus: The bus ``TorrentRemoved`` is emitted on.
-            journal_db: Absolute path of ``app.db``, whose destructive journal records the deletions.
+            journal: The destructive journal, given by the composition root, that records the files that went.
             clock: The wall clock, in epoch seconds.
         """
         self._client = client
         self._store = store
         self._event_bus = event_bus
-        self._journal_db = journal_db
+        self._journal = journal
         self._clock = clock
         self._config = config
         self._torrent = config.torrent
@@ -430,8 +431,7 @@ class DownloadRemoval:
                 break
             removed.append(item_hash)
             if item is carrier:
-                record_destruction(
-                    self._journal_db,
+                self._journal.record(
                     op=OP_DELETE,
                     path=item.content_path or Path(item.save_path),
                     actor=actor,

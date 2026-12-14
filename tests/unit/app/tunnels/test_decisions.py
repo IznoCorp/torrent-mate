@@ -750,6 +750,7 @@ def _kernels(config: Config) -> EngineKernels:
         registry=MagicMock(),
         torrent_client=None,
         acquire=None,
+        decisions=DecisionWriter(config.app_db_path),
     )
 
 
@@ -889,7 +890,10 @@ class TestTheScrapeKernel:
         folder = _staged(staging, "Inception (2010)")
 
         _write_decisions(
-            [ScrapeResult(media_path=folder, media_type="movie", action="scraped", match=_MATCH)], config, False
+            [ScrapeResult(media_path=folder, media_type="movie", action="scraped", match=_MATCH)],
+            config,
+            False,
+            DecisionWriter(db_path),
         )
 
         assert _rows(db_path) == []

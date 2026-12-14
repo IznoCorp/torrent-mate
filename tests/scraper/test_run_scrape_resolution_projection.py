@@ -24,6 +24,7 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import run_scrape
 from personalscraper.scraper.scraper import ScrapeResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -76,7 +77,14 @@ def test_awaiting_projected_on_tracked_item_and_manual_noop(tmp_path: Path) -> N
         mock = MockScraper.return_value
         mock.process_movies.return_value = results
         mock.process_tvshows.return_value = []
-        run_scrape(settings, config=config, movies_only=True, event_bus=EventBus(), registry=MagicMock())
+        run_scrape(
+            settings,
+            config=config,
+            movies_only=True,
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            decisions=DecisionWriter(library_db),
+        )
 
     # Authoritative decision write UNCHANGED — both items are pending in scrape_decision.
     conn = sqlite3.connect(str(library_db))
@@ -139,7 +147,15 @@ def test_dry_run_touches_neither_decision_nor_spine(tmp_path: Path) -> None:
         mock = MockScraper.return_value
         mock.process_movies.return_value = results
         mock.process_tvshows.return_value = []
-        run_scrape(settings, config=config, dry_run=True, movies_only=True, event_bus=EventBus(), registry=MagicMock())
+        run_scrape(
+            settings,
+            config=config,
+            dry_run=True,
+            movies_only=True,
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            decisions=DecisionWriter(library_db),
+        )
 
     conn = sqlite3.connect(str(library_db))
     apply_pragmas(conn)

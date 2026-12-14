@@ -73,6 +73,8 @@ if TYPE_CHECKING:
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.core.decision_port import DecisionPort
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.provenance_port import StagingProvenanceWriter
     from personalscraper.dispatch._types import DispatchResult
@@ -212,6 +214,10 @@ class EngineKernels:
             the batch does, recording nothing.
         mounted: Whether a volume is mounted (``is_mounted``): a content missing on an absent
             volume waits for it, on a present one it is gone.
+        decisions: The decision queue's writer, given by the composition root (k9 P17a); ``None``
+            files and settles no decision.
+        destruction: The destructive journal, given by the composition root; ``None`` records
+            nothing.
     """
 
     config: Config
@@ -222,6 +228,8 @@ class EngineKernels:
     acquire: AcquireContext | None
     filings: FilingRecords | None = None
     mounted: Callable[[str], bool] = field(default=is_mounted)
+    decisions: DecisionPort | None = None
+    destruction: DestructionPort | None = None
 
     @property
     def _provenance(self) -> StagingProvenanceWriter | None:
@@ -583,7 +591,7 @@ class EngineKernels:
         token = self.event_bus.subscribe(ProviderExhaustedEvent, exhausted.append)
         try:
             with open_scrape_context(
-                self.settings, self.config, event_bus=self.event_bus, registry=self.registry
+                self.settings, self.config, event_bus=self.event_bus, registry=self.registry, decisions=self.decisions
             ) as context:
                 if chosen is not None:
                     result = scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
@@ -650,9 +658,8 @@ class EngineKernels:
         """
         from personalscraper.scraper.run import record_engine_decision  # noqa: PLC0415 — the engine loads here
 
-        db_path = self._app_db()
-        if db_path is not None:
-            record_engine_decision(folder, result, db_path)
+        if self.decisions is not None and self._app_db() is not None:
+            record_engine_decision(folder, result, self.decisions)
 
     def _refresh_index(self, folder: Path, scraped: Path) -> None:
         """Tell the index what a filed medium's in-place scrape changed: its folder renamed, its files rewritten.
@@ -691,11 +698,8 @@ class EngineKernels:
             folder: The folder before the scrape.
             renamed: The folder after it.
         """
-        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
-
-        db_path = self._app_db()
-        if db_path is not None and renamed != folder:
-            DecisionWriter(db_path).follow(folder, renamed)
+        if self.decisions is not None and self._app_db() is not None and renamed != folder:
+            self.decisions.follow(folder, renamed)
 
     def cleanup(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Remove the empty directories under the medium's folder.
@@ -831,6 +835,7 @@ class EngineKernels:
                 event_bus=self.event_bus,
                 disk_lock=True,
                 precedence=precedence,
+                destruction=self.destruction,
                 **resolve_dispatch_authority(self),
             )
             if result.action == _SUPERSEDED and result.winner is not None:
@@ -1184,6 +1189,8 @@ def open_engine_kernels(
             torrent_client=app.torrent_client,
             acquire=app.acquire,
             filings=filings,
+            decisions=app.decisions,
+            destruction=app.destruction,
         )
         log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
         yield kernels.by_rung()

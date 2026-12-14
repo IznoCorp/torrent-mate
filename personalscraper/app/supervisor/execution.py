@@ -471,6 +471,7 @@ def rescrape_item(
                     registry=app_context.provider_registry,
                     # The worker runs under the request's uid; a rescrape typed by hand journals none.
                     run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+                    journal=app_context.destruction,
                 )
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates

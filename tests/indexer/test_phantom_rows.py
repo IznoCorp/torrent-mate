@@ -16,6 +16,7 @@ import pytest
 
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.duplicates import DuplicateGroup, DuplicateRow, find_provider_id_duplicates
 from personalscraper.indexer.phantom_rows import phantom_rows, remove_phantom_rows
 
@@ -227,7 +228,11 @@ def test_remove_deletes_the_phantom_and_keeps_the_row_with_files(conn: sqlite3.C
     files_before = conn.execute("SELECT id, release_id, path_id, deleted_at FROM media_file ORDER BY id").fetchall()
 
     removed = remove_phantom_rows(
-        conn, phantom_rows(find_provider_id_duplicates(conn)), journal_db=journal_db, run_uid="r1", dry_run=False
+        conn,
+        phantom_rows(find_provider_id_duplicates(conn)),
+        journal=AppDestructionJournal(journal_db),
+        run_uid="r1",
+        dry_run=False,
     )
 
     assert removed == 1
@@ -245,7 +250,7 @@ def test_remove_leaves_an_item_tombstone_with_the_row_snapshot(conn: sqlite3.Con
     phantom = _show(conn, "Slow Horses", "372264")
     _episodes(conn, real, "series/Slow Horses (2022)/Saison 01", 1)
 
-    remove_phantom_rows(conn, [phantom], journal_db=journal_db, run_uid="r6", dry_run=False)
+    remove_phantom_rows(conn, [phantom], journal=AppDestructionJournal(journal_db), run_uid="r6", dry_run=False)
 
     ((kind, original_id, reason, payload),) = conn.execute(
         "SELECT kind, original_id, reason, payload_json FROM deleted_item"
@@ -264,7 +269,9 @@ def test_remove_journals_every_deleted_row(conn: sqlite3.Connection, journal_db:
     phantom_b = _show(conn, "Rick and Morty (2013)", "275274")
     _episodes(conn, real, "series/Rick et Morty/Saison 01", 3)
 
-    removed = remove_phantom_rows(conn, [phantom_a, phantom_b], journal_db=journal_db, run_uid="r2", dry_run=False)
+    removed = remove_phantom_rows(
+        conn, [phantom_a, phantom_b], journal=AppDestructionJournal(journal_db), run_uid="r2", dry_run=False
+    )
 
     assert removed == 2
     assert _journal(journal_db) == [
@@ -279,7 +286,9 @@ def test_dry_run_deletes_and_journals_nothing(conn: sqlite3.Connection, journal_
     phantom = _show(conn, "Silo", "403245")
     _episodes(conn, real, "series/Silo (2023)/Saison 01", 2)
 
-    removed = remove_phantom_rows(conn, [phantom], journal_db=journal_db, run_uid="r3", dry_run=True)
+    removed = remove_phantom_rows(
+        conn, [phantom], journal=AppDestructionJournal(journal_db), run_uid="r3", dry_run=True
+    )
 
     assert removed == 1
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 2
@@ -293,7 +302,9 @@ def test_remove_never_deletes_a_row_holding_live_files(conn: sqlite3.Connection,
     _episodes(conn, friends, "series/Friends (1994)/Saison 01", 2)
     _episodes(conn, uncut, "series/Friends [UNCUT] (1994)/Saison 01", 2)
 
-    removed = remove_phantom_rows(conn, [friends, uncut], journal_db=journal_db, run_uid="r4", dry_run=False)
+    removed = remove_phantom_rows(
+        conn, [friends, uncut], journal=AppDestructionJournal(journal_db), run_uid="r4", dry_run=False
+    )
 
     assert removed == 0
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 2
@@ -308,7 +319,7 @@ def test_a_row_with_only_tombstoned_files_is_a_phantom(conn: sqlite3.Connection,
     _episodes(conn, phantom, "series/Ted Lasso/Saison 01", 1, deleted=True)
 
     ids = phantom_rows(find_provider_id_duplicates(conn))
-    removed = remove_phantom_rows(conn, ids, journal_db=journal_db, run_uid="r5", dry_run=False)
+    removed = remove_phantom_rows(conn, ids, journal=AppDestructionJournal(journal_db), run_uid="r5", dry_run=False)
 
     assert (ids, removed) == ([phantom], 1)
     assert [r[0] for r in conn.execute("SELECT id FROM media_item")] == [real]
@@ -320,7 +331,9 @@ def test_remove_keeps_the_movie_row_holding_a_live_file(conn: sqlite3.Connection
     phantom = _movie(conn, "Dune", "438631", files=False)
 
     ids = phantom_rows(find_provider_id_duplicates(conn))
-    removed = remove_phantom_rows(conn, [real, *ids], journal_db=journal_db, run_uid="r7", dry_run=False)
+    removed = remove_phantom_rows(
+        conn, [real, *ids], journal=AppDestructionJournal(journal_db), run_uid="r7", dry_run=False
+    )
 
     assert (ids, removed) == ([phantom], 1)
     assert [r[0] for r in conn.execute("SELECT id FROM media_item")] == [real]
@@ -339,7 +352,7 @@ def test_remove_deletes_nothing_when_the_row_with_files_lost_them_after_the_plan
     assert ids == [phantom_a, phantom_b]
     conn.execute("UPDATE media_file SET deleted_at = 5")
 
-    removed = remove_phantom_rows(conn, ids, journal_db=journal_db, run_uid="r8", dry_run=False)
+    removed = remove_phantom_rows(conn, ids, journal=AppDestructionJournal(journal_db), run_uid="r8", dry_run=False)
 
     assert removed == 0
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 3
@@ -364,7 +377,9 @@ def test_remove_rolls_back_and_closes_the_transaction_on_any_exception(
     monkeypatch.setattr("personalscraper.indexer.phantom_rows._tombstone", boom)
 
     with pytest.raises(RuntimeError, match="boom"):
-        remove_phantom_rows(conn, [phantom_a, phantom_b], journal_db=journal_db, run_uid="r9", dry_run=False)
+        remove_phantom_rows(
+            conn, [phantom_a, phantom_b], journal=AppDestructionJournal(journal_db), run_uid="r9", dry_run=False
+        )
 
     assert not conn.in_transaction
     assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 3

@@ -34,13 +34,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.app.composition import build_engine_ports
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.run_history_port import RunHistoryPort
 
 log = get_logger(__name__)
 
@@ -48,7 +49,7 @@ log = get_logger(__name__)
 class CliRunRecorder:
     """Record one acquisition CLI run into ``pipeline_run`` (fail-soft)."""
 
-    def __init__(self, writer: PipelineRunWriter | None, run_uid: str, command: str, owns_row: bool) -> None:
+    def __init__(self, writer: RunHistoryPort | None, run_uid: str, command: str, owns_row: bool) -> None:
         """Initialize the recorder.
 
         Args:
@@ -115,7 +116,7 @@ def cli_run_row(config: Config, command: str) -> Iterator[CliRunRecorder]:
     db_path = config.app_db_path
     external_uid = os.environ.get("PERSONALSCRAPER_RUN_UID")
 
-    writer: PipelineRunWriter | None = None
+    writer: RunHistoryPort | None = None
     owns_row = False
     run_uid = external_uid or uuid.uuid4().hex
     # isinstance guard (finding 10.5/C1): a mocked config would stringify to a
@@ -123,7 +124,7 @@ def cli_run_row(config: Config, command: str) -> Iterator[CliRunRecorder]:
     # the db path is a real path-like value.
     if isinstance(db_path, (str, Path)):
         try:
-            writer = PipelineRunWriter(db_path)
+            writer = build_engine_ports(config).run_history
             if external_uid is None:
                 # PM2 sets PM2_HOME for its children — a scheduled cron app; a
                 # human shell has no PM2 env. The web runner path always carries

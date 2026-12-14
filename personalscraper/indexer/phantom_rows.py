@@ -20,9 +20,9 @@ import json
 import sqlite3
 import time
 from collections.abc import Sequence
-from pathlib import Path
 
-from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.indexer.duplicates import _PROVIDER_ID_SQL, _PROVIDER_SQL, DuplicateGroup
 from personalscraper.indexer.repos import log_repo
 from personalscraper.indexer.schema import DeletedItemRow
@@ -120,17 +120,15 @@ def item_holds_live_files(conn: sqlite3.Connection, item_id: int) -> bool:
     return bool(conn.execute(_HOLDS_LIVE_FILES_SQL, {"item_id": item_id}).fetchone()[0])
 
 
-def journal_item_removal(journal_db: Path, item_id: int, *, run_uid: str) -> None:
+def journal_item_removal(journal: DestructionPort, item_id: int, *, run_uid: str) -> None:
     """Write the ``destructive_op`` journal row of a removed ``media_item`` (best-effort).
 
     Args:
-        journal_db: Path of ``app.db`` (``Config.app_db_path``), for the journal's own connection.
+        journal: The destructive journal, given by the composition root, that records it.
         item_id: The row that was deleted.
         run_uid: The run correlating the journal rows.
     """
-    record_destruction(
-        journal_db, op=OP_DELETE, path=f"index:media_item/{item_id}", actor=_JOURNAL_ACTOR, run_uid=run_uid
-    )
+    journal.record(op=OP_DELETE, path=f"index:media_item/{item_id}", actor=_JOURNAL_ACTOR, run_uid=run_uid)
 
 
 def _tombstone(conn: sqlite3.Connection, item_id: int, now: int) -> None:
@@ -173,7 +171,7 @@ def remove_phantom_rows(
     conn: sqlite3.Connection,
     item_ids: Sequence[int],
     *,
-    journal_db: Path,
+    journal: DestructionPort,
     run_uid: str,
     dry_run: bool,
     chosen: list[int] | None = None,
@@ -190,7 +188,7 @@ def remove_phantom_rows(
         conn: Open connection on the indexer database with ``foreign_keys=ON`` and no
             open transaction.
         item_ids: The rows to remove (from :func:`phantom_rows`).
-        journal_db: Path of ``app.db`` (``Config.app_db_path``), for the journal.
+        journal: The destructive journal, given by the composition root, that records it.
         run_uid: The run correlating the journal rows.
         dry_run: When ``True``, count the rows that would be removed and write nothing.
         chosen: When given, receives in a dry run the ids that would be removed.
@@ -227,6 +225,6 @@ def remove_phantom_rows(
         raise
 
     for item_id in doomed:
-        journal_item_removal(journal_db, item_id, run_uid=run_uid)
+        journal_item_removal(journal, item_id, run_uid=run_uid)
         log.info("indexer.phantom_rows.removed", item_id=item_id, run_uid=run_uid)
     return len(doomed)

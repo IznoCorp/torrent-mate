@@ -94,10 +94,9 @@ def test_scrape_item_writes_its_decision(tmp_path: Path, scraper: Scraper) -> No
     config = _config(tmp_path)
     config.app_db_path = tmp_path / "app.db"
 
-    with patch("personalscraper.scraper.decision_writer.DecisionWriter") as writer_cls:
-        scrape_item(first, ScrapeContext(scraper=scraper, config=config, event_bus=EventBus()))
+    writer = MagicMock()
+    scrape_item(first, ScrapeContext(scraper=scraper, config=config, event_bus=EventBus(), decisions=writer))
 
-    writer = writer_cls.return_value
     writer.upsert.assert_called_once()
     assert writer.upsert.call_args.kwargs["staging_path"] == first
     assert writer.upsert.call_args.kwargs["trigger"] == "ambiguous"

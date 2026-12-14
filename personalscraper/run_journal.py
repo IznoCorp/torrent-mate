@@ -29,17 +29,15 @@ import uuid
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
 import typer
 
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter
 
 if TYPE_CHECKING:
-    from personalscraper.conf.models.config import Config
+    from personalscraper.core.run_history_port import RunHistoryPort
 
 log = get_logger("run_journal")
 
@@ -118,7 +116,7 @@ class LogTailHandler(logging.Handler):
 
 
 @contextmanager
-def cli_step_journal(config: Config, *, command: str, dry_run: bool) -> Iterator[str | None]:
+def cli_step_journal(run_history: RunHistoryPort | None, *, command: str, dry_run: bool) -> Iterator[str | None]:
     """Journal one direct CLI pipeline step into ``pipeline_run``.
 
     Wraps the body of a step command (``ingest``, ``sort``, ``scrape``,
@@ -134,12 +132,13 @@ def cli_step_journal(config: Config, *, command: str, dry_run: bool) -> Iterator
        ``error`` otherwise — with the captured ``output_tail``.
 
     Every journaling step is fail-soft: a missing/unwritable DB or a logging
-    problem must never break the wrapped command (same contract as
-    :class:`~personalscraper.pipeline_history.PipelineRunWriter`).
+    problem must never break the wrapped command (the contract of
+    :class:`~personalscraper.core.run_history_port.RunHistoryPort`).
 
     Args:
-        config: Loaded configuration (``config.app_db_path`` locates the
-            ``pipeline_run`` table).
+        run_history: The run history's writer, given by the CLI composition
+            (:func:`~personalscraper.app.composition.build_engine_ports`); ``None``
+            journals nothing.
         command: Step command name recorded in the row (e.g. ``'dispatch'``).
         dry_run: Whether the wrapped invocation is a dry run.
 
@@ -147,14 +146,10 @@ def cli_step_journal(config: Config, *, command: str, dry_run: bool) -> Iterator
         The ``run_uid`` of the journal row, or ``None`` when journaling could
         not start.
     """
-    writer: PipelineRunWriter | None = None
+    writer = run_history
     run_uid = uuid.uuid4().hex
     try:
-        db_path = config.app_db_path
-        # A mocked config would stringify to a ``<MagicMock …>`` filesystem path: journal only a real path.
-        # The writer brings a missing ``app.db`` to its schema itself.
-        if isinstance(db_path, Path):
-            writer = PipelineRunWriter(db_path)
+        if writer is not None:
             writer.insert(
                 run_uid,
                 trigger="cli",

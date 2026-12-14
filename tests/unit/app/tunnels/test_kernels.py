@@ -1116,6 +1116,8 @@ def test_the_kernels_open_over_the_step_boundary_and_close_with_it(
         provider_registry=MagicMock(),
         torrent_client=None,
         acquire=None,
+        decisions=None,
+        destruction=None,
     )
 
     @contextmanager
@@ -1164,6 +1166,8 @@ def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monke
         provider_registry=MagicMock(),
         torrent_client=client,
         acquire=None,
+        decisions=None,
+        destruction=None,
     )
     attached: list[object] = []
     handle = MagicMock()

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from personalscraper.core.event_bus import EventBus
@@ -24,6 +25,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import (
     _build_scrape_report,
     _has_unscraped_items,
@@ -31,6 +33,18 @@ from personalscraper.scraper.run import (
     run_scrape,
 )
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+
+def _decisions_of(config: Any) -> DecisionWriter | None:
+    """The decision writer the composition root would hand the scrape for *config*.
+
+    Args:
+        config: A test configuration; its ``app_db_path`` is a path, or ``None`` for no store.
+
+    Returns:
+        A writer over ``config.app_db_path``, or ``None`` when it is not a path.
+    """
+    return DecisionWriter(config.app_db_path) if isinstance(config.app_db_path, Path) else None
 
 
 def _make_settings() -> MagicMock:
@@ -246,7 +260,9 @@ class TestRunScrapeRepairCheckOsError:
         ):
             MockScraper.return_value.process_movies.return_value = []
             MockScraper.return_value.process_tvshows.return_value = []
-            report = run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            report = run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         # The fast-skip was bypassed because needs_movie_repair=True.
         MockScraper.assert_called_once()
@@ -269,7 +285,9 @@ class TestRunScrapeRepairCheckOsError:
         ):
             MockScraper.return_value.process_movies.return_value = []
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         MockScraper.assert_called_once()
 
@@ -289,7 +307,9 @@ class TestRunScrapeMissingDirBranches:
             patch("personalscraper.scraper.run.Scraper") as MockScraper,
         ):
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         MockScraper.return_value.process_movies.assert_not_called()
         MockScraper.return_value.process_tvshows.assert_called_once()
@@ -306,7 +326,9 @@ class TestRunScrapeMissingDirBranches:
             patch("personalscraper.scraper.run.Scraper") as MockScraper,
         ):
             MockScraper.return_value.process_movies.return_value = []
-            run_scrape(settings, config=config, event_bus=EventBus(), registry=MagicMock())
+            run_scrape(
+                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+            )
 
         MockScraper.return_value.process_movies.assert_called_once()
         MockScraper.return_value.process_tvshows.assert_not_called()
@@ -424,6 +446,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         conn = sqlite3.connect(str(db_path))
@@ -509,6 +532,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         # Should return a valid StepReport without crashing.
@@ -587,6 +611,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         # Orphan row should be superseded.
@@ -654,6 +679,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         conn = sqlite3.connect(str(db_path))
@@ -842,7 +868,7 @@ class TestQueuedForDecisionReporting:
         ):
             MockScraper.return_value.process_movies.return_value = [result]
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=bus, registry=MagicMock())
+            run_scrape(settings, config=config, event_bus=bus, registry=MagicMock(), decisions=_decisions_of(config))
 
         queued_events = [e for e in captured if e.status == "queued_for_decision"]
         assert len(queued_events) == 1, f"Expected 1 queued_for_decision event, got {len(queued_events)}"
@@ -897,6 +923,7 @@ class TestQueuedForDecisionReporting:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
         assert report.counts.get("queued_for_decision") == 1
@@ -925,6 +952,7 @@ class TestEnqueueCoherenceFixes:
                 dry_run=dry_run,
                 event_bus=bus or EventBus(),
                 registry=MagicMock(),
+                decisions=_decisions_of(config),
             )
 
     def _staged_config(self, tmp_path, db_path):

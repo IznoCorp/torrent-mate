@@ -25,6 +25,7 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 
@@ -299,7 +300,11 @@ def world(tmp_path: Path) -> Iterator[World]:
     runs = RunService(store=app_store, data_dir=tmp_path)
     rescrape = LibraryRescrape(index=library_index, runs=runs)
     deletion = LibraryDeletion(
-        index=library_index, index_db=index.path, journal_db=tmp_path / "app.db", data_dir=tmp_path, bus=EventBus()
+        index=library_index,
+        index_db=index.path,
+        journal=AppDestructionJournal(tmp_path / "app.db"),
+        data_dir=tmp_path,
+        bus=EventBus(),
     )
     actor = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), account_id="owner", name="Owner")
     yield World(

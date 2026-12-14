@@ -179,7 +179,8 @@ class TestReapStaleRuns:
         reaped = [ReapedRun(run_uid="a", pid=1)]
         with patch("personalscraper.run_reaper.reap_stale_runs", return_value=reaped) as sweep:
             assert hc._reap_stale_runs(self._state(db)) == 1
-        sweep.assert_called_once_with(db)
+        sweep.assert_called_once()
+        assert sweep.call_args.args[0]._db_path == db
 
     def test_a_failing_sweep_is_swallowed(self, tmp_path: Path) -> None:
         """Housekeeping never crashes the health check."""

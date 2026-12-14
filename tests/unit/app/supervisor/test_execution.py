@@ -28,7 +28,7 @@ from personalscraper.maintenance.rescraper import LibraryRescrapeResult
 @contextmanager
 def _step_boundary(config: object, settings: object):
     """Stand-in for ``per_step_boundary``: an application context holding only what the rescrape reads."""
-    yield SimpleNamespace(event_bus=MagicMock(), provider_registry=MagicMock())
+    yield SimpleNamespace(event_bus=MagicMock(), provider_registry=MagicMock(), destruction=None)
 
 
 def _run_rows(db_path: Path) -> list[tuple[str, str, str | None]]:

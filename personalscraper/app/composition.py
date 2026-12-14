@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, nullcontext
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
@@ -88,8 +89,11 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
     from personalscraper.config import Settings
+    from personalscraper.core.decision_port import DecisionPort
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
+    from personalscraper.core.run_history_port import RunHistoryPort
     from personalscraper.indexer.ownership import IndexerOwnershipChecker
 
 
@@ -300,6 +304,7 @@ def _finish_app_context(
     for warning in check_config_home(config_dir, report_missing=False):
         log.warning(warning)
 
+    ports = build_engine_ports(config)
     return AppContext(
         config=config,
         settings=settings,
@@ -308,6 +313,49 @@ def _finish_app_context(
         torrent_client=torrent_client,
         acquire=acquire,
         tracker_health=tracker_health,
+        run_history=ports.run_history,
+        decisions=ports.decisions,
+        destruction=ports.destruction,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class EnginePorts:
+    """The three ports the engine writes ``app.db`` through (k9 P17a, DESIGN § 2.6).
+
+    Attributes:
+        run_history: The run's ``pipeline_run`` row.
+        decisions: The scraper's decision queue.
+        destruction: The destructive journal.
+    """
+
+    run_history: RunHistoryPort
+    decisions: DecisionPort
+    destruction: DestructionPort
+
+
+def build_engine_ports(config: Config) -> EnginePorts:
+    """Build the engine's three writers over the environment's ``app.db``: the one place that names them.
+
+    The composition roots call it (the process's :func:`build_app_context`, a CLI command's boundary) and hand
+    the ports down; the engine's modules receive a port and never build a writer from a path. Nothing is
+    opened here: each writer opens ``app.db`` when it writes.
+
+    Args:
+        config: The configuration; ``config.app_db_path`` locates the store.
+
+    Returns:
+        The three ports.
+    """
+    from personalscraper.indexer.destructive_journal import AppDestructionJournal  # noqa: PLC0415 — the concretes load where they are composed
+    from personalscraper.pipeline_history import PipelineRunWriter  # noqa: PLC0415 — same
+    from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415 — same
+
+    db_path = config.app_db_path
+    return EnginePorts(
+        run_history=PipelineRunWriter(db_path),
+        decisions=DecisionWriter(db_path),
+        destruction=AppDestructionJournal(db_path),
     )
 
 
@@ -1055,7 +1103,7 @@ def _build_tracker_services(
         session=session,
         open_store=open_store,
         event_bus=event_bus,
-        journal_db=config.app_db_path,
+        journal=build_engine_ports(config).destruction,
     )
     cross_seed = CrossSeedService(
         config=config,
@@ -1399,7 +1447,7 @@ def _build_library_services(
         LibraryDeletion(
             index=index,
             index_db=index_db,
-            journal_db=config.app_db_path,
+            journal=build_engine_ports(config).destruction,
             data_dir=config.paths.data_dir,
             bus=event_bus,
             plex=plex,

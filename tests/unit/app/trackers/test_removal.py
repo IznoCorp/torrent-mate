@@ -38,7 +38,7 @@ from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.tags import SEED_PURE
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 from tests.fixtures.torrent_scope import torrent as scoped_torrent
 
@@ -209,7 +209,9 @@ def _removal(
     Returns:
         The service, its clock fixed.
     """
-    return DownloadRemoval(_config(disks), client, store, bus, journal_db=tmp_path / "app.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        _config(disks), client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def _released(store: ConcreteAcquireStore, obligation_id: int) -> tuple[int | None, str | None, int | None]:
@@ -721,7 +723,9 @@ def _scoped_removal(client: FakeClient, store: ConcreteAcquireStore, bus: EventB
         The service, its clock fixed.
     """
     config = _config().model_copy(update={"torrent": SCOPED_TORRENT_CONFIG})
-    return DownloadRemoval(config, client, store, bus, journal_db=tmp_path / "app.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        config, client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def test_an_entry_of_another_instance_is_not_found_and_not_touched(
@@ -1019,7 +1023,9 @@ def _sandbox_removal(
     config = _config([tmp_path / "preprod" / "disk"]).model_copy(
         update={"torrent": torrent, "paths": _paths(tmp_path / "preprod" / "staging")}
     )
-    return DownloadRemoval(config, client, store, bus, journal_db=tmp_path / "app.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        config, client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def replace_scope_root(downloads: Path) -> TorrentScope:
@@ -1089,7 +1095,9 @@ def _unscoped_removal(
     entry = UNSCOPED_TORRENT_CONFIG.clients["qbit"].model_copy(update={"sandbox_categories": ("tm-preprod",)})
     torrent = UNSCOPED_TORRENT_CONFIG.model_copy(update={"clients": {"qbit": entry}})
     config = _config().model_copy(update={"torrent": torrent})
-    return DownloadRemoval(config, client, store, bus, journal_db=tmp_path / "app.db", clock=lambda: _NOW)
+    return DownloadRemoval(
+        config, client, store, bus, journal=AppDestructionJournal(tmp_path / "app.db"), clock=lambda: _NOW
+    )
 
 
 def test_prod_does_not_find_a_sandbox_entry(

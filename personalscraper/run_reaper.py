@@ -25,11 +25,9 @@ import os
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
-from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.core.run_history_port import RunHistoryPort, RunHistoryUnavailable
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter
 
 log = get_logger("run_reaper")
 
@@ -69,24 +67,24 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def reap_stale_runs(db_path: Path, *, pid_alive: Callable[[int], bool] = pid_alive) -> list[ReapedRun]:
+def reap_stale_runs(run_history: RunHistoryPort, *, pid_alive: Callable[[int], bool] = pid_alive) -> list[ReapedRun]:
     """Close every ``running`` row whose process is gone, ``killed`` at its last sign of life.
 
     Fail-soft: a store that does not exist, is locked or lacks the table costs this sweep alone.
     A row naming no pid, or a live one, is left to its owner.
 
     Args:
-        db_path: ``app.db``, holding ``pipeline_run``.
+        run_history: The run history's writer (:func:`~personalscraper.app.composition.build_engine_ports`).
         pid_alive: Liveness probe, injectable for tests.
 
     Returns:
         The rows this call closed, oldest first.
     """
-    writer = PipelineRunWriter(db_path)
+    writer = run_history
     try:
         open_rows = writer.running_runs()
     except (sqlite3.Error, RunHistoryUnavailable):
-        log.warning("run_reaper.unreadable", db_path=str(db_path), exc_info=True)
+        log.warning("run_reaper.unreadable", exc_info=True)
         return []
     reaped: list[ReapedRun] = []
     for run_uid, pid in open_rows:

@@ -43,7 +43,7 @@ from personalscraper.reports import STEP_REPORT_CONTRACT
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
-    from personalscraper.pipeline_history import PipelineRunWriter
+    from personalscraper.core.run_history_port import RunHistoryPort
 
 
 class _CriticalStepError(Exception):
@@ -114,7 +114,7 @@ class Pipeline:
         # Initialized in ``run()`` when a ``history_writer`` is injected;
         # read by ``_run_step`` for per-step timing records.
         self._run_uid: str | None = None
-        self._history_writer: PipelineRunWriter | None = None
+        self._history_writer: RunHistoryPort | None = None
         # ``<class>: <message>`` of the run's first crash, or ``None``. A step's
         # exception is caught by ``_run_step`` and never reaches ``run``'s own
         # ``except``, so this is what makes the finalized outcome ``error``.
@@ -269,7 +269,7 @@ class Pipeline:
         continue_on_trailer_error: bool = False,
         no_post_maintenance: bool = False,
         trigger_reason: str = "cli",
-        history_writer: PipelineRunWriter | None = None,
+        history_writer: RunHistoryPort | None = None,
         output_tail_provider: Callable[[], str | None] | None = None,
     ) -> PipelineReport:
         """Execute all pipeline phases sequentially with gates.
@@ -299,7 +299,7 @@ class Pipeline:
             trigger_reason: How this run was triggered (``'cli'``,
                 ``'web'``, ``'cron'``). Stored in the ``pipeline_run``
                 history row. Defaults to ``'cli'``.
-            history_writer: Optional :class:`PipelineRunWriter` for
+            history_writer: Optional :class:`~personalscraper.core.run_history_port.RunHistoryPort` for
                 recording per-step timings and run outcome into the
                 ``pipeline_run`` table. When ``None`` (the default), run
                 history is not written. This is an injected dependency —

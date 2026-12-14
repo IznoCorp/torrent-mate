@@ -29,6 +29,7 @@ import typer
 
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.run_journal import LogTailHandler, cli_step_journal
 
 
@@ -50,11 +51,9 @@ def _fetch_only_row(db_path: Path) -> dict:
     return dict(zip(keys, rows[0], strict=True))
 
 
-def _config_with_db(db_path: Path) -> MagicMock:
-    """Minimal config stub exposing ``app_db_path``."""
-    config = MagicMock()
-    config.app_db_path = db_path
-    return config
+def _config_with_db(db_path: Path) -> PipelineRunWriter:
+    """The run history over *db_path*, as the CLI composition hands it to the journal."""
+    return PipelineRunWriter(db_path)
 
 
 # ---------------------------------------------------------------------------

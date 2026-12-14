@@ -19,8 +19,6 @@ from personalscraper.app.trackers.removal import DownloadRemoval, client_unavail
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
@@ -30,6 +28,7 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.removal import Removal, _RemovableTorrentClient
     from personalscraper.app.trackers.roster import TrackerRoster
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
 
@@ -108,7 +107,7 @@ class DownloadService:
         session: RemovalSession,
         open_store: Callable[[], AcquireStore],
         event_bus: EventBus,
-        journal_db: Path,
+        journal: DestructionPort,
     ) -> None:
         """Wire the acts.
 
@@ -120,7 +119,7 @@ class DownloadService:
             session: Borrows the download client for one removal.
             open_store: Opens ``acquire.db`` for one removal; the store is closed after it.
             event_bus: The bus the removal's events are emitted on.
-            journal_db: Absolute path of ``app.db``, whose destructive journal records the deletions.
+            journal: The destructive journal, given by the composition root, that records the files that went.
         """
         self._downloads = downloads
         self._obligations = obligations
@@ -129,7 +128,7 @@ class DownloadService:
         self._session = session
         self._open_store = open_store
         self._event_bus = event_bus
-        self._journal_db = journal_db
+        self._journal = journal
 
     @requires("readDownloads")
     def read(self, actor: Actor) -> Downloads:
@@ -195,7 +194,7 @@ class DownloadService:
                 if client is None:
                     raise client_unavailable()
                 with closing(self._open_store()) as store:
-                    removal = DownloadRemoval(self._config, client, store, self._event_bus, journal_db=self._journal_db)
+                    removal = DownloadRemoval(self._config, client, store, self._event_bus, journal=self._journal)
                     return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
         except TORRENT_LISTING_ERRORS as exc:
             # The type only: a connection error's text carries the client's URL.
