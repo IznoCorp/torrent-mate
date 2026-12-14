@@ -323,7 +323,7 @@ def test_dispatch_movie_publishes_outbox_row_and_drains(
     # --- The payload describes a DIRECTORY, so it must carry no file metrics ---
     # ``result.destination`` is the media FOLDER. The move contract keys a
     # ``media_file`` row on ``(dst_rel_path, filename)``, i.e. it expects a FILE
-    # (docs/production/indexer-json-shapes.md documents ``"Inception (2010).mkv"``).
+    # (docs/reference/indexer-json-shapes.md documents ``"Inception (2010).mkv"``).
     # Publishing a folder's recursive ``dir_stats`` total as ``size_bytes`` makes
     # ``_apply_move`` materialise a row for a path that has never existed —
     # ``<folder>/<folder>`` — carrying the whole folder's bytes.

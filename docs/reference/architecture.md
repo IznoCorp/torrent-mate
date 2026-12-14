@@ -1,0 +1,469 @@
+# Architecture Reference
+
+Package layout, processes, stores, module map, shared utilities and the rules between them. It describes
+the code on `develop`; the product it serves is `product-intent.md`, the contract of its HTTP surface is
+`contract/openapi.json`.
+
+## Package
+
+Package name: `personalscraper`. CLI entry points: `torrentmate` and its alias `personalscraper`, one
+Typer app (`personalscraper/cli_app.py`; the commands register themselves on import of
+`personalscraper/cli.py`). Every command is listed in [`commands.md`](commands.md).
+
+## Workflow Pipeline
+
+1. **Download** — a torrent client (qBittorrent, or Transmission) finishes a torrent into `paths.torrent_complete_dir`.
+2. **Ingest and sort** — `ingest` copies it into the staging folder that carries the `ingest` role (`staging_dirs`
+   in `config/patterns.json5`; `097-TEMP` in the shipped layout). `sort` files it into the staging folder of its
+   type (`001-MOVIES`, `002-TVSHOWS`, …, each folder `NNN-NAME` from `conf/staging.py`).
+3. **Clean** — release-group tags, codecs and resolutions leave the folder names; fuzzy duplicates are merged.
+4. **Scrape** — TMDB and TVDB give the `.nfo` files, the artwork and the episode names. MediaElch stays the
+   manual fallback when an API match fails.
+5. **Check, trailers, dispatch** — `enforce` and `verify` hold the dispatch contract; `trailers` fetches a trailer;
+   `dispatch` moves the folder to the permanent disk its category and the disks' free space choose
+   ([`storage.md`](storage.md)).
+
+### Automated Pipeline (`personalscraper run`)
+
+The full pipeline runs nine steps in order (`STEP_SPECS`, `personalscraper/pipeline_steps.py`):
+
+```
+INGEST → SORT → [gate: the ingest folder is empty] → CLEAN → SCRAPE → CLEANUP → ENFORCE → VERIFY → TRAILERS → DISPATCH
+```
+
+- `ingest` and `sort` are critical: a crash in either aborts the run. The other steps run with their own error
+  isolation.
+- The gate after `sort` only warns when files remain in the ingest folder.
+- After `scrape`, the renames of `clean` that the scraper could not match are reverted, so the folder keeps its
+  torrent name and stays eligible for a rescrape.
+- `verify` hands the list of dispatchable folders to `dispatch`, which is skipped when the list is empty.
+- A `trailers` error stops the run before `dispatch` unless the configuration opts out.
+- Each step returns a `StepReport` whose `details_payload` is one of the typed classes of `personalscraper/reports/`;
+  a step name, its adapter and its payload type must agree at import (`StepSpecError`).
+- Every step is idempotent: a second run over the same staging does nothing it did.
+
+## Directory Structure
+
+The folders of the staging area come from the configuration (`staging_dirs`), never from the code. Under the
+repository root:
+
+```
+personalscraper/            the Python package
+├── acquire/                acquisition lobe: follows, wanted rows, search and grab passes, seed obligations,
+│                           ratio, cross-seed; its own store (acquire.db) and its own events
+├── api/                    third-party clients behind one transport
+│   ├── transport/          HttpTransport + TransportPolicy: auth, retry, circuit breaker, rate limit
+│   ├── metadata/           MetadataClient family (tmdb, tvdb, omdb, trakt, imdb, rotten_tomatoes) and the
+│   │                       provider registry
+│   ├── torrent/            TorrentClient family (qbittorrent, transmission) and its capability protocols
+│   ├── tracker/            tracker clients (c411, digitalcore, draupnirr, v3x, torznab engine), ranking, fetch
+│   ├── notify/             fcm (push sender), healthchecks
+│   └── plex.py, plex_account.py
+├── app/                    the application layer: every client of the engine (CLI, HTTP) enters here
+│   ├── composition.py      the composition root (build_app_context, build_app_services)
+│   ├── supervisor/         the supervisor: lease, request queue, lanes, workers, the writer hold
+│   ├── schedulers/         the scheduled jobs' catalogue and their scheduler
+│   ├── jobs/               the bodies of the scheduled jobs
+│   ├── store/              app.db: baseline, migrations, repositories
+│   ├── accounts/           accounts, rights, sessions, Plex sign-in, the instance ceiling
+│   ├── acquisition/, decisions/, maintenance/, library/, history/, staging/, system/, tracker/…
+│   │                       the services the HTTP routes and the CLI call
+│   ├── tunnels/            a release carried from completion to its Plex match
+│   ├── notifications/      which event reaches which account
+│   ├── configuration/      the settings, their files and secrets, restart status
+│   └── reprise/            the one-off reprise of v0's data (deleted with the way back to v0)
+├── http_v1/                the HTTP interface, a FastAPI sub-application served under /api/v1
+│   ├── routes/, models/    one module per contract tag
+│   └── perimeter.py        the one authorisation dependency; standalone.py: v1's own server
+├── conf/                   configuration: JSON5 loader, overlay merger, models, classifier, environment, isolation
+├── core/                   neutral contracts and machinery: event bus, circuit breaker, SQLite machinery,
+│                           ports (run history, decisions, destructions, provenance), AppContext
+├── indexer/                the library index (library.db): scanner, drift, repair, outbox, query, repositories
+├── ingest/ sorter/ process/ scraper/ enforce/ verify/ trailers/ dispatch/
+│                           one package per pipeline step
+├── insights/               read-only analytics over the index
+├── maintenance/            operator upkeep: disk cleaning, targeted re-scrape
+├── push/                   the push channel's server side: subscriptions and per-account dispatch
+├── subscribers/            event-bus subscribers (Redis stream publisher, acquisition notifier)
+├── events/                 imports every producer so the event registry is complete
+├── reports/                typed StepReport payload contracts
+├── i18n/                   the backend's translation layer: every text a person sees, in French and English
+├── commands/               the Typer commands (one module per command family; library/ for library-*)
+├── cli_helpers/            command boundary helpers
+├── pipeline.py, pipeline_protocol.py, pipeline_steps.py     the nine-step orchestrator and its registry
+├── pipeline_history.py, run_journal.py, run_reaper.py       the run history writer, journal and reaper
+├── lock.py, pause.py       the writer lock files and the cooperative pause
+├── config.py, logger.py, models.py, scheduler.py (next_fire), naming_patterns.py, text_utils.py, nfo_utils.py …
+webui/                      the interface: design/ (the app and its maquette), harness/, serve.py (tm-design)
+contract/                   openapi.json, the contract between the interface and the server
+config.example/             the configuration template (init-config copies it to config/)
+scripts/                    deploys, promotion, guards, probes
+tests/                      unit, integration, architecture, app_e2e (a real browser), e2e (real torrents)
+docs/                       reference/, features/ (one design per feature), method documents
+ecosystem.config.js         the PM2 apps (preprod and production)
+```
+
+## Processes, stores and environments
+
+**Environments.** `PERSONALSCRAPER_ENV` names the environment: `dev`, `staging` or `prod`. It must be set: absent
+or empty is refused, never read as prod (`conf/environment.py`). The three environments are described in
+[`operations.md`](operations.md). Every environment but `prod` is a sandbox: its writes stay inside its own marked
+roots (`conf/sandbox_guard.py`, `conf/isolation.py`), it publishes on a stream key of its own and tells only its own
+Plex sections.
+
+**Three SQLite stores**, each named after the environment (`prod` keeps `library.db`, `acquire.db`, `app.db`;
+the others add a suffix, `library-staging.db`, …) and each in `paths.data_dir`, which a sandbox marks with its name:
+
+| Store | Owner | Holds |
+| --- | --- | --- |
+| `library.db` | `indexer/` | the index of the permanent disks: titles, seasons, episodes, files, streams, repair queue, outbox |
+| `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health and the aired catalogue |
+| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions and the destructive journal** |
+
+Each store is built by one baseline script, then ordinary migrations: `library.db` at 19, `acquire.db` 037 and
+038, `app.db` 028 (`indexer/migrations/`, `acquire/migrations/`, `app/store/migrations/`). A store that is neither empty nor at its baseline's
+number is refused with its path and the two numbers; a store newer than the code is refused too.
+
+The engine never imports `app/`. What it writes to `app.db` goes through three ports declared in `core/`
+(`run_history_port.py`, `decision_port.py`, `destruction_port.py`), given by the composition root; the engine's
+writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them.
+
+**Processes.** One PM2 app per role, in each environment:
+
+- `personalscraper web` — v1's server (`http_v1/standalone.py`): `/api/v1`, and the published interface behind the
+  session on every other path. Synchronous routes run in FastAPI's threadpool; only the event relay is async.
+- `personalscraper supervise` — the supervisor: the one process that starts everything else (pipeline runs,
+  acquisitions, scheduled jobs, tunnels, cross-seed searches), under a lease in `app.db`. Its workers are detached
+  children that outlive it, so the next supervisor adopts a run in flight.
+- one-shot commands typed by hand, which hold the lease themselves when no supervisor runs.
+
+**The event stream.** Producers publish EventBus events through `subscribers/redis_stream.py` onto a Redis stream
+(one key per environment); the web process tails it (`app/relay.py`) and relays it on the WebSocket `/api/v1/events`.
+
+## Shared Utilities (single source of truth)
+
+- `classify()` — `personalscraper/conf/classifier.py`; the genre and rule to category mapping used by verify and
+  dispatch.
+- `media_processor()`, `sanitize_filename()` — `personalscraper/text_utils.py`: accent stripping for titles; the
+  characters illegal in a file name (`<>:"/\|?*`) and the non-breaking space leave every artwork and NFO name.
+- `SortResult`, `StepReport`, `PipelineReport` — `personalscraper/models.py`.
+- Media-type constants (`VIDEO_EXTENSIONS`, `FileType`, `is_trailer_filename`) — `personalscraper/core/media_types.py`.
+- TV show folders: the sorter creates `Show Name/`; the scraper renames it `Show Name (Year)/` once the API has
+  matched it (idempotent).
+- Tags (`seed-only`, the instance tag) — `core/tags.py`: the one seam between triage and acquisition.
+
+## State ownership
+
+Each row names one owner (write authority); several readers are allowed.
+
+| State | Owned by | Read by | Storage |
+| --- | --- | --- | --- |
+| Staging layout | `sort` and `dispatch` | `clean`, `scrape`, `cleanup`, `enforce`, `verify` | `paths.staging_dir` |
+| Storage layout | `dispatch` | `library-index`, `library-clean`, `library-reconcile` | `paths.disks[*]` |
+| The index | the scanner and the outbox drain | every `library-*` command, the HTTP library routes, `trailers`, ownership checks | `library.db` |
+| Provider ids (`canonical_provider`) | `library-init-canonical` and `library-backfill-ids` | `library-show`, the NFO generator | `library.db` |
+| Follows, wanted rows, obligations | `acquire/` | the supervisor's passes, the HTTP routes | `acquire.db` |
+| Run history, decisions, destructive journal | the engine, through the three ports | the history routes, `maintenance` | `app.db` |
+| The lease and the request queue | the supervisor | `System`, the admission, the item locks | `app.db` |
+| Ingested torrents | `ingest` | `ingest` and the tunnels' arrivals | `ingested_torrents.json` in `data_dir` |
+| Events | each emitter | the subscribers (logs, Redis stream, notifications) | in process |
+
+**Single-writer rule.** Two writers of one state are a race. The staging and the library have one writer at a time,
+read in one place (`app/supervisor/hold.py`): a pipeline-lane request the supervisor admitted, or a hand command
+holding the lease when no supervisor runs. Inside the stores, SQLite WAL with `BEGIN IMMEDIATE` serialises writers.
+
+**Database against file system.** For one assertion exactly one source is authoritative. The disks are the truth for
+the existence and content of files; the index is the truth for what is derived (hashes, release binding, scan
+generation). Reconciliation always compares the index to the disks, never the reverse: `library-reconcile` soft-deletes
+the rows of vanished files and never creates or mutates a file from a row.
+
+## Concurrency: the writer hold and the lease
+
+- **The lease** (`app/supervisor/lease_repository.py`): the supervisor claims and renews it; a hand command takes it
+  only when no supervisor holds it.
+- **The lanes** (`app/supervisor/supervisor.py`): the pipeline lane runs one request at a time and pauses while
+  `pipeline.pause` is present; the acquisition lane runs beside it and takes no writer lock; the tunnel lane admits up
+  to `pipeline.tunnels.max_parallel` tunnels and excludes the pipeline lane; the jobs lane and the cross-seed lane take
+  no lock. A maintenance write is a pipeline-lane request.
+- **`pipeline.lock`** (`lock.py`) is the older answer, a PID file in `data_dir`. It still excludes while a process holds
+  it, and the item locks (`scrape-resolve`, tunnels, one folder per library deletion) still sit beside it; every reader
+  that moved to the store asks `app/supervisor/hold.py` instead.
+- **SQLite**: `core/sqlite/_lock.py::db_lock` is a brief leaf taken only around open and migrate; runtime writes use
+  `BEGIN IMMEDIATE` with `busy_timeout`; reads take no lock. `acquire.db` is a file of its own, so the indexer's
+  scanner and the acquire writer never share a connection.
+
+Total order of locks: the writer hold (outer) > the library's `indexer_lock` > a store's migration lock (leaf).
+
+## Module relationships
+
+The engine is a set of pipeline steps over the staging and the disks; the application layer and the HTTP interface
+are clients of it, never the reverse.
+
+```
+commands/ ──┐
+http_v1/ ───┴─► app/ ─► engine (ingest, sorter, scraper, dispatch, indexer, acquire, …) ─► core/, conf/
+```
+
+- **commands/** — Typer adapters. A command builds its context at its boundary (`build_app_context`), calls a step or
+  a service, and prints.
+- **app/** — services over the engine, shared by the CLI and HTTP: accounts and rights, the supervisor, the schedules,
+  the history, the library reads, the tunnels. `app/` imports `core/`, `conf/` and the engine; the engine never imports it.
+- **http_v1/** — routes written from the contract, one module per tag. Every route sits under the **one** perimeter
+  dependency (`perimeter.py`): it reads the route's `operation_id`, looks its requirement up in `OPERATION_RIGHTS`
+  and applies `authorise`. The instance ceiling is a term of `authorise`, not a second dependency. The session is the
+  `tm_v1_session` cookie. Every body is typed (Pydantic), and a route change means `make openapi` and committing the
+  generated contract.
+- **indexer/** — owns `library.db` exclusively and backs every `library-*` command.
+- **scraper/** — metadata, NFO and artwork; consumes the metadata registry.
+- **trailers/** — trailer discovery and download (yt-dlp), Plex-conformant placement (movies flat, shows in `Trailers/`),
+  library-aware: it asks the index which items have no trailer yet (`indexer.query.find_items_without_trailer`).
+- **core/event_bus.py** — in-process pub-sub with no business logic; one bus per `AppContext`.
+- **conf/** — the Pydantic configuration loader (`config.json5` lists its `overlays`), read-only at runtime.
+
+**Dependency direction.** `commands/` and `http_v1/` call `app/`; `app/` calls the engine; the engine calls `api/`;
+`core/` and `conf/` are the lowest layers and import no engine package at runtime (`personalscraper.logger` is
+allow-listed). `acquire/` imports downward only (`api/`, `core/`, `conf/`, `events/`) and never a triage package
+(`ingest`, `sorter`, `process`, `scraper`, `dispatch`, `indexer`, `enforce`, `verify`, `insights`, `maintenance`,
+`reports`, `trailers`, `pipeline*`, `commands`). `http_v1/` and `app/` import nothing of the engine's internals.
+`tests/architecture/` holds these rules with an AST guard; the few documented exceptions carry a `# layering: allow`
+marker. `conf/` never imports `api/`.
+
+**Ownership boundary.** `acquire/` reads ownership through `core.ownership.OwnershipChecker` and never imports
+`indexer`. The adapter (`IndexerOwnershipChecker`) lives in `indexer/` and is wired at the composition root, the way
+the deletion authority (`core.delete_permit`) is.
+
+**The seed tags.** `core/tags.py` holds the one seam between triage and acquisition, and which tag a reader honours
+depends on its instance. An unscoped instance skips `seed-pure`, the tag of the older system. A scoped one, which shares
+its torrent client with other environments, skips `seed-only` beside its own instance tag, and `api/torrent/_base.py`
+(`triage_skip_reason`) holds the rule: a sandbox triages only the torrents that carry its tag, production every torrent
+outside the sandboxes. Acquisition writes the tag (`personalscraper seed mark <hash>`, a cross-seed injection), triage
+reads it and skips.
+
+- `TorrentTagger` (`api/torrent/_contracts.py`) adds and removes tags on an existing torrent. qBittorrent wraps its
+  tag calls; Transmission keeps category and tags in one `labels` list, so it reads first and preserves `labels[0]`.
+- `ingest` skips a completed torrent carrying the tag, with no configuration (`ItemProgressed(status="skipped",
+  reason="seed_pure")`).
+- `sort.verify_seed_pure` (off by default) also excludes such names on the sort side. The `process_clean` flag of the
+  same name is kept for symmetry and is not enforced: by then the folders are sorted and renamed.
+
+## Provider Registry
+
+Capability-keyed, circuit-aware dispatch of the metadata providers, one ordered list per capability protocol.
+
+### Module layout
+
+`personalscraper/api/metadata/registry/`:
+
+- `__init__.py` — the public `ProviderRegistry` (`chain`, `fan_out`, `locked`, `get`, `operations`, `status`,
+  `providers_for`, `close`) and its data structures.
+- `_errors.py` — `RegistryError`, `RegistryConfigError`, `UnknownProviderError`, `ProviderExhausted`, `WrongSemanticBug`.
+- `_events.py` — the registry's six events: `ProviderFallbackTriggered`, `ProviderExhaustedEvent`,
+  `LockedCapabilityUnresolved`, `RegistryFanOutCompleted`, `RegistryBootValidated`, `ProviderCallCompleted`.
+- `_semantics.py` — capability to mode (`CAPABILITY_KEYS`, `mode_for()`).
+- `_factory.py` — the provider builders and `build_providers()`.
+- `_validation.py` — boot validation: five `ConfigIssue.code` families (`missing_credentials`, `protocol_mismatch`,
+  `unknown_provider`, `empty_chain_section`, `locked_capability_orphan`).
+
+### Boot sequence (DESIGN §6.1)
+
+`build_app_context()` (`app/composition.py`) builds the registry at the process boundary; the steps below run in
+`ProviderRegistry.__init__`:
+
+1. Instantiate each provider listed in any section of `providers.json5`.
+2. Validate, aggregated: every issue family is collected, and on any failure `RegistryConfigError` is raised after the
+   partly built providers are closed.
+3. Build the per-capability index from the priority-ordered configuration.
+4. Emit `RegistryBootValidated`.
+
+### Three operations
+
+- `chain(capability)` — the eligible providers (circuit closed or half open) in priority order. For `Searchable`,
+  `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher`.
+- `fan_out(capability)` — all eligible providers, in configuration order, for aggregation (`RatingProvider`); always
+  emits `RegistryFanOutCompleted`.
+- `locked(capability, match)` — the provider that owns the match's id, and no other (`None` when it cannot serve; no
+  cross-provider translation). For `ArtworkProvider`, `KeywordProvider`, `VideoProvider`, `RecommendationProvider`.
+
+`IDValidator` is the tenth capability section and is served directly.
+
+### Configuration
+
+`config/providers.json5`, one overlay of the configuration bundle:
+
+```json5
+{
+  providers: {
+    Searchable: { tvdb: 1, tmdb: 2 },
+    MovieDetailsProvider: { tmdb: 1, tvdb: 2 },
+    // … ten capability sections in all
+  },
+}
+```
+
+A lower number is a higher precedence. The model is strict (`extra="forbid"`): an unknown section is rejected at boot.
+
+### Introspection
+
+`registry.status()` returns the circuit state of each provider; `personalscraper info providers` prints it and the
+System page of the interface reads it.
+
+### Registry events on the `Event` contract
+
+The registry's events are full `Event` subclasses, auto-registered in `_EVENT_CLASS_REGISTRY`, round-trippable through
+an envelope and delivered to base-`Event` subscribers. The registry holds **63** concrete events: 35 of the
+acquisition lobe, 8 of the pipeline, 8 of the indexer, 6 of the registry, 3 of the circuit breaker, and one each of
+dispatch, trailers and verify (count it with `len(core.event_bus._EVENT_CLASS_REGISTRY)` after `import
+personalscraper.events`).
+
+### See also
+
+- [`scraping.md`](scraping.md) — the three semantics from the scraper's side.
+- [`indexer.md`](indexer.md) — how `backfill_ids` composes `fan_out(RatingProvider)` with the details chains.
+- [`external-ids-flow.md`](external-ids-flow.md) — the cross-provider id flow at the pipeline level.
+
+## Torrent client boot-wiring
+
+The active torrent client is part of `AppContext` and is validated at boot, for the commands that consume it.
+
+### Torrent Family — Capability Table
+
+The torrent family (`api/torrent/`) is a set of `@runtime_checkable` protocols in `_contracts.py`:
+
+| Capability | QBitClient | TransmissionClient |
+| --- | --- | --- |
+| `TorrentLister`, `TorrentInspector`, `TorrentStateInspector`, `TorrentController` | ✓ | ✓ |
+| `TorrentAdder`, `TorrentTagger` | ✓ | ✓ |
+| `AuthenticatedClient`, `TorrentLimiter`, `GlobalRateLimiter`, `TorrentInjector`, `AnnounceReader` | ✓ | ✗ |
+| `CategoryLister`, `CategoryReader`, `HeldCategoryReader` | ✓ | ✗ |
+
+- `TorrentAdder.add(source, *, category, tags, paused, limits) → str` returns the info hash. Passing `limits` to
+  Transmission raises `UnsupportedCapabilityError`: it has no per-torrent ratio, bandwidth or seed-time call.
+- `TorrentInjector` adds a torrent without re-checking its pieces: it serves cross-seed.
+
+### `AppContext` Field Table
+
+`AppContext` (`core/app_context.py`) is the frozen, process-scoped service container; internal components receive the
+service they need, never the whole bundle (`tests/architecture/test_app_context_boundary.py`).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `config` | `Config` | the typed JSON5 configuration |
+| `settings` | `Settings` | the environment's variables (keys, tokens) |
+| `event_bus` | `EventBus` | in-process pub-sub |
+| `provider_registry` | `ProviderRegistry` | metadata provider dispatch |
+| `torrent_client` | `QBitClient \| TransmissionClient \| None` | the active client; `None` when none is configured or the command does not need it |
+| `acquire` | `AcquireContext \| None` | the acquisition lobe's handle: tracker registry and `acquire.db` store |
+| `tracker_health` | `TrackerHealth \| None` | the record of each tracker's health |
+| `run_history` | `RunHistoryPort \| None` | writes of `pipeline_run` rows, over `app.db` |
+| `decisions` | `DecisionPort \| None` | the scraper's writes to the decision queue |
+| `destruction` | `DestructionPort \| None` | the destructive journal |
+
+### Boot Sequence
+
+`build_app_context(config, settings, *, build_torrent_client=False)` resolves the client after the registry:
+
+1. With `build_torrent_client` true and `config.torrent.active` set, it builds the client
+   (`api/torrent/_factory.py`: a live connect and login) and requires it to compose `TorrentAdder`, else
+   `RegistryConfigError` (`protocol_mismatch`, section `torrent`).
+2. Otherwise `torrent_client` stays `None`: no boot error, no contact with the daemon.
+
+Only the commands that read the client set the flag (`run`, `grab` unless `--dry-run`, `seed`, `cross-seed`, `torrents`,
+`torrents-list`, `supervise` and the workers it starts); `follow`, `search`, `web` and the library commands never connect, so an unreachable daemon, or a stale credential whose login
+would write an hour-long lockout, breaks nothing that has no use of torrents.
+
+## `acquire/` Subsystem
+
+The acquisition lobe is the closed-loop half of the product: follow a title, detect what is wanted, grab torrents, keep
+the seed obligations and the ratio. It is structurally isolated from the triage engine: its own `acquire.db`, its own
+events, a hard import boundary (see Module relationships).
+
+### Role & boundaries
+
+- **Import direction**: downward only; the ownership and the delete authority reach triage through ports
+  (`core.ownership`, `core.delete_permit`: `acquire/delete_authority.py` implements `DeletePermit` and
+  `SeedObligationRecorder`, fail-open).
+- **Store**: `ConcreteAcquireStore` (`acquire/store.py`) backs `acquire.db` with sub-stores on one connection
+  (follow, wanted, seed, ratio, cross-seed, watch, aired catalogue, provenance, trackers, suggestions, requesters, the
+  candidates of a search). The larger ones live in their own `_*_store.py`. Writers serialise on `BEGIN IMMEDIATE`;
+  reads take no lock; `build_acquire_store` returns an inert lazy handle, so a command that never touches acquisition
+  state opens nothing.
+- **Events**: `acquire/events.py` defines 35 frozen `Event` subclasses (follow, grab, season, seed, ratio, tracker,
+  watcher, cross-seed, download…), all in the event registry.
+
+### Grab flow
+
+Two passes, so that what is available but not yet taken stays visible. Both are driven by the supervisor's
+acquisition lane (`personalscraper grab` runs the same code by hand).
+
+**Search pass** (`AcquisitionService.run_search`): read the pending and stale-searching wanted rows → apply the cadence
+gates (tier interval, 30-day cutoff) → `claim_for_search` → resolve the quality profile → search the trackers → hard
+filters → dedup → rank → persist the verdict (`available`, `pending` or `abandoned`). It never touches the torrent
+client.
+
+**Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
+→ claim → search again → resolve the best candidate's source (fetch the `.torrent`) → `torrent_client.add` (idempotent)
+→ `mark_grabbed(id, info_hash)` → `GrabSucceeded`.
+
+| Module | Role |
+| --- | --- |
+| `desired.py` | `Resolution`, `QualityProfile`, `SourceCriteria`, `effective_quality` |
+| `_dedup.py`, `_filters.py` | raw search seam and dedup; hard filters |
+| `orchestrator.py`, `_search_pass.py`, `_grab_pass.py`, `_pass_gates.py` | the passes |
+| `service.py` | `AcquisitionService`, `GrabCore`, `RunSummary` |
+| `detect.py`, `airing.py`, `cadence.py`, `catalogue.py` | what is wanted: aired-episode detection, the catalogue, the re-search cadence |
+| `reconcile.py`, `obligations.py`, `standing.py` | wanted ↔ library ↔ client; the obligation sweep; the ratio standing |
+| `cross_seed*.py` | the cross-seed engine, its quota and its publication |
+
+**Failure taxonomy.** `CircuitOpenError` is a sibling of `ApiError`, not a subclass, so it has its own `except`.
+
+| Failure | Class | Transition | Event |
+| --- | --- | --- | --- |
+| all trackers errored | retryable | `searching` → `pending` | `GrabFailed('trackers_unavailable')` |
+| circuit open, transient or 5xx error on add, fetch failure, database lock, no client, no seeders | retryable | `searching` → `pending` | `GrabFailed(…)` |
+| zero search results | terminal | `searching` → `abandoned` | `WantedAbandoned('no_candidates')` |
+| everything hard-filtered | terminal | `searching` → `abandoned` | `WantedAbandoned('all_filtered')` |
+| tracker authentication (401, 403) | terminal | `searching` → `abandoned` | `WantedAbandoned('auth_failed:…')` |
+
+**Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
+inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together, so
+a rerun finding the same hash returns without emitting `GrabSucceeded` again, which closes the window between `add()`
+and the status write. Every failure branch moves the row out of `searching`; a row stuck there for over an hour (a
+process killed mid-grab) is folded into the next run. There is no attempts cap: `attempts` counts cadence-paced
+searches, and the 30-day cutoff, applied at both passes, ages a permanently unavailable item out.
+
+**Hard-filter defaults are permissive.** `min_resolution = None` is no floor, and a release whose resolution cannot
+be parsed passes (`rank()` sorts it softly); a French-only or 1080p policy is a per-follow opt-in. The audio filter
+parses the language markers of the release **title** (`\b(VFF|VFQ|VFI|VF2|VOF|TRUEFRENCH|MULTI|VOSTFR|VOST|VO)\b`, so
+`MULTILINGUAL` is not `MULTI`), because `TrackerResult.audio` is the codec only.
+
+**Dedup.** The key is the lower-cased `info_hash` when present, else `(title_core, year, resolution tier, release group)`
+with a token-set normalisation and the size within about 2 %; the `VF`, `VOSTFR` and `VO` markers stay distinguishing
+tokens; within a group the copy kept is chosen by eligibility, freeleech, silverleech, the tracker's ratio standing, then seeders. It is best effort: cross-tracker duplicates
+whose cores and sizes do not align stay apart.
+
+**Seed obligations are written at dispatch**, never at grab time: `record_dispatch` writes the `seed_obligation` row
+with its `dispatched_path`, and the grab orchestrator has no path to the obligation store (a dedicated test pins it).
+
+## Anti-decisions (out of scope for 1.0)
+
+Each was considered and declined; re-opening one needs a new design document.
+
+- **No microservices.** The engine is synchronous, one process per command; the stores are local SQLite. The HTTP
+  server and the supervisor are two processes over the same in-tree code, not a service split.
+- **Accounts, not a tenant model.** Accounts and rights exist (`app/accounts/`): the Plex server's owner is the first
+  Admin, and every route is authorised by the one perimeter. There is no multi-tenant isolation: one instance serves one
+  library.
+- **No plugin loader.** Providers, trackers and torrent clients are configured, not loaded from a folder; adding one
+  edits source.
+- **No cloud or remote storage.** Storage is local, directly attached disks; backup is the operator's. No object
+  storage tier, no network filesystem.
+- **No web scraping fallback.** Metadata comes from typed provider APIs (TMDB, TVDB, OMDb, Trakt); MediaElch is the
+  manual fallback.
+
+## Reference Documentation
+
+Provider and tool references of `docs/reference/`: [`qbittorrent-api.md`](qbittorrent-api.md),
+[`transmission-api.md`](transmission-api.md), [`tmdb-api.md`](tmdb-api.md), [`tvdb-api.md`](tvdb-api.md),
+[`omdb-api.md`](omdb-api.md), [`trakt-api.md`](trakt-api.md), [`plex-api.md`](plex-api.md),
+[`ffprobe-api.md`](ffprobe-api.md), [`healthchecks-api.md`](healthchecks-api.md), [`fcm-api.md`](fcm-api.md),
+[`c411-api.md`](c411-api.md). Library notes (rapidfuzz, tenacity, structlog…) are in [`libraries.md`](libraries.md).

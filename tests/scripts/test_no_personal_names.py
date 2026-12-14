@@ -25,7 +25,6 @@ _MACHINE = re.compile(b"izno" + b"server", re.IGNORECASE)
 
 #: What still names one of them, by path prefix, and why it stays.
 _EXCEPTIONS = {
-    "docs/production/": "describes v0, frozen until the switchover; rewritten or deleted with v0 (K9 P18)",
     "docs/reference/operator-method.md": "the operator's own document, whose § 3 the operator alone amends",
 }
 

@@ -1,6 +1,6 @@
 {
   "feature": "scraper",
-  "design": "docs/production/scraping.md",
+  "design": "docs/reference/scraping.md",
   "sections": {
     "batch-confidence--decision-queue-s5--scrape-arbiter": {
       "tests": [

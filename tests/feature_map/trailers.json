@@ -1,6 +1,6 @@
 {
   "feature": "trailers",
-  "design": "docs/production/trailers.md",
+  "design": "docs/reference/trailers.md",
   "sections": {
     "pipeline-step": {
       "tests": [

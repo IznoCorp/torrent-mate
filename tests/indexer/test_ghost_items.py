@@ -106,7 +106,7 @@ def test_a_ghost_with_its_files_tombstoned_is_retired_with_a_tombstone(
 ) -> None:
     """The item, its release and its dead file go; the tombstone keeps a snapshot.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: an item whose folder is gone and whose files are all tombstoned is
         hard-deleted with its children, after a ``deleted_item`` tombstone
         (``reason='dispatch_path_gone'``) holding a snapshot of the row.
@@ -130,7 +130,7 @@ def test_a_ghost_with_its_files_tombstoned_is_retired_with_a_tombstone(
 def test_a_dry_run_reports_the_ghost_and_writes_nothing(library: tuple[sqlite3.Connection, DiskRow, Path]) -> None:
     """The dry run names the ghost with its reason; the store is unchanged.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a dry run lists the ghosts and writes nothing.
     """
     conn, disk, root = library
@@ -149,7 +149,7 @@ def test_a_disk_whose_mount_is_not_confirmed_retires_nothing(
 ) -> None:
     """An unmounted disk makes every folder look gone: the pass freezes.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a disk whose mount is not confirmed is frozen: nothing is retired.
     """
     conn, disk, root = library
@@ -163,7 +163,7 @@ def test_a_disk_whose_mount_is_not_confirmed_retires_nothing(
 def test_an_item_whose_folder_is_present_is_kept(library: tuple[sqlite3.Connection, DiskRow, Path]) -> None:
     """A present folder is never a ghost, files or not.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: an item whose folder exists is never a ghost.
     """
     conn, disk, _root = library
@@ -177,7 +177,7 @@ def test_an_item_whose_folder_is_present_is_kept(library: tuple[sqlite3.Connecti
 def test_an_item_with_a_live_file_is_kept(library: tuple[sqlite3.Connection, DiskRow, Path], kind: str) -> None:
     """A live file means the strikes have not finished: the item waits for them.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: an item with a live file is kept until the strikes tombstone it.
     """
     conn, disk, root = library
@@ -207,7 +207,7 @@ def test_an_item_an_open_repair_names_is_kept(
 ) -> None:
     """``repair_queue`` holds item ids with no foreign key: open work keeps the item.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a ``pending`` / ``running`` repair naming the item keeps it.
     """
     conn, disk, root = library
@@ -227,7 +227,7 @@ def test_more_than_the_cap_retires_none_unless_the_cap_is_lifted(
 ) -> None:
     """Two ghosts out of eleven items is over a tenth: none go, until the cap is lifted.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: over ``MAX_RETIRE_SHARE`` of a disk's items nothing is retired, unless
         the cap is lifted.
     """
@@ -247,7 +247,7 @@ def test_more_than_the_cap_retires_none_unless_the_cap_is_lifted(
 def test_an_item_on_another_disk_is_not_this_disks_ghost(library: tuple[sqlite3.Connection, DiskRow, Path]) -> None:
     """Only the folders under the disk's root are judged by its pass.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a disk's pass judges only the folders under its root.
     """
     conn, disk, root = library
@@ -261,7 +261,7 @@ def test_an_item_on_another_disk_is_not_this_disks_ghost(library: tuple[sqlite3.
 def test_only_configured_disks_are_kept(tmp_path: Path) -> None:
     """A disk row whose root left the configuration is not a disk to judge.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: only the disks of the configuration are judged.
     """
     conn = _make_conn()
@@ -286,7 +286,7 @@ def test_the_pass_refuses_a_connection_with_an_open_transaction(
 ) -> None:
     """Committing first would commit the caller's own pending writes; the pass raises instead.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``retire_ghost_items`` never commits nor rolls back a transaction
         it did not open.
     """
@@ -305,7 +305,7 @@ def test_the_pass_refuses_a_connection_with_an_open_transaction(
 def test_a_disk_with_no_sentinel_retires_nothing(library: tuple[sqlite3.Connection, DiskRow, Path]) -> None:
     """A mount with no readable sentinel is not a confirmed disk: a hard delete waits for one.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: only ``MOUNTED_AND_VERIFIED`` lets a disk's ghosts retire; any
         other status, ``NO_SENTINEL`` included, freezes the disk.
     """
@@ -322,7 +322,7 @@ def test_a_folder_that_cannot_be_stat_ed_freezes_the_disk(
 ) -> None:
     """Only ``FileNotFoundError`` means gone: an I/O or permission error freezes the disk.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a folder whose ``stat`` fails with anything but
         ``FileNotFoundError`` freezes the disk's pass; nothing is retired.
     """
@@ -350,7 +350,7 @@ def test_an_item_with_a_live_unlinked_file_under_its_folder_is_kept(
 ) -> None:
     """A live file with no release, under the item's folder, still waits for its strikes.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a live ``media_file`` whose path lies under the item's
         ``dispatch_path`` keeps the item, linked to a release or not.
     """
@@ -393,7 +393,7 @@ def test_a_file_appearing_between_the_check_and_the_write_keeps_the_item(
 ) -> None:
     """The guards are asked again inside the write transaction, before each delete.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: an item that stops being a ghost between the pass's reading and
         its write transaction is kept.
     """
@@ -421,7 +421,7 @@ def test_any_error_while_retiring_rolls_back_and_re_raises(
 ) -> None:
     """Not only ``sqlite3.Error``: whatever fails mid-pass, the transaction is not left open.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: any exception during the deletes rolls the pass back and is
         re-raised; no ``BEGIN IMMEDIATE`` is left open.
     """
@@ -446,7 +446,7 @@ def test_an_open_repair_on_a_release_or_a_file_of_the_item_keeps_it(
 ) -> None:
     """A repair on a row the cascade would delete is open work on the item too.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a ``pending`` / ``running`` repair naming one of the item's
         releases or files keeps the item, like an item repair.
     """

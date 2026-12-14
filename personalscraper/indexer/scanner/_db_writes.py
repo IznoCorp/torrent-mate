@@ -236,7 +236,7 @@ def _upsert_file_row(
     # ``miss_strikes = 0`` because THIS CALL IS THE SIGHTING. Reaching here means
     # the walk stat'd the file and it is there, which is precisely the event both
     # the schema docstring (« Consecutive scans where this file was not found »)
-    # and docs/production/indexer.md (« the counter is reset to 0 the moment the
+    # and docs/reference/indexer.md (« the counter is reset to 0 the moment the
     # file is observed again ») describe — and which only a RENAME performed
     # (``drift.detect_rename``). ``reset_strikes_on_reappearance`` was written for
     # the general case, is tested, and is reachable only through

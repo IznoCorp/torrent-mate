@@ -1,6 +1,6 @@
 {
   "feature": "dispatch",
-  "design": "docs/production/storage.md",
+  "design": "docs/reference/storage.md",
   "sections": {
     "mounted-means-a-mounted-volume": {
       "tests": [
@@ -28,24 +28,6 @@
   },
   "skip_audit": [
     {
-      "anchor": "24-tb-operations-guide",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "budget-planning",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "cold-rebuild-rotation",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "disk-space-threshold",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
@@ -53,48 +35,6 @@
     },
     {
       "anchor": "indexer-cold-rebuild-playbook",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "manual-path-if---rebuild-itself-fails",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "ntfs-via-macfuse-constraints",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "paths",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "per-disk-cold-rebuild-disk-replaced-or-uuid-changed",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "quick-path--use---rebuild",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "recommended-mount-flags-for-ntfs-via-macfuse",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "recovery-timing",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 7 — section is reference/ops material (mount flags, disk-space tables, ops playbooks) rather than a behavior reachable from a public function. Promote to a contract test if a regression surfaces.",
       "expires": "2028-05-08"
@@ -112,51 +52,9 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "diagnostic-commands",
-      "category": "documentation_only",
-      "reason": "Ops reference (vm_stat, mount, kextstat diagnostic commands) — operator-facing prose, no behavior to test.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "releasing-cache",
-      "category": "documentation_only",
-      "reason": "Ops reference (sudo purge, kern.maxvnodes tuning) — operator runbook, no behavior to test.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "scan-time-tuning",
-      "category": "documentation_only",
-      "reason": "Config reference table (max_workers_total, read_rate_mb_per_sec) — configuration surface rather than a behavior contract.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "ubc-pressure-during-scans",
-      "category": "documentation_only",
-      "reason": "Operator advisory about UBC pressure during scans — prose reference, no behavior to test.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "filesystem-capability-layer-v0180",
-      "category": "documentation_only",
-      "reason": "Multi-filesystem (v0.18.0) overview prose — describes the resolve_capability resolver shared by transfer and scan. The behaviour itself is contract-tested under the multifs marker (tests/indexer/test_fs_capability.py, tests/dispatch/test_transfer_argv.py); this heading is the reference narrative.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "fsprobe-consolidation",
-      "category": "documentation_only",
-      "reason": "Multi-filesystem (v0.18.0) reference — FsProbe mount consolidation and canonical_fs_type substring matching. Behaviour is covered by tests/indexer/test_fs_probe.py (multifs marker); this heading is reference prose.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "capability-table",
       "category": "documentation_only",
       "reason": "Multi-filesystem (v0.18.0) reference table of per-FS knobs. Values are pinned by tests/indexer/test_fs_capability.py and tests/indexer/test_tier1_fs_aware.py (multifs marker); this heading is the human-readable table.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "ntfs-flags-byte-identical-to-pre-0180",
-      "category": "documentation_only",
-      "reason": "Multi-filesystem (v0.18.0) reference — the NTFS rsync flag prefix. Byte-identity is pinned by the golden test tests/dispatch/test_transfer_argv.py (multifs marker); this heading documents the flag list.",
       "expires": "2028-05-08"
     },
     {
@@ -164,6 +62,36 @@
       "category": "documentation_only",
       "reason": "Multi-filesystem (v0.18.0) operator reference — DiskConfig.fs_type override snippet. The override-beats-probe behaviour is covered by tests/conf/test_disk_config_fs_type.py (multifs marker); this heading is config reference prose.",
       "expires": "2028-05-08"
+    },
+    {
+      "anchor": "filesystem-capability-layer",
+      "category": "documentation_only",
+      "reason": "Reference prose of the storage layout and the indexer playbook: operator guidance, no behaviour to pin; the rules it states are held by the dispatch and indexer tests.",
+      "expires": "2027-06-30"
+    },
+    {
+      "anchor": "memory-pressure-during-scans",
+      "category": "documentation_only",
+      "reason": "Reference prose of the storage layout and the indexer playbook: operator guidance, no behaviour to pin; the rules it states are held by the dispatch and indexer tests.",
+      "expires": "2027-06-30"
+    },
+    {
+      "anchor": "ntfs-via-macfuse",
+      "category": "documentation_only",
+      "reason": "Reference prose of the storage layout and the indexer playbook: operator guidance, no behaviour to pin; the rules it states are held by the dispatch and indexer tests.",
+      "expires": "2027-06-30"
+    },
+    {
+      "anchor": "scan-budgets",
+      "category": "documentation_only",
+      "reason": "Reference prose of the storage layout and the indexer playbook: operator guidance, no behaviour to pin; the rules it states are held by the dispatch and indexer tests.",
+      "expires": "2027-06-30"
+    },
+    {
+      "anchor": "the-probe",
+      "category": "documentation_only",
+      "reason": "Reference prose of the storage layout and the indexer playbook: operator guidance, no behaviour to pin; the rules it states are held by the dispatch and indexer tests.",
+      "expires": "2027-06-30"
     }
   ]
 }

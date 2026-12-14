@@ -1,6 +1,6 @@
 {
   "feature": "indexer",
-  "design": "docs/production/indexer.md",
+  "design": "docs/reference/indexer.md",
   "sections": {
     "ghost-items": {
       "tests": [

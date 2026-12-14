@@ -166,7 +166,7 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``k7-draft`` feature adds ``CrossSeedDraftChanged`` — a draft kept on a tracker moved (→ 80).
     The literal count guards against silent
     additions that bypass the documented event catalog in
-    ``docs/production/event-bus.md``.
+    ``docs/reference/event-bus.md``.
     """
     import personalscraper.app.accounts.events  # registers E8 (the catalog does not import app)
     import personalscraper.app.configuration.events  # registers ConfigurationChanged

@@ -162,7 +162,7 @@ def _command_payload(result: Any) -> dict[str, Any]:
 def test_a_full_scan_retires_a_ghost_whose_files_are_tombstoned(tmp_path: Path) -> None:
     """The ghost goes and the summary names it; present folders stay.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-index --mode full`` retires the ghost and lists it under
         ``ghost_items``.
     """
@@ -180,7 +180,7 @@ def test_a_full_scan_retires_a_ghost_whose_files_are_tombstoned(tmp_path: Path) 
 def test_a_full_scan_dry_run_reports_the_ghost_and_keeps_it(tmp_path: Path) -> None:
     """``--dry-run`` names the ghost with its reason and deletes nothing.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-index --mode full --dry-run`` lists the ghost and deletes
         nothing.
     """
@@ -200,7 +200,7 @@ def test_a_full_scan_dry_run_reports_the_ghost_and_keeps_it(tmp_path: Path) -> N
 def test_only_a_full_scan_retires_ghosts(tmp_path: Path, mode: str) -> None:
     """Quick and incremental walk part of a disk: they never judge an item gone.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-index --mode quick`` and ``--mode incremental`` retire
         no ghost and list none.
     """
@@ -219,7 +219,7 @@ def test_only_a_full_scan_retires_ghosts(tmp_path: Path, mode: str) -> None:
 def test_a_full_scan_out_of_budget_retires_no_ghost(tmp_path: Path) -> None:
     """A walk stopped by its time budget did not see every folder: no ghost is judged.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-index --mode full`` whose walk exhausted its budget
         retires no ghost and lists none.
     """
@@ -238,7 +238,7 @@ def test_a_full_scan_out_of_budget_retires_no_ghost(tmp_path: Path) -> None:
 def test_a_gone_folder_whose_files_are_not_tombstoned_keeps_its_item(tmp_path: Path) -> None:
     """Files retire first, the item after: a live file under a gone folder keeps the item.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-index --mode full`` keeps an item whose folder is gone
         while any of its files is still live.
     """
@@ -257,7 +257,7 @@ def test_a_gone_folder_whose_files_are_not_tombstoned_keeps_its_item(tmp_path: P
 def test_the_scan_cap_holds_and_the_command_clears_the_backlog_with_every_other_guard(tmp_path: Path) -> None:
     """Over the cap the scan retires none; the command retires only the true ghosts.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: over the cap the scan retires nothing and names the disk under
         ``ghost_items_capped``; ``library-retire-ghost-items`` retires the
         backlog with every other guard and no cap.
@@ -301,7 +301,7 @@ def test_the_scan_cap_holds_and_the_command_clears_the_backlog_with_every_other_
 def test_a_failed_ghost_pass_is_named_in_the_summary(tmp_path: Path) -> None:
     """A disk whose ghost pass fails is listed under ``ghost_items_failed``, not only logged.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: a ghost pass that raises a database error on a disk is rolled
         back, logged with its traceback, and the disk is named under
         ``ghost_items_failed`` in the summary.
@@ -321,7 +321,7 @@ def test_a_failed_ghost_pass_is_named_in_the_summary(tmp_path: Path) -> None:
 def test_a_dry_run_summary_says_its_ghosts_are_a_lower_bound(tmp_path: Path) -> None:
     """A dry run strikes nothing, so its ghost list is a lower bound, and the summary says so.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-index --mode full --dry-run`` reports
         ``ghost_items_lower_bound: true``; a real run reports ``false``.
     """
@@ -339,7 +339,7 @@ def test_a_dry_run_summary_says_its_ghosts_are_a_lower_bound(tmp_path: Path) -> 
 def test_a_disk_in_the_store_but_not_configured_is_refused(tmp_path: Path) -> None:
     """``--disk`` naming a disk the configuration dropped says so and exits 1, never an empty success.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-retire-ghost-items --disk X`` with ``X`` in the store
         but not in the configuration prints why and exits 1.
     """
@@ -357,7 +357,7 @@ def test_a_disk_in_the_store_but_not_configured_is_refused(tmp_path: Path) -> No
 def test_an_error_on_one_disk_reports_the_disks_done_and_exits_1(tmp_path: Path) -> None:
     """Each disk commits on its own: one failing still reports every other, and the run exits 1.
 
-    Design: docs/production/indexer.md#ghost-items
+    Design: docs/reference/indexer.md#ghost-items
     Contract: ``library-retire-ghost-items`` reports each disk as it completes;
         a disk whose pass fails is named with its error and the command exits 1.
     """
