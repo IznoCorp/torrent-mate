@@ -32,12 +32,12 @@ from personalscraper.acquire.orchestrator import (
     filter_to_season,
     season_year_window,
 )
-from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
 
 #: The prod release that was grabbed as « Les Groos » season 1 (2026-08-28).
 GROOS_2026_PACK = "Les.Groos.2026.S01.VFF.1080p.WEBRip.AAC.2.0.H265-LOLOPC"
@@ -552,7 +552,7 @@ class TestOriginalTitleRetryOnFilteredOnly:
 class _Registry:
     """Tracker registry stub: the same results for every query, or per query."""
 
-    def __init__(self, results: list[TrackerResult], by_query: "dict[str, list[TrackerResult]] | None" = None) -> None:
+    def __init__(self, results: list[TrackerResult], by_query: dict[str, list[TrackerResult]] | None = None) -> None:
         self._results = results
         self._by_query = by_query
         self.queries: list[str] = []

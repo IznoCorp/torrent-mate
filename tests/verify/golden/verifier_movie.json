@@ -3,6 +3,7 @@
     "category": "movies",
     "checks_passed": 13,
     "checks_total": 15,
+    "error_codes": [],
     "errors": [],
     "fixes_applied": [],
     "media_path": "{tmp}/test_verifier_movie0/v_mov/Movie NoLandscape (2022)",
@@ -17,6 +18,9 @@
     "category": null,
     "checks_passed": 9,
     "checks_total": 11,
+    "error_codes": [
+      "nfo_present"
+    ],
     "errors": [
       "NFO not found: Movie NoNFO.nfo"
     ],
@@ -32,6 +36,9 @@
     "category": "movies",
     "checks_passed": 13,
     "checks_total": 15,
+    "error_codes": [
+      "nfo_ids"
+    ],
     "errors": [
       "Missing IDs: tmdb=False, imdb=False"
     ],
@@ -47,6 +54,7 @@
     "category": "movies",
     "checks_passed": 13,
     "checks_total": 15,
+    "error_codes": [],
     "errors": [],
     "fixes_applied": [],
     "media_path": "{tmp}/test_verifier_movie0/v_mov/Movie NoStream (2023)",
@@ -61,6 +69,7 @@
     "category": "movies",
     "checks_passed": 14,
     "checks_total": 15,
+    "error_codes": [],
     "errors": [],
     "fixes_applied": [],
     "media_path": "{tmp}/test_verifier_movie0/v_mov/Movie Valid (2024)",

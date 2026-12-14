@@ -32,17 +32,24 @@ PROVIDER_CREDS: dict[str, list[str]] = {
     "qbittorrent": ["QBIT_USERNAME", "QBIT_PASSWORD"],
     "transmission": ["TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"],
     "c411": ["C411_API_KEY"],
-    # Tr4ker separates its two secrets, like every other api-key tracker here:
-    # ``TR4KER_API_KEY`` authenticates API requests (sent as the Torznab
-    # ``apikey=`` query param — live-verified against ``t=caps`` 2026-07-28), so
-    # it is what gates activation; ``TR4KER_PASSKEY`` is the announce passkey
-    # embedded in the .torrent files and identifies the account — it never
-    # authenticates the search API and lives in PROVIDER_OPTIONAL_SECRETS. The
-    # TR4KER_USERNAME / TR4KER_PASSWORD entries found in older .env files are
-    # leftovers from a decommissioned login-style tracker and are deliberately
-    # not wired.
-    "tr4ker": ["TR4KER_API_KEY"],
-    "telegram": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+    # Draupnirr has ONE secret: the API key IS the personal announce key (the
+    # site's profile page shows a single value), sent as the Torznab ``apikey=``
+    # query param. No separate passkey exists, hence no optional secret. A
+    # tracker without this key never activates, so shipping the client changes
+    # nothing until the operator writes the key and sets ``enabled: true``.
+    "draupnirr": ["DRAUPNIRR_API_KEY"],
+    # v3x has two secrets and only the scoped API key gates: it is sent as the ``apikey=``
+    # query param and authenticates every call. The announce passkey (embedded in the
+    # .torrent files) authenticates no API call and is deliberately not wired. A tracker
+    # without this key never activates, so shipping the client changes nothing until the
+    # operator writes the key and sets ``enabled: true``.
+    "v3x": ["V3X_API_KEY"],
+    # digitalcore has two secrets and only the API key gates: it is sent as the ``X-API-KEY``
+    # header (never in a URL) and authenticates every call. The announce passkey authenticates
+    # nothing here and lives in PROVIDER_OPTIONAL_SECRETS. A tracker without this key never
+    # activates, so shipping the client changes nothing until the operator writes the key and
+    # sets ``enabled: true``.
+    "digitalcore": ["DIGITALCORE_API_KEY"],
     "healthchecks": ["HEALTHCHECK_URL"],
 }
 
@@ -96,12 +103,12 @@ PROVIDER_OPTIONAL_SECRETS: dict[str, list[str]] = {
     # Announce passkeys — never consulted by resolve_active(); a missing
     # passkey never deactivates a tracker. Consumers (Vague 5 Ratio C1,
     # Seed-Safety O2) decide what to do with a missing value.
-    "c411": ["C411_PASSKEY"],
-    # Tr4ker's passkey is the announce credential embedded in its .torrent files
-    # (it identifies the account, it does NOT authenticate the search API — that
-    # is TR4KER_API_KEY in PROVIDER_CREDS). Non-gating: it will feed the RSS
-    # freeleech radar R1, and its absence must never deactivate the tracker.
-    "tr4ker": ["TR4KER_PASSKEY"],
+    # C411's upload key is made apart from the search key: a key's scopes are fixed when it is
+    # made, and a search key that leaks then publishes nothing. Without it nothing is published.
+    "c411": ["C411_PASSKEY", "C411_UPLOAD_API_KEY"],
+    # digitalcore's passkey is its announce credential (announce / RSS): it authenticates no API
+    # call, and its absence never deactivates the tracker.
+    "digitalcore": ["DIGITALCORE_PASSKEY"],
 }
 
 
@@ -118,7 +125,7 @@ def resolve_optional_secret(
     future consumer is not surprised by an empty string slipping through.
 
     Args:
-        provider: Provider name (e.g. ``"c411"``, ``"tr4ker"``).
+        provider: Provider name (e.g. ``"c411"``, ``"v3x"``).
         env: Secret source (defaults to ``os.environ``; injectable for testing).
 
     Returns:

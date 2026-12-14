@@ -30,6 +30,7 @@ from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import APFS, NTFS_MACFUSE
+from tests._provider_ids import seed_entry
 
 pytestmark = pytest.mark.multifs
 
@@ -167,14 +168,15 @@ class TestSkipReasonPrecedence:
         dest_dir = tmp_path / "drive_a" / "Films" / "Movie S01E01: Pilot"
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie S01E01: Pilot",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -210,14 +212,15 @@ class TestSkipReasonPrecedence:
         dest_dir = tmp_path / "drive_a" / "Series" / "Show S01E01: Pilot"
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show S01E01: Pilot",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())

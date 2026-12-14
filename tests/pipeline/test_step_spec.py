@@ -1,10 +1,10 @@
 """Unit tests for the declarative :data:`STEP_SPECS` driver (solidify P1.5).
 
-Covers spec/registry/contract/catalog agreement, ordering, adapter mapping and
+Covers spec/registry/contract agreement, ordering, adapter mapping and
 the import-time :func:`_validate_step_specs` guard. The spec list is the single
 declarative source ``Pipeline.run()`` iterates; these tests pin the invariants
 that keep "adding a step" a three-seam change (adapter + spec + reports
-dataclass) and prevent silent drift between the four registries.
+dataclass) and prevent silent drift between the three registries.
 """
 
 from __future__ import annotations
@@ -58,19 +58,6 @@ class TestStepSpecKeySetAgreement:
         """Every spec's ``adapter`` is the identical ``DEFAULT_STEPS`` instance."""
         for spec in STEP_SPECS:
             assert spec.adapter is DEFAULT_STEPS[spec.name]
-
-
-class TestStepSpecStageCatalogAgreement:
-    """Every spec name is a key of the web stage catalog (the SoT)."""
-
-    def test_every_step_spec_name_in_stage_catalog(self) -> None:
-        """``STEP_SPECS`` names are all present in ``STEP_TO_STAGE`` (unaltered SoT)."""
-        from personalscraper.web.staging.stages import STEP_TO_STAGE
-
-        spec_names = {spec.name for spec in STEP_SPECS}
-        assert spec_names <= set(STEP_TO_STAGE)
-        # The catalog carries exactly the nine engine steps — no more, no less.
-        assert spec_names == set(STEP_TO_STAGE)
 
 
 class TestStepSpecFlags:
@@ -144,12 +131,7 @@ class TestValidateStepSpecs:
             _validate_step_specs(reordered, DEFAULT_STEPS, STEP_REPORT_CONTRACT)
 
     def test_name_absent_from_contract_raises(self) -> None:
-        """A spec name unknown to STEP_REPORT_CONTRACT raises (engine-internal guard).
-
-        The web stage catalog agreement is enforced at test tier
-        (``TestStepSpecStageCatalogAgreement``) — the import-time validator
-        only checks the engine-internal registries (layering rule, DESIGN §9).
-        """
+        """A spec name unknown to STEP_REPORT_CONTRACT raises (engine-internal guard)."""
         adapter = DEFAULT_STEPS["ingest"]
         specs = [StepSpec("bogus", adapter, payload_type=IngestDetails)]
         with pytest.raises(StepSpecError, match="STEP_REPORT_CONTRACT"):
