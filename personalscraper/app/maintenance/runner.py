@@ -428,14 +428,6 @@ def main() -> None:
             scrape_locks_dir=scrape_locks_dir_for(config.paths.data_dir),
             lock_state=lock_state,
             queue_timeout_s=queue_timeout_s,
-            queue_timeout_error=(
-                "Délai d'attente dépassé : pipeline.lock toujours tenu après "
-                f"{int(queue_timeout_s)}s — action abandonnée, relancez-la."
-            ),
-            requeue_timeout_error=(
-                "Délai d'attente dépassé : verrou toujours occupé après "
-                f"{int(queue_timeout_s)}s de tentatives — action abandonnée."
-            ),
         )
     )
 

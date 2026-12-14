@@ -114,11 +114,11 @@ class TestApplyMigrations001:
     """
 
     def test_user_version_matches_latest(self, tmp_path: Path) -> None:
-        """After applying every migration, PRAGMA user_version equals the latest version (18)."""
+        """After applying every migration, PRAGMA user_version equals the latest version (19)."""
         db_path = tmp_path / "lib.db"
         conn = open_db(db_path, event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
-        assert _user_version(conn) == 18
+        assert _user_version(conn) == 19
 
     def test_all_tables_present(self, tmp_path: Path) -> None:
         """After applying all migrations, all expected tables exist."""
@@ -161,7 +161,7 @@ class TestApplyMigrationsIdempotence:
         conn = open_db(db_path, event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
         version_after_first = _user_version(conn)
-        assert version_after_first == 18
+        assert version_after_first == 19
         # Second call must be a no-op.
         apply_migrations(conn, MIGRATIONS_DIR)
         assert _user_version(conn) == version_after_first
@@ -362,12 +362,12 @@ class TestApplyMigrationsFailureRollback:
     """
 
     def _setup_db_and_mig_dir(self, tmp_path: Path) -> tuple[Path, sqlite3.Connection, Path]:
-        """Create a seeded DB at latest version (via MIGRATIONS_DIR) and a mig_dir with 019_noop + 999_bad.
+        """Create a seeded DB at latest version (via MIGRATIONS_DIR) and a mig_dir with 020_noop + 999_bad.
 
         After applying MIGRATIONS_DIR the DB is at the latest committed version
-        (migrations 001-018). The custom mig_dir uses version 019 for the noop
-        migration so it runs after the real chain. Bumped to 019 when the real
-        ``018_decision_settled_by`` migration was added.
+        (migrations 001-019). The custom mig_dir uses version 020 for the noop
+        migration so it runs after the real chain. Bumped to 020 when the real
+        ``019_pipeline_run_error_code`` migration was added.
 
         Args:
             tmp_path: Pytest-provided temporary directory.
@@ -375,14 +375,14 @@ class TestApplyMigrationsFailureRollback:
         Returns:
             A tuple of ``(db_path, conn, mig_dir)`` ready for the rollback scenario.
             ``conn`` is the open connection after applying the full chain.
-            ``mig_dir`` contains both ``019_noop.sql`` and ``999_bad.sql``.
+            ``mig_dir`` contains both ``020_noop.sql`` and ``999_bad.sql``.
         """
         mig_dir = tmp_path / "migrations"
         mig_dir.mkdir()
-        # Valid migration: creates `noop` table at version 19 (one past the real
-        # chain, which now ends at the committed migration 018).
-        (mig_dir / "019_noop.sql").write_text(
-            "CREATE TABLE noop (id INTEGER PRIMARY KEY);\nPRAGMA user_version = 19;\n",
+        # Valid migration: creates `noop` table at version 20 (one past the real
+        # chain, which now ends at the committed migration 019).
+        (mig_dir / "020_noop.sql").write_text(
+            "CREATE TABLE noop (id INTEGER PRIMARY KEY);\nPRAGMA user_version = 20;\n",
             encoding="utf-8",
         )
         # Malformed migration: intentionally broken SQL at version 999.
@@ -392,20 +392,20 @@ class TestApplyMigrationsFailureRollback:
         )
         db_path = tmp_path / "lib.db"
         conn = open_db(db_path, event_bus=EventBus())
-        apply_migrations(conn, MIGRATIONS_DIR)  # applies the full chain; user_version=latest (18)
+        apply_migrations(conn, MIGRATIONS_DIR)  # applies the full chain; user_version=latest (19)
         return db_path, conn, mig_dir
 
     def test_bad_migration_raises_indexer_migration_error(self, tmp_path: Path) -> None:
         """IndexerMigrationError is raised with version=999 when migration 999 is malformed.
 
         In a single ``apply_migrations`` call on ``mig_dir`` (which contains both
-        ``019_noop.sql`` and ``999_bad.sql``):
-        - ``019`` is applied successfully (version → 19).
+        ``020_noop.sql`` and ``999_bad.sql``):
+        - ``020`` is applied successfully (version → 20).
         - ``999`` fails → ``IndexerMigrationError(version=999)`` is raised.
         """
         db_path, conn, mig_dir = self._setup_db_and_mig_dir(tmp_path)
 
-        # Single call: 019 succeeds, 999 fails → IndexerMigrationError(999).
+        # Single call: 020 succeeds, 999 fails → IndexerMigrationError(999).
         with pytest.raises(IndexerMigrationError) as exc_info:
             apply_migrations(conn, mig_dir)
 
@@ -439,7 +439,7 @@ class TestApplyMigrationsFailureRollback:
         assert "foo" not in tables, "foo table should not exist after rollback"
         # noop was added by the successful 019 migration and should still be present
         # in the restored snapshot (which was taken just before 999).
-        assert "noop" in tables, "noop table from migration 019 should be preserved in snapshot"
+        assert "noop" in tables, "noop table from migration 020 should be preserved in snapshot"
 
 
 # ---------------------------------------------------------------------------
@@ -624,7 +624,7 @@ class TestMigration017ItemFacts:
 
         apply_migrations(conn, MIGRATIONS_DIR)
 
-        assert _user_version(conn) == 18
+        assert _user_version(conn) == 19
         assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == before
         facts = conn.execute("SELECT overview, poster_url, date_provider_read FROM media_item").fetchall()
         assert facts == [(None, None, None)] * before

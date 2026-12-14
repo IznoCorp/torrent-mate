@@ -42,7 +42,9 @@ CREATE TABLE pipeline_run (
     kind         TEXT    NOT NULL DEFAULT 'pipeline',
     command      TEXT    NULL,
     options_json TEXT    NULL,
-    output_tail  TEXT    NULL
+    output_tail  TEXT    NULL,
+    error_code   TEXT    NULL,
+    error_params TEXT    NULL
 );
 
 CREATE INDEX idx_pipeline_run_started ON pipeline_run(started_at);
@@ -927,7 +929,7 @@ class TestRunnerPipelineLock:
         immediately — a busy refusal (§6). Now it waits in the visible queue
         ('queue' step, status ``waiting_pipeline_lock``); with a tiny
         ``PERSONALSCRAPER_MAINT_QUEUE_TIMEOUT`` the deadline passes and the
-        row is finalized 'error' with the French reason. The lock file holds
+        row is finalized 'error' with the English line and the ``queue_timeout`` code. The lock file holds
         this test process's live pid, so the REAL ``acquire_lock`` refuses it.
         """
         _set_runner_env(self.RUN_UID, self.WRITE_COMMAND, self.OPTIONS_JSON, dry_run=False)
@@ -951,7 +953,8 @@ class TestRunnerPipelineLock:
         row = _select_row(mock_config.indexer.db_path, self.RUN_UID)
         assert row is not None
         assert row["outcome"] == "error"
-        assert "Délai d'attente dépassé" in row["error"]
+        assert row["error_code"] == "queue_timeout"
+        assert row["error"].isascii(), f"the recorded line is English, got {row['error']!r}"
         # The wait was VISIBLE: a 'queue' step landed on the run row.
         steps = json.loads(row["steps_json"])
         queue_steps = [s for s in steps if s.get("name") == "queue"]

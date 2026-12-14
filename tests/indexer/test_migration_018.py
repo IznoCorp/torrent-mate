@@ -77,7 +77,8 @@ def test_a_017_index_keeps_its_decisions_settled_by_null(index_017: sqlite3.Conn
 
     apply_migrations(index_017, MIGRATIONS_DIR)
 
-    assert index_017.execute("PRAGMA user_version").fetchone()[0] == 18
+    # The full chain: 018, then 019 (the failure code of a run), which touches no decision.
+    assert index_017.execute("PRAGMA user_version").fetchone()[0] == 19
     rows = index_017.execute(f"SELECT {_COLUMNS} FROM scrape_decision ORDER BY id").fetchall()  # noqa: S608 — fixed names
     assert [tuple(row) for row in rows] == _ROWS
     settled = index_017.execute("SELECT settled_by FROM scrape_decision").fetchall()

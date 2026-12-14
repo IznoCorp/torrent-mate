@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from personalscraper.app.errors import AppUnavailable
-from personalscraper.app.history.reads import RunHistory
+from personalscraper.app.history.reads import RunErrorCode, RunHistory
 from personalscraper.indexer import library_view
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.library_view import PipelineStepRecord, RunRow
@@ -207,6 +207,40 @@ def test_one_run_answers_its_steps_with_their_reason_codes(db_path: Path) -> Non
     (step,) = detail.steps
     assert (step.started_at, step.ended_at) == (1000.0, 1004.0)
     assert step.reasons == (StepReason(StepReasonCode.SORT_MOVED, {"name": "Some Film", "destination": "movies"}),)
+
+
+def test_a_failure_the_engine_composed_answers_its_code_and_its_facts(db_path: Path) -> None:
+    """The writer records the code beside the English line; the read answers both, the facts as a mapping."""
+    writer = PipelineRunWriter(db_path)
+    writer.insert("run", trigger="web", dry_run=False, pid=1)
+    writer.finalize(
+        "run",
+        "error",
+        error="Step x interrupted after 30s",
+        error_code=RunErrorCode.STEP_TIMEOUT,
+        error_params={"step": "x", "seconds": 30},
+    )
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert (detail.error, detail.error_code, detail.error_params) == (
+        "Step x interrupted after 30s",
+        RunErrorCode.STEP_TIMEOUT,
+        {"step": "x", "seconds": 30},
+    )
+
+
+def test_an_exception_answers_no_code(db_path: Path) -> None:
+    """A finalize without a code leaves the columns empty: the text is the exception's, verbatim."""
+    writer = PipelineRunWriter(db_path)
+    writer.insert("run", trigger="web", dry_run=False, pid=1)
+    writer.finalize("run", "error", error="RuntimeError: boom")
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert (detail.error, detail.error_code, detail.error_params) == ("RuntimeError: boom", None, None)
 
 
 def test_a_row_without_reason_codes_answers_none(db_path: Path) -> None:

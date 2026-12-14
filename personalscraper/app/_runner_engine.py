@@ -60,7 +60,7 @@ from personalscraper.app.run_queue import wait_in_visible_queue
 from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
-from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.pipeline_history import PipelineRunWriter, RunErrorCode
 
 log = get_logger(__name__)
 
@@ -83,6 +83,12 @@ OUTCOME_KILLED = "killed"
 
 #: Exit code used after a SIGTERM-initiated shutdown (128 + SIGTERM).
 SIGTERM_EXIT_CODE = 143
+
+#: The English line of the log recorded in ``error`` beside each :class:`RunErrorCode` the engine
+#: composes itself; the interface words the code in the reader's language, from the same facts.
+QUEUE_TIMEOUT_ERROR = "Timed out: pipeline.lock still held after {seconds}s; run abandoned, relaunch it."
+REQUEUE_TIMEOUT_ERROR = "Timed out: the lock stayed busy after {seconds}s of retries; run abandoned."
+STEP_TIMEOUT_ERROR = "Step {step} interrupted after {seconds}s"
 
 
 # ---------------------------------------------------------------------------
@@ -550,10 +556,6 @@ class RunnerSpec:
             release the lock on ``os._exit``.
         queue_timeout_s: Total visible-queue wait; the deadline is shared by the
             pre-spawn wait and the exit-3 re-queue so retries never extend it.
-        queue_timeout_error: French finalize message when the pre-spawn wait times
-            out.
-        requeue_timeout_error: French finalize message when the exit-3 re-queue
-            exhausts the deadline.
         step_timeout_s: Wall-clock ceiling for ONE step. ``None`` (default) =
             unbounded, which keeps every existing runner byte-identical. When
             set, a step that overruns has its process GROUP killed and the run
@@ -594,8 +596,6 @@ class RunnerSpec:
     scrape_locks_dir: Path | None = None
     lock_state: dict[str, bool] = field(default_factory=lambda: {"acquired": False})
     queue_timeout_s: float = 1800.0
-    queue_timeout_error: str = ""
-    requeue_timeout_error: str = ""
     step_timeout_s: float | None = None
     on_success: Callable[[], None] | None = None
     env: Mapping[str, str] | None = None
@@ -724,16 +724,25 @@ def _run_step(spec: RunnerSpec, step_argv: list[str], label: str, attempt: int, 
             watchdog.cancel()
 
     if timed_out.set:
-        # The step overran its ceiling and was killed. Say so in the
-        # tail AND in the error column, in the operator's language —
-        # « le runner s'est arrêté » with no reason is the silent
-        # failure the constitution forbids.
-        marker = f"--- étape {label} interrompue après {int(spec.step_timeout_s or 0)}s ---\n"
+        # The step overran its ceiling and was killed. Say so in the tail (the
+        # transcript keeps the marker as the runner wrote it) AND in the error
+        # column, as an English line plus the code the interface words: a bare
+        # « the runner stopped » is the silent failure the constitution forbids.
+        seconds = int(spec.step_timeout_s or 0)
+        sentence = STEP_TIMEOUT_ERROR.format(step=label, seconds=seconds)
+        marker = f"--- {sentence} ---\n"
         spec.ring.append(marker)
         redis_publish_line(spec.redis, marker, run_uid, seq, spec.stream_key, spec.stream_maxlen)
         seq += 1
         record_step(spec, label, step_started, OUTCOME_ERROR)
-        writer.finalize(run_uid, OUTCOME_ERROR, error=marker.strip(), output_tail=spec.ring.to_str())
+        writer.finalize(
+            run_uid,
+            OUTCOME_ERROR,
+            error=sentence,
+            output_tail=spec.ring.to_str(),
+            error_code=RunErrorCode.STEP_TIMEOUT,
+            error_params={"step": label, "seconds": seconds},
+        )
         log.error(
             spec.event_prefix + "_step_timeout",
             run_uid=run_uid,
@@ -814,7 +823,8 @@ def _acquire_run_lock(spec: RunnerSpec, queue_deadline: float) -> None:
             run_uid=run_uid,
             deadline_monotonic=queue_deadline,
             timeout_s=spec.queue_timeout_s,
-            timeout_error=spec.queue_timeout_error,
+            timeout_error=QUEUE_TIMEOUT_ERROR.format(seconds=int(spec.queue_timeout_s)),
+            timeout_code=RunErrorCode.QUEUE_TIMEOUT,
             log_event_prefix=spec.event_prefix,
             log_context=spec.log_context,
             output_tail=spec.ring.to_str,
@@ -882,7 +892,8 @@ def run_spawn_stream(spec: RunnerSpec) -> NoReturn:
                     run_uid=run_uid,
                     deadline_monotonic=queue_deadline,
                     timeout_s=spec.queue_timeout_s,
-                    timeout_error=spec.queue_timeout_error,
+                    timeout_error=QUEUE_TIMEOUT_ERROR.format(seconds=int(spec.queue_timeout_s)),
+                    timeout_code=RunErrorCode.QUEUE_TIMEOUT,
                     log_event_prefix=spec.event_prefix,
                     log_context=spec.log_context,
                     output_tail=spec.ring.to_str,
@@ -922,7 +933,12 @@ def run_spawn_stream(spec: RunnerSpec) -> NoReturn:
                 spec.child.pop("proc", None)
                 if time.monotonic() > queue_deadline:
                     writer.finalize(
-                        run_uid, OUTCOME_ERROR, error=spec.requeue_timeout_error, output_tail=spec.ring.to_str()
+                        run_uid,
+                        OUTCOME_ERROR,
+                        error=REQUEUE_TIMEOUT_ERROR.format(seconds=int(spec.queue_timeout_s)),
+                        output_tail=spec.ring.to_str(),
+                        error_code=RunErrorCode.REQUEUE_TIMEOUT,
+                        error_params={"seconds": int(spec.queue_timeout_s)},
                     )
                     log.error(
                         spec.event_prefix + "_requeue_timeout", run_uid=run_uid, attempt=attempt, **spec.log_context

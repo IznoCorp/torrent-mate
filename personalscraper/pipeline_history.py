@@ -42,7 +42,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Mapping
 from dataclasses import asdict
+from enum import StrEnum
 from pathlib import Path
 
 from personalscraper.core.sqlite import refuse_newer_schema
@@ -74,6 +76,15 @@ _CLOSE_AT_LAST_SIGN_SQL = (
     " outcome = ?, error = COALESCE(error, ?) WHERE run_uid = ? AND outcome = 'running'"
 )
 
+#: ``finalize`` without a code: the shape every caller before the coded errors writes, byte for byte.
+_FINALIZE_SQL = "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ? WHERE run_uid = ?"
+
+#: ``finalize`` with a code and its facts, written in the same statement as the error text.
+_FINALIZE_CODED_SQL = (
+    "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ?, error_code = ?, error_params = ? "
+    "WHERE run_uid = ?"
+)
+
 #: Library DB paths this process failed to ensure: reported once, then every write skips silently.
 _UNENSURABLE: set[Path] = set()
 
@@ -94,6 +105,21 @@ def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
         kept = _MAX_PERSISTED_REASONS - 1
         reasons = [*reasons[:kept], StepReason(StepReasonCode.MORE, {"count": len(reasons) - kept})]
     return [asdict(reason) for reason in reasons]
+
+
+class RunErrorCode(StrEnum):
+    """Why a run failed when the engine itself says so: a closed set the interface words.
+
+    It is the contract's ``RunDetail.errorCode``.
+
+    An exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.
+    Each code travels with its facts (``error_params``), so the interface words them in the
+    reader's language.
+    """
+
+    QUEUE_TIMEOUT = "queue_timeout"
+    REQUEUE_TIMEOUT = "requeue_timeout"
+    STEP_TIMEOUT = "step_timeout"
 
 
 class _DbMissing(Exception):
@@ -445,11 +471,16 @@ class PipelineRunWriter:
         outcome: str,
         error: str | None = None,
         output_tail: str | None = None,
+        *,
+        error_code: RunErrorCode | None = None,
+        error_params: Mapping[str, str | int] | None = None,
     ) -> None:
         """Finalize a pipeline run by setting ``ended_at`` and ``outcome``.
 
         The *output_tail* parameter is additive (migration 012) and stores the
-        last 64 KiB of command output for maintenance actions.
+        last 64 KiB of command output for maintenance actions. *error_code* and
+        *error_params* are additive too (migration 019): the code is written beside the
+        error text, which stays the English line of the log.
 
         Args:
             run_uid: Unique run identifier.
@@ -457,14 +488,29 @@ class PipelineRunWriter:
             error: Optional error message when ``outcome`` is ``'error'``.
             output_tail: Optional tail of the command output (last 64 KiB) for
                 maintenance actions.
+            error_code: The code of a failure the engine itself composed (a timeout);
+                ``None`` for an exception or a child's output, which stay in *error*.
+            error_params: The facts the code's words need (``seconds``, ``step``); ignored
+                without a code.
         """
         ended_at = time.time()
         try:
             conn = self._connect()
-            conn.execute(
-                "UPDATE pipeline_run SET ended_at = ?, outcome = ?, error = ?, output_tail = ? WHERE run_uid = ?",
-                (ended_at, outcome, error, output_tail, run_uid),
-            )
+            if error_code is None:
+                conn.execute(_FINALIZE_SQL, (ended_at, outcome, error, output_tail, run_uid))
+            else:
+                conn.execute(
+                    _FINALIZE_CODED_SQL,
+                    (
+                        ended_at,
+                        outcome,
+                        error,
+                        output_tail,
+                        error_code.value,
+                        json.dumps(dict(error_params or {})),
+                        run_uid,
+                    ),
+                )
             conn.commit()
         except _DbMissing:
             pass  # already logged once by _connect as pipeline_history.library_db_unavailable

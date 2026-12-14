@@ -32,6 +32,7 @@ from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex,
 # Re-exported: a read answers these, and the v1 interface reaches the engine through the application only.
 from personalscraper.indexer.library_view import PipelineStepRecord as PipelineStepRecord
 from personalscraper.logger import get_logger
+from personalscraper.pipeline_history import RunErrorCode as RunErrorCode
 from personalscraper.reports.reasons import ReasonParam as ReasonParam
 from personalscraper.reports.reasons import StepReasonCode as StepReasonCode
 
@@ -140,6 +141,9 @@ class RunDetail:
         command: A maintenance run's command; ``None`` for a pipeline run.
         steps: Each step with its counts, times and reason codes.
         error: The error as the run recorded it.
+        error_code: The code of a failure the engine composed (a timeout), the interface words it;
+            ``None`` for an exception, whose text is ``error``.
+        error_params: The facts that code's words name; ``None`` without a code.
         options_json: What it was asked, as recorded.
         output_tail: The tail of its output.
         subject: For one medium's passage, its title; ``None`` otherwise.
@@ -156,9 +160,41 @@ class RunDetail:
     command: str | None
     steps: tuple[PipelineStepRecord, ...]
     error: str | None
+    error_code: RunErrorCode | None
+    error_params: Mapping[str, ReasonParam] | None
     options_json: str | None
     output_tail: str | None
     subject: str | None
+
+
+def error_code_of(value: str | None) -> RunErrorCode | None:
+    """A stored error code as one the reads answer.
+
+    Args:
+        value: The column's value.
+
+    Returns:
+        The code; ``None`` for no value and for one nothing names (a row written by a newer build).
+    """
+    return RunErrorCode(value) if value is not None and value in RunErrorCode else None
+
+
+def error_params_of(value: str | None) -> Mapping[str, ReasonParam] | None:
+    """A stored error's facts as the reads answer them.
+
+    Args:
+        value: The column's JSON text.
+
+    Returns:
+        The facts; ``None`` for no value and for a text that is not a JSON object.
+    """
+    if value is None:
+        return None
+    try:
+        facts = json.loads(value)
+    except ValueError:
+        return None
+    return facts if isinstance(facts, dict) else None
 
 
 def outcome_of(value: str | None) -> RunOutcome | None:
@@ -443,6 +479,7 @@ class RunHistory:
             row = next((line for line in climbing if line.run_uid == run_uid), None)
         if row is None:
             return None
+        error_code = error_code_of(row.error_code)
         return RunDetail(
             run_uid=row.run_uid,
             trigger=row.trigger,
@@ -455,6 +492,8 @@ class RunHistory:
             command=command_of(row),
             steps=row.steps,
             error=row.error,
+            error_code=error_code,
+            error_params=error_params_of(row.error_params) if error_code else None,
             options_json=row.options_json,
             output_tail=row.output_tail,
             subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),

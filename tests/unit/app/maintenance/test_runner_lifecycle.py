@@ -39,7 +39,9 @@ CREATE TABLE pipeline_run (
     kind         TEXT    NOT NULL DEFAULT 'pipeline',
     command      TEXT    NULL,
     options_json TEXT    NULL,
-    output_tail  TEXT    NULL
+    output_tail  TEXT    NULL,
+    error_code   TEXT    NULL,
+    error_params TEXT    NULL
 );
 
 CREATE INDEX idx_pipeline_run_started ON pipeline_run(started_at);
@@ -416,3 +418,38 @@ class TestRunnerLifecycleIntegration:
         assert "LOCK_HELD" in row["output_tail"]
         # Released after the run — a new pipeline run can start immediately.
         assert not lock_file.exists()
+
+    # ── A queue timeout is a code with its facts, and an English error ─────
+
+    def test_queue_timeout_finalizes_with_its_code_and_an_english_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A lock held past the queue deadline records ``queue_timeout`` with ``seconds``, English text.
+
+        Red-on-old: the runner composed the sentence in French and recorded no code, so the
+        interface could only print it as written, whatever the reader's language.
+        """
+        monkeypatch.setenv("PERSONALSCRAPER_MAINT_QUEUE_TIMEOUT", "0.05")
+        mock_config = _make_mock_config(tmp_path)
+        (tmp_path / "pipeline.lock").write_text(str(os.getpid()))
+
+        from personalscraper.app.maintenance import runner as runner_mod
+
+        with (
+            patch("personalscraper.app.maintenance.runner.load_config", return_value=mock_config),
+            patch("personalscraper.app.maintenance.runner.subprocess.Popen") as mock_popen,
+            patch("personalscraper.app.maintenance.runner._get_redis", return_value=None),
+            patch("personalscraper.app.run_queue.time.sleep"),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            runner_mod.main()
+
+        assert exc_info.value.code == 1
+        mock_popen.assert_not_called()
+        row = _select_row(mock_config.indexer.db_path, self.RUN_UID)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error_code"] == "queue_timeout"
+        assert json.loads(row["error_params"]) == {"seconds": 0}
+        assert row["error"].isascii(), f"the recorded line is English, got {row['error']!r}"
+        assert "pipeline.lock" in row["error"]

@@ -10570,6 +10570,15 @@
         ],
         "description": "How a run ended, or that it has not. `running` is a real answer: a run the history lists while it is still going."
       },
+      "RunErrorCode": {
+        "type": "string",
+        "enum": [
+          "queue_timeout",
+          "requeue_timeout",
+          "step_timeout"
+        ],
+        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`). An exception's text and a child's output are not codes: they stay in `error`, verbatim."
+      },
       "StepCounts": {
         "type": "object",
         "description": "One step of a run, as a LIST row needs it: its name, its status and its counts.",
@@ -10897,7 +10906,41 @@
               "string",
               "null"
             ],
-            "description": "the error as the run recorded it, verbatim"
+            "description": "the error as the run recorded it, verbatim: an exception's text, a child's output, or — for a failure the engine composed — the English line of the log. For such a failure the interface words `errorCode` with `errorParams`, never this line"
+          },
+          "errorCode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code of a failure the engine itself composed (a timeout), which the interface words in the reader's language; null for an exception, whose text is `error`"
+          },
+          "errorParams": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "description": "the facts `errorCode`'s words name (`seconds`, `step`); null without a code"
           },
           "optionsJson": {
             "type": [
