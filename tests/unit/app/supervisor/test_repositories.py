@@ -18,6 +18,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.model import (
+    MaintenanceJob,
     RequestState,
     RunKind,
     RunOptions,
@@ -126,7 +127,7 @@ class TestMigration:
             assert migrated.lease.read() is None
             conn = sqlite3.connect(db_path)
             try:
-                assert conn.execute("PRAGMA user_version").fetchone()[0] == 25
+                assert conn.execute("PRAGMA user_version").fetchone()[0] == 26
             finally:
                 conn.close()
         finally:
@@ -142,9 +143,10 @@ class TestMigration:
     def test_the_base_keeps_one_lease_row_at_most(self, store: AppStore) -> None:
         """The base keeps one lease row at most."""
         conn = store._ensure_open()
-        conn.execute("INSERT INTO run_lease VALUES (1, 1, 'h', 1.0, 1.0, 2.0)")
+        insert = "INSERT INTO run_lease (id, holder_pid, holder_host, taken_at, renewed_at, expires_at)"
+        conn.execute(f"{insert} VALUES (1, 1, 'h', 1.0, 1.0, 2.0)")  # noqa: S608 — fixed names
         with pytest.raises(sqlite3.IntegrityError):
-            conn.execute("INSERT INTO run_lease VALUES (2, 2, 'h', 1.0, 1.0, 2.0)")
+            conn.execute(f"{insert} VALUES (2, 2, 'h', 1.0, 1.0, 2.0)")  # noqa: S608 — fixed names
 
 
 class TestQueue:
@@ -365,8 +367,93 @@ class TestQueue:
         assert store.runs.running() == [earlier, later]
 
 
+class TestChildPid:
+    """The child's pid is the worker's to write, once, and a copy of the request never erases it."""
+
+    @staticmethod
+    def _running(store: AppStore) -> RunRequest:
+        request = RunRequest.ask(RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-gc", False), ASKER, NOW)
+        store.runs.insert(request)
+        request.admit(4242, NOW + 1)
+        assert store.runs.save(request)
+        return request
+
+    def test_a_request_has_no_child_until_its_worker_records_one(self, store: AppStore) -> None:
+        """A request has no child until its worker records one."""
+        request = self._running(store)
+        assert store.runs.get(request.uid).child_pid is None  # type: ignore[union-attr]
+        assert store.runs.record_child(request.uid, 5151) is True
+        assert store.runs.get(request.uid).child_pid == 5151  # type: ignore[union-attr]
+        assert store.runs.running() == [store.runs.get(request.uid)]
+
+    def test_a_request_queued_or_unknown_takes_no_child(self, store: AppStore) -> None:
+        """A request queued or unknown takes no child."""
+        queued = _ask()
+        store.runs.insert(queued)
+        assert store.runs.record_child(queued.uid, 5151) is False
+        assert store.runs.record_child("0" * 32, 5151) is False
+        assert store.runs.get(queued.uid).child_pid is None  # type: ignore[union-attr]
+
+    def test_a_save_from_a_copy_read_before_the_child_keeps_the_child(self, store: AppStore) -> None:
+        """The supervisor saves the worker's pid over a copy read before the worker spawned: the child stays."""
+        request = self._running(store)
+        store.runs.record_child(request.uid, 5151)
+        request.record_worker(4343)
+        assert store.runs.save(request)
+        saved = store.runs.get(request.uid)
+        assert saved is not None
+        assert (saved.worker_pid, saved.child_pid) == (4343, 5151)
+
+    def test_a_request_sent_back_to_the_queue_forgets_its_child(self, store: AppStore) -> None:
+        """A request sent back to the queue forgets its child."""
+        request = self._running(store)
+        store.runs.record_child(request.uid, 5151)
+        request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        assert store.runs.save(request)
+        assert store.runs.get(request.uid).child_pid is None  # type: ignore[union-attr]
+
+    def test_a_settled_request_keeps_the_child_it_had(self, store: AppStore) -> None:
+        """A settled request keeps the child it had."""
+        request = self._running(store)
+        store.runs.record_child(request.uid, 5151)
+        request.settle(Settlement.KILLED, NOW + 5)
+        assert store.runs.save(request)
+        assert store.runs.get(request.uid).child_pid == 5151  # type: ignore[union-attr]
+
+
 class TestLease:
     """The supervisor's lease."""
+
+    def test_a_lease_claimed_by_the_supervisor_reads_supervisor(self, store: AppStore) -> None:
+        """A lease claimed by the supervisor reads ``supervisor``, with no command."""
+        lease = store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert lease is not None
+        assert (lease.holder_kind, lease.holder_command) == ("supervisor", None)
+        assert store.lease.read() == lease
+
+    def test_a_lease_claimed_by_a_command_keeps_its_kind_and_name(self, store: AppStore) -> None:
+        """A lease claimed by a command keeps its kind and its name, through the claim and the read."""
+        lease = store.lease.claim(
+            4242, "testserver", NOW, 60, _every_pid_alive, holder_kind="command", holder_command="library-gc"
+        )
+        assert lease is not None
+        assert (lease.holder_kind, lease.holder_command) == ("command", "library-gc")
+        assert store.lease.read() == lease
+
+    def test_a_renewal_keeps_the_kind_and_the_name(self, store: AppStore) -> None:
+        """A renewal keeps the kind and the name."""
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive, holder_kind="command", holder_command="run")
+        assert store.lease.renew(4242, "testserver", NOW + 20, 60)
+        renewed = store.lease.read()
+        assert renewed is not None
+        assert (renewed.holder_kind, renewed.holder_command, renewed.expires_at) == ("command", "run", NOW + 80)
+
+    def test_the_supervisor_taking_over_a_lapsed_command_lease_reads_supervisor(self, store: AppStore) -> None:
+        """The supervisor taking over a lapsed command lease reads ``supervisor`` again."""
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive, holder_kind="command", holder_command="run")
+        taken = store.lease.claim(9999, "testserver", NOW + 100, 60, _every_pid_alive)
+        assert taken is not None
+        assert (taken.holder_kind, taken.holder_command) == ("supervisor", None)
 
     def test_claim_of_an_empty_lease_takes_it(self, store: AppStore) -> None:
         """Claim of an empty lease takes it."""

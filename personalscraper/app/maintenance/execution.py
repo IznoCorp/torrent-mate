@@ -66,13 +66,17 @@ class _KillSwitch:
     is left behind.
     """
 
-    def __init__(self, child: dict[str, subprocess.Popen[str]]) -> None:
+    def __init__(
+        self, child: dict[str, subprocess.Popen[str]], on_child: Callable[[int], object] | None = None
+    ) -> None:
         """Arm nothing yet.
 
         Args:
             child: The engine's holder of the live child.
+            on_child: Told the child's process id as it is spawned, before any stop is raised.
         """
         self._child = child
+        self._on_child = on_child
         self._pending = False
         self._fired = False
         self._previous: _SignalHandler = None
@@ -98,15 +102,19 @@ class _KillSwitch:
         """
         signal.signal(signal.SIGTERM, self._previous)
 
-    def spawned(self, _proc: subprocess.Popen[str]) -> None:
-        """Raise a stop that was asked before the child existed.
+    def spawned(self, proc: subprocess.Popen[str]) -> None:
+        """Record the child's pid, then raise a stop that was asked before the child existed.
+
+        The pid is recorded first: a child stopped at once is still a child that was spawned.
 
         Args:
-            _proc: The child.
+            proc: The child.
 
         Raises:
             ActionKilled: One was pending.
         """
+        if self._on_child is not None:
+            self._on_child(proc.pid)
         if self._pending:
             self._fire()
 
@@ -193,6 +201,7 @@ def run_action(
     trigger: str,
     holds_lock: bool,
     asked_at: float,
+    on_child: Callable[[int], object] | None = None,
 ) -> int:
     """Run one maintenance action as a child of this process, its row under *run_uid*.
 
@@ -204,6 +213,8 @@ def run_action(
         trigger: The request's trigger, the row's.
         holds_lock: Whether the caller holds ``pipeline.lock`` for this action.
         asked_at: The moment the run was asked, which a destructive real run's dry run is read against.
+        on_child: Told the child's process id as soon as it is spawned, before its first line is read
+            (the worker records it on the request, which a worker killed outright leaves behind).
 
     Returns:
         0 when the command succeeded; 1 otherwise (it failed, it was refused, or the configuration
@@ -245,9 +256,10 @@ def run_action(
     if holds_lock:
         env[PARENT_LOCK_ENV] = str(os.getpid())
     child: dict[str, subprocess.Popen[str]] = {}
+
     # A dry run's output is the list a real deletion is confirmed on: a tail of it would pass for the whole.
     ring = RingBuffer(None if dry_run else RING_BUFFER_BYTES)
-    with _KillSwitch(child) as switch:
+    with _KillSwitch(child, on_child) as switch:
         try:
             run_spawn_stream(
                 RunnerSpec(
