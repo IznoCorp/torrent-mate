@@ -597,7 +597,9 @@ def build_app_services(
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
     runs = RunService(store=app_store, data_dir=config.paths.data_dir, requesters=AcquireRequesters(acquire_db))
-    view, library, sheets, rescrape, deletion = _build_library_services(config, lookup, plex, runs, event_bus)
+    view, library, sheets, rescrape, deletion = _build_library_services(
+        config, lookup, plex, runs, event_bus, app_store
+    )
     sessions = SessionService(app_store, idle_days=config.web.session_idle_days)
     accounts = RosterService(app_store, event_bus)
     roles = RoleService(app_store, event_bus)
@@ -1324,7 +1326,12 @@ def _build_plex_sign_in(
 
 
 def _build_library_services(
-    config: Config, providers: ProviderLookup, plex: PlexClient | None, runs: RunService, event_bus: EventBus
+    config: Config,
+    providers: ProviderLookup,
+    plex: PlexClient | None,
+    runs: RunService,
+    event_bus: EventBus,
+    app_store: AppStore,
 ) -> tuple[CatalogueView, LibraryReads, MediaSheets, LibraryRescrape, LibraryDeletion]:
     """Build the library's services over one catalogue view, one index, the providers and Plex.
 
@@ -1347,6 +1354,7 @@ def _build_library_services(
         plex: The process's client of the Plex server; ``None`` without a ``PLEX_TOKEN``.
         runs: The run service the rescrape asks through.
         event_bus: The process's bus, where a deletion is published.
+        app_store: The environment's ``app.db``, where a deletion reads who writes the library.
 
     Returns:
         The catalogue view (which owns and closes the catalogue store and the ownership
@@ -1405,6 +1413,7 @@ def _build_library_services(
             plex=plex,
             delete_permit=delete_permit,
             config=config,
+            store=app_store,
         ),
     )
 

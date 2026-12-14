@@ -9,15 +9,23 @@ or by one row in two media folders, is a duplicate, and the deletion refuses it 
 :meth:`LibraryDeletion.delete_lesser_copies` is what settles the second kind: it deletes the
 named folders of one row's lesser copies (``app/library/copies.py`` chooses them), through the
 same guards and the same steps, and the row stays.
+
+A deletion takes no ``pipeline.lock``. It holds the library folder lock of every folder it deletes
+(:func:`~personalscraper.lock.library_folders_lock`), waiting up to :data:`LIBRARY_FOLDER_WAIT_S` for a
+tunnel's dispatch filing into one of them, and only then reads who writes
+(:func:`~personalscraper.app.supervisor.hold.writer`): a run, a rescrape or a maintenance write alive refuses it
+at once. A tunnel filing another medium refuses nothing. The locks are held until Plex is told.
 """
 
 from __future__ import annotations
 
 import os
+import socket
 import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from contextlib import ExitStack
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -46,16 +54,22 @@ from personalscraper.app.library.deletion import (
 )
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
-from personalscraper.conf.environment import is_sandboxed
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import RUN_UID_ENV
+from personalscraper.conf.environment import StoreName, is_sandboxed, store_path
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
+from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
-from personalscraper.lock import acquire_pipeline_lock, release_lock, scrape_locks_dir_for
+from personalscraper.lock import is_held_for_command, library_folders_lock
 from personalscraper.logger import get_logger
+from personalscraper.run_reaper import pid_alive
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
@@ -65,7 +79,11 @@ if TYPE_CHECKING:
 
 log = get_logger("app.library.deleting")
 
-__all__ = ["LibraryDeletion"]
+__all__ = ["LIBRARY_FOLDER_WAIT_S", "LibraryDeletion"]
+
+#: How long a deletion waits for the folders a tunnel's dispatch holds, in seconds: the bound of Plex's own
+#: wait (``PLEX_SCAN_WAIT_S``). A dispatch lasts as long as its copy, and a deletion no longer than its Plex step.
+LIBRARY_FOLDER_WAIT_S: Final = 30.0
 
 
 @dataclass(frozen=True)
@@ -80,6 +98,9 @@ class _DeletionPlan:
             through a symlink, or sit on a disk root on no mounted volume: never deleted,
             counted failed.
         unreachable: Its media folders on a disk the index says is not mounted.
+        spelled: The same folders as the index spells them (``<mount point>/<media folder>``, not resolved
+            through any symlink), which a dispatch locks them by: a folder lock is keyed by its path, so the
+            deletion holds the resolved spelling and the index's.
     """
 
     ref: MediaRef
@@ -87,6 +108,7 @@ class _DeletionPlan:
     targets: tuple[tuple[Path, Path], ...]
     unresolved: int
     unreachable: int
+    spelled: tuple[Path, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -151,8 +173,11 @@ class _Decided:
     folder the decision read for it. Reading them all up front is what makes R1's refusal
     whole: a deletion authority that cannot read the seed obligations refuses the request
     before its first folder is touched, never halfway through it. The decisions cannot
-    go stale meanwhile: a seed obligation's path is written by the dispatch, which holds
-    ``pipeline.lock``, and the request holds it too.
+    go stale meanwhile, whole as they were under ``pipeline.lock``: a seed obligation's path is
+    written by a dispatch, which is either a tunnel's, holding the library folder lock of the
+    folder it files into, or the batch's, a writer. The request holds the lock of every folder
+    whose decision it reads and has found no writer, so it reads them after both: a tunnel's
+    dispatch of that folder has ended or waits, and none runs beside it.
     """
 
     def __init__(self, decisions: Mapping[Path, PermitDecision]) -> None:
@@ -347,6 +372,7 @@ class LibraryDeletion:
         plex: PlexClient | None = None,
         delete_permit: DeletePermit | None = None,
         config: Config | None = None,
+        store: AppStore | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -355,7 +381,7 @@ class LibraryDeletion:
         Args:
             index: ``library.db``, read-only.
             index_db: Path of ``library.db``, which the deletion writes through the indexer.
-            data_dir: The pipeline data directory holding ``pipeline.lock``.
+            data_dir: The pipeline data directory holding the library folder locks and ``pipeline.lock``.
             bus: The process's bus, where a deletion that removed something is published.
             plex: The Plex server a deletion tells; ``None`` when none is configured.
             delete_permit: The deletion authority a deletion consults (fail-open); ``None``
@@ -363,8 +389,10 @@ class LibraryDeletion:
                 deletion: a folder that still owes seeding is never deleted unasked).
             config: The loaded configuration, naming the sandbox's roots: required in
                 a sandbox, where a deletion without it deletes nothing.
-            sleep: Pauses a deletion's wait for a Plex scan.
-            monotonic: Monotonic seconds, bounding that wait.
+            store: The environment's ``app.db``, where the writer is read; ``None`` opens it from
+                ``data_dir`` for each read.
+            sleep: Pauses a deletion's wait for a Plex scan, and for a folder a dispatch holds.
+            monotonic: Monotonic seconds, bounding those waits.
         """
         self._index = index
         self._index_db = index_db
@@ -373,6 +401,7 @@ class LibraryDeletion:
         self._plex = plex
         self._delete_permit = delete_permit
         self._config = config
+        self._store = store
         self._sleep = sleep
         self._monotonic = monotonic
 
@@ -380,9 +409,10 @@ class LibraryDeletion:
     def delete_media(self, actor: Actor, refs: Sequence[MediaRef]) -> DeletionReport:
         """Delete media everywhere: their folders on the disks, their index rows, their Plex entries.
 
-        All or nothing at the refusal: ``pipeline.lock`` is taken for the whole request,
-        every reference is validated and every folder's permit decision read before any
-        folder is touched. Then, per medium, each
+        All or nothing at the refusal: every reference is validated, the library folder lock of
+        every folder to delete is taken (:meth:`_hold`), no writer is found, and every folder's
+        permit decision is read, before any folder is touched; the locks are held for the whole
+        request, Plex's follow-up included. Then, per medium, each
         of its media folders (one per distinct directory on its disks) is deleted through
         the folder-deletion primitive (the deletion authority consulted, the deletion
         journaled with ``web:<account id>``, the indexer told), the parent folders each left
@@ -405,7 +435,8 @@ class LibraryDeletion:
         Raises:
             AppInternalError: ``internal`` when no deletion authority is wired: nothing is
                 deleted, the lock is not taken.
-            AppConflict: ``library.locked`` while a run holds ``pipeline.lock``;
+            AppConflict: ``library.locked`` while a run, a rescrape or a maintenance write runs, or a
+                tunnel's dispatch still holds one of the folders after ``LIBRARY_FOLDER_WAIT_S``;
                 ``media.ambiguous`` (``params.provider`` / ``params.providerId``) when two
                 or more rows, or one row's live files in two or more media folders, hold an
                 id (operator ruling O-5 B), or when another row holds live files in the
@@ -421,19 +452,83 @@ class LibraryDeletion:
         if permit is None:
             log.error("app.library.delete_without_permit")
             raise AppInternalError("No deletion authority is wired.", code=RefusalCode.INTERNAL)
-        lock_file = self._data_dir / "pipeline.lock"
-        if not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(self._data_dir)):
-            raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
-        try:
-            plans = self._deletion_plans(refs)
+        plans = self._deletion_plans(refs)
+        with ExitStack() as held:
+            self._hold(held, plans)
             decided = _Decided.read(permit, plans)
             done = [self._delete_one(actor, plan, decided) for plan in plans]
             removed = sum(1 for one in done if one.deletion.folders_deleted or one.deletion.rows_removed)
             if removed:
                 self._bus.emit(LibraryItemsDeleted(media_count=removed))
             return self._told_plex(done)
+
+    def _hold(self, held: ExitStack, plans: Sequence[_DeletionPlan]) -> None:
+        """Take the lock of every folder the plans delete, then refuse while a writer runs.
+
+        The order is the claim-first-then-verify of ``lock.py``: the folder locks first, so a tunnel's
+        dispatch asking for one waits and a pipeline holder or the pipeline lane's admission backs off; then
+        the writer, which a batch's dispatch (it takes no folder lock) is. The folders are taken in the order
+        of their keys, waiting up to :data:`LIBRARY_FOLDER_WAIT_S` for all together.
+
+        Args:
+            held: Where the locks are held; the caller's ``with`` gives them back on every way out.
+            plans: What the request deletes.
+
+        Raises:
+            AppConflict: ``library.locked`` when a folder is still held at the bound, when a lock file
+                cannot be opened (an unreadable lock never reads free), or when a writer is alive.
+        """
+        folders = [
+            folder for plan in plans for folder in (*(directory for _root, directory in plan.targets), *plan.spelled)
+        ]
+        try:
+            held.enter_context(
+                library_folders_lock(
+                    folders,
+                    self._data_dir,
+                    timeout=LIBRARY_FOLDER_WAIT_S,
+                    sleep=self._sleep,
+                    monotonic=self._monotonic,
+                )
+            )
+        except SqliteLockError as exc:
+            log.warning("app.library.delete_folder_held", folders=len(folders), wait_s=LIBRARY_FOLDER_WAIT_S)
+            raise AppConflict("A tunnel is filing into a folder to delete.", code=RefusalCode.LIBRARY_LOCKED) from exc
+        except OSError as exc:
+            log.error("app.library.delete_folder_lock_unreadable", error=type(exc).__name__, detail=str(exc))
+            raise AppConflict("A folder lock cannot be read.", code=RefusalCode.LIBRARY_LOCKED) from exc
+        if self._written():
+            raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
+
+    def _written(self) -> bool:
+        """Whether a writer of the staging and the library is alive, but for the request this one runs under.
+
+        The request is named by ``PERSONALSCRAPER_RUN_UID`` (a maintenance command's own deletion runs
+        under its request, which is not its own writer). While the file lasts, a live ``pipeline.lock``
+        is a writer too, unless this very process holds it for the command it runs
+        (:func:`~personalscraper.lock.is_held_for_command`): that file is its own request's.
+
+        Returns:
+            ``True`` when one excludes this deletion.
+        """
+        uid = os.environ.get(RUN_UID_ENV) or None
+        store = self._store if self._store is not None else AppStore(store_path(self._data_dir, StoreName.APP))
+        try:
+            found = hold.writer(
+                store,
+                time.time(),
+                pid_alive=pid_alive,
+                this_host=socket.gethostname(),
+                but=RunUid(uid) if uid else None,
+            )
         finally:
-            release_lock(lock_file)
+            if self._store is None:
+                store.close()
+        if hold.excludes(found):
+            log.info("app.library.delete_refused_writer", kind=found.kind if found else None)
+            return True
+        lock_file = self._data_dir / "pipeline.lock"
+        return hold.excludes(hold.file_writer(lock_file)) and not is_held_for_command(lock_file)
 
     def _deletion_plans(self, refs: Sequence[MediaRef]) -> list[_DeletionPlan]:
         """Validate every reference and name what each deletion touches; refuse before anything goes.
@@ -488,6 +583,7 @@ class LibraryDeletion:
                 # Keyed by the folder's (device, inode): two spellings of one folder (NFC / NFD,
                 # unequal as paths, one directory on APFS) delete it once.
                 targets: dict[tuple[int, int], tuple[Path, Path]] = {}
+                spelled: list[Path] = []
                 unresolved = 0
                 for one in mounted:
                     found = _deletable_folder(one)
@@ -496,6 +592,7 @@ class LibraryDeletion:
                         unresolved += 1
                         continue
                     targets.setdefault(identity, found)
+                    spelled.append(Path(one[0]) / one[1])
                 plans.append(
                     _DeletionPlan(
                         ref=ref,
@@ -503,6 +600,7 @@ class LibraryDeletion:
                         targets=tuple(targets.values()),
                         unresolved=unresolved,
                         unreachable=max(0, len(folders.get(row.item_id, ())) - len(mounted)),
+                        spelled=tuple(spelled),
                     )
                 )
         return plans
@@ -532,7 +630,8 @@ class LibraryDeletion:
 
         Raises:
             AppInternalError: ``internal`` when no deletion authority is wired.
-            AppConflict: ``library.locked`` when ``apply`` and a run holds ``pipeline.lock``.
+            AppConflict: ``library.locked`` when ``apply`` and a run, a rescrape or a maintenance write runs,
+                or a tunnel's dispatch still holds one of the folders after ``LIBRARY_FOLDER_WAIT_S``.
             AppUnavailable: ``library.obligations_unreadable`` when the seed obligations of a
                 folder to delete cannot be read (nothing is deleted);
                 ``library.unavailable`` when ``library.db`` cannot be read.
@@ -541,15 +640,15 @@ class LibraryDeletion:
         if permit is None:
             log.error("app.library.delete_without_permit")
             raise AppInternalError("No deletion authority is wired.", code=RefusalCode.INTERNAL)
-        lock_file = self._data_dir / "pipeline.lock"
-        if apply and not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(self._data_dir)):
-            raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
-        try:
-            with open_reader(self._index) as reader:
-                judged = [
-                    self._judge(reader, group, ranking) for group in reader.duplicate_groups() if len(group.rows) == 1
-                ]
-            decided = _Decided.read(permit, [plan for _report, plan in judged if plan is not None])
+        with open_reader(self._index) as reader:
+            judged = [
+                self._judge(reader, group, ranking) for group in reader.duplicate_groups() if len(group.rows) == 1
+            ]
+        plans = [plan for _report, plan in judged if plan is not None]
+        with ExitStack() as held:
+            if apply:
+                self._hold(held, plans)
+            decided = _Decided.read(permit, plans)
             judged = [self._held_back(report, plan, decided) for report, plan in judged]
             if not apply:
                 return _with_emptied_parents(judged)
@@ -564,9 +663,6 @@ class LibraryDeletion:
                 report if plan is None else self._applied(report, plan, done[plan.item_id].folders, plex[plan.item_id])
                 for report, plan in judged
             )
-        finally:
-            if apply:
-                release_lock(lock_file)
 
     def _judge(
         self, reader: LibraryReader, group: DuplicateGroup, ranking: RankingConfig
@@ -632,6 +728,12 @@ class LibraryDeletion:
             files={targets[index][1]: {one.file_id: one.name for one in copies[index].files} for index in lesser},
             kept_disk=kept.disk_label,
             kept_folder=Path(kept.mount_path) / kept.spellings[0],
+            spelled=tuple(
+                Path(mount) / spelling
+                for index in lesser
+                if (mount := copies[index].mount_path)
+                for spelling in copies[index].spellings
+            ),
         )
         verdicts = tuple(
             replace(one, verdict=CopyVerdict.KEEP if index == best else CopyVerdict.DELETE)

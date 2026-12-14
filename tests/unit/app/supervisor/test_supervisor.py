@@ -42,6 +42,7 @@ from personalscraper.app.supervisor.supervisor import Supervisor, pid_alive
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.lock import library_folder_lock
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.conftest import LoggedEvents
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
@@ -458,6 +459,24 @@ class TestAdmission:
 
         assert launcher.started == []
         assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+
+    def test_a_library_folder_held_by_a_deletion_keeps_the_head_queued(
+        self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A deletion holds its folders and takes no file: the batch's head waits, and starts once they are free."""
+        data_dir = test_config.paths.data_dir
+        uid = _ask(store, test_config, clock)
+        supervisor = _supervisor(store, test_config, launcher, clock)
+
+        with library_folder_lock(Path("/Volumes/Disk1/medias/films/Film (2020)"), data_dir, timeout=0):
+            supervisor.tick_admission()
+
+            assert launcher.started == []
+            assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [uid]
 
     def test_a_pause_keeps_the_head_queued(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock

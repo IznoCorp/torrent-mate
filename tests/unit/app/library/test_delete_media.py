@@ -8,8 +8,10 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import time
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,18 +21,38 @@ import pytest
 from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, RefusalCode
 from personalscraper.app.library.completeness import CatalogueView
-from personalscraper.app.library.deleting import LibraryDeletion
+from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion
 from personalscraper.app.library.deletion import PlexOutcome, TrashKept
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunOptions, RunRequest, RunTrigger
+from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
 from tests.unit.app.library.plex_fakes import FakePlex, FakeTime
 from tests.unit.app.library.world import FixtureIndex
+
+
+class _Clock(FakeTime):
+    """A fake clock whose sleeping also runs what a test hangs on it: the holder that lets go meanwhile."""
+
+    def __init__(self) -> None:
+        """Start at zero, nothing slept, nothing hung."""
+        super().__init__()
+        self.on_sleep: list[Callable[[], None]] = []
+
+    def sleep(self, seconds: float) -> None:
+        """Advance the clock, then run what is hung on it."""
+        super().sleep(seconds)
+        for hook in list(self.on_sleep):
+            hook()
 
 
 class _Permit:
@@ -118,7 +140,7 @@ def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Shelf]:
     store = CatalogueStore(tmp_path / "acquire.db")
     ownership = IndexerOwnershipChecker(index.path)
     plex = FakePlex({str(root): "1"})
-    clock = FakeTime()
+    clock = _Clock()
     permit = _Permit()
     view = CatalogueView(catalogue=store, ownership=ownership)
     bus = EventBus()
@@ -263,6 +285,180 @@ def test_a_held_pipeline_lock_refuses_and_touches_nothing(shelf: Shelf) -> None:
     assert folder.is_dir()
     assert shelf.rows() == [item]
     assert lock.read_text() == str(os.getpid())
+
+
+def _writer(shelf: Shelf, kind: RunKind = RunKind.PIPELINE) -> RunRequest:
+    """A pipeline-lane request the supervisor admitted, its worker this very process: a live writer.
+
+    Args:
+        shelf: The shelf, whose data folder holds the environment's ``app.db``.
+        kind: What it asks for.
+
+    Returns:
+        The request, ``running``.
+    """
+    asked = (
+        MaintenanceJob(action="library-keep-best-copy", dry_run=False) if kind is RunKind.MAINTENANCE else RunOptions()
+    )
+    request = RunRequest.ask(kind, RunTrigger.WEB, asked, AccountId("account-a"), time.time() - 1)
+    request.admit(os.getpid(), time.time())
+    store = AppStore(store_path(shelf.data_dir, StoreName.APP))
+    try:
+        store.runs.insert(request)
+    finally:
+        store.close()
+    return request
+
+
+def _untouched(shelf: Shelf, item: int, folder: Path) -> None:
+    """Assert a refused deletion left the folder, the rows, the journal and Plex as they were.
+
+    Args:
+        shelf: The shelf.
+        item: The row that stays.
+        folder: Its folder, which stays whole.
+    """
+    assert (folder / "movie.mkv").is_file()
+    assert shelf.rows() == [item]
+    assert shelf.journal() == []
+    assert shelf.plex.calls == []
+
+
+def test_a_tunnel_filing_another_medium_does_not_refuse_the_deletion(
+    shelf: Shelf, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A tunnel holds its item lock and the folder lock of ANOTHER medium: this one is deleted (F1; was 409)."""
+    caplog.set_level(logging.INFO)
+    item, folder = shelf.movie("Movie (2020)", "11")
+    _, other = shelf.movie("Other (2019)", "12")
+    claimed = acquire_tunnel_lock(
+        shelf.data_dir / "staging" / "Other (2019)", lambda: False, tunnel_locks_dir_for(shelf.data_dir)
+    )
+    assert claimed is not None
+    try:
+        with library_folder_lock(other, shelf.data_dir, timeout=0):
+            report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+    finally:
+        release_tunnel_lock(claimed)
+
+    assert report.deleted == 1
+    assert not folder.exists()
+    assert (other / "movie.mkv").is_file()
+    assert shelf.rows() == [item + 1]
+    assert "library_folder_waiting" not in caplog.text, "the deletion waited for a folder that was free"
+
+
+def test_a_tunnel_filing_into_the_folder_is_waited_for_then_the_medium_is_deleted(
+    shelf: Shelf, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The folder's lock is held by a dispatch that ends within the bound: the deletion waits, then deletes."""
+    caplog.set_level(logging.INFO)
+    item, folder = shelf.movie("Movie (2020)", "11")
+    filing = ExitStack()
+    filing.enter_context(library_folder_lock(folder, shelf.data_dir, timeout=0))
+    # The dispatch ends at the third pause of the deletion.
+    shelf.time.on_sleep.append(lambda: filing.close() if len(shelf.time.slept) == 3 else None)  # type: ignore[attr-defined]
+    try:
+        report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+    finally:
+        filing.close()
+
+    assert report.deleted == 1
+    assert not folder.exists()
+    assert shelf.rows() == []
+    assert 3 <= len(shelf.time.slept) and sum(shelf.time.slept) < LIBRARY_FOLDER_WAIT_S
+    assert "library_folder_waiting" in caplog.text
+
+
+def test_a_folder_still_held_past_the_bound_refuses_and_touches_nothing(shelf: Shelf) -> None:
+    """A dispatch holds the folder beyond ``LIBRARY_FOLDER_WAIT_S``: 409 ``library.locked``, nothing deleted."""
+    item, folder = shelf.movie("Movie (2020)", "11")
+    _, other = shelf.movie("Other (2019)", "12")
+
+    with library_folder_lock(folder, shelf.data_dir, timeout=0):
+        with pytest.raises(AppConflict) as refused:
+            shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11), MediaRef(tmdb_id=12)])
+
+    assert refused.value.code is RefusalCode.LIBRARY_LOCKED
+    assert LIBRARY_FOLDER_WAIT_S <= sum(shelf.time.slept) < LIBRARY_FOLDER_WAIT_S + 1
+    assert (folder / "movie.mkv").is_file() and (other / "movie.mkv").is_file()
+    assert shelf.rows() == [item, item + 1]
+    assert shelf.journal() == []
+    assert shelf.plex.calls == []
+    # What the refused request took, it gave back: the other medium's folder is free again.
+    with library_folder_lock(other, shelf.data_dir, timeout=0):
+        pass
+
+
+def test_the_deletion_holds_its_folders_until_plex_is_told(shelf: Shelf) -> None:
+    """While Plex is told, a dispatch asking for the deleted folder still waits; once the request ends it is free."""
+    _, folder = shelf.movie("Movie (2020)", "11")
+    seen: list[bool] = []
+
+    def probe() -> None:
+        try:
+            with library_folder_lock(folder, shelf.data_dir, timeout=0):
+                seen.append(False)
+        except Exception:
+            seen.append(True)
+
+    original = shelf.plex.refresh
+
+    def refresh(target: Path) -> bool:
+        probe()
+        return original(target)
+
+    shelf.plex.refresh = refresh  # type: ignore[method-assign]
+
+    shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert seen == [True]
+    with library_folder_lock(folder, shelf.data_dir, timeout=0):
+        pass
+
+
+@pytest.mark.parametrize("kind", [RunKind.PIPELINE, RunKind.RESCRAPE, RunKind.MAINTENANCE])
+def test_a_pipeline_lane_request_running_refuses_and_touches_nothing(shelf: Shelf, kind: RunKind) -> None:
+    """A run, a rescrape or a maintenance write is admitted: 409 ``library.locked``, nothing deleted, no lock kept."""
+    item, folder = shelf.movie("Movie (2020)", "11")
+    _writer(shelf, kind)
+
+    with pytest.raises(AppConflict) as refused:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert refused.value.code is RefusalCode.LIBRARY_LOCKED
+    _untouched(shelf, item, folder)
+    assert shelf.time.slept == [], "a writer is refused at once, never waited for"
+    with library_folder_lock(folder, shelf.data_dir, timeout=0):
+        pass
+
+
+def test_a_deletion_under_its_own_request_is_not_refused_by_it(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A maintenance command's own deletion runs under its request: ``PERSONALSCRAPER_RUN_UID`` names it, it deletes."""
+    _item, folder = shelf.movie("Movie (2020)", "11")
+    request = _writer(shelf, RunKind.MAINTENANCE)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", request.uid)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert report.deleted == 1
+    assert not folder.exists()
+
+
+def test_another_request_is_still_a_writer_under_a_maintenance_command(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The variable names ONE request: another admitted one still refuses the deletion."""
+    item, folder = shelf.movie("Movie (2020)", "11")
+    own = _writer(shelf, RunKind.MAINTENANCE)
+    _writer(shelf, RunKind.PIPELINE)
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", own.uid)
+
+    with pytest.raises(AppConflict) as refused:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert refused.value.code is RefusalCode.LIBRARY_LOCKED
+    _untouched(shelf, item, folder)
 
 
 @pytest.mark.parametrize("down", ["refresh_ok", "trash_ok", "bundles_ok"])

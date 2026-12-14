@@ -42,7 +42,13 @@ from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
-from personalscraper.lock import acquire_tunnel_lock, record_tunnel_wait, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.lock import (
+    acquire_tunnel_lock,
+    library_folder_lock,
+    record_tunnel_wait,
+    release_tunnel_lock,
+    tunnel_locks_dir_for,
+)
 from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWatcherHalf, FakeWorkerLauncher
 
@@ -381,6 +387,17 @@ class TestAdmission:
 
         assert launcher.started == []
         assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+
+    def test_a_library_folder_held_does_not_keep_a_tunnel_queued(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A deletion's folder lock stops the batch, not a tunnel: its dispatch waits for the folder itself."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+
+        with library_folder_lock(Path("/Volumes/Disk1/medias/films/Film (2020)"), tunnels_on.paths.data_dir, timeout=0):
+            _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+
+        assert launcher.started == [uid]
 
     def test_a_pause_keeps_the_tunnels_queued(
         self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock

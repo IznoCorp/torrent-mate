@@ -21,8 +21,13 @@ from unittest.mock import patch
 import json5
 import pytest
 
+from personalscraper import lock
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
+from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.i18n import Language, t, use_language
@@ -540,3 +545,68 @@ def test_the_lesser_copy_is_journaled_under_the_runs_uid(
     rows = shelf.conn.execute("SELECT path, actor, run_uid FROM destructive_op").fetchall()
     assert [(path, run_uid) for path, _actor, run_uid in rows] == [(str(lesser.parent), journaled)]
     assert rows[0][1].startswith("cli:")
+
+
+def _the_maintenance_requests_command(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, *, named: bool) -> None:
+    """Admit a maintenance request whose worker is alive, and run this process as its command.
+
+    The command holds ``pipeline.lock`` for the request it runs under (the transition: the file still stands until
+    the worker stops taking it), and ``PERSONALSCRAPER_RUN_UID`` names the request unless *named* is false.
+
+    Args:
+        shelf: The library, whose configuration names the data folder.
+        monkeypatch: Pytest's patcher.
+        named: Whether the environment names the request.
+    """
+    data_dir = shelf.config.paths.data_dir
+    data_dir.mkdir(parents=True, exist_ok=True)
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE,
+        RunTrigger.WEB,
+        MaintenanceJob(action="library-keep-best-copy", dry_run=False),
+        AccountId("account-a"),
+        time.time() - 1,
+    )
+    request.admit(os.getpid(), time.time())
+    store = AppStore(store_path(data_dir, StoreName.APP))
+    try:
+        store.runs.insert(request)
+    finally:
+        store.close()
+    lock_file = data_dir / "pipeline.lock"
+    lock_file.write_text(str(os.getpid()))
+    monkeypatch.setattr(lock, "_held_for_command", {lock_file.resolve()})
+    if named:
+        monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", request.uid)
+    else:
+        monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+
+
+def test_a_maintenance_commands_own_apply_deletes_under_its_request(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The command runs under its request and holds the file for it: neither is a writer against its deletion."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    _the_maintenance_requests_command(shelf, monkeypatch, named=True)
+
+    assert shelf.payload("--apply")["deleted"] == 1
+
+    assert best.exists() and not lesser.parent.exists()
+
+
+def test_the_same_apply_typed_beside_a_running_request_is_refused(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The request is admitted and the command is not its own: the deletion is refused, nothing deleted."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    _the_maintenance_requests_command(shelf, monkeypatch, named=False)
+    monkeypatch.setattr(lock, "_held_for_command", set())
+
+    refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert lesser.exists() and shelf.journal() == []

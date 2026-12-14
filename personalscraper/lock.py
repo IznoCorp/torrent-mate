@@ -39,7 +39,10 @@ A tunnel's dispatch also takes the **library folder lock** of the folder it file
 disk lock and before the copy (:func:`library_folder_lock`, ``<data_dir>/locks/library/<sha1(folder)>.lock``):
 a library deletion takes the locks of the folders it deletes and never a disk lock, so it waits for a tunnel
 filing into one of them and not for a tunnel filing another medium. The batch's dispatch takes none: it runs
-under ``pipeline.lock``, which the deletion's writer check sees.
+under ``pipeline.lock``, which the deletion's writer check sees. The deletion takes no file: a holder of
+``pipeline.lock`` (and the admission of the pipeline lane) backs off from a library folder held, as from a
+tunnel or a resolve (:func:`any_library_folder_held`), and the deletion reads the writer after its folder
+locks, each side claiming before it verifies.
 
 Lock order (a holder of several takes them in this order, never the reverse):
 ``pipeline.lock > tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock > app.db.lock``.
@@ -60,8 +63,9 @@ import hashlib
 import math
 import os
 import signal
+import time
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import FrameType
@@ -83,6 +87,9 @@ _DISK_LOCKS_SUBDIR = "disk"
 
 #: The library folder locks' directory under ``<data_dir>/locks/``.
 _LIBRARY_LOCKS_SUBDIR = "library"
+
+#: How long :func:`library_folders_lock` sleeps between two attempts at a folder held, in seconds.
+_FOLDER_RETRY_S = 0.25
 
 #: The pid of the process that holds ``pipeline.lock`` for the command it runs as its child.
 PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
@@ -232,6 +239,21 @@ def command_under_parent_lock() -> Iterator[None]:
     finally:
         _release()
         signal.signal(signal.SIGTERM, previous)
+
+
+def is_held_for_command(lock_file: Path) -> bool:
+    """Whether this process holds *lock_file* for the whole command it runs (:func:`command_under_parent_lock`).
+
+    A reader of the writer that finds the file naming this very process must not count it as a writer
+    against itself: the command's own work is what the file holds.
+
+    Args:
+        lock_file: The lock file.
+
+    Returns:
+        ``True`` inside the ``with`` block of :func:`command_under_parent_lock` that took *lock_file* over.
+    """
+    return lock_file.resolve() in _held_for_command
 
 
 def acquire_lock(lock_file: Path | None = None) -> bool:
@@ -437,11 +459,12 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
     Returns:
         ``True`` when the global lock was acquired AND no scrape-resolve nor tunnel
         is active; ``False`` when another global holder owns the lock, or when an
-        item holder is active (in which case the just-acquired global lock is
-        released before returning so it is never leaked). ``True`` too when this process's parent
-        holds the lock for it (:data:`PARENT_LOCK_ENV`): the lock is taken over, this process's pid
-        written in it, and the checks are the parent's, passed when it claimed it. ``True`` as well
-        when the command already holds it so (:func:`command_under_parent_lock`).
+        item holder is active, or a library folder is held by a deletion (in which case the
+        just-acquired global lock is released before returning so it is never leaked). ``True`` too
+        when this process's parent holds the lock for it (:data:`PARENT_LOCK_ENV`): the lock is taken
+        over, this process's pid written in it, and the checks are the parent's, passed when it
+        claimed it. ``True`` as well when the command already holds it so
+        (:func:`command_under_parent_lock`).
     """
     if _held_for_command and lock_file.resolve() in _held_for_command:
         return True
@@ -461,9 +484,11 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
     # just-claimed global lock must NOT be leaked — release it before re-raising
     # so no exception path leaves pipeline.lock claimed on disk.
     tunnel_locks_dir = scrape_locks_dir.parent / _TUNNEL_LOCKS_SUBDIR
+    data_dir = scrape_locks_dir.parent.parent
     try:
         scrape_active = any_scrape_resolve_active(scrape_locks_dir)
         tunnel_active = not scrape_active and any_tunnel_active(tunnel_locks_dir)
+        library_active = not (scrape_active or tunnel_active) and any_library_folder_held(data_dir)
     except Exception:
         release_lock(lock_file)
         raise
@@ -474,6 +499,11 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
     if tunnel_active:
         release_lock(lock_file)
         log.warning("pipeline_lock_backoff_tunnel_active", tunnel_locks_dir=str(tunnel_locks_dir))
+        return False
+    if library_active:
+        # A library deletion (or a tunnel's dispatch) holds a folder: it takes no file, so the file's holder yields.
+        release_lock(lock_file)
+        log.warning("pipeline_lock_backoff_library_folder_held", data_dir=str(data_dir))
         return False
     return True
 
@@ -875,6 +905,57 @@ def library_folder_lock(folder: Path, data_dir: Path, *, timeout: float) -> Iter
         yield
 
 
+@contextmanager
+def library_folders_lock(
+    folders: Iterable[Path],
+    data_dir: Path,
+    *,
+    timeout: float,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> Iterator[None]:
+    """Hold the locks of several library folders for the ``with`` block, waiting for them within one bound.
+
+    The folders are taken in the order of their lock keys, each without blocking and retried until the
+    bound, the locks already taken kept meanwhile: every holder of several takes them in the same order,
+    so two never wait for each other's. Spellings of one folder that share a key (:func:`library_folder_lock`)
+    are held once: a process never waits for its own lock. A folder still held at the bound gives back
+    everything taken before it. A holder that finds a folder held logs ``deletion.library_folder_waiting``.
+
+    Args:
+        folders: The library folders to hold.
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+        timeout: Seconds to wait, for all of them together; ``0`` fails at the first folder held.
+        sleep: Pauses between two attempts.
+        monotonic: Monotonic seconds, bounding the wait.
+
+    Yields:
+        ``None`` — every folder is held for the duration of the ``with`` block.
+
+    Raises:
+        SqliteLockError: A folder is still held by another process after ``timeout`` seconds.
+        OSError: A lock file cannot be opened (a descriptor or permission refusal): nothing is held.
+    """
+    by_key = {_library_folder_key(folder): folder for folder in folders}
+    deadline = monotonic() + max(timeout, 0)
+    with ExitStack() as held:
+        for key in sorted(by_key):
+            waited = False
+            while True:
+                try:
+                    held.enter_context(library_folder_lock(by_key[key], data_dir, timeout=0))
+                except SqliteLockError:
+                    if monotonic() >= deadline:
+                        raise
+                    if not waited:
+                        log.info("deletion.library_folder_waiting", folder=str(by_key[key]))
+                        waited = True
+                    sleep(_FOLDER_RETRY_S)
+                else:
+                    break
+        yield
+
+
 def any_library_folder_held(data_dir: Path) -> bool:
     """Return ``True`` when a process holds the lock of any library folder (non-blocking probe).
 
@@ -883,24 +964,42 @@ def any_library_folder_held(data_dir: Path) -> bool:
     without waiting and given back at once; a holder that meets it in that instant waits as for any
     other (:func:`library_folder_lock`).
 
+    Fail-closed: a probe that cannot look reads held, never free. A lock file that is no longer there
+    (``ENOENT``: it was listed, then removed) holds nothing; one that cannot be opened for any other
+    reason (``EMFILE``, ``EACCES``), or a directory that cannot be listed, may be held by anyone, and a
+    guard that read it free would let a deletion and a filing meet.
+
     Args:
         data_dir: The configured pipeline data directory (``paths.data_dir``).
 
     Returns:
-        ``True`` while a deletion or a tunnel's dispatch holds a library folder.
+        ``True`` while a deletion or a tunnel's dispatch holds a library folder, or when that cannot be
+        told.
     """
+    locks_dir = _library_locks_dir(data_dir)
     try:
-        lock_files = sorted(_library_locks_dir(data_dir).glob("*.lock"))
-    except OSError:
+        with os.scandir(locks_dir) as entries:
+            lock_files = sorted(entry.name for entry in entries if entry.name.endswith(".lock"))
+    except (FileNotFoundError, NotADirectoryError):
+        # No folder was ever locked.
         return False
-    for lock_file in lock_files:
+    except OSError as exc:
+        log.warning("lock.library_folder_probe_unreadable", locks_dir=str(locks_dir), error=str(exc))
+        return True
+    for name in lock_files:
         try:
-            fd = os.open(lock_file, os.O_RDONLY)
-        except OSError:
+            fd = os.open(locks_dir / name, os.O_RDONLY)
+        except FileNotFoundError:
             continue
+        except OSError as exc:
+            log.warning("lock.library_folder_probe_unreadable", lock_file=name, error=str(exc))
+            return True
         try:
             fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
+            return True
+        except OSError as exc:
+            log.warning("lock.library_folder_probe_unreadable", lock_file=name, error=str(exc))
             return True
         finally:
             os.close(fd)  # closing the descriptor gives back the shared flock it took
