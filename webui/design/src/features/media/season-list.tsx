@@ -339,7 +339,7 @@ export function SeasonList({
                   ownership first: a count of what one holds waits for it. */}
               <SeasonOffCatalogue count={ownershipKnown && owns ? offCatalogue[String(row.n)] : 0} />
             </>}>
-            {missingNums.length ? (
+            {missingNums.length && !settling.has(row.n) ? (
               <p className={missingList()} data-part="season/missing-list">
                 {t("screens.media.missingList", {
                   // french-ok: the INTERPOLATION placeholder, named by

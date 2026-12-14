@@ -75,7 +75,10 @@ afterEach(() => {
 
 describe("SeasonList across a filing", () => {
   it("offers the take of a season missing for good (control)", async () => {
-    expect(offered(await drawn())).toEqual([`${TITLE}|2`]);
+    const html = await drawn();
+    expect(offered(html)).toEqual([`${TITLE}|2`]);
+    expect(html).toContain('data-part="season/missing"');
+    expect(html).toContain('data-part="season/missing-list"');
   });
 
   it("offers no take, and says no shortfall, while the season's tunnel just ended and its count is stale", async () => {
@@ -84,7 +87,9 @@ describe("SeasonList across a filing", () => {
     void holdFiledSeason(client, TITLE, { id: "1", type: "TunnelDone", data: { season: 2, episode: null } });
     const html = await drawn();
     expect(offered(html)).toEqual([]);
+    // NEITHER THE CHIP NOR THE LIST says « missing » about a season just filed.
     expect(html).not.toContain('data-part="season/missing"');
+    expect(html).not.toContain('data-part="season/missing-list"');
   });
 });
 
