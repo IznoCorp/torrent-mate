@@ -36,6 +36,7 @@ from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import acquire_pipeline_lock, is_lock_held, scrape_locks_dir_for
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -342,6 +343,24 @@ class TestADryRunOrReadOnlyJob:
         assert asked == []
         row = _row(config, request.uid)
         assert row["outcome"] == "error" and row["error"]
+
+    def test_an_unreadable_history_refuses_a_destructive_run_on_its_row(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The dry-run-first guard cannot read the history: no child starts, the row is closed ``error``."""
+        asked = _script(monkeypatch, "pass")
+
+        def unreadable(*_args: object, **_kwargs: object) -> bool:
+            raise RunHistoryUnavailable("database is locked")
+
+        monkeypatch.setattr(execution, "dry_run_succeeded", unreadable)
+        request = _running(store, "library-clean", dry_run=False)
+
+        assert _run(store, config, request) == 1
+
+        assert asked == []
+        row = _row(config, request.uid)
+        assert (row["outcome"], row["error"]) == ("error", "the runs' history cannot be read")
 
 
 class TestKill:
