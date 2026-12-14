@@ -248,10 +248,33 @@ def _epoch_from_iso(raw: object) -> int | None:
         return None
 
 
+def _ingest_release_names(step: dict) -> list[str]:
+    """Names the releases an ingest step's reasons speak of.
+
+    A row written since the reasons became codes holds them as ``reason_codes``, each with its
+    release as the ``name`` parameter; an older row holds sentences, ``<name> → copied`` or
+    ``<name>: <error>``, whose prefix is the name.
+
+    Args:
+        step: One entry of a run's ``steps_json``.
+
+    Returns:
+        The release names, in the order the step gave them.
+    """
+    names: list[str] = []
+    for code in step.get("reason_codes") or []:
+        params = code.get("params") if isinstance(code, dict) else None
+        if isinstance(params, dict) and params.get("name"):
+            names.append(str(params["name"]).strip())
+    for sentence in step.get("reasons") or []:
+        names.append(str(sentence).split(" \u2192 ")[0].split(":")[0].strip())
+    return [name for name in names if name]
+
+
 def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, tuple[str, dict[str, int]]]:
     """Index ``pipeline_run`` as ``{release name: (run_uid, {stage: epoch})}``.
 
-    Each run's INGEST step records, in its ``reasons``, the exact release names it copied
+    Each run's INGEST step records, in its reasons, the exact release names it copied
     into staging — and the very same run then sorted, scraped and dispatched those items.
     So a torrent name resolves to its run, and the run's per-step ``ended_at`` gives the
     instants that item passed each stage. This is a join over facts the pipeline wrote as
@@ -283,7 +306,7 @@ def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, tuple[str, dict
         if not isinstance(steps, list):
             continue
         stages: dict[str, int] = {}
-        reasons: list[str] = []
+        names: list[str] = []
         for step in steps:
             if not isinstance(step, dict):
                 continue
@@ -291,13 +314,9 @@ def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, tuple[str, dict
             if isinstance(ended, (int, float)):
                 stages[str(step.get("name"))] = int(ended)
             if step.get("name") == "ingest":
-                reasons = [str(r) for r in (step.get("reasons") or [])]
-        for reason in reasons:
-            # « <release name> → copied » / « <release name>: <error> » — the name is the
-            # stable prefix, so index on it rather than on the whole formatted line.
-            name = reason.split(" \u2192 ")[0].split(":")[0].strip()
-            if name:
-                index.setdefault(name, (str(run_uid), stages))
+                names = _ingest_release_names(step)
+        for name in names:
+            index.setdefault(name, (str(run_uid), stages))
     return index
 
 

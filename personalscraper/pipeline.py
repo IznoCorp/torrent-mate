@@ -712,14 +712,13 @@ class Pipeline:
         Args:
             name: Step name (e.g. ``"dispatch"``).
             report: The run's report; the skip report is appended in place.
-            reason: Operator-facing reason recorded as ``"Skipped: {reason}"``.
+            reason: Why the step is skipped, for the log; the report says it as ``StepReasonCode.SKIPPED``.
         """
         self._log.warning("step_skipped", step=name, reason=reason)
         self._app.event_bus.emit(StepStarted(step=name))
         step_report = StepReport(
             name=name,
             skip_count=1,
-            details=[f"Skipped: {reason}"],
             reasons=[StepReason(StepReasonCode.SKIPPED)],
         )
         step_report = self._with_details_payload(name, step_report)
@@ -866,11 +865,9 @@ class Pipeline:
                     unmatched_count=0,
                     reason_codes=[crash_reason],
                 )
-            error_msg = f"{type(exc).__name__}: {exc}"
             step_report = StepReport(
                 name=name,
                 error_count=1,
-                details=[f"Fatal: {error_msg}"],
                 reasons=[crash_reason],
             )
             step_report = self._with_details_payload(name, step_report)
@@ -888,12 +885,8 @@ class Pipeline:
             # the interpreted last-run report survives past the live WS stream.
             if self._history_writer is not None:
                 assert self._run_uid is not None  # set at top of run()
-                # Persist the skip/defer/error reasons (§8): StepReport.warnings
-                # (e.g. orphan tracker entry, insufficient disk space) + .details
-                # (e.g. "Aborted: N consecutive failures", "No torrent client
-                # configured") otherwise died with the process and history showed
-                # only bare counts. Warnings first — they are the per-item "why".
-                reasons = [*step_report.warnings, *step_report.details]
+                # Persist the skip/defer/error reasons (§8) as codes (``StepReport.reasons``), which
+                # the interface words in the reader's language; no sentence is stored beside them.
                 self._history_writer.update_step(
                     self._run_uid,
                     name,
@@ -905,7 +898,6 @@ class Pipeline:
                     error_count=step_report.error_count,
                     unmatched_count=len(step_report.unmatched_paths),
                     counts=dict(step_report.counts),
-                    reasons=reasons or None,
                     reason_codes=step_report.reasons,
                 )
 

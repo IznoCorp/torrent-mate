@@ -2,7 +2,7 @@
 
 ``cli_reasons`` holds one text per :class:`StepReasonCode`, written from the interface's ``reasons.*``
 texts. The step commands (``-v``) and the Rich console subscriber print each reason of a report in
-the current language beside the sentences, which stay until every one has a code twin (S-1b). French
+the current language, and nothing else of it: a step's sentences are gone (S-1b). French
 expectations are read from the catalogue: the ``tests/`` ratchet of ``check-no-french.py`` counts
 any French literal and ignores pragmas.
 """
@@ -85,7 +85,7 @@ def _says_in_both_languages(produce: Callable[[], str], reason: StepReason) -> N
 
 
 def _report(name: str) -> StepReport:
-    """A step report that holds one reason and one sentence."""
+    """A step report that holds one reason, and one sentence that is never printed."""
     return StepReport(name=name, success_count=1, details=["detail-line"], reasons=[_MATCH_FAILED])
 
 
@@ -110,7 +110,7 @@ _COMMANDS: list[tuple[list[str], str, Callable[[], Any]]] = [
 def test_a_step_command_prints_the_words_of_its_reasons(
     monkeypatch: pytest.MonkeyPatch, argv: list[str], target: str, result: Callable[[], Any]
 ) -> None:
-    """``-v`` prints each reason of the report in the current language, beside its sentences."""
+    """``-v`` prints each reason of the report in the current language, and none of its sentences."""
     monkeypatch.setattr(_BOUNDARY_MOD, "acquire_pipeline_lock", lambda *a, **k: True)
     monkeypatch.setattr(_BOUNDARY_MOD, "release_lock", lambda *a, **k: None)
 
@@ -118,7 +118,7 @@ def test_a_step_command_prints_the_words_of_its_reasons(
         with patch(target, return_value=result()):
             invoked = runner.invoke(app, ["--verbose", *argv])
         assert invoked.exit_code == 0, invoked.output
-        assert "detail-line" in invoked.output  # the sentences stay until S-1b
+        assert "detail-line" not in invoked.output
         return invoked.output
 
     _says_in_both_languages(produce, _MATCH_FAILED)

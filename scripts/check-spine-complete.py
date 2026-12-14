@@ -80,10 +80,33 @@ def _iso_to_epoch(raw: object) -> int | None:
         return None
 
 
+def _ingest_release_names(step: dict) -> list[str]:
+    """Names the releases an ingest step's reasons speak of.
+
+    A row written since the reasons became codes holds them as ``reason_codes``, each with its
+    release as the ``name`` parameter; an older row holds sentences, ``<name> → copied`` or
+    ``<name>: <error>``, whose prefix is the name.
+
+    Args:
+        step: One entry of a run's ``steps_json``.
+
+    Returns:
+        The release names, in the order the step gave them.
+    """
+    names: list[str] = []
+    for code in step.get("reason_codes") or []:
+        params = code.get("params") if isinstance(code, dict) else None
+        if isinstance(params, dict) and params.get("name"):
+            names.append(str(params["name"]).strip())
+    for sentence in step.get("reasons") or []:
+        names.append(str(sentence).split(" \u2192 ")[0].split(":")[0].strip())
+    return [name for name in names if name]
+
+
 def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, dict[str, int]]:
     """Indexes ``{release name: {stage: epoch}}`` from the run journal (``pipeline_run`` of ``app.db``).
 
-    Each run's ingest stage names, in its ``reasons``, the releases it copied; the same
+    Each run's ingest stage names, in its reasons, the releases it copied; the same
     run then scraped them. The release name therefore ties a torrent to its run, and
     that run's per-stage instants date its journey.
 
@@ -109,7 +132,7 @@ def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, dict[str, int]]
         if not isinstance(steps, list):
             continue
         stages: dict[str, int] = {}
-        reasons: list[str] = []
+        names: list[str] = []
         for step in steps:
             if not isinstance(step, dict):
                 continue
@@ -117,11 +140,9 @@ def _runs_by_release(runs_conn: sqlite3.Connection) -> dict[str, dict[str, int]]
             if isinstance(ended, (int, float)):
                 stages[str(step.get("name"))] = int(ended)
             if step.get("name") == "ingest":
-                reasons = [str(r) for r in (step.get("reasons") or [])]
-        for reason in reasons:
-            name = reason.split(" → ")[0].split(":")[0].strip()
-            if name:
-                index.setdefault(name, stages)
+                names = _ingest_release_names(step)
+        for name in names:
+            index.setdefault(name, stages)
     return index
 
 

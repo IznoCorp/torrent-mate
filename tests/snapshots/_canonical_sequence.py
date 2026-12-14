@@ -27,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from personalscraper.models import PipelineReport, StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
 @dataclass(frozen=True)
@@ -78,8 +79,7 @@ def _step_report_ingest() -> StepReport:
         success_count=5,
         skip_count=1,
         error_count=0,
-        warnings=[],
-        details=["downloaded movie1"],
+        reasons=[StepReason(StepReasonCode.INGEST_COPIED, {"name": "movie1"})],
     )
 
 
@@ -89,9 +89,10 @@ def _step_report_sort() -> StepReport:
         success_count=3,
         skip_count=2,
         error_count=0,
-        warnings=["unknown extension .xyz"],
-        # "skipped_already_done" detail triggers the continue branch in on_step_end.
-        details=["skipped_already_done movie2", "moved movie3"],
+        reasons=[
+            StepReason(StepReasonCode.SORT_MOVED, {"name": "movie3", "destination": "movies"}),
+            StepReason(StepReasonCode.SORT_NOT_OWN, {"name": "movie2"}),
+        ],
     )
 
 
@@ -106,8 +107,10 @@ def _step_report_scrape() -> StepReport:
         success_count=2,
         skip_count=0,
         error_count=1,
-        warnings=["TMDB rate limit hit"],
-        details=["scraped movie4", "skipped_already_done movie5"],
+        reasons=[
+            StepReason(StepReasonCode.SCRAPE_ALREADY_DONE, {"name": "movie5"}),
+            StepReason(StepReasonCode.SCRAPE_MATCH_FAILED, {"name": "movie4", "errorClass": "TimeoutError"}),
+        ],
     )
 
 
@@ -117,8 +120,7 @@ def _step_report_cleanup() -> StepReport:
         success_count=1,
         skip_count=1,
         error_count=0,
-        warnings=[],
-        details=["cleaned movie6"],
+        reasons=[StepReason(StepReasonCode.CLEANUP_REMOVED, {"path": "movie6"})],
     )
 
 
@@ -128,8 +130,7 @@ def _step_report_enforce() -> StepReport:
         success_count=4,
         skip_count=0,
         error_count=0,
-        warnings=[],
-        details=["enforced movie7"],
+        reasons=[StepReason(StepReasonCode.ENFORCE_NAME_SANITIZED, {"name": "movie7", "newName": "Movie 7"})],
     )
 
 
@@ -139,8 +140,10 @@ def _step_report_verify() -> StepReport:
         success_count=2,
         skip_count=1,
         error_count=1,
-        warnings=["nfo missing on movie8"],
-        details=["verified movie9"],
+        reasons=[
+            StepReason(StepReasonCode.VERIFY_VALID, {"name": "movie9", "category": "movies"}),
+            StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": "movie8", "checks": ["nfo_present"]}),
+        ],
     )
 
 
@@ -150,8 +153,7 @@ def _step_report_trailers() -> StepReport:
         success_count=3,
         skip_count=0,
         error_count=2,
-        warnings=[],
-        details=["trailer fetched movie10"],
+        reasons=[StepReason(StepReasonCode.TRAILERS_STATE_LOCKED)],
     )
 
 
@@ -161,8 +163,10 @@ def _step_report_dispatch() -> StepReport:
         success_count=5,
         skip_count=2,
         error_count=1,
-        warnings=["disk almost full"],
-        details=["dispatched movie11"],
+        reasons=[
+            StepReason(StepReasonCode.DISPATCH_MOVED, {"name": "movie11", "disk": "disk1"}),
+            StepReason(StepReasonCode.DISPATCH_DISK_FULL, {"name": "movie12", "disk": "disk2"}),
+        ],
     )
 
 
@@ -173,8 +177,7 @@ def _step_report_unknown() -> StepReport:
         success_count=1,
         skip_count=0,
         error_count=0,
-        warnings=[],
-        details=["handled unknown1"],
+        reasons=[StepReason(StepReasonCode.SKIPPED)],
     )
 
 
@@ -191,7 +194,7 @@ CANONICAL_SEQUENCE: list[tuple[str, tuple[Any, ...]]] = [
     # First pipeline frame — exercises start banner, all 9 step icons,
     # the unknown step icon-default branch, all 10 status values, and the
     # full StepReport variety (mixed counters, empty counters, errors,
-    # warnings, "skipped_already_done" filter).
+    # reasons).
     ("on_pipeline_start", (_start_report(),)),
     # ingest — status "started"
     ("on_step_start", ("ingest",)),
@@ -205,7 +208,7 @@ CANONICAL_SEQUENCE: list[tuple[str, tuple[Any, ...]]] = [
     ("on_step_start", ("clean",)),
     ("on_progress", (_ev("clean", "movie3.mkv", "skipped"),)),
     ("on_step_end", ("clean", _step_report_clean_empty(), 0.1)),
-    # scrape — status "failed" + errors + warnings + skipped_already_done
+    # scrape — status "failed" + errors + reasons
     ("on_step_start", ("scrape",)),
     ("on_progress", (_ev("scrape", "movie4.mkv", "failed"),)),
     ("on_step_end", ("scrape", _step_report_scrape(), 7.0)),
@@ -217,7 +220,7 @@ CANONICAL_SEQUENCE: list[tuple[str, tuple[Any, ...]]] = [
     ("on_step_start", ("enforce",)),
     ("on_progress", (_ev("enforce", "movie6.mkv", "copied"),)),
     ("on_step_end", ("enforce", _step_report_enforce(), 4.0)),
-    # verify — status "fixed" + errors + warnings
+    # verify — status "fixed" + errors + reasons
     ("on_step_start", ("verify",)),
     ("on_progress", (_ev("verify", "movie7.mkv", "fixed"),)),
     ("on_step_end", ("verify", _step_report_verify(), 5.0)),
@@ -225,7 +228,7 @@ CANONICAL_SEQUENCE: list[tuple[str, tuple[Any, ...]]] = [
     ("on_step_start", ("trailers",)),
     ("on_progress", (_ev("trailers", "movie8.mkv", "blocked"),)),
     ("on_step_end", ("trailers", _step_report_trailers(), 6.0)),
-    # dispatch — status "cleaned" + errors + warnings
+    # dispatch — status "cleaned" + errors + reasons
     ("on_step_start", ("dispatch",)),
     ("on_progress", (_ev("dispatch", "movie9.mkv", "cleaned"),)),
     ("on_step_end", ("dispatch", _step_report_dispatch(), 8.0)),
@@ -249,7 +252,7 @@ CANONICAL_SEQUENCE: list[tuple[str, tuple[Any, ...]]] = [
 #   * LIVE banner (dry_run=False) and DRY-RUN banner (dry_run=True).
 #   * Explicit run_id (skips the ``isoformat`` fallback in
 #     ``on_pipeline_start``) and empty run_id (hits the fallback).
-#   * verbose=True (prints ``on_progress`` and per-item details/warnings in
+#   * verbose=True (prints ``on_progress`` and per-step reasons in
 #     ``on_step_end``) and verbose=False (early-returns from
 #     ``on_progress`` and skips the verbose block in ``on_step_end``).
 CANONICAL_OBSERVER_CONFIGS: list[dict[str, Any]] = [

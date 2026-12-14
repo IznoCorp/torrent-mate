@@ -63,6 +63,7 @@ from personalscraper.app.tunnels.steps import RungSuperseded
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -540,7 +541,7 @@ class EngineKernels:
 
         cleaned = clean_item(_required(medium), self.config, event_bus=self.event_bus)
         if cleaned.report.error_count:
-            raise RungRefused(f"clean failed: {'; '.join(cleaned.report.warnings) or cleaned.folder.name}")
+            raise RungRefused(f"clean failed: {_problems(cleaned.report.reasons) or cleaned.folder.name}")
         return cleaned.folder
 
     def scrape(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -736,7 +737,7 @@ class EngineKernels:
 
         report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=_required(medium))
         if report.error_count:
-            raise RungRefused(f"enforce failed: {'; '.join(report.warnings) or report.error_count}")
+            raise RungRefused(f"enforce failed: {_problems(report.reasons) or report.error_count}")
         return None
 
     def verify(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -1139,6 +1140,22 @@ def _no_response_names() -> frozenset[str]:
         names.add(root.__name__)
         roots.extend(root.__subclasses__())
     return frozenset(names)
+
+
+def _problems(reasons: list[StepReason]) -> str:
+    """Name the problems a step reported, by code, for a refusal's message.
+
+    The message is read by a developer (the run's page, the log), never worded for the operator:
+    the reasons' codes are the stable facts, where the step used to give a sentence.
+
+    Args:
+        reasons: The step report's reasons.
+
+    Returns:
+        The codes of the reasons that say a problem, in the order given, joined by ``"; "``;
+        empty when none does.
+    """
+    return "; ".join(reason.code.value for reason in reasons if reason.code in PROBLEM_CODES)
 
 
 def _required(medium: Path | None) -> Path:

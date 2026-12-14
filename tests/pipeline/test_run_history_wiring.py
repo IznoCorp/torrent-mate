@@ -783,7 +783,7 @@ class _ReportStep:
 
 
 class TestHistoryWriterReasonCodes:
-    """Each step's entry stores ``reason_codes`` beside the ``reasons`` text."""
+    """Each step's entry stores its ``reason_codes``, and no sentence."""
 
     @staticmethod
     def _entries(tmp: str, registry: dict) -> dict[str, dict]:
@@ -802,8 +802,8 @@ class TestHistoryWriterReasonCodes:
         """Return the stored entry of an ingest step that reported *report*."""
         return self._entries(tmp, {**_step_registry(), "ingest": _ReportStep(report)})["ingest"]
 
-    def test_both_keys_are_stored_and_the_text_is_unchanged(self) -> None:
-        """The codes are an addition: ``reasons`` stays the warnings then the details."""
+    def test_the_codes_are_stored_and_no_sentence(self) -> None:
+        """A report's texts are not persisted: the entry holds the codes only, under no ``reasons`` key."""
         report = StepReport(
             name="ingest",
             warnings=["A: insufficient disk space"],
@@ -816,7 +816,7 @@ class TestHistoryWriterReasonCodes:
         with tempfile.TemporaryDirectory() as tmp:
             entry = self._ingest_entry(tmp, report)
 
-        assert entry["reasons"] == ["A: insufficient disk space", "B → copied"]
+        assert "reasons" not in entry
         assert entry["reason_codes"] == [
             {"code": "step.ingest.insufficient_space", "params": {"name": "A"}},
             {"code": "step.ingest.copied", "params": {"name": "B"}},

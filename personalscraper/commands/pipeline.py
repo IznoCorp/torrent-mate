@@ -66,16 +66,12 @@ def _journal_lock_conflict(config: Config, *, dry_run: bool) -> None:
 
 
 def _print_step_lines(console: Console, report: StepReport) -> None:
-    """Print a step's ``-v`` lines: its sentences, then its reasons in the current language.
-
-    The sentences stay beside the reasons until each has a code twin (S-1b of the i18n plan).
+    """Print a step's ``-v`` lines: its reasons in the current language.
 
     Args:
         console: The console to print on.
-        report: The step report whose details and reasons are printed.
+        report: The step report whose reasons are printed.
     """
-    for detail in report.details:
-        console.print("  " + detail)
     for reason in report.reasons:
         console.print("  " + escape(reason_in_words(reason)))
 

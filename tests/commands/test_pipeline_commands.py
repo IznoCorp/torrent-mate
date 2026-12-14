@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from personalscraper.cli import app
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db
 from tests.fixtures.settings_stub import make_typed_settings_stub
 
@@ -29,10 +30,12 @@ _BOUNDARY_MOD = importlib.import_module("personalscraper.cli_helpers.boundary")
 
 # Common patch targets and helpers
 def _step(name: str, success: int = 1) -> StepReport:
-    """Build a minimal StepReport with one detail entry for verbose tests."""
-    sr = StepReport(name=name, success_count=success)
-    sr.details = ["detail-line"]
-    return sr
+    """Build a minimal StepReport with one reason, naming ``detail-line``, for verbose tests."""
+    return StepReport(
+        name=name,
+        success_count=success,
+        reasons=[StepReason(StepReasonCode.SCRAPE_UNMATCHED, {"name": "detail-line"})],
+    )
 
 
 @patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
