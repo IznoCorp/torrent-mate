@@ -5,6 +5,7 @@ Temporary folders, a temporary index, a fake Plex and a fake deletion authority 
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import sqlite3
@@ -23,6 +24,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, RefusalCode
+from personalscraper.app.library import deleting
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion
 from personalscraper.app.library.deletion import PlexOutcome, TrashKept
@@ -32,6 +34,7 @@ from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite import _lock as sqlite_lock
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
@@ -388,6 +391,53 @@ def test_a_folder_still_held_past_the_bound_refuses_and_touches_nothing(shelf: S
     # What the refused request took, it gave back: the other medium's folder is free again.
     with library_folder_lock(other, shelf.data_dir, timeout=0):
         pass
+
+
+@pytest.mark.parametrize("code", [errno.EMFILE, errno.EACCES])
+def test_a_folder_lock_that_cannot_be_opened_refuses_and_touches_nothing(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """The lock file of a folder cannot be opened (EMFILE, EACCES): it never reads free, 409 ``library.locked``."""
+    item, folder = shelf.movie("Movie (2020)", "11")
+    real = sqlite_lock._try_flock
+
+    def refuse(lock_path: Path, timeout: float) -> int | None:
+        if lock_path.parent.name == "library":
+            raise OSError(code, os.strerror(code))
+        return real(lock_path, timeout)
+
+    monkeypatch.setattr(sqlite_lock, "_try_flock", refuse)
+
+    with pytest.raises(AppConflict) as refused:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert refused.value.code is RefusalCode.LIBRARY_LOCKED
+    _untouched(shelf, item, folder)
+
+
+def test_a_folder_held_under_the_index_spelling_is_waited_for(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The index spells the disk through a symlink: a dispatch locking that spelling still refuses the deletion.
+
+    The deletion resolves the folder, so its resolved path is a second lock key: the one the dispatch took is
+    the index's, and only locking that spelling too makes the deletion wait for it.
+    """
+    item, folder = shelf.movie("Movie (2020)", "11")
+    link = tmp_path / "link"
+    link.symlink_to(shelf.root)
+    shelf.index.conn.execute("UPDATE disk SET mount_path = ? WHERE id = 1", (str(link),))
+    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 1.0)
+
+    with library_folder_lock(link / "films" / "Movie (2020)", shelf.data_dir, timeout=0):
+        with pytest.raises(AppConflict) as refused:
+            shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert refused.value.code is RefusalCode.LIBRARY_LOCKED
+    _untouched(shelf, item, folder)
+    shelf.time.slept.clear()
+    assert shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)]).deleted == 1
+    assert not folder.exists()
 
 
 def test_the_deletion_holds_its_folders_until_plex_is_told(shelf: Shelf) -> None:

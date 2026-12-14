@@ -25,6 +25,7 @@ from personalscraper import lock
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.library import deleting
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
 from personalscraper.conf.environment import StoreName, store_path
@@ -610,3 +611,51 @@ def test_the_same_apply_typed_beside_a_running_request_is_refused(
 
     assert refused.exit_code == 1, refused.output
     assert lesser.exists() and shelf.journal() == []
+
+
+def _two_copies_to_settle(shelf: Shelf) -> tuple[Path, Path]:
+    """One film on both disks, the second the lesser copy.
+
+    Args:
+        shelf: The temporary library.
+
+    Returns:
+        The best copy's file and the lesser copy's file.
+    """
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    return best, lesser
+
+
+def test_a_tunnel_filing_into_the_lesser_copys_folder_is_waited_for(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deletion takes the lesser copy's folder lock: held by a dispatch past the bound, nothing goes."""
+    best, lesser = _two_copies_to_settle(shelf)
+    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 0.3)
+
+    with lock.library_folder_lock(lesser.parent, shelf.config.paths.data_dir, timeout=0):
+        refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert best.exists() and lesser.exists() and shelf.journal() == []
+    assert shelf.payload("--apply")["deleted"] == 1
+    assert best.exists() and not lesser.parent.exists()
+
+
+def test_a_tunnel_filing_into_the_lesser_copys_folder_under_the_index_spelling_is_waited_for(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The index spells the disk through a symlink: the dispatch's lock on that spelling still holds the deletion."""
+    best, lesser = _two_copies_to_settle(shelf)
+    link = tmp_path / "Disk2-link"
+    link.symlink_to(shelf.roots[2])
+    shelf.conn.execute("UPDATE disk SET mount_path = ? WHERE id = 2", (str(link),))
+    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 0.3)
+
+    with lock.library_folder_lock(link / _FOLDER, shelf.config.paths.data_dir, timeout=0):
+        refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert best.exists() and lesser.exists() and shelf.journal() == []

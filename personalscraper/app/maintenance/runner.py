@@ -134,14 +134,14 @@ _DRY_RUN_STYLE: dict[str, str] = {
 # DESIGN (maint-dash §4): write/destructive actions hold ``pipeline.lock`` for
 # their whole subprocess lifetime — acquired by the CLI command itself where it
 # already does, by the runner otherwise. Ground truth (read from each CLI
-# source): exactly five library commands self-acquire, and only in their live
-# (apply) mode:
+# source): exactly four library commands self-acquire, and only in their live
+# (apply) mode (``library-keep-best-copy`` is not one of them: its deletion holds
+# its folders' locks and reads the writer, it takes no ``pipeline.lock``):
 #
 #   library-clean         — acquires when ``--apply``          (library/maintenance.py)
 #   library-validate      — acquires when ``--fix --apply``    (library/maintenance.py)
 #   library-rescrape      — acquires when NOT ``--dry-run``    (library/analyze.py)
 #   library-rescrape-item — always acquires (it has no dry run) (library/analyze.py)
-#   library-keep-best-copy — acquires when ``--apply``         (app/library/deleting.py)
 #
 # The runner must NOT acquire for these: the child's own ``acquire_lock`` would
 # observe the runner's live pid and exit 1 ("Another instance is running"). For
@@ -154,7 +154,6 @@ _CLI_SELF_LOCKING: frozenset[str] = frozenset(
         "library-validate",
         "library-rescrape",
         "library-rescrape-item",
-        "library-keep-best-copy",
         "scrape-resolve",
     }
 )
