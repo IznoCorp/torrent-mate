@@ -65,7 +65,7 @@ function enabledOf(tracker: string): boolean {
 function disabledOf(tracker: Omit<Schemas["Tracker"], "crossSeed">, enabled: boolean): Schemas["Tracker"]["disabled"] {
   if (tracker.disabled?.by === "failure") return tracker.disabled;
   if (enabled) return null;
-  return { by: "operator", reason: null, message: null, since: null };
+  return { by: "operator", reason: null, since: null };
 }
 
 // The engine's probe code for each kind of failure the layer holds.

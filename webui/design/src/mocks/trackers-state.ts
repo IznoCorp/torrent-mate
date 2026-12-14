@@ -109,10 +109,6 @@ const ENABLED_SUFFIX = ".enabled";
 export function alertThresholdKey(tracker: string): string {
   return SETTING_PREFIX + tracker + ALERT_THRESHOLD_SUFFIX;
 }
-// The engine's words for a refused identifier — the sentence the switch's refusal
-// says — read off the seeded tracker that refuses one, never retyped here.
-const IDENTIFIER_REFUSED = (TRACKERS as { disabled: { reason: string | null; message: string | null } | null }[])
-  .find((tracker) => tracker.disabled?.reason === "identifierRefused")?.disabled?.message ?? null;
 
 /**
  * The settings key of one tracker's activation — the one the roster's switch
@@ -157,7 +153,7 @@ function refuseIdentifier(tracker: string): void {
   const since = Math.floor(Date.parse(scenario().now) / MILLISECONDS_PER_SECOND);
   for (const held of trackersState().trackers) {
     if (held.name !== tracker) continue;
-    held.disabled = { by: "failure", reason: "identifierRefused", message: IDENTIFIER_REFUSED, since };
+    held.disabled = { by: "failure", reason: "identifierRefused", since };
   }
 }
 

@@ -201,7 +201,6 @@ class TestReadTrackers:
         assert c411["disabled"] == {
             "by": "failure",
             "reason": "identifierRefused",
-            "message": "refused",
             "since": NOW,
         }
 
@@ -210,7 +209,7 @@ class TestReadTrackers:
         draupnirr = _tracker(v1_client(rights=VIEW), "draupnirr")
 
         assert draupnirr["enabled"] is False
-        assert draupnirr["disabled"] == {"by": "operator", "reason": None, "message": None, "since": None}
+        assert draupnirr["disabled"] == {"by": "operator", "reason": None, "since": None}
 
     def test_without_trackers_view_it_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """403 ``right.missing`` for an account holding no tracker right."""

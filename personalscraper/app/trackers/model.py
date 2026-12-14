@@ -97,13 +97,11 @@ class Disablement:
     Attributes:
         by: ``"operator"`` (the setting is off) or ``"failure"`` (the engine switched it off).
         reason: The failure's kind, ``None`` for the operator.
-        message: The engine's sentence for the failure, ``None`` for the operator.
         since: Unix epoch seconds it has been off by failure, ``None`` for the operator.
     """
 
     by: Literal["operator", "failure"]
     reason: TrackerDisabledReason | None
-    message: str | None
     since: int | None
 
 

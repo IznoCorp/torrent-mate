@@ -175,11 +175,9 @@ def test_a_tracker_switched_off_by_failure_says_identifier_refused(test_config: 
     trackers = _read(config_with(test_config), stores)
 
     assert trackers["c411"].enabled is True
-    assert trackers["c411"].disabled == Disablement(
-        by="failure", reason="identifierRefused", message="refused", since=NOW
-    )
+    assert trackers["c411"].disabled == Disablement(by="failure", reason="identifierRefused", since=NOW)
     assert trackers["draupnirr"].enabled is False
-    assert trackers["draupnirr"].disabled == Disablement(by="operator", reason=None, message=None, since=None)
+    assert trackers["draupnirr"].disabled == Disablement(by="operator", reason=None, since=None)
     assert trackers["v3x"].disabled is None
 
 

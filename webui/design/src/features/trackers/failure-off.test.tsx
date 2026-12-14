@@ -24,7 +24,7 @@ const healthy: Tracker = { ...seeded, crossSeed: {
 const failedWhileOn: Tracker = {
   ...healthy,
   enabled: true,
-  disabled: { by: "failure", reason: "identifierRefused", message: "refused", since: 1_789_862_400 },
+  disabled: { by: "failure", reason: "identifierRefused", since: 1_789_862_400 },
 };
 
 const reads = vi.hoisted(() => ({ trackers: [] as unknown[] }));

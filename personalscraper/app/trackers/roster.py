@@ -171,11 +171,10 @@ class TrackerRoster:
             disabled = Disablement(
                 by="failure",
                 reason=health.disabled_reason,
-                message=health.disabled_message,
                 since=health.disabled_since,
             )
         elif not provider.enabled:
-            disabled = Disablement(by="operator", reason=None, message=None, since=None)
+            disabled = Disablement(by="operator", reason=None, since=None)
 
         return Tracker(
             name=name,
