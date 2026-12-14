@@ -37,6 +37,7 @@ that later rewiring cannot form an import cycle.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
@@ -59,7 +60,7 @@ from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapab
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
-from personalscraper.lock import dispatch_disk_lock
+from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
@@ -745,9 +746,10 @@ def _dispatch_item(
         disk_lock: Hold the destination disk's :func:`~personalscraper.lock.dispatch_disk_lock`
             from the moment the disk is known (past the dry-run preview) until the item's
             index write, outbox publish and emit are done — and, with a precedence, until the
-            filing is recorded (:meth:`FilingPrecedencePort.filed`). A tunnel worker hands it, since
-            several file at once; the batch never does — it runs alone under
-            ``pipeline.lock``, and its path stays as it was.
+            filing is recorded (:meth:`FilingPrecedencePort.filed`), and, inside it, the lock of the
+            destination folder (:func:`~personalscraper.lock.library_folder_lock`), taken before the
+            copy and held as long. A tunnel worker hands it, since several file at once; the
+            batch never does — it runs alone under ``pipeline.lock``, and its path stays as it was.
         precedence: The last chosen wins (K4b DESIGN § 2.8), bound to the release being filed — a
             tunnel's dispatch. Over a copy in place, a film a later choice holds is not filed
             (``superseded``, its ``winner`` named) and a show leaves the episodes a later choice
@@ -759,13 +761,19 @@ def _dispatch_item(
     """
     with ExitStack() as held:
         hold_disk: Callable[[str], None] | None = None
+        hold_folder: Callable[[Path], None] | None = None
         if disk_lock:
             data_dir = dispatcher.config.paths.data_dir
 
             def hold_disk(disk_id: str) -> None:
                 held.enter_context(dispatch_disk_lock(disk_id, data_dir))
 
-        result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence)
+            def hold_folder(folder: Path) -> None:
+                # Waits as long as its holder lasts: a deletion lasts seconds plus Plex's bound.
+                held.enter_context(library_folder_lock(folder, data_dir, timeout=math.inf))
+                log.info("dispatch.library_folder_locked", folder=str(folder))
+
+        result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence, hold_folder)
         if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
             if precedence is not None:
                 # Recorded before the disk lock is released: a later dispatch of the same medium
@@ -784,6 +792,7 @@ def _dispatch_item_holding(
     spec: DispatchSpec,
     hold_disk: Callable[[str], None] | None,
     precedence: FilingPrecedencePort | None = None,
+    hold_folder: Callable[[Path], None] | None = None,
 ) -> DispatchResult:
     """Run the :func:`_dispatch_item` template, taking the disk lock through *hold_disk*.
 
@@ -798,6 +807,9 @@ def _dispatch_item_holding(
             takes no lock.
         precedence: The filing precedence bound to the release being filed; ``None`` files as
             the batch always did.
+        hold_folder: Called once with the destination folder, right after *hold_disk* and before
+            anything is read again under the lock or written, its lock then held by the caller
+            until this returns; ``None`` takes no folder lock.
 
     Returns:
         A :class:`DispatchResult` describing the operation.
@@ -890,6 +902,8 @@ def _dispatch_item_holding(
 
         if hold_disk is not None:
             hold_disk(existing.disk)
+            if hold_folder is not None:
+                hold_folder(dest)
             if precedence is not None:
                 # A later choice of the same medium may have filed while this one waited: ask again
                 # under the lock, which every tunnel's filing onto this disk holds. Asked before the
@@ -1010,6 +1024,8 @@ def _dispatch_item_holding(
 
         if hold_disk is not None:
             hold_disk(target_disk.id)
+            if hold_folder is not None:
+                hold_folder(dest)
             # The disk was picked on free space read before its lock: another tunnel may have
             # filed onto it meanwhile. The pick's own threshold, read again under the lock.
             pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)

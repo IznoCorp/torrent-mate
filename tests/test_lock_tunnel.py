@@ -1,4 +1,4 @@
-"""Tests for the per-item tunnel lock and the per-disk dispatch lock (K4b P6).
+"""Tests for the per-item tunnel lock, the per-disk dispatch lock (K4b P6) and the library folder locks.
 
 The tunnel lock is of the scrape-resolve family: one ``<sha1(staging_path)>.lock`` per staging
 item under ``<data_dir>/locks/tunnel/``, claimed first and then checked against
@@ -9,21 +9,32 @@ a live resolve. The real lock files are written on disk:
 * a *dead* pid = ``999999999`` (the ``tests/test_lock.py`` convention) — the lock is stale.
 
 The per-disk dispatch lock is a blocking flock on ``<data_dir>/locks/disk/<disk_id>.lock``: two
-holders on one disk serialise, holders on two disks run side by side.
+holders on one disk serialise, holders on two disks run side by side. The library folder lock is the same
+flock, one file per folder under ``<data_dir>/locks/library/``: two holders of one folder serialise, of two
+folders do not.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
+import pytest
+
+import personalscraper.lock
+from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.lock import (
     acquire_pipeline_lock,
     acquire_tunnel_lock,
+    any_library_folder_held,
     any_tunnel_active,
     dispatch_disk_lock,
     is_dispatch_disk_lock_held,
+    library_folder_lock,
     release_tunnel_lock,
     release_tunnel_locks_of,
     scrape_locks_dir_for,
@@ -262,3 +273,187 @@ def test_a_sidecar_left_by_a_crashed_holder_holds_nothing(tmp_path: Path) -> Non
     for pid in (_DEAD_PID, str(os.getpid())):
         (disk_locks / "disk1.lock.json").write_text(f'{{"pid": {pid}, "started_at": 0, "hostname": "h"}}')
         assert not is_dispatch_disk_lock_held("disk1", tmp_path)
+
+
+# ---------------------------------------------------------------------------
+# The library folder locks
+# ---------------------------------------------------------------------------
+
+_FOLDER_A = Path("/Volumes/Disk1/Movies/Dune (2021)")
+_FOLDER_B = Path("/Volumes/Disk1/Movies/Arrival (2016)")
+
+
+class _FolderHolder(threading.Thread):
+    """A thread that holds ``library_folder_lock`` on one folder until told to go."""
+
+    def __init__(self, folder: Path, data_dir: Path) -> None:
+        """Prepare the holder.
+
+        Args:
+            folder: The folder to lock.
+            data_dir: The pipeline data directory.
+        """
+        super().__init__(daemon=True)
+        self._folder = folder
+        self._data_dir = data_dir
+        self.inside = threading.Event()
+        self.leave = threading.Event()
+
+    def run(self) -> None:
+        """Take the lock, signal it, wait to be told to leave, release it."""
+        with library_folder_lock(self._folder, self._data_dir, timeout=_REACH_S):
+            self.inside.set()
+            self.leave.wait(_REACH_S)
+
+
+def test_the_folder_lock_lives_under_the_data_dir_by_the_sha1_of_the_folder(tmp_path: Path) -> None:
+    """The lock file is ``<data_dir>/locks/library/<sha1(folder)>.lock``."""
+    digest = hashlib.sha1(str(_FOLDER_A).casefold().encode()).hexdigest()
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        assert (tmp_path / "locks" / "library" / f"{digest}.lock").exists()
+
+
+def test_two_holders_of_one_folder_serialise(tmp_path: Path) -> None:
+    """The second holder of a folder waits until the first leaves, then gets in."""
+    first = _FolderHolder(_FOLDER_A, tmp_path)
+    second = _FolderHolder(_FOLDER_A, tmp_path)
+    first.start()
+    assert first.inside.wait(_REACH_S)
+
+    second.start()
+    assert not second.inside.wait(_BLOCKED_S)
+
+    first.leave.set()
+    assert second.inside.wait(_REACH_S)
+    second.leave.set()
+    first.join(_REACH_S)
+    second.join(_REACH_S)
+
+
+def test_holders_of_two_folders_do_not_wait_for_each_other(tmp_path: Path) -> None:
+    """A holder of folder B gets in while folder A is held."""
+    first = _FolderHolder(_FOLDER_A, tmp_path)
+    other = _FolderHolder(_FOLDER_B, tmp_path)
+    first.start()
+    assert first.inside.wait(_REACH_S)
+
+    other.start()
+    assert other.inside.wait(_REACH_S)
+    assert not first.leave.is_set()
+
+    first.leave.set()
+    other.leave.set()
+    first.join(_REACH_S)
+    other.join(_REACH_S)
+
+
+def test_a_folder_held_is_refused_at_once_with_no_timeout(tmp_path: Path) -> None:
+    """``timeout=0`` raises on a held folder instead of waiting; the same folder is the same lock however spelled."""
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        with pytest.raises(SqliteLockError):
+            with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+                pass
+        respelled = Path(str(_FOLDER_A).upper() + "/../Dune (2021)")
+        with pytest.raises(SqliteLockError):
+            with library_folder_lock(respelled, tmp_path, timeout=0):
+                pass
+        with library_folder_lock(_FOLDER_B, tmp_path, timeout=0):
+            pass
+
+
+def test_a_folder_held_past_the_timeout_is_refused(tmp_path: Path) -> None:
+    """A holder that outlasts the wait's bound refuses the second."""
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        with pytest.raises(SqliteLockError):
+            with library_folder_lock(_FOLDER_A, tmp_path, timeout=_BLOCKED_S):
+                pass
+
+
+def test_a_holder_that_waits_for_its_folder_says_so(tmp_path: Path, logged_events: LoggedEvents) -> None:
+    """A second holder of a held folder logs that it waits, naming the folder; a free folder logs nothing."""
+    with logged_events() as events:
+        with library_folder_lock(_FOLDER_B, tmp_path, timeout=0):
+            pass
+        first = _FolderHolder(_FOLDER_A, tmp_path)
+        second = _FolderHolder(_FOLDER_A, tmp_path)
+        first.start()
+        assert first.inside.wait(_REACH_S)
+        second.start()
+        assert not second.inside.wait(_BLOCKED_S)
+        first.leave.set()
+        assert second.inside.wait(_REACH_S)
+        second.leave.set()
+        first.join(_REACH_S)
+        second.join(_REACH_S)
+
+    waiting = [e for e in events if e["event"] == "dispatch.library_folder_lock_waiting"]
+    assert len(waiting) == 1
+    assert waiting[0]["folder"] == str(_FOLDER_A)
+
+
+_KILLED_HOLDER = """
+import os, sys
+from pathlib import Path
+from personalscraper.lock import library_folder_lock
+
+with library_folder_lock(Path(sys.argv[1]), Path(sys.argv[2]), timeout=0):
+    print("held", flush=True)
+    sys.stdin.readline()
+    os._exit(0)  # killed outright: the lock's context never exits, its sidecar stays
+"""
+
+
+def test_a_holder_killed_outright_frees_its_folder(tmp_path: Path) -> None:
+    """A child process holds the folder, then ``os._exit``s without releasing it: the folder is free again."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", _KILLED_HOLDER, str(_FOLDER_A), str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        # The package under test, not another checkout the interpreter may have installed.
+        env={**os.environ, "PYTHONPATH": str(Path(personalscraper.lock.__file__).parents[1])},
+    )
+    try:
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == "held"
+        with pytest.raises(SqliteLockError):
+            with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+                pass
+
+        assert child.stdin is not None
+        child.stdin.write("\n")
+        child.stdin.flush()
+        assert child.wait(_REACH_S) == 0
+    finally:
+        child.kill()
+
+    sidecars = list((tmp_path / "locks" / "library").glob("*.lock.json"))
+    assert len(sidecars) == 1  # the killed holder's, left behind
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        pass
+
+
+def test_the_probe_reads_held_then_free(tmp_path: Path) -> None:
+    """``any_library_folder_held``: held under a folder's lock, free once it is released, free before any."""
+    assert not any_library_folder_held(tmp_path)
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        assert any_library_folder_held(tmp_path)
+    assert not any_library_folder_held(tmp_path)
+
+
+def test_the_probe_reads_one_held_folder_among_free_ones(tmp_path: Path) -> None:
+    """Every folder's file is probed: one held among several that were taken and released reads held."""
+    with library_folder_lock(_FOLDER_B, tmp_path, timeout=0):
+        pass
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        assert any_library_folder_held(tmp_path)
+
+
+def test_a_sidecar_left_by_a_crashed_folder_holder_holds_nothing(tmp_path: Path) -> None:
+    """The probe trusts the kernel's flock: a sidecar naming a dead or reused pid holds nothing."""
+    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
+        pass
+    (lock_file,) = (tmp_path / "locks" / "library").glob("*.lock")
+    for pid in (_DEAD_PID, str(os.getpid())):
+        lock_file.with_name(lock_file.name + ".json").write_text(f'{{"pid": {pid}, "started_at": 0, "hostname": "h"}}')
+        assert not any_library_folder_held(tmp_path)
