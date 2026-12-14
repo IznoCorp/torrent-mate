@@ -375,7 +375,7 @@ def test_upsert_by_id_keeps_the_stored_title(conn: sqlite3.Connection) -> None:
 
 
 def test_upsert_by_id_backfills_a_year_another_row_of_its_title_holds(conn: sqlite3.Connection) -> None:
-    """A year-less row found by id takes the year, though another row of its title holds it: no UNIQUE forbids it (K2)."""
+    """A year-less row found by id takes the year another row of its title holds: no UNIQUE forbids it (K2)."""
     yearless_id = item_repo.insert(
         conn, _make_item("Foo", external_ids_json=_ids_json(tvdb="111"), canonical_provider="tvdb")
     )
