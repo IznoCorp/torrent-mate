@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The two arms that COUNT the backend's user texts (arms 14 and 15).
+"""The three arms that COUNT the backend's user texts (arms 14, 15 and 16).
 
 The operator's rule (2026-10-04): the code and its comments are English, and the
 texts a user reads — messages, notifications, CLI — are carried by a fr/en
@@ -18,6 +18,16 @@ refused going up. Baselines live in `scripts/french-exemption-baseline.json`.
   docstring help. English inline text is invisible to the first count, so this
   is the one that makes « every user text goes through the layer » measurable.
   A sink whose text comes from a `t(...)` / `t_code(...)` call is not counted.
+* **Backend structured texts** (`backend_structured_texts`) — the data a command
+  prints LATER, which the sink arm cannot see because the text is built far from
+  the `echo`: a `message=` / `detail=` / `description=` / `reason=` / `title=`
+  keyword, or the argument of a `details.append(...)` / `warnings.append(...)`,
+  that holds a text literal of two words or more not carried by `t(...)` /
+  `t_code(...)`. Not counted: `i18n/` (the catalogues), `http_v1/` (words are
+  codes there), the `app/**/refusals.py` modules (a refusal's `detail` is never
+  shown), log calls (OPEN-4: a log is not user text), an exception's `raise X(...)`
+  (developer text), a `Field(...)` (documentation of a model, not served) and a
+  `cast(...)` (its string is a type).
 
 The measuring functions take the repository root so a fixture tree can be
 measured; the arms in `check-no-french.py` pass the real one.
@@ -51,6 +61,19 @@ TEXT_KEYWORDS = {"help", "short_help", "prompt"}
 # The translation lookups: a subtree headed by one of these is already carried.
 TRANSLATION_CALLS = {"t", "t_code"}
 COMMAND_DECORATORS = {"command", "callback"}
+# The keywords that carry a result's, a check's or a recommendation's words.
+STRUCTURED_KEYWORDS = {"message", "detail", "description", "reason", "title"}
+# The lists a step or a validator fills with sentences it hands back to be shown.
+STRUCTURED_LISTS = {"details", "warnings"}
+# A log call is the developer's diagnostic (OPEN-4); `bind` carries its context.
+LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical",
+               "fatal", "log", "bind"}
+# Calls whose text arguments are not user text: a type expression, a model's docs.
+NOT_TEXT_CALLS = {"cast", "Field"}
+# Under `personalscraper/`: a directory whose words are carried elsewhere.
+STRUCTURED_SKIPPED_DIRS = {"i18n", "http_v1"}
+# `app/<area>/refusals.py` — the refusal `detail`, never shown (OPEN-1).
+REFUSALS_MODULE = "refusals.py"
 
 
 def _dotted(node: ast.expr) -> list[str]:
@@ -114,6 +137,80 @@ def _carries_text(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return " " in node.value.strip()
     return any(_carries_text(child) for child in ast.iter_child_nodes(node))
+
+
+def _is_not_text_call(node: ast.AST) -> bool:
+    """Whether a node is a call whose string arguments are not user text.
+
+    Args:
+        node: Any AST node.
+
+    Returns:
+        True for a `cast(...)` (its string is a type) or a `Field(...)` (a model's
+        documentation).
+    """
+    if not isinstance(node, ast.Call):
+        return False
+    name = _dotted(node.func)
+    return bool(name) and name[-1] in NOT_TEXT_CALLS
+
+
+def _has_words(node: ast.AST) -> bool:
+    """Whether a subtree holds a text literal of two words or more, `t()` aside.
+
+    An f-string reads with each placeholder as one word, so `f"{n} items"` is two
+    words and `f"{path}"` is none; at least one word must hold a letter, so a
+    bare run of placeholders and punctuation is not a sentence.
+
+    Args:
+        node: The root of the subtree to inspect.
+
+    Returns:
+        True when untranslated literal text of two words or more is found.
+    """
+    if _is_translation(node) or _is_not_text_call(node):
+        return False
+    text: str | None = None
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        text = node.value
+    elif isinstance(node, ast.JoinedStr):
+        text = "".join(part.value if isinstance(part, ast.Constant) and isinstance(part.value, str)
+                       else "{}" for part in node.values)
+    if text is not None:
+        words = text.split()
+        return len(words) >= 2 and any(character.isalpha()
+                                       for word in words for character in word.replace("{}", ""))
+    return any(_has_words(child) for child in ast.iter_child_nodes(node))
+
+
+def _structured_sites(node: ast.AST) -> list[tuple[int, str]]:
+    """Returns the structured-text sites under a node, log calls and raises skipped.
+
+    Args:
+        node: The root of the subtree to inspect.
+
+    Returns:
+        One (line, keyword) per counted site; the keyword is the structured keyword
+        or the list name (`details`, `warnings`) whose `append` carries the text.
+    """
+    if isinstance(node, ast.Raise):
+        return []
+    found: list[tuple[int, str]] = []
+    if isinstance(node, ast.Call):
+        examined["structured candidates / backend"] += 1
+        name = _dotted(node.func)
+        if name and name[-1] in LOG_METHODS and not (len(name) > 1 and "console" in name[-2].lower()):
+            return []
+        if not _is_not_text_call(node):
+            for keyword in node.keywords:
+                if keyword.arg in STRUCTURED_KEYWORDS and _has_words(keyword.value):
+                    found.append((keyword.value.lineno, keyword.arg))
+            if (len(name) > 1 and name[-1] == "append" and name[-2] in STRUCTURED_LISTS
+                    and any(_has_words(argument) for argument in node.args)):
+                found.append((node.lineno, name[-2]))
+    for child in ast.iter_child_nodes(node):
+        found.extend(_structured_sites(child))
+    return found
 
 
 def _is_output_call(call: ast.Call) -> bool:
@@ -226,6 +323,34 @@ def backend_text_sinks(root: Path) -> list[tuple[Path, int, str]]:
     return sorted(found, key=lambda site: (str(site[0]), site[1], site[2]))
 
 
+def backend_structured_texts(root: Path) -> list[tuple[Path, int, str]]:
+    """Returns the structured fields of `personalscraper/` that hold literal text.
+
+    Args:
+        root: The repository root.
+
+    Returns:
+        One (file, line, keyword) per counted site: a `message=` / `detail=` /
+        `description=` / `reason=` / `title=` keyword, or a `details` / `warnings`
+        `append`, holding text of two words or more not carried by `t(...)` /
+        `t_code(...)`. `i18n/`, `http_v1/` and `app/**/refusals.py` are not read;
+        log calls, `raise` statements, `Field(...)` and `cast(...)` are not counted.
+    """
+    package = root / "personalscraper"
+    found: list[tuple[Path, int, str]] = []
+    for path in sorted(walk(package, "*.py")):
+        relative = path.relative_to(package).parts
+        if relative[0] in STRUCTURED_SKIPPED_DIRS or (
+                relative[0] == "app" and relative[-1] == REFUSALS_MODULE):
+            continue
+        try:
+            tree = ast.parse(read(path))
+        except SyntaxError:
+            continue
+        found.extend((path, line, keyword) for line, keyword in _structured_sites(tree))
+    return sorted(found, key=lambda site: (str(site[0]), site[1], site[2]))
+
+
 def _shown(path: Path) -> str:
     """Returns a path relative to the repository when it is under it.
 
@@ -295,3 +420,18 @@ def check_backend_sinks(violations: list[str], root: Path = ROOT,
     _ratchet(violations, "backend_sinks", len(backend_text_sinks(root)),
              "text sinks not through t() / backend",
              "Route the text through `t(...)` / `t_code(...)`.", baseline_path)
+
+
+def check_backend_structured(violations: list[str], root: Path = ROOT,
+                             baseline_path: Path = BASELINE) -> None:
+    """Counts the structured texts not fed by `t()` and refuses them growing.
+
+    Args:
+        violations: The accumulator every arm appends to.
+        root: The repository root (a fixture tree in tests).
+        baseline_path: The ratchet file.
+    """
+    _ratchet(violations, "backend_structured", len(backend_structured_texts(root)),
+             "structured texts not through t() / backend",
+             "Carry the words as a code worded by `t_code(...)`, or through `t(...)`.",
+             baseline_path)

@@ -377,6 +377,7 @@ examined: dict[str, int] = {
     "arms / self-description": 0,
     "string literals / backend": 0,
     "sink candidates / backend": 0,
+    "structured candidates / backend": 0,
 }
 
 # Counted, reported, and deliberately NOT refused. An exemption nobody counts
