@@ -1,8 +1,8 @@
-"""A dead worker's ``pipeline_run`` row and ``pipeline.lock`` are closed when its request settles.
+"""A dead worker's ``pipeline_run`` row is closed when its request settles.
 
 A ``running`` row no request holds, whose process is gone, is closed by the supervisor's sweep.
 
-A worker killed outright finalizes nothing: its row stays ``running`` and the lock keeps its pid. One
+A worker killed outright finalizes nothing: its row stays ``running``; it took no file, so none is left. One
 tick at a time over a ``tmp_path`` ``app.db`` and library store: the launcher is a fake (no process
 starts or is signalled), liveness is the set of process ids the test declares alive, the clock is the
 test's.
@@ -23,7 +23,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.maintenance.registry import REGISTRY
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT
+from personalscraper.app.supervisor.launcher import HELD_EXIT
 from personalscraper.app.supervisor.model import (
     STALE_AFTER_S,
     RequestState,
@@ -145,13 +145,24 @@ class _Machine:
         return self._runs.ask_maintenance(_ADMIN, entry, dry_run=False).uid
 
     def hold_lock(self, pid: int) -> None:
-        """Write ``pipeline.lock`` naming *pid*.
+        """Write a ``pipeline.lock`` naming *pid*: a file nobody takes any more, which nobody must touch.
 
         Args:
             pid: The holder.
         """
         self.lock.parent.mkdir(parents=True, exist_ok=True)
         self.lock.write_text(str(pid))
+
+    def hold_item(self) -> Path:
+        """Hold a scrape-resolve item as this very process, which truly lives (admission probes the real OS).
+
+        Returns:
+            The item lock.
+        """
+        item = self.lock.parent / "locks" / "scrape" / "item.lock"
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_text(str(os.getpid()))
+        return item
 
     def open_row(self, uid: str, pid: int) -> None:
         """Insert *uid*'s row, ``running``, as its worker does.
@@ -231,11 +242,10 @@ def machine(tmp_path: Path, test_config: Config) -> Iterator[_Machine]:
 class TestAKilledWorker:
     """A worker that died without finalizing its run."""
 
-    def test_a_child_killed_by_sigterm_has_its_row_and_lock_closed(self, machine: _Machine) -> None:
-        """Exit ``-15``: the next tick settles ``killed``, closes the row ``killed`` and removes the lock."""
+    def test_a_child_killed_by_sigterm_has_its_row_closed(self, machine: _Machine) -> None:
+        """Exit ``-15``: the next tick settles ``killed`` and closes the row ``killed``; no file is left."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
-        machine.hold_lock(pid)
         machine.launcher.exit(uid, -15)
         machine.alive.discard(pid)
 
@@ -247,11 +257,10 @@ class TestAKilledWorker:
         assert ended_at is not None
         assert not machine.lock.exists()
 
-    def test_an_adopted_worker_that_is_gone_has_its_row_and_lock_closed(self, machine: _Machine) -> None:
-        """No exit code, its pid gone: the request is ``interrupted``, the row ``killed``, the lock removed."""
+    def test_an_adopted_worker_that_is_gone_has_its_row_closed(self, machine: _Machine) -> None:
+        """No exit code, its pid gone: the request is ``interrupted``, the row ``killed``, no file left."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
-        machine.hold_lock(pid)
         machine.alive.discard(pid)
 
         machine.supervisor.tick_admission()
@@ -385,7 +394,7 @@ class TestWhatIsLeftAlone:
 
     @pytest.mark.parametrize("holder_alive", [True, False])
     def test_a_lock_naming_another_pid_is_untouched(self, machine: _Machine, holder_alive: bool) -> None:
-        """Another process's lock stays, live or stale: only the dead worker's own is removed."""
+        """Another process's lock stays, live or stale."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
         machine.hold_lock(_OTHER_PID)
@@ -398,15 +407,19 @@ class TestWhatIsLeftAlone:
 
         assert machine.lock.read_text() == str(_OTHER_PID)
 
-    def test_a_lock_naming_the_workers_pid_alive_again_stands(self, machine: _Machine) -> None:
-        """The dead worker's pid was reused: the lock names a live process, so it stays."""
+    @pytest.mark.parametrize("pid_reused", [True, False])
+    def test_a_lock_naming_the_dead_worker_is_left_alone(self, machine: _Machine, pid_reused: bool) -> None:
+        """The worker took no file: one that names its pid is nobody's to remove, its pid reused or not."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
         machine.hold_lock(pid)
         machine.launcher.exit(uid, -15)
+        if not pid_reused:
+            machine.alive.discard(pid)
 
         machine.supervisor.tick_admission()
 
+        assert machine.row(uid)[0] == "killed"
         assert machine.lock.read_text() == str(pid)
 
     def test_another_runs_running_row_is_untouched_when_one_is_closed(self, machine: _Machine) -> None:
@@ -423,37 +436,35 @@ class TestWhatIsLeftAlone:
         assert machine.row(uid)[0] == "killed"
         assert machine.row("another-run") == ("running", None)
 
-    def test_a_silent_worker_still_alive_keeps_its_row_and_lock(self, machine: _Machine) -> None:
+    def test_a_silent_worker_still_alive_keeps_its_row(self, machine: _Machine) -> None:
         """A stale heartbeat settles the request, but a live worker still owns its run."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
-        machine.hold_lock(pid)
         machine.now += STALE_AFTER_S + 1
 
         machine.supervisor.tick_admission()
 
         assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.INTERRUPTED)
         assert machine.row(uid) == ("running", None)
-        assert machine.lock.read_text() == str(pid)
 
     @pytest.mark.parametrize("adopted", [False, True])
-    def test_a_requeued_lost_lock_request_closes_nothing(self, machine: _Machine, adopted: bool) -> None:
-        """The worker never held the lock: the request is queued again; another's row and lock stand."""
+    def test_a_requeued_items_held_request_closes_nothing(self, machine: _Machine, adopted: bool) -> None:
+        """The worker found an item held and wrote nothing: the request is queued again; another's row stands."""
         # This process: admission probes the real OS, so the foreign holder must truly live.
         holder = os.getpid()
         uid, pid = machine.start_worker()
         machine.open_row("another-run", holder)
-        machine.hold_lock(holder)
+        item = machine.hold_item()
         machine.alive.add(holder)
         if not adopted:
-            machine.launcher.exit(uid, LOST_LOCK_EXIT)
+            machine.launcher.exit(uid, HELD_EXIT)
         machine.alive.discard(pid)
 
         machine.supervisor.tick_admission()
 
         assert machine.settlement(uid) == (RequestState.QUEUED, None)
         assert machine.row("another-run") == ("running", None)
-        assert machine.lock.read_text() == str(holder)
+        assert item.read_text() == str(holder)
 
 
 class TestCloseAbandoned:
@@ -462,9 +473,8 @@ class TestCloseAbandoned:
     def test_a_failing_store_is_logged_and_does_not_stop_the_tick(
         self, machine: _Machine, logged_events: LoggedEvents
     ) -> None:
-        """A store that cannot be written: the failure is logged, the lock removed, the request settled."""
+        """A store that cannot be written: the failure is logged, the request settled."""
         uid, pid = machine.start_worker()
-        machine.hold_lock(pid)
         # Not a database: it fails at once, with no busy timeout to wait out.
         machine.history.write_bytes(b"not a database " * 100)
         machine.launcher.exit(uid, -15)
@@ -477,7 +487,6 @@ class TestCloseAbandoned:
         assert "pipeline_history.close_abandoned_failed" in names
         assert "supervisor.settled" in names
         assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.KILLED)
-        assert not machine.lock.exists()
 
     def test_a_missing_store_is_not_created(self, tmp_path: Path) -> None:
         """No store, no row to close: nothing is written."""

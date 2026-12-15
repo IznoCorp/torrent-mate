@@ -25,9 +25,10 @@ from personalscraper.app.supervisor.ids import RunUid
 #: The environment variable a worker reads its request's uid from.
 RUN_UID_ENV: Final = "PERSONALSCRAPER_RUN_UID"
 
-#: The exit code of a worker that lost the race for ``pipeline.lock``: nothing ran, nothing was
-#: written, and the supervisor puts its request back in the queue.
-LOST_LOCK_EXIT: Final = 3
+#: The exit code of a worker that found an item held (a resolve's, a tunnel's, a deletion's folder) once
+#: started: nothing ran, nothing was written, and the supervisor puts its request back in the queue,
+#: waiting ``items_held``. A tunnel worker whose own lock is held exits it too.
+HELD_EXIT: Final = 3
 
 #: The exit code of a tunnel worker whose rescrape found its tunnel ended (the run it was queued
 #: behind filed the medium): nothing ran, and the supervisor settles its request ``abandoned``, never

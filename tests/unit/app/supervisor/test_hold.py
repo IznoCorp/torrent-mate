@@ -450,3 +450,37 @@ def test_the_child_of_the_request_a_command_runs_under_is_not_its_writer(store: 
     store.runs.record_child(request.uid, CHILD_PID)
 
     assert _write(alive={CHILD_PID}, store=store, but=request.uid) is None
+
+
+class TestHeldItem:
+    """What a pipeline-lane writer must not start beside: a live resolve, tunnel or library folder."""
+
+    def test_nothing_held_reads_none(self, tmp_path: Path) -> None:
+        """A data folder with no item lock holds nothing."""
+        assert hold.held_item(tmp_path) is None
+
+    @pytest.mark.parametrize(("subdir", "kind"), [("scrape", "scrape"), ("tunnel", "tunnel")])
+    def test_a_live_item_lock_is_named_by_its_kind(self, tmp_path: Path, subdir: str, kind: str) -> None:
+        """A lock naming this very live process holds its kind."""
+        locks = tmp_path / "locks" / subdir
+        locks.mkdir(parents=True)
+        (locks / "item.lock").write_text(str(os.getpid()))
+
+        assert hold.held_item(tmp_path) == kind
+
+    def test_a_stale_item_lock_holds_nothing(self, tmp_path: Path) -> None:
+        """A lock naming a process that is gone is free."""
+        locks = tmp_path / "locks" / "scrape"
+        locks.mkdir(parents=True)
+        (locks / "gone.lock").write_text("999999999")
+
+        assert hold.held_item(tmp_path) is None
+
+    def test_a_held_library_folder_is_named(self, tmp_path: Path) -> None:
+        """A deletion's folder lock holds ``library`` for as long as it lasts."""
+        from personalscraper.lock import library_folder_lock
+
+        with library_folder_lock(Path("/library/Film (2020)"), tmp_path, timeout=0):
+            assert hold.held_item(tmp_path) == "library"
+
+        assert hold.held_item(tmp_path) is None

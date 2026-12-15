@@ -254,6 +254,33 @@ def writer(
     )
 
 
+def held_item(data_dir: Path) -> str | None:
+    """Which kind of item a live lock holds, if any: what a pipeline-lane writer must not start beside.
+
+    The other half of claim-then-verify (DESIGN § 2.2): an item holder claims its lock and then reads the
+    writer; a writer, admitted first, reads the item locks. In any order at most one passes, and both may back
+    off. The admission reads it to make a request wait visibly, the worker reads it once started and exits
+    :data:`~personalscraper.app.supervisor.launcher.HELD_EXIT` before it writes anything.
+
+    A stale lock (a dead pid, a corrupt file) holds nothing. A library folder is read fail-closed
+    (:func:`~personalscraper.lock.any_library_folder_held`): a probe that cannot look reads held.
+
+    Args:
+        data_dir: The configured data directory.
+
+    Returns:
+        ``scrape`` for a live resolve, ``tunnel`` for a live tunnel, ``library`` for a library folder a
+        deletion or a dispatch holds; ``None`` when no item is held.
+    """
+    if lock.any_scrape_resolve_active(lock.scrape_locks_dir_for(data_dir)):
+        return "scrape"
+    if lock.any_tunnel_active(lock.tunnel_locks_dir_for(data_dir)):
+        return "tunnel"
+    if lock.any_library_folder_held(data_dir):
+        return "library"
+    return None
+
+
 def excludes(found: Writer | None) -> bool:
     """Whether a writer read keeps another from starting: it is there, and it is alive.
 

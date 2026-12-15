@@ -468,10 +468,24 @@ class TestAdmission:
         assert _state(store, first)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
         assert launcher.started == [first, second]
 
-    def test_a_held_pipeline_lock_keeps_the_head_queued(
+    def test_a_live_tunnel_lock_keeps_the_head_queued(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
-        """A live foreign holder of ``pipeline.lock``: the head stays queued with ``pipeline_lock_held``."""
+        """A tunnel lock live with no tunnel request running: the worker would exit 3, so the head waits instead."""
+        tunnels = test_config.paths.data_dir / "locks" / "tunnel"
+        tunnels.mkdir(parents=True, exist_ok=True)
+        (tunnels / "item.lock").write_text(str(os.getpid()))
+        uid = _ask(store, test_config, clock)
+
+        _supervisor(store, test_config, launcher, clock).tick_admission()
+
+        assert launcher.started == []
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
+
+    def test_a_pipeline_lock_file_holds_nothing(
+        self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """The admission reads no ``pipeline.lock``: the exclusion is the store's, and the file is nobody's here."""
         lock = test_config.paths.data_dir / "pipeline.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(str(os.getpid()))
@@ -479,8 +493,8 @@ class TestAdmission:
 
         _supervisor(store, test_config, launcher, clock).tick_admission()
 
-        assert launcher.started == []
-        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+        assert launcher.started == [uid]
+        assert lock.read_text() == str(os.getpid()), "the admission touched a file that is not its own"
 
     def test_a_live_scrape_resolve_lock_keeps_the_head_queued(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
@@ -494,7 +508,7 @@ class TestAdmission:
         _supervisor(store, test_config, launcher, clock).tick_admission()
 
         assert launcher.started == []
-        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
 
     def test_a_library_folder_held_by_a_deletion_keeps_the_head_queued(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
@@ -508,7 +522,7 @@ class TestAdmission:
             supervisor.tick_admission()
 
             assert launcher.started == []
-            assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+            assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
 
         supervisor.tick_admission()
 
@@ -586,20 +600,20 @@ class TestSettlement:
         clock: _Clock,
         logged_events: LoggedEvents,
     ) -> None:
-        """The worker lost ``pipeline.lock``: the request is queued again (``pipeline_lock_held``), then retried."""
+        """The worker found an item held: the request is queued again (``items_held``), then retried."""
         uid = _ask(store, test_config, clock)
         supervisor = _supervisor(store, test_config, launcher, clock)
         supervisor.tick_admission()
         launcher.exit(uid, 3)
-        lock = test_config.paths.data_dir / "pipeline.lock"
+        lock = test_config.paths.data_dir / "locks" / "scrape" / "item.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(str(os.getpid()))
 
         with logged_events() as events:
             supervisor.tick_admission()
 
-        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
-        assert "supervisor.worker_lost_lock" in [event["event"] for event in events]
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
+        assert "supervisor.worker_items_held" in [event["event"] for event in events]
 
         lock.unlink()
         supervisor.tick_admission()
@@ -1097,7 +1111,7 @@ class TestAdoptedWorker:
         """Gone, no ``pipeline_run`` row, heartbeat never beaten: it exited 3, so its request is queued again."""
         _library(test_config)
         uid = _admitted_by_first_supervisor(store, test_config, launcher, clock)
-        lock = test_config.paths.data_dir / "pipeline.lock"
+        lock = test_config.paths.data_dir / "locks" / "scrape" / "item.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(str(os.getpid()))
         fresh = FakeWorkerLauncher(first_pid=9000)
@@ -1106,8 +1120,8 @@ class TestAdoptedWorker:
         with logged_events() as events:
             _supervisor(store, test_config, fresh, clock, pid=300, pid_alive=lambda pid: pid != 4000).tick_admission()
 
-        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
-        assert "supervisor.worker_lost_lock" in [event["event"] for event in events]
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
+        assert "supervisor.worker_items_held" in [event["event"] for event in events]
         assert fresh.started == []
 
     def test_a_dead_adopted_worker_is_settled_from_its_row_at_once(
@@ -1218,7 +1232,7 @@ class TestExitCodeKept:
         child = MagicMock(pid=4000)
         child.poll.return_value = 3
         real._children[4000] = child
-        lock = test_config.paths.data_dir / "pipeline.lock"
+        lock = test_config.paths.data_dir / "locks" / "scrape" / "item.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(str(os.getpid()))
         supervisor = _supervisor(store, test_config, FakeWorkerLauncher(), clock, worker_launcher=real)
@@ -1235,7 +1249,7 @@ class TestExitCodeKept:
             supervisor.tick_admission()
         supervisor.tick_admission()
 
-        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
         assert 4000 not in real._children
 
 

@@ -22,6 +22,7 @@ import pytest
 from personalscraper.app.maintenance import execution
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk
 from personalscraper.app.maintenance.runner import _build_argv
+from personalscraper.app.supervisor.model import Lane
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config
 from personalscraper.i18n import Language, t, use_language
@@ -423,7 +424,7 @@ def _trial_kept(
         conn.close()
 
     code = execution.run_action(
-        config, run_uid="a" * 32, action_id=action_id, dry_run=True, trigger="web", holds_lock=False, asked_at=0.0
+        config, run_uid="a" * 32, action_id=action_id, dry_run=True, trigger="web", lane=Lane.JOBS, asked_at=0.0
     )
 
     conn = sqlite3.connect(str(config.app_db_path))

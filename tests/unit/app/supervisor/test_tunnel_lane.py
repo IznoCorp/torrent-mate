@@ -374,11 +374,11 @@ class TestAdmission:
 
         assert launcher.started == [run, tunnel]
 
-    def test_a_held_pipeline_lock_keeps_the_tunnels_queued(
+    def test_a_live_scrape_resolve_keeps_the_tunnels_queued(
         self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
-        """A live foreign holder of ``pipeline.lock``: no tunnel starts, the head waits ``pipeline_lock_held``."""
-        lock = tunnels_on.paths.data_dir / "pipeline.lock"
+        """A resolve holding its item: no tunnel starts, the head waits ``items_held``."""
+        lock = tunnels_on.paths.data_dir / "locks" / "scrape" / "item.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(str(os.getpid()))
         uid = _ask_tunnel(store, clock, "tunnel-0")
@@ -386,7 +386,7 @@ class TestAdmission:
         _supervisor(store, tunnels_on, launcher, clock).tick_admission()
 
         assert launcher.started == []
-        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
 
     def test_a_library_folder_held_does_not_keep_a_tunnel_queued(
         self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock

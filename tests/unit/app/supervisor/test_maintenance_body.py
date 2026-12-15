@@ -1,9 +1,9 @@
 """The worker's maintenance body (K8 P9, T-2): the action's command as a child of the worker.
 
-The worker holds ``pipeline.lock`` for the child's life on a ``maintenance`` request, none on a dry or
-read-only ``job``; the row is written under the request's uid; a killed request kills its child. The
-child is a small Python script standing for the command, save for ``library-clean --apply``, run for
-real over a configuration of ``tmp_path``.
+The worker holds no file for the child's life on a ``maintenance`` request (its admission is the
+exclusion), and checks no item for a dry or read-only ``job``; the row is written under the request's
+uid; a killed request kills its child. The child is a small Python script standing for the command, save
+for ``library-clean --apply``, run for real over a configuration of ``tmp_path``.
 """
 
 from __future__ import annotations
@@ -39,7 +39,6 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunHistoryUnavailable
-from personalscraper.lock import is_lock_held
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.run_reaper import pid_alive
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -193,11 +192,11 @@ def _row(config: Config, uid: str) -> dict[str, Any]:
     return dict(row)
 
 
-class TestTheLock:
-    """The worker holds ``pipeline.lock`` for the child's life, and releases it on each exit."""
+class TestNoFile:
+    """The worker takes no ``pipeline.lock`` for the child's life: the request's admission is the exclusion."""
 
     @pytest.mark.parametrize(("child_exit", "code", "outcome"), [(0, 0, "success"), (2, 1, "error"), (3, 1, "error")])
-    def test_the_lock_is_held_for_the_childs_life(
+    def test_no_lock_file_stands_for_the_childs_life(
         self,
         store: AppStore,
         config: Config,
@@ -207,13 +206,15 @@ class TestTheLock:
         code: int,
         outcome: str,
     ) -> None:
-        """The child reads its parent's pid in the lock; a child's exit 3 is never read as a lost lock."""
+        """The child finds no ``pipeline.lock`` in the data folder; a child's exit 3 is never read as items held."""
         seen = tmp_path / "seen"
         _script(
             monkeypatch,
             f"""
             import pathlib, sys
-            pathlib.Path({str(seen)!r}).write_text(pathlib.Path({str(_lock(config))!r}).read_text())
+            pathlib.Path({str(seen)!r}).write_text(
+                "LOCK" if pathlib.Path({str(_lock(config))!r}).exists() else "NO_LOCK"
+            )
             print("the command's output")
             sys.exit({child_exit})
             """,
@@ -222,17 +223,17 @@ class TestTheLock:
 
         assert _run(store, config, request) == code
 
-        assert seen.read_text() == str(os.getpid())
+        assert seen.read_text() == "NO_LOCK"
         assert not _lock(config).exists()
         row = _row(config, request.uid)
         assert (row["outcome"], row["kind"], row["command"]) == (outcome, "maintenance", "library-gc")
         assert (row["trigger"], row["dry_run"], row["options_json"]) == ("web", 0, "{}")
         assert "the command's output" in row["output_tail"]
 
-    def test_the_child_is_told_its_uid_and_who_holds_the_lock(
+    def test_the_child_is_told_its_uid_and_no_lock_parent(
         self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Its counts go on the request's row, and its own lock claim is its parent's."""
+        """Its counts go on the request's row; it learns its parent by the uid, not by a lock variable."""
         _script(
             monkeypatch,
             """
@@ -245,51 +246,38 @@ class TestTheLock:
 
         _run(store, config, request)
 
-        assert _row(config, request.uid)["output_tail"].splitlines() == [request.uid, f"{os.getpid()} {os.getpid()}"]
+        assert _row(config, request.uid)["output_tail"].splitlines() == [request.uid, f"none {os.getpid()}"]
 
-    def test_a_held_lock_runs_nothing(self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A foreign holder: exit 3, no child, no row."""
-        asked = _script(monkeypatch, "pass")
-        _lock(config).write_text(str(os.getppid()))
-        request = _running(store, "library-gc", dry_run=False)
-
-        assert _run(store, config, request) == worker.LOST_LOCK_EXIT
-
-        assert asked == []
-        assert _lock(config).read_text() == str(os.getppid())
-
-    def test_a_command_that_dies_holding_the_lock_never_costs_another_holder_its_own(
-        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    def test_the_variable_is_not_handed_on_whatever_the_worker_inherited(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The command took the lock over and died: it reads free, is claimed, and the worker leaves it."""
-        lock = _lock(config)
-        monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(tmp_path / "no.env"))
+        """A worker never sets the lock-parent variable; one in its own environment is not an order of its."""
+        monkeypatch.setenv("PERSONALSCRAPER_PIPELINE_LOCK_PARENT", "1")
         _script(
             monkeypatch,
-            f"""
-            import os, pathlib, signal
-            from personalscraper.lock import acquire_pipeline_lock
-            lock = pathlib.Path({str(lock)!r})
-            assert acquire_pipeline_lock(lock, lock.parent / "locks" / "scrape")
-            os.kill(os.getpid(), signal.SIGKILL)
-            """,
+            'import os; print(os.environ.get("PERSONALSCRAPER_PIPELINE_LOCK_PARENT", "none"))',
         )
-        finalize = PipelineRunWriter.finalize
-        free: list[bool] = []
-
-        def claimed_first(self: PipelineRunWriter, *args: Any, **kwargs: Any) -> None:
-            """Another process claims after the command died and before the worker releases."""
-            free.append(not is_lock_held(lock))
-            lock.write_text(str(os.getppid()))
-            finalize(self, *args, **kwargs)
-
-        monkeypatch.setattr(PipelineRunWriter, "finalize", claimed_first)
         request = _running(store, "library-gc", dry_run=False)
 
-        assert _run(store, config, request) == 1
+        _run(store, config, request)
 
-        assert free == [True], "the dead command's lock did not read as free"
-        assert lock.exists() and lock.read_text() == str(os.getppid()), "the worker removed another holder's lock"
+        assert _row(config, request.uid)["output_tail"] == "1\n"
+
+    @pytest.mark.parametrize("held", ["scrape", "tunnel"])
+    def test_a_held_item_runs_nothing(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, held: str
+    ) -> None:
+        """A resolve or a tunnel holds an item: exit 3, no child, no row, and no file."""
+        asked = _script(monkeypatch, "pass")
+        locks = config.paths.data_dir / "locks" / held
+        locks.mkdir(parents=True, exist_ok=True)
+        (locks / "item.lock").write_text(str(os.getppid()))
+        request = _running(store, "library-gc", dry_run=False)
+
+        assert _run(store, config, request) == worker.HELD_EXIT
+
+        assert asked == []
+        assert not _lock(config).exists()
 
 
 class TestTheChildsPid:
@@ -368,23 +356,25 @@ class TestTheChildsPid:
 
 
 class TestADryRunOrReadOnlyJob:
-    """A ``job`` request takes no lock."""
+    """A ``job`` request is no writer of the pipeline lane: it checks no item."""
 
-    def test_a_dry_run_runs_without_the_lock_beside_a_holder(
+    def test_a_dry_run_runs_beside_a_held_item(
         self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """It runs while another holds ``pipeline.lock``, which it leaves alone."""
+        """It runs while a resolve holds an item, which it leaves alone."""
         asked = _script(
             monkeypatch,
             'import os; print(os.environ.get("PERSONALSCRAPER_PIPELINE_LOCK_PARENT", "none"))',
         )
-        _lock(config).write_text(str(os.getppid()))
+        item = config.paths.data_dir / "locks" / "scrape" / "item.lock"
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_text(str(os.getppid()))
         request = _running(store, "library-clean", dry_run=True, kind=RunKind.JOB)
 
         assert _run(store, config, request) == 0
 
         assert asked == [("library-clean", "{}", True)]
-        assert _lock(config).read_text() == str(os.getppid())
+        assert item.read_text() == str(os.getppid())
         row = _row(config, request.uid)
         assert (row["outcome"], row["dry_run"], row["output_tail"]) == ("success", 1, "none\n")
 
@@ -403,7 +393,7 @@ class TestADryRunOrReadOnlyJob:
     @pytest.mark.parametrize(
         ("action", "dry_run"),
         [
-            ("library-clean", False),  # a live write with no lock
+            ("library-clean", False),  # a live write outside the pipeline lane
             ("library-verify", True),  # a dry run the command has no flag for
             ("library-search", False),  # an option no request carries
             ("no-such-action", True),
@@ -547,10 +537,10 @@ def _real_config(root: Path) -> Path:
     return config_dir
 
 
-def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
+def test_library_clean_apply_does_not_refuse_under_the_workers_request(
     store: AppStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The command that takes the lock itself runs under its parent's, and leaves it to it."""
+    """The command that holds the write itself runs under its worker's request, and takes nothing."""
     root = tmp_path / "real"
     root.mkdir()
     config_dir = _real_config(root)
@@ -559,14 +549,6 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
     monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(root / "no.env"))
     config = load_config(config_dir)
     _migrate(config)
-    held_after_child: list[str] = []
-    release = worker.release_lock
-
-    def released(lock_file: Path) -> None:
-        held_after_child.append(lock_file.read_text() if lock_file.exists() else "gone")
-        release(lock_file)
-
-    monkeypatch.setattr(worker, "release_lock", released)
     # A destructive real run starts only after its successful dry run.
     history = PipelineRunWriter(config.app_db_path)
     history.insert(
@@ -585,7 +567,8 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
 
     row = _row(config, request.uid)
     assert (code, row["outcome"]) == (0, "success"), row["output_tail"]
-    assert held_after_child == [str(os.getpid())], "the child released its parent's lock"
+    assert not (config.paths.data_dir / "pipeline.lock").exists()
+    assert store.lease.read() is None, "the child took the lease of a supervisor that is not there"
 
 
 #: A command of the real CLI entry that takes no lock itself: it appends to a file until told to stop.
@@ -691,6 +674,7 @@ def test_a_killed_workers_command_stays_the_writer_until_it_ends(
         store.runs.save(request)
         (tmp_path / "admitted").touch()
         _wait_until(written.exists, "the command's first write")
+        assert not (config.paths.data_dir / "pipeline.lock").exists(), "a real worker took a lock file"
 
         holder.kill()
         holder.wait()

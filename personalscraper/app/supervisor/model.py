@@ -79,8 +79,8 @@ class RunKind(StrEnum):
 class Lane(StrEnum):
     """One queue the supervisor admits from (DESIGN O-5 A; K4b DESIGN § 2.3).
 
-    The pipeline lane holds the runs, the rescrapes and the maintenance writes, which take
-    ``pipeline.lock``: one at a time.
+    The pipeline lane holds the runs, the rescrapes and the maintenance writes, whose admission is the
+    exclusion: one at a time.
     The acquisition lane holds the detect, prime, search and grab passes, which take none: one at a
     time, beside the pipeline's, so a grab never waits behind a whole run, nor a run behind a grab.
     The tunnel lane holds the tunnels, each under its own tunnel lock: up to
@@ -251,16 +251,37 @@ class Settlement(StrEnum):
     ABANDONED = "abandoned"
 
 
+#: What ``items_held`` was stored as while the global lock stood: a row still waiting under it is read as the new name.
+_LEGACY_ITEMS_HELD: Final = "pipeline_lock_held"
+
+
 class WaitReason(StrEnum):
     """Why a queued request is not running yet; ``supervisor_absent`` is derived at read time, never stored."""
 
     BEHIND_RUN = "behind_run"
-    PIPELINE_LOCK_HELD = "pipeline_lock_held"
+    #: An item lock (a resolve's, a tunnel's, a deletion's library folder) is live. Stored as ``items_held``;
+    #: a row written before the rename (``pipeline_lock_held``) is read as this one.
+    ITEMS_HELD = "items_held"
     PAUSED = "paused"
     WORKER_START_FAILED = "worker_start_failed"
     #: The day's cross-seed searches are spent.
     QUOTA_SPENT = "quota_spent"
     SUPERVISOR_ABSENT = "supervisor_absent"
+
+    @classmethod
+    def _missing_(cls, value: object) -> WaitReason | None:
+        """Read a reason stored under a name this enum no longer has.
+
+        Args:
+            value: The stored text.
+
+        Returns:
+            ``ITEMS_HELD`` for ``pipeline_lock_held`` (the name it was stored under while the global lock
+            stood); ``None`` for any other unknown text, which raises as an enum does.
+        """
+        if value == _LEGACY_ITEMS_HELD:
+            return cls.ITEMS_HELD
+        return None
 
 
 @dataclass(frozen=True)
@@ -662,7 +683,7 @@ class RunRequest:
         self.options_json = _canonical(TunnelJob(TunnelAction.RESCRAPE, self.tunnel_job.tunnel_id))
 
     def back_to_queue(self, reason: WaitReason) -> None:
-        """Send it back: ``running`` → ``queued`` (its worker lost ``pipeline.lock``), waiting for *reason*.
+        """Send it back: ``running`` → ``queued`` (its worker found an item held), waiting for *reason*.
 
         Args:
             reason: Why it waits.

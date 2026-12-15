@@ -1,8 +1,8 @@
-"""Unit tests for the worker: one request, by the uid in its environment, under ``pipeline.lock``.
+"""Unit tests for the worker: one request, by the uid in its environment, under its admission.
 
-The bodies are stubs: no pipeline phase and no rescrape runs. A lost race for ``pipeline.lock``
-exits 3 and writes no ``pipeline_run`` row; the heartbeat beats while the body runs; the lock is
-released whatever the body did.
+The bodies are stubs: no pipeline phase and no rescrape runs. The worker takes no ``pipeline.lock``: a
+pipeline-lane worker that finds an item lock live exits 3 and writes no ``pipeline_run`` row; the
+heartbeat beats while the body runs.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,11 +22,19 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import RUN_UID_ENV
-from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, ScheduledJob
 from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import ItemId
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import (
+    acquire_scrape_resolve_lock,
+    acquire_tunnel_lock,
+    library_folder_lock,
+    release_scrape_resolve_lock,
+    release_tunnel_lock,
+    scrape_locks_dir_for,
+    tunnel_locks_dir_for,
+)
 
 
 @pytest.fixture
@@ -97,43 +106,45 @@ def _pipeline_rows(db_path: Path) -> list[tuple[object, ...]]:
         conn.close()
 
 
-class TestLock:
-    """The worker takes ``pipeline.lock`` exactly as ``run`` does."""
+@contextmanager
+def _holding(data_dir: Path, held: str) -> Iterator[None]:
+    """Hold one item lock, as a resolve, a tunnel or a deletion does.
 
-    def test_a_lost_lock_exits_3_and_writes_no_pipeline_run_row(
-        self, store: AppStore, test_config: Config, library: Path
-    ) -> None:
-        """A live holder of ``pipeline.lock`` makes the worker exit 3; no body runs, no row is written."""
+    Args:
+        data_dir: The configured data directory.
+        held: ``scrape``, ``tunnel`` or ``library``.
+
+    Yields:
+        ``None`` while the item is held.
+    """
+    if held == "library":
+        with library_folder_lock(Path("/Volumes/Disk1/medias/films/Film (2020)"), data_dir, timeout=0):
+            yield
+        return
+    if held == "scrape":
+        item = acquire_scrape_resolve_lock(Path("staging/item"), lambda: False, scrape_locks_dir_for(data_dir))
+        release = release_scrape_resolve_lock
+    else:
+        item = acquire_tunnel_lock(Path("staging/item"), lambda: False, tunnel_locks_dir_for(data_dir))
+        release = release_tunnel_lock
+    assert item is not None
+    try:
+        yield
+    finally:
+        release(item)
+
+
+class TestNoFile:
+    """The worker takes no ``pipeline.lock``: its admission is the exclusion, and it checks the items once started."""
+
+    def test_the_body_runs_with_no_lock_file_in_the_data_folder(self, store: AppStore, test_config: Config) -> None:
+        """A run's body sees no ``pipeline.lock``, and none is left; its exit code is the worker's."""
         request = _running(store)
-        lock = test_config.paths.data_dir / "pipeline.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text(str(os.getpid()))
-        ran: list[RunUid] = []
-
-        code = worker.run_request(
-            request.uid,
-            config=test_config,
-            settings=None,  # type: ignore[arg-type] — the stub body never reads it
-            store=store,
-            bodies=worker.Bodies(pipeline=lambda *_: ran.append(request.uid) or 0, rescrape=lambda *_: 0),
-        )
-
-        assert code == worker.LOST_LOCK_EXIT
-        assert code == 3
-        assert ran == []
-        assert _pipeline_rows(library) == []
-        assert lock.read_text() == str(os.getpid()), "the foreign holder's lock was touched"
-
-    def test_the_lock_is_held_while_the_body_runs_and_released_after(
-        self, store: AppStore, test_config: Config
-    ) -> None:
-        """The body runs under ``pipeline.lock``, and its exit code is the worker's."""
-        request = _running(store)
-        lock = test_config.paths.data_dir / "pipeline.lock"
+        data_dir = test_config.paths.data_dir
         seen: list[bool] = []
 
         def body(*_: object) -> int:
-            seen.append(is_lock_held(lock))
+            seen.append((data_dir / "pipeline.lock").exists())
             return 2
 
         code = worker.run_request(
@@ -145,11 +156,95 @@ class TestLock:
         )
 
         assert code == 2
-        assert seen == [True]
-        assert not lock.exists()
+        assert seen == [False]
+        assert not (data_dir / "pipeline.lock").exists()
 
-    def test_a_body_that_raises_exits_1_and_releases_the_lock(self, store: AppStore, test_config: Config) -> None:
-        """An exception out of the body is an error (exit 1), never a lock left behind."""
+    def test_a_rescrape_creates_no_lock_file_either(self, store: AppStore, test_config: Config) -> None:
+        """A rescrape request runs its body under its admission alone."""
+        request = _running(store, RunKind.RESCRAPE, RunOptions(item_id=ItemId(42)))
+        seen: list[bool] = []
+
+        def rescrape(*_: object) -> int:
+            seen.append((test_config.paths.data_dir / "pipeline.lock").exists())
+            return 0
+
+        code = worker.run_request(
+            request.uid,
+            config=test_config,
+            settings=None,  # type: ignore[arg-type]
+            store=store,
+            bodies=worker.Bodies(pipeline=lambda *_: 1, rescrape=rescrape),
+        )
+
+        assert code == 0
+        assert seen == [False]
+        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
+
+    @pytest.mark.parametrize("held", ["scrape", "tunnel", "library"])
+    def test_an_item_lock_live_at_the_start_makes_the_worker_exit_3(
+        self, store: AppStore, test_config: Config, library: Path, held: str
+    ) -> None:
+        """A resolve, a tunnel or a deletion holds an item: nothing runs, no row is written, no file appears."""
+        request = _running(store)
+        data_dir = test_config.paths.data_dir
+        data_dir.mkdir(parents=True, exist_ok=True)
+        ran: list[RunUid] = []
+
+        with _holding(data_dir, held):
+            code = worker.run_request(
+                request.uid,
+                config=test_config,
+                settings=None,  # type: ignore[arg-type] — the stub body never reads it
+                store=store,
+                bodies=worker.Bodies(pipeline=lambda *_: ran.append(request.uid) or 0, rescrape=lambda *_: 0),
+            )
+
+        assert code == worker.HELD_EXIT
+        assert code == 3
+        assert ran == []
+        assert _pipeline_rows(library) == []
+        assert not (data_dir / "pipeline.lock").exists()
+
+    def test_a_stale_item_lock_holds_nothing(self, store: AppStore, test_config: Config) -> None:
+        """An item lock naming a dead process is free: the worker runs."""
+        request = _running(store)
+        data_dir = test_config.paths.data_dir
+        scrape = data_dir / "locks" / "scrape"
+        scrape.mkdir(parents=True, exist_ok=True)
+        (scrape / "gone.lock").write_text("999999999")
+
+        code = worker.run_request(
+            request.uid,
+            config=test_config,
+            settings=None,  # type: ignore[arg-type]
+            store=store,
+            bodies=worker.Bodies(pipeline=lambda *_: 0, rescrape=lambda *_: 0),
+        )
+
+        assert code == 0
+
+    def test_a_job_does_not_check_the_item_locks(self, store: AppStore, test_config: Config) -> None:
+        """Only the pipeline lane writes the staging: a job runs beside a held item."""
+        request = RunRequest.ask(RunKind.JOB, RunTrigger.SCHEDULE, ScheduledJob("seed-sweep"), AccountId("a"), 100.0)
+        store.runs.insert(request)
+        request.admit(os.getpid(), 100.0)
+        store.runs.save(request)
+        data_dir = test_config.paths.data_dir
+        data_dir.mkdir(parents=True, exist_ok=True)
+
+        with _holding(data_dir, "scrape"):
+            code = worker.run_request(
+                request.uid,
+                config=test_config,
+                settings=None,  # type: ignore[arg-type]
+                store=store,
+                bodies=worker.Bodies(job=lambda *_: 0),
+            )
+
+        assert code == 0
+
+    def test_a_body_that_raises_exits_1(self, store: AppStore, test_config: Config) -> None:
+        """An exception out of the body is an error (exit 1), and no file is left."""
         request = _running(store)
 
         def body(*_: object) -> int:

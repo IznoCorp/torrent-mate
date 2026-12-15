@@ -181,7 +181,7 @@ class TestQueue:
         request.admit(4242, NOW + 1)
         store.runs.save(request)
         assert store.runs.get(request.uid) == request
-        request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        request.back_to_queue(WaitReason.ITEMS_HELD)
         store.runs.save(request)
         assert store.runs.get(request.uid) == request
         request.admit(4343, NOW + 2)
@@ -192,6 +192,26 @@ class TestQueue:
         assert saved is not None
         assert saved.state is RequestState.SETTLED
         assert saved.settlement is Settlement.INTERRUPTED
+
+    def test_a_request_waiting_under_the_old_name_is_read_as_the_new_one(self, store: AppStore, tmp_path: Path) -> None:
+        """A row stored as ``pipeline_lock_held`` reads ``items_held``; saved again, it is stored under the new name."""
+        request = _ask()
+        store.runs.insert(request)
+        request.admit(4242, NOW + 1)
+        request.back_to_queue(WaitReason.ITEMS_HELD)
+        store.runs.save(request)
+        conn = sqlite3.connect(str(tmp_path / "app.db"))
+        try:
+            conn.execute("UPDATE run_request SET wait_reason = 'pipeline_lock_held' WHERE uid = ?", (request.uid,))
+            conn.commit()
+            read = store.runs.get(request.uid)
+            assert read is not None
+            assert read.wait_reason is WaitReason.ITEMS_HELD
+            store.runs.save(read)
+            (stored,) = conn.execute("SELECT wait_reason FROM run_request WHERE uid = ?", (request.uid,)).fetchone()
+        finally:
+            conn.close()
+        assert stored == "items_held"
 
     def test_save_of_an_unknown_request_raises(self, store: AppStore) -> None:
         """Save of an unknown request raises."""
@@ -286,7 +306,7 @@ class TestQueue:
         assert stale_copy is not None
         request.settle(Settlement.KILLED, NOW + 5)
         assert store.runs.save(request) is True
-        stale_copy.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        stale_copy.back_to_queue(WaitReason.ITEMS_HELD)
         assert store.runs.save(stale_copy) is False
         saved = store.runs.get(request.uid)
         assert saved is not None
@@ -376,7 +396,7 @@ class TestChildPid:
         """A request sent back to the queue forgets its child."""
         request = self._running(store)
         store.runs.record_child(request.uid, 5151)
-        request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        request.back_to_queue(WaitReason.ITEMS_HELD)
         assert store.runs.save(request)
         assert store.runs.get(request.uid).child_pid is None  # type: ignore[union-attr]
 
