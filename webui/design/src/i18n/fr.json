@@ -1005,7 +1005,7 @@
       "lockFree": "libre",
       "lockHeld": "pris — {{age}}",
       "lockStale": "verrou obsolète",
-      "lockStaleLine": "Le fichier est là, le processus qui l'a pris ne tourne plus : rien ne peut démarrer tant qu'il reste.",
+      "lockStaleLine": "Le processus qui l'a pris ne tourne plus ; le superviseur le constate à son prochain passage.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Entrées temporaires",
       "orphansNone": "aucune",

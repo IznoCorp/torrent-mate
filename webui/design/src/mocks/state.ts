@@ -201,10 +201,10 @@ export type MockState = {
   /** How many run-ending events the running veilles have already answered. */
   runEndingsSeen: number;
   /**
-   * Whether the lock file outlived the process that took it.
+   * Whether the writer's process is gone and the supervisor has not settled it yet.
    *
-   * A PROPERTY OF THE FILE, not of the request, so it is a dial and never a
-   * scenario: no verb of this layer produces a stale lock, and the state that
+   * A PROPERTY OF THE PROCESS, not of the request, so it is a dial and never a
+   * scenario: no verb of this layer produces a stale writer, and the state that
    * stands for « the machine crashed holding it » has to be able to say so.
    */
   lockStale: boolean;

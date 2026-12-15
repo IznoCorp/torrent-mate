@@ -1005,7 +1005,7 @@
       "lockFree": "free",
       "lockHeld": "held — {{age}}",
       "lockStale": "stale lock",
-      "lockStaleLine": "The file is there, the process that took it is no longer running: nothing can start while it remains.",
+      "lockStaleLine": "The process that took it is no longer running; the supervisor notices at its next pass.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Temporary entries",
       "orphansNone": "none",

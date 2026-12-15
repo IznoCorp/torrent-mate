@@ -277,7 +277,7 @@ export function systemStates(): NamedState[] {
       "locks-stale",
       "Verrous — verrou obsolète",
       () => {
-        // THE FILE OUTLIVED ITS PROCESS, which no verb of the layer produces:
+        // THE WRITER OUTLIVED ITS PROCESS, which no verb of the layer produces:
         // it is what a crash leaves, so it is turned on as a fact rather than
         // asked for as an operation.
         window.__mocks?.reset();
