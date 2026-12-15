@@ -74,6 +74,7 @@ def _make_wanted(
         enqueued_at=1_700_000_000,
         attempts=1,
         season=season,
+        followed_id=1,
     )
 
 
@@ -753,6 +754,7 @@ def _make_wanted_episode(season: int = 9, episode: int = 5) -> WantedItem:
         attempts=1,
         season=season,
         episode=episode,
+        followed_id=1,
     )
 
 
@@ -942,6 +944,7 @@ def test_search_no_matching_season_concludes_zero() -> None:
         attempts=1,
         season=2,
         episode=None,
+        followed_id=1,
     )
     verdict = orchestrator.search(season_item, QualityProfile())
 
@@ -981,6 +984,7 @@ def test_search_no_matching_season_wrong_series_regression() -> None:
         attempts=1,
         season=2,
         episode=None,
+        followed_id=1,
     )
     verdict = orchestrator.search(season_item, QualityProfile())
 
@@ -1022,6 +1026,7 @@ def test_search_no_matching_episode_wrong_series_regression() -> None:
         attempts=1,
         season=2,
         episode=1,
+        followed_id=1,
     )
     verdict = orchestrator.search(episode_item, QualityProfile())
 
@@ -1066,6 +1071,7 @@ def test_search_no_matching_episode_wrong_series_with_both_resolvers_regression(
         attempts=1,
         season=2,
         episode=1,
+        followed_id=1,
     )
     verdict = orchestrator.search(episode_item, QualityProfile())
 
@@ -1099,6 +1105,7 @@ def test_search_episode_without_resolvers_concludes_available() -> None:
         attempts=1,
         season=2,
         episode=1,
+        followed_id=1,
     )
     verdict = orchestrator.search(episode_item, QualityProfile())
 
@@ -1904,6 +1911,7 @@ def test_build_search_query_season() -> None:
         enqueued_at=0,
         season=3,
         episode=None,
+        followed_id=1,
     )
     q = build_search_query(item, "Breaking Bad")
     assert q == "Breaking Bad S03"
@@ -1918,6 +1926,7 @@ def test_build_search_query_season_no_title_falls_back() -> None:
         enqueued_at=0,
         season=3,
         episode=None,
+        followed_id=1,
     )
     q = build_search_query(item, None)
     assert q == "12345"
@@ -1932,6 +1941,7 @@ def test_build_search_query_season_zero_pads() -> None:
         enqueued_at=0,
         season=11,
         episode=None,
+        followed_id=1,
     )
     q = build_search_query(item, "Show")
     assert q == "Show S11"

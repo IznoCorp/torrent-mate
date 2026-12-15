@@ -129,7 +129,7 @@ class MediaCrossSeedRead:
         for wanted in store.wanted.list_by_grabbed_hashes([item.hash for item in entries]):
             refs = known.setdefault((wanted.grabbed_hash or "").lower(), [])
             refs.append(wanted.media_ref)
-            follow = None if wanted.followed_id is None else store.follow.get(wanted.followed_id)
+            follow = store.follow.get(wanted.followed_id)
             if follow is not None:
                 refs.append(follow.media_ref)
         carrying = []

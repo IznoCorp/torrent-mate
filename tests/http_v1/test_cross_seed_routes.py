@@ -44,6 +44,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer import mediainfo
 from personalscraper.indexer.library_view import IndexUnavailable
+from tests._follows import follow_of
 from tests.acquire.test_publication import _RELEASE, _SOURCE, _TARGET, Medium, Streams, World
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
@@ -248,7 +249,11 @@ def _grabbed(store: ConcreteAcquireStore) -> None:
     Args:
         store: The seeding store.
     """
-    wanted_id = store.wanted.add(WantedItem(media_ref=REF, kind="movie", status="pending", enqueued_at=NOW))
+    wanted_id = store.wanted.add(
+        WantedItem(
+            media_ref=REF, kind="movie", status="pending", enqueued_at=NOW, followed_id=follow_of(store, REF, "movie")
+        )
+    )
     store.wanted.mark_grabbed(wanted_id, HASH_A)
 
 

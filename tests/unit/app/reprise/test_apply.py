@@ -400,7 +400,7 @@ def test_a_title_with_no_id_and_no_folder_is_left(ready: World) -> None:
         assert _of(plan, Table.ENTRY_DATES) == {"Nameless": (End.LEFT, Reason.NOT_IN_NEW_INDEX, False)}
 
 
-@pytest.mark.parametrize("version", [1, 4, 5, 22, 26, 33])
+@pytest.mark.parametrize("version", [37])
 def test_a_first_run_cut_while_it_makes_acquire_db_is_run_again(
     rich: World, monkeypatch: pytest.MonkeyPatch, version: int
 ) -> None:
@@ -434,14 +434,14 @@ def test_a_first_run_cut_while_it_makes_acquire_db_is_run_again(
 
 
 def test_a_first_run_cut_inside_a_migration_is_run_again(ready: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The first migrations hold no transaction: cut inside one, a store made in place could never go on."""
+    """The baseline is one transaction: cut inside it, the store stays empty and the next run builds it whole."""
     ready.v0.follow("Show", media_ref(tvdb=100))
     read_text = Path.read_text
 
     def half(path: Path, *args: Any, **kwargs: Any) -> str:
         text = read_text(path, *args, **kwargs)
-        # Its version is raised before its columns are added.
-        return "PRAGMA user_version = 5;\nDIE HERE;" if path.name == "005_followed_metadata.sql" else text
+        # Its first table is made, then the script dies before the version is raised.
+        return "BEGIN;\nCREATE TABLE half (a);\nDIE HERE;" if path.name == "037_baseline.sql" else text
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "read_text", half)
@@ -452,7 +452,7 @@ def test_a_first_run_cut_inside_a_migration_is_run_again(ready: World, monkeypat
         assert _of(plan, Table.FOLLOWS) == {"Show": (End.CARRIED, None, False)}
 
 
-@pytest.mark.parametrize("upto", [0, 4, 26])
+@pytest.mark.parametrize("upto", [0])
 def test_a_store_left_empty_or_half_made_is_made_whole(ready: World, tmp_path: Path, upto: int) -> None:
     """Neither run reads a store before it is migrated."""
     assert ready.config.acquire.db_path is not None

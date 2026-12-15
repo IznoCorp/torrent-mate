@@ -52,6 +52,11 @@ log = get_logger("acquire.detect")
 #: backlog in waves of this size.
 _ORIGINAL_TITLE_BACKFILL_CAP = 25
 
+#: The statuses of a film's wanted row that count as « already wanted »: every one but ``done``.
+_MOVIE_DEDUP_STATUSES = frozenset(
+    {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
+)
+
 
 class DetectStatus(str, Enum):
     """Top-level outcome of a detect run (drives the CLI's empty-set message)."""
@@ -514,11 +519,13 @@ class DetectService:
         """Decide the action for one followed film and record it."""
         if mf.id is None:
             return
+        answered = True
         try:
             owned = self._ownership.owns(mf.media_ref, kind="movie")
         except Exception as exc:  # noqa: BLE001 — fail-soft → treat as not-owned
             log.warning("acquire.detect.ownership_error", error=str(exc))
             owned = False
+            answered = False
 
         if owned and mf.replace_owned:
             # The operator authorised a REPLACEMENT (§5 dialog). Fall through
@@ -562,8 +569,18 @@ class DetectService:
             counts.skipped_owned += 1
             return
 
-        # Dedup: one live wanted row per movie follow (NULL season/episode).
-        existing = self._store.wanted.find(followed_id=mf.id, kind="movie", season=None, episode=None)
+        # Dedup: one live wanted row per movie follow (NULL season/episode). A ``done`` row is
+        # history, not a request, once the library has answered « not owned »: an acquired film's
+        # follow stays (removed) under it (k9 P17b), and following the film again revives that
+        # follow — it must be wanted again. With no answer (the ownership check raised) a ``done``
+        # row still dedups: it may be the very file the library holds, and the film is not grabbed twice.
+        existing = self._store.wanted.find(
+            followed_id=mf.id,
+            kind="movie",
+            season=None,
+            episode=None,
+            statuses=tuple(sorted(_MOVIE_DEDUP_STATUSES)) if answered else None,
+        )
         # A followed film is wanted until it is acquired (§5): a row the cadence
         # cutoff abandoned (typically followed while only CAMs existed) is
         # reopened with a fresh clock, never left to skip the film for life.

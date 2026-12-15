@@ -22,6 +22,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 
 @pytest.fixture
@@ -104,7 +105,13 @@ def test_reactivated_follow_is_searched_and_grabbed_again(store: ConcreteAcquire
 def test_row_without_follow_keeps_running(store: ConcreteAcquireStore) -> None:
     """A wanted row bound to no follow is still searched (today's behaviour)."""
     store.wanted.add(
-        WantedItem(media_ref=MediaRef(tmdb_id=2), kind="movie", status="pending", enqueued_at=int(time.time()))
+        WantedItem(
+            media_ref=MediaRef(tmdb_id=2),
+            kind="movie",
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_of(store, MediaRef(tmdb_id=2), "movie"),
+        )
     )
     service, orchestrator = _service(store)
 

@@ -29,6 +29,7 @@ from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import seeded
 
 # Pinned service clock: 1h after the items' enqueued_at (1_700_000_000). With the
 # default Hot/Warm/Cold/30d cadence this keeps a fresh row DUE and far from cutoff —
@@ -47,7 +48,7 @@ def _pin_service_clock() -> Iterator[None]:
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """Yield a store on a temp acquire.db and close it afterwards."""
     cfg = AcquireConfig(db_path=tmp_path / "acquire.db")
-    s = build_acquire_store(cfg)
+    s = seeded(build_acquire_store(cfg))
     try:
         yield s
     finally:
@@ -70,10 +71,7 @@ def _orchestrator_returning(outcome: SearchOutcome) -> GrabOrchestrator:
 def _item() -> WantedItem:
     """A minimal movie wanted item — the kind is irrelevant to this exit path."""
     return WantedItem(
-        media_ref=MediaRef(tvdb_id=99),
-        kind="movie",
-        status="pending",
-        enqueued_at=1_700_000_000,
+        media_ref=MediaRef(tvdb_id=99), kind="movie", status="pending", enqueued_at=1_700_000_000, followed_id=1
     )
 
 
@@ -145,7 +143,12 @@ class TestPartialOutageIsRetryable:
         """
         orchestrator = _orchestrator_returning(SearchOutcome(results=[], trackers_queried=0, trackers_errored=0))
         season = WantedItem(
-            media_ref=MediaRef(tvdb_id=99), kind="season", season=1, status="pending", enqueued_at=1_700_000_000
+            media_ref=MediaRef(tvdb_id=99),
+            kind="season",
+            season=1,
+            status="pending",
+            enqueued_at=1_700_000_000,
+            followed_id=1,
         )
 
         verdict = orchestrator.search(season, QualityProfile())

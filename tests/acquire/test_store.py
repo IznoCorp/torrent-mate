@@ -50,6 +50,7 @@ from personalscraper.core.sqlite.errors import (
     SqliteLockError,
     SqliteMigrationError,
 )
+from tests._follows import follow_of, seeded
 
 
 @pytest.fixture
@@ -664,7 +665,13 @@ def test_wanted_mark_done_by_hash_closes_grabbed_rows(store: ConcreteAcquireStor
         )
     )
     other = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=42), kind="episode", status="pending", enqueued_at=1_700_000_101)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=42),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_101,
+            followed_id=follow_of(store, MediaRef(tvdb_id=42), "episode"),
+        )
     )
     store.wanted.claim_for_search(wid, 1_700_000_200)
     store.wanted.mark_grabbed(wid, "ABCDEF0123456789")
@@ -693,7 +700,13 @@ def test_wanted_mark_done_by_hash_closes_an_available_row(store: ConcreteAcquire
     construction.
     """
     wid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tmdb_id=1184918), kind="movie", status="pending", enqueued_at=1_700_000_100)
+        WantedItem(
+            media_ref=MediaRef(tmdb_id=1184918),
+            kind="movie",
+            status="pending",
+            enqueued_at=1_700_000_100,
+            followed_id=follow_of(store, MediaRef(tmdb_id=1184918), "movie"),
+        )
     )
     store.wanted.claim_for_search(wid, 1_700_000_200)
     store.wanted.mark_grabbed(wid, "ABCDEF0123456789")
@@ -717,7 +730,13 @@ def test_wanted_mark_done_by_hash_closes_a_searching_row(store: ConcreteAcquireS
     the row is stuck open with nobody able to touch it.
     """
     wid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=77), kind="episode", status="pending", enqueued_at=1_700_000_100)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=77),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_100,
+            followed_id=follow_of(store, MediaRef(tvdb_id=77), "episode"),
+        )
     )
     store.wanted.claim_for_search(wid, 1_700_000_200)
     store.wanted.mark_grabbed(wid, "cafebabe")
@@ -734,7 +753,13 @@ def test_wanted_mark_done_by_hash_closes_a_searching_row(store: ConcreteAcquireS
 def test_wanted_mark_done_by_hash_never_closes_terminal_rows(store: ConcreteAcquireStore) -> None:
     """The widened filter still stops at the CLOSED statuses (done / abandoned)."""
     wid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=78), kind="episode", status="pending", enqueued_at=1_700_000_100)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=78),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_100,
+            followed_id=follow_of(store, MediaRef(tvdb_id=78), "episode"),
+        )
     )
     store.wanted.claim_for_search(wid, 1_700_000_200)
     store.wanted.mark_grabbed(wid, "deadbeef")
@@ -748,7 +773,13 @@ def test_wanted_mark_done_by_hash_never_closes_terminal_rows(store: ConcreteAcqu
 def test_reclaim_stale_searching_recovers_only_a_stale_hashless_row(store: ConcreteAcquireStore) -> None:
     """The atomic recovery is rowcount-gated on stale AND hash-less AND 'searching'."""
     wid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=1), kind="episode", status="pending", enqueued_at=1_700_000_000)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=1),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_000,
+            followed_id=follow_of(store, MediaRef(tvdb_id=1), "episode"),
+        )
     )
     store.wanted.claim_for_search(wid, 1_700_000_100)
 
@@ -775,7 +806,13 @@ def test_reclaim_stale_searching_never_reverts_a_completed_grab(store: ConcreteA
     crash window).
     """
     grabbed = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=2), kind="episode", status="pending", enqueued_at=1_700_000_000)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=2),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_000,
+            followed_id=follow_of(store, MediaRef(tvdb_id=2), "episode"),
+        )
     )
     store.wanted.claim_for_search(grabbed, 1_700_000_100)
     store.wanted.mark_grabbed(grabbed, "beefcafe")
@@ -797,11 +834,17 @@ def test_reclaim_stale_searching_never_reverts_a_completed_grab(store: ConcreteA
 def test_reclaim_stale_searching_second_concurrent_caller_loses(tmp_path: Path) -> None:
     """Two stores racing the SAME stale row: exactly one recovery wins."""
     cfg = AcquireConfig(db_path=tmp_path / "acquire.db")
-    store_a = build_acquire_store(cfg)
+    store_a = seeded(build_acquire_store(cfg))
     store_b = build_acquire_store(cfg)
     try:
         wid = store_a.wanted.add(
-            WantedItem(media_ref=MediaRef(tvdb_id=3), kind="episode", status="pending", enqueued_at=1_700_000_000)
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=3),
+                kind="episode",
+                status="pending",
+                enqueued_at=1_700_000_000,
+                followed_id=1,
+            )
         )
         store_a.wanted.claim_for_search(wid, 1_700_000_100)
 
@@ -821,10 +864,22 @@ def test_wanted_list_grabbed_returns_only_grabbed_rows(store: ConcreteAcquireSto
     so the downloads panel can join it to the torrent client.
     """
     grabbed_id = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tmdb_id=1184918), kind="movie", status="pending", enqueued_at=1_700_000_100)
+        WantedItem(
+            media_ref=MediaRef(tmdb_id=1184918),
+            kind="movie",
+            status="pending",
+            enqueued_at=1_700_000_100,
+            followed_id=follow_of(store, MediaRef(tmdb_id=1184918), "movie"),
+        )
     )
     store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=42), kind="episode", status="pending", enqueued_at=1_700_000_101)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=42),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_101,
+            followed_id=follow_of(store, MediaRef(tvdb_id=42), "episode"),
+        )
     )
     store.wanted.claim_for_search(grabbed_id, 1_700_000_200)
     store.wanted.mark_grabbed(grabbed_id, "ABCDEF0123456789")
@@ -860,6 +915,7 @@ def test_wanted_round_trip_and_status_transition(store: ConcreteAcquireStore) ->
         season=2,
         episode=5,
         attempts=0,
+        followed_id=follow_of(store, MediaRef(tvdb_id=42), "episode"),
     )
     wid = store.wanted.add(item)
     fetched = store.wanted.get(wid)
@@ -879,9 +935,29 @@ def test_wanted_round_trip_and_status_transition(store: ConcreteAcquireStore) ->
 
 def test_wanted_list_pending_partial_index_path(store: ConcreteAcquireStore) -> None:
     """list_pending returns only 'pending' rows (exercises idx_wanted_pending)."""
-    pending = WantedItem(media_ref=MediaRef(tvdb_id=1), kind="movie", status="pending", enqueued_at=10)
-    grabbed = WantedItem(media_ref=MediaRef(tvdb_id=2), kind="movie", status="grabbed", enqueued_at=20)
-    done = WantedItem(media_ref=MediaRef(tvdb_id=3), kind="episode", status="done", enqueued_at=30, season=1, episode=1)
+    pending = WantedItem(
+        media_ref=MediaRef(tvdb_id=1),
+        kind="movie",
+        status="pending",
+        enqueued_at=10,
+        followed_id=follow_of(store, MediaRef(tvdb_id=1), "movie"),
+    )
+    grabbed = WantedItem(
+        media_ref=MediaRef(tvdb_id=2),
+        kind="movie",
+        status="grabbed",
+        enqueued_at=20,
+        followed_id=follow_of(store, MediaRef(tvdb_id=2), "movie"),
+    )
+    done = WantedItem(
+        media_ref=MediaRef(tvdb_id=3),
+        kind="episode",
+        status="done",
+        enqueued_at=30,
+        season=1,
+        episode=1,
+        followed_id=follow_of(store, MediaRef(tvdb_id=3), "episode"),
+    )
     pid = store.wanted.add(pending)
     store.wanted.add(grabbed)
     store.wanted.add(done)
@@ -908,6 +984,7 @@ def test_wanted_round_trips_search_verdict_fields(store: ConcreteAcquireStore) -
         episode=6,
         last_search_outcome="no_candidates",
         last_search_found=0,
+        followed_id=follow_of(store, MediaRef(tvdb_id=99), "episode"),
     )
     wid = store.wanted.add(item)
     fetched = store.wanted.get(wid)
@@ -923,6 +1000,7 @@ def test_wanted_verdict_defaults_to_none_for_new_item(store: ConcreteAcquireStor
         kind="movie",
         status="pending",
         enqueued_at=1_700_000_400,
+        followed_id=follow_of(store, MediaRef(tvdb_id=100), "movie"),
     )
     wid = store.wanted.add(item)
     fetched = store.wanted.get(wid)
@@ -940,6 +1018,7 @@ def test_record_search_outcome_persists_and_get_returns(store: ConcreteAcquireSt
         enqueued_at=1_700_000_500,
         season=2,
         episode=3,
+        followed_id=follow_of(store, MediaRef(tvdb_id=101), "episode"),
     )
     wid = store.wanted.add(item)
     store.wanted.record_search_outcome(wid, "all_filtered", 0)
@@ -958,6 +1037,7 @@ def test_record_search_outcome_found_none_round_trips_none(store: ConcreteAcquir
         enqueued_at=1_700_000_600,
         season=1,
         episode=1,
+        followed_id=follow_of(store, MediaRef(tvdb_id=102), "episode"),
     )
     wid = store.wanted.add(item)
     store.wanted.record_search_outcome(wid, "trackers_unavailable", None)
@@ -969,13 +1049,37 @@ def test_record_search_outcome_found_none_round_trips_none(store: ConcreteAcquir
 
 def test_list_available_returns_only_available_rows(store: ConcreteAcquireStore) -> None:
     """list_available returns only status='available' rows, FIFO order."""
-    pending = WantedItem(media_ref=MediaRef(tvdb_id=1), kind="movie", status="pending", enqueued_at=10)
-    avail1 = WantedItem(media_ref=MediaRef(tvdb_id=2), kind="movie", status="available", enqueued_at=20)
+    pending = WantedItem(
+        media_ref=MediaRef(tvdb_id=1),
+        kind="movie",
+        status="pending",
+        enqueued_at=10,
+        followed_id=follow_of(store, MediaRef(tvdb_id=1), "movie"),
+    )
+    avail1 = WantedItem(
+        media_ref=MediaRef(tvdb_id=2),
+        kind="movie",
+        status="available",
+        enqueued_at=20,
+        followed_id=follow_of(store, MediaRef(tvdb_id=2), "movie"),
+    )
     avail2 = WantedItem(
-        media_ref=MediaRef(tvdb_id=3), kind="episode", status="available", enqueued_at=30, season=1, episode=1
+        media_ref=MediaRef(tvdb_id=3),
+        kind="episode",
+        status="available",
+        enqueued_at=30,
+        season=1,
+        episode=1,
+        followed_id=follow_of(store, MediaRef(tvdb_id=3), "episode"),
     )
     grabbed = WantedItem(
-        media_ref=MediaRef(tvdb_id=4), kind="episode", status="grabbed", enqueued_at=40, season=2, episode=5
+        media_ref=MediaRef(tvdb_id=4),
+        kind="episode",
+        status="grabbed",
+        enqueued_at=40,
+        season=2,
+        episode=5,
+        followed_id=follow_of(store, MediaRef(tvdb_id=4), "episode"),
     )
     store.wanted.add(pending)
     aid1 = store.wanted.add(avail1)
@@ -999,6 +1103,7 @@ def test_add_wanted_item_with_status_available_round_trips(store: ConcreteAcquir
         episode=4,
         last_search_outcome="available",
         last_search_found=3,
+        followed_id=follow_of(store, MediaRef(tvdb_id=103), "episode"),
     )
     wid = store.wanted.add(item)
     fetched = store.wanted.get(wid)
@@ -1022,6 +1127,7 @@ def test_claim_for_grab_claims_an_available_row_and_stamps_it(store: ConcreteAcq
             enqueued_at=1_700_000_000,
             last_search_outcome="available",
             last_search_found=4,
+            followed_id=follow_of(store, MediaRef(tvdb_id=201), "movie"),
         )
     )
 
@@ -1044,7 +1150,13 @@ def test_claim_for_grab_refuses_a_pending_row(store: ConcreteAcquireStore) -> No
     pending backlog and re-search the whole queue (NE-DOIT-PAS-8).
     """
     wid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=202), kind="movie", status="pending", enqueued_at=1_700_000_000)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=202),
+            kind="movie",
+            status="pending",
+            enqueued_at=1_700_000_000,
+            followed_id=follow_of(store, MediaRef(tvdb_id=202), "movie"),
+        )
     )
 
     assert store.wanted.claim_for_grab(wid, 1_700_000_900) is False
@@ -1064,11 +1176,17 @@ def test_claim_for_grab_second_concurrent_claim_loses(tmp_path: Path) -> None:
     and must skip, so one item is never grabbed twice.
     """
     cfg = AcquireConfig(db_path=tmp_path / "acquire_grab_race.db")
-    store1 = build_acquire_store(cfg)
+    store1 = seeded(build_acquire_store(cfg))
     store2 = build_acquire_store(cfg)
     try:
         wid = store1.wanted.add(
-            WantedItem(media_ref=MediaRef(tvdb_id=203), kind="movie", status="available", enqueued_at=1_700_000_000)
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=203),
+                kind="movie",
+                status="available",
+                enqueued_at=1_700_000_000,
+                followed_id=1,
+            )
         )
         result1 = store1.wanted.claim_for_grab(wid, 1_700_000_900)
         result2 = store2.wanted.claim_for_grab(wid, 1_700_000_900)
@@ -1381,7 +1499,13 @@ def test_wanted_status_check_is_live(store: ConcreteAcquireStore, tmp_path: Path
     SECOND connection bypassing the store's transaction wrappers and attempt a
     direct UPDATE to an illegal status.
     """
-    item = WantedItem(media_ref=MediaRef(tvdb_id=7), kind="movie", status="pending", enqueued_at=1)
+    item = WantedItem(
+        media_ref=MediaRef(tvdb_id=7),
+        kind="movie",
+        status="pending",
+        enqueued_at=1,
+        followed_id=follow_of(store, MediaRef(tvdb_id=7), "movie"),
+    )
     wid = store.wanted.add(item)
 
     raw = sqlite3.connect(str(tmp_path / "acquire.db"))
@@ -1478,7 +1602,13 @@ def test_mark_done_closes_an_available_row(store: ConcreteAcquireStore) -> None:
     pass kept a standing order to re-download media the library already had.
     """
     wid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=91), kind="episode", status="pending", enqueued_at=1_700_000_100)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=91),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_100,
+            followed_id=follow_of(store, MediaRef(tvdb_id=91), "episode"),
+        )
     )
     store.wanted.claim_for_search(wid, 1_700_000_200)
     store.wanted.record_search_outcome(wid, "available", 3)
@@ -1500,6 +1630,7 @@ def test_mark_done_covers_every_open_status_and_no_closed_one(store: ConcreteAcq
                 kind="episode",
                 status="pending",
                 enqueued_at=1_700_000_100,
+                followed_id=follow_of(store, MediaRef(tvdb_id=1000 + offset), "episode"),
             )
         )
         store.wanted.set_status(wid, status)  # type: ignore[arg-type]
@@ -1513,6 +1644,7 @@ def test_mark_done_covers_every_open_status_and_no_closed_one(store: ConcreteAcq
                 kind="episode",
                 status="pending",
                 enqueued_at=1_700_000_100,
+                followed_id=follow_of(store, MediaRef(tvdb_id=2000 + offset), "episode"),
             )
         )
         store.wanted.set_status(wid, status)  # type: ignore[arg-type]
@@ -1536,6 +1668,7 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
             enqueued_at=now,
             season=3,
             episode=None,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "season"),
         )
     )
     # Create 3 episode wanteds.
@@ -1547,6 +1680,7 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
             enqueued_at=now,
             season=3,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "episode"),
         )
     )
     ep2 = store.wanted.add(
@@ -1557,6 +1691,7 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
             enqueued_at=now,
             season=3,
             episode=2,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "episode"),
         )
     )
     ep3 = store.wanted.add(
@@ -1567,6 +1702,7 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
             enqueued_at=now,
             season=3,
             episode=3,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "episode"),
         )
     )
 
@@ -1596,6 +1732,7 @@ def test_absorb_episodes_skips_already_closed(store: ConcreteAcquireStore) -> No
             enqueued_at=now,
             season=3,
             episode=None,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "season"),
         )
     )
     done_ep = store.wanted.add(
@@ -1606,6 +1743,7 @@ def test_absorb_episodes_skips_already_closed(store: ConcreteAcquireStore) -> No
             enqueued_at=now,
             season=3,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "episode"),
         )
     )
 
@@ -1626,6 +1764,7 @@ def test_fallback_season_transitions_season_row(store: ConcreteAcquireStore) -> 
             enqueued_at=now,
             season=3,
             episode=None,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "season"),
         )
     )
 
@@ -1647,6 +1786,7 @@ def test_fallback_season_refuses_episode_row(store: ConcreteAcquireStore) -> Non
             enqueued_at=now,
             season=3,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "episode"),
         )
     )
 
@@ -1667,6 +1807,7 @@ def test_fallback_season_refuses_already_closed(store: ConcreteAcquireStore) -> 
             enqueued_at=now,
             season=3,
             episode=None,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "season"),
         )
     )
 
@@ -1685,6 +1826,7 @@ def test_fallback_season_idempotent(store: ConcreteAcquireStore) -> None:
             enqueued_at=now,
             season=3,
             episode=None,
+            followed_id=follow_of(store, MediaRef(tvdb_id=12345), "season"),
         )
     )
 

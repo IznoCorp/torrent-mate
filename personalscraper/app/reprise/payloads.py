@@ -171,6 +171,8 @@ def wanted(row: Row, follow_ref: MediaRef | None, follow_kind: str) -> Write:
             kind=row["kind"],
             status=row["status"],
             enqueued_at=row["enqueued_at"],
+            # v0's own key: ``carry_wanted`` replaces it with the follow it carries the row on.
+            followed_id=row["followed_id"],
             season=row["season"],
             episode=row["episode"],
             criteria_json=row["criteria_json"],

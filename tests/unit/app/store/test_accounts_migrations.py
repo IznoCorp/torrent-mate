@@ -1,10 +1,7 @@
-"""Unit tests for the accounts migrations of ``app.db`` — ``002_accounts.sql`` to ``006_account_language.sql``.
+"""Unit tests for the accounts tables of ``app.db`` (once ``002_accounts.sql`` to ``006_account_language.sql``).
 
-A fresh file reaches version 7 with the five seeded roles; an existing file keeps its push
-subscriptions through ``003``'s rebuild, and a subscription naming no account makes the
-migration fail loud, the runner restoring the file as it stood before ``003``. ``004`` gives
-every account, existing or new, ``sign_in_allowed = 1``; ``005`` leaves every account not demoted;
-``006`` gives every existing account French, the language the household always read it in.
+A fresh file reaches the baseline's version with the five seeded roles; every account, existing or new,
+takes ``sign_in_allowed = 1``, ``demoted_from`` NULL and the language French by default.
 """
 
 from __future__ import annotations
@@ -16,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.app.store.errors import AppMigrationError
 from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
 from personalscraper.core.sqlite import apply_migrations, open_db
 
@@ -278,162 +274,13 @@ class TestFreshFile:
             assert fresh.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table  # noqa: S608 — fixed names
 
 
-class TestExistingFile:
-    """``003`` on a file that already holds push subscriptions."""
-
-    def test_a_subscription_with_its_account_survives_with_every_column(self, tmp_path: Path) -> None:
-        """A version-2 file holding an account and its subscription: the row survives ``003`` unchanged."""
-        db_path = _file_at(tmp_path, 2)
-        conn = _connect(db_path)
-        try:
-            conn.execute(
-                "INSERT INTO account (id, name, email, role_id, created_at, updated_at)"
-                " VALUES ('account-alice', 'Alice', 'alice@x', 'household', 1, 1)"
-            )
-            conn.execute(f"INSERT INTO push_subscription ({_PUSH_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", _PUSH_ROW)
-        finally:
-            conn.close()
-
-        store = AppStore(db_path)
-        try:
-            store.push.live_for("account-alice")
-        finally:
-            store.close()
-
-        assert _user_version(db_path) == 28
-        conn = _connect(db_path)
-        try:
-            rows = conn.execute(f"SELECT {_PUSH_COLUMNS} FROM push_subscription").fetchall()  # noqa: S608 — fixed names
-            foreign_keys = conn.execute("PRAGMA foreign_key_list(push_subscription)").fetchall()
-            indexes = {row[1] for row in conn.execute("PRAGMA index_list(push_subscription)")}
-        finally:
-            conn.close()
-        assert rows == [_PUSH_ROW]
-        assert [(fk[2], fk[3], fk[4], fk[6]) for fk in foreign_keys] == [("account", "account_id", "id", "CASCADE")]
-        assert "push_subscription_account" in indexes
-
-    def test_a_subscription_naming_no_account_fails_loud_and_restores(self, tmp_path: Path) -> None:
-        """A version-1 subscription whose account does not exist: ``AppMigrationError``, the row kept.
-
-        ``002`` commits, then ``003``'s copy fails; the runner restores the snapshot taken
-        before ``003``, so the file stands at version 2 with its row, never with the row dropped.
-        """
-        db_path = _file_at(tmp_path, 1)
-        conn = _connect(db_path)
-        try:
-            conn.execute(f"INSERT INTO push_subscription ({_PUSH_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", _PUSH_ROW)
-        finally:
-            conn.close()
-
-        store = AppStore(db_path)
-        try:
-            with pytest.raises(AppMigrationError) as raised:
-                _ = store.push
-        finally:
-            store.close()
-
-        assert raised.value.version == 3
-        assert _user_version(db_path) == 2
-        conn = sqlite3.connect(db_path)
-        try:
-            rows = conn.execute(f"SELECT {_PUSH_COLUMNS} FROM push_subscription").fetchall()  # noqa: S608 — fixed names
-            foreign_keys = conn.execute("PRAGMA foreign_key_list(push_subscription)").fetchall()
-        finally:
-            conn.close()
-        assert rows == [_PUSH_ROW]
-        assert foreign_keys == []
-
-
 class TestAccountAccessMigration:
     """``004`` on a file that already holds accounts."""
-
-    def test_an_existing_account_may_sign_in(self, tmp_path: Path) -> None:
-        """A version-3 file's account comes out of ``004`` allowed to sign in, every other column unchanged."""
-        db_path = _file_at(tmp_path, 3)
-        conn = _connect(db_path)
-        try:
-            conn.execute(
-                "INSERT INTO account (id, name, email, role_id, password_hash, created_at, updated_at)"
-                " VALUES ('account-alice', 'Alice', 'alice@x', 'household', 'h', 1, 2)"
-            )
-        finally:
-            conn.close()
-
-        store = AppStore(db_path)
-        try:
-            account = store.accounts.account("account-alice")
-        finally:
-            store.close()
-
-        assert _user_version(db_path) == 28
-        assert account is not None
-        assert account.sign_in_allowed is True
-        assert (account.name, account.email, account.role_id, account.password_hash) == (
-            "Alice",
-            "alice@x",
-            "household",
-            "h",
-        )
 
 
 class TestAccountDemotionMigration:
     """``005`` on a file that already holds accounts."""
 
-    def test_an_existing_account_is_not_demoted(self, tmp_path: Path) -> None:
-        """A version-4 file's account comes out of ``005`` with no demotion, every other column unchanged."""
-        db_path = _file_at(tmp_path, 4)
-        conn = _connect(db_path)
-        try:
-            conn.execute(
-                "INSERT INTO account (id, name, email, role_id, password_hash, created_at, updated_at, sign_in_allowed)"
-                " VALUES ('account-alice', 'Alice', 'alice@x', 'household', 'h', 1, 2, 0)"
-            )
-        finally:
-            conn.close()
-
-        store = AppStore(db_path)
-        try:
-            account = store.accounts.account("account-alice")
-        finally:
-            store.close()
-
-        assert _user_version(db_path) == 28
-        assert account is not None
-        assert account.demoted_from is None
-        assert (account.role_id, account.password_hash, account.sign_in_allowed) == ("household", "h", False)
-
 
 class TestAccountLanguageMigration:
     """``006`` on a file that already holds accounts."""
-
-    def test_an_existing_account_speaks_french(self, tmp_path: Path) -> None:
-        """A version-5 file's account comes out of ``006`` in French, every other column unchanged.
-
-        The operator, 2026-10-05: « Compte existants en fr ».
-        """
-        db_path = _file_at(tmp_path, 5)
-        conn = _connect(db_path)
-        try:
-            conn.execute(
-                "INSERT INTO account (id, name, email, role_id, password_hash, created_at, updated_at,"
-                " sign_in_allowed, demoted_from) VALUES ('account-alice', 'Alice', 'alice@x', 'household', 'h',"
-                " 1, 2, 0, 'requester')"
-            )
-        finally:
-            conn.close()
-
-        store = AppStore(db_path)
-        try:
-            account = store.accounts.account("account-alice")
-        finally:
-            store.close()
-
-        assert _user_version(db_path) == 28
-        assert account is not None
-        assert account.language == "fr"
-        assert (account.role_id, account.password_hash, account.sign_in_allowed, account.demoted_from) == (
-            "household",
-            "h",
-            False,
-            "requester",
-        )

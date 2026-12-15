@@ -299,7 +299,7 @@ class Stores:
     def grabbed(
         self,
         info_hash: str,
-        followed_id: int | None,
+        followed_id: int,
         *,
         kind: str = "episode",
         season: int | None = 1,

@@ -93,6 +93,7 @@ def _make_wanted() -> WantedItem:
         status="searching",
         enqueued_at=1_700_000_000,
         attempts=1,
+        followed_id=1,
     )
 
 

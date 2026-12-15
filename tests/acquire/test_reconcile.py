@@ -23,6 +23,7 @@ from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 
 class _StubOwnership:
@@ -74,6 +75,7 @@ def _grabbed(store: ConcreteAcquireStore, *, season: int, episode: int, info_has
             enqueued_at=1_750_000_000,
             season=season,
             episode=episode,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
     store.wanted.mark_grabbed(wanted_id, info_hash)
@@ -190,6 +192,7 @@ def test_owned_movie_row_closes_done(store: ConcreteAcquireStore) -> None:
             kind="movie",
             status="pending",
             enqueued_at=1_750_000_000,
+            followed_id=follow_of(store, MediaRef(tmdb_id=1184918), "movie"),
         )
     )
     store.wanted.mark_grabbed(wanted_id, "4bdfb777")
@@ -217,6 +220,7 @@ def test_owned_pending_row_closes_done(store: ConcreteAcquireStore) -> None:
             enqueued_at=1_750_000_000,
             season=3,
             episode=3,
+            followed_id=follow_of(store, MediaRef(tvdb_id=371572), "episode"),
         )
     )
 
@@ -237,6 +241,7 @@ def test_unowned_pending_row_stays_pending(store: ConcreteAcquireStore) -> None:
             enqueued_at=1_750_000_000,
             season=3,
             episode=4,
+            followed_id=follow_of(store, MediaRef(tvdb_id=371572), "episode"),
         )
     )
 
@@ -411,6 +416,7 @@ def test_unowned_hashless_pending_row_is_never_requeued(store: ConcreteAcquireSt
             enqueued_at=1_750_000_000,
             season=5,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
 
@@ -438,6 +444,7 @@ def test_owned_available_row_closes_done(store: ConcreteAcquireStore) -> None:
             enqueued_at=1_750_000_000,
             season=6,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
     store.wanted.record_search_outcome(wanted_id, "available", 4)
@@ -460,6 +467,7 @@ def test_unowned_available_row_stays_available(store: ConcreteAcquireStore) -> N
             enqueued_at=1_750_000_000,
             season=6,
             episode=2,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
     store.wanted.record_search_outcome(wanted_id, "available", 4)
@@ -512,6 +520,7 @@ def test_season_row_without_followed_id_is_never_closed(store: ConcreteAcquireSt
             enqueued_at=1_750_000_000,
             season=3,
             episode=None,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "season"),
         )
     )
 

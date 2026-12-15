@@ -1014,7 +1014,7 @@ class _WantedSubStore:
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
             FROM wanted
-            WHERE followed_id IS ? AND kind = ?
+            WHERE followed_id = ? AND kind = ?
             ORDER BY id
             """,
             (followed_id, kind),
@@ -1024,7 +1024,7 @@ class _WantedSubStore:
     def find(
         self,
         *,
-        followed_id: int | None,
+        followed_id: int,
         kind: WantedKind,
         season: int | None,
         episode: int | None,
@@ -1043,7 +1043,7 @@ class _WantedSubStore:
         shares the same coordinates.
 
         Args:
-            followed_id: FK to ``followed_series`` row, or ``None``.
+            followed_id: FK to the ``followed_series`` row.
             kind: ``"movie"``, ``"episode"`` or ``"season"``.
             season: Season number, or ``None``.
             episode: Episode number, or ``None``.
@@ -1060,7 +1060,7 @@ class _WantedSubStore:
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
             FROM wanted
-            WHERE followed_id IS ?
+            WHERE followed_id = ?
               AND kind = ?
               AND season IS ?
               AND episode IS ?

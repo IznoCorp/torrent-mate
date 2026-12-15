@@ -45,6 +45,7 @@ def _item() -> WantedItem:
         status="searching",
         enqueued_at=1_700_000_000,
         id=1,
+        followed_id=1,
     )
 
 

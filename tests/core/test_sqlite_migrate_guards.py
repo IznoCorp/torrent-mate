@@ -34,20 +34,6 @@ _MIGRATION_DIRS = {
     "app": _PACKAGE_DIR / "app" / "store" / "migrations",
 }
 
-#: Scripts written before the one-transaction rule, applied on every live store: editing them
-#: changes nothing that exists, so they stay as they are. Every other script follows the rule.
-_LEGACY_NON_TRANSACTIONAL = {
-    "acquire/001_init.sql",
-    "acquire/002_cross_seed.sql",
-    "acquire/003_watch_state.sql",
-    "acquire/004_followed_unique.sql",
-    "acquire/005_followed_metadata.sql",
-    "acquire/006_followed_kind.sql",
-    "acquire/007_aired_episode.sql",
-    "acquire/014_download_marks.sql",
-    "app/001_baseline.sql",
-}
-
 
 def _write_scripts(dir_: Path, scripts: dict[str, str]) -> Path:
     """Write migration scripts into *dir_*.
@@ -329,7 +315,6 @@ class TestFailedScriptRestoresThePreFailureBytes:
         pytest.param(path, id=f"{store}/{path.name}")
         for store, dir_ in _MIGRATION_DIRS.items()
         for path in sorted(dir_.glob("*.sql"))
-        if f"{store}/{path.name}" not in _LEGACY_NON_TRANSACTIONAL
     ],
 )
 def test_every_migration_runs_inside_one_transaction(script: Path) -> None:

@@ -12,8 +12,8 @@ class AppMigrationError(SqliteMigrationError):
     exception propagates (see the core applier's closed-connection invariant).
 
     Args:
-        version: The migration version number that failed (e.g. ``1`` for
-            ``001_baseline.sql``).
+        version: The migration version number that failed (e.g. ``29`` for
+            ``029_<name>.sql``).
     """
 
     def __init__(self, version: int) -> None:

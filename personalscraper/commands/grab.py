@@ -206,12 +206,11 @@ def _run_dry(
         title = None
         year: int | None = None
         original_title = None
-        if item.followed_id is not None:
-            row = store.follow.get(item.followed_id)
-            if row is not None:
-                title = row.title
-                year = row.year
-                original_title = row.original_title
+        row = store.follow.get(item.followed_id)
+        if row is not None:
+            title = row.title
+            year = row.year
+            original_title = row.original_title
         # #435 — mirror the real grab's original-title retry: a fruitless
         # display-title query replays once in the original language, so the
         # preview reflects the SAME candidates the grab would rank (review F4:
@@ -219,7 +218,7 @@ def _run_dry(
         # Prod audit 2026-12-12 — mirror the real grab's season-year guard: the
         # preview must not show a release of another season the run would drop.
         year_window: tuple[int, int] | None = None
-        if item.followed_id is not None and item.season is not None and item.kind in ("episode", "season"):
+        if item.season is not None and item.kind in ("episode", "season"):
             year_window = season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
         # Resolve the SAME effective profile the real grab uses (series
         # quality_profile_json overlaid with item criteria) and pass the
@@ -272,10 +271,8 @@ def _run_dry(
                 # preview while the run would drop it — the same lie F4 is about.
                 from personalscraper.acquire.orchestrator import filter_to_season  # noqa: PLC0415
 
-                expected_count = None
-                if item.followed_id is not None:
-                    aired = store.aired.list_for_followed(item.followed_id)
-                    expected_count = len([r for r in aired if r.season == item.season]) or None
+                aired = store.aired.list_for_followed(item.followed_id)
+                expected_count = len([r for r in aired if r.season == item.season]) or None
                 narrowed = filter_to_season(
                     narrowed,
                     item.season,

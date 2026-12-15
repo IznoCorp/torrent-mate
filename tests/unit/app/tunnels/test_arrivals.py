@@ -34,7 +34,7 @@ from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
+from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import (
     Lane,
     RunKind,
@@ -93,8 +93,7 @@ from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.sqlite import _fs_probe, open_db
-from personalscraper.core.sqlite import apply_migrations as apply_app_migrations
+from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.lock import (
@@ -110,6 +109,7 @@ from personalscraper.lock import (
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
+from tests._follows import follow_of
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _ADMIN = Actor.system(
@@ -1524,7 +1524,13 @@ def test_a_closed_acquisition_still_holding_the_hash_names_none(store: AppStore,
     """Row 100: a wanted row closed (done) keeps its grabbed hash, but no longer asks for the torrent."""
     with closing(build_acquire_store(config.acquire)) as acquire:
         wanted = acquire.wanted.add(
-            WantedItem(media_ref=MediaRef(tmdb_id=438631), kind="movie", status="pending", enqueued_at=20)
+            WantedItem(
+                media_ref=MediaRef(tmdb_id=438631),
+                kind="movie",
+                status="pending",
+                enqueued_at=20,
+                followed_id=follow_of(acquire, MediaRef(tmdb_id=438631), "movie"),
+            )
         )
         acquire.wanted.mark_grabbed(wanted, "a" * 40)
         assert acquire.wanted.mark_done(wanted)
@@ -1583,7 +1589,13 @@ def test_a_direct_add_s_tunnel_carries_no_acquisition(store: AppStore, config: C
     """Row 100: no wanted row holds the torrent's hash (another torrent's alone): no acquisition, no follow."""
     with closing(build_acquire_store(config.acquire)) as acquire:
         wanted = acquire.wanted.add(
-            WantedItem(media_ref=MediaRef(tmdb_id=438631), kind="movie", status="pending", enqueued_at=20)
+            WantedItem(
+                media_ref=MediaRef(tmdb_id=438631),
+                kind="movie",
+                status="pending",
+                enqueued_at=20,
+                followed_id=follow_of(acquire, MediaRef(tmdb_id=438631), "movie"),
+            )
         )
         acquire.wanted.mark_grabbed(wanted, "b" * 40)
 
@@ -2842,87 +2854,6 @@ def test_the_latest_of_two_media_recorded_in_one_place_answers_for_it(store: App
     media.restore(_ADMIN, gone.media_id)
 
     assert second.is_dir() and not first.exists()
-
-
-def _as_recorded_before_017(app_db: Path) -> None:
-    """Put the records back in 016's shape, which named no medium, and run the shipped migrations over them.
-
-    Args:
-        app_db: The store's file.
-    """
-    conn = open_db(app_db)
-    try:
-        conn.executescript(
-            "BEGIN;"
-            "CREATE TABLE reclassification_016 (media_id INTEGER NOT NULL, from_path TEXT NOT NULL,"
-            " to_path TEXT NOT NULL, at INTEGER NOT NULL);"
-            "INSERT INTO reclassification_016"
-            " SELECT media_id, from_path, to_path, at FROM reclassification ORDER BY id;"
-            "DROP TABLE reclassification;"
-            "ALTER TABLE reclassification_016 RENAME TO reclassification;"
-            "ALTER TABLE tunnel DROP COLUMN folder_taken_by;"
-            "ALTER TABLE tunnel DROP COLUMN filed_path;"
-            "ALTER TABLE tunnel DROP COLUMN carried_json;"
-            "DROP TABLE schedule_state;"
-            "DROP TABLE component_state;"
-            "DROP TABLE configuration_boot;"
-            "DROP TABLE pipeline_run;"
-            "DROP TABLE scrape_decision;"
-            "DROP TABLE destructive_op;"
-            "DROP TRIGGER push_subscription_signed_out;"
-            "DROP INDEX push_subscription_session;"
-            "ALTER TABLE push_subscription DROP COLUMN session_id;"
-            "ALTER TABLE run_request DROP COLUMN child_pid;"
-            # ``holder_kind`` carries a CHECK, which SQLite will not drop a column from: 007's table is rebuilt.
-            "CREATE TABLE run_lease_025 (id INTEGER PRIMARY KEY CHECK (id = 1), holder_pid INTEGER NOT NULL,"
-            " holder_host TEXT NOT NULL, taken_at REAL NOT NULL, renewed_at REAL NOT NULL, expires_at REAL NOT NULL);"
-            "INSERT INTO run_lease_025 SELECT id, holder_pid, holder_host, taken_at, renewed_at, expires_at"
-            " FROM run_lease;"
-            "DROP TABLE run_lease;"
-            "ALTER TABLE run_lease_025 RENAME TO run_lease;"
-            "PRAGMA user_version = 16;"
-            "COMMIT;"
-        )
-        apply_app_migrations(conn, _MIGRATIONS_DIR)
-    finally:
-        conn.close()
-
-
-@pytest.mark.parametrize("act", ["delete", "discard", "enqueue", "restore-then-delete"])
-def test_a_chain_recorded_before_017_keeps_the_hold(store: AppStore, config: Config, tmp_path: Path, act: str) -> None:
-    """Read as one medium's, it claims ``ebooks`` alone: another folder put in ``autres`` answers to none of it.
-
-    The store assumed is the one 020 writes: the records are replayed from 016's shape, and the held
-    folder's entry names the medium that took it away. 020 backfills that name into no chain: when it
-    was written, no real store held a reclassification record (the development one had no row, the
-    preprod one no such table).
-    """
-    config = _with_library(config, tmp_path)
-    watch = _environment_watch(config, store)
-    first, folder, media, held_id = _held_moved_twice(store, config, watch)
-    _as_recorded_before_017(tmp_path / "app.db")
-    # As reclassify writes it on the first move out of a held name; the replay renames the media.
-    held = store.tunnels.get(first)
-    assert held is not None
-    (left,) = [record for record in store.tunnels.reclassifications() if record.from_path == str(folder)]
-    held.folder_taken(left.medium, 4500)
-    store.tunnels.save(held)
-    other = _stage(config, "098-AUTRES", folder.name)
-    other_id = _media_id_of(config, other)
-
-    if act == "enqueue":
-        media.enqueue(_ADMIN, other_id, media_kind="tvshow")
-    elif act == "restore-then-delete":
-        with pytest.raises(NotReclassified):
-            media.restore(_ADMIN, other_id)
-        media.delete(_ADMIN, other_id)
-    else:
-        getattr(media, act)(_ADMIN, other_id)
-
-    _assert_held_after_three_ticks(store, watch, first)
-    back = media.restore(_ADMIN, held_id)
-    media.restore(_ADMIN, back.media_id)
-    assert folder.is_dir()
 
 
 class _WithoutReclassifiedPlaces:

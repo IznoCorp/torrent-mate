@@ -30,6 +30,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 
 @pytest.fixture
@@ -50,6 +51,7 @@ def _pending_row(store: ConcreteAcquireStore) -> int:
             kind="movie",
             status="pending",
             enqueued_at=int(time.time()),
+            followed_id=follow_of(store, MediaRef(tvdb_id=42), "movie"),
         )
     )
 

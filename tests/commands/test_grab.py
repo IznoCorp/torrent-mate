@@ -18,6 +18,7 @@ from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import seeded
 
 runner = CliRunner()
 
@@ -64,13 +65,14 @@ def test_grab_dry_run_prints_top_candidate(tmp_path: Path, monkeypatch) -> None:
     # 1. Seed a real acquire.db with one pending item.
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg), "Movie", 2020)
     seed_store.wanted.add(
         WantedItem(
             media_ref=MediaRef(tvdb_id=12345),
             kind="movie",
             status="pending",
             enqueued_at=int(time.time()),
+            followed_id=1,
         )
     )
     seed_store.close()
@@ -195,23 +197,13 @@ def test_grab_dry_run_respects_limit(tmp_path: Path, monkeypatch) -> None:
     """--limit 1 over 2 pending items processes only the first."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg), "Movie", 2020)
     now = int(time.time())
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=111),
-            kind="movie",
-            status="pending",
-            enqueued_at=now,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=111), kind="movie", status="pending", enqueued_at=now, followed_id=1)
     )
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=222),
-            kind="movie",
-            status="pending",
-            enqueued_at=now + 1,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=222), kind="movie", status="pending", enqueued_at=now + 1, followed_id=1)
     )
     seed_store.close()
 

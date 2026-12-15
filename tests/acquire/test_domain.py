@@ -29,12 +29,7 @@ def test_followed_series_frozen() -> None:
 
 def test_wanted_item_valid_kinds() -> None:
     """WantedItem accepts valid kind/status literals."""
-    wi = WantedItem(
-        media_ref=_ref(),
-        kind="episode",
-        status="pending",
-        enqueued_at=int(time.time()),
-    )
+    wi = WantedItem(media_ref=_ref(), kind="episode", status="pending", enqueued_at=int(time.time()), followed_id=1)
     assert wi.kind == "episode"
 
 
@@ -46,6 +41,7 @@ def test_wanted_item_rejects_invalid_kind() -> None:
             kind="invalid",  # type: ignore[arg-type]
             status="pending",
             enqueued_at=int(time.time()),
+            followed_id=1,
         )
 
 
@@ -131,6 +127,7 @@ def test_wanted_kind_includes_season() -> None:
         enqueued_at=now,
         season=3,
         episode=None,
+        followed_id=1,
     )
     assert item.kind == "season"
     assert item.season == 3
@@ -148,6 +145,7 @@ def test_wanted_status_includes_absorbed_and_fallback() -> None:
         enqueued_at=now,
         season=3,
         episode=5,
+        followed_id=1,
     )
     assert item.status == "absorbed"
     # fallback_episodes
@@ -158,6 +156,7 @@ def test_wanted_status_includes_absorbed_and_fallback() -> None:
         enqueued_at=now,
         season=3,
         episode=None,
+        followed_id=1,
     )
     assert item2.status == "fallback_episodes"
 

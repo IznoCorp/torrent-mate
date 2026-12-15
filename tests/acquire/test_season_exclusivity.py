@@ -221,17 +221,6 @@ def test_covering_ignores_a_closed_season_row(store: ConcreteAcquireStore, statu
     assert SeasonRecovery(store).covering(fid, 2) is None
 
 
-def test_covering_needs_a_follow(store: ConcreteAcquireStore) -> None:
-    """A follow-less row is never covered: every follow-less season row would match ``IS NULL``."""
-    from personalscraper.acquire.season import SeasonRecovery
-
-    store.wanted.add(
-        WantedItem(media_ref=_REF, kind="season", status="pending", enqueued_at=1, followed_id=None, season=2)
-    )
-
-    assert SeasonRecovery(store).covering(None, 2) is None
-
-
 # --- door 1: detect ---------------------------------------------------------
 
 

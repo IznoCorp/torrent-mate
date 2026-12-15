@@ -101,6 +101,7 @@ def _wanted(**changes: object) -> WantedItem:
         last_search_at=FOLLOWED_AT + 50,
         attempts=7,
         tried_hashes=(HASH, OTHER_HASH),
+        followed_id=1,
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 

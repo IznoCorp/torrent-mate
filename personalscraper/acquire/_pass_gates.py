@@ -113,7 +113,6 @@ class PassGatesMixin:
             is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
             and item.kind == "season"
             and item.season is not None
-            and item.followed_id is not None
         ):
             return self._fallback_season(item, now)
 
@@ -229,8 +228,8 @@ def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityP
     """Resolve the effective :class:`QualityProfile` for one wanted item.
 
     Precedence (DESIGN §1, §3): the series-level profile (from
-    ``FollowedSeries.quality_profile_json`` when the item is bound to a
-    followed series, else the permissive default) is overlaid with the per-item
+    ``FollowedSeries.quality_profile_json`` of its follow, the permissive
+    default when no row is read) is overlaid with the per-item
     ``SourceCriteria`` decoded from ``item.criteria_json``. Shared by the real
     grab (:class:`AcquisitionService`) and the ``grab --dry-run`` preview so the
     preview never diverges from the run (a series ``exclude_3d=False`` /
@@ -244,10 +243,9 @@ def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityP
         The effective :class:`QualityProfile` for the grab attempt.
     """
     series_profile = QualityProfile()
-    if item.followed_id is not None:
-        followed = store.follow.get(item.followed_id)
-        if followed is not None:
-            series_profile = quality_profile_from_json(followed.quality_profile_json)
+    followed = store.follow.get(item.followed_id)
+    if followed is not None:
+        series_profile = quality_profile_from_json(followed.quality_profile_json)
     criteria = source_criteria_from_json(item.criteria_json)
     return effective_quality(series_profile, criteria)
 

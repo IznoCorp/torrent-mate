@@ -31,10 +31,7 @@ def _result(title: str, seeders: int = 10) -> TrackerResult:
 def _movie(tvdb: int | None = None, tmdb: int | None = 1195803) -> WantedItem:
     """A movie WantedItem."""
     return WantedItem(
-        media_ref=MediaRef(tvdb_id=tvdb, tmdb_id=tmdb),
-        kind="movie",
-        status="searching",
-        enqueued_at=0,
+        media_ref=MediaRef(tvdb_id=tvdb, tmdb_id=tmdb), kind="movie", status="searching", enqueued_at=0, followed_id=1
     )
 
 
@@ -99,6 +96,7 @@ class TestMovieQueryYear:
             enqueued_at=0,
             season=3,
             episode=9,
+            followed_id=1,
         )
         assert build_search_query(ep, "Star Trek", 2022) == "Star Trek S03E09"
 

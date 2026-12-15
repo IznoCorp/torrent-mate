@@ -28,6 +28,7 @@ from personalscraper.api.tracker._ranking import (
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import follow_of
 
 _RANKING = RankingConfig(
     criteria=[RankingCriterion(field="seeders", thresholds=[ThresholdEntry(at=1, score=10)])],
@@ -85,7 +86,13 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 def _grabbed_row(store: ConcreteAcquireStore, info_hash: str) -> int:
     """Insert a wanted row, claim + grab it with *info_hash*, return its id."""
     rowid = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tvdb_id=42), kind="episode", status="pending", enqueued_at=1_700_000_000)
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=42),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_000,
+            followed_id=follow_of(store, MediaRef(tvdb_id=42), "episode"),
+        )
     )
     assert store.wanted.claim_for_search(rowid, 1_700_000_100) is True
     store.wanted.mark_grabbed(rowid, info_hash)
@@ -171,6 +178,7 @@ class TestRequeueClearsTheStaleVerdict:
                 status="pending",
                 enqueued_at=1_700_000_000,
                 season=15,
+                followed_id=follow_of(store, MediaRef(tvdb_id=73141), "season"),
             )
         )
         store.wanted.record_search_outcome(wid, "grabbed", 4)

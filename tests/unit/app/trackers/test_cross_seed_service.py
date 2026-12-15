@@ -38,6 +38,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 from tests.unit.app.trackers.read_fixtures import NoTunnels
 
 _NOW = 1_800_000_000
@@ -223,6 +224,7 @@ def _season(store: ConcreteAcquireStore, info_hash: str, season: int) -> None:
             status="pending",
             enqueued_at=_NOW - 1000,
             season=season,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "season"),
         )
     )
     store.wanted.mark_grabbed(wanted_id, info_hash)
