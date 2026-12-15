@@ -227,6 +227,7 @@
     "supervisor_state_unreadable": "The supervisor's state cannot be read right now: nothing was started. Retry in a moment."
   },
   "write_hold": {
-    "refused": "A supervisor is running: `{{command}}` does not write beside it. Run `personalscraper run` or ask for it in the interface; `--dry-run` still works."
+    "refused": "A supervisor is running: `{{command}}` does not write beside it. Run `personalscraper run` or ask for it in the interface; `--dry-run` still works.",
+    "refused_flag": "A supervisor is running and `--{{flag}}` cannot be handed to it: `{{command}}` does not write beside it with that flag. Run `personalscraper run` or ask for the action in the interface without it, or use `--dry-run`."
   }
 }

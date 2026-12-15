@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from personalscraper.app.accounts.ids import AccountId
@@ -302,3 +303,136 @@ def test_keep_best_copy_typed_beside_a_pipeline_request_is_busy_with_exit_3(stor
     assert result.exit_code == 3, result.output
     assert "Another instance is running" in result.output
     assert store.lease.read() is None
+
+
+def _never_waits(_seconds: float) -> None:
+    """Stand in for the follower's sleep where no request should be followed: a wait is a queued request."""
+    raise AssertionError("a request was queued and followed")
+
+
+@pytest.mark.parametrize(
+    ("argv", "flag"),
+    [
+        (["library-rescrape", "--interactive"], "--interactive"),
+        (["library-fix-orphan-files", "--apply", "--db", "other.db"], "--db"),
+        (["library-fix-orphan-files", "--apply", "--purge-unrecoverable"], "--purge-unrecoverable"),
+    ],
+)
+def test_a_typed_flag_the_request_cannot_carry_refuses_the_queue_naming_it(
+    store: AppStore, test_config: Config, argv: list[str], flag: str
+) -> None:
+    """Queued, the flag would be dropped and the run would differ from what was typed: it is refused instead."""
+    _supervisor(store)
+    _dry_run_succeeded(test_config, argv[0])
+
+    with patch(_SLEEP, side_effect=_never_waits):
+        result = runner.invoke(app, argv)
+
+    assert result.exit_code == 1, result.output
+    assert flag in " ".join(result.output.split())
+    assert store.runs.queued() == ()
+
+
+def test_an_invalid_value_takes_nothing_under_a_supervisor(store: AppStore, test_config: Config) -> None:
+    """``--only bogus`` is refused before the hold: no request is queued for a run that would fail in its child."""
+    _supervisor(store)
+    _dry_run_succeeded(test_config, "library-clean")
+
+    with patch(_SLEEP, side_effect=_never_waits):
+        result = runner.invoke(app, ["library-clean", "--apply", "--only", "bogus"])
+
+    assert result.exit_code != 0, result.output
+    assert "bogus" in " ".join(result.output.split())
+    assert store.runs.queued() == ()
+
+
+def test_an_invalid_value_claims_no_lease_without_a_supervisor(store: AppStore, test_config: Config) -> None:
+    """With no lease, the refused argument never takes one: the lease is not even written."""
+    seen: list[bool] = []
+
+    def spy(*_args: object, **_kwargs: object) -> None:
+        """Record that the hold was entered."""
+        seen.append(True)
+        raise AssertionError("the hold must not be entered for a refused argument")
+
+    with patch(_HOLD, side_effect=spy):
+        result = runner.invoke(app, ["library-clean", "--apply", "--only", "bogus"])
+
+    assert result.exit_code != 0, result.output
+    assert seen == []
+    assert store.lease.read() is None
+
+
+def test_an_unknown_category_takes_nothing(store: AppStore, test_config: Config) -> None:
+    """``--category nope`` is refused as the command refuses it, before any hold."""
+    with patch(_HOLD, side_effect=AssertionError("the hold must not be entered")):
+        result = runner.invoke(app, ["library-clean", "--apply", "--category", "nope"])
+
+    assert result.exit_code == 2, result.output
+    assert store.lease.read() is None
+
+
+@pytest.mark.parametrize("name", sorted(set(GUARDED) & set(CATALOGUE)))
+def test_every_option_the_registry_declares_is_carried_by_the_queue(name: str) -> None:
+    """Typing all the registry's options at once leaves nothing the request would drop."""
+    action = GUARDED[name]
+    callback = _command(name).callback
+    declared = catalogue_hold._option_params(callback)
+    values = {"str": "x", "int": 7, "bool": True}
+    params: dict[str, object] = {}
+    for option in action.options:
+        if option.required or option.name not in declared:
+            continue
+        value = (
+            next(v for v in option.enum_values or () if v != option.default)
+            if option.type == "enum"
+            else values[option.type]
+        )
+        params[declared[option.name][0]] = value
+
+    assert catalogue_hold._uncarried(action, callback, params) is None
+
+
+def _stand_in(calls: list[tuple[object, bool, bool]], *, refuses: bool):
+    """A command with library-clean's options that records how it is called, and may refuse its argument.
+
+    Args:
+        calls: Where each call's ``(only, dry_run, apply)`` is recorded.
+        refuses: Whether it refuses as the real command refuses a bad ``--only``.
+
+    Returns:
+        The function.
+    """
+
+    def command(
+        ctx: object,
+        only: str | None = typer.Option(None, "--only"),
+        dry_run: bool = typer.Option(False, "--dry-run"),
+        apply: bool = typer.Option(False, "--apply"),
+    ) -> None:
+        calls.append((only, dry_run, apply))
+        if refuses:
+            raise typer.Exit(1)
+
+    return command
+
+
+def test_a_value_the_registry_rules_out_is_handed_to_the_command_as_a_trial_only() -> None:
+    """The command validates first and refuses with its own sentence, while nothing can write."""
+    action = GUARDED["library-clean"]
+    typed = {"ctx": None, "only": "bogus", "dry_run": False, "apply": True}
+    calls: list[tuple[object, bool, bool]] = []
+
+    with pytest.raises(typer.Exit):
+        catalogue_hold._refuse_invalid(action, _stand_in(calls, refuses=True), (), typed)
+    assert calls == [("bogus", True, False)]
+
+    # A command that accepts the value (the registry is the stricter): the trial ran, the real run goes on.
+    calls.clear()
+    catalogue_hold._refuse_invalid(action, _stand_in(calls, refuses=False), (), typed)
+    assert calls == [("bogus", True, False)]
+
+    # A value in the registry's set is never tried.
+    calls.clear()
+    catalogue_hold._refuse_invalid(action, _stand_in(calls, refuses=True), (), {**typed, "only": "junk"})
+    assert calls == []

@@ -24,13 +24,15 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Final
 
 import typer
-from typer.models import OptionInfo
+from typer.models import ArgumentInfo, OptionInfo
 
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk
 from personalscraper.app.maintenance.registry import REGISTRY, MaintenanceAction
 from personalscraper.app.maintenance.runner import _DRY_RUN_STYLE
+from personalscraper.cli_helpers import _resolve_category
 from personalscraper.cli_helpers.write_hold import write_hold
 from personalscraper.cli_state import state
+from personalscraper.i18n import t
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -113,6 +115,53 @@ def typed_options(action: MaintenanceAction, callback: Callable[..., Any], param
     return typed
 
 
+#: The parameters that say whether the command writes: the queued request restates them itself (the runner
+#: adds ``--apply``, and ``--fix`` for ``library-validate``), so they are carried whatever the registry lists.
+_WRITING_FLAGS: Final = frozenset({"dry_run", "apply"})
+
+#: The flags that turn a typed command into its trial: what the command is called with to validate its arguments.
+_TRIAL_FLAGS: Final = {"dry_run": True, "apply": False, "fix": False}
+
+
+def _uncarried(action: MaintenanceAction, callback: Callable[..., Any], params: Mapping[str, Any]) -> str | None:
+    """The first typed flag a queued request would drop.
+
+    A request carries the options the registry declares and nothing else, so a flag outside them (``--interactive``,
+    ``--db``, ``--config``, the purge flags) typed beside a supervisor would be silently lost and the run would
+    differ from what was asked.
+
+    Args:
+        action: The registry's entry of the command.
+        callback: The command's function.
+        params: The command's parameters as Typer parsed them.
+
+    Returns:
+        The flag's name without its dashes, or ``None`` when every typed parameter is carried.
+    """
+    declared = _option_params(callback)
+    carried = _WRITING_FLAGS | {declared[option.name][0] for option in action.options if option.name in declared}
+    if action.id == "library-validate":
+        carried = carried | {"fix"}
+    flags = {name: flag for flag, (name, _default) in declared.items()}
+    for name, parameter in inspect.signature(callback).parameters.items():
+        if name in carried or name not in params or name == "ctx":
+            continue
+        default = (
+            parameter.default.default
+            if isinstance(parameter.default, (OptionInfo, ArgumentInfo))
+            else parameter.default
+        )
+        value = params[name]
+        if isinstance(value, Enum):
+            value = value.value
+        if isinstance(default, Enum):
+            default = default.value
+        if value == default or (value in (None, False) and default in (None, False)):
+            continue
+        return flags.get(name, name.replace("_", "-"))
+    return None
+
+
 def _asking(
     action: MaintenanceAction, callback: Callable[..., Any], params: Mapping[str, Any], config: Config, console: Console
 ) -> Callable[[], int] | None:
@@ -131,6 +180,19 @@ def _asking(
     listed = CATALOGUE.get(action.id)
     if listed is None or listed.risk is ActionRisk.RO:
         return None
+    dropped = _uncarried(action, callback, params)
+    if dropped is not None:
+
+        def refuse_flag() -> int:
+            """Say which typed flag a request cannot carry, and end the command.
+
+            Returns:
+                ``1``.
+            """
+            console.print("[red]" + t("cli_core.write_hold.refused_flag", command=action.id, flag=dropped) + "[/red]")
+            return 1
+
+        return refuse_flag
     options = typed_options(action, callback, params)
 
     def ask_and_follow() -> int:
@@ -149,6 +211,55 @@ def _asking(
             services.close()
 
     return ask_and_follow
+
+
+def _ruled_out(action: MaintenanceAction, callback: Callable[..., Any], params: Mapping[str, Any]) -> bool:
+    """Whether a typed value is one the registry rules out (an enum option outside its values).
+
+    Args:
+        action: The registry's entry of the command.
+        callback: The command's function.
+        params: The command's parameters as Typer parsed them.
+
+    Returns:
+        ``True`` when one enum option holds a value outside its set; a list-valued option is read item by item.
+    """
+    declared = _option_params(callback)
+    for option in action.options:
+        if option.type != "enum" or not option.enum_values or option.name not in declared:
+            continue
+        value = params.get(declared[option.name][0])
+        for item in value if isinstance(value, (list, tuple)) else [value]:
+            item = item.value if isinstance(item, Enum) else item
+            if item is not None and item not in option.enum_values:
+                return True
+    return False
+
+
+def _refuse_invalid(
+    action: MaintenanceAction, callback: Callable[..., Any], args: tuple[Any, ...], kwargs: Mapping[str, Any]
+) -> None:
+    """Let the command refuse its own argument before anything is claimed or queued.
+
+    The guard is entered only for a real write: an argument the command refuses takes nothing (DESIGN § 2.5), where
+    a claim would hold the lease for nothing and a queued request would fail in its child. A category the
+    configuration does not know is refused here, as the command refuses it. A value the registry rules out is handed
+    to the command as a dry run: it validates its arguments first and refuses with its own sentence, and nothing
+    writes. Should it accept the value (the registry is the stricter), the real run goes on under the guard.
+
+    Args:
+        action: The registry's entry of the command.
+        callback: The command's function.
+        args: The command's positional arguments (the Typer context first).
+        kwargs: The command's parameters as Typer parsed them.
+    """
+    ctx = args[0] if args else kwargs["ctx"]
+    if kwargs.get("category") is not None:
+        _resolve_category(ctx, kwargs["category"])
+    if action.dry_run != "supported" or not _ruled_out(action, callback, kwargs):
+        return
+    probe = {**kwargs, **{name: value for name, value in _TRIAL_FLAGS.items() if name in kwargs}}
+    callback(*args, **probe)
 
 
 def _guarded(action: MaintenanceAction, callback: Callable[..., Any]) -> Callable[..., Any]:
@@ -176,6 +287,7 @@ def _guarded(action: MaintenanceAction, callback: Callable[..., Any]) -> Callabl
         if not typed_for_real(action, kwargs):
             return callback(*args, **kwargs)
         ctx = args[0] if args else kwargs["ctx"]  # every catalogue command takes the Typer context first
+        _refuse_invalid(action, callback, args, kwargs)
         config = ctx.obj.config
         console = state["console"]
         busy = LIBRARY_BUSY_EXIT if action.id.startswith("library-") else 1
