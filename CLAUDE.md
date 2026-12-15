@@ -9,8 +9,8 @@ junk, scraped for metadata (TMDB/TVDB, MediaElch as manual fallback), then moved
 storage on one of the configured disks. Package `personalscraper`; CLI `torrentmate` (alias
 `personalscraper`), same Typer app. All storage paths, the staging layout and the categories are
 config-driven, never hardcoded (`personalscraper init-config` seeds `config/` from
-`config.example/`). Layout: `docs/production/config-overlay-layout.md`; module map:
-`docs/production/architecture.md`.
+`config.example/`). Layout: `docs/reference/config-overlay-layout.md`; module map:
+`docs/reference/architecture.md`.
 
 ## Setup (per clone)
 
@@ -131,7 +131,7 @@ pull request touching the maquette), not on this machine. `make harness` runs th
 The operator writes French or English — answer in French when he writes French. Everything
 durable is English (code, comments, docstrings, maquette and harness sources, `docs/`, `BUGS.md`,
 `IMPLEMENTATION.md`, this file), except his two documents, `docs/reference/product-intent.md` and
-`docs/reference/operator-method.md`, and the frozen `docs/production/`. Never mix languages in a
+and `docs/reference/operator-method.md`. Never mix languages in a
 document; French inside an English one only quotes UI copy, media titles or the operator verbatim.
 
 - The code has no French and no interface text. Names are English everywhere (identifiers, CSS
@@ -151,13 +151,14 @@ document; French inside an English one only quotes UI copy, media titles or the 
   the existing folder, replacing any that exist. New media go to the disk with the most free space.
 - **Web environments** — three environments, each with its own config overlay, `.env`, data dir
   (`library-<env>.db`, `acquire-<env>.db`, `app-<env>.db`), disks, staging and download roots, qBittorrent
-  category and tags, Redis stream, Plex sections and PM2 supervisor: prod `~/deploy/torrentmate` (tracks
-  `prod`, 8710, `~/.torrentmate/config`), preprod `~/staging/torrentmate` (tracks `staging`, 8711,
-  `config-staging`, `PERSONALSCRAPER_ENV=staging`), dev tm-design (`config-dev`, `PERSONALSCRAPER_ENV=dev`).
+  category and tags, Redis stream, Plex sections and PM2 supervisor: prod `~/deploy/torrentmate-app` (tracks
+  `prod`, 8710, `~/.torrentmate/config-prod`, `PERSONALSCRAPER_ENV=prod`), preprod `~/staging/torrentmate` (tracks
+  `staging`, 8711, `config-staging`, `PERSONALSCRAPER_ENV=staging`), dev tm-design (`config-dev`,
+  `PERSONALSCRAPER_ENV=dev`).
   Every action runs in each of them: delete, add, pipelines, purge (operator, 2026-12-12). A sandbox (preprod,
   dev) stays inside its own marked roots (`conf/isolation.py`, `conf/sandbox_guard.py`); it shares prod's
   qBittorrent instance (its own category), Plex server (its own sections, never the server-wide bundle clean)
-  and tracker accounts. Topology and deploy: `docs/production/web-ui.md` (v0, frozen).
+  and tracker accounts. Topology, deploy and the way back: `docs/reference/operations.md`.
 - **Web invariants (tests enforce)** — every mutating endpoint is typed (Pydantic `response_model`; a route
   change ⇒ `make openapi` and commit the generated `frontend/openapi.json` and `contract/openapi.generated.json`;
   v0's `require_not_staging` stays, inert: no app sets `PERSONALSCRAPER_WEB_ROLE`); the
@@ -168,32 +169,32 @@ document; French inside an English one only quotes UI copy, media titles or the 
 
 ## Reference index (lazy-load)
 
-`docs/production/` describes the version in production, frozen until the switchover;
-`docs/reference/` describes the next version or what is true whatever the version. History is
-git: a path cited `path@sha` is read with `git show sha:path`.
+`docs/reference/` describes the version in production and the next one. History is
+git: a path cited `path@sha` is read with `git show sha:path`; the v0 documents that `docs/production/`
+held are read at `a50cf558d` (`git show a50cf558d:docs/production/<file>`).
 
 | Topic | Read |
 | --- | --- |
 | The method | `docs/reference/method.md` |
-| CLI, scheduling (PM2 crons), make targets | `docs/production/commands.md` |
-| Disks, NTFS/macFUSE, rsync, move rules detail | `docs/production/storage.md` |
-| Module map, api/ contracts | `docs/production/architecture.md` |
+| CLI, job→command table, make targets | `docs/reference/commands.md` |
+| Disks, NTFS/macFUSE, rsync, move rules detail | `docs/reference/storage.md` |
+| Module map, api/ contracts | `docs/reference/architecture.md` |
 | Media folder naming, episode patterns | `docs/reference/naming.md` |
 | Tests, markers, golden files, feature map | `docs/reference/testing.md` |
-| TMDB/TVDB, NFO, artwork | `docs/production/scraping.md` |
+| TMDB/TVDB, NFO, artwork | `docs/reference/scraping.md` |
 | Library gotchas (rapidfuzz, tenacity, structlog…) | `docs/reference/libraries.md` |
-| Circuit breaker, dispatch/verify internals | `docs/production/pipeline-internals.md` |
-| Event bus | `docs/production/event-bus.md` |
-| Logging | `docs/production/logging.md` |
-| Trailers | `docs/production/trailers.md` |
-| Indexer, JSON column shapes | `docs/production/indexer.md`, `docs/production/indexer-json-shapes.md` |
-| Cross-provider IDs, ratings | `docs/production/external-ids-flow.md` |
+| Circuit breaker, dispatch/verify internals | `docs/reference/pipeline-internals.md` |
+| Event bus | `docs/reference/event-bus.md` |
+| Logging | `docs/reference/logging.md` |
+| Trailers | `docs/reference/trailers.md` |
+| Indexer, JSON column shapes | `docs/reference/indexer.md`, `docs/reference/indexer-json-shapes.md` |
+| Cross-provider IDs, ratings | `docs/reference/external-ids-flow.md` |
 | Providers and clients | `docs/reference/<provider>-api.md` (tmdb, tvdb, omdb, trakt, qbittorrent, transmission, c411, plex, healthchecks, ffprobe) |
-| Insights | `docs/production/insights.md` |
-| Maintenance ops | `docs/production/maintenance.md` |
-| Config overlay | `docs/production/config-overlay-layout.md` |
-| Post-merge operator checklist | `docs/production/runbook-post-merge.md` |
-| Web UI in production | `docs/production/web-ui.md` |
+| Insights | `docs/reference/insights.md` |
+| Maintenance ops | `docs/reference/maintenance.md` |
+| Config overlay, every config key and environment variable | `docs/reference/config-overlay-layout.md`, `docs/reference/CONFIGURATION.md` |
+| Environments, deploy, the way back, monitoring | `docs/reference/operations.md` |
+| Installation, user manual | `docs/reference/INSTALLATION.md`, `docs/reference/MANUAL.md` |
 | Constitution and its surface map | `docs/reference/product-intent.md`, `docs/reference/product-intent-map.md` |
 | Maquette (prototype reference) | `webui/README.md` |
 | Frontend target and lots | `docs/reference/frontend-architecture.md` |

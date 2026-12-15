@@ -133,7 +133,7 @@
     {
       "anchor": "acquire-subsystem",
       "category": "documentation_only",
-      "reason": "solidify P13.1 — chapter head for the acquire/ lobe (role, boundaries, store, events; condensed from grab-core.md). The behavior is covered by the tests/acquire/ suite; the chapter itself is a structural module-map reference, not a single-function contract.",
+      "reason": "solidify P13.1 — chapter head for the acquire/ lobe (role, boundaries, store, events; condensed from grab-core.md@a50cf558d). The behavior is covered by the tests/acquire/ suite; the chapter itself is a structural module-map reference, not a single-function contract.",
       "expires": "2028-07-17"
     },
     {

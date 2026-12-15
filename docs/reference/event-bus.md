@@ -274,6 +274,27 @@ The interface's live feed is not a subscriber of the web process's bus: a proces
 relay (`app/relay.py`) reads the stream and fans the envelopes out to the WebSocket clients, with the stream id as the
 reconnect cursor, so a client that reconnects replays what it missed.
 
+### The WebSocket protocol
+
+The interface opens `/api/v1/events` (`http_v1/routes/events.py`); the one protocol it speaks:
+
+1. A handshake from another origin is closed `1008` before the socket opens: a browser sends the cookie to a sibling
+   subdomain.
+2. The server **accepts first**, then reads the session cookie. A refused session therefore arrives as a close with the
+   custom code **`4401`** on an open socket; closing before the accept would give a browser an opaque `1006` and no way to
+   tell a sign-out from a network failure.
+3. The first message is `{"type": "ws.hello", "data": {"build_commit": …, "last_id": …}}`: the commit the server booted
+   with (the interface compares it with its own build and updates itself on a difference) and the stream's newest entry. A
+   client holding no cursor adopts that `last_id`, so a reconnection before any event still reads the gap.
+4. The entries after the client's `?last_id=` (an exclusive lower bound, a stream id) are replayed under the same rights as
+   live delivery, then live events follow, each as `{"id": <stream id>, "type": …, "data": …}`.
+5. A `{"type": "ws.ping"}` is sent at a fixed interval to every socket whose session lives; a socket whose session has
+   ended is closed `4401`, one whose session cannot be read `1011`. What a client sends is read and ignored.
+
+An event reaches an account only if its type is mapped to a right the account holds, or to a list of accounts it is on
+(`http_v1/event_rights.py`); a type with no mapping reaches nobody. Rights are checked again at every delivery, so a right
+withdrawn stops the feed at once.
+
 ## Writing a new event
 
 1. **Pick the module.** A domain event lives in its domain's `events.py`; a pipeline-wide one in `pipeline_events.py`; an

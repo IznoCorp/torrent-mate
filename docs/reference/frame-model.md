@@ -311,7 +311,7 @@ platform entry points (share target, link handling).
 *Where it lives.* `app/` for registration, update discipline and the queue; the worker source
 beside `index.html`; the manifest and the worker route in `serve.py` until switchover.
 *What it owns.* The cached SHELL — the document, the bundles, the icons, the fonts — and nothing
-under `/api/` or the stream (`NetworkOnly`, as `web-ui.md` § PWA has it); the update discipline
+under `/api/` or the stream (`NetworkOnly`, as `docs/production/web-ui.md@a50cf558d` § PWA has it); the update discipline
 (`registerType: 'prompt'`, check on load / visibility / 15 min, one reload). **L11 changed the
 SIGNAL and the ORDER, and both are recorded where they were decided**: the comparison is
 `/build.json` against a build identity baked into the bundle, never `/api/version` — the mock layer

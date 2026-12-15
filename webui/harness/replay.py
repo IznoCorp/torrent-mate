@@ -39,7 +39,7 @@ WHAT IT DOES NOT READ, said before what it does:
   - It does not read the DRAWN states. R92 reads those, by their text and their
     control. A condition string is not a surface.
   - It does not read a real network. The transport is a fake obeying
-    `web-ui.md` § WebSocket Protocol; what a real socket does with proxies,
+    `docs/reference/event-bus.md` § The WebSocket protocol; what a real socket does with proxies,
     sleep and captive portals is outside every measurement here.
 """
 import asyncio

@@ -38,7 +38,7 @@ WHAT THIS RULE HOLDS, and each hold answers one line of the lot's « Done when �
                 flight. Until this hold existed, that line could be deleted and
                 every gate stayed green — including the oracle, which is the
                 instrument the line changes.
-  the stream    the event stream obeys `web-ui.md` § WebSocket Protocol: one
+  the stream    the event stream obeys `docs/reference/event-bus.md` § The WebSocket protocol: one
                 hello and it is FIRST; a refused session is ACCEPTED and then
                 closed `4401`, in that order, because closing before accept
                 gives a browser an opaque `1006` and makes the client's

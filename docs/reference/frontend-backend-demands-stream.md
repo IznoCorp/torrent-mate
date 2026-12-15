@@ -12,7 +12,7 @@ no demands, which is why this file exists beside it rather than as a section ins
 is frozen. What this file is for is that the specification arrives as a diff rather than a
 blank page.
 
-**The protocol as it stands** is `docs/reference/web-ui.md` § WebSocket Protocol, and L10
+**The protocol as it stands** is `docs/reference/event-bus.md` § The WebSocket protocol, and L10
 implements against it exactly: accept-then-close `4401`, one `ws.hello` carrying
 `build_commit`, `{id, type, data}` per event, `ws.ping` after 30 s of silence, and replay
 from `?last_id=` with an exclusive lower bound. v1's `ws.hello` also carries `last_id`, the
