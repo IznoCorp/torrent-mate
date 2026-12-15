@@ -71,7 +71,7 @@
     }
   },
   "supervise": {
-    "help": "Démarre le superviseur : le seul processus qui lance les exécutions du pipeline et les re-scrapes demandés.\n\nTient le bail de l'environnement, lance la tête de la file dans un worker détaché quand\nrien ne tourne et que pipeline.lock est libre, règle chaque worker d'après son code de sortie\nou son battement, et fait tourner le sondage du watcher, dont les exécutions automatiques\nrejoignent la même file.\n\nTourne jusqu'à SIGTERM ou SIGINT ; un arrêt propre libère le bail.",
+    "help": "Démarre le superviseur : le seul processus qui lance les exécutions du pipeline et les re-scrapes demandés.\n\nTient le bail de l'environnement, lance la tête de la file dans un worker détaché quand\nsa voie a de la place et qu'aucun verrou d'élément n'est tenu, règle chaque worker d'après son code de sortie\nou son battement, et fait tourner le sondage du watcher, dont les exécutions automatiques\nrejoignent la même file.\n\nTourne jusqu'à SIGTERM ou SIGINT ; un arrêt propre libère le bail.",
     "started": "Superviseur démarré (pid {{pid}}).",
     "no_client": "Aucun client torrent actif : le watcher est au repos, les exécutions demandées sont toujours lancées.",
     "stopped": "Superviseur arrêté ; bail libéré.",
@@ -193,10 +193,10 @@
       "help": "Récupère les métadonnées et les visuels depuis TMDB/TVDB."
     },
     "verify": {
-      "help": "Vérifie et qualifie les médias récupérés avant le dispatch.\n\nLe listing ``--list-checks`` et la validation d'un ``--check`` inconnu s'exécutent\n{{marker}}avant{{marker}} tout échafaudage de verrou/journal — un simple listing ou une erreur d'argument\nne doit ni prendre ``pipeline.lock`` ni écrire une ligne ``pipeline_run``. Une fois\nles arguments acceptés, le vrai travail s'exécute dans l'échafaudage partagé\n:func:`~personalscraper.cli_helpers.boundary` via\n:func:`_verify_run`."
+      "help": "Vérifie et qualifie les médias récupérés avant le dispatch.\n\nLe listing ``--list-checks`` et la validation d'un ``--check`` inconnu s'exécutent\n{{marker}}avant{{marker}} tout échafaudage de verrou/journal — un simple listing ou une erreur d'argument\nne doit ni prendre le droit d'écrire ni écrire une ligne ``pipeline_run``. Une fois\nles arguments acceptés, le vrai travail s'exécute dans l'échafaudage partagé\n:func:`~personalscraper.cli_helpers.boundary` via\n:func:`_verify_run`."
     },
     "enforce": {
-      "help": "Applique les conventions du transit : assainit les noms de fichiers, valide la structure, vérifie la cohérence.\n\n``--list-checks`` et la validation d'un ``--check`` inconnu s'exécutent {{marker}}avant{{marker}} l'échafaudage\nde verrou/journal (ils ne doivent ni prendre ``pipeline.lock`` ni journaliser une\nexécution) ; le chemin à arguments acceptés exécute le vrai travail dans l'échafaudage\npartagé :func:`~personalscraper.cli_helpers.boundary` via :func:`_enforce_run`."
+      "help": "Applique les conventions du transit : assainit les noms de fichiers, valide la structure, vérifie la cohérence.\n\n``--list-checks`` et la validation d'un ``--check`` inconnu s'exécutent {{marker}}avant{{marker}} l'échafaudage\nde verrou/journal (ils ne doivent ni prendre le droit d'écrire ni journaliser une\nexécution) ; le chemin à arguments acceptés exécute le vrai travail dans l'échafaudage\npartagé :func:`~personalscraper.cli_helpers.boundary` via :func:`_enforce_run`."
     },
     "dispatch": {
       "help": "Déplace les médias vers les disques de stockage."

@@ -71,7 +71,7 @@
     }
   },
   "supervise": {
-    "help": "Start the supervisor: the one process that starts the asked pipeline runs and rescrapes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nnothing runs and pipeline.lock is free, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
+    "help": "Start the supervisor: the one process that starts the asked pipeline runs and rescrapes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nits lane has room and no item lock is held, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
     "started": "Supervisor started (pid {{pid}}).",
     "no_client": "No active torrent client: the watcher is idle, asked runs are still started.",
     "stopped": "Supervisor stopped; lease released.",
@@ -193,10 +193,10 @@
       "help": "Scrape metadata and artwork from TMDB/TVDB."
     },
     "verify": {
-      "help": "Verify and qualify scraped media before dispatch.\n\nThe ``--list-checks`` listing and the unknown-``--check`` validation run\n{{marker}}before{{marker}} any lock/journal scaffold — a pure listing or an argument error\nmust not take ``pipeline.lock`` nor write a ``pipeline_run`` row. Only once\nthe arguments are accepted does the real work run inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via\n:func:`_verify_run`."
+      "help": "Verify and qualify scraped media before dispatch.\n\nThe ``--list-checks`` listing and the unknown-``--check`` validation run\n{{marker}}before{{marker}} any lock/journal scaffold — a pure listing or an argument error\nmust not hold the right to write nor write a ``pipeline_run`` row. Only once\nthe arguments are accepted does the real work run inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via\n:func:`_verify_run`."
     },
     "enforce": {
-      "help": "Enforce staging conventions: sanitize filenames, validate structure, check coherence.\n\n``--list-checks`` and the unknown-``--check`` validation run {{marker}}before{{marker}} the\nlock/journal scaffold (they must not take ``pipeline.lock`` nor journal a\nrun); the accepted-argument path runs the real work inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via :func:`_enforce_run`."
+      "help": "Enforce staging conventions: sanitize filenames, validate structure, check coherence.\n\n``--list-checks`` and the unknown-``--check`` validation run {{marker}}before{{marker}} the\nlock/journal scaffold (they must not hold the right to write nor journal a\nrun); the accepted-argument path runs the real work inside the shared\n:func:`~personalscraper.cli_helpers.boundary` scaffold via :func:`_enforce_run`."
     },
     "dispatch": {
       "help": "Move media to storage disks."
