@@ -74,7 +74,7 @@ pull request touching the maquette), not on this machine. `make harness` runs th
 - qBittorrent: NEVER enable « Bypass authentication for clients on localhost » (nor any whitelist
   variant) — behind the reverse proxy it exposes the WebUI to the Internet (`docs/reference/qbittorrent-api.md`).
 - NEVER start a server on 8710/8711 (Caddy routes `tm.`/`tm-staging.` there), nor on 8712/8899 by
-  hand (design host, harness host). Test the frontend via `tm-staging.iznogoudatall.xyz` / `tm-design`.
+  hand (design host, harness host). Test the frontend on the preprod (`tm-staging`) or `tm-design`.
 - A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget`
   prints it); `make test` and `run.sh` default to half the processors. The harness writes its
   profiles, served copy and logs on `/Volumes/TMScratch` when it is mounted. Kill what you start,
@@ -131,7 +131,7 @@ pull request touching the maquette), not on this machine. `make harness` runs th
 The operator writes French or English — answer in French when he writes French. Everything
 durable is English (code, comments, docstrings, maquette and harness sources, `docs/`, `BUGS.md`,
 `IMPLEMENTATION.md`, this file), except his two documents, `docs/reference/product-intent.md` and
-and `docs/reference/operator-method.md`. Never mix languages in a
+`docs/reference/operator-method.md`. Never mix languages in a
 document; French inside an English one only quotes UI copy, media titles or the operator verbatim.
 
 - The code has no French and no interface text. Names are English everywhere (identifiers, CSS

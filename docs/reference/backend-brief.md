@@ -147,7 +147,7 @@ engine. The cross-cutting divergences come first because every domain carries th
 | `createRole`, `updateRole`, `deleteRole` | new | ordinary roles: name, rights; refuses the last-Admin demotion and any escalation (a non-Admin manager grants only a SUBSET of its own role's rights) server-side; a role is created under the name TYPED — a blank one refused `role.name_required`, one another role carries `role.name_taken` (today's `createRole` stores a blank name as none) — and deleted only when no account holds it (`role.in_use`) and no newcomer starts on it (`role.default`, ruling A), never Admin's (the operator, 2026-10-04) | §17 | L18 H; Rd 9 Q14 |
 | the authorisation | engine | ONE path: rights from the role, Admin bypassing; membership in `requesters` for « ses propres acquisitions »; refused with `403 Problem` when forced, on VIEWS too | §17, NE-DOIT-PAS-7 | arch § 2; X6 |
 | a role that opens no page | engine | the entry page is a dedicated route, never a refusal at sign-in | ruling 22 | arch § 2 |
-| existing acquisitions | data | attributed to the Plex server's owner account (Izno); a direct qBittorrent add the same, reassignable | ruling 9 | arch § 2 |
+| existing acquisitions | data | attributed to the Plex server's owner account; a direct qBittorrent add the same, reassignable | ruling 9 | arch § 2 |
 
 ### 1.5 Système, Maintenance, Réglages
 
@@ -321,7 +321,7 @@ Paths are under `personalscraper/`. The verdict is his four words: **adapt** (sa
 - **The reprise** (§ 5 Q3, its route ruled by § 5 Q12): the tool calls the application layer's services IN-PROCESS,
   with the same validations as the API — no import route outside the contract, nothing copied table to table. It
   keeps the intent of « automatisée par l'API » (operator, 09-27 orientation); the letter is replaced. Existing
-  follows are attributed to the Plex server's owner account (Izno, ruling 9).
+  follows are attributed to the Plex server's owner account (ruling 9).
 - **No back-compatibility.** Migrations restart from a new baseline per store; the old migration chains are
   archived with `frontend/src` at the switchover. Until then, an engine migration that production runs is ADDITIVE
   (a column, a table), arrives with its regression test seen red, and runs on preprod before prod.
@@ -448,7 +448,7 @@ destructive journal. Three tables move out of `library.db`; `app.db` is one more
   tu as raison, la staging range en prod »), so the disks are scanned once. **SUPERSEDED 2026-10-02 by Q13**:
   preprod files into its own disks and keeps its own index; every store, the index included, is per environment.
 
-**Q3 — What the reprise carries. A.** The operator's intent and debts: the follows (attributed to Izno) with their
+**Q3 — What the reprise carries. A.** The operator's intent and debts: the follows (attributed to the owner account) with their
 quality profiles, the open and `abandoned` wanted rows with their tried releases (so a bad release is never grabbed
 again), the seed obligations and ratio states, the cross-seed history (seeding the pair states), the destructive
 journal. The index is REBUILT by a full scan; run history, settled decisions and past journeys start empty. *Cost*:
