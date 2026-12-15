@@ -4,7 +4,7 @@ Every JSON column in the indexer schema (DESIGN §6.5) has a Pydantic
 shape model in `personalscraper/indexer/schema.py`. This document provides
 the canonical shape and a concrete example for each column.
 
-> **Validation status (2026-05):** `ArtworkInventory` is the only model
+> **Validation status:** `ArtworkInventory` is the only model
 > that is genuinely instantiated at write time. The write sites are
 > `personalscraper/indexer/scanner/_modes/_item_stage.py`
 > (`_artwork_inventory_movie` / `_artwork_inventory_tvshow`, used during the
@@ -132,7 +132,7 @@ Apply function: `_apply_trailer_download` — UPSERTs
 {
   "disk_id": 1,
   "rel_path": "films/Inception (2010)/Trailers/Inception (2010)-trailer.mp4",
-  "trailer_path": "/Volumes/Disk1/medias/films/Inception (2010)/Trailers/Inception (2010)-trailer.mp4"
+  "trailer_path": "/path/to/drive_a/films/Inception (2010)/Trailers/Inception (2010)-trailer.mp4"
 }
 ```
 
@@ -216,7 +216,7 @@ forward-compatible.
 **Shape model (documentation only)**: `ScanStats`
 (`personalscraper/indexer/schema.py`). The runtime serialises a raw
 `dict[str, int]` directly via `json.dumps` in
-`personalscraper/indexer/scanner/__init__.py` (around the
+`personalscraper/indexer/scanner/_scan_orchestrator.py` (the
 `UPDATE scan_run SET stats_json` writes); the `ScanStats` Pydantic
 class is documentation, not enforcement.
 
@@ -263,14 +263,16 @@ Notes:
 (`personalscraper/indexer/schema.py`). Permissive (`extra="allow"`),
 not instantiated by the runtime.
 
-**Current writers:** the only `insert_scan_event` call site today is
-`personalscraper/indexer/scanner/__init__.py` (~L189), which writes one
-row per scanned disk with `event = "indexer.scan.disk_done"`.
+**Current writers:** two call sites insert a `scan_event`. The scan orchestrator
+(`indexer/scanner/_scan_orchestrator.py`) writes one row per scanned disk with
+`event = "indexer.scan.disk_done"`, the payload below. The outbox drain (`indexer/outbox/_drain.py`) writes one row per
+applied operation with `event = "outbox.<op>"` (`outbox.move`, `outbox.nfo_write`, …) and a minimal payload:
+`disk_id`, `rel_path` and `filename` when the operation has them.
 
 ```json
 {
   "disk_id": 1,
-  "label": "Disk1",
+  "label": "drive_a",
   "files_visited": 3140,
   "dirs_visited": 122,
   "merkle_root": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
@@ -291,44 +293,35 @@ post-mortem.
 ## `deleted_item.payload_json`
 
 **Shape model (documentation only)**: `DeletedSnapshot`
-(`personalscraper/indexer/schema.py`). **WARNING**: the Pydantic model
-declares `kind: str` and `snapshot: dict` fields that do NOT match the
-runtime payload (which is a flat dict). `model_validate_json()` on a
-real row WILL fail. The model should be reconciled with the actual
-writer in `indexer/drift.py`. The runtime writer builds a flat dict
-with `json.dumps` directly.
+(`personalscraper/indexer/schema.py`). **Warning**: the Pydantic model declares
+`kind: str` and `snapshot: dict`, which do NOT match most runtime payloads, so `model_validate_json()` on a real row
+fails. Each writer builds its own dict with `json.dumps`; the `kind` and the `reason` are separate columns of the row.
 
-**Current writer:** the only `insert_deleted_item` call site today
-is the n-strikes file-level soft-delete in `indexer/drift.py:530`.
-`deleted_item` rows always have `kind = 'file'`; `kind = 'item'`
-and `kind = 'release'` are reserved for future tombstone writers
-(item-level soft delete is not implemented yet — see DESIGN §8.3).
+**Writers**, by `kind`:
 
-### `kind: "file"` — only kind currently written
+- `kind = 'file'`, reason set by the caller (the n-strikes soft-delete): `indexer/drift.py`, the soft-delete of a file
+  not seen for N scans. The payload is a **flat snapshot** of the `media_file` row:
 
-The payload is a **flat snapshot** (no `kind` wrapper, no `snapshot`
-sub-key — the columns of the deleted `media_file` row inlined):
+  ```json
+  {
+    "id": 305,
+    "path_id": 47,
+    "filename": "Inception (2010).mkv",
+    "oshash": "a3f2e1d0c9b8a7b6",
+    "size_bytes": 4294967296,
+    "mtime_ns": 1714300000000000000,
+    "miss_strikes": 3
+  }
+  ```
 
-```json
-{
-  "id": 305,
-  "path_id": 47,
-  "filename": "Inception (2010).mkv",
-  "oshash": "a3f2e1d0c9b8a7b6",
-  "size_bytes": 4294967296,
-  "mtime_ns": 1714300000000000000
-}
-```
-
-The deletion `reason` and `deleted_at` epoch are stored on the
-`deleted_item` row itself (separate columns), not in `payload_json`.
-
-### `kind: "item"`, `kind: "release"` — reserved
-
-Not currently written by any code path. When the item-level / release-
-level soft-delete worker lands the payload shape will be defined in a
-follow-up; do not rely on speculative shapes from earlier drafts of
-this document.
+- `kind = 'file'`, `reason = 'subtree_pruned'`: `indexer/repair.py`, when a repair prunes a directory subtree and
+  hard-deletes its file rows. The snapshot adds `release_id`, `disk_id` and `rel_path`, so that a prune that turns out
+  wrong can be read back.
+- `kind = 'item'`: a removed `media_item`. `phantom_rows.tombstone_item` (used by the phantom-row removal, the library
+  deletion in `indexer/deletion.py` and `library-dedup-titles`) writes a wrapper, `{"kind": "item", "snapshot":
+  {<columns of the row>}}`, with a caller reason such as `phantom_row_removed`. The ghost-item retirement
+  (`indexer/ghost_items.py`, `reason = 'dispatch_path_gone'`) writes the row's columns **flat**, plus `dispatch_path`.
+- `kind = 'release'` is reserved: no code path writes it.
 
 ---
 
@@ -337,7 +330,7 @@ this document.
 **Pydantic model**: `DecisionCandidate`
 (`personalscraper/scraper/decision_candidate.py`)
 
-Each `scrape_decision` row stores a top-5 scored-candidate snapshot in
+The `scrape_decision` table is in the environment's `app.db`, not in `library.db`. Each row stores a top-5 scored-candidate snapshot in
 `candidates_json`. The column is a JSON array where every element
 conforms to the `DecisionCandidate` model. Writers validate via
 `model_dump` / `model_validate` before persisting.
@@ -391,11 +384,11 @@ Notes:
 ## `scrape_decision.resolution_json`
 
 **Written by**: `DecisionWriter.resolve`
-(`personalscraper/scraper/decision_writer.py`)
+(`personalscraper/scraper/decision_writer.py`), and by the engine's own identification (`record_engine_match`, `via =
+"auto_match"`)
 
-Populated when the operator resolves a decision (web pick/search or CLI
-`scrape-resolve`). Stays `NULL` for `pending`, `dismissed`, and
-`superseded` rows.
+Populated when the operator resolves a decision (the interface's pick or search, or the CLI `scrape-resolve`). Stays
+`NULL` for `pending`, `dismissed` and `superseded` rows; an engine-settled row keeps its choice here.
 
 ```json
 {
@@ -409,12 +402,12 @@ Populated when the operator resolves a decision (web pick/search or CLI
 | ------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `provider`    | `"tmdb"` or `"tvdb"`            | The metadata provider chosen for the re-scrape.                                                                               |
 | `provider_id` | int                             | Numeric identifier assigned by the chosen provider.                                                                           |
-| `via`         | `"pick"` or `"search_override"` | `"pick"` when the operator selected an existing candidate; `"search_override"` when a live search returned a different match. |
+| `via`         | `"pick"`, `"search_override"` or `"auto_match"` | `"pick"` when the operator selected an existing candidate; `"search_override"` when a live search returned a different match; `"auto_match"` when the engine settled the match itself. |
 
 Notes:
 
 - This is a **flat dict** written via `json.dumps` — there is no Pydantic
-  model enforcing the shape at write time. The `DecisionDetail` Pydantic
-  response model (`personalscraper/web/models/decisions.py`) deserializes it
-  as `dict[str, Any] | None`.
-- `via` is informational only — the resolve machinery does not branch on it.
+  model enforcing the shape at write time. The interface's
+  response models (`personalscraper/http_v1/models/decisions.py`) read it as a choice with a `provider`, a
+  `provider_id` and a `via`.
+- `via` says how the choice was reached; the resolve machinery does not branch on it, and the interface reads it back.
