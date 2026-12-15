@@ -362,17 +362,17 @@ export function pipelineRoutes(): MockRoute[] {
     }),
     route("readLocks", GET, "/maintenance/locks", () => {
       const state = mockState();
-      // A STALE LOCK IS STILL A HELD ONE. The file is there; what is gone is
-      // the process that wrote it, which is the whole difference between « the
-      // pipeline is working » and « nothing is running and nothing can start ».
-      // A MAINTENANCE RUN HOLDS IT TOO: the lock is the pipeline's, and a
-      // maintenance command takes it for its whole run.
+      // A STALE WRITER IS NOT A HELD ONE, as the server answers it: the lease
+      // still names a process that is gone, so nothing is blocked and the
+      // supervisor settles it at its next pass. Its age is still given.
+      // A MAINTENANCE RUN HOLDS IT TOO: a maintenance command is the writer
+      // for its whole run.
       const maintenance = maintenanceInFlight(state);
-      const held = state.pipelineState !== IDLE || state.lockStale || maintenance !== undefined;
+      const held = !state.lockStale && (state.pipelineState !== IDLE || maintenance !== undefined);
       return {
         pipelineLock: {
           held,
-          ageS: held ? ageSince(state.pipelineSince ?? maintenance?.startedAt ?? null) : null,
+          ageS: held || state.lockStale ? ageSince(state.pipelineSince ?? maintenance?.startedAt ?? null) : null,
           stale: state.lockStale,
           pid: null,
           ...holderOf(state, held, maintenance),

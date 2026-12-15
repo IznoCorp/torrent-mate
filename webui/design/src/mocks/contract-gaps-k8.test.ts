@@ -178,6 +178,13 @@ describe("the lock names its holder (K8-G10)", () => {
     mockState().pipelineState = "running";
     expect(call("GET", "/maintenance/locks").payload.pipelineLock.holder).toBe("pipeline");
   });
+
+  it("answers a stale writer as the server does: stale, not held, nobody named", () => {
+    mockState().pipelineState = "running";
+    mockState().lockStale = true;
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock)
+      .toMatchObject({ held: false, stale: true, holder: null });
+  });
 });
 
 /** The digest `readSettings` answers for one file. */

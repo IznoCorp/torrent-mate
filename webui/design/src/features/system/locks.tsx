@@ -10,9 +10,10 @@
 // width is the rare resource. What is printed is the AGE, which is what the
 // operator decides on.
 //
-// AND THE REPAIR IS A PATH. A stale lock and a list of leftovers are repaired by
-// a Maintenance command, so this block offers the way there and no verb of its
-// own — the block that REPORTS is not the block that ACTS.
+// AND THE REPAIR IS NOT HERE. A stale writer is settled by the supervisor at
+// its next pass, and a list of leftovers by a Maintenance command, so this
+// block offers the way there and no verb of its own — the block that REPORTS
+// is not the block that ACTS.
 import { useTranslation } from "react-i18next";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Skeletons } from "../../ui/state-surfaces";
