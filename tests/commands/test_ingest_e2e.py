@@ -11,6 +11,7 @@ import importlib
 from unittest.mock import patch
 
 from personalscraper.models import StepReport
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -45,13 +46,11 @@ def test_ingest_help_exits_zero() -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_no_torrents(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """No completed torrents → zero ops, exit 0."""
@@ -66,13 +65,11 @@ def test_ingest_no_torrents(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_two_torrents_copied(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two completed torrents → both copied, summary printed."""
@@ -99,11 +96,9 @@ def test_ingest_two_torrents_copied(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold)
 def test_ingest_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Lock held → exit 1, friendly message, no traceback."""
@@ -117,13 +112,11 @@ def test_ingest_lock_contention(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_qbit_unreachable(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """run_ingest returns qBittorrent unreachable error → exit 0, errors in output."""
@@ -141,13 +134,11 @@ def test_ingest_qbit_unreachable(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_all_content_missing(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """All torrents have missing content → not a crash, errors in report."""
@@ -171,13 +162,11 @@ def test_ingest_all_content_missing(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two consecutive ingest calls exit 0, run_ingest called twice."""
@@ -197,13 +186,11 @@ def test_ingest_idempotent(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run flag is forwarded to run_ingest."""
@@ -221,13 +208,11 @@ def test_ingest_dry_run_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
@@ -241,13 +226,11 @@ def test_ingest_output_no_traceback(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.cli_helpers.run_ingest")
 def test_ingest_summary_always_printed(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Even on errors, the summary line is always printed (finally block)."""
@@ -265,11 +248,9 @@ def test_ingest_summary_always_printed(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 def test_ingest_emits_item_progressed_events(
     mock_lock,
-    mock_release,
     mock_settings,
     monkeypatch,
 ) -> None:

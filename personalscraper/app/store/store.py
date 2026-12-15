@@ -124,7 +124,7 @@ class AppStore:
                 apply_migrations(conn, _MIGRATIONS_DIR, error_factory=AppMigrationError)
 
             self._conn = conn
-            log.info("app.store.opened", db_path=str(self._db_path))
+            log.debug("app.store.opened", db_path=str(self._db_path))
             return conn
 
     @contextmanager
@@ -399,7 +399,7 @@ class AppStore:
             except Exception as exc:  # noqa: BLE001 — fail-soft close contract
                 log.warning("app.store.close_conn_failed", error=str(exc))
             self._conn = None
-            log.info("app.store.closed", db_path=str(self._db_path))
+            log.debug("app.store.closed", db_path=str(self._db_path))
 
 
 def build_app_store(config: Config) -> AppStore:

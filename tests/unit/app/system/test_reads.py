@@ -23,6 +23,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.hold import Writer
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
+    COMMAND_HOLDER,
     MaintenanceJob,
     RunKind,
     RunOptions,
@@ -666,6 +667,15 @@ def test_a_settled_run_holds_nothing(config: Config, store: AppStore, clock: _Cl
     assert store.runs.save(request)
 
     assert _reads(config, store, clock).locks().pipeline_lock == LockState()
+
+
+def test_a_hand_commands_lease_is_not_the_supervisor_up(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The System page reads the engine up only for a supervisor's lease."""
+    store.lease.claim(
+        os.getpid(), "host", clock.now, 60.0, lambda pid: True, holder_kind=COMMAND_HOLDER, holder_command="run"
+    )
+
+    assert _reads(config, store, clock)._supervisor_up(clock.now) is False
 
 
 @pytest.mark.parametrize(

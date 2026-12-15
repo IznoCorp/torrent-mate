@@ -746,6 +746,7 @@ def _run_maintenance_action(
             trigger=request.trigger.value,
             holds_lock=request.kind.lane is Lane.PIPELINE,
             asked_at=request.asked_at,
+            options=dict(job.options),
             on_child=on_child,
         )
     except ActionKilled:

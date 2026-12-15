@@ -20,6 +20,7 @@ from personalscraper.insights.models import (
 )
 from personalscraper.maintenance.rescraper import LibraryRescrapeResult
 from personalscraper.verify.library_checks import LibraryValidationResult
+from tests._doubles.write_hold import busy_hold, free_hold
 
 runner = CliRunner()
 
@@ -316,8 +317,7 @@ def _recorded_run_row() -> Iterator[list[str]]:
             return_value=TestLibraryRescrapeItem._result(1),
         ),
         patch("personalscraper.io_utils.write_json"),
-        patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-        patch("personalscraper.cli_helpers.release_lock"),
+        patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
     ):
         yield commands
 
@@ -343,7 +343,7 @@ class TestLibraryRescrape:
                 return_value=rresult,
             ),
             patch("personalscraper.io_utils.write_json"),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock") as mock_acquire,
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold) as mock_acquire,
         ):
             result = runner.invoke(app, ["library-rescrape", "--dry-run"])
         assert result.exit_code == 0
@@ -374,17 +374,16 @@ class TestLibraryRescrape:
                 return_value=rresult,
             ),
             patch("personalscraper.io_utils.write_json"),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True) as mock_acquire,
-            patch("personalscraper.cli_helpers.release_lock") as mock_release,
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold) as mock_acquire,
         ):
             result = runner.invoke(app, ["library-rescrape"])
         assert result.exit_code == 0
         mock_acquire.assert_called_once()
-        mock_release.assert_called_once()
+        assert mock_acquire.released == 1
 
     def test_live_lock_blocked_exits_3(self) -> None:
         """A non dry-run invocation exits 3 when the lock is held (§6 contract)."""
-        with patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=False):
+        with patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["library-rescrape"])
         assert result.exit_code == 3
         assert "Another instance" in result.output
@@ -398,8 +397,7 @@ class TestLibraryRescrape:
                 return_value=TestLibraryRescrapeItem._result(1),
             ) as mock_rescrape,
             patch("personalscraper.io_utils.write_json") as mock_write,
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-            patch("personalscraper.cli_helpers.release_lock"),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
         ):
             result = runner.invoke(app, ["library-rescrape", "--item-id", "7", "--only", "nfo", "--category", "movies"])
         assert result.exit_code == 0, result.output
@@ -456,8 +454,7 @@ class TestLibraryRescrapeItem:
                 return_value=self._result(1),
             ) as mock_rescrape,
             patch("personalscraper.io_utils.write_json"),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True) as mock_acquire,
-            patch("personalscraper.cli_helpers.release_lock") as mock_release,
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold) as mock_acquire,
         ):
             result = runner.invoke(app, ["library-rescrape-item", "--", "42"])
         assert result.exit_code == 0, result.output
@@ -465,7 +462,7 @@ class TestLibraryRescrapeItem:
         assert (kwargs["item_id"], kwargs["dry_run"]) == (42, False)
         assert (kwargs["disk_filter"], kwargs["category_filter"], kwargs["only"]) == (None, None, None)
         mock_acquire.assert_called_once()
-        mock_release.assert_called_once()
+        assert mock_acquire.released == 1
 
     def test_unresolved_item_exits_1(self, test_config) -> None:
         """An item id that resolves no candidate is reported and exits 1."""
@@ -476,8 +473,7 @@ class TestLibraryRescrapeItem:
                 return_value=self._result(0),
             ),
             patch("personalscraper.io_utils.write_json"),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-            patch("personalscraper.cli_helpers.release_lock"),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
         ):
             result = runner.invoke(app, ["library-rescrape-item", "42"])
         assert result.exit_code == 1
@@ -486,7 +482,7 @@ class TestLibraryRescrapeItem:
     def test_lock_blocked_exits_3(self, test_config) -> None:
         """A held lock exits 3, the code the maintenance runner re-queues on."""
         self._index(test_config)
-        with patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=False):
+        with patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["library-rescrape-item", "42"])
         assert result.exit_code == 3
 
@@ -509,8 +505,7 @@ class TestLibraryRescrapeItem:
                 "personalscraper.maintenance.rescraper.rescrape_library",
                 return_value=self._result(1),
             ),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-            patch("personalscraper.cli_helpers.release_lock"),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
         ):
             result = runner.invoke(app, ["library-rescrape-item", "42"])
         assert result.exit_code == 0, result.output

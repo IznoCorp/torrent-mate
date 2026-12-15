@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
+import socket
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +25,7 @@ from typing import Any
 import pytest
 import typer
 
+from personalscraper.app.store.store import AppStore
 from personalscraper.cli_helpers import CommandContext, boundary
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.core.event_bus import EventBus
@@ -44,6 +48,33 @@ def _fake_config(*, data_dir: Path, db_path: Path | None) -> SimpleNamespace:
 def _fake_ctx(config: SimpleNamespace) -> SimpleNamespace:
     """Build a fake Typer ``ctx`` whose ``ctx.obj.config`` is *config*."""
     return SimpleNamespace(obj=SimpleNamespace(config=config))
+
+
+def _stub_hold(monkeypatch: pytest.MonkeyPatch, *, busy: bool = False) -> tuple[list[tuple[str, Path]], list[str]]:
+    """Stand the write hold in the boundary down with one that records how it was entered and left.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+        busy: Whether the hold finds another writer (the command ends with the busy code).
+
+    Returns:
+        ``(entered, left)``: ``(command, data dir)`` at each entry, the command at each exit.
+    """
+    entered: list[tuple[str, Path]] = []
+    left: list[str] = []
+
+    @contextmanager
+    def fake(config, command, **kwargs):
+        if busy:
+            raise typer.Exit(kwargs.get("exit_busy", 1))
+        entered.append((command, config.paths.data_dir))
+        try:
+            yield
+        finally:
+            left.append(command)
+
+    monkeypatch.setattr(_BMOD, "write_hold", fake)
+    return entered, left
 
 
 @pytest.fixture(autouse=True)
@@ -169,10 +200,7 @@ def test_app_tier_yields_app_context_and_forwards_flags(tmp_path, monkeypatch):
 def test_lock_acquired_and_released_exactly_once_on_success(tmp_path, monkeypatch):
     """needs="app", lock=True: acquire + release each fire once with injected path."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    acquired: list[Path] = []
-    released: list[Path] = []
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: acquired.append(lock_file) or True)
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: released.append(lock_file))
+    entered, left = _stub_hold(monkeypatch)
 
     data_dir = tmp_path / ".data"
 
@@ -182,17 +210,14 @@ def test_lock_acquired_and_released_exactly_once_on_success(tmp_path, monkeypatc
 
     cmd(_fake_ctx(_fake_config(data_dir=data_dir, db_path=None)))
 
-    expected = data_dir / "pipeline.lock"
-    assert acquired == [expected]
-    assert released == [expected]
+    assert entered == [("cmd", data_dir)]
+    assert left == ["cmd"]
 
 
 def test_lock_released_exactly_once_on_exception(tmp_path, monkeypatch):
     """A raising body still releases the lock exactly once; the error propagates."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: True)
-    released: list[Path] = []
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: released.append(lock_file))
+    _entered, left = _stub_hold(monkeypatch)
 
     @boundary(needs="app", lock=True, journal=False, staging=False)
     def cmd(ctx, *, bundle: CommandContext) -> None:
@@ -201,15 +226,13 @@ def test_lock_released_exactly_once_on_exception(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="body boom"):
         cmd(_fake_ctx(_fake_config(data_dir=tmp_path / ".data", db_path=None)))
 
-    assert released == [tmp_path / ".data" / "pipeline.lock"]
+    assert left == ["cmd"]
 
 
 def test_lock_busy_raises_exit_1_and_never_releases(tmp_path, monkeypatch):
     """A lost lock race prints the busy message, raises Exit(1), never releases."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: False)
-    released: list[Path] = []
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: released.append(lock_file))
+    entered, left = _stub_hold(monkeypatch, busy=True)
     ran: list[bool] = []
 
     @boundary(needs="app", lock=True, journal=False, staging=False)
@@ -221,39 +244,89 @@ def test_lock_busy_raises_exit_1_and_never_releases(tmp_path, monkeypatch):
 
     assert excinfo.value.exit_code == 1
     assert ran == []  # body never ran
-    assert released == []  # nothing to release — lock was never acquired
+    assert (entered, left) == ([], [])  # nothing to release — the right to write was never held
 
 
 def test_readonly_tier_never_locks_even_with_lock_true(tmp_path, monkeypatch):
     """Read-only tiers never take pipeline.lock, regardless of the lock= flag."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    acquired: list[Path] = []
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: acquired.append(lock_file) or True)
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: None)
+    entered, _left = _stub_hold(monkeypatch)
 
     @boundary(needs="db-read", lock=True, journal=True, staging=False)
     def cmd(ctx, *, bundle: CommandContext) -> None:
         pass
 
     cmd(_fake_ctx(_fake_config(data_dir=tmp_path / ".data", db_path=None)))
-    assert acquired == []
+    assert entered == []
 
 
-def test_lock_end_to_end_creates_and_removes_lock_file(tmp_path, monkeypatch):
-    """With the REAL lock helpers, the lock file exists in-body and is gone after."""
+def test_lock_end_to_end_claims_and_gives_back_the_lease(tmp_path, monkeypatch):
+    """With the REAL guard, the command's lease is stored in-body and is gone after."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
     data_dir = tmp_path / ".data"
-    lock_file = data_dir / "pipeline.lock"
-    seen: dict[str, bool] = {}
+    seen: dict[str, str | None] = {}
 
     @boundary(needs="app", lock=True, journal=False, staging=False)
     def cmd(ctx, *, bundle: CommandContext) -> None:
-        seen["in_body"] = lock_file.exists()
+        store = AppStore(data_dir / "app.db")
+        try:
+            lease = store.lease.read()
+        finally:
+            store.close()
+        seen["in_body"] = None if lease is None else f"{lease.holder_kind}:{lease.holder_command}"
 
     cmd(_fake_ctx(_fake_config(data_dir=data_dir, db_path=None)))
 
-    assert seen["in_body"] is True  # held during the body
-    assert not lock_file.exists()  # released on exit
+    assert seen["in_body"] == "command:cmd"  # held during the body
+    store = AppStore(data_dir / "app.db")
+    try:
+        assert store.lease.read() is None  # released on exit
+    finally:
+        store.close()
+
+
+def _under_a_supervisor(data_dir: Path) -> None:
+    """Hold the lease as a running supervisor, in the store the guard reads.
+
+    Args:
+        data_dir: The configured data directory.
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    store = AppStore(data_dir / "app.db")
+    try:
+        claimed = store.lease.claim(os.getpid(), socket.gethostname(), time.time(), 3600.0, lambda _pid: True)
+        assert claimed is not None
+    finally:
+        store.close()
+
+
+def test_a_typed_step_under_a_live_supervisor_is_refused_and_its_dry_run_runs(tmp_path, monkeypatch, capsys):
+    """Q2: a real step beside a supervisor is refused naming ``run``, and its ``--dry-run`` runs holding nothing."""
+    monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    data_dir = tmp_path / ".data"
+    _under_a_supervisor(data_dir)
+    ran: list[bool] = []
+
+    @boundary(needs="app", lock=True, journal=False, staging=False)
+    def dispatch(ctx, *, bundle: CommandContext, dry_run: bool = False) -> None:
+        ran.append(dry_run)
+
+    config = _fake_config(data_dir=data_dir, db_path=None)
+    with pytest.raises(typer.Exit) as refused:
+        dispatch(_fake_ctx(config), dry_run=False)
+    assert (refused.value.exit_code, ran) == (1, [])
+    assert "`personalscraper run`" in " ".join(capsys.readouterr().out.split())
+
+    dispatch(_fake_ctx(config), dry_run=True)
+
+    assert ran == [True]
+    store = AppStore(data_dir / "app.db")
+    try:
+        lease = store.lease.read()
+    finally:
+        store.close()
+    assert lease is not None and lease.holder_kind == "supervisor"
 
 
 # --------------------------------------------------------------------------- #
@@ -264,8 +337,7 @@ def test_lock_end_to_end_creates_and_removes_lock_file(tmp_path, monkeypatch):
 def test_journal_opened_with_command_name(tmp_path, monkeypatch):
     """needs="app", journal=True: cli_step_journal opens with func name + dry_run."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: True)
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: None)
+    _stub_hold(monkeypatch)
     journal_calls: list[dict[str, Any]] = []
 
     @contextmanager
@@ -289,8 +361,7 @@ def test_journal_opened_with_command_name(tmp_path, monkeypatch):
 def test_journal_command_override(tmp_path, monkeypatch):
     """An explicit command= overrides the wrapped function name in the journal."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: True)
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: None)
+    _stub_hold(monkeypatch)
     names: list[str] = []
 
     @contextmanager
@@ -381,9 +452,7 @@ def test_lock_path_injected_config_not_reloaded(tmp_path, monkeypatch):
 def test_exit_code_propagates_unchanged(tmp_path, monkeypatch):
     """A typer.Exit raised in the body propagates with its code intact."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
-    monkeypatch.setattr(_BMOD, "acquire_pipeline_lock", lambda lock_file, _dir: True)
-    released: list[Path] = []
-    monkeypatch.setattr(_BMOD, "release_lock", lambda *, lock_file: released.append(lock_file))
+    _entered, left = _stub_hold(monkeypatch)
 
     @boundary(needs="app", lock=True, journal=False, staging=False)
     def cmd(ctx, *, bundle: CommandContext) -> None:
@@ -393,7 +462,7 @@ def test_exit_code_propagates_unchanged(tmp_path, monkeypatch):
         cmd(_fake_ctx(_fake_config(data_dir=tmp_path / ".data", db_path=None)))
 
     assert excinfo.value.exit_code == 2
-    assert released == [tmp_path / ".data" / "pipeline.lock"]  # still released
+    assert left == ["cmd"]  # still released
 
 
 def test_boundary_does_not_swallow_body_exceptions(tmp_path, monkeypatch):

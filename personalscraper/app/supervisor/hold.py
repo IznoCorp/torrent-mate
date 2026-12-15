@@ -15,11 +15,13 @@ readers that did not move (the item locks' own claim, the v0 reprise) are the on
 
 A maintenance request's worker may be killed outright while its command goes on: the request is then
 still a writer, alive while ``run_request.child_pid`` runs (DESIGN § 2.4); and a lease whose
-``run_lease.holder_kind`` is ``command`` is a hand command's.
+``run_lease.holder_kind`` is ``command`` is a hand command's, a writer to every process but its holder (the
+command's own deletion, run under the lease it holds, is not stopped by it).
 """
 
 from __future__ import annotations
 
+import os
 import socket
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -128,6 +130,19 @@ def _of_command(lease: Lease, now: float, pid_alive: Callable[[int], bool], this
     )
 
 
+def _held_by_this_process(lease: Lease, this_host: str) -> bool:
+    """Whether the lease is the one this very process holds.
+
+    Args:
+        lease: The lease, held by a command.
+        this_host: This machine.
+
+    Returns:
+        ``True`` when its holder is this process.
+    """
+    return lease.holder_host == this_host and lease.holder_pid == os.getpid()
+
+
 def file_writer(lock_file: Path) -> Writer | None:
     """The writer a ``pipeline.lock`` file is, while one stands (the transition: no file once its last holder goes).
 
@@ -190,7 +205,8 @@ def writer_of(
         holding first. ``None`` when nobody writes.
     """
     found = [_of_request(request, now, pid_alive) for request in requests if request.uid != but]
-    if lease is not None and lease.holder_kind == COMMAND:
+    # A hand command's own deletion runs under the lease the command holds: it is not its own writer.
+    if lease is not None and lease.holder_kind == COMMAND and not _held_by_this_process(lease, this_host):
         found.append(_of_command(lease, now, pid_alive, this_host))
     if lock_file is not None and (held := file_writer(lock_file)) is not None:
         found.append(held)

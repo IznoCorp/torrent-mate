@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from personalscraper.cli import app
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db
 from tests.fixtures.settings_stub import make_typed_settings_stub
 
@@ -38,12 +39,11 @@ def _step(name: str, success: int = 1) -> StepReport:
     )
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestVerifyCommand:
     """Tests for the `verify` Typer subcommand."""
 
-    def test_runs(self, _release, _acquire) -> None:
+    def test_runs(self, _hold) -> None:
         """Verify runs and prints summary line."""
         with patch(
             "personalscraper.verify.run.run_verify",
@@ -54,7 +54,7 @@ class TestVerifyCommand:
         assert "Verify" in result.output
         assert "ready for dispatch" in result.output
 
-    def test_dry_run_flag(self, _release, _acquire) -> None:
+    def test_dry_run_flag(self, _hold) -> None:
         """--dry-run is forwarded as dry_run=True."""
         with patch(
             "personalscraper.verify.run.run_verify",
@@ -65,7 +65,7 @@ class TestVerifyCommand:
         _, kwargs = mock_run.call_args
         assert kwargs["dry_run"] is True
 
-    def test_verbose_prints_details(self, _release, _acquire) -> None:
+    def test_verbose_prints_details(self, _hold) -> None:
         """Global --verbose flag triggers per-detail print branch."""
         with patch(
             "personalscraper.verify.run.run_verify",
@@ -81,18 +81,17 @@ class TestVerifyLockBlocked:
 
     def test_lock_blocked(self) -> None:
         """Lock contention exits 1."""
-        with patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False):
+        with patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["verify"])
         assert result.exit_code == 1
         assert "Another instance" in result.output
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestEnforceCommand:
     """Tests for the `enforce` Typer subcommand."""
 
-    def test_runs(self, _release, _acquire) -> None:
+    def test_runs(self, _hold) -> None:
         """Enforce runs and prints summary line."""
         with patch(
             "personalscraper.enforce.run.run_enforce",
@@ -102,7 +101,7 @@ class TestEnforceCommand:
         assert result.exit_code == 0
         assert "Enforce" in result.output
 
-    def test_dry_run_flag(self, _release, _acquire) -> None:
+    def test_dry_run_flag(self, _hold) -> None:
         """--dry-run is forwarded as dry_run=True."""
         with patch(
             "personalscraper.enforce.run.run_enforce",
@@ -113,7 +112,7 @@ class TestEnforceCommand:
         _, kwargs = mock_run.call_args
         assert kwargs["dry_run"] is True
 
-    def test_verbose(self, _release, _acquire) -> None:
+    def test_verbose(self, _hold) -> None:
         """--verbose prints detail lines."""
         with patch(
             "personalscraper.enforce.run.run_enforce",
@@ -129,17 +128,16 @@ class TestEnforceLockBlocked:
 
     def test_lock_blocked(self) -> None:
         """Lock contention exits 1."""
-        with patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False):
+        with patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["enforce"])
         assert result.exit_code == 1
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestDispatchCommand:
     """Tests for the `dispatch` Typer subcommand."""
 
-    def test_runs(self, _release, _acquire) -> None:
+    def test_runs(self, _hold) -> None:
         """Dispatch runs and prints summary line."""
         with patch(
             "personalscraper.dispatch.run.run_dispatch",
@@ -149,7 +147,7 @@ class TestDispatchCommand:
         assert result.exit_code == 0
         assert "Dispatch" in result.output
 
-    def test_dry_run_flag(self, _release, _acquire) -> None:
+    def test_dry_run_flag(self, _hold) -> None:
         """--dry-run is forwarded."""
         with patch(
             "personalscraper.dispatch.run.run_dispatch",
@@ -160,7 +158,7 @@ class TestDispatchCommand:
         _, kwargs = mock_run.call_args
         assert kwargs["dry_run"] is True
 
-    def test_verbose(self, _release, _acquire) -> None:
+    def test_verbose(self, _hold) -> None:
         """--verbose prints detail lines."""
         with patch(
             "personalscraper.dispatch.run.run_dispatch",
@@ -176,17 +174,16 @@ class TestDispatchLockBlocked:
 
     def test_lock_blocked(self) -> None:
         """Lock contention exits 1."""
-        with patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False):
+        with patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["dispatch"])
         assert result.exit_code == 1
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestProcessCommand:
     """Tests for the `process` Typer subcommand."""
 
-    def test_runs(self, _release, _acquire) -> None:
+    def test_runs(self, _hold) -> None:
         """Process runs and prints three summary lines."""
         with patch(
             "personalscraper.process.run.run_process",
@@ -198,7 +195,7 @@ class TestProcessCommand:
         assert "Scrape" in result.output
         assert "Cleanup" in result.output
 
-    def test_verbose_prints_details(self, _release, _acquire) -> None:
+    def test_verbose_prints_details(self, _hold) -> None:
         """--verbose prints per-step detail lines."""
         with patch(
             "personalscraper.process.run.run_process",
@@ -208,7 +205,7 @@ class TestProcessCommand:
         assert result.exit_code == 0
         assert "detail-line" in result.output
 
-    def test_failure_exits_1(self, _release, _acquire) -> None:
+    def test_failure_exits_1(self, _hold) -> None:
         """Process exits 1 with friendly message when run_process raises."""
         with patch(
             "personalscraper.process.run.run_process",
@@ -218,7 +215,7 @@ class TestProcessCommand:
         assert result.exit_code == 1
         assert "Process failed" in result.output
 
-    def test_failure_chains_traceback_via_from_exc(self, _release, _acquire) -> None:
+    def test_failure_chains_traceback_via_from_exc(self, _hold) -> None:
         """The process command's exception-handler uses ``raise ... from exc``.
 
         Pins the ``raise typer.Exit(1) from exc`` discipline at
@@ -252,7 +249,7 @@ class TestProcessLockBlocked:
 
     def test_lock_blocked(self) -> None:
         """Lock contention exits 1."""
-        with patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False):
+        with patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["process"])
         assert result.exit_code == 1
 
@@ -260,18 +257,17 @@ class TestProcessLockBlocked:
 # ── clean / cleanup standalone CLI (SH-21 / AR-C, sub-phase 8.5) ────────────
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestCleanCommand:
     """Tests for the standalone ``clean`` Typer subcommand."""
 
-    def test_help_exits_zero(self, _release, _acquire) -> None:
+    def test_help_exits_zero(self, _hold) -> None:
         """``clean --help`` exits 0 and shows the SH-21 description."""
         result = runner.invoke(app, ["clean", "--help"])
         assert result.exit_code == 0
         assert "reclean" in result.output.lower()
 
-    def test_runs(self, _release, _acquire) -> None:
+    def test_runs(self, _hold) -> None:
         """Clean runs and prints a single summary line."""
         with patch(
             "personalscraper.process.run.run_clean",
@@ -281,7 +277,7 @@ class TestCleanCommand:
         assert result.exit_code == 0
         assert "Clean" in result.output
 
-    def test_dry_run_flag(self, _release, _acquire) -> None:
+    def test_dry_run_flag(self, _hold) -> None:
         """--dry-run is forwarded as dry_run=True."""
         with patch(
             "personalscraper.process.run.run_clean",
@@ -292,7 +288,7 @@ class TestCleanCommand:
         _, kwargs = mock_run.call_args
         assert kwargs["dry_run"] is True
 
-    def test_verbose_prints_details(self, _release, _acquire) -> None:
+    def test_verbose_prints_details(self, _hold) -> None:
         """--verbose prints per-detail lines."""
         with patch(
             "personalscraper.process.run.run_clean",
@@ -302,7 +298,7 @@ class TestCleanCommand:
         assert result.exit_code == 0
         assert "detail-line" in result.output
 
-    def test_failure_exits_1(self, _release, _acquire) -> None:
+    def test_failure_exits_1(self, _hold) -> None:
         """Clean exits 1 with friendly message when run_clean raises."""
         with patch(
             "personalscraper.process.run.run_clean",
@@ -318,24 +314,23 @@ class TestCleanLockBlocked:
 
     def test_lock_blocked(self) -> None:
         """Lock contention exits 1."""
-        with patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False):
+        with patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["clean"])
         assert result.exit_code == 1
         assert "Another instance" in result.output
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestCleanupCommand:
     """Tests for the standalone ``cleanup`` Typer subcommand."""
 
-    def test_help_exits_zero(self, _release, _acquire) -> None:
+    def test_help_exits_zero(self, _hold) -> None:
         """``cleanup --help`` exits 0 and shows the SH-21 description."""
         result = runner.invoke(app, ["cleanup", "--help"])
         assert result.exit_code == 0
         assert "empty" in result.output.lower()
 
-    def test_runs(self, _release, _acquire) -> None:
+    def test_runs(self, _hold) -> None:
         """Cleanup runs and prints a single summary line."""
         with patch(
             "personalscraper.process.run.run_cleanup",
@@ -345,7 +340,7 @@ class TestCleanupCommand:
         assert result.exit_code == 0
         assert "Cleanup" in result.output
 
-    def test_dry_run_flag(self, _release, _acquire) -> None:
+    def test_dry_run_flag(self, _hold) -> None:
         """--dry-run is forwarded as dry_run=True."""
         with patch(
             "personalscraper.process.run.run_cleanup",
@@ -356,7 +351,7 @@ class TestCleanupCommand:
         _, kwargs = mock_run.call_args
         assert kwargs["dry_run"] is True
 
-    def test_verbose_prints_details(self, _release, _acquire) -> None:
+    def test_verbose_prints_details(self, _hold) -> None:
         """--verbose prints per-detail lines."""
         with patch(
             "personalscraper.process.run.run_cleanup",
@@ -366,7 +361,7 @@ class TestCleanupCommand:
         assert result.exit_code == 0
         assert "detail-line" in result.output
 
-    def test_failure_exits_1(self, _release, _acquire) -> None:
+    def test_failure_exits_1(self, _hold) -> None:
         """Cleanup exits 1 with friendly message when run_cleanup raises."""
         with patch(
             "personalscraper.process.run.run_cleanup",
@@ -382,7 +377,7 @@ class TestCleanupLockBlocked:
 
     def test_lock_blocked(self) -> None:
         """Lock contention exits 1."""
-        with patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False):
+        with patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold):
             result = runner.invoke(app, ["cleanup"])
         assert result.exit_code == 1
         assert "Another instance" in result.output
@@ -391,12 +386,11 @@ class TestCleanupLockBlocked:
 # ── ingest / sort / scrape — verbose branches not covered by test_cli.py ────
 
 
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-@patch.object(_BOUNDARY_MOD, "release_lock")
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 class TestIngestSortScrapeVerbose:
     """Verbose branches for already-tested commands (covers details printing)."""
 
-    def test_sort_verbose(self, _release, _acquire) -> None:
+    def test_sort_verbose(self, _hold) -> None:
         """Sort --verbose prints details."""
         with patch(
             "personalscraper.sorter.run.run_sort",
@@ -406,7 +400,7 @@ class TestIngestSortScrapeVerbose:
         assert result.exit_code == 0
         assert "detail-line" in result.output
 
-    def test_scrape_verbose(self, _release, _acquire) -> None:
+    def test_scrape_verbose(self, _hold) -> None:
         """Scrape --verbose prints details."""
         with patch(
             "personalscraper.scraper.run.run_scrape",
@@ -428,8 +422,7 @@ class TestRunTrailerFailure:
         from personalscraper.trailers.state import TrailerStepFailed
 
         with (
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-            patch("personalscraper.cli_helpers.release_lock"),
+            patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold),
             patch(
                 "personalscraper.pipeline.Pipeline.run",
                 side_effect=TrailerStepFailed("trailer step crashed"),
@@ -533,8 +526,7 @@ def test_migrated_command_journals_under_its_command_name(
     cfg = make_test_config_with_db(test_config, db_path)
     with (
         patch("personalscraper.conf.loader.load_config", return_value=cfg),
-        patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True),
-        patch.object(_BOUNDARY_MOD, "release_lock"),
+        patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold),
         patch.object(_BOUNDARY_MOD, "get_settings", return_value=make_typed_settings_stub()),
         patch(run_target, return_value=run_return),
     ):

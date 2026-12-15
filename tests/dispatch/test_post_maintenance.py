@@ -21,6 +21,7 @@ from personalscraper.dispatch.post_maintenance import (
     run_post_dispatch_maintenance,
 )
 from personalscraper.models import StepReport
+from tests._doubles.write_hold import free_hold
 
 #: Shared bus instance for the call-shape assertions below. The production code now
 #: REQUIRES an event_bus (D4): the post-dispatch scan must emit where the reconcile
@@ -619,8 +620,7 @@ def test_both_paths_route_through_single_owner_identically(test_config) -> None:
             "personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance",
             side_effect=_capture_cli,
         ),
-        patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True),
-        patch.object(_BOUNDARY_MOD, "release_lock"),
+        patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold),
         patch.object(_BOUNDARY_MOD, "get_settings", return_value=make_typed_settings_stub()),
     ):
         result = CliRunner().invoke(cli_app, ["dispatch"])

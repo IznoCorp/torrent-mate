@@ -12,6 +12,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from personalscraper.cli import app
+from tests._doubles.write_hold import free_hold
 
 runner = CliRunner()
 
@@ -386,6 +387,8 @@ class TestLibraryRelink:
         )
         with (
             patch("sqlite3.connect", return_value=conn),
+            # ``sqlite3.connect`` is the indexer's here: the guard would open the lease store through it.
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
             patch(
                 "personalscraper.indexer.release_linker.link_file_to_release",
                 return_value=None,  # unmatched

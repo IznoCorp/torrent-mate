@@ -10,6 +10,7 @@ import importlib
 from unittest.mock import patch
 
 from personalscraper.models import StepReport
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -53,13 +54,11 @@ def test_process_help_exits_zero() -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_empty_staging_noop(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Empty staging → all three sub-reports show zero operations."""
@@ -80,13 +79,11 @@ def test_process_empty_staging_noop(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_with_operations(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Staging with items → each sub-step reports its counts."""
@@ -109,11 +106,9 @@ def test_process_with_operations(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold)
 def test_process_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Lock held → exit 1, friendly message, no traceback."""
@@ -127,13 +122,11 @@ def test_process_lock_contention(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_runtime_error(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """run_process raises RuntimeError → exit 1, friendly message."""
@@ -151,13 +144,11 @@ def test_process_runtime_error(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two consecutive process calls exit 0, mock called twice."""
@@ -183,13 +174,11 @@ def test_process_idempotent(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run flag is forwarded to run_process."""
@@ -207,13 +196,11 @@ def test_process_dry_run_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
@@ -227,13 +214,11 @@ def test_process_output_no_traceback(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.process.run.run_process")
 def test_process_error_exit_code_nonzero(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """run_process raises → exit code non-zero."""
@@ -249,11 +234,9 @@ def test_process_error_exit_code_nonzero(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 def test_process_emits_item_progressed_events(
     mock_lock,
-    mock_release,
     mock_settings,
     monkeypatch,
 ) -> None:

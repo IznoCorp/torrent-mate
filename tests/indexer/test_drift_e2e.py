@@ -80,6 +80,7 @@ def _make_config(tmp_path: Path) -> Any:
     ic = IndexerConfig(db_path=tmp_path / "library.db")
     mock_cfg.indexer = ic
     mock_cfg.paths.staging_dir = tmp_path / "staging"
+    mock_cfg.paths.data_dir = tmp_path / "data"
     mock_cfg.all_category_ids = frozenset({"movies", "tv_shows", "anime", "standup"})
     # No torrent client configured (DESIGN D9): keep ``torrent.active`` falsey
     # so the boot fail-fast in build_app_context does not trip.

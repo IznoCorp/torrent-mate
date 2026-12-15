@@ -19,7 +19,7 @@ import json
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from functools import partial
 from pathlib import Path
@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.model import (
     AcquisitionJob,
     CrossSeedJob,
     Lane,
+    Lease,
     RequestState,
     RunOptions,
     RunRequest,
@@ -102,8 +103,8 @@ def _trigger_of(reason: str) -> RunTrigger:
     return RunTrigger(reason) if reason else RunTrigger.CLI
 
 
-def lease_live(config: Config) -> bool:
-    """Whether a supervisor's lease is live, read on its own and read-only.
+def read_lease(config: Config) -> Lease | None:
+    """The lease stored now, live or not, read on its own and read-only.
 
     The question decides between the queue and the direct path, so it builds nothing and writes
     nothing: ``app.db`` is never created nor migrated, and a corrupt one is left in place. With no
@@ -114,7 +115,7 @@ def lease_live(config: Config) -> bool:
         config: The loaded configuration.
 
     Returns:
-        ``True`` when the stored lease has not expired.
+        The stored lease, whoever holds it; ``None`` when there is none.
 
     Raises:
         SupervisorStateUnreadable: ``app.db`` exists but its lease cannot be read.
@@ -123,7 +124,7 @@ def lease_live(config: Config) -> bool:
     # The path guard ``cli_run_row`` has: a mocked config would stringify to a '<MagicMock …>' path and
     # leak a junk file, and no supervisor runs behind one.
     if not isinstance(app_db, Path) or not app_db.exists():
-        return False
+        return None
     try:
         with closing(connect_read_only(app_db)) as conn:
             try:
@@ -132,11 +133,29 @@ def lease_live(config: Config) -> bool:
                 pass  # Read-only connection — pragmas that require writes are harmless to skip.
             conn.execute(f"PRAGMA busy_timeout={LEASE_READ_BUSY_TIMEOUT_MS}")
             table = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_lease'").fetchone()
-            lease = LeaseRepository(conn).read() if table is not None else None
+            return LeaseRepository(conn).read() if table is not None else None
     except sqlite3.Error as exc:
         log.warning("run_follow.lease_unreadable", db_path=str(app_db), exc_info=True)
         raise SupervisorStateUnreadable(str(app_db)) from exc
-    return lease is not None and lease.live(time.time())
+
+
+def lease_live(config: Config) -> bool:
+    """Whether a supervisor's lease is live, read on its own and read-only (:func:`read_lease`).
+
+    A hand command that holds the lease for its life is not a supervisor: nothing behind it starts a
+    queued request, so the commands that ask and follow take their direct path beside it.
+
+    Args:
+        config: The loaded configuration.
+
+    Returns:
+        ``True`` when the stored lease is a supervisor's and has not expired.
+
+    Raises:
+        SupervisorStateUnreadable: ``app.db`` exists but its lease cannot be read.
+    """
+    lease = read_lease(config)
+    return lease is not None and lease.supervised(time.time())
 
 
 def open_services(config: Config, settings: Settings) -> AppServices:
@@ -268,6 +287,53 @@ def enqueue_and_follow_cross_seed(services: AppServices, config: Config, console
         console,
         partial(services.runs.ask_cross_seed, actor, job, trigger=RunTrigger.CLI),
         waiting=lambda: len(services.app_store.runs.queued(Lane.CROSS_SEED)),
+    )
+    console.print(t("cli_core.run.following", uid=uid), highlight=False)
+    try:
+        return _follow(services, config, console, uid, None)
+    except KeyboardInterrupt:
+        console.print(t("cli_core.run.detached", uid=uid), highlight=False)
+        return 0
+
+
+def enqueue_and_follow_maintenance(
+    services: AppServices,
+    config: Config,
+    console: Console,
+    action_id: str,
+    *,
+    options: Mapping[str, str | int | bool],
+) -> int:
+    """Ask one real run of a maintenance action with the options typed, then follow it to its end.
+
+    The action's own guards apply as they do for the interface: a destructive action asked for real
+    needs a successful whole-action dry run first, and the right to delete.
+
+    Args:
+        services: The application services, with a live lease.
+        config: The loaded configuration.
+        console: Where it prints.
+        action_id: The catalogue action's id.
+        options: The action's own options the command was typed with.
+
+    Returns:
+        The request's exit code; ``0`` once detached.
+
+    Raises:
+        typer.Exit: Code 1 when the instance refuses the ask.
+    """
+    actor = services.credentials.system_actor()
+    uid = _ask(
+        console,
+        partial(
+            services.system.maintenance.run,
+            actor,
+            action_id,
+            dry_run=False,
+            options=dict(options),
+            trigger=RunTrigger.CLI,
+        ),
+        waiting=lambda: len(services.app_store.runs.queued(Lane.PIPELINE)),
     )
     console.print(t("cli_core.run.following", uid=uid), highlight=False)
     try:

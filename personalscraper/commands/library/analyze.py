@@ -338,27 +338,16 @@ def library_rescrape_item(
         console.print("[red]" + t("cli_library.analyze.indexer_db_missing", path=db_path) + "[/red]")
         raise typer.Exit(1)
 
-    if not cli_helpers.acquire_pipeline_lock(
-        config.paths.data_dir / "pipeline.lock",
-        cli_helpers.scrape_locks_dir_for(config.paths.data_dir),
-    ):
-        # Exit 3 = lock busy (the maintenance runner re-queues on this code).
-        console.print("[red]" + t("cli_library.analyze.lock_busy") + "[/red]")
-        raise typer.Exit(3)
-
-    try:
-        code = rescrape_item(
-            config,
-            settings,
-            item_id,
-            console=console,
-            run_row=cli_run_row,
-            step_boundary=per_step_boundary,
-        )
-        if code:
-            raise typer.Exit(code)
-    finally:
-        cli_helpers.release_lock()
+    code = rescrape_item(
+        config,
+        settings,
+        item_id,
+        console=console,
+        run_row=cli_run_row,
+        step_boundary=per_step_boundary,
+    )
+    if code:
+        raise typer.Exit(code)
 
 
 def _rescrape(
@@ -416,141 +405,128 @@ def _rescrape(
             console.print("[red]" + t("cli_library.analyze.indexer_db_missing", path=db_path) + "[/red]")
             raise typer.Exit(1)
 
-    if not dry_run:
-        if not cli_helpers.acquire_pipeline_lock(
-            config.paths.data_dir / "pipeline.lock",
-            cli_helpers.scrape_locks_dir_for(config.paths.data_dir),
-        ):
-            # Exit 3 = lock busy (the maintenance runner re-queues on this code).
-            console.print("[red]" + t("cli_library.analyze.lock_busy") + "[/red]")
-            raise typer.Exit(3)
+    mode = (
+        "[bold yellow]" + t("cli_library.analyze.mode_dry_run") + "[/bold yellow]"
+        if dry_run
+        else "[bold green]" + t("cli_library.analyze.mode_live") + "[/bold green]"
+    )
+    console.print("[bold]" + t("cli_library.analyze.rescraping", mode=mode) + "[/bold]")
 
-    try:
-        mode = (
-            "[bold yellow]" + t("cli_library.analyze.mode_dry_run") + "[/bold yellow]"
-            if dry_run
-            else "[bold green]" + t("cli_library.analyze.mode_live") + "[/bold green]"
-        )
-        console.print("[bold]" + t("cli_library.analyze.rescraping", mode=mode) + "[/bold]")
+    from contextlib import nullcontext  # noqa: PLC0415
 
-        from contextlib import nullcontext  # noqa: PLC0415
+    from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415
+    from personalscraper.commands._cli_run_row import cli_run_row  # noqa: PLC0415
 
-        from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415
-        from personalscraper.commands._cli_run_row import cli_run_row  # noqa: PLC0415
+    # §1/§2 — the repair run is OBSERVABLE: a pipeline_run row (kind
+    # maintenance) carries its numeric result, incl. how many items got
+    # their artwork back (« Posters récupérés »). Dry-runs stay silent.
+    run_row_cm = cli_run_row(config, command) if not dry_run else nullcontext(None)
+    with run_row_cm as run_rec, per_step_boundary(config, settings) as app_context:
+        # Open the indexer DB connection when item_id is provided so that
+        # _collect_rescrape_candidates can look up the item by id.  The
+        # connection is closed in the finally block below to avoid leaks.
+        conn: sqlite3.Connection | None = None
+        if item_id is not None:
+            from personalscraper.core.sqlite import SqliteMigrationError  # noqa: PLC0415
+            from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
+            from personalscraper.indexer.db import (  # noqa: PLC0415
+                IndexerCorruptError,
+                IndexerDiskFullError,
+                IndexerInvalidPathError,
+                apply_migrations,
+                open_db,
+            )
 
-        # §1/§2 — the repair run is OBSERVABLE: a pipeline_run row (kind
-        # maintenance) carries its numeric result, incl. how many items got
-        # their artwork back (« Posters récupérés »). Dry-runs stay silent.
-        run_row_cm = cli_run_row(config, command) if not dry_run else nullcontext(None)
-        with run_row_cm as run_rec, per_step_boundary(config, settings) as app_context:
-            # Open the indexer DB connection when item_id is provided so that
-            # _collect_rescrape_candidates can look up the item by id.  The
-            # connection is closed in the finally block below to avoid leaks.
-            conn: sqlite3.Connection | None = None
-            if item_id is not None:
-                from personalscraper.core.sqlite import SqliteMigrationError  # noqa: PLC0415
-                from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
-                from personalscraper.indexer.db import (  # noqa: PLC0415
-                    IndexerCorruptError,
-                    IndexerDiskFullError,
-                    IndexerInvalidPathError,
-                    apply_migrations,
-                    open_db,
-                )
-
-                try:
-                    conn = open_db(config.indexer.db_path, event_bus=app_context.event_bus)
-                    apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
-                except (
-                    IndexerCorruptError,
-                    IndexerInvalidPathError,
-                    IndexerDiskFullError,
-                    SqliteMigrationError,  # the base: a failed script or a newer schema
-                ) as exc:
-                    console.print("[red]" + t("cli_library.analyze.open_failed_label") + "[/red] " + str(exc))
-                    if conn is not None:
-                        conn.close()
-                    raise typer.Exit(1) from exc
-
-            doomed: list[Path] = []
-            unread: list[Unread] = []
             try:
-                result = rescrape_library(
-                    config,
-                    conn=conn,
-                    disk_filter=disk,
-                    category_filter=category_id,
-                    item_id=item_id,
-                    only=only,
-                    interactive=interactive,
-                    dry_run=dry_run,
-                    max_items=max_items,
-                    event_bus=app_context.event_bus,
-                    registry=app_context.provider_registry,
-                    # The maintenance runner's run (see library-clean); none when typed by hand.
-                    run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
-                    doomed=doomed,
-                    unread=unread,
-                    journal=app_context.destruction,
-                )
-            except ValueError as exc:
-                # Mutual-exclusion error from _collect_rescrape_candidates
-                # (item_id combined with disk/category filter).
-                console.print("[red]" + t("cli_library.analyze.invalid_combination_label") + "[/red] " + str(exc))
-                raise typer.Exit(1) from exc
-            finally:
+                conn = open_db(config.indexer.db_path, event_bus=app_context.event_bus)
+                apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
+            except (
+                IndexerCorruptError,
+                IndexerInvalidPathError,
+                IndexerDiskFullError,
+                SqliteMigrationError,  # the base: a failed script or a newer schema
+            ) as exc:
+                console.print("[red]" + t("cli_library.analyze.open_failed_label") + "[/red] " + str(exc))
                 if conn is not None:
                     conn.close()
+                raise typer.Exit(1) from exc
 
-            # Warn clearly only when an explicit --item-id RESOLVED no candidate
-            # (item not in DB, dispatch path missing, or directory gone). Gate on
-            # candidate_count, NOT on fixed+skipped+error: an item that is found
-            # but has nothing to do (e.g. --only artwork when artwork is already
-            # present) legitimately produces 0 work and must NOT be reported as
-            # not-found. Soft-skips in the bulk path are intentional.
-            if item_id is not None and result.candidate_count == 0:
-                console.print(
-                    t(
-                        "cli_library.analyze.item_not_found",
-                        label="[yellow]" + t("cli_library.analyze.warning_label") + "[/yellow]",
-                        item_id=item_id,
-                    )
+        doomed: list[Path] = []
+        unread: list[Unread] = []
+        try:
+            result = rescrape_library(
+                config,
+                conn=conn,
+                disk_filter=disk,
+                category_filter=category_id,
+                item_id=item_id,
+                only=only,
+                interactive=interactive,
+                dry_run=dry_run,
+                max_items=max_items,
+                event_bus=app_context.event_bus,
+                registry=app_context.provider_registry,
+                # The maintenance runner's run (see library-clean); none when typed by hand.
+                run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+                doomed=doomed,
+                unread=unread,
+                journal=app_context.destruction,
+            )
+        except ValueError as exc:
+            # Mutual-exclusion error from _collect_rescrape_candidates
+            # (item_id combined with disk/category filter).
+            console.print("[red]" + t("cli_library.analyze.invalid_combination_label") + "[/red] " + str(exc))
+            raise typer.Exit(1) from exc
+        finally:
+            if conn is not None:
+                conn.close()
+
+        # Warn clearly only when an explicit --item-id RESOLVED no candidate
+        # (item not in DB, dispatch path missing, or directory gone). Gate on
+        # candidate_count, NOT on fixed+skipped+error: an item that is found
+        # but has nothing to do (e.g. --only artwork when artwork is already
+        # present) legitimately produces 0 work and must NOT be reported as
+        # not-found. Soft-skips in the bulk path are intentional.
+        if item_id is not None and result.candidate_count == 0:
+            console.print(
+                t(
+                    "cli_library.analyze.item_not_found",
+                    label="[yellow]" + t("cli_library.analyze.warning_label") + "[/yellow]",
+                    item_id=item_id,
                 )
-                raise typer.Exit(1)
+            )
+            raise typer.Exit(1)
 
-            if run_rec is not None:
-                artwork_recovered = sum(1 for action in result.items if "artwork_downloaded" in action.actions_taken)
-                run_rec.record_counts(
-                    {
-                        "fixed": result.fixed_count,
-                        "skipped": result.skipped_count,
-                        "errors": result.error_count,
-                        "artwork_recovered": artwork_recovered,
-                    }
-                )
+        if run_rec is not None:
+            artwork_recovered = sum(1 for action in result.items if "artwork_downloaded" in action.actions_taken)
+            run_rec.record_counts(
+                {
+                    "fixed": result.fixed_count,
+                    "skipped": result.skipped_count,
+                    "errors": result.error_count,
+                    "artwork_recovered": artwork_recovered,
+                }
+            )
 
-        total = result.fixed_count + result.skipped_count + result.error_count
-        summary = t(
-            "cli_library.analyze.rescrape_summary",
-            fixed_label="[green]" + t("cli_library.analyze.fixed_label") + "[/green]",
-            fixed=result.fixed_count,
-            skipped_label="[yellow]" + t("cli_library.analyze.skipped_label") + "[/yellow]",
-            skipped=result.skipped_count,
-            errors_label="[red]" + t("cli_library.analyze.errors_label") + "[/red]",
-            errors=result.error_count,
-            total=t("cli_library.analyze.total", total=total),
-        )
-        # A dry run writes nothing: the report would overwrite the last real run's.
-        if write_report and not dry_run:
-            output_path = config.paths.data_dir / "library_rescrape.json"
-            write_json(result, output_path)
-            summary += f" → {output_path}"
-        console.print(summary)
-        if dry_run:
-            echo_trial([would_delete(sidecar) for sidecar in doomed], unread)
-    finally:
-        if not dry_run:
-            cli_helpers.release_lock()
+    total = result.fixed_count + result.skipped_count + result.error_count
+    summary = t(
+        "cli_library.analyze.rescrape_summary",
+        fixed_label="[green]" + t("cli_library.analyze.fixed_label") + "[/green]",
+        fixed=result.fixed_count,
+        skipped_label="[yellow]" + t("cli_library.analyze.skipped_label") + "[/yellow]",
+        skipped=result.skipped_count,
+        errors_label="[red]" + t("cli_library.analyze.errors_label") + "[/red]",
+        errors=result.error_count,
+        total=t("cli_library.analyze.total", total=total),
+    )
+    # A dry run writes nothing: the report would overwrite the last real run's.
+    if write_report and not dry_run:
+        output_path = config.paths.data_dir / "library_rescrape.json"
+        write_json(result, output_path)
+        summary += f" → {output_path}"
+    console.print(summary)
+    if dry_run:
+        echo_trial([would_delete(sidecar) for sidecar in doomed], unread)
 
 
 @app.command(help=t("cli_library.analyze.report_help"))

@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -29,8 +30,8 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.maintenance import execution
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor import worker
-from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
+from personalscraper.app.supervisor import hold, worker
+from personalscraper.app.supervisor.model import MaintenanceJob, RequestState, RunKind, RunRequest, RunTrigger
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.loader import load_config
@@ -38,8 +39,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunHistoryUnavailable
-from personalscraper.lock import acquire_pipeline_lock, is_lock_held, scrape_locks_dir_for
+from personalscraper.lock import is_lock_held
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.run_reaper import pid_alive
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[4] / "config.example"
@@ -612,7 +614,7 @@ _REAL_WORKER = """
 import pathlib, sys, time
 from personalscraper.app.maintenance import execution
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor import worker
+from personalscraper.app.supervisor import hold, worker
 from personalscraper.conf.loader import load_config
 
 root, uid, command = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -652,10 +654,14 @@ def _gone(pid: int) -> bool:
     return False
 
 
-def test_a_killed_workers_command_keeps_the_lock_until_it_ends(
+def test_a_killed_workers_command_stays_the_writer_until_it_ends(
     store: AppStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """SIGKILL of the worker, one supervisor pass: no second writer while the command writes."""
+    """SIGKILL of the worker, one supervisor pass: its request still names the writer while the command writes.
+
+    The command takes nothing (DESIGN § 2.4): the request stays ``running`` while its recorded child lives, which
+    keeps the lane full and the writer read (``hold.writer``) alive, where the file used to be taken over.
+    """
     config_dir = _real_config(tmp_path)
     monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
     monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(tmp_path / "no.env"))
@@ -692,16 +698,39 @@ def test_a_killed_workers_command_keeps_the_lock_until_it_ends(
 
         size = written.stat().st_size
         _wait_until(lambda: written.stat().st_size > size, "the orphaned command's next write")
-        second = acquire_pipeline_lock(_lock(config), scrape_locks_dir_for(config.paths.data_dir))
-        assert second is False, "a second writer claimed the lock while the command still wrote"
-        assert _lock(config).read_text() == pid_file.read_text()
+        current = hold.writer(store, time.time(), pid_alive=pid_alive, this_host=socket.gethostname())
+        assert current is not None and current.alive, "no writer read while the command still wrote"
+        assert (current.kind, current.uid) == ("request", request.uid)
+        stored = store.runs.get(request.uid)
+        assert stored is not None and stored.state is RequestState.RUNNING
+        assert stored.child_pid == int(pid_file.read_text())
     finally:
         holder.kill()
         (tmp_path / "stop").touch()
         if pid_file.exists():
             _wait_until(lambda: _gone(int(pid_file.read_text())), "the command's end")
 
-    assert not _lock(config).exists(), "the orphan left the lock it had taken over"
+
+def test_the_options_a_request_carries_reach_the_command_and_its_row(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hand command's options build the child's argv and are the row's canonical options."""
+    asked = _script(monkeypatch, "pass")
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE,
+        RunTrigger.CLI,
+        MaintenanceJob("library-gc", False, (("older_than", 7),)),
+        AccountId("account-a"),
+        100.0,
+    )
+    store.runs.insert(request)
+    request.admit(os.getpid(), 100.0)
+    store.runs.save(request)
+
+    assert _run(store, config, request) == 0
+
+    assert asked == [("library-gc", '{"older_than":7}', False)]
+    assert json.loads(_row(config, request.uid)["options_json"]) == {"older_than": 7}
 
 
 class TestTheAdmission:

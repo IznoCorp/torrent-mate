@@ -1,76 +1,118 @@
-"""R9 regression: a run losing the pipeline.lock race still journals a terminal row.
+"""A ``run`` that loses the race for the right to write ends cleanly, and the right it takes is the lease's.
 
-The web ``POST /api/pipeline/run`` returns a ``run_uid`` in its 202 before the
-spawned ``personalscraper run`` subprocess acquires ``pipeline.lock``. If that
-subprocess loses the race it exits without writing any ``pipeline_run`` row, so
-``GET /api/pipeline/history/{run_uid}`` 404s forever. ``_journal_lock_conflict``
-closes that gap by writing a terminal ``error`` row for the injected run_uid.
+Before the lease took over from ``pipeline.lock``, a run that lost the file race wrote a terminal row for
+the uid a spawner promised, so that the uid resolved. The guard (``cli_helpers.write_hold``) leaves the uid
+to the queue: a request the supervisor answers is a row of its own, and a run that was refused never was
+one. What stays true, and is held here, is the command's own end: another writer's lease is a busy exit 1
+with the friendly sentence, nothing runs, and the lease is left as it was.
 """
 
 from __future__ import annotations
 
-import sqlite3
-from pathlib import Path
-from types import SimpleNamespace
+import os
+import time
+from collections.abc import Iterator
+from unittest.mock import patch
 
 import pytest
+from typer.testing import CliRunner
 
-from personalscraper.commands.pipeline import _journal_lock_conflict
-from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.app.store.store import AppStore, build_app_store
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.model import COMMAND_HOLDER, LEASE_TTL_S
+from personalscraper.cli import app
+from personalscraper.conf.models.config import Config
+from personalscraper.run_reaper import pid_alive
 
+runner = CliRunner()
 
-def _make_pipeline_run_db(path: Path) -> None:
-    """Create an ``app.db`` at the head, holding the ``pipeline_run`` table."""
-    ensure_app_schema(path)
-
-
-def _config(db_path: Path) -> SimpleNamespace:
-    """A minimal config carrying only ``app_db_path`` (all the helper reads)."""
-    return SimpleNamespace(app_db_path=db_path)
-
-
-def test_writes_terminal_error_row_for_injected_run_uid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """With ``PERSONALSCRAPER_RUN_UID`` set → a terminal ``error`` row is written."""
-    db_path = tmp_path / "app.db"
-    _make_pipeline_run_db(db_path)
-    run_uid = "a1b2c3d4" * 4  # 32 hex chars, like uuid4().hex
-    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", run_uid)
-
-    _journal_lock_conflict(_config(db_path), dry_run=False)
-
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    row = conn.execute(
-        "SELECT outcome, trigger, error, ended_at FROM pipeline_run WHERE run_uid = ?",
-        (run_uid,),
-    ).fetchone()
-    conn.close()
-
-    assert row is not None, "the run_uid must resolve (no orphan 404)"
-    assert row["outcome"] == "error"
-    assert row["trigger"] == "web"
-    assert row["ended_at"] is not None
-    assert "acquire pipeline.lock" in row["error"]
+_EXECUTE_RUN = "personalscraper.commands.pipeline.execute_run"
+_UID_ENV = "PERSONALSCRAPER_RUN_UID"
 
 
-def test_noop_without_injected_run_uid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``PERSONALSCRAPER_RUN_UID`` (a plain CLI run) → no row written."""
-    db_path = tmp_path / "app.db"
-    _make_pipeline_run_db(db_path)
-    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+@pytest.fixture
+def store(test_config: Config) -> Iterator[AppStore]:
+    """The environment's ``app.db``.
 
-    _journal_lock_conflict(_config(db_path), dry_run=False)
+    Args:
+        test_config: The synthetic configuration.
 
-    conn = sqlite3.connect(str(db_path))
-    count = conn.execute("SELECT COUNT(*) FROM pipeline_run").fetchone()[0]
-    conn.close()
-    assert count == 0
+    Yields:
+        The store.
+    """
+    app_store = build_app_store(test_config)
+    try:
+        yield app_store
+    finally:
+        app_store.close()
 
 
-def test_fail_soft_on_db_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A journaling failure (missing table) must never raise — the caller still exits."""
-    db_path = tmp_path / "nonexistent" / "app.db"  # parent dir missing → write fails
-    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "deadbeef" * 4)
+def _held_by_another_command(store: AppStore) -> None:
+    """Put the lease of a command that is running (another process, a live pid) in the store.
 
-    # Must not raise despite the unwritable path.
-    _journal_lock_conflict(_config(db_path), dry_run=True)
+    Args:
+        store: The store.
+    """
+    claimed = store.lease.claim(
+        os.getppid(),
+        os.uname().nodename,
+        time.time(),
+        LEASE_TTL_S,
+        pid_alive,
+        holder_kind=COMMAND_HOLDER,
+        holder_command="sort",
+    )
+    assert claimed is not None
+
+
+def test_a_run_that_finds_another_commands_lease_is_busy_and_runs_nothing(
+    store: AppStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exit 1 with the friendly sentence; ``execute_run`` is never reached; the lease stays the other's."""
+    monkeypatch.delenv(_UID_ENV, raising=False)
+    _held_by_another_command(store)
+
+    with patch(_EXECUTE_RUN, return_value=0) as executed:
+        result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 1, result.output
+    assert "Another instance is running" in result.output
+    executed.assert_not_called()
+    lease = store.lease.read()
+    assert lease is not None and lease.holder_command == "sort"
+
+
+def test_a_promised_uid_of_a_run_that_lost_the_race_leaves_no_row(
+    store: AppStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The uid a spawner promised stays unanswered: the refusal writes no request for it."""
+    monkeypatch.setenv(_UID_ENV, "a1b2c3d4" * 4)
+    _held_by_another_command(store)
+
+    with patch(_EXECUTE_RUN, return_value=0):
+        result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 1, result.output
+    assert store.runs.get(RunUid("a1b2c3d4" * 4)) is None
+
+
+def test_a_run_holds_the_lease_while_it_executes_and_gives_it_back(
+    store: AppStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lease is the command's own for the run's whole life, under its name, and gone after."""
+    monkeypatch.delenv(_UID_ENV, raising=False)
+    seen: list[tuple[str, str | None]] = []
+
+    def _execute(*_args: object, **_kwargs: object) -> int:
+        """Read the lease from inside the run."""
+        lease = store.lease.read()
+        assert lease is not None
+        seen.append((lease.holder_kind, lease.holder_command))
+        return 0
+
+    with patch(_EXECUTE_RUN, side_effect=_execute):
+        result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == [(COMMAND_HOLDER, "run")]
+    assert store.lease.read() is None

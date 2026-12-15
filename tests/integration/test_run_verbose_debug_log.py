@@ -24,6 +24,7 @@ from personalscraper.pipeline_events import (
     StepCompleted,
     StepStarted,
 )
+from tests._doubles.write_hold import free_hold
 
 runner = CliRunner()
 
@@ -94,8 +95,7 @@ def _invoke_run(*, verbose: bool, monkeypatch: Any, tmp_path: Path) -> tuple[Any
         patch("personalscraper.conf.loader.load_config", return_value=config),
         patch("personalscraper.conf.loader.resolve_config_path", return_value=Path("/tmp/cfg.json5")),
         patch("personalscraper.pipeline.Pipeline", _StubPipeline),
-        patch("personalscraper.commands.pipeline.cli_helpers.acquire_pipeline_lock", return_value=True),
-        patch("personalscraper.commands.pipeline.cli_helpers.release_lock"),
+        patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold),
         patch("personalscraper.commands.pipeline.cli_helpers.get_settings", return_value=MagicMock()),
         patch("personalscraper.app.supervisor.execution.build_app_context") as _build,
     ):
@@ -181,8 +181,7 @@ def test_cli_run_verbose_debug_log_subscriber_closed_on_exception(monkeypatch: A
         patch("personalscraper.conf.loader.load_config", return_value=config),
         patch("personalscraper.conf.loader.resolve_config_path", return_value=Path("/tmp/cfg.json5")),
         patch("personalscraper.pipeline.Pipeline", _RaisingPipeline),
-        patch("personalscraper.commands.pipeline.cli_helpers.acquire_pipeline_lock", return_value=True),
-        patch("personalscraper.commands.pipeline.cli_helpers.release_lock"),
+        patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold),
         patch("personalscraper.commands.pipeline.cli_helpers.get_settings", return_value=MagicMock()),
         patch("personalscraper.app.supervisor.execution.build_app_context") as _build,
     ):

@@ -34,6 +34,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import Language, t, use_language
 from personalscraper.indexer.repair import repair_content_drift
+from tests._doubles.write_hold import free_hold
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
 
 _RANKING = Path(__file__).resolve().parents[2] / "config.example" / "ranking.json5"
@@ -154,8 +155,15 @@ class Shelf:
         return path
 
     def run(self, *args: str) -> Any:
-        """Run the command over this library."""
-        with patch("personalscraper.conf.loader.load_config", return_value=self.config):
+        """Run the command over this library, the hand commands' guard stood down.
+
+        These tests hold the deletion's own guard (the writers, the folder locks); the guard that stands before
+        the command is ``tests/commands/test_catalogue_hold.py``'s.
+        """
+        with (
+            patch("personalscraper.conf.loader.load_config", return_value=self.config),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
+        ):
             return run_cli([*args])
 
     def payload(self, *args: str) -> dict[str, Any]:

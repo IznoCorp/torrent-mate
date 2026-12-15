@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from personalscraper.models import PipelineReport, StepReport
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_no_python_traceback,
     capture_event_bus,
@@ -61,8 +62,7 @@ _RUN_MOCKS = (
         return_value=False,
     ),
     patch("personalscraper.cli_helpers.get_settings"),
-    patch("personalscraper.cli_helpers.release_lock"),
-    patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
+    patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold),
     patch("personalscraper.pipeline.Pipeline.run"),
 )
 
@@ -91,7 +91,6 @@ def test_run_help_exits_zero() -> None:
 def test_run_all_steps_noop(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -113,7 +112,6 @@ def test_run_all_steps_noop(
 def test_run_with_operations(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -132,7 +130,6 @@ def test_run_with_operations(
 def test_run_headless(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -156,11 +153,9 @@ def test_run_headless(
     return_value=False,
 )
 @patch("personalscraper.cli_helpers.get_settings")
-@patch("personalscraper.cli_helpers.release_lock")
-@patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=False)
+@patch("personalscraper.commands.pipeline.write_hold", new_callable=busy_hold)
 def test_run_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -179,7 +174,6 @@ def test_run_lock_contention(
 def test_run_errors_in_report_exit_nonzero(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -201,7 +195,6 @@ def test_run_errors_in_report_exit_nonzero(
 def test_run_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -225,7 +218,6 @@ def test_run_idempotent(
 def test_run_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -245,7 +237,6 @@ def test_run_dry_run_forwards_flag(
 def test_run_interactive_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -268,7 +259,6 @@ def test_run_interactive_forwards_flag(
 def test_run_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -287,7 +277,6 @@ def test_run_output_no_traceback(
 def test_run_error_exit_nonzero_on_bad_report(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -310,11 +299,9 @@ def test_run_error_exit_nonzero_on_bad_report(
     return_value=False,
 )
 @patch("personalscraper.cli_helpers.get_settings")
-@patch("personalscraper.cli_helpers.release_lock")
-@patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True)
+@patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold)
 def test_run_emits_pipeline_lifecycle_events(
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -396,11 +383,9 @@ def test_run_emits_pipeline_lifecycle_events(
     return_value=False,
 )
 @patch("personalscraper.cli_helpers.get_settings")
-@patch("personalscraper.cli_helpers.release_lock")
-@patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True)
+@patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold)
 def test_run_sigint_partial_completion(
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -422,7 +407,7 @@ def test_run_sigint_partial_completion(
         result = run_cli(["run"])
 
     assert result.exit_code == 1, result.output
-    mock_release.assert_called_once()
+    assert mock_lock.released == 1
     assert_no_python_traceback(result)
 
 
@@ -432,11 +417,9 @@ def test_run_sigint_partial_completion(
     return_value=False,
 )
 @patch("personalscraper.cli_helpers.get_settings")
-@patch("personalscraper.cli_helpers.release_lock")
-@patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True)
+@patch("personalscraper.commands.pipeline.write_hold", new_callable=free_hold)
 def test_run_sigint_lock_released_on_exception(
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -455,7 +438,7 @@ def test_run_sigint_lock_released_on_exception(
     # Unhandled exception → CliRunner captures it, exit != 0
     assert result.exit_code != 0
     # Lock is released in the outer finally block.
-    mock_release.assert_called_once()
+    assert mock_lock.released == 1
 
 
 # ── 10. Step skip flags (orchestrator-specific) ──
@@ -465,7 +448,6 @@ def test_run_sigint_lock_released_on_exception(
 def test_run_skip_trailers_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -485,7 +467,6 @@ def test_run_skip_trailers_forwards_flag(
 def test_run_continue_on_trailer_error_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,
@@ -514,7 +495,6 @@ def test_run_no_skip_ingest_flag() -> None:
 def test_run_verbose_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     mock_hc_configured,
     mock_cleanup,

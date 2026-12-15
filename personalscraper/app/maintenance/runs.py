@@ -10,6 +10,7 @@ engine's own root guard still holds the command, and the worker reads the dry ru
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -20,7 +21,7 @@ from personalscraper.app.accounts.rights import AnyOf, Right
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, CatalogueAction, dry_run_succeeded
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest
+from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
 from personalscraper.app.supervisor.service import RunAsked, RunService
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.indexer.destructive_journal import journal_reachable
@@ -118,7 +119,15 @@ class MaintenanceRuns:
         return tuple(ListedAction(action, _unavailable(action, taken, forbidden)) for action in CATALOGUE.values())
 
     @requires("runMaintenanceAction")
-    def run(self, actor: Actor, action: str, *, dry_run: bool) -> RunAsked:
+    def run(
+        self,
+        actor: Actor,
+        action: str,
+        *,
+        dry_run: bool,
+        options: Mapping[str, str | int | bool] | None = None,
+        trigger: RunTrigger = RunTrigger.WEB,
+    ) -> RunAsked:
         """Ask one run of an action.
 
         Args:
@@ -126,6 +135,8 @@ class MaintenanceRuns:
                 a destructive action run for real.
             action: The action's id.
             dry_run: Preview the action without modifying anything.
+            options: The action's own options a hand command typed; the interface sends none.
+            trigger: What the ask comes from: the interface by default, ``cli`` for a hand command.
 
         Returns:
             The queued request.
@@ -146,7 +157,12 @@ class MaintenanceRuns:
         if listed.risk is ActionRisk.DESTRUCTIVE and not dry_run:
             authorise(actor, AnyOf(frozenset({Right.LIBRARY_DELETE})))
         return self._runs.ask_maintenance(
-            actor, listed.command, dry_run=dry_run, guard=lambda asked_at: self._guard(listed, dry_run, asked_at)
+            actor,
+            listed.command,
+            dry_run=dry_run,
+            options=options,
+            trigger=trigger,
+            guard=lambda asked_at: self._guard(listed, dry_run, asked_at),
         )
 
     def _guard(self, action: CatalogueAction, dry_run: bool, asked_at: float) -> None:

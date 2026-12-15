@@ -1,7 +1,8 @@
 """The ``boundary()`` CLI decorator — one owner for the per-command scaffold.
 
 Every pipeline / library Typer command repeats the same ~30-line preamble:
-acquire ``pipeline.lock``, open a ``cli_step_journal`` run-journal row, bootstrap
+hold the right to write (:func:`~personalscraper.cli_helpers.write_hold.write_hold`), open a
+``cli_step_journal`` run-journal row, bootstrap
 the staging tree, build the process-scoped service bundle (``AppContext`` — or a
 narrower slice for read-only commands), run the body, then unwind in the right
 order. :func:`boundary` collapses that scaffold into ONE decorator so the shape
@@ -35,20 +36,19 @@ tiers let them stop:
               no DB, no ``AppContext``                               no DB and no service (thin config readers)
 ============  ===================================================  ==========================================
 
-Lock / journal are for FS-mutating pipeline steps, so they engage **only** on the
-``"app"`` tier: read-only tiers never take ``pipeline.lock`` and never write a
-``pipeline_run`` row, regardless of the ``lock=`` / ``journal=`` flags (the flags
-still let an ``"app"``-tier read-only listing like ``torrents-list`` opt out —
-``lock=False, journal=False``). ``staging=`` is honoured verbatim on every tier.
+The write hold / journal are for FS-mutating pipeline steps, so they engage **only** on the
+``"app"`` tier: read-only tiers never hold the lease and never write a ``pipeline_run`` row, regardless
+of the ``lock=`` / ``journal=`` flags (the flags still let an ``"app"``-tier read-only listing like
+``torrents-list`` opt out — ``lock=False, journal=False``). A dry run holds nothing either: the hold is
+for a real write (DESIGN § 2.5). ``staging=`` is honoured verbatim on every tier.
 
-Lock-path injection (CROSS-CUTTING-03)
---------------------------------------
+The write hold (DESIGN § 2.5)
+-----------------------------
 
-The decorator resolves ``config.paths.data_dir / "pipeline.lock"`` ONCE and passes
-it into :func:`~personalscraper.lock.acquire_pipeline_lock` /
-:func:`~personalscraper.lock.release_lock`, so
-:func:`~personalscraper.lock._default_lock_file`'s ``load_config`` re-load fallback
-is never reached on the primary path (that fallback is kept for direct callers).
+A real step answers to the supervisor's lease as a worker does: with a supervisor running it is
+**refused** with a sentence naming ``run`` and the interface; with none it claims the lease for its whole
+life and gives it back on every way out. The hold is entered before anything else, so a refused step opens
+no journal row and builds no service. See :mod:`personalscraper.cli_helpers.write_hold`.
 
 The wrapped command receives the bundle as a ``bundle`` keyword argument, which is
 hidden from the Typer/click-visible signature (via ``__signature__``) so it never
@@ -96,22 +96,15 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import typer
-
 from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_helpers import (
     _bootstrap_staging,
     per_step_boundary,
 )
-from personalscraper.cli_state import state
+from personalscraper.cli_helpers.write_hold import write_hold
 from personalscraper.cli_telemetry import run_with_telemetry
 from personalscraper.config import get_settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.lock import (
-    acquire_pipeline_lock,
-    release_lock,
-    scrape_locks_dir_for,
-)
 from personalscraper.run_journal import cli_step_journal
 
 if TYPE_CHECKING:
@@ -123,10 +116,6 @@ if TYPE_CHECKING:
 
 #: The recognised ``needs=`` tiers (validated at decoration time — fail fast).
 _TIERS = frozenset({"app", "db-read", "config"})
-
-#: Console message shown (parity with the pre-boundary pipeline commands) when a
-#: mutating command loses the ``pipeline.lock`` race, right before ``Exit(1)``.
-_LOCK_BUSY_MESSAGE = "[red]Another instance is running. Exiting.[/red]"
 
 
 @dataclass(frozen=True)
@@ -298,7 +287,7 @@ def boundary(
     """Decorate a Typer command with the shared per-command boundary scaffold.
 
     Owns, in one place, the preamble every pipeline / library command repeats:
-    acquire ``pipeline.lock`` (mutating commands only), open a ``cli_step_journal``
+    hold the right to write (real writes only), open a ``cli_step_journal``
     run-journal row, bootstrap the staging tree, build the ``needs=`` service
     bundle, run the body, and unwind in the correct order in a ``finally``. See
     the module docstring for the tier table and the lock/journal engagement rule.
@@ -311,10 +300,12 @@ def boundary(
         needs: Service tier — ``"app"`` (full ``AppContext``, default),
             ``"db-read"`` (config + read-only indexer connection), or ``"config"``
             (config only). Validated at decoration time.
-        lock: Acquire ``pipeline.lock`` for the command's lifetime. Honoured only
-            on the ``"app"`` tier (read-only tiers never lock); an ``"app"``-tier
-            read-only listing opts out with ``lock=False``. On a lost race the
-            command prints the busy message and raises ``typer.Exit(1)``.
+        lock: Hold the right to write for the command's lifetime
+            (:func:`~personalscraper.cli_helpers.write_hold.write_hold`). Honoured only
+            on the ``"app"`` tier (read-only tiers never hold) and never for a dry run; an
+            ``"app"``-tier read-only listing opts out with ``lock=False``. Another writer
+            makes the command print the busy message and raise ``typer.Exit(1)``; a
+            supervisor's lease refuses it with a sentence naming ``run`` and the interface.
         journal: Open a ``cli_step_journal`` ``pipeline_run`` row. Honoured only on
             the ``"app"`` tier (read-only tiers never journal).
         staging: Call ``ensure_staging_tree`` before the body (honoured on every
@@ -348,44 +339,34 @@ def boundary(
             settings = get_settings()
             dry_run = bool(kwargs.get("dry_run", False))
 
-            data_dir = config.paths.data_dir
-            lock_file = data_dir / "pipeline.lock"
-            # Lock/journal are pipeline-step concerns → "app" tier only. Read-only
-            # tiers never take pipeline.lock nor write a pipeline_run row.
-            do_lock = lock and needs == "app"
+            # Hold/journal are pipeline-step concerns → "app" tier only. Read-only
+            # tiers never hold the lease nor write a pipeline_run row; a dry run
+            # holds nothing (it writes nothing).
+            do_lock = lock and needs == "app" and not dry_run
             do_journal = journal and needs == "app"
 
-            if do_lock and not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(data_dir)):
-                state["console"].print(_LOCK_BUSY_MESSAGE)
-                raise typer.Exit(1)
-            try:
-                with ExitStack() as stack:
-                    run_uid: str | None = (
-                        stack.enter_context(
-                            cli_step_journal(
-                                build_engine_ports(config).run_history, command=command_name, dry_run=dry_run
-                            )
-                        )
-                        if do_journal
-                        else None
-                    )
-                    if staging:
-                        _bootstrap_staging(ctx)
-                    bundle = _build_bundle(
-                        needs,
-                        config,
-                        settings,
-                        build_torrent_client=build_torrent_client,
-                        stream_events=stream_events,
-                        run_uid=run_uid,
-                        stack=stack,
-                    )
-                    return func(*args, bundle=bundle, **kwargs)
-            finally:
-                # Injected lock path (CROSS-CUTTING-03): release with the same
-                # resolved path, so lock.py never re-loads config on this path.
+            with ExitStack() as stack:
                 if do_lock:
-                    release_lock(lock_file=lock_file)
+                    stack.enter_context(write_hold(config, command_name, exit_busy=1))
+                run_uid: str | None = (
+                    stack.enter_context(
+                        cli_step_journal(build_engine_ports(config).run_history, command=command_name, dry_run=dry_run)
+                    )
+                    if do_journal
+                    else None
+                )
+                if staging:
+                    _bootstrap_staging(ctx)
+                bundle = _build_bundle(
+                    needs,
+                    config,
+                    settings,
+                    build_torrent_client=build_torrent_client,
+                    stream_events=stream_events,
+                    run_uid=run_uid,
+                    stack=stack,
+                )
+                return func(*args, bundle=bundle, **kwargs)
 
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:

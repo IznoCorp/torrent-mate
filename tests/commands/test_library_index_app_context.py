@@ -150,6 +150,7 @@ class TestLibraryIndexCommandBusPassThrough:
         mock_cfg = MagicMock()
         mock_cfg.indexer = IndexerConfig(db_path=tmp_path / "library.db")
         mock_cfg.paths.staging_dir = tmp_path / "staging"
+        mock_cfg.paths.data_dir = tmp_path / "data"
         mock_cfg.disks = []
 
         # Stub the conn so library_index_command's internal SELECTs return
@@ -226,6 +227,7 @@ class TestLibraryBackfillIdsRegistryWiring:
 
         mock_cfg = MagicMock()
         mock_cfg.indexer.db_path = tmp_path / "library.db"
+        mock_cfg.paths.data_dir = tmp_path / "data"
 
         mock_stats = MagicMock()
         mock_stats.items_scanned = 0
@@ -280,6 +282,7 @@ class TestLibraryBackfillIdsRegistryWiring:
 
         mock_cfg = MagicMock()
         mock_cfg.indexer.db_path = tmp_path / "library.db"
+        mock_cfg.paths.data_dir = tmp_path / "data"
 
         mock_stats = MagicMock()
         mock_stats.items_scanned = 0

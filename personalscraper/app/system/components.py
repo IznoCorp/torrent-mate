@@ -454,7 +454,7 @@ class LeaseWatch:
         alone, which stop with it.
         """
         lease = self._store.lease.read()
-        live = lease is not None and lease.live(self._clock())
+        live = lease is not None and lease.supervised(self._clock())
         self._watch.saw(ComponentKind.SERVICE, SUPERVISOR, live, every_s=LEASE_LOOK_INTERVAL_S)
         self._watch.saw(ComponentKind.SERVICE, WEB, True, every_s=LEASE_LOOK_INTERVAL_S)
 

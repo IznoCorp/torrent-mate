@@ -26,6 +26,7 @@ from personalscraper.cli import app
 from personalscraper.core.delete_permit import AllowAllPermit
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
+from tests._doubles.write_hold import free_hold
 
 # The migrated ``dispatch`` command runs inside the ``cli_helpers.boundary``
 # scaffold, which enters ``per_step_boundary`` and takes the lock from its OWN
@@ -82,8 +83,7 @@ def _invoke_dispatch_capturing_run_dispatch(authority: Any) -> MagicMock:
     with (
         _patch_boundary(authority),
         patch("personalscraper.dispatch.run.run_dispatch", mock_dispatch),
-        patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True),
-        patch.object(_BOUNDARY_MOD, "release_lock"),
+        patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold),
     ):
         result = runner.invoke(app, ["dispatch"])
     assert result.exit_code == 0, result.output

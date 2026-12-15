@@ -85,14 +85,14 @@ def history_db(test_config: Config) -> Path:
 
 @pytest.fixture
 def pipeline_run() -> Iterator[MagicMock]:
-    """``Pipeline.run`` and the lock, patched so a call in this process is caught.
+    """``Pipeline.run`` and the claim of the lease, patched so a call in this process is caught.
 
     Yields:
         The ``Pipeline.run`` mock.
     """
     with (
         patch("personalscraper.pipeline.Pipeline.run") as mock_run,
-        patch("personalscraper.cli_helpers.acquire_pipeline_lock") as mock_lock,
+        patch("personalscraper.cli_helpers.write_hold._verify_free") as mock_lock,  # reached only after a claim
     ):
         yield mock_run
         mock_lock.assert_not_called()
@@ -644,17 +644,21 @@ class TestNoLiveLease:
         finally:
             app_store.close()
 
-    def test_no_app_db_takes_the_direct_path_without_creating_one(
+    def test_no_app_db_takes_the_direct_path_and_creates_it_for_its_lease(
         self, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """With no ``app.db`` at all the direct path runs and does not create the file."""
+        """With no ``app.db`` at all the direct path runs: the guard creates the store to claim its lease there."""
         monkeypatch.delenv(_UID_ENV, raising=False)
         with patch("personalscraper.commands.pipeline.execute_run", return_value=0) as executed:
             result = runner.invoke(app, ["run"])
 
         assert result.exit_code == 0, result.output
         executed.assert_called_once()
-        assert not store_path(test_config.paths.data_dir, StoreName.APP).exists()
+        app_store = build_app_store(test_config)
+        try:
+            assert app_store.lease.read() is None
+        finally:
+            app_store.close()
 
     def test_an_app_db_without_a_lease_never_builds_the_services(
         self, test_config: Config, monkeypatch: pytest.MonkeyPatch
@@ -694,10 +698,10 @@ class TestNoLiveLease:
         executed.assert_not_called()
         assert app_db.read_bytes() == garbage
 
-    def test_an_app_db_without_the_lease_table_takes_the_direct_path(
+    def test_an_app_db_of_an_unknown_schema_refuses_and_runs_nothing(
         self, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A store from before the supervisor (no ``run_lease`` table) never held a lease: the run goes direct."""
+        """A store from before the baseline cannot hold the lease: the store refuses to open it, so no write runs."""
         monkeypatch.delenv(_UID_ENV, raising=False)
         app_db = store_path(test_config.paths.data_dir, StoreName.APP)
         app_db.parent.mkdir(parents=True, exist_ok=True)
@@ -706,8 +710,8 @@ class TestNoLiveLease:
         with patch(_EXECUTE_RUN, return_value=0) as executed:
             result = runner.invoke(app, ["run"])
 
-        assert result.exit_code == 0, result.output
-        executed.assert_called_once()
+        assert result.exit_code == 1, result.output
+        executed.assert_not_called()
 
     def test_detach_says_it_needs_a_supervisor_and_the_run_goes_on(
         self, test_config: Config, monkeypatch: pytest.MonkeyPatch

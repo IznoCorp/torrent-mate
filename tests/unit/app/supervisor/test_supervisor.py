@@ -28,8 +28,10 @@ from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSet
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher, WorkerLauncher
 from personalscraper.app.supervisor.model import (
+    COMMAND_HOLDER,
     LEASE_TTL_S,
     STALE_AFTER_S,
+    SUPERVISOR_HOLDER,
     RequestState,
     RunOptions,
     RunRequest,
@@ -334,6 +336,45 @@ class TestLease:
         assert launcher.started == [uid]
         lease = store.lease.read()
         assert lease is not None and lease.holder_pid == 200
+
+    def test_a_supervisor_started_during_a_command_idles_then_claims_when_it_ends(
+        self,
+        store: AppStore,
+        test_config: Config,
+        launcher: FakeWorkerLauncher,
+        clock: _Clock,
+        logged_events: LoggedEvents,
+    ) -> None:
+        """Q1 A: a hand command holds the lease, the supervisor waits for its end, then admits what was queued."""
+        command_pid = os.getpid()
+        assert store.lease.claim(
+            command_pid,
+            _HOST,
+            clock.now,
+            LEASE_TTL_S,
+            lambda _pid: True,
+            holder_kind=COMMAND_HOLDER,
+            holder_command="library-clean",
+        )
+        supervisor = _supervisor(store, test_config, launcher, clock, pid=200)
+        uid = _ask(store, test_config, clock)
+
+        with logged_events() as events:
+            supervisor.tick_admission()
+
+        assert not supervisor.holds_lease
+        assert launcher.started == []
+        assert "supervisor.lease_held" in [event["event"] for event in events]
+        lease = store.lease.read()
+        assert lease is not None and (lease.holder_kind, lease.holder_command) == (COMMAND_HOLDER, "library-clean")
+
+        assert store.lease.release(command_pid, _HOST)
+        supervisor.tick_admission()
+
+        assert supervisor.holds_lease
+        assert launcher.started == [uid]
+        lease = store.lease.read()
+        assert lease is not None and (lease.holder_pid, lease.holder_kind) == (200, SUPERVISOR_HOLDER)
 
     def test_the_holder_renews_its_lease_every_tick(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock

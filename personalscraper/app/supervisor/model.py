@@ -147,10 +147,14 @@ class MaintenanceJob:
     Attributes:
         action: The action's id in the maintenance catalogue.
         dry_run: Preview the action without modifying anything.
+        options: The action's own options a hand command typed (``(("only", "actors"), ("disk", "d1"))``),
+            each a registry option's name and value, sorted by name so two equal asks have equal text; none
+            for an ask of the interface, which runs the whole action. A tuple, not a mapping: the job is hashed.
     """
 
     action: str
     dry_run: bool
+    options: tuple[tuple[str, str | int | bool], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -348,7 +352,12 @@ def _canonical(options: Asked) -> str:
     Returns:
         Its JSON.
     """
-    return json.dumps(asdict(options), sort_keys=True)
+    data = asdict(options)
+    if isinstance(options, MaintenanceJob) and not options.options:
+        # An ask with no option keeps the text it always had: a supervisor older than the options field reads it,
+        # and an ask already waiting joins an equal one.
+        del data["options"]
+    return json.dumps(data, sort_keys=True)
 
 
 class RunRequestStateError(Exception):
@@ -492,7 +501,10 @@ class RunRequest:
         if self.kind not in (RunKind.MAINTENANCE, RunKind.JOB):
             raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no maintenance or job")
         data = json.loads(self.options_json)
-        return ScheduledJob(**data) if "job" in data else MaintenanceJob(**data)
+        if "job" in data:
+            return ScheduledJob(**data)
+        options = tuple((str(name), value) for name, value in data.pop("options", ()))
+        return MaintenanceJob(options=options, **data)
 
     @property
     def cross_seed_job(self) -> CrossSeedJob:
@@ -755,6 +767,20 @@ class Lease:
             ``True`` while *now* is before its expiry.
         """
         return self.expires_at > now
+
+    def supervised(self, now: float) -> bool:
+        """Whether a supervisor holds it live: the authority that starts what waits in the queue.
+
+        A hand command holds the lease for its life too (:data:`COMMAND_HOLDER`), but it starts nothing
+        that is queued: a reader asking whether the supervisor answers must not take it for one.
+
+        Args:
+            now: The epoch to judge at.
+
+        Returns:
+            ``True`` while the lease is live and a supervisor's.
+        """
+        return self.holder_kind == SUPERVISOR_HOLDER and self.live(now)
 
     def claimable(self, now: float, pid_alive: Callable[[int], bool], this_host: str) -> bool:
         """Whether another supervisor may take it over: it has lapsed, or its holder is gone from this machine.

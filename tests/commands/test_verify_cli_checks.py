@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 from unittest.mock import patch
 
+from tests._doubles.write_hold import free_hold
 from tests.commands._e2e_helpers import assert_no_python_traceback, run_cli
 
 # The migrated verify/enforce commands take the lock + resolve settings via the
@@ -38,13 +39,11 @@ def test_verify_list_checks_exits_zero(test_config) -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_check_bogus_name_exits_nonzero(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     test_config,
 ) -> None:
@@ -65,13 +64,11 @@ def test_verify_check_bogus_name_exits_nonzero(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_check_known_name_forwards_only(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
     test_config,
 ) -> None:
