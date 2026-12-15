@@ -32,11 +32,9 @@ Secrets never sit in an overlay. Hosts and ports are configuration (`torrent.cli
 | `PERSONALSCRAPER_PM2_SUPERVISOR` | The PM2 app of this environment's supervisor, restarted together with the web when a restart is asked. |
 | `PERSONALSCRAPER_LANG` | The language of the messages a person reads (`en` or `fr`), ahead of `LC_ALL`, `LC_MESSAGES` and `LANG`. The default is English. |
 | `PERSONALSCRAPER_I18N_STRICT` | `1` makes a missing translation key or placeholder an error instead of a logged degradation. For tests. |
-| `PERSONALSCRAPER_MAINT_QUEUE_TIMEOUT` | Seconds a maintenance action started from the interface waits for `pipeline.lock` in the visible queue before giving up. Default 1800. |
 
-The runners the web starts receive a few more variables (`PERSONALSCRAPER_RUN_UID`, `PERSONALSCRAPER_TRIAL`,
-`PERSONALSCRAPER_PIPELINE_LOCK_PARENT`, `PERSONALSCRAPER_MAINT_COMMAND`, `…_MAINT_DRY_RUN`, `…_MAINT_OPTIONS_JSON`); they are
-set by the process that spawns the runner and are never operator settings. The deploy scripts have their own, documented with
+The commands a worker starts receive a few more variables (`PERSONALSCRAPER_RUN_UID`, `PERSONALSCRAPER_TRIAL`); they are
+set by the process that spawns the command and are never operator settings. The deploy scripts have their own, documented with
 them in [`operations.md`](operations.md): `AUTODEPLOY_INTERVAL`, `TM_GIT_NET_TIMEOUT`, `TM_PROD_CLONE`, `TM_STAGING_CLONE`.
 
 ### Credentials and service settings

@@ -185,7 +185,6 @@ def test_each_job_runs_its_body_and_records_its_pass(
         "success",
     )
     assert [(step["name"], step["status"], step["counts"]) for step in steps] == [(command, "success", {"done": 3})]
-    assert not (config.paths.data_dir / "pipeline.lock").exists()
 
 
 @pytest.mark.parametrize("job_code", [1, 2, 3])

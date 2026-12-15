@@ -183,7 +183,8 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
         store.lease.claim(os.getpid(), socket.gethostname(), time.time(), 60.0, pid_alive)
         store.close()
     elif break_ == "v1 batch running":
-        (switched.config.paths.data_dir / "pipeline.lock").write_text(str(os.getpid()), encoding="utf-8")
+        # Admitted, its worker alive.
+        _pipeline_run(switched.config, os.getpid())
     elif break_ == "v1 tunnel locked":
         locks = tunnel_locks_dir_for(switched.config.paths.data_dir)
         locks.mkdir(parents=True)
@@ -192,7 +193,7 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
         # Admitted, its worker alive, before it holds its folder's lock.
         _tunnel_run(switched.config, os.getpid())
     elif break_ == "v1 run admitted, worker not started":
-        # The window the old file never covered: admitted, no pipeline.lock yet.
+        # Admitted, its worker not started yet.
         _pipeline_run(switched.config, None)
     elif break_ == "v1 run left by a dead worker":
         # Not settled while v1 is stopped: it still counts as a writer.

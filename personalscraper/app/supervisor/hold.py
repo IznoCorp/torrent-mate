@@ -1,6 +1,6 @@
 """Who writes the staging and the library, read in one place from ``app.db`` and the process table.
 
-``pipeline.lock`` answered that question with a file; the answer is the store's: a pipeline-lane
+A global lock file once answered that question; the answer is the store's: a pipeline-lane
 request the supervisor admitted is a writer, and so is a hand command that holds the supervisor's
 lease because no supervisor runs (DESIGN § 2.3). :func:`writer` is a pure read: it takes nothing,
 writes nothing and keeps no state, so every reader (the admission, the item locks, the quiet window,
@@ -8,10 +8,6 @@ System) asks the same question of the same rows.
 
 A writer that is not :attr:`~Writer.alive` is still read, so System can draw it stale, but it
 excludes nothing: as a dead pid in the old file excluded nothing.
-
-While the file lasts (the transition, until the last holder of it goes), a live ``pipeline.lock`` is a
-writer of kind ``file``: every reader that moved here sees what the file's holders write, and the file's
-readers that did not move (the item locks' own claim, the v0 reprise) are the only ones left on it.
 
 A maintenance request's worker may be killed outright while its command goes on: the request is then
 still a writer, alive while ``run_request.child_pid`` runs (DESIGN § 2.4); and a lease whose
@@ -50,20 +46,18 @@ class Writer:
 
     Attributes:
         kind: ``request`` for a pipeline-lane request the supervisor admitted, ``command`` for a hand
-            command holding the lease, ``file`` for a process holding ``pipeline.lock`` (the transition).
-        uid: The request's uid; ``None`` for a command and a file.
-        request_kind: The request's kind; ``None`` for a command and a file.
-        command: The command's name; ``None`` for a request, a file, and a command not named yet.
+            command holding the lease.
+        uid: The request's uid; ``None`` for a command.
+        request_kind: The request's kind; ``None`` for a command.
+        command: The command's name; ``None`` for a request, and for a command not named yet.
         pid: The process that writes: a request's worker, or its child when the worker is gone and the
-            child runs, a command's own, the file's; ``None`` for a
-            request admitted whose worker is not started yet, and for a file that names none.
-        since: When it began to hold (epoch): the admission, the claim of the lease, or the file's
-            modification time.
+            child runs, a command's own; ``None`` for a request admitted whose worker is not started yet.
+        since: When it began to hold (epoch): the admission, or the claim of the lease.
         alive: Whether it excludes others: its process runs and it has not gone silent. A writer not
             alive is read but holds nothing.
     """
 
-    kind: Literal["request", "command", "file"]
+    kind: Literal["request", "command"]
     uid: RunUid | None
     request_kind: RunKind | None
     command: str | None
@@ -143,38 +137,6 @@ def _held_by_this_process(lease: Lease, this_host: str) -> bool:
     return lease.holder_host == this_host and lease.holder_pid == os.getpid()
 
 
-def file_writer(lock_file: Path) -> Writer | None:
-    """The writer a ``pipeline.lock`` file is, while one stands (the transition: no file once its last holder goes).
-
-    Alive as :func:`~personalscraper.lock.is_lock_held` reads it (the same probe the old readers
-    called, so a lock of another user's process is held and a corrupt one is not): a file that stands
-    over a dead process is read, for System to draw it stale, and excludes nothing.
-
-    Args:
-        lock_file: ``pipeline.lock``.
-
-    Returns:
-        The writer; ``None`` when there is no file.
-    """
-    try:
-        since = lock_file.stat().st_mtime
-    except OSError:
-        return None
-    try:
-        pid: int | None = int(lock_file.read_text().strip())
-    except (OSError, ValueError):
-        pid = None
-    return Writer(
-        kind="file",
-        uid=None,
-        request_kind=None,
-        command=None,
-        pid=pid,
-        since=since,
-        alive=lock.is_lock_held(lock_file),
-    )
-
-
 def writer_of(
     requests: Iterable[RunRequest],
     lease: Lease | None,
@@ -183,7 +145,6 @@ def writer_of(
     pid_alive: Callable[[int], bool],
     this_host: str,
     but: RunUid | None = None,
-    lock_file: Path | None = None,
 ) -> Writer | None:
     """Who writes, from the rows already read: what :func:`writer` does after its two reads.
 
@@ -197,8 +158,6 @@ def writer_of(
         pid_alive: Whether a process id names a live process of this machine.
         this_host: This machine, for the lease's holder.
         but: The request the caller runs under: it is not its own writer.
-        lock_file: ``pipeline.lock``, read as a writer of kind ``file`` while it stands; ``None`` reads
-            none (the transition's only reader of it is this one).
 
     Returns:
         The writer; when several are read, one that excludes before one that does not, the longest
@@ -208,8 +167,6 @@ def writer_of(
     # A hand command's own deletion runs under the lease the command holds: it is not its own writer.
     if lease is not None and lease.holder_kind == COMMAND and not _held_by_this_process(lease, this_host):
         found.append(_of_command(lease, now, pid_alive, this_host))
-    if lock_file is not None and (held := file_writer(lock_file)) is not None:
-        found.append(held)
     if not found:
         return None
     return min(found, key=lambda w: (not w.alive, w.since if w.since is not None else now))
@@ -222,7 +179,6 @@ def writer(
     pid_alive: Callable[[int], bool],
     this_host: str,
     but: RunUid | None = None,
-    lock_file: Path | None = None,
 ) -> Writer | None:
     """Who writes the staging and the library now, if anyone.
 
@@ -236,8 +192,6 @@ def writer(
         this_host: This machine, for the lease's holder.
         but: The request the caller runs under (a maintenance command's own deletion): it is not its
             own writer.
-        lock_file: ``pipeline.lock``, read as a writer of kind ``file`` while it stands (the transition:
-            the holders that still take it are writers like the rest); ``None`` reads none.
 
     Returns:
         The writer; when several are read (a settle not yet done), one that excludes before one that
@@ -250,7 +204,6 @@ def writer(
         pid_alive=pid_alive,
         this_host=this_host,
         but=but,
-        lock_file=lock_file,
     )
 
 
@@ -295,7 +248,6 @@ def excludes(found: Writer | None) -> bool:
 
 def reader(
     store: AppStore,
-    lock_file: Path,
     *,
     but: RunUid | None = None,
     pid_alive: Callable[[int], bool] = process_runs,
@@ -306,7 +258,6 @@ def reader(
 
     Args:
         store: The environment's ``app.db``.
-        lock_file: ``pipeline.lock``, read beside the store while it lasts.
         but: The request the caller runs under, which is not its own writer.
         pid_alive: Whether a process id names a live process of this machine.
         this_host: This machine; ``socket.gethostname()`` when ``None``.
@@ -323,7 +274,7 @@ def reader(
         Returns:
             The writer, or ``None``.
         """
-        return writer(store, clock(), pid_alive=pid_alive, this_host=host, but=but, lock_file=lock_file)
+        return writer(store, clock(), pid_alive=pid_alive, this_host=host, but=but)
 
     return read
 
@@ -338,11 +289,10 @@ def reading(
 ) -> Iterator[Callable[[], Writer | None]]:
     """Open the environment's ``app.db`` and hand back a read of its writer, for a process that holds no store.
 
-    A resolve, the health check: each asks the same question of the same rows as the supervisor does,
-    ``pipeline.lock`` read beside them while it lasts.
+    A resolve, the health check: each asks the same question of the same rows as the supervisor does.
 
     Args:
-        config: The configuration (``paths.data_dir`` names the store and the lock).
+        config: The configuration (``paths.data_dir`` names the store).
         but: The request the caller runs under, which is not its own writer.
         pid_alive: Whether a process id names a live process of this machine.
         clock: The epoch clock, read at each call.
@@ -353,6 +303,6 @@ def reading(
     data_dir = Path(config.paths.data_dir)
     store = AppStore(store_path(data_dir, StoreName.APP))
     try:
-        yield reader(store, data_dir / "pipeline.lock", but=but, pid_alive=pid_alive, clock=clock)
+        yield reader(store, but=but, pid_alive=pid_alive, clock=clock)
     finally:
         store.close()

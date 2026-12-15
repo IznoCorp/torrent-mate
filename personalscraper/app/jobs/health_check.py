@@ -170,7 +170,7 @@ def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
     """Report a writer of the staging and the library that has held longer than a run should take.
 
     The writer is the store's (:mod:`personalscraper.app.supervisor.hold`): a pipeline-lane request the
-    supervisor admitted, or a process holding ``pipeline.lock`` while that file lasts. One whose process
+    supervisor admitted, or a hand command holding the lease. One whose process
     is gone is not a stuck run: the supervisor settles it, and the run journal's reaper closes its row.
 
     Args:

@@ -76,12 +76,12 @@ The whole pipeline, `ingest` to `dispatch`.
 
 **Two ways to run.** While a **supervisor's lease is live** (`app.db`), `run` does not run in its own process: it asks the
 supervisor through the queue and follows the run to its end ([`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease)).
-With no live lease it runs here, under `pipeline.lock`; a second run exits with code 1. A lease whose state cannot be read
+With no live lease it runs here, holding the lease for its life; a second run exits with code 1. A lease whose state cannot be read
 exits with code 1 rather than guess.
 
 **Sentinel files** in `paths.data_dir`: `pipeline.pause` makes a running pipeline pause at the next step boundary
 (and the supervisor admit no run) until it is removed; `watcher.paused` stops the watcher half of the supervisor from
-starting runs on completions. `pipeline.lock` holds the pid of the run in progress.
+starting runs on completions.
 
 ## Library: the index
 
@@ -140,7 +140,7 @@ Each repair prints what it would change and writes only with `--apply`.
 
 `scrape-resolve STAGING_PATH` resolves a pending scrape decision by provider id (`--provider`, `--id`, `--via`): it fetches
 the metadata, writes the NFO and the artwork into the staging folder and marks the decision resolved. It takes the
-per-item scrape lock, so distinct items resolve in parallel and a global `pipeline.lock` holder makes it back off. Exit
+per-item scrape lock, so distinct items resolve in parallel and a live writer (a run, a command holding the lease) makes it back off. Exit
 codes: 0 resolved, 1 a scrape error, 2 a misconfiguration (an unknown provider, no matching pending decision), 3 the lock
 is busy (the caller may retry).
 

@@ -1,78 +1,52 @@
-"""Pipeline lock file — prevents concurrent pipeline executions.
+"""Item locks of the parallel work — a pid file per staging item, a kernel lock per disk and per library folder.
 
-Uses a PID-based lock file in the project data directory (configured
-via ``paths.data_dir`` in config.json5, defaults to ``./.data/``).
-Detects and cleans up stale locks from crashed processes.
+Nothing here takes a global lock: the exclusion of the staging and the library is the supervisor's
+admission, recorded in ``app.db`` (:mod:`personalscraper.app.supervisor.hold`). What stays is the locking of
+the work that truly runs in parallel, each lock narrow.
 
-Lock is acquired at CLI command level (not in run_*() functions)
-to avoid double-lock when the `run` command calls individual steps.
+Item locks. A tunnel and a scrape-resolve each register a **per-staging-item** lock under
+``<data_dir>/locks/tunnel/`` and ``<data_dir>/locks/scrape/`` (:func:`acquire_tunnel_lock`,
+:func:`acquire_scrape_resolve_lock`): a pid file named ``<sha1(staging path)>.lock``. Two items run in
+PARALLEL, a second claim of one item is refused, a lock left by a dead pid is reclaimed. A pipeline-lane
+worker reads them once started, and the admission before it (:func:`~personalscraper.app.supervisor.hold.held_item`).
 
-Two-tier mutual-exclusion model (webui-ux phase 4, scoped scrape locking)
-------------------------------------------------------------------------
+Fail-closed ordering (do NOT invert): each side *creates its own claim BEFORE checking the other side*.  An item
+holder registers its lock first, THEN asks whether a writer runs (``writer_running``: the store's writer,
+:mod:`personalscraper.app.supervisor.hold`); a pipeline-lane writer is admitted first (its ``running`` row is
+the claim), THEN reads the item locks. In any interleaving at most one side passes its check; if both race, both
+back off (safe — never both proceed).  A check-then-claim order would let both proceed, corrupting an item
+mid-dispatch.
 
-* **Global pipeline holders** (full run / individual steps / maintenance /
-  analyze) take the single ``pipeline.lock`` through :func:`acquire_pipeline_lock`.
-  They dispatch/move files, so at most ONE may run at a time AND none may run
-  while a ``scrape-resolve`` is mid-writing an item.
-* **Scrape-resolve runs** take a **per-staging-item** lock under
-  ``scrape_locks_dir`` through :func:`acquire_scrape_resolve_lock`. Two resolves
-  on distinct staging paths run in PARALLEL, but any resolve is mutually
-  exclusive with any global holder.
-
-Fail-closed ordering (do NOT invert): each side *creates its own claim BEFORE
-checking the other side*.  A global holder acquires ``pipeline.lock`` first, THEN
-checks the scrape dir; a resolve registers its item lock first, THEN asks whether a
-writer runs (``writer_running``: the store's writer, ``pipeline.lock`` read beside it
-while the file lasts, :mod:`personalscraper.app.supervisor.hold`).  In any interleaving at
-most one side passes its check; if both race, both back off (safe — never both proceed).  A check-then-claim order would
-let both proceed, corrupting an item mid-dispatch.
-
-Tunnel workers (K4b) do not take ``pipeline.lock``: several run at once, so each takes a
-**per-staging-item** tunnel lock under ``<data_dir>/locks/tunnel/`` through
-:func:`acquire_tunnel_lock`, of the scrape-resolve family above (same naming, same
-claim-first-then-verify against the writer). :func:`acquire_pipeline_lock` backs off
-from a live tunnel lock as it does from a live resolve. Two tunnels filing onto one disk
-serialise on :func:`dispatch_disk_lock` (``<data_dir>/locks/disk/<disk_id>.lock``), which the
-batch never takes: it runs alone under ``pipeline.lock``.
+Two tunnels filing onto one disk serialise on :func:`dispatch_disk_lock`
+(``<data_dir>/locks/disk/<disk_id>.lock``), which the batch never takes: it runs alone, in a pipeline-lane
+request.
 
 A tunnel's dispatch also takes the **library folder lock** of the folder it files into, inside the
 disk lock and before the copy (:func:`library_folder_lock`, ``<data_dir>/locks/library/<sha1(folder)>.lock``):
 a library deletion takes the locks of the folders it deletes and never a disk lock, so it waits for a tunnel
-filing into one of them and not for a tunnel filing another medium. The batch's dispatch takes none: it runs
-under ``pipeline.lock``, which the deletion's writer check sees. The deletion takes no file: a holder of
-``pipeline.lock`` (and the admission of the pipeline lane) backs off from a library folder held, as from a
-tunnel or a resolve (:func:`any_library_folder_held`), and the deletion reads the writer after its folder
-locks, each side claiming before it verifies.
+filing into one of them and not for a tunnel filing another medium. The batch's dispatch takes none: it runs in a
+pipeline-lane request, which the deletion's writer check sees. The deletion takes no file: the admission of the pipeline
+lane backs off from a library folder held, as from a tunnel or a resolve (:func:`any_library_folder_held`), and the
+deletion reads the writer after its folder locks, each side claiming before it verifies.
 
 Lock order (a holder of several takes them in this order, never the reverse):
-``pipeline.lock > tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock > app.db.lock``.
+``tunnel lock > disk lock > library folder lock > indexer_lock > acquire.db.lock > app.db.lock``.
 The lease and the admission are brief ``app.db`` transactions, leaves. A deletion takes folder locks only,
 never a disk lock: no cycle.
-
-A maintenance worker (K8) holds ``pipeline.lock`` for the command it runs as its child, and names
-itself in :data:`PARENT_LOCK_ENV`. Only the direct child of the named holder is believed. The command
-takes the lock over at its start (:func:`command_under_parent_lock`), writing its own pid, so a parent
-killed outright leaves the lock held by the process that writes; at its end it hands the lock back to
-its parent, or removes it once the parent is gone. A command whose parent no longer holds the lock for
-it runs nothing. Its own claims of the lock meanwhile find it held for it. A process told of such a
-parent removes no lock but its own: orphaned, it must not remove the next holder's.
 """
 
 import fcntl
 import hashlib
 import math
 import os
-import signal
 import time
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from types import FrameType
-from typing import Final
 
 from personalscraper.core.sqlite import SqliteLockError, db_lock
-from personalscraper.logger import configure_logging, get_logger
+from personalscraper.logger import get_logger
 
 log = get_logger("lock")
 
@@ -91,200 +65,8 @@ _LIBRARY_LOCKS_SUBDIR = "library"
 #: How long :func:`library_folders_lock` sleeps between two attempts at a folder held, in seconds.
 _FOLDER_RETRY_S = 0.25
 
-#: The pid of the process that holds ``pipeline.lock`` for the command it runs as its child.
-PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
 
-#: The locks this process took over from its parent (resolved paths), handed back at their release.
-_taken_from_parent: set[Path] = set()
-
-#: The locks held for this whole command (resolved paths): its inner claims and releases leave them as they are.
-_held_for_command: set[Path] = set()
-
-
-def _default_lock_file() -> Path:
-    """Return the default lock file path from config.
-
-    Returns:
-        Path to pipeline.lock inside the configured data directory.
-    """
-    from personalscraper.conf.loader import load_config, resolve_config_path
-
-    config = load_config(resolve_config_path())
-    return config.paths.data_dir / "pipeline.lock"
-
-
-def held_by_parent(lock_file: Path) -> bool:
-    """Whether *lock_file* is held for this process by its parent (:data:`PARENT_LOCK_ENV`).
-
-    Args:
-        lock_file: The lock file.
-
-    Returns:
-        ``True`` only when the variable names this process's parent AND the lock holds that pid.
-    """
-    declared = os.environ.get(PARENT_LOCK_ENV)
-    if declared is None or declared != str(os.getppid()):
-        return False
-    try:
-        return lock_file.read_text().strip() == declared
-    except OSError:
-        return False
-
-
-def _left_to_another(lock_file: Path) -> bool:
-    """Whether a process run under a parent's lock (:data:`PARENT_LOCK_ENV`) must not remove *lock_file*.
-
-    Args:
-        lock_file: The lock file.
-
-    Returns:
-        ``True`` when the variable is set and the lock holds another process's pid.
-    """
-    if PARENT_LOCK_ENV not in os.environ:
-        return False
-    try:
-        return lock_file.read_text().strip() != str(os.getpid())
-    except OSError:
-        return False
-
-
-def _write_holder(lock_file: Path, pid: int) -> None:
-    """Name *pid* in a lock this process holds, in one step: never missing, never half written.
-
-    Args:
-        lock_file: The lock file.
-        pid: The holder it names from now.
-    """
-    # Not ``*.lock``: the directories of item locks are read by that pattern.
-    fresh = lock_file.with_name(f"{lock_file.name}.{os.getpid()}")
-    fresh.write_text(str(pid))
-    os.replace(fresh, lock_file)
-
-
-def _hand_back(lock_file: Path) -> None:
-    """Give a lock taken over back to the parent, or remove it once the parent is gone.
-
-    Only a lock still naming this process is touched: while it lives nobody else can claim it, so the
-    hand-back overwrites no other holder.
-
-    Args:
-        lock_file: The lock file.
-    """
-    try:
-        holder = lock_file.read_text().strip()
-    except OSError:
-        return
-    if holder != str(os.getpid()):
-        log.debug("lock_left_to_its_holder", lock_file=str(lock_file))
-        return
-    # Read once: a parent dying between two reads would put pid 1, held for ever, in the lock.
-    parent = os.getppid()
-    if os.environ.get(PARENT_LOCK_ENV) == str(parent):
-        _write_holder(lock_file, parent)
-        log.debug("lock_handed_back", lock_file=str(lock_file))
-        return
-    lock_file.unlink(missing_ok=True)
-    log.debug("lock_released", lock_file=str(lock_file))
-
-
-@contextmanager
-def command_under_parent_lock() -> Iterator[None]:
-    """Hold the parent's ``pipeline.lock`` under this command's pid for the whole ``with`` block.
-
-    Does nothing unless :data:`PARENT_LOCK_ENV` is set. The lock is handed back to the parent on every
-    way out, a SIGTERM included (which still ends the process), or removed once the parent is gone.
-
-    Yields:
-        ``None`` — the command runs.
-
-    Raises:
-        SystemExit: 3 (lock busy) when the declared parent no longer holds the lock for this process;
-            the block never runs.
-    """
-    declared = os.environ.get(PARENT_LOCK_ENV)
-    if declared is None:
-        yield
-        return
-    lock_file = _default_lock_file()
-    scrape_locks_dir = scrape_locks_dir_for(lock_file.parent)
-    if not (held_by_parent(lock_file) and acquire_pipeline_lock(lock_file, scrape_locks_dir)):
-        # A dead parent reads this process's output no more: only the log file says why nothing ran.
-        configure_logging()
-        log.error("command_refused_parent_lock_lost", lock_file=str(lock_file), parent=declared)
-        raise SystemExit(3)
-    key = lock_file.resolve()
-    _held_for_command.add(key)
-
-    def _release() -> None:
-        """End the command's hold: the lock goes back to the parent, or away once it is gone."""
-        _held_for_command.discard(key)
-        release_lock(lock_file)
-
-    def _on_sigterm(signum: int, _frame: FrameType | None) -> None:
-        """Hand the lock back, then die of the signal as an unhandled one would.
-
-        Args:
-            signum: The signal.
-            _frame: The frame it interrupted.
-        """
-        try:
-            _release()
-        finally:
-            signal.signal(signum, signal.SIG_DFL)
-            os.kill(os.getpid(), signum)
-
-    previous = signal.signal(signal.SIGTERM, _on_sigterm)
-    try:
-        yield
-    finally:
-        _release()
-        signal.signal(signal.SIGTERM, previous)
-
-
-@contextmanager
-def held_for_parent(lock_file: Path) -> Iterator[None]:
-    """Mark *lock_file* as held for this whole command by the worker that started it, taking nothing.
-
-    The transition's half of a command run by a worker (:func:`~personalscraper.cli_helpers.write_hold.write_hold`,
-    case 1): the worker still holds ``pipeline.lock`` for the request the command runs under, naming itself in
-    :data:`PARENT_LOCK_ENV`. The command no longer takes the file over; it only reads it as its own, so its inner
-    claims and releases (:func:`acquire_pipeline_lock`, :func:`release_lock`) and a deletion's writer check
-    (:func:`is_held_for_command`) leave it alone. The file is never written. Nothing is marked when no parent
-    holds the file for this process.
-
-    Args:
-        lock_file: The lock file.
-
-    Yields:
-        ``None`` for the duration of the command.
-    """
-    if not held_by_parent(lock_file):
-        yield
-        return
-    key = lock_file.resolve()
-    _held_for_command.add(key)
-    try:
-        yield
-    finally:
-        _held_for_command.discard(key)
-
-
-def is_held_for_command(lock_file: Path) -> bool:
-    """Whether this process holds *lock_file* for the whole command it runs (:func:`command_under_parent_lock`).
-
-    A reader of the writer that finds the file naming this very process must not count it as a writer
-    against itself: the command's own work is what the file holds.
-
-    Args:
-        lock_file: The lock file.
-
-    Returns:
-        ``True`` inside the ``with`` block of :func:`command_under_parent_lock` that took *lock_file* over.
-    """
-    return lock_file.resolve() in _held_for_command
-
-
-def acquire_lock(lock_file: Path | None = None) -> bool:
+def acquire_lock(lock_file: Path) -> bool:
     """Create a lock file with the current process PID.
 
     Checks for existing locks and handles stale ones (dead process)
@@ -292,13 +74,11 @@ def acquire_lock(lock_file: Path | None = None) -> bool:
     Creates parent directory if it doesn't exist.
 
     Args:
-        lock_file: Path to the lock file. Defaults to settings.data_dir/pipeline.lock.
+        lock_file: Path to the lock file.
 
     Returns:
         True if lock was acquired, False if another live instance holds it.
     """
-    if lock_file is None:
-        lock_file = _default_lock_file()
     lock_file.parent.mkdir(parents=True, exist_ok=True)
 
     if lock_file.exists():
@@ -337,7 +117,7 @@ def acquire_lock(lock_file: Path | None = None) -> bool:
     return True
 
 
-def is_lock_held(lock_file: Path | None = None) -> bool:
+def is_lock_held(lock_file: Path) -> bool:
     """Return ``True`` if *lock_file* is held by a live process (read-only probe).
 
     Implements the SAME stale-PID detection as :func:`acquire_lock` — exists +
@@ -346,19 +126,16 @@ def is_lock_held(lock_file: Path | None = None) -> bool:
     (``PermissionError`` on ``os.kill``) → ``True`` (lock held by another
     user's live process, mirroring :func:`acquire_lock`).
 
-    Safe to call every poll cycle from a long-lived daemon (the Watcher loop)
-    that must not mutate a lock owned by a concurrent pipeline run.
+    Safe to call every poll cycle from a long-lived daemon that must not mutate a lock
+    owned by a concurrent process.
 
     Args:
-        lock_file: Path to the lock file.  Defaults to
-            ``paths.data_dir / "pipeline.lock"`` resolved from config.
+        lock_file: Path to the lock file.
 
     Returns:
         ``True`` when the lock file exists AND contains a PID of a live process
         reachable by the current user; ``False`` otherwise.
     """
-    if lock_file is None:
-        lock_file = _default_lock_file()
     if not lock_file.exists():
         return False
     try:
@@ -387,32 +164,18 @@ def is_lock_held(lock_file: Path | None = None) -> bool:
         return True
 
 
-def release_lock(lock_file: Path | None = None) -> None:
-    """Remove the lock file; a process run under its parent's lock removes none but its own.
-
-    A lock taken over from the parent (:data:`PARENT_LOCK_ENV`) is handed back to it instead; one held
-    for the whole command (:func:`command_under_parent_lock`) is left to be handed back at its end.
+def release_lock(lock_file: Path) -> None:
+    """Remove the lock file.
 
     Args:
-        lock_file: Path to the lock file. Defaults to settings.data_dir/pipeline.lock.
+        lock_file: Path to the lock file.
     """
-    if lock_file is None:
-        lock_file = _default_lock_file()
-    if _held_for_command and lock_file.resolve() in _held_for_command:
-        return
-    if _taken_from_parent and lock_file.resolve() in _taken_from_parent:
-        _taken_from_parent.discard(lock_file.resolve())
-        _hand_back(lock_file)
-        return
-    if _left_to_another(lock_file):
-        log.debug("lock_left_to_its_holder", lock_file=str(lock_file))
-        return
     lock_file.unlink(missing_ok=True)
     log.debug("lock_released", lock_file=str(lock_file))
 
 
 # ---------------------------------------------------------------------------
-# Two-tier mutual exclusion — global pipeline lock vs scoped scrape-resolve
+# Item locks — a scrape resolve and a tunnel, each on its own staging item
 # ---------------------------------------------------------------------------
 
 
@@ -435,10 +198,9 @@ def any_scrape_resolve_active(scrape_locks_dir: Path) -> bool:
     """Return ``True`` when any ``*.lock`` in *scrape_locks_dir* is held live.
 
     Iterates every ``*.lock`` file in the directory and probes it with
-    :func:`is_lock_held` (the same stale-PID detection used by the global
-    lock).  A missing directory means no resolve has ever registered a lock →
-    ``False``.  Stale locks (dead pid / corrupt / missing) are treated as
-    inactive so a crashed resolve never blocks the pipeline forever.
+    :func:`is_lock_held` (the stale-PID detection of every pid-file lock).  A missing
+    directory means no resolve has ever registered a lock → ``False``.  Stale locks (dead pid /
+    corrupt / missing) are treated as inactive so a crashed resolve never blocks the pipeline forever.
 
     Args:
         scrape_locks_dir: The directory holding per-staging-item scrape locks
@@ -468,74 +230,6 @@ def any_tunnel_active(tunnel_locks_dir: Path) -> bool:
     return _any_item_lock_held(tunnel_locks_dir)
 
 
-def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
-    """Acquire the global ``pipeline.lock``, fail-closed against active resolves and tunnels.
-
-    Claim-first-then-verify: acquire the global lock FIRST, then check the
-    scrape-lock directory and the tunnel-lock directory beside it
-    (``<data_dir>/locks/tunnel/``, the sibling of *scrape_locks_dir*).  This
-    ordering (never inverted) makes the mutual exclusion with
-    :func:`acquire_scrape_resolve_lock` and :func:`acquire_tunnel_lock` fail-closed —
-    if an item holder races us, at most one side passes its post-claim check; if
-    both race, both back off (safe).
-
-    Args:
-        lock_file: Path to the global ``pipeline.lock``.
-        scrape_locks_dir: The directory holding per-staging-item scrape locks
-            (``<data_dir>/locks/scrape/``).
-
-    Returns:
-        ``True`` when the global lock was acquired AND no scrape-resolve nor tunnel
-        is active; ``False`` when another global holder owns the lock, or when an
-        item holder is active, or a library folder is held by a deletion (in which case the
-        just-acquired global lock is released before returning so it is never leaked). ``True`` too
-        when this process's parent holds the lock for it (:data:`PARENT_LOCK_ENV`): the lock is taken
-        over, this process's pid written in it, and the checks are the parent's, passed when it
-        claimed it. ``True`` as well when the command already holds it so
-        (:func:`command_under_parent_lock`).
-    """
-    if _held_for_command and lock_file.resolve() in _held_for_command:
-        return True
-    if held_by_parent(lock_file):
-        _write_holder(lock_file, os.getpid())
-        _taken_from_parent.add(lock_file.resolve())
-        return True
-    if not acquire_lock(lock_file):
-        return False
-    # Claim-first-then-verify: the global lock now exists on disk, so a resolve
-    # starting concurrently will observe it in ITS post-claim check.  Only after
-    # claiming do we check the scrape dir — if a resolve already registered its
-    # item lock before we claimed, back off and release the global lock.
-    #
-    # The probe runs INSIDE try/except (SF5): if any_scrape_resolve_active raises
-    # an unexpected error (dir mutated mid-glob, a non-OSError FS failure), the
-    # just-claimed global lock must NOT be leaked — release it before re-raising
-    # so no exception path leaves pipeline.lock claimed on disk.
-    tunnel_locks_dir = scrape_locks_dir.parent / _TUNNEL_LOCKS_SUBDIR
-    data_dir = scrape_locks_dir.parent.parent
-    try:
-        scrape_active = any_scrape_resolve_active(scrape_locks_dir)
-        tunnel_active = not scrape_active and any_tunnel_active(tunnel_locks_dir)
-        library_active = not (scrape_active or tunnel_active) and any_library_folder_held(data_dir)
-    except Exception:
-        release_lock(lock_file)
-        raise
-    if scrape_active:
-        release_lock(lock_file)
-        log.warning("pipeline_lock_backoff_scrape_active", scrape_locks_dir=str(scrape_locks_dir))
-        return False
-    if tunnel_active:
-        release_lock(lock_file)
-        log.warning("pipeline_lock_backoff_tunnel_active", tunnel_locks_dir=str(tunnel_locks_dir))
-        return False
-    if library_active:
-        # A library deletion (or a tunnel's dispatch) holds a folder: it takes no file, so the file's holder yields.
-        release_lock(lock_file)
-        log.warning("pipeline_lock_backoff_library_folder_held", data_dir=str(data_dir))
-        return False
-    return True
-
-
 def _item_lock_path(staging_path: Path, locks_dir: Path) -> Path:
     """The lock file of one staging item: ``<sha1(str(staging_path))>.lock`` in *locks_dir*.
 
@@ -558,8 +252,7 @@ def _acquire_item_lock(
     Claim-first-then-verify: the item lock ``<sha1(str(staging_path))>.lock`` is acquired
     FIRST, then *writer_running* is asked; a live writer makes the just-acquired item lock
     released before returning. The writer is the store's (a pipeline-lane request the supervisor
-    admitted, a hand command holding the lease, a process holding ``pipeline.lock`` while that
-    lasts): this module stays engine-level and is told how to ask, never where.
+    admitted, a hand command holding the lease): this module stays engine-level and is told how to ask, never where.
 
     Args:
         staging_path: The staging directory of the item.
@@ -679,7 +372,7 @@ def acquire_tunnel_lock(staging_path: Path, writer_running: Callable[[], bool], 
     ``<sha1(str(staging_path))>.lock`` in *tunnel_locks_dir*, claimed first and then
     checked against the writer. Tunnels on distinct items run in parallel; a
     second tunnel on the same item is refused; a lock left by a dead worker is
-    reclaimed. :func:`acquire_pipeline_lock` backs off while any tunnel lock is live.
+    reclaimed. A pipeline-lane worker backs off while any tunnel lock is live.
 
     Args:
         staging_path: The staging directory of the tunnel's item.

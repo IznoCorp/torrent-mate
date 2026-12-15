@@ -21,8 +21,8 @@ from typer.testing import CliRunner
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk
+from personalscraper.app.maintenance.execution import _DRY_RUN_STYLE
 from personalscraper.app.maintenance.registry import REGISTRY
-from personalscraper.app.maintenance.runner import _DRY_RUN_STYLE
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (

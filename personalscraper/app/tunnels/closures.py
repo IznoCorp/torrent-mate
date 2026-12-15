@@ -158,7 +158,7 @@ class VanishedTunnels:
         from personalscraper.app.supervisor import hold  # noqa: PLC0415 — opened only with the tunnels on
 
         store = build_app_store(config)
-        read = hold.reader(store, config.paths.data_dir / "pipeline.lock")
+        read = hold.reader(store)
 
         def writer_running() -> bool:
             """Whether a writer of the staging and the library is alive now.

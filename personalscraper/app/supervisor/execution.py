@@ -1,9 +1,9 @@
 """Today's pipeline run and library item rescrape, as callables.
 
 The bodies the ``run`` and ``library-rescrape-item`` commands used to carry, moved here unchanged so
-that a caller other than the CLI can run them. The caller owns ``pipeline.lock``: a body here runs
-under a lock it was handed, never takes one. A body returns the exit code the command raises; it
-imports engine modules only, never ``commands`` nor ``cli_helpers``.
+that a caller other than the CLI can run them. The caller owns the right to write (its admission, or the
+lease its hand command holds): a body here runs under it, never takes one. A body returns the exit code
+the command raises; it imports engine modules only, never ``commands`` nor ``cli_helpers``.
 """
 
 from __future__ import annotations
@@ -236,7 +236,7 @@ def execute_run(
     interactive: bool = False,
     no_console: bool = False,
 ) -> int:
-    """Run every pipeline phase via ``Pipeline.run``, under a ``pipeline.lock`` the caller holds.
+    """Run every pipeline phase via ``Pipeline.run``, under the right to write the caller holds.
 
     Args:
         config: Loaded configuration.
@@ -408,7 +408,7 @@ def rescrape_item(
     run_row: RunRowFactory,
     step_boundary: StepBoundary,
 ) -> int:
-    """Re-scrape exactly one library item via TMDB/TVDB, live, under a ``pipeline.lock`` the caller holds.
+    """Re-scrape exactly one library item via TMDB/TVDB, live, under the right to write the caller holds.
 
     The caller has checked that the indexer DB exists. No dry run, no filter, the needs-rescrape
     predicate bypassed, and no library-wide report written.

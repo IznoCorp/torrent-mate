@@ -263,8 +263,9 @@ def _scan_disk_incremental(config: Config, disk: str, *, event_bus: EventBus) ->
         event_bus=event_bus,
         config_path=resolve_config_path(),
         # wait_for_lock: 0 means fail immediately if locked — consistent
-        # with the CLI default. The dispatch command already holds
-        # pipeline.lock so no concurrent indexer should be running.
+        # with the CLI default. Nothing here excludes an indexer: the scheduled index jobs (the jobs
+        # lane) take no hold on the staging and the library, so the scan may find the indexer's lock
+        # held and fail soft (the warning below), to be done by the next index job.
     )
     if rc != 0:
         _log.warning("post_maintenance_scan_failed", disk=disk, exit_code=rc)

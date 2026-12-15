@@ -200,7 +200,6 @@ def test_one_movie_goes_from_the_disk_the_index_and_plex(shelf: Shelf) -> None:
     assert one.plex is PlexOutcome.REFRESHED
     assert one.plex_steps is not None and one.plex_steps.section == "1"
     assert shelf.permit.asked == [folder]
-    assert not (shelf.data_dir / "pipeline.lock").exists()
 
 
 def test_the_emptied_parent_goes_and_the_library_root_stays(shelf: Shelf) -> None:
@@ -267,7 +266,6 @@ def test_an_ambiguous_id_touches_nothing(shelf: Shelf, shape: str) -> None:
     assert len(shelf.rows()) == (2 if shape == "two-rows" else 1)
     assert shelf.journal() == []
     assert shelf.plex.calls == []
-    assert not (shelf.data_dir / "pipeline.lock").exists()
 
 
 def test_every_ref_is_checked_before_anything_goes(shelf: Shelf) -> None:
@@ -282,21 +280,6 @@ def test_every_ref_is_checked_before_anything_goes(shelf: Shelf) -> None:
     assert folder.is_dir()
     assert shelf.rows() == [item]
     assert shelf.journal() == []
-
-
-def test_a_held_pipeline_lock_refuses_and_touches_nothing(shelf: Shelf) -> None:
-    """A live run holds ``pipeline.lock``: 409 ``library.locked``, nothing deleted, the run's lock left in place."""
-    item, folder = shelf.movie("Movie (2020)", "11")
-    lock = shelf.data_dir / "pipeline.lock"
-    lock.write_text(str(os.getpid()))
-
-    with pytest.raises(AppConflict) as refused:
-        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
-
-    assert refused.value.code is RefusalCode.LIBRARY_LOCKED
-    assert folder.is_dir()
-    assert shelf.rows() == [item]
-    assert lock.read_text() == str(os.getpid())
 
 
 def _writer(shelf: Shelf, kind: RunKind = RunKind.PIPELINE) -> RunRequest:
@@ -656,7 +639,6 @@ def test_no_deletion_authority_refuses_and_touches_nothing(shelf: Shelf) -> None
     assert shelf.rows() == [item]
     assert shelf.journal() == []
     assert shelf.plex.calls == []
-    assert not (shelf.data_dir / "pipeline.lock").exists()
 
 
 def test_one_row_named_by_two_ids_is_deleted_once(shelf: Shelf) -> None:
@@ -689,7 +671,6 @@ def test_another_rows_files_in_the_folder_refuse_and_touch_nothing(shelf: Shelf)
     assert shelf.rows() == [item, other]
     assert shelf.journal() == []
     assert shelf.plex.calls == []
-    assert not (shelf.data_dir / "pipeline.lock").exists()
 
 
 def test_two_unicode_spellings_of_one_folder_delete_it_once(shelf: Shelf) -> None:

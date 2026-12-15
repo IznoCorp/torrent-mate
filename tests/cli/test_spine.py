@@ -136,7 +136,7 @@ def test_rescrape_survives_a_raising_scrape(test_config: Any, tmp_path: Path) ->
 def _admit_a_pipeline_run(config: Any) -> None:
     """Store a pipeline-lane request admitted just now, its worker alive, in the environment's ``app.db``.
 
-    No ``pipeline.lock`` is written: the request alone is the writer.
+    The request alone is the writer.
 
     Args:
         config: The configuration (its data directory names the store).
@@ -158,7 +158,7 @@ def _admit_a_pipeline_run(config: Any) -> None:
 
 
 def test_rescrape_skips_an_item_while_a_run_is_admitted(test_config: Any, tmp_path: Path) -> None:
-    """The writer is read from ``app.db``: a pipeline run admitted, no ``pipeline.lock``, the item is skipped."""
+    """The writer is read from ``app.db``: a pipeline run admitted, the item is skipped."""
     staging = tmp_path / "staging" / "001-MOVIES" / "Busy"
     staging.mkdir(parents=True)
     cfg = _cfg_with_acquire(test_config, tmp_path / "acquire.db")
@@ -180,7 +180,6 @@ def test_rescrape_skips_an_item_while_a_run_is_admitted(test_config: Any, tmp_pa
 
     assert result.exit_code == 0, result.output
     forced.assert_not_called()
-    assert not (cfg.paths.data_dir / "pipeline.lock").exists()
 
 
 def test_requeue_dry_run_does_not_touch_wanted(test_config: Any, tmp_path: Path) -> None:

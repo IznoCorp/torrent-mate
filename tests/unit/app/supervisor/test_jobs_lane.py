@@ -292,12 +292,11 @@ class TestRoom:
 
 
 class TestNothingStopsTheLane:
-    """No pause, no lock, and neither the pipeline nor the tunnels stop it."""
+    """No pause, and neither the pipeline nor the tunnels stop it."""
 
-    def test_a_paused_pipeline_and_a_held_lock_do_not_stop_jobs(self, lanes: _Lanes) -> None:
-        """A job takes no ``pipeline.lock`` and ignores the pause, as a cron does."""
+    def test_a_paused_pipeline_does_not_stop_jobs(self, lanes: _Lanes) -> None:
+        """A job ignores the pause, as a cron does."""
         (lanes.config.paths.data_dir / "pipeline.pause").touch()
-        (lanes.config.paths.data_dir / "pipeline.lock").write_text(str(os.getpid()))
         uid = lanes.job("seed-sweep")
 
         lanes.tick()
@@ -329,7 +328,7 @@ class TestMaintenance:
     """A live write follows the pipeline lane's rules as they are."""
 
     def test_a_maintenance_request_waits_for_a_running_tunnel(self, lanes: _Lanes) -> None:
-        """Its worker would lose ``pipeline.lock`` to the tunnel's lock."""
+        """Its worker would find the tunnel's lock live and exit."""
         tunnel = lanes.tunnel("tunnel-1")
         lanes.tick()
         write = lanes.action("library-clean", dry_run=False)

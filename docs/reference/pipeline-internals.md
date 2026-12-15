@@ -103,7 +103,7 @@ the reasons are in [`storage.md`](storage.md#capability-table).
   `<title>.nfo`; the show's `tvshow.nfo`, TVDB first) and blocks on a **positive** mismatch only: a provider present on
   both sides whose ids differ. When a side has no verifiable id (a folder scraped before NFOs existed) the check
   **fails open**, since it cannot prove the folders differ, and logs the absence.
-- **Locks.** The batch dispatch runs under `pipeline.lock`. A tunnel's dispatch (a filing started from the interface)
+- **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The
   lock order is in [`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease).

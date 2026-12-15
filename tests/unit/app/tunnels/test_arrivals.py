@@ -97,10 +97,8 @@ from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.lock import (
-    acquire_lock,
     acquire_scrape_resolve_lock,
     acquire_tunnel_lock,
-    release_lock,
     release_scrape_resolve_lock,
     release_tunnel_lock,
     scrape_locks_dir_for,
@@ -951,8 +949,8 @@ def _hold_running_tunnel(store: AppStore, config: Config) -> Callable[[], None]:
     return release
 
 
-def _hold_pipeline_lock(store: AppStore, config: Config) -> Callable[[], None]:
-    """``pipeline.lock`` held by this live process.
+def _hold_running_run(store: AppStore, config: Config) -> Callable[[], None]:
+    """A pipeline-lane request the supervisor admitted, its worker this live process: the engine at work.
 
     Args:
         store: The store.
@@ -961,13 +959,22 @@ def _hold_pipeline_lock(store: AppStore, config: Config) -> Callable[[], None]:
     Returns:
         What releases it.
     """
-    lock = config.paths.data_dir / "pipeline.lock"
-    assert acquire_lock(lock)
-    return lambda: release_lock(lock)
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), _ADMIN.account_id, 10.0)
+    store.runs.insert(request)
+    request.admit(os.getpid(), time.time())
+    assert store.runs.save(request)
+
+    def release() -> None:
+        running = store.runs.get(request.uid)
+        assert running is not None
+        running.settle(Settlement.SUCCESS, time.time())
+        assert store.runs.save(running)
+
+    return release
 
 
 def _hold_admitted_run(store: AppStore, config: Config) -> Callable[[], None]:
-    """A pipeline-lane request the supervisor admitted and whose worker has not started: no ``pipeline.lock`` yet.
+    """A pipeline-lane request the supervisor admitted and whose worker has not started yet.
 
     Args:
         store: The store.
@@ -980,7 +987,6 @@ def _hold_admitted_run(store: AppStore, config: Config) -> Callable[[], None]:
     store.runs.insert(request)
     request.admit(None, time.time())
     assert store.runs.save(request)
-    assert not (config.paths.data_dir / "pipeline.lock").exists()
 
     def release() -> None:
         running = store.runs.get(request.uid)
@@ -1025,7 +1031,7 @@ def _hold_scrape_resolve(store: AppStore, config: Config) -> Callable[[], None]:
 
 @pytest.mark.parametrize(
     "hold",
-    [_hold_running_tunnel, _hold_pipeline_lock, _hold_admitted_run, _hold_tunnel_lock, _hold_scrape_resolve],
+    [_hold_running_tunnel, _hold_running_run, _hold_admitted_run, _hold_tunnel_lock, _hold_scrape_resolve],
     ids=lambda f: f.__name__,
 )
 def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
@@ -1180,7 +1186,7 @@ def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
     first, folder = _superseded_in_place(store, config, watch)
     away = tmp_path / "away"
     gone = folder.parent if unproven == "category-missing" else folder
-    release = _hold_pipeline_lock(store, config) if unproven == "engine-at-work" else None
+    release = _hold_running_run(store, config) if unproven == "engine-at-work" else None
 
     gone.rename(away)
     watch.tick(None, 5000)

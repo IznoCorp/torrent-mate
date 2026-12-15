@@ -31,7 +31,7 @@ from personalscraper.core.event_bus import EventBus
 class PauseController:
     """Cooperative pause sentinel for the pipeline engine.
 
-    Polls a sentinel file (``pipeline.pause``, next to ``pipeline.lock``)
+    Polls a sentinel file (``pipeline.pause``, in the data folder)
     at each step boundary. When the file exists the controller emits
     :class:`~personalscraper.pipeline_events.PipelinePaused`, blocks
     until the file is cleared or a shutdown is signalled, then emits

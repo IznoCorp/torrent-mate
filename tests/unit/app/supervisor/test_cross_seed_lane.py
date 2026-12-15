@@ -544,10 +544,9 @@ class TestBesideTheOtherLanes:
         assert lanes.launcher.started[-1] == tunnel
         assert lanes.request(cross_seed).state is RequestState.RUNNING
 
-    @pytest.mark.parametrize("stopper", ["pipeline.pause", "pipeline.lock"])
-    def test_neither_the_pause_nor_the_lock_stops_it(self, lanes: _Lanes, stopper: str) -> None:
-        """It neither pauses nor takes ``pipeline.lock``."""
-        (lanes.config.paths.data_dir / stopper).write_text("1")
+    def test_the_pause_does_not_stop_it(self, lanes: _Lanes) -> None:
+        """It does not pause."""
+        (lanes.config.paths.data_dir / "pipeline.pause").write_text("1")
         uid = lanes.cross_seed("aaaa").uid
 
         lanes.tick()

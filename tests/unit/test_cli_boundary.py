@@ -248,7 +248,7 @@ def test_lock_busy_raises_exit_1_and_never_releases(tmp_path, monkeypatch):
 
 
 def test_readonly_tier_never_locks_even_with_lock_true(tmp_path, monkeypatch):
-    """Read-only tiers never take pipeline.lock, regardless of the lock= flag."""
+    """Read-only tiers never hold the right to write, regardless of the lock= flag."""
     monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
     entered, _left = _stub_hold(monkeypatch)
 

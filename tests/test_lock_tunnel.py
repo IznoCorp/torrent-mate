@@ -1,9 +1,8 @@
 """Tests for the per-item tunnel lock, the per-disk dispatch lock (K4b P6) and the library folder locks.
 
 The tunnel lock is of the scrape-resolve family: one ``<sha1(staging_path)>.lock`` per staging
-item under ``<data_dir>/locks/tunnel/``, claimed first and then checked against
-``pipeline.lock``, and :func:`acquire_pipeline_lock` backs off from a live one as it does from
-a live resolve. The real lock files are written on disk:
+item under ``<data_dir>/locks/tunnel/``, claimed first and then checked against the writer the caller
+reads from the store. The real lock files are written on disk:
 
 * a *live* pid = the current process pid (``os.getpid()``) — ``os.kill(pid, 0)`` succeeds.
 * a *dead* pid = ``999999999`` (the ``tests/test_lock.py`` convention) — the lock is stale.
@@ -31,13 +30,11 @@ import pytest
 import personalscraper.lock
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.lock import (
-    acquire_pipeline_lock,
     acquire_tunnel_lock,
     any_library_folder_held,
     any_tunnel_active,
     dispatch_disk_lock,
     is_dispatch_disk_lock_held,
-    is_lock_held,
     library_folder_lock,
     library_folders_lock,
     release_tunnel_lock,
@@ -58,7 +55,7 @@ _BLOCKED_S = 0.3
 
 
 # ---------------------------------------------------------------------------
-# The tunnel lock against pipeline.lock
+# The tunnel lock
 # ---------------------------------------------------------------------------
 
 
@@ -71,80 +68,44 @@ def test_tunnel_locks_dir_for_computes_path(tmp_path: Path) -> None:
     assert not result.exists()
 
 
-def test_pipeline_lock_backs_off_when_a_tunnel_lock_is_live(tmp_path: Path) -> None:
-    """A live tunnel lock makes ``acquire_pipeline_lock`` refuse, and leave no ``pipeline.lock``."""
-    pipeline_lock = tmp_path / "pipeline.lock"
-    tunnel_dir = tunnel_locks_dir_for(tmp_path)
-    tunnel_dir.mkdir(parents=True)
-    (tunnel_dir / "abc123.lock").write_text(str(os.getpid()))
-
-    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is False
-    assert not pipeline_lock.exists()
-
-
-def test_pipeline_lock_is_taken_over_a_stale_tunnel_lock(tmp_path: Path) -> None:
-    """A tunnel lock left by a dead worker does not block the pipeline."""
-    pipeline_lock = tmp_path / "pipeline.lock"
-    tunnel_dir = tunnel_locks_dir_for(tmp_path)
-    tunnel_dir.mkdir(parents=True)
-    (tunnel_dir / "dead.lock").write_text(_DEAD_PID)
-
-    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is True
-    assert pipeline_lock.read_text().strip() == str(os.getpid())
-
-
 def test_a_stale_tunnel_lock_is_reclaimed(tmp_path: Path) -> None:
     """A dead worker's lock on the same staging item is reclaimed by the next tunnel."""
-    pipeline_lock = tmp_path / "pipeline.lock"
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
     staging_path = tmp_path / "staging" / "Dune (2021)"
-    first = acquire_tunnel_lock(staging_path, lambda: is_lock_held(pipeline_lock), tunnel_dir)
+    first = acquire_tunnel_lock(staging_path, lambda: False, tunnel_dir)
     assert first is not None
     first.write_text(_DEAD_PID)
 
-    second = acquire_tunnel_lock(staging_path, lambda: is_lock_held(pipeline_lock), tunnel_dir)
+    second = acquire_tunnel_lock(staging_path, lambda: False, tunnel_dir)
 
     assert second == first
     assert second.read_text().strip() == str(os.getpid())
 
 
-def test_a_tunnel_lock_is_refused_while_pipeline_lock_is_held(tmp_path: Path) -> None:
-    """Claim first, then check: a live ``pipeline.lock`` refuses the tunnel and leaves no item lock."""
-    pipeline_lock = tmp_path / "pipeline.lock"
-    pipeline_lock.write_text(str(os.getpid()))
-    tunnel_dir = tunnel_locks_dir_for(tmp_path)
-
-    assert acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir) is None
-    assert list(tunnel_dir.glob("*.lock")) == []
-
-
 def test_two_items_lock_side_by_side_and_one_item_once(tmp_path: Path) -> None:
     """Two staging items take two locks; a second lock on the same item is refused."""
-    pipeline_lock = tmp_path / "pipeline.lock"
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
 
-    lock_a = acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir)
-    lock_b = acquire_tunnel_lock(tmp_path / "item-b", lambda: is_lock_held(pipeline_lock), tunnel_dir)
+    lock_a = acquire_tunnel_lock(tmp_path / "item-a", lambda: False, tunnel_dir)
+    lock_b = acquire_tunnel_lock(tmp_path / "item-b", lambda: False, tunnel_dir)
 
     assert lock_a is not None
     assert lock_b is not None
     assert lock_a != lock_b
-    assert acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir) is None
+    assert acquire_tunnel_lock(tmp_path / "item-a", lambda: False, tunnel_dir) is None
     assert any_tunnel_active(tunnel_dir) is True
 
 
-def test_a_released_tunnel_lock_lets_the_pipeline_in(tmp_path: Path) -> None:
-    """Once the tunnel releases its item, ``acquire_pipeline_lock`` succeeds."""
-    pipeline_lock = tmp_path / "pipeline.lock"
+def test_a_released_tunnel_lock_is_no_longer_active(tmp_path: Path) -> None:
+    """Once the tunnel releases its item, no tunnel is active."""
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
-    item_lock = acquire_tunnel_lock(tmp_path / "item-a", lambda: is_lock_held(pipeline_lock), tunnel_dir)
+    item_lock = acquire_tunnel_lock(tmp_path / "item-a", lambda: False, tunnel_dir)
     assert item_lock is not None
 
     release_tunnel_lock(item_lock)
 
     assert not item_lock.exists()
     assert any_tunnel_active(tunnel_dir) is False
-    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is True
 
 
 def test_any_tunnel_active_on_a_missing_dir_is_false(tmp_path: Path) -> None:
@@ -464,17 +425,6 @@ def test_a_sidecar_left_by_a_crashed_folder_holder_holds_nothing(tmp_path: Path)
         assert not any_library_folder_held(tmp_path)
 
 
-def test_pipeline_lock_backs_off_while_a_library_folder_is_held(tmp_path: Path) -> None:
-    """A deletion holds its folders and takes no file: a pipeline holder backs off from them, leaving no file."""
-    pipeline_lock = tmp_path / "pipeline.lock"
-
-    with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
-        assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is False
-        assert not pipeline_lock.exists()
-
-    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is True
-
-
 def test_an_unreadable_folder_lock_never_reads_free(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """EMFILE / EACCES on a folder's lock file: the probe cannot tell, so it reads held (review-1286-r1)."""
     with library_folder_lock(_FOLDER_A, tmp_path, timeout=0):
@@ -610,8 +560,8 @@ def test_a_writer_that_cannot_be_read_leaves_no_item_lock(tmp_path: Path) -> Non
     assert not any_tunnel_active(tunnel_dir)
 
 
-def test_a_writer_alive_refuses_the_tunnel_lock_without_any_file(tmp_path: Path) -> None:
-    """The writer is whatever the caller reads: no ``pipeline.lock`` need exist, and the claim is not kept."""
+def test_a_writer_alive_refuses_the_tunnel_lock(tmp_path: Path) -> None:
+    """The writer is whatever the caller reads: a live one refuses the lock, and the claim is not kept."""
     tunnel_dir = tunnel_locks_dir_for(tmp_path)
 
     assert acquire_tunnel_lock(tmp_path / "item-a", lambda: True, tunnel_dir) is None

@@ -172,14 +172,12 @@ worker runs `app/maintenance/execution.py`: it builds the command's argv from th
 (the same code path as the terminal, not a re-implementation), keeps its output and finalizes the run's `pipeline_run` row
 (`kind = 'maintenance'`).
 
-- **The dry-run flag** follows the command's own convention (`_DRY_RUN_STYLE` in `app/maintenance/runner.py`): `--dry-run`
+- **The dry-run flag** follows the command's own convention (`_DRY_RUN_STYLE` in `app/maintenance/execution.py`): `--dry-run`
   for the scans and repairs, the absence of `--apply` for the `clean`, `fix` and `library-validate` families (which also
   needs `--fix`).
-- **The lock.** A live write or destructive run holds `pipeline.lock` for the child's whole life. Six commands acquire it
-  themselves in their live mode (`library-clean`, `library-validate`, `library-rescrape`, `library-rescrape-item`,
-  `library-keep-best-copy`, `scrape-resolve`); the worker then only probes it, tells the child it is held
-  (`PARENT_LOCK_ENV`) and re-queues when the child exits with `3` (the uniform "lock busy" code). A held lock is a wait,
-  never a refusal.
+- **The exclusion.** The request's admission is the exclusion: it holds off every other writer of the staging and the
+  library for the child's whole life, and no lock file is taken. Once started, the worker checks the item locks (a
+  resolve, a tunnel, a deletion): one live makes it exit `3` with no child started and no row written.
 - **The output** is streamed to the Redis stream as it is produced and kept: a dry run's whole output, a real run's last
   64 KiB (`RING_BUFFER_BYTES`), on the row.
 - **A stop.** A SIGTERM of the worker stops the child's process group first (then kills it after a grace period), closes
@@ -187,11 +185,6 @@ worker runs `app/maintenance/execution.py`: it builds the command's argv from th
 - **A refusal on the row.** An action outside the catalogue, a dry run the command has no flag for, a live write the
   supervisor did not admit, and a destructive real run whose ask had no fresh dry run are refused on their row, with no
   child started. In a sandbox the engine's own root guard still holds the command.
-
-`python -m personalscraper.app.maintenance.runner` is the same runner as a standalone process (configured by the
-`PERSONALSCRAPER_RUN_UID`, `PERSONALSCRAPER_MAINT_COMMAND`, `PERSONALSCRAPER_MAINT_OPTIONS_JSON` and
-`PERSONALSCRAPER_MAINT_DRY_RUN` variables): it exits `0` on success, `1` on a failed child or an expired queue wait, `2`
-on a misconfiguration and `143` when killed.
 
 ### Reading the state
 

@@ -107,6 +107,35 @@ def _pm2(*, online: bool) -> Callable[..., MagicMock]:
     return lambda *args, **kwargs: MagicMock(stdout=json.dumps(entries))
 
 
+def _set_a_stuck_run(test_config: Config, *, stuck: bool) -> None:
+    """Settle every running request, then store a pipeline run admitted two hours ago when *stuck*.
+
+    Its worker is this process, which lives and beats: the run is a writer that has held too long.
+
+    Args:
+        test_config: The synthetic configuration.
+        stuck: Whether such a run is left running.
+    """
+    import time
+
+    from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, Settlement
+
+    store = build_app_store(test_config)
+    try:
+        for running in store.runs.running():
+            running.settle(Settlement.INTERRUPTED, time.time())
+            assert store.runs.save(running)
+        if stuck:
+            admitted = time.time() - 2 * 3600
+            request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), admitted - 1)
+            request.admit(os.getpid(), admitted)
+            store.runs.insert(request)
+            assert store.runs.touch_heartbeat(request.uid, time.time())
+    finally:
+        store.close()
+
+
 def _run(
     test_config: Config,
     logs: Path,
@@ -115,14 +144,14 @@ def _run(
     lock_held: bool = False,
     pm2: Callable[..., MagicMock] | None = None,
 ) -> int:
-    """Run ``health-check`` over faked PM2, log directory and lock.
+    """Run ``health-check`` over faked PM2, log directory and writer.
 
     Args:
         test_config: The synthetic configuration.
         logs: The log directory read.
         *args: Extra command-line arguments.
         online: Whether the watch daemon runs.
-        lock_held: Whether ``pipeline.lock`` is held, and was taken two hours ago.
+        lock_held: Whether a pipeline run, admitted two hours ago, still writes.
         pm2: Stands in for ``subprocess.run`` in place of *online*'s answer.
 
     Returns:
@@ -130,18 +159,13 @@ def _run(
     """
     from tests.conftest import make_cli_runner
 
-    if lock_held:
-        lock = test_config.paths.data_dir / "pipeline.lock"
-        lock.write_text("x")
-        old = datetime.now().timestamp() - 2 * 3600
-        os.utime(lock, (old, old))
+    _set_a_stuck_run(test_config, stuck=lock_held)
     with (
         patch("personalscraper.conf.loader.resolve_config_path", return_value=test_config.paths.data_dir / "c.json5"),
         patch("personalscraper.conf.loader.load_config", return_value=test_config),
         patch("personalscraper.cli.configure_logging"),
         patch("subprocess.run", pm2 or _pm2(online=online)),
         patch.object(hc, "LOGS_DIR", logs),
-        patch("personalscraper.lock.is_lock_held", return_value=lock_held),
     ):
         return make_cli_runner().invoke(cli_app, ["health-check", *args]).exit_code
 

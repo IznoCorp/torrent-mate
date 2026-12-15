@@ -258,7 +258,7 @@ def vanished_tunnels(services: AppServices, config: Config, event_bus: EventBus)
     Returns:
         The port.
     """
-    read_writer = hold.reader(services.app_store, config.paths.data_dir / "pipeline.lock")
+    read_writer = hold.reader(services.app_store)
     return VanishedTunnels(
         tunnels=services.app_store.tunnels,
         data_dir=config.paths.data_dir,

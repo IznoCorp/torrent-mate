@@ -185,14 +185,10 @@ def world(tmp_path: Path) -> Iterator[_World]:
 
 
 class TestTheBody:
-    """It runs the engine's check, under no lock and with no history run."""
+    """It runs the engine's check, with no hold on the staging and no history run."""
 
-    def test_it_runs_beside_a_held_pipeline_lock_and_writes_no_run_row(
-        self, world: _World, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_it_runs_and_writes_no_run_row(self, world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
         """The pair is the record."""
-        lock = world.config.paths.data_dir / "pipeline.lock"
-        lock.write_text(str(os.getpid()))
         writer = MagicMock()
         monkeypatch.setattr("personalscraper.app.supervisor.worker.PipelineRunWriter", writer)
 
@@ -200,7 +196,6 @@ class TestTheBody:
 
         assert code == 0
         assert world.client.injected_hashes == [world.candidate]
-        assert lock.read_text() == str(os.getpid())
         writer.assert_not_called()
 
     @pytest.mark.parametrize(
@@ -418,8 +413,6 @@ class TestTheAct:
         """The client went away after the sending: the next settlement finishes it."""
         _record, engine, publications = _services()
         publications.publish.side_effect = OSError("the client went away")
-        lock = world.config.paths.data_dir / "pipeline.lock"
-        lock.write_text(str(os.getpid()))
 
         code = world.run(_publishing(CrossSeedAct.UPLOAD), engine=engine, publications=publications)
 

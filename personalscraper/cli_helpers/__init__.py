@@ -18,12 +18,6 @@ from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import current_correlation_id
 from personalscraper.i18n import t
 from personalscraper.ingest.ingest import run_ingest
-from personalscraper.lock import (
-    acquire_lock,
-    acquire_pipeline_lock,
-    release_lock,
-    scrape_locks_dir_for,
-)
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -185,13 +179,9 @@ __all__ = [
     "_bootstrap_staging",
     "_format_validation",
     "_resolve_category",
-    "acquire_lock",
-    "acquire_pipeline_lock",
     "boundary",
     "get_settings",
     "handle_cli_errors",
     "per_step_boundary",
-    "release_lock",
     "run_ingest",
-    "scrape_locks_dir_for",
 ]

@@ -2,7 +2,7 @@
 
 The lane admits up to ``pipeline.tunnels.max_parallel`` tunnels, the others waiting ``behind_run``; a
 pipeline-lane request waiting stops new tunnel admissions until it has run (O-13 A), and a running
-tunnel keeps the pipeline lane from starting (its worker would lose ``pipeline.lock``). With
+tunnel keeps the pipeline lane from starting (its worker would find the tunnel's lock live). With
 ``tunnels.enabled`` false the lane admits nothing and the watcher half fires its batch run as today.
 One tick at a time over a ``tmp_path`` ``app.db``, a fake launcher and the test's clock.
 """
@@ -345,7 +345,7 @@ class TestAdmission:
     def test_a_running_tunnel_keeps_the_pipeline_lane_from_starting(
         self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
-        """A pipeline run asked while a tunnel runs waits ``behind_run``: its worker would lose ``pipeline.lock``."""
+        """A pipeline run asked while a tunnel runs waits ``behind_run``: its worker would find a tunnel lock live."""
         tunnel = _ask_tunnel(store, clock, "tunnel-0")
         supervisor = _supervisor(store, tunnels_on, launcher, clock)
         supervisor.tick_admission()

@@ -656,7 +656,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         def killed() -> bool:
             return mark.exists()
 
-        read_writer = hold.reader(store, data_dir / "pipeline.lock")
+        read_writer = hold.reader(store)
 
         def writer_running() -> bool:
             return hold.excludes(read_writer())

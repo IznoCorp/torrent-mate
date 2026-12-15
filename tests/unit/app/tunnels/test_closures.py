@@ -880,7 +880,6 @@ def test_the_environment_s_port_leaves_a_tunnel_while_a_run_is_admitted(
         assert vanished is not None
         _sweep(acquire, vanished)
 
-    assert not (config.paths.data_dir / "pipeline.lock").exists()
     reopened = AppStore(config.paths.data_dir / "app.db")
     try:
         left = reopened.tunnels.get(_TUNNEL)

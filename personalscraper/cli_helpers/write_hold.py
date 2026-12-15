@@ -1,6 +1,6 @@
 """The hand commands' guard: nothing writes the staging or the library outside the lease.
 
-``pipeline.lock`` kept two writers apart with a file. The authority that decides who may write is the
+A global lock file once kept two writers apart. The authority that decides who may write is the
 supervisor's lease in ``app.db``, so a command typed by hand answers to it as a worker does
 (DESIGN § 2.5). :func:`write_hold` is that answer, entered only for a real write: a dry run and a
 listing take nothing.
@@ -18,9 +18,6 @@ The four cases, in order:
    renews it from a thread, and verifies after the claim that no request has a live worker and no item
    lock is live (the claim-first-then-verify of ``lock.py``). It releases on every way out. A supervisor
    started meanwhile finds the lease held, idles, and claims it at the command's end.
-
-While ``pipeline.lock`` lasts (the transition: the worker still takes it until its own phase), a live file
-is a writer like the rest, and case 4 refuses on it after its claim.
 """
 
 from __future__ import annotations
@@ -83,38 +80,31 @@ def _busy(console: Console, exit_busy: int) -> typer.Exit:
     return typer.Exit(exit_busy)
 
 
-def _run_under_worker(store: AppStore, lock_file: Path) -> bool:
+def _run_under_worker(store: AppStore) -> bool:
     """Case 1: whether a worker runs this command under a request of its own.
 
     A uid that names no request, or one this process's parent does not run (settled, queued, or run by
     another worker: a spawner may promise a uid the supervisor answers to), makes the command an ordinary
     one, which the lease then judges.
 
-    While ``pipeline.lock`` lasts (the transition), a worker that holds it for the command names itself in
-    :data:`~personalscraper.lock.PARENT_LOCK_ENV`, and the file names it: that is the same answer, read from the
-    file the worker still takes, for a request the command's own ``app.db`` does not hold.
-
     Args:
         store: The environment's ``app.db``.
-        lock_file: ``pipeline.lock``.
 
     Returns:
-        ``True`` when ``PERSONALSCRAPER_RUN_UID`` names a ``running`` request of this process's parent, or
-        the parent holds *lock_file* for this command.
+        ``True`` when ``PERSONALSCRAPER_RUN_UID`` names a ``running`` request of this process's parent.
     """
     uid = os.environ.get(RUN_UID_ENV)
-    if uid:
-        request = store.runs.get(RunUid(uid))
-        if request is not None and request.state is RequestState.RUNNING and request.worker_pid == os.getppid():
-            return True
-    return lock.held_by_parent(lock_file)
+    if not uid:
+        return False
+    request = store.runs.get(RunUid(uid))
+    return request is not None and request.state is RequestState.RUNNING and request.worker_pid == os.getppid()
 
 
 def _verify_free(store: AppStore, data_dir: Path, now: float, host: str) -> bool:
     """After the claim: whether nothing else writes (the verify half of claim-then-verify).
 
     The command's own lease is not read: only the requests of the pipeline and tunnel lanes with a live
-    worker or child, a live ``pipeline.lock`` (the transition), and the item locks. An item lock that
+    worker or child, and the item locks. An item lock that
     cannot be read counts as held, never free.
 
     Args:
@@ -132,7 +122,6 @@ def _verify_free(store: AppStore, data_dir: Path, now: float, host: str) -> bool
         now,
         pid_alive=pid_alive,
         this_host=host,
-        lock_file=data_dir / "pipeline.lock",
     )
     if hold.excludes(found):
         log.warning("write_hold.backoff_writer", kind=found.kind if found else None)
@@ -323,11 +312,8 @@ def write_hold(
     store = AppStore(store_path(data_dir, StoreName.APP))
     claimed = False
     try:
-        if _run_under_worker(store, data_dir / "pipeline.lock"):
-            # The worker may still hold ``pipeline.lock`` for this command (until the worker stops taking it):
-            # the file it names is this command's own, so the command's inner claims leave it as they are.
-            with lock.held_for_parent(data_dir / "pipeline.lock"):
-                yield
+        if _run_under_worker(store):
+            yield
             return
         _claim(store, config, command, exit_busy=exit_busy, console=out, queued=queued)
         claimed = True

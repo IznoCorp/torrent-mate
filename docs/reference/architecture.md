@@ -185,9 +185,9 @@ the rows of vanished files and never creates or mutates a file from a row.
   `pipeline.pause` is present; the acquisition lane runs beside it and takes no writer lock; the tunnel lane admits up
   to `pipeline.tunnels.max_parallel` tunnels and excludes the pipeline lane; the jobs lane and the cross-seed lane take
   no lock. A maintenance write is a pipeline-lane request.
-- **`pipeline.lock`** (`lock.py`) is the older answer, a PID file in `data_dir`. It still excludes while a process holds
-  it, and the item locks (`scrape-resolve`, tunnels, one folder per library deletion) still sit beside it; every reader
-  that moved to the store asks `app/supervisor/hold.py` instead.
+- **The global PID file `pipeline.lock` is gone.** The exclusion of the staging and the library is the store's, read by
+  `app/supervisor/hold.py`; the narrow locks of `lock.py` stay beside it (the item locks of `scrape-resolve` and the
+  tunnels, the per-disk lock, one folder per library deletion).
 - **SQLite**: `core/sqlite/_lock.py::db_lock` is a brief leaf taken only around open and migrate; runtime writes use
   `BEGIN IMMEDIATE` with `busy_timeout`; reads take no lock. `acquire.db` is a file of its own, so the indexer's
   scanner and the acquire writer never share a connection.

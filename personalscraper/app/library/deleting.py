@@ -10,7 +10,7 @@ or by one row in two media folders, is a duplicate, and the deletion refuses it 
 named folders of one row's lesser copies (``app/library/copies.py`` chooses them), through the
 same guards and the same steps, and the row stays.
 
-A deletion takes no ``pipeline.lock``. It holds the library folder lock of every folder it deletes
+A deletion takes no global lock. It holds the library folder lock of every folder it deletes
 (:func:`~personalscraper.lock.library_folders_lock`), waiting up to :data:`LIBRARY_FOLDER_WAIT_S` for a
 tunnel's dispatch filing into one of them, and only then reads who writes
 (:func:`~personalscraper.app.supervisor.hold.writer`): a run, a rescrape or a maintenance write alive refuses it
@@ -67,7 +67,7 @@ from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder,
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
-from personalscraper.lock import is_held_for_command, library_folders_lock
+from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
 from personalscraper.run_reaper import pid_alive
 
@@ -174,7 +174,7 @@ class _Decided:
     folder the decision read for it. Reading them all up front is what makes R1's refusal
     whole: a deletion authority that cannot read the seed obligations refuses the request
     before its first folder is touched, never halfway through it. The decisions cannot
-    go stale meanwhile, whole as they were under ``pipeline.lock``: a seed obligation's path is
+    go stale meanwhile: a seed obligation's path is
     written by a dispatch, which is either a tunnel's, holding the library folder lock of the
     folder it files into, or the batch's, a writer. The request holds the lock of every folder
     whose decision it reads and has found no writer, so it reads them after both: a tunnel's
@@ -384,7 +384,7 @@ class LibraryDeletion:
             index: ``library.db``, read-only.
             index_db: Path of ``library.db``, which the deletion writes through the indexer.
             journal: The destructive journal, given by the composition root, that records the files that went.
-            data_dir: The pipeline data directory holding the library folder locks and ``pipeline.lock``.
+            data_dir: The pipeline data directory holding the library folder locks.
             bus: The process's bus, where a deletion that removed something is published.
             plex: The Plex server a deletion tells; ``None`` when none is configured.
             delete_permit: The deletion authority a deletion consults (fail-open); ``None``
@@ -508,9 +508,7 @@ class LibraryDeletion:
         """Whether a writer of the staging and the library is alive, but for the request this one runs under.
 
         The request is named by ``PERSONALSCRAPER_RUN_UID`` (a maintenance command's own deletion runs
-        under its request, which is not its own writer). While the file lasts, a live ``pipeline.lock``
-        is a writer too, unless this very process holds it for the command it runs
-        (:func:`~personalscraper.lock.is_held_for_command`): that file is its own request's.
+        under its request, which is not its own writer).
 
         Returns:
             ``True`` when one excludes this deletion.
@@ -531,8 +529,7 @@ class LibraryDeletion:
         if hold.excludes(found):
             log.info("app.library.delete_refused_writer", kind=found.kind if found else None)
             return True
-        lock_file = self._data_dir / "pipeline.lock"
-        return hold.excludes(hold.file_writer(lock_file)) and not is_held_for_command(lock_file)
+        return False
 
     def _deletion_plans(self, refs: Sequence[MediaRef]) -> list[_DeletionPlan]:
         """Validate every reference and name what each deletion touches; refuse before anything goes.

@@ -451,7 +451,7 @@ class TestScrapeResolveExit2:
 def _admit_a_pipeline_run(config: Any) -> None:
     """Store a pipeline-lane request admitted just now, its worker alive, in the environment's ``app.db``.
 
-    No ``pipeline.lock`` is written: the request alone is the writer.
+    The request alone is the writer.
 
     Args:
         config: The configuration (its data directory names the store).
@@ -475,39 +475,14 @@ def _admit_a_pipeline_run(config: Any) -> None:
 class TestScrapeResolveExit1:
     """Operational errors → exit code 1."""
 
-    def test_lock_held_exits_1(self, tmp_path: Path, test_config: Any) -> None:
-        """When pipeline.lock is held → exit 1."""
-        staging = tmp_path / "staging" / "test"
-        staging.mkdir(parents=True)
-
-        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
-        _create_db(test_config.app_db_path)
-        _insert_decision(test_config.app_db_path, str(staging.resolve()))
-
-        # Pre-create the lock file with our own PID so acquire_lock refuses it.
-        (test_config.paths.data_dir / "pipeline.lock").write_text(str(__import__("os").getpid()))
-
-        with (
-            patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
-            patch(_PATCH_LOAD_CONFIG, return_value=test_config),
-        ):
-            result = runner.invoke(app, _setup_command_args(staging, "tmdb", 550))
-
-        # Exit 3 = lock busy — DISTINCT from a scrape error (1) so the web
-        # decisions runner can queue/retry lock races without retrying real
-        # failures (operator directive 2026-07-15).
-        assert result.exit_code == 3, result.output
-        assert "Lock busy" in result.output
-
     def test_a_run_admitted_with_no_lock_file_exits_3(self, tmp_path: Path, test_config: Any) -> None:
-        """The writer is read from ``app.db``: a pipeline run admitted, no ``pipeline.lock``, → lock busy."""
+        """The writer is read from ``app.db``: a pipeline run admitted → lock busy."""
         staging = tmp_path / "staging" / "test"
         staging.mkdir(parents=True)
         test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
         _create_db(test_config.app_db_path)
         _insert_decision(test_config.app_db_path, str(staging.resolve()))
         _admit_a_pipeline_run(test_config)
-        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
 
         with (
             patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
@@ -867,19 +842,18 @@ class TestScrapeResolveLockLifecycle:
     mock that would let a broken self-lock ship green.  This test runs the REAL
     ``acquire_scrape_resolve_lock`` / ``release_scrape_resolve_lock`` and asserts
     the per-staging-item lock is held *while the scrape body executes* and
-    released once the command returns — while the global ``pipeline.lock`` is
-    NEVER taken (distinct items resolve in parallel; mutual exclusion with the
-    pipeline is a read-check only).
+    released once the command returns (distinct items resolve in parallel; mutual
+    exclusion with the pipeline is a read-check only).
     """
 
-    def test_item_lock_held_during_body_pipeline_lock_untouched(self, tmp_path: Path, test_config: Any) -> None:
+    def test_item_lock_held_during_body(self, tmp_path: Path, test_config: Any) -> None:
         """A real scrape-resolve holds its per-item scrape lock mid-body, frees it after.
 
         Contract: scrape-resolve acquires a per-staging-item lock under
         ``<data_dir>/locks/scrape/`` for its lifetime — that lock file exists and
         is held by a live PID during the scrape/NFO body, and is removed when the
-        command exits.  The global ``pipeline.lock`` is NEVER acquired (only
-        read-checked), so two resolves on distinct items run concurrently.
+        command exits.  Nothing global is acquired (the writer is only read-checked),
+        so two resolves on distinct items run concurrently.
         """
         import os as _os
 
@@ -892,7 +866,6 @@ class TestScrapeResolveLockLifecycle:
         _create_db(test_config.app_db_path)
         _insert_decision(test_config.app_db_path, str(staging.resolve()))
 
-        pipeline_lock_path = test_config.paths.data_dir / "pipeline.lock"
         scrape_dir = scrape_locks_dir_for(test_config.paths.data_dir)
         captured: dict[str, Any] = {}
 
@@ -901,8 +874,6 @@ class TestScrapeResolveLockLifecycle:
             item_locks = sorted(scrape_dir.glob("*.lock")) if scrape_dir.is_dir() else []
             captured["item_lock_held"] = any(is_lock_held(p) for p in item_locks)
             captured["item_lock_pid"] = item_locks[0].read_text().strip() if item_locks else None
-            # The GLOBAL pipeline.lock must NOT be taken by scrape-resolve.
-            captured["pipeline_lock_held"] = is_lock_held(pipeline_lock_path)
             # The real forced scrape writes an NFO; the command now asserts one
             # exists before marking resolved (webui-overhaul #3), so mimic it and
             # return a scraped result the way the real forced method does.
@@ -935,8 +906,5 @@ class TestScrapeResolveLockLifecycle:
         # The per-item scrape lock was genuinely held (live PID) mid-body.
         assert captured.get("item_lock_held") is True
         assert captured.get("item_lock_pid") == str(_os.getpid())
-        # The global pipeline.lock was NEVER taken by scrape-resolve.
-        assert captured.get("pipeline_lock_held") is False
-        assert not pipeline_lock_path.exists()
         # And the item lock was released once the command returned (finally).
         assert not any(is_lock_held(p) for p in (scrape_dir.glob("*.lock") if scrape_dir.is_dir() else []))

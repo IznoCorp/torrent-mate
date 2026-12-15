@@ -13,8 +13,8 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    ``pid=None`` — the exact failure fixed in #216).
 2. **Recent log errors** — ``logs/personalscraper.json`` scanned for ``level ==
    "error"`` within the lookback window, minus known-benign events.
-3. **Stuck pipeline** — ``pipeline.lock`` held for longer than a run should take
-   (a crashed run that never released the lock).
+3. **Stuck pipeline** — a writer of the staging and the library held for longer than a run should take
+   (a run whose process lives on without finishing).
 4. **Full disk** — a disk under its free-space threshold is signalled as
    ``DiskFullWarning`` on the process's bus until its push was asked, once per
    crossing; it is not an anomaly of this report.
@@ -63,7 +63,7 @@ def _check_recent_errors(lookback_minutes: int) -> list[str]:
 
 
 def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
-    """Report a pipeline.lock that has been held longer than a run should take.
+    """Report a writer that has held the staging and the library longer than a run should take.
 
     Args:
         state: CLI state carrying the loaded config.

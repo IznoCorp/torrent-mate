@@ -40,7 +40,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.cli_helpers import write_hold as write_hold_module
 from personalscraper.cli_helpers.write_hold import write_hold
 from personalscraper.conf.environment import StoreName, store_path
-from personalscraper.lock import PARENT_LOCK_ENV, library_folder_lock
+from personalscraper.lock import library_folder_lock
 from personalscraper.run_reaper import pid_alive
 
 HOST = "this-host"
@@ -205,18 +205,6 @@ def test_case_1_a_request_this_parent_does_not_run_is_an_ordinary_command(
             _enter(config, console, command="library-gc", exit_busy=3)
 
     assert busy.value.exit_code == 3
-    assert store.lease.read() is None
-
-
-def test_case_1_a_parent_that_still_holds_pipeline_lock_for_the_command_holds_it_for_the_command(
-    config: Any, store: AppStore, console: Console, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The transition: the worker names itself in the environment and the file names it, whatever its store holds."""
-    (tmp_path / "pipeline.lock").write_text(str(os.getpid()))
-    monkeypatch.setenv(PARENT_LOCK_ENV, str(os.getpid()))
-    monkeypatch.setattr(os, "getppid", lambda: os.getpid())
-
-    assert _enter(config, console, command="library-gc") == ["ran"]
     assert store.lease.read() is None
 
 
@@ -483,31 +471,11 @@ def test_case_4_a_request_whose_worker_is_gone_holds_nothing(config: Any, store:
     assert _enter(config, console) == ["ran"]
 
 
-def test_case_4_a_live_pipeline_lock_file_makes_the_command_busy_while_it_lasts(
-    config: Any, store: AppStore, console: Console, tmp_path: Path
-) -> None:
-    """The transition: a worker still takes the file, so the file is a writer after the claim."""
-    (tmp_path / "pipeline.lock").write_text(str(os.getpid()))
-
-    with pytest.raises(typer.Exit):
-        _enter(config, console)
-
-    assert store.lease.read() is None
-
-
-def test_case_4_a_stale_pipeline_lock_file_holds_nothing(config: Any, console: Console, tmp_path: Path) -> None:
-    """A file naming a dead process excludes nothing, and the command does not remove it."""
-    (tmp_path / "pipeline.lock").write_text(str(_dead_pid()))
-
-    assert _enter(config, console) == ["ran"]
-    assert (tmp_path / "pipeline.lock").exists()
-
-
 @pytest.mark.parametrize("family", ["scrape", "tunnel"])
 def test_case_4_a_live_item_lock_makes_the_command_busy(
     config: Any, store: AppStore, console: Console, tmp_path: Path, family: str
 ) -> None:
-    """A resolve or a tunnel holds its item: the command backs off, as ``acquire_pipeline_lock`` did."""
+    """A resolve or a tunnel holds its item: the command backs off, as the global file did."""
     locks = tmp_path / "locks" / family
     locks.mkdir(parents=True)
     (locks / "item.lock").write_text(str(os.getpid()))
