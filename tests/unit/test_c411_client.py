@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock
 
@@ -19,7 +20,9 @@ from personalscraper.api._units import ByteSize
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker.c411 import C411Client
+from personalscraper.api.transport import _rate
 from personalscraper.api.transport._auth import ApiKeyAuth
+from personalscraper.api.transport._rate import RateLimiter
 
 _SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "reference" / "_samples" / "c411"
 
@@ -54,12 +57,35 @@ class TestC411Policy:
         assert policy.response_format == "xml"
 
     def test_policy_paces_under_fifteen_queries_per_thirty_seconds(self) -> None:
-        """One search pass never trips C411's 429.
+        """Necessary, not sufficient: the window is 60 s (see the 60 s test below).
 
-        Measured on prod 2026-12-14 03:10 Paris: at one query every 2 s, the 16th query in a
-        30 s window gets « Rate limit exceeded. Retry in 29 seconds. », twice in one pass.
+        Measured on prod 2026-12-14 03:10 Paris: at one query every 2 s, the 16th query gets
+        « Rate limit exceeded. Retry in 29 seconds. », twice in one pass.
         """
         assert C411Client.policy("k").rate_limit.requests_per_second * 30 < 15
+
+    def test_policy_admits_at_most_fifteen_calls_in_any_sixty_seconds(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """C411 refuses the 16th call inside 60 s, so the pacing must never admit one.
+
+        Measured on prod 2026-12-15: 15 calls 2.5 s apart, then « Retry in 22 seconds » on the
+        16th at 37.6 s — the window closes 60 s after its first call, not 30 s. The real limiter
+        runs on a fake clock fed the policy's own rate; every closed 60 s window is counted.
+        """
+        now = 1000.0
+        stamps: list[float] = []
+
+        def _sleep(seconds: float) -> None:
+            nonlocal now
+            now += seconds
+
+        monkeypatch.setattr(_rate, "time", SimpleNamespace(monotonic=lambda: now, sleep=_sleep))
+        limiter = RateLimiter(C411Client.policy("k").rate_limit.requests_per_second)
+        for _ in range(120):
+            limiter.acquire()
+            stamps.append(now)
+
+        busiest = max(sum(1 for later in stamps if first <= later <= first + 60.0) for first in stamps)
+        assert busiest <= 15, f"{busiest} calls inside one 60 s window; C411 refuses the 16th"
 
     def test_required_creds(self) -> None:
         """REQUIRED_CREDS lists exactly C411_API_KEY."""
