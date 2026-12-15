@@ -193,17 +193,8 @@ def library_clean(
         )
         raise typer.Exit(1)
 
-    # Acquire lock only when applying changes. Exit 3 = lock busy — the
-    # maintenance runner re-queues on this code (app/run_queue.py, §6), so it
-    # must stay distinguishable from a real error (exit 1).
-    if apply:
-        if not cli_helpers.acquire_pipeline_lock(
-            config.paths.data_dir / "pipeline.lock",
-            cli_helpers.scrape_locks_dir_for(config.paths.data_dir),
-        ):
-            console.print("[red]" + t("cli_library.maintenance.lock_busy") + "[/red]")
-            raise typer.Exit(3)
-
+    # The write hold of ``--apply`` is the catalogue guard's (``cli_helpers.write_hold.guard_catalogue``):
+    # busy exits 3, which the maintenance runner re-queues on, distinguishable from a real error (exit 1).
     def _run_and_report(permit: DeletePermit) -> None:
         """Run ``clean_library`` with *permit* and render the result.
 
@@ -325,26 +316,22 @@ def library_clean(
     settings = cli_helpers.get_settings()
     cleaned = False
     try:
-        try:
-            with per_step_boundary(config, settings) as app_context:
-                acquire = getattr(app_context, "acquire", None)
-                authority = getattr(acquire, "delete_authority", None) if acquire is not None else None
-                permit: DeletePermit = authority if authority is not None else AllowAllPermit()
-                # Run + report INSIDE the boundary so the store is alive for
-                # every may_delete consult.
-                cleaned = True
-                _run_and_report(permit)
-        except Exception:
-            if cleaned:
-                # The failure came from clean_library / reporting (not the
-                # authority build) — do NOT swallow it as fail-open.
-                raise
-            # Fail-open: building/entering the authority failed → cleanup still
-            # proceeds with an always-ALLOW permit (DESIGN §9).
-            _run_and_report(AllowAllPermit())
-    finally:
-        if apply:
-            cli_helpers.release_lock()
+        with per_step_boundary(config, settings) as app_context:
+            acquire = getattr(app_context, "acquire", None)
+            authority = getattr(acquire, "delete_authority", None) if acquire is not None else None
+            permit: DeletePermit = authority if authority is not None else AllowAllPermit()
+            # Run + report INSIDE the boundary so the store is alive for
+            # every may_delete consult.
+            cleaned = True
+            _run_and_report(permit)
+    except Exception:
+        if cleaned:
+            # The failure came from clean_library / reporting (not the
+            # authority build) — do NOT swallow it as fail-open.
+            raise
+        # Fail-open: building/entering the authority failed → cleanup still
+        # proceeds with an always-ALLOW permit (DESIGN §9).
+        _run_and_report(AllowAllPermit())
 
 
 @app.command(help=t("cli_library.maintenance.validate_help"))
@@ -428,114 +415,101 @@ def library_validate(
         console.print("[red]" + t("cli_library.maintenance.apply_requires_fix") + "[/red]")
         raise typer.Exit(1)
 
-    if fix and apply:
-        if not cli_helpers.acquire_pipeline_lock(
-            config.paths.data_dir / "pipeline.lock",
-            cli_helpers.scrape_locks_dir_for(config.paths.data_dir),
-        ):
-            # Exit 3 = lock busy (the maintenance runner re-queues on this code).
-            console.print("[red]" + t("cli_library.maintenance.lock_busy") + "[/red]")
-            raise typer.Exit(3)
+    if from_index:
+        # Advisory: --from-index runs the DB-backed (IndexableCheck) subset
+        # only. If the operator scoped --check to non-indexable checks (e.g.
+        # dir_naming, no_empty_dirs, season_structure), those silently
+        # produce nothing in DB-mode. Warn rather than raise — the request is
+        # well-formed, just vacuous for the named checks.
+        if only is not None:
+            from personalscraper.verify.checks.base import (  # noqa: PLC0415
+                CheckStage as _Stage,
+            )
+            from personalscraper.verify.checks.base import (  # noqa: PLC0415
+                IndexableCheck as _Indexable,
+            )
+            from personalscraper.verify.checks.registry import registry as _registry  # noqa: PLC0415
 
-    try:
-        if from_index:
-            # Advisory: --from-index runs the DB-backed (IndexableCheck) subset
-            # only. If the operator scoped --check to non-indexable checks (e.g.
-            # dir_naming, no_empty_dirs, season_structure), those silently
-            # produce nothing in DB-mode. Warn rather than raise — the request is
-            # well-formed, just vacuous for the named checks.
-            if only is not None:
-                from personalscraper.verify.checks.base import (  # noqa: PLC0415
-                    CheckStage as _Stage,
-                )
-                from personalscraper.verify.checks.base import (  # noqa: PLC0415
-                    IndexableCheck as _Indexable,
-                )
-                from personalscraper.verify.checks.registry import registry as _registry  # noqa: PLC0415
-
-                non_indexable = sorted(
-                    name for name in only if not isinstance(_registry.get(_Stage.DISPATCH, name), _Indexable)
-                )
-                if non_indexable:
-                    console.print(
-                        t(
-                            "cli_library.maintenance.non_indexable",
-                            label="[yellow]" + t("cli_library.maintenance.note_label") + "[/yellow]",
-                            checks=str(non_indexable),
-                        )
+            non_indexable = sorted(
+                name for name in only if not isinstance(_registry.get(_Stage.DISPATCH, name), _Indexable)
+            )
+            if non_indexable:
+                console.print(
+                    t(
+                        "cli_library.maintenance.non_indexable",
+                        label="[yellow]" + t("cli_library.maintenance.note_label") + "[/yellow]",
+                        checks=str(non_indexable),
                     )
-            console.print("[bold]" + t("cli_library.maintenance.validating_from_index") + "[/bold]")
-            import sqlite3  # noqa: PLC0415
+                )
+        console.print("[bold]" + t("cli_library.maintenance.validating_from_index") + "[/bold]")
+        import sqlite3  # noqa: PLC0415
 
-            from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
-            from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
+        from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
+        from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
 
-            db_path = config.indexer.db_path
-            migrations_dir = Path(_migrations_pkg.__file__).parent
-            # library-validate --from-index opens the indexer DB read-only;
-            # the AppContext bus is unavailable here (CLI flag, not a pipeline
-            # step). A fresh unobserved bus is acceptable — the only emit is
-            # ``DiskFullWarning`` from the pre-open guard, which is irrelevant
-            # for a read-only validate scan.
-            conn: sqlite3.Connection = open_db(db_path, event_bus=EventBus())
-            apply_migrations(conn, migrations_dir)
+        db_path = config.indexer.db_path
+        migrations_dir = Path(_migrations_pkg.__file__).parent
+        # library-validate --from-index opens the indexer DB read-only;
+        # the AppContext bus is unavailable here (CLI flag, not a pipeline
+        # step). A fresh unobserved bus is acceptable — the only emit is
+        # ``DiskFullWarning`` from the pre-open guard, which is irrelevant
+        # for a read-only validate scan.
+        conn: sqlite3.Connection = open_db(db_path, event_bus=EventBus())
+        apply_migrations(conn, migrations_dir)
+        try:
             try:
-                try:
-                    result = validate_from_index(
-                        conn,
-                        disk_filter=disk,
-                        category_filter=category_id,
-                        only=only,
-                    )
-                except KeyError as exc:
-                    raise typer.BadParameter(str(exc)) from exc
-            finally:
-                conn.close()
-        else:
-            console.print("[bold]" + t("cli_library.maintenance.validating") + "[/bold]")
-            try:
-                result = validate_library(
-                    config,
+                result = validate_from_index(
+                    conn,
                     disk_filter=disk,
                     category_filter=category_id,
-                    fix=fix,
-                    apply=apply,
                     only=only,
-                    deletions=deletions,
-                    unread=unread,
-                    # The maintenance runner's run (see library-clean); none when typed by hand.
-                    run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
-                    journal=build_engine_ports(config).destruction,
                 )
             except KeyError as exc:
                 raise typer.BadParameter(str(exc)) from exc
-
-        output_path = config.paths.data_dir / "library_validation.json"
-        write_json(result, output_path)
-
-        console.print(
-            t(
-                "cli_library.maintenance.validation_summary",
-                valid_label="[green]" + t("cli_library.maintenance.valid_label") + "[/green]",
-                valid=result.valid_count,
-                fixed_label="[yellow]" + t("cli_library.maintenance.fixed_label") + "[/yellow]",
-                fixed=result.fixed_count,
-                issues_label="[red]" + t("cli_library.maintenance.issues_label") + "[/red]",
-                issues=result.issues_count,
-                path=str(output_path),
+        finally:
+            conn.close()
+    else:
+        console.print("[bold]" + t("cli_library.maintenance.validating") + "[/bold]")
+        try:
+            result = validate_library(
+                config,
+                disk_filter=disk,
+                category_filter=category_id,
+                fix=fix,
+                apply=apply,
+                only=only,
+                deletions=deletions,
+                unread=unread,
+                # The maintenance runner's run (see library-clean); none when typed by hand.
+                run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
+                journal=build_engine_ports(config).destruction,
             )
+        except KeyError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
+    output_path = config.paths.data_dir / "library_validation.json"
+    write_json(result, output_path)
+
+    console.print(
+        t(
+            "cli_library.maintenance.validation_summary",
+            valid_label="[green]" + t("cli_library.maintenance.valid_label") + "[/green]",
+            valid=result.valid_count,
+            fixed_label="[yellow]" + t("cli_library.maintenance.fixed_label") + "[/yellow]",
+            fixed=result.fixed_count,
+            issues_label="[red]" + t("cli_library.maintenance.issues_label") + "[/red]",
+            issues=result.issues_count,
+            path=str(output_path),
         )
+    )
 
-        if not (fix and apply):
-            echo_trial([would_delete(folder) for folder in deletions], unread)
+    if not (fix and apply):
+        echo_trial([would_delete(folder) for folder in deletions], unread)
 
-        if fix and result.issues_count:
-            console.print(
-                "\n[yellow]"
-                + t("cli_library.maintenance.api_issues", items=result.issues_count)
-                + "[/yellow]\n"
-                + t("cli_library.maintenance.use_rescrape")
-            )
-    finally:
-        if fix and apply:
-            cli_helpers.release_lock()
+    if fix and result.issues_count:
+        console.print(
+            "\n[yellow]"
+            + t("cli_library.maintenance.api_issues", items=result.issues_count)
+            + "[/yellow]\n"
+            + t("cli_library.maintenance.use_rescrape")
+        )

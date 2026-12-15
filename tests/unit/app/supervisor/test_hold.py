@@ -251,6 +251,18 @@ def test_a_lease_of_a_command_is_a_writer_while_its_holder_runs(
     )
 
 
+def test_the_lease_a_command_holds_is_not_a_writer_to_its_own_process(store: AppStore) -> None:
+    """The command's own deletion runs under its lease: only another process reads that lease as a writer."""
+    claimed = store.lease.claim(
+        os.getpid(), HOST, NOW - 5, LEASE_TTL_S, lambda pid: True, holder_kind="command", holder_command="library-clean"
+    )
+    assert claimed is not None
+
+    assert _write(alive={os.getpid()}, store=store) is None
+    other = writer(store, NOW, pid_alive=lambda pid: True, this_host="host-b")
+    assert other is not None and (other.kind, other.alive) == ("command", True)
+
+
 def test_an_expired_lease_of_a_command_is_not_alive(store: AppStore) -> None:
     """A lapsed lease is read, but it holds nothing."""
     claimed = store.lease.claim(

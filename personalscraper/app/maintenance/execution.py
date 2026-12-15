@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import FrameType, TracebackType
 from typing import TYPE_CHECKING, Any, Final
@@ -202,6 +202,7 @@ def run_action(
     trigger: str,
     holds_lock: bool,
     asked_at: float,
+    options: Mapping[str, str | int | bool] | None = None,
     on_child: Callable[[int], object] | None = None,
 ) -> int:
     """Run one maintenance action as a child of this process, its row under *run_uid*.
@@ -215,6 +216,8 @@ def run_action(
         holds_lock: Whether the caller is a pipeline-lane worker the supervisor admitted, which holds
             ``pipeline.lock`` for this action while the file lasts and is told to hand it to the child.
         asked_at: The moment the run was asked, which a destructive real run's dry run is read against.
+        options: The action's own options a hand command asked with; none for the interface's ask, which
+            runs the whole action. The dry run a destructive real run needs is always the whole action's.
         on_child: Told the child's process id as soon as it is spawned, before its first line is read
             (the worker records it on the request, which a worker killed outright leaves behind).
 
@@ -226,8 +229,7 @@ def run_action(
     """
     db_path = config.app_db_path
     writer = PipelineRunWriter(db_path)
-    # No request carries an option: the canonical empty set, which the dry-run-first guard compares.
-    options_json = canonical_options_json({})
+    options_json = canonical_options_json(dict(options or {}))
     writer.insert(
         run_uid,
         trigger=trigger,

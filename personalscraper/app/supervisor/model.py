@@ -147,10 +147,14 @@ class MaintenanceJob:
     Attributes:
         action: The action's id in the maintenance catalogue.
         dry_run: Preview the action without modifying anything.
+        options: The action's own options a hand command typed (``(("only", "actors"), ("disk", "d1"))``),
+            each a registry option's name and value, sorted by name so two equal asks have equal text; none
+            for an ask of the interface, which runs the whole action. A tuple, not a mapping: the job is hashed.
     """
 
     action: str
     dry_run: bool
+    options: tuple[tuple[str, str | int | bool], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -492,7 +496,10 @@ class RunRequest:
         if self.kind not in (RunKind.MAINTENANCE, RunKind.JOB):
             raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no maintenance or job")
         data = json.loads(self.options_json)
-        return ScheduledJob(**data) if "job" in data else MaintenanceJob(**data)
+        if "job" in data:
+            return ScheduledJob(**data)
+        options = tuple((str(name), value) for name, value in data.pop("options", ()))
+        return MaintenanceJob(options=options, **data)
 
     @property
     def cross_seed_job(self) -> CrossSeedJob:

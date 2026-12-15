@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from personalscraper.cli import app
 from personalscraper.models import StepReport
+from tests._doubles.write_hold import free_hold
 
 runner = CliRunner()
 
@@ -20,9 +21,8 @@ _mock_report = StepReport(name="ingest")
 
 
 @patch("personalscraper.cli_helpers.run_ingest", return_value=_mock_report)
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-def test_cli_creates_log_file(mock_lock, mock_release, mock_run, tmp_path, monkeypatch):
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
+def test_cli_creates_log_file(mock_lock, mock_run, tmp_path, monkeypatch):
     """Running a CLI command creates a JSON log file in logs/."""
     import personalscraper.logger as logger_mod
 
@@ -40,9 +40,8 @@ def test_cli_creates_log_file(mock_lock, mock_release, mock_run, tmp_path, monke
 
 
 @patch("personalscraper.cli_helpers.run_ingest", return_value=_mock_report)
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-def test_verbose_mode(mock_lock, mock_release, mock_run, tmp_path, monkeypatch):
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
+def test_verbose_mode(mock_lock, mock_run, tmp_path, monkeypatch):
     """--verbose flag sets log level to DEBUG without error."""
     import personalscraper.logger as logger_mod
 
@@ -52,9 +51,8 @@ def test_verbose_mode(mock_lock, mock_release, mock_run, tmp_path, monkeypatch):
 
 
 @patch("personalscraper.cli_helpers.run_ingest", return_value=_mock_report)
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
-def test_quiet_mode(mock_lock, mock_release, mock_run, tmp_path, monkeypatch):
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
+def test_quiet_mode(mock_lock, mock_run, tmp_path, monkeypatch):
     """--quiet flag suppresses console output without error."""
     import personalscraper.logger as logger_mod
 

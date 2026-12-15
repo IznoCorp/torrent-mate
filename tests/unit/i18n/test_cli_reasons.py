@@ -30,6 +30,7 @@ from personalscraper.pipeline_events import StepCompleted
 from personalscraper.reports.reason_words import reason_in_words
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.subscribers.rich_console import RichConsoleSubscriber
+from tests._doubles.write_hold import free_hold
 
 _BOUNDARY_MOD = importlib.import_module("personalscraper.cli_helpers.boundary")
 _SHIPPED = i18n.__file__.rsplit("/", 1)[0]
@@ -111,8 +112,7 @@ def test_a_step_command_prints_the_words_of_its_reasons(
     monkeypatch: pytest.MonkeyPatch, argv: list[str], target: str, result: Callable[[], Any]
 ) -> None:
     """``-v`` prints each reason of the report in the current language, and none of its sentences."""
-    monkeypatch.setattr(_BOUNDARY_MOD, "acquire_pipeline_lock", lambda *a, **k: True)
-    monkeypatch.setattr(_BOUNDARY_MOD, "release_lock", lambda *a, **k: None)
+    monkeypatch.setattr(_BOUNDARY_MOD, "write_hold", free_hold())
 
     def produce() -> str:
         with patch(target, return_value=result()):

@@ -473,6 +473,7 @@ class TestWhatEachKindCarries:
         [
             (RunKind.MAINTENANCE, MaintenanceJob("library-clean", dry_run=False)),
             (RunKind.JOB, MaintenanceJob("library-clean", dry_run=True)),
+            (RunKind.MAINTENANCE, MaintenanceJob("library-gc", False, (("a", 3), ("b", True), ("c", "x")))),
             (RunKind.JOB, ScheduledJob("seed-sweep")),
         ],
     )

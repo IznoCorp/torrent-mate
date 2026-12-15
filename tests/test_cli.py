@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from personalscraper.cli import AppCtx, app
 from personalscraper.models import PipelineReport, StepReport
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.fixtures.settings_stub import make_typed_settings_stub
 
 runner = CliRunner()
@@ -96,47 +97,62 @@ _mock_report = StepReport(name="ingest", success_count=2, skip_count=1)
 # ══════════════════════════════════════════════════════════════════════════════
 
 
+def _released_once(hold):
+    """An ``assert_called_once``-shaped check that the guard's block ended once, on every way out.
+
+    Args:
+        hold: The ``write_hold`` double (``tests._doubles.write_hold.free_hold``).
+
+    Returns:
+        The check, to call with no argument.
+    """
+
+    def check() -> None:
+        """Fail unless the guard was given back exactly once."""
+        assert hold.released == 1
+
+    return check
+
+
 @pytest.fixture
 def _cli_lock_mocks():
-    """``acquire_pipeline_lock`` (True) + ``release_lock`` mocks for step-command tests.
+    """A ``write_hold`` double that lets the step commands write, for step-command tests.
 
-    Pipeline commands route through ``acquire_pipeline_lock`` (global lock +
-    scrape-dir fail-closed check, webui-ux phase 4); release is unchanged. One
-    shared mock backs both the ``personalscraper.cli`` seam (``run``) and the
-    ``cli_helpers.boundary`` seam (migrated step commands) so the call-count
-    assertions hold whichever seam the command under test uses.
+    Step commands hold the right to write through ``cli_helpers.write_hold`` (the lease); ``run``
+    enters it from ``commands.pipeline``, the migrated step commands from ``cli_helpers.boundary``.
+    One shared double backs both seams, so the call-count assertions hold whichever seam the
+    command under test uses: ``acquire`` is the double (called once on entry), ``release`` checks
+    that its block ended once.
     """
-    acquire = MagicMock(return_value=True)
-    release = MagicMock()
+    hold = free_hold()
     with (
-        patch("personalscraper.cli_helpers.acquire_pipeline_lock", acquire),
-        patch("personalscraper.cli_helpers.release_lock", release),
-        patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", acquire),
-        patch.object(_BOUNDARY_MOD, "release_lock", release),
+        patch("personalscraper.commands.pipeline.write_hold", hold),
+        patch.object(_BOUNDARY_MOD, "write_hold", hold),
     ):
-        yield SimpleNamespace(acquire=acquire, release=release)
+        yield SimpleNamespace(acquire=hold, release=SimpleNamespace(assert_called_once=_released_once(hold)))
 
 
 @pytest.fixture
 def _cli_lock_blocked():
-    """``acquire_pipeline_lock`` returning False — simulates a held pipeline lock.
+    """A ``write_hold`` double that finds another writer: the command ends busy.
 
-    Patches both the ``personalscraper.cli`` seam (``run``) and the
-    ``cli_helpers.boundary`` seam (migrated step commands) with a single mock.
+    Patches both the ``run`` seam and the ``cli_helpers.boundary`` seam (migrated step commands)
+    with a single double.
     """
-    blocked = MagicMock(return_value=False)
+    blocked = busy_hold()
     with (
-        patch("personalscraper.cli_helpers.acquire_pipeline_lock", blocked),
-        patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", blocked),
+        patch("personalscraper.commands.pipeline.write_hold", blocked),
+        patch.object(_BOUNDARY_MOD, "write_hold", blocked),
     ):
         yield blocked
 
 
 @pytest.fixture
 def _mock_release_lock():
-    """Stand-alone ``release_lock`` mock for crash-recovery tests."""
-    with patch("personalscraper.cli_helpers.release_lock") as mock:
-        yield mock
+    """Stand-alone ``write_hold`` double for crash-recovery tests: it checks the guard was given back."""
+    hold = free_hold()
+    with patch("personalscraper.commands.pipeline.write_hold", hold):
+        yield SimpleNamespace(assert_called_once=_released_once(hold))
 
 
 @pytest.fixture
@@ -540,8 +556,7 @@ class TestLibraryClean:
             patch("personalscraper.cli_helpers.get_settings") as mock_settings,
             patch("personalscraper.dispatch.disk_scanner.get_disk_configs", return_value=[]),
             patch("personalscraper.maintenance.disk_cleaner.clean_library", return_value=mock_result),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True) as mock_lock,
-            patch("personalscraper.cli_helpers.release_lock"),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold) as mock_lock,
         ):
             settings = MagicMock()
             settings.data_dir = tmp_path
@@ -621,8 +636,7 @@ class TestLibraryValidate:
             patch("personalscraper.io_utils.write_json"),
             patch("personalscraper.dispatch.disk_scanner.get_disk_configs", return_value=[]),
             patch("personalscraper.cli_helpers.get_settings") as mock_settings,
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True) as mock_lock,
-            patch("personalscraper.cli_helpers.release_lock"),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold) as mock_lock,
         ):
             settings = MagicMock()
             settings.data_dir = tmp_path
@@ -762,7 +776,7 @@ class TestLibraryRescrape:
             patch("personalscraper.io_utils.write_json"),
             patch("personalscraper.dispatch.disk_scanner.get_disk_configs", return_value=[]),
             patch("personalscraper.cli_helpers.get_settings") as mock_settings,
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock") as mock_lock,
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold) as mock_lock,
         ):
             settings = MagicMock()
             settings.data_dir = tmp_path

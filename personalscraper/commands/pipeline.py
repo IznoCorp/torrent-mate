@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 import typer
@@ -10,7 +9,6 @@ from rich.console import Console
 from rich.markup import escape
 
 from personalscraper import cli_helpers
-from personalscraper.app.composition import build_engine_ports
 from personalscraper.app.supervisor.execution import RunOptions, execute_run
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
@@ -18,6 +16,7 @@ from personalscraper.cli_helpers import (
     boundary,
     handle_cli_errors,
 )
+from personalscraper.cli_helpers.write_hold import write_hold
 from personalscraper.cli_state import state
 from personalscraper.commands import run_follow
 from personalscraper.conf.staging import find_ingest_dir, staging_path
@@ -27,42 +26,8 @@ from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reason_words import reason_in_words
 
 if TYPE_CHECKING:
-    from personalscraper.conf.models.config import Config
     from personalscraper.models import StepReport
     from personalscraper.verify.checks.base import CheckSpec
-
-
-def _journal_lock_conflict(config: Config, *, dry_run: bool) -> None:
-    """R9: leave a terminal ``pipeline_run`` row when a run loses the lock race.
-
-    The web ``POST /api/pipeline/run`` returns a ``run_uid`` in its 202 *before*
-    the spawned ``personalscraper run`` subprocess acquires ``pipeline.lock``. If
-    that subprocess loses the race it exits here without writing any row, so
-    ``GET /api/pipeline/history/{run_uid}`` would 404 forever (orphan run_uid).
-
-    When a web run_uid was injected via ``PERSONALSCRAPER_RUN_UID``, write a
-    terminal ``error`` row for it so the identifier always resolves. Fail-soft:
-    journaling a lock conflict must never change the exit behaviour.
-
-    Args:
-        config: The active configuration (for ``app_db_path``).
-        dry_run: Whether the losing run was a dry run (recorded on the row).
-    """
-    run_uid = os.environ.get("PERSONALSCRAPER_RUN_UID")
-    if not run_uid:
-        return
-    log = get_logger("pipeline")
-    try:
-        writer = build_engine_ports(config).run_history
-        writer.insert(run_uid, trigger="web", dry_run=dry_run, pid=os.getpid(), if_absent=True)
-        writer.finalize(
-            run_uid,
-            "error",
-            # Stored in a DB row: a literal, whatever the process language.
-            error="Could not acquire pipeline.lock — another run is already active.",
-        )
-    except Exception:
-        log.warning("pipeline_lock_conflict_row_write_failed", run_uid=run_uid, exc_info=True)
 
 
 def _print_step_lines(console: Console, report: StepReport) -> None:
@@ -748,7 +713,8 @@ def run(
     """Execute all pipeline phases via ``Pipeline.run``.
 
     While a supervisor's lease is live the run is asked through the queue and followed instead
-    (:mod:`personalscraper.commands.run_follow`); with no live lease it runs in this process.
+    (:mod:`personalscraper.commands.run_follow`); with no live lease it claims the lease and runs in this
+    process (:func:`~personalscraper.cli_helpers.write_hold.write_hold`); another command's lease is busy.
 
     The step list displayed in ``--help`` is generated from
     :data:`~personalscraper.pipeline_steps.DEFAULT_STEPS` at import time via
@@ -764,38 +730,28 @@ def run(
         no_post_maintenance=no_post_maintenance,
     )
 
-    try:
-        supervised = run_follow.lease_live(config)
-    except run_follow.SupervisorStateUnreadable:
-        console.print("[red]" + t("cli_core.run.supervisor_state_unreadable") + "[/red]")
-        raise typer.Exit(1) from None
-    if supervised:
+    def ask_and_follow() -> int:
+        """A supervisor's lease is live: ask the run of the queue and follow it, as the interface would.
+
+        Returns:
+            The run's exit code.
+        """
         if interactive:
             console.print("[red]" + t("cli_core.run.interactive_needs_direct") + "[/red]")
-            raise typer.Exit(1)
+            return 1
         services = run_follow.open_services(config, cli_helpers.get_settings())
         try:
-            code = run_follow.enqueue_and_follow(
+            return run_follow.enqueue_and_follow(
                 services, config, console, options=options, trigger_reason=trigger_reason, detach=detach
             )
         finally:
             services.close()
-        if code:
-            raise typer.Exit(code)
-        return
 
-    if detach:
-        console.print(t("cli_core.run.detach_needs_supervisor"), style="yellow", highlight=False)
-
-    if not cli_helpers.acquire_pipeline_lock(
-        config.paths.data_dir / "pipeline.lock",
-        cli_helpers.scrape_locks_dir_for(config.paths.data_dir),
-    ):
-        console.print("[red]" + t("cli_core.pipeline.another_instance") + "[/red]")
-        _journal_lock_conflict(config, dry_run=dry_run)
-        raise typer.Exit(1)
-
-    try:
+    # The hold is the lease: a supervisor's makes the run asked and followed (case 2), another command's is
+    # busy, none is claimed for the run's whole life (case 4). A dry run holds it too, as it always has.
+    with write_hold(config, "run", exit_busy=1, console=console, queued=ask_and_follow):
+        if detach:
+            console.print(t("cli_core.run.detach_needs_supervisor"), style="yellow", highlight=False)
         settings = cli_helpers.get_settings()
         code = execute_run(
             config,
@@ -810,8 +766,6 @@ def run(
         )
         if code:
             raise typer.Exit(code)
-    finally:
-        cli_helpers.release_lock(lock_file=config.paths.data_dir / "pipeline.lock")
 
 
 # Torrent-client listing (``torrents-list``) lives in

@@ -113,7 +113,7 @@ def _default_lock_file() -> Path:
     return config.paths.data_dir / "pipeline.lock"
 
 
-def _held_by_parent(lock_file: Path) -> bool:
+def held_by_parent(lock_file: Path) -> bool:
     """Whether *lock_file* is held for this process by its parent (:data:`PARENT_LOCK_ENV`).
 
     Args:
@@ -207,7 +207,7 @@ def command_under_parent_lock() -> Iterator[None]:
         return
     lock_file = _default_lock_file()
     scrape_locks_dir = scrape_locks_dir_for(lock_file.parent)
-    if not (_held_by_parent(lock_file) and acquire_pipeline_lock(lock_file, scrape_locks_dir)):
+    if not (held_by_parent(lock_file) and acquire_pipeline_lock(lock_file, scrape_locks_dir)):
         # A dead parent reads this process's output no more: only the log file says why nothing ran.
         configure_logging()
         log.error("command_refused_parent_lock_lost", lock_file=str(lock_file), parent=declared)
@@ -239,6 +239,34 @@ def command_under_parent_lock() -> Iterator[None]:
     finally:
         _release()
         signal.signal(signal.SIGTERM, previous)
+
+
+@contextmanager
+def held_for_parent(lock_file: Path) -> Iterator[None]:
+    """Mark *lock_file* as held for this whole command by the worker that started it, taking nothing.
+
+    The transition's half of a command run by a worker (:func:`~personalscraper.cli_helpers.write_hold.write_hold`,
+    case 1): the worker still holds ``pipeline.lock`` for the request the command runs under, naming itself in
+    :data:`PARENT_LOCK_ENV`. The command no longer takes the file over; it only reads it as its own, so its inner
+    claims and releases (:func:`acquire_pipeline_lock`, :func:`release_lock`) and a deletion's writer check
+    (:func:`is_held_for_command`) leave it alone. The file is never written. Nothing is marked when no parent
+    holds the file for this process.
+
+    Args:
+        lock_file: The lock file.
+
+    Yields:
+        ``None`` for the duration of the command.
+    """
+    if not held_by_parent(lock_file):
+        yield
+        return
+    key = lock_file.resolve()
+    _held_for_command.add(key)
+    try:
+        yield
+    finally:
+        _held_for_command.discard(key)
 
 
 def is_held_for_command(lock_file: Path) -> bool:
@@ -468,7 +496,7 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
     """
     if _held_for_command and lock_file.resolve() in _held_for_command:
         return True
-    if _held_by_parent(lock_file):
+    if held_by_parent(lock_file):
         _write_holder(lock_file, os.getpid())
         _taken_from_parent.add(lock_file.resolve())
         return True

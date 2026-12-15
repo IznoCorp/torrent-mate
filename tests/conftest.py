@@ -537,7 +537,7 @@ def _stub_pipeline_steps(request, monkeypatch):
     The fixture patches:
 
     * ``personalscraper.cli_helpers.acquire_lock``     → returns ``True``
-    * ``personalscraper.cli_helpers.release_lock``     → no-op
+    * ``write_hold`` of the boundary, ``run`` and the catalogue guard → lets the command write
     * ``personalscraper.cli_helpers.run_ingest``       → returns a no-op ``StepReport``
     * ``personalscraper.sorter.run.run_sort``  → returns a no-op ``StepReport``
     * ``personalscraper.scraper.run.run_scrape`` → returns a no-op ``StepReport``
@@ -567,25 +567,20 @@ def _stub_pipeline_steps(request, monkeypatch):
         _report.add_step(_name, StepReport(name=_name))
     _report.finished_at = datetime(2026, 1, 1) + timedelta(seconds=1)
 
-    # Lock helpers — every CLI command acquires/releases the pipeline lock.
-    # Pipeline commands route through acquire_pipeline_lock (global lock +
-    # scrape-dir fail-closed check, webui-ux phase 4); acquire_lock is kept
-    # stubbed for any residual raw callers.
+    # The right to write — every CLI command that writes holds the lease (``cli_helpers.write_hold``).
+    # ``acquire_lock`` is kept stubbed for any residual raw callers; the guard is stood down in every
+    # module that enters it, so no lease is ever claimed in the real ``app.db`` during test_cli.py.
     monkeypatch.setattr("personalscraper.cli_helpers.acquire_lock", lambda *a, **kw: True)
-    monkeypatch.setattr("personalscraper.cli_helpers.acquire_pipeline_lock", lambda *a, **kw: True)
-    monkeypatch.setattr("personalscraper.cli_helpers.release_lock", lambda *a, **kw: None)
-    # ``run`` and the non-boundary commands resolve the lock helpers as
-    # attributes of the shared ``personalscraper.cli_helpers`` package (patched
-    # above). Migrated pipeline step commands (ingest/sort/scrape/…) take the
-    # lock via the ``cli_helpers.boundary`` decorator, which ``from``-imports the
-    # lock helpers into its OWN submodule namespace — patching the package does
-    # not intercept that binding. Patch the boundary submodule too so no real
-    # ``pipeline.lock`` is ever created during test_cli.py.
-    import importlib  # noqa: PLC0415
+    import importlib  # noqa: PLC0415 — ``cli_helpers.boundary`` the name is the decorator; the module is imported
 
-    _bmod = importlib.import_module("personalscraper.cli_helpers.boundary")
-    monkeypatch.setattr(_bmod, "acquire_pipeline_lock", lambda *a, **kw: True)
-    monkeypatch.setattr(_bmod, "release_lock", lambda *a, **kw: None)
+    from tests._doubles.write_hold import free_hold  # noqa: PLC0415
+
+    for _module in (
+        "personalscraper.cli_helpers.boundary",
+        "personalscraper.commands.pipeline",
+        "personalscraper.cli_helpers.catalogue_hold",
+    ):
+        monkeypatch.setattr(importlib.import_module(_module), "write_hold", free_hold())
 
     # Standalone step commands.
     monkeypatch.setattr(

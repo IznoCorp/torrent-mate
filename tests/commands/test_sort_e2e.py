@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -46,13 +47,11 @@ def test_sort_help_exits_zero() -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_fast_skip_no_items(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Empty ingest dir → fast-skip, zero ops, exit 0."""
@@ -67,13 +66,11 @@ def test_sort_fast_skip_no_items(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_with_items(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Items in ingest dir → moved to category dirs, summary printed."""
@@ -101,11 +98,9 @@ def test_sort_with_items(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold)
 def test_sort_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Lock held → exit 1, friendly message, no traceback."""
@@ -119,13 +114,11 @@ def test_sort_lock_contention(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_with_errors(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """run_sort reports errors → exit 0, errors in summary."""
@@ -142,13 +135,11 @@ def test_sort_with_errors(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two consecutive sort calls exit 0, mock called twice."""
@@ -168,13 +159,11 @@ def test_sort_idempotent(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run flag is forwarded to run_sort."""
@@ -192,13 +181,11 @@ def test_sort_dry_run_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
@@ -212,13 +199,11 @@ def test_sort_output_no_traceback(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.sorter.run.run_sort")
 def test_sort_verbose_prints_details(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--verbose prints the report's reasons, in words."""
@@ -244,11 +229,9 @@ def test_sort_verbose_prints_details(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 def test_sort_emits_item_progressed_events(
     mock_lock,
-    mock_release,
     mock_settings,
     monkeypatch,
 ) -> None:

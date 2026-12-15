@@ -27,6 +27,7 @@ from rich.traceback import install as install_traceback
 from personalscraper import __version__
 from personalscraper.cli_app import app, config_app
 from personalscraper.cli_helpers import _bootstrap_staging, _format_validation, _resolve_category, handle_cli_errors
+from personalscraper.cli_helpers.catalogue_hold import guard_catalogue
 from personalscraper.cli_state import AppCtx, State, state
 from personalscraper.commands.info import info_app
 from personalscraper.cron_align import align_to_cron_minute
@@ -130,6 +131,10 @@ from personalscraper.commands.accounts import accounts_app  # noqa: E402
 from personalscraper.commands.web import web  # noqa: E402,F401 — registers ``web`` on the shared app
 
 app.add_typer(accounts_app, name="accounts")
+
+# Every write or destructive catalogue action answers to the supervisor's lease when typed for real. Last, so
+# that every command is registered.
+guard_catalogue(app)
 
 __all__ = [
     "AppCtx",

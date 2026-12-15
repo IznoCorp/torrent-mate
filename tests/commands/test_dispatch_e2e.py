@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -45,13 +46,11 @@ def test_dispatch_help_exits_zero() -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_no_items_noop(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """No verified items → zero ops, exit 0."""
@@ -66,13 +65,11 @@ def test_dispatch_no_items_noop(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_mixed_results(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Some items dispatched, some skipped, some errors → summary reflects all."""
@@ -103,13 +100,11 @@ def test_dispatch_mixed_results(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_all_skipped(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """All items skipped (e.g., all duplicates) → zero dispatch, exit 0."""
@@ -130,11 +125,9 @@ def test_dispatch_all_skipped(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold)
 def test_dispatch_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Lock held → exit 1, friendly message, no traceback."""
@@ -148,13 +141,11 @@ def test_dispatch_lock_contention(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_all_errors(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """run_dispatch reports all errors → exit 0, errors in summary."""
@@ -178,13 +169,11 @@ def test_dispatch_all_errors(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two consecutive dispatch calls exit 0, mock called twice."""
@@ -204,13 +193,11 @@ def test_dispatch_idempotent(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run flag is forwarded to run_dispatch."""
@@ -228,13 +215,11 @@ def test_dispatch_dry_run_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
@@ -248,13 +233,11 @@ def test_dispatch_output_no_traceback(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_summary_always_printed(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Even on errors, the summary line is always printed."""
@@ -269,13 +252,11 @@ def test_dispatch_summary_always_printed(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 def test_dispatch_verbose_prints_details(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--verbose prints the report's reasons, in words."""
@@ -299,11 +280,9 @@ def test_dispatch_verbose_prints_details(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 def test_dispatch_emits_item_progressed_events(
     mock_lock,
-    mock_release,
     mock_settings,
     monkeypatch,
 ) -> None:
@@ -342,15 +321,13 @@ def test_dispatch_emits_item_progressed_events(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 @patch("personalscraper.dispatch.post_maintenance.run_post_dispatch_maintenance")
 def test_dry_run_skips_post_maintenance(
     mock_maintenance,
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run with touched results does NOT call post-dispatch maintenance."""
@@ -371,15 +348,13 @@ def test_dry_run_skips_post_maintenance(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 @patch("personalscraper.dispatch.post_maintenance.run_post_dispatch_maintenance")
 def test_no_post_maintenance_flag_disables(
     mock_maintenance,
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--no-post-maintenance flag calls maintenance with enabled=False."""
@@ -402,15 +377,13 @@ def test_no_post_maintenance_flag_disables(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.dispatch.run.run_dispatch")
 @patch("personalscraper.dispatch.post_maintenance.run_post_dispatch_maintenance")
 def test_default_runs_post_maintenance(
     mock_maintenance,
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Default (no flag) with touched results calls post-dispatch maintenance."""

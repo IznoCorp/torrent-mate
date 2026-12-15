@@ -14,7 +14,7 @@ request waits or runs.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -293,6 +293,7 @@ class RunService:
         action: MaintenanceAction,
         *,
         dry_run: bool,
+        options: Mapping[str, str | int | bool] | None = None,
         trigger: RunTrigger = RunTrigger.WEB,
         guard: Callable[[float], None] | None = None,
     ) -> RunAsked:
@@ -310,6 +311,8 @@ class RunService:
             actor: Who asks; needs the right to pilot the pipeline.
             action: The catalogue's action.
             dry_run: Preview the action without modifying anything.
+            options: The action's own options a hand command typed (the interface sends none: it runs the
+                whole action); each must be one the action's registry entry declares.
             trigger: What the ask comes from.
             guard: What may refuse a strict ask, called with the moment of the ask.
 
@@ -319,15 +322,19 @@ class RunService:
         Raises:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
                 before anything is written.
-            AppValidationError: An action that needs an option, or a dry run of one that has none.
+            AppValidationError: An action that needs an option, a dry run of one that has none, or an
+                option the action does not declare.
             AppConflict: ``maintenance.duplicate``, a strict ask of what already waits or runs.
         """
         if any(option.required for option in action.options):
             raise AppValidationError(f"Action {action.id!r} needs an option a request does not carry")
         if dry_run and action.dry_run != "supported":
             raise AppValidationError(f"Action {action.id!r} does not support dry-run")
+        declared = {option.name for option in action.options}
+        if unknown := sorted(set(options or ()) - declared):
+            raise AppValidationError(f"Action {action.id!r} has no option {unknown[0]!r}")
         kind = RunKind.JOB if dry_run or action.risk == "ro" else RunKind.MAINTENANCE
-        job = MaintenanceJob(action.id, dry_run)
+        job = MaintenanceJob(action.id, dry_run, tuple(sorted((options or {}).items())))
         asked = RunRequest.ask(kind, trigger, job, actor.account_id, self._clock())
         return self._ask(asked, guard=None if guard is None else partial(self._refuse_strict, asked, guard))
 

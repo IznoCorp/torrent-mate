@@ -225,5 +225,8 @@
     "interactive_needs_direct": "--interactive needs the direct path: a supervisor is running, so the run is queued. Use `personalscraper scrape -i` for an interactive scrape.",
     "detach_needs_supervisor": "--detach needs a running supervisor: none is running, so the run goes on here.",
     "supervisor_state_unreadable": "The supervisor's state cannot be read right now: nothing was started. Retry in a moment."
+  },
+  "write_hold": {
+    "refused": "A supervisor is running: `{{command}}` does not write beside it. Run `personalscraper run` or ask for it in the interface; `--dry-run` still works."
   }
 }

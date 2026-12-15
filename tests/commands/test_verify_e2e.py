@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -47,13 +48,11 @@ def test_verify_help_exits_zero() -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_no_media_noop(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """No media folders in staging → fast-skip, zero ops, exit 0."""
@@ -69,13 +68,11 @@ def test_verify_no_media_noop(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_some_valid_some_blocked(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Some items valid, some blocked → summary reflects both counts."""
@@ -95,13 +92,11 @@ def test_verify_some_valid_some_blocked(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_all_blocked(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """All items blocked → 0 OK, all blocked, 0 dispatchable."""
@@ -123,11 +118,9 @@ def test_verify_all_blocked(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold)
 def test_verify_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Lock held → exit 1, friendly message, no traceback."""
@@ -144,13 +137,11 @@ def test_verify_lock_contention(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two consecutive verify calls exit 0, mock called twice."""
@@ -170,13 +161,11 @@ def test_verify_idempotent(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run flag is forwarded to run_verify."""
@@ -191,13 +180,11 @@ def test_verify_dry_run_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_movies_only_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--movies-only flag is forwarded to run_verify."""
@@ -212,13 +199,11 @@ def test_verify_movies_only_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_tvshows_only_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--tvshows-only flag is forwarded to run_verify."""
@@ -236,13 +221,11 @@ def test_verify_tvshows_only_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
@@ -256,13 +239,11 @@ def test_verify_output_no_traceback(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_summary_always_printed(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Even with all blocked, the summary + dispatchable count is printed."""
@@ -278,13 +259,11 @@ def test_verify_summary_always_printed(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.verify.run.run_verify")
 def test_verify_verbose_prints_details(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--verbose prints the report's reasons, in words."""
@@ -307,11 +286,9 @@ def test_verify_verbose_prints_details(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 def test_verify_emits_item_progressed_events(
     mock_lock,
-    mock_release,
     mock_settings,
     monkeypatch,
 ) -> None:

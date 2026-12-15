@@ -39,6 +39,7 @@ def _make_config(tmp_path: Path, roots: list[Path]) -> Any:
     cfg = MagicMock()
     cfg.indexer = IndexerConfig(db_path=tmp_path / "library.db")
     cfg.paths.staging_dir = tmp_path / "staging"
+    cfg.paths.data_dir = tmp_path / "data"
     cfg.all_category_ids = frozenset({"movies", "tv_shows"})
     cfg.torrent.active = ""
     cfg.disks = [DiskConfig(id=root.name, path=root, categories=["movies"]) for root in roots]

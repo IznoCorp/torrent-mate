@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._doubles.write_hold import busy_hold, free_hold
 from tests.commands._e2e_helpers import (
     assert_events_emitted,
     assert_no_python_traceback,
@@ -46,13 +47,11 @@ def test_enforce_help_exits_zero() -> None:
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_no_issues_noop(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """No violations found → zero fixes, exit 0."""
@@ -68,13 +67,11 @@ def test_enforce_no_issues_noop(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_with_fixes(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Sanitize + structure fixes applied → summary reflects counts."""
@@ -101,13 +98,11 @@ def test_enforce_with_fixes(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_with_errors(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Sanitize errors (e.g., permission denied) → errors in summary."""
@@ -131,11 +126,9 @@ def test_enforce_with_errors(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=False)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=busy_hold)
 def test_enforce_lock_contention(
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Lock held → exit 1, friendly message, no traceback."""
@@ -152,13 +145,11 @@ def test_enforce_lock_contention(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_idempotent(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Two consecutive enforce calls exit 0, mock called twice."""
@@ -178,13 +169,11 @@ def test_enforce_idempotent(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_dry_run_forwards_flag(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--dry-run flag is forwarded to run_enforce."""
@@ -202,13 +191,11 @@ def test_enforce_dry_run_forwards_flag(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_output_no_traceback(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Output is Rich-formatted, never a raw Python traceback."""
@@ -222,13 +209,11 @@ def test_enforce_output_no_traceback(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_summary_always_printed(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """Even on errors, the summary line is always printed."""
@@ -243,13 +228,11 @@ def test_enforce_summary_always_printed(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 @patch("personalscraper.enforce.run.run_enforce")
 def test_enforce_verbose_prints_details(
     mock_run,
     mock_lock,
-    mock_release,
     mock_settings,
 ) -> None:
     """--verbose prints the report's reasons, in words."""
@@ -272,11 +255,9 @@ def test_enforce_verbose_prints_details(
 
 
 @patch.object(_BOUNDARY_MOD, "get_settings")
-@patch.object(_BOUNDARY_MOD, "release_lock")
-@patch.object(_BOUNDARY_MOD, "acquire_pipeline_lock", return_value=True)
+@patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold)
 def test_enforce_emits_item_progressed_events(
     mock_lock,
-    mock_release,
     mock_settings,
     monkeypatch,
 ) -> None:

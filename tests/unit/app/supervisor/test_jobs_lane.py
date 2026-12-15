@@ -461,6 +461,31 @@ class TestAsks:
 
         assert lanes.store.runs.queued() == ()
 
+    def test_the_options_a_hand_command_typed_are_carried_sorted_and_read_back(self, lanes: _Lanes) -> None:
+        """Two asks with the same options in another order are equal; the job reads back with them."""
+        lanes.clock.now += 1
+        asked = lanes.service.ask_maintenance(
+            _ADMIN, _action("library-clean"), dry_run=False, options={"only": "junk", "category": "movies"}
+        )
+        again = lanes.service.ask_maintenance(
+            _ADMIN, _action("library-clean"), dry_run=False, options={"category": "movies", "only": "junk"}
+        )
+
+        request = lanes.store.runs.get(asked.uid)
+
+        assert again.uid == asked.uid
+        assert request is not None
+        assert request.asked_job == MaintenanceJob("library-clean", False, (("category", "movies"), ("only", "junk")))
+        # An ask with none is another request: the whole action.
+        assert lanes.action("library-clean", dry_run=False) != asked.uid
+
+    def test_an_option_the_action_does_not_declare_is_refused(self, lanes: _Lanes) -> None:
+        """Nothing is queued for a flag the registry does not know."""
+        with pytest.raises(AppValidationError):
+            lanes.service.ask_maintenance(_ADMIN, _action("library-clean"), dry_run=False, options={"nope": 1})
+
+        assert lanes.store.runs.queued() == ()
+
     def test_an_equal_waiting_ask_joins(self, lanes: _Lanes) -> None:
         """Two equal asks queued together are one request."""
         assert lanes.job("seed-sweep") == lanes.job("seed-sweep")
