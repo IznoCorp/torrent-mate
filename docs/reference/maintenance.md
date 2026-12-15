@@ -34,8 +34,8 @@ skipped), and applies the selected modes:
 | `orphans` | A whole stale release folder that holds no main video: the usual residue of a manual video delete (`.actors/`, a trailer, the NFO, the artwork). |
 
 `only` picks one mode; `None` runs every mode **except `orphans`**, which is opt-in (`--only orphans`) because it deletes
-whole folders. The result is a `CleanResult`: `dry_run`, `deleted_count`, `error_count`, `freed_bytes`, `skipped_by_obligation`
-and the per-item `details` and `errors`.
+whole folders. The result is a `CleanResult`: `dry_run`, `deleted_count`, `error_count`, `freed_bytes`, `skipped_by_obligation`,
+the per-item `details` and `errors`, and `unread` (the disks and folders the pass could not read).
 
 **Orphan detection is conservative.**
 
@@ -173,7 +173,8 @@ worker runs `app/maintenance/execution.py`: it builds the command's argv from th
 (`kind = 'maintenance'`).
 
 - **The dry-run flag** follows the command's own convention (`_DRY_RUN_STYLE` in `app/maintenance/runner.py`): `--dry-run`
-  for most, absence of `--apply` for `library-clean` and `library-validate` (which also needs `--fix`).
+  for the scans and repairs, the absence of `--apply` for the `clean`, `fix` and `library-validate` families (which also
+  needs `--fix`).
 - **The lock.** A live write or destructive run holds `pipeline.lock` for the child's whole life. Six commands acquire it
   themselves in their live mode (`library-clean`, `library-validate`, `library-rescrape`, `library-rescrape-item`,
   `library-keep-best-copy`, `scrape-resolve`); the worker then only probes it, tells the child it is held
