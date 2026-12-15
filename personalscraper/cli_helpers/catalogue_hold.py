@@ -27,8 +27,8 @@ import typer
 from typer.models import ArgumentInfo, OptionInfo
 
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk
+from personalscraper.app.maintenance.execution import _DRY_RUN_STYLE
 from personalscraper.app.maintenance.registry import REGISTRY, MaintenanceAction
-from personalscraper.app.maintenance.runner import _DRY_RUN_STYLE
 from personalscraper.cli_helpers import _resolve_category
 from personalscraper.cli_helpers.write_hold import write_hold
 from personalscraper.cli_state import state
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
     from personalscraper.conf.models.config import Config
 
-#: The busy exit code of a ``library-*`` command: the maintenance runner re-queues on it (exit 1 is a real error).
+#: The busy exit code of a ``library-*`` command: a busy exit, distinguishable from a real error (exit 1).
 LIBRARY_BUSY_EXIT: Final = 3
 
 #: The registry's actions the guard stands before: everything that may write, queueable or not.

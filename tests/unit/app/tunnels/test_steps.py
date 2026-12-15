@@ -256,7 +256,7 @@ class TestTheClimb:
     def test_the_tunnel_lock_is_held_for_the_run_and_released_after(
         self, store: AppStore, kernels: _Kernels, data_dir: Path
     ) -> None:
-        """Every kernel runs under a live tunnel lock (``pipeline.lock`` backs off); none is left after."""
+        """Every kernel runs under a live tunnel lock (a pipeline run backs off from it); none is left after."""
         _queued(store)
 
         run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
@@ -327,7 +327,7 @@ class TestTheWriter:
         Returns:
             The context.
         """
-        read = hold.reader(store, data_dir / "pipeline.lock", pid_alive=lambda pid: True)
+        read = hold.reader(store, pid_alive=lambda pid: True)
         return TunnelRunContext(
             tunnels=store.tunnels,
             kernels=kernels.all(),
@@ -340,10 +340,9 @@ class TestTheWriter:
     def test_a_request_admitted_and_not_started_refuses_the_tunnel(
         self, store: AppStore, kernels: _Kernels, data_dir: Path
     ) -> None:
-        """The window the old file never covered: no ``pipeline.lock`` yet, and the tunnel's lock is refused."""
+        """The worker is not started yet, and the tunnel's lock is refused."""
         _queued(store)
         self._admitted_not_started(store)
-        assert not (data_dir / "pipeline.lock").exists()
 
         outcome = run_tunnel(TunnelId("tunnel-1"), self._context_reading(store, kernels, data_dir))
 

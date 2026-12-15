@@ -26,7 +26,7 @@ one created again on the system disk while its ``/Volumes/<name>`` is unmounted.
 reclassification moved, which can be put back, is not gone either. The folders
 are matched to the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being
 relative). They are tunnelled, and a gone one released, only while nothing of the engine may be
-moving one (no tunnel worker, no ``pipeline.lock``, no scrape resolve): a folder a worker has just
+moving one (no tunnel worker, no pipeline-lane writer, no scrape resolve): a folder a worker has just
 moved or renamed is not on its tunnel's row yet, and must not be taken for a dropped one. A folder
 is tunnelled only once it is still: the same size and the same newest modification for the whole
 settle (the torrents' own), measured in time from the tick that first read that footprint, however
@@ -406,7 +406,7 @@ class ArrivalWatch:
                 long a dropped folder's footprint must hold unchanged before its tunnel is.
             staging_root: The staging root a ``mediaId`` is relative to.
             quiet: Whether nothing of the engine may be moving a staged folder now (no tunnel worker,
-                no ``pipeline.lock``, no scrape resolve); the folders are read only then.
+                no pipeline-lane writer, no scrape resolve); the folders are read only then.
             new_id: Makes a tunnel's id.
             footprint_of: Reads a staged folder's footprint, compared from one tick to the next.
             links: Which acquisition grabbed a torrent; ``None`` knows none, every torrent a direct add.
@@ -455,7 +455,7 @@ class ArrivalWatch:
         )
 
         data_dir = config.paths.data_dir
-        read_writer = hold.reader(store, data_dir / "pipeline.lock")
+        read_writer = hold.reader(store)
 
         def quiet() -> bool:
             """Whether no tunnel worker, pipeline-lane writer or scrape resolve may be moving a staged folder.
@@ -609,7 +609,7 @@ class ArrivalWatch:
             now: The tick's epoch.
 
         Returns:
-            Them; none while a worker, a ``pipeline.lock`` holder or a resolve may be moving a folder.
+            Them; none while a worker, a pipeline-lane writer or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
         open_on, held = self._holders()

@@ -536,7 +536,6 @@ def _stub_pipeline_steps(request, monkeypatch):
 
     The fixture patches:
 
-    * ``personalscraper.cli_helpers.acquire_lock``     → returns ``True``
     * ``write_hold`` of the boundary, ``run`` and the catalogue guard → lets the command write
     * ``personalscraper.cli_helpers.run_ingest``       → returns a no-op ``StepReport``
     * ``personalscraper.sorter.run.run_sort``  → returns a no-op ``StepReport``
@@ -568,9 +567,8 @@ def _stub_pipeline_steps(request, monkeypatch):
     _report.finished_at = datetime(2026, 1, 1) + timedelta(seconds=1)
 
     # The right to write — every CLI command that writes holds the lease (``cli_helpers.write_hold``).
-    # ``acquire_lock`` is kept stubbed for any residual raw callers; the guard is stood down in every
-    # module that enters it, so no lease is ever claimed in the real ``app.db`` during test_cli.py.
-    monkeypatch.setattr("personalscraper.cli_helpers.acquire_lock", lambda *a, **kw: True)
+    # The guard is stood down in every module that enters it, so no lease is ever claimed in the real
+    # ``app.db`` during test_cli.py.
     import importlib  # noqa: PLC0415 — ``cli_helpers.boundary`` the name is the decorator; the module is imported
 
     from tests._doubles.write_hold import free_hold  # noqa: PLC0415

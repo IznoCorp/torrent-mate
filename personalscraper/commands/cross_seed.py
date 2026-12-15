@@ -2,7 +2,7 @@
 
 Drive the :class:`~personalscraper.acquire.cross_seed.CrossSeedService`
 from the CLI.  This command touches only qBittorrent + acquire.db (via the
-service), not staging or library — it does **not** acquire ``pipeline.lock``.
+service), not staging or library — it holds no right to write them.
 While a supervisor's lease is live, ``--hash`` asks the check of its queue and
 follows it instead of running it here.
 

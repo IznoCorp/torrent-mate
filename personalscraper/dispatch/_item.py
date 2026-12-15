@@ -749,7 +749,7 @@ def _dispatch_item(
             filing is recorded (:meth:`FilingPrecedencePort.filed`), and, inside it, the lock of the
             destination folder (:func:`~personalscraper.lock.library_folder_lock`), taken before the
             copy and held as long. A tunnel worker hands it, since several file at once; the
-            batch never does — it runs alone under ``pipeline.lock``, and its path stays as it was.
+            batch never does — it runs alone, in a pipeline-lane request, and its path stays as it was.
         precedence: The last chosen wins (K4b DESIGN § 2.8), bound to the release being filed — a
             tunnel's dispatch. Over a copy in place, a film a later choice holds is not filed
             (``superseded``, its ``winner`` named) and a show leaves the episodes a later choice

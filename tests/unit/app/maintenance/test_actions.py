@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import personalscraper.cli  # noqa: F401 — registers every command on the Typer app
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionGroup, ActionRisk
+from personalscraper.app.maintenance.execution import _build_argv
 from personalscraper.app.maintenance.registry import REGISTRY, canonical_options_json
-from personalscraper.app.maintenance.runner import _build_argv
 from personalscraper.cli_app import app
 
 #: The seven commands v1's catalogue leaves out, by name (DESIGN § 2.4).

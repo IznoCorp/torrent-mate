@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from personalscraper.app.maintenance.execution import _DRY_RUN_STYLE
 from personalscraper.app.maintenance.registry import REGISTRY
-from personalscraper.app.maintenance.runner import _DRY_RUN_STYLE
 from tests.commands._e2e_helpers import make_synthetic_db, run_cli
 
 _SEASON = "series/House of the Dragon (2022)/Saison 01"

@@ -594,21 +594,6 @@ def mock_yt_dlp(monkeypatch: Any) -> Any:
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def seed_pipeline_lock(staging_dir: Path) -> Path:
-    """Create a ``pipeline.lock`` file to test concurrent-lock behavior.
-
-    Args:
-        staging_dir: The directory where ``pipeline.lock`` should be created.
-
-    Returns:
-        Path to the created lock file.
-    """
-    lock_path = staging_dir / "pipeline.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path.write_text(f"pid={99999}\nstarted_at=9999999999\n")
-    return lock_path
-
-
 def seed_staging_layout(tmp_path: Path, config: Any) -> dict[str, Path]:
     """Create staging subdirectories from config's ``staging_dirs`` mapping.
 

@@ -3,7 +3,7 @@
 DESIGN O-5 A: the supervisor admits one acquisition request beside the one pipeline request, so a grab
 never waits behind a whole run. An equal job queued joins; a running one absorbs nothing. The worker
 calls the engine's services with the job's follow (fakes here), never a CLI step, and takes no
-``pipeline.lock``.
+hold of its own on the staging.
 """
 
 from __future__ import annotations
@@ -48,7 +48,6 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
-from personalscraper.lock import is_lock_held
 from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWatcherHalf, FakeWorkerLauncher
 
@@ -503,11 +502,10 @@ class TestLanes:
         supervisor: Supervisor,
         launcher: FakeWorkerLauncher,
     ) -> None:
-        """``pipeline.pause`` and a held ``pipeline.lock`` hold the run, not the grab."""
+        """``pipeline.pause`` holds the run, not the grab."""
         data_dir = test_config.paths.data_dir
         data_dir.mkdir(parents=True, exist_ok=True)
         (data_dir / "pipeline.pause").write_text("")
-        (data_dir / "pipeline.lock").write_text(str(os.getpid()))
         run = runs.ask_run(_ADMIN, trigger=RunTrigger.WEB, options=RunOptions())
         grab = runs.ask_acquisition(_ADMIN, _GRAB_7)
 
@@ -851,22 +849,15 @@ class TestWorker:
             conn.close()
         assert (None if options is None else json.loads(options)["followed_id"]) == followed
 
-    def test_it_takes_no_pipeline_lock_and_leaves_a_foreign_one_alone(
-        self, store: AppStore, test_config: Config
-    ) -> None:
-        """A run holds ``pipeline.lock``; the grab beside it neither loses the race nor touches the file."""
+    def test_it_runs_under_its_admission_alone(self, store: AppStore, test_config: Config) -> None:
+        """The grab takes no hold on the staging: it runs and settles on its admission."""
         request = _running(store, _GRAB_7)
-        lock = test_config.paths.data_dir / "pipeline.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text(str(os.getpid()))
         calls: list[tuple[str, dict[str, object]]] = []
 
         code = _run_worker(store, test_config, request.uid, _engine(calls))
 
         assert code == 0
         assert [name for name, _ in calls] == ["grab"]
-        assert is_lock_held(lock)
-        assert lock.read_text() == str(os.getpid())
 
     def test_a_named_release_is_handed_to_the_grab_of_its_follow(self, store: AppStore, test_config: Config) -> None:
         """K3 P9c: the grab service gets the name; a release it took settles the request ``0``."""

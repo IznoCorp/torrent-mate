@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from personalscraper.app.maintenance.execution import _DRY_RUN_STYLE
 from personalscraper.app.maintenance.registry import REGISTRY
-from personalscraper.app.maintenance.runner import _DRY_RUN_STYLE
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus

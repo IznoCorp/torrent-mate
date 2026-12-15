@@ -569,8 +569,7 @@ def test_the_lesser_copy_is_journaled_under_the_runs_uid(
 def _the_maintenance_requests_command(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, *, named: bool) -> None:
     """Admit a maintenance request whose worker is alive, and run this process as its command.
 
-    The command holds ``pipeline.lock`` for the request it runs under (the transition: the file still stands until
-    the worker stops taking it), and ``PERSONALSCRAPER_RUN_UID`` names the request unless *named* is false.
+    ``PERSONALSCRAPER_RUN_UID`` names the request unless *named* is false.
 
     Args:
         shelf: The library, whose configuration names the data folder.
@@ -592,9 +591,6 @@ def _the_maintenance_requests_command(shelf: Shelf, monkeypatch: pytest.MonkeyPa
         store.runs.insert(request)
     finally:
         store.close()
-    lock_file = data_dir / "pipeline.lock"
-    lock_file.write_text(str(os.getpid()))
-    monkeypatch.setattr(lock, "_held_for_command", {lock_file.resolve()})
     if named:
         monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", request.uid)
     else:
@@ -604,7 +600,7 @@ def _the_maintenance_requests_command(shelf: Shelf, monkeypatch: pytest.MonkeyPa
 def test_a_maintenance_commands_own_apply_deletes_under_its_request(
     shelf: Shelf, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The command runs under its request and holds the file for it: neither is a writer against its deletion."""
+    """The command runs under its request: that request is not a writer against its deletion."""
     release = shelf.movie()
     best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
     lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
@@ -623,7 +619,6 @@ def test_the_same_apply_typed_beside_a_running_request_is_refused(
     shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
     lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
     _the_maintenance_requests_command(shelf, monkeypatch, named=False)
-    monkeypatch.setattr(lock, "_held_for_command", set())
 
     refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
 

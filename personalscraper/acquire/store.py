@@ -18,7 +18,7 @@ Concurrency model (CORRECTED — see DESIGN §6.3):
     current), then released immediately.  It is a **strict leaf**: never held
     across an FS operation or a qBit/Transmission HTTP call, never acquired with
     ``timeout=0``, never held for the store's lifetime.  The total lock order is
-    ``pipeline.lock > indexer_lock > acquire.db.lock > app.db.lock`` (``app.db.lock`` is a
+    ``indexer_lock > acquire.db.lock > app.db.lock`` (``app.db.lock`` is a
     leaf, see ``app/store/store.py``); the ``acquire.db.lock`` is now only the
     brief migration lock.
 

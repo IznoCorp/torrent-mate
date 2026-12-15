@@ -4,7 +4,7 @@ The worker opens the engine as ``personalscraper cross-seed`` does and composes 
 service over it. Every request first settles what a dead worker left of a publication (K7 DESIGN
 § 2.9); then a search calls :meth:`~personalscraper.acquire.cross_seed.CrossSeedService.check`, an
 upload or a draft publishes, and a follow-up asks the tracker what became of what it holds. It takes
-no ``pipeline.lock`` and writes no history run: ``acquire.db`` is the record. Holding ``app.db``, it
+no lock of the pipeline and writes no history run: ``acquire.db`` is the record. Holding ``app.db``, it
 adds the tunnel's ids to the title keys the exclusions are read by.
 """
 

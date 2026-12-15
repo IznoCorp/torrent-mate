@@ -5,7 +5,7 @@ The worker runs a detect, a search or a grab IN-PROCESS: it calls the engine's s
 with the job's follow, never a CLI step. The services reach it through :class:`AcquisitionEngine`, a port the
 worker fills (with fakes in a test), and so does what runs around a pass (the reconcile before it, the
 grab's subscribers). This module imports neither ``commands`` nor ``cli_helpers``. It takes no
-``pipeline.lock``: its caller is the acquisition lane, which holds none.
+writer's hold: its caller is the acquisition lane, which holds none.
 
 It also holds the numbers a pass records on its ``pipeline_run`` row, which the CLI commands' direct path
 records too.

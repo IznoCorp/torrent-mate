@@ -133,34 +133,6 @@ class TestCheckRecentErrors:
             assert hc._check_recent_errors(90) == []
 
 
-class TestCheckStuckLock:
-    """_check_stuck_lock flags a held lock older than a run should take."""
-
-    def test_held_and_old_flagged(self, tmp_path: Path) -> None:
-        """A held lock older than max_run_minutes → anomaly."""
-        import os
-        import time
-
-        lock = tmp_path / "pipeline.lock"
-        lock.write_text("x")
-        old = time.time() - 2 * 3600  # 2h ago
-        os.utime(lock, (old, old))
-        state = MagicMock()
-        state.config.paths.data_dir = str(tmp_path)
-        with patch("personalscraper.lock.is_lock_held", return_value=True):
-            out = hc._check_stuck_lock(state, 60)
-        assert len(out) == 1 and "stuck" in out[0]
-
-    def test_not_held_no_anomaly(self, tmp_path: Path) -> None:
-        """A lock file present but not held → no anomaly (stale, handled elsewhere)."""
-        lock = tmp_path / "pipeline.lock"
-        lock.write_text("x")
-        state = MagicMock()
-        state.config.paths.data_dir = str(tmp_path)
-        with patch("personalscraper.lock.is_lock_held", return_value=False):
-            assert hc._check_stuck_lock(state, 60) == []
-
-
 class TestReapStaleRuns:
     """The hourly health-check keeps the run journal true (prod runs no supervisor to do it)."""
 
@@ -304,7 +276,7 @@ class TestDiskFull:
 
 
 class TestCheckStuckWriter:
-    """The writer is read from ``app.db``: a run admitted and long-lived is stuck whatever the lock file says."""
+    """The writer is read from ``app.db``: a run admitted and long-lived is stuck."""
 
     @staticmethod
     def _run(tmp_path: Path, *, admitted_ago_s: float, worker_pid: int | None, beating: bool = True) -> None:
@@ -334,8 +306,8 @@ class TestCheckStuckWriter:
         finally:
             store.close()
 
-    def test_a_run_admitted_long_ago_and_alive_is_flagged_with_no_lock_file(self, tmp_path: Path) -> None:
-        """No ``pipeline.lock`` stands: the admitted run itself is the writer past ``max_run_minutes``."""
+    def test_a_run_admitted_long_ago_and_alive_is_flagged(self, tmp_path: Path) -> None:
+        """The admitted run itself is the writer past ``max_run_minutes``."""
         import os
 
         self._run(tmp_path, admitted_ago_s=2 * 3600, worker_pid=os.getpid())

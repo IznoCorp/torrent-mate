@@ -494,23 +494,12 @@ def test_an_index_never_scanned_has_no_last_scan(config: Config, store: AppStore
 # --- the locks ---------------------------------------------------------------
 
 
-def _hold(config: Config, pid: int) -> None:
-    """Write ``pipeline.lock``.
-
-    Args:
-        config: The configuration.
-        pid: Its holder.
-    """
-    (config.paths.data_dir / "pipeline.lock").write_text(str(pid))
-
-
 def test_a_lock_held_by_a_maintenance_run_names_it(config: Config, store: AppStore, clock: _Clock) -> None:
     """The running request of the pipeline lane is the holder."""
     request = RunRequest.ask(
         RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), AccountId("a"), clock.now
     )
     _running(store, request)
-    _hold(config, os.getpid())
 
     lock = _reads(config, store, clock).locks().pipeline_lock
 
@@ -552,51 +541,10 @@ def test_a_running_request_says_what_holds_the_lock(
 ) -> None:
     """A run, an identification resume, a re-identification: none names a command."""
     _running(store, RunRequest.ask(kind, trigger, options, AccountId("a"), clock.now))
-    _hold(config, os.getpid())
 
     lock = _reads(config, store, clock).locks().pipeline_lock
 
     assert (lock.holder, lock.command) == (holder, None)
-
-
-@pytest.mark.parametrize(
-    ("kind", "command", "trigger", "holder"),
-    [
-        ("pipeline", None, "web", "pipeline"),
-        ("pipeline", None, "scrape-resolve", "decision"),
-        ("maintenance", "library-gc", "web", "maintenance"),
-    ],
-)
-def test_without_a_request_the_run_row_of_the_locks_pid_names_the_holder(
-    config: Config, store: AppStore, clock: _Clock, kind: str, command: str | None, trigger: str, holder: str
-) -> None:
-    """v0's own runs are in no queue: their row carries the pid."""
-    _run_row(config, "v0", clock.now, outcome="running", kind=kind, command=command, pid=os.getpid(), trigger=trigger)
-    _hold(config, os.getpid())
-
-    lock = _reads(config, store, clock).locks().pipeline_lock
-
-    assert (lock.holder, lock.command, lock.run_uid) == (holder, command, "v0")
-
-
-def test_a_lock_nothing_explains_is_unknown(config: Config, store: AppStore, clock: _Clock) -> None:
-    """A command run by hand records no row for this pid; an unreadable index changes nothing."""
-    _hold(config, os.getpid())
-    assert config.indexer.db_path is not None
-    Path(config.indexer.db_path).write_bytes(b"not a database")
-
-    lock = _reads(config, store, clock).locks().pipeline_lock
-
-    assert (lock.held, lock.holder, lock.run_uid) == (True, "unknown", None)
-
-
-def test_a_dead_holders_lock_is_stale_and_held_by_nothing(config: Config, store: AppStore, clock: _Clock) -> None:
-    """The file stands, its process does not."""
-    _hold(config, 2**22 + 12345)
-
-    lock = _reads(config, store, clock).locks().pipeline_lock
-
-    assert (lock.held, lock.stale, lock.holder) == (False, True, None)
 
 
 def _admit(store: AppStore, request: RunRequest, worker_pid: int | None) -> RunRequest:
@@ -616,8 +564,8 @@ def _admit(store: AppStore, request: RunRequest, worker_pid: int | None) -> RunR
     return request
 
 
-def test_a_run_admitted_holds_the_lock_with_no_file(config: Config, store: AppStore, clock: _Clock) -> None:
-    """The writer is the request: no ``pipeline.lock`` need stand; held from its admission, by its worker."""
+def test_a_run_admitted_holds_the_lock(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The writer is the request: held from its admission, by its worker."""
     request = _admit(
         store,
         RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now - 90),
@@ -626,7 +574,6 @@ def test_a_run_admitted_holds_the_lock_with_no_file(config: Config, store: AppSt
 
     lock = _reads(config, store, clock).locks().pipeline_lock
 
-    assert not (config.paths.data_dir / "pipeline.lock").exists()
     assert (lock.held, lock.stale, lock.pid, lock.age_s) == (True, False, os.getpid(), 90.0)
     assert (lock.holder, lock.command, lock.run_uid) == ("pipeline", None, request.uid)
 
@@ -634,7 +581,7 @@ def test_a_run_admitted_holds_the_lock_with_no_file(config: Config, store: AppSt
 def test_a_run_admitted_whose_worker_has_not_started_is_held_with_no_pid(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """The window the file never covered: « pris » from the admission, its worker not there yet."""
+    """Held from the admission, its worker not there yet."""
     request = _admit(
         store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now), None
     )
@@ -692,7 +639,7 @@ def test_a_hand_command_holding_the_lease_reads_as_its_kind_of_holder(
 
 
 def test_the_batch_began_at_the_admission_of_the_run(config: Config, store: AppStore, clock: _Clock) -> None:
-    """With no file, the dispatch stages the run writes are newer than its admission."""
+    """The dispatch stages the run writes are newer than its admission."""
     _admit(store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now - 90), None)
 
     assert _reads(config, store, clock)._batch_since() == clock.now - 90
@@ -878,7 +825,7 @@ def _swept(system: SystemReads) -> list[str]:
 def test_the_batch_hides_only_the_stages_written_since_it_took_the_pipeline(
     config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under a pipeline run, a stage older than its lock is a leftover still; a fresh one is its dispatch's."""
+    """Under a pipeline run, a stage older than its admission is a leftover still; a fresh one is its dispatch's."""
     monkeypatch.setattr(reads, "is_mounted", lambda path: True)
     disk = config.disks[0]
     left = _stage(disk.path, "Left")
@@ -886,9 +833,7 @@ def test_the_batch_hides_only_the_stages_written_since_it_took_the_pipeline(
     _stage(disk.path, "Filing", touched=started + 100)
     (Path(disk.path) / "cat_x").mkdir()
     (Path(disk.path) / "cat_x" / ".ingest_tmp_Silo").mkdir()
-    _running(store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), clock.now))
-    _hold(config, os.getpid())
-    os.utime(config.paths.data_dir / "pipeline.lock", (started, started))
+    _running(store, RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("a"), started))
 
     assert _swept(_reads(config, store, clock)) == [".ingest_tmp_Silo", ".tmp_dispatch_6_series_Left"]
 
@@ -904,7 +849,6 @@ def test_a_maintenance_holder_hides_no_stage(
         RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), AccountId("a"), clock.now
     )
     _running(store, request)
-    _hold(config, os.getpid())
 
     assert _swept(_reads(config, store, clock)) == [".tmp_dispatch_6_series_Left"]
 

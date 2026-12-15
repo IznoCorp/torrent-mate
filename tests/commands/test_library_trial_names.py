@@ -21,7 +21,7 @@ import pytest
 
 from personalscraper.app.maintenance import execution
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk
-from personalscraper.app.maintenance.runner import _build_argv
+from personalscraper.app.maintenance.execution import _build_argv
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config

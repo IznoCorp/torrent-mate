@@ -1,6 +1,6 @@
 """Unit tests for the worker: one request, by the uid in its environment, under its admission.
 
-The bodies are stubs: no pipeline phase and no rescrape runs. The worker takes no ``pipeline.lock``: a
+The bodies are stubs: no pipeline phase and no rescrape runs. The worker takes no lock of its own: a
 pipeline-lane worker that finds an item lock live exits 3 and writes no ``pipeline_run`` row; the
 heartbeat beats while the body runs.
 """
@@ -134,17 +134,14 @@ def _holding(data_dir: Path, held: str) -> Iterator[None]:
         release(item)
 
 
-class TestNoFile:
-    """The worker takes no ``pipeline.lock``: its admission is the exclusion, and it checks the items once started."""
+class TestAdmission:
+    """The worker takes no lock of its own: its admission is the exclusion, and it checks the items once started."""
 
-    def test_the_body_runs_with_no_lock_file_in_the_data_folder(self, store: AppStore, test_config: Config) -> None:
-        """A run's body sees no ``pipeline.lock``, and none is left; its exit code is the worker's."""
+    def test_the_bodys_exit_code_is_the_workers(self, store: AppStore, test_config: Config) -> None:
+        """A run's body runs under its admission alone; its exit code is the worker's."""
         request = _running(store)
-        data_dir = test_config.paths.data_dir
-        seen: list[bool] = []
 
         def body(*_: object) -> int:
-            seen.append((data_dir / "pipeline.lock").exists())
             return 2
 
         code = worker.run_request(
@@ -156,16 +153,14 @@ class TestNoFile:
         )
 
         assert code == 2
-        assert seen == [False]
-        assert not (data_dir / "pipeline.lock").exists()
 
-    def test_a_rescrape_creates_no_lock_file_either(self, store: AppStore, test_config: Config) -> None:
+    def test_a_rescrape_runs_under_its_admission_alone(self, store: AppStore, test_config: Config) -> None:
         """A rescrape request runs its body under its admission alone."""
         request = _running(store, RunKind.RESCRAPE, RunOptions(item_id=ItemId(42)))
-        seen: list[bool] = []
+        ran: list[bool] = []
 
         def rescrape(*_: object) -> int:
-            seen.append((test_config.paths.data_dir / "pipeline.lock").exists())
+            ran.append(True)
             return 0
 
         code = worker.run_request(
@@ -177,14 +172,13 @@ class TestNoFile:
         )
 
         assert code == 0
-        assert seen == [False]
-        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
+        assert ran == [True]
 
     @pytest.mark.parametrize("held", ["scrape", "tunnel", "library"])
     def test_an_item_lock_live_at_the_start_makes_the_worker_exit_3(
         self, store: AppStore, test_config: Config, library: Path, held: str
     ) -> None:
-        """A resolve, a tunnel or a deletion holds an item: nothing runs, no row is written, no file appears."""
+        """A resolve, a tunnel or a deletion holds an item: nothing runs, no row is written."""
         request = _running(store)
         data_dir = test_config.paths.data_dir
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -203,7 +197,6 @@ class TestNoFile:
         assert code == 3
         assert ran == []
         assert _pipeline_rows(library) == []
-        assert not (data_dir / "pipeline.lock").exists()
 
     def test_a_stale_item_lock_holds_nothing(self, store: AppStore, test_config: Config) -> None:
         """An item lock naming a dead process is free: the worker runs."""
@@ -259,7 +252,6 @@ class TestNoFile:
         )
 
         assert code == 1
-        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
 
     def test_a_rescrape_runs_the_rescrape_body_with_its_item(self, store: AppStore, test_config: Config) -> None:
         """A rescrape request runs the rescrape body, handed the request (its item)."""
@@ -292,7 +284,6 @@ class TestNoFile:
         )
 
         assert code == 1
-        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
 
     def test_a_request_that_is_not_running_is_refused(self, store: AppStore, test_config: Config) -> None:
         """A worker started for a request the supervisor did not admit runs nothing and never takes the lock."""
@@ -310,7 +301,6 @@ class TestNoFile:
 
         assert code == 1
         assert ran == []
-        assert not (test_config.paths.data_dir / "pipeline.lock").exists()
 
 
 class TestHeartbeat:

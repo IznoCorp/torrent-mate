@@ -5,11 +5,10 @@ Covers the two consolidated primitives:
 * :func:`reserve_run_row` — the single ``BEGIN IMMEDIATE`` + guard + INSERT
   reservation (guard raises → rollback + propagate; DB error + ``fail_closed`` →
   409; missing DB → ``missing_db`` hook).
-* :func:`run_spawn_stream` — the single spawn → stream → requeue → finalize
-  lifecycle with a fake subprocess: success / crash → terminal status, a
-  destructive run holds ``pipeline.lock`` for its whole lifetime, a busy lock
-  enqueues visibly (202-equivalent: a ``queue`` step, never a refusal), and the
-  serial re-queue drains in order once the lock frees.
+* :func:`run_spawn_stream` — the single spawn → stream → finalize lifecycle
+  with a fake subprocess: success / crash → terminal status, a step timeout,
+  the per-step bookkeeping. The engine takes no lock: the request a command runs
+  under is its exclusion.
 """
 
 from __future__ import annotations
@@ -180,7 +179,7 @@ class TestLifecycleTerminalStatus:
         assert "hello" in row["output_tail"] and "world" in row["output_tail"]
 
     def test_crash_finalizes_error_and_exits_child_code(self, tmp_path: Path) -> None:
-        """A child exiting non-zero (no requeue) → outcome error, exit that code."""
+        """A child exiting non-zero → outcome error, exit that code."""
         db_path = tmp_path / "app.db"
         _create_db(db_path)
         proc = _fake_popen(["boom\n"], returncode=3)
@@ -267,170 +266,8 @@ class TestLifecycleTerminalStatus:
 
 
 # ---------------------------------------------------------------------------
-# run_spawn_stream — pipeline.lock tenure + visible queue (§6 / R11)
-# ---------------------------------------------------------------------------
-
-
-class TestLockTenure:
-    """A destructive run holds pipeline.lock for its whole lifetime."""
-
-    def test_hold_lock_acquires_before_spawn_releases_after(self, tmp_path: Path) -> None:
-        """hold_lock acquires with (lock_file, scrape_dir) and releases in finally."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        proc = _fake_popen(["ok\n"], returncode=0)
-        acquire = MagicMock(return_value=True)
-        release = MagicMock()
-        lock_file = tmp_path / "pipeline.lock"
-        scrape_dir = tmp_path / "locks" / "scrape"
-        spec = _spec(
-            db_path,
-            "run-lock",
-            ["x"],
-            hold_lock=True,
-            acquire_fn=acquire,
-            release_fn=release,
-            lock_file=lock_file,
-            scrape_locks_dir=scrape_dir,
-        )
-        with (
-            patch("personalscraper.app._runner_engine.subprocess.Popen", return_value=proc),
-            pytest.raises(SystemExit) as exc,
-        ):
-            engine.run_spawn_stream(spec)
-        assert exc.value.code == 0
-        acquire.assert_called_once_with(lock_file, scrape_dir)
-        release.assert_called_once_with(lock_file)
-
-    def test_busy_lock_enqueues_visibly_then_proceeds(self, tmp_path: Path) -> None:
-        """A held lock is never a refusal: a visible 'queue' step, then hand-over.
-
-        202-equivalent — the acquire fails once (busy) then succeeds; the engine
-        appends a ``queue`` step (status waiting_pipeline_lock), closes it 'done',
-        and proceeds to spawn.
-        """
-        import json
-
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        proc = _fake_popen(["ok\n"], returncode=0)
-        acquire = MagicMock(side_effect=[False, True])
-        release = MagicMock()
-        lock_file = tmp_path / "pipeline.lock"
-        spec = _spec(
-            db_path,
-            "run-queue",
-            ["x"],
-            hold_lock=True,
-            acquire_fn=acquire,
-            release_fn=release,
-            lock_file=lock_file,
-            scrape_locks_dir=tmp_path / "locks" / "scrape",
-        )
-        with (
-            patch("personalscraper.app._runner_engine.subprocess.Popen", return_value=proc),
-            patch("personalscraper.app.run_queue.time.sleep"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            engine.run_spawn_stream(spec)
-        assert exc.value.code == 0
-        assert acquire.call_count == 2
-        steps = json.loads(_row(db_path, "run-queue")["steps_json"])
-        queue_steps = [s for s in steps if s.get("name") == "queue"]
-        assert [s["status"] for s in queue_steps] == ["waiting_pipeline_lock", "done"]
-
-    def test_busy_lock_deadline_finalizes_error_no_spawn(self, tmp_path: Path) -> None:
-        """A lock never freed → deadline passes → finalize error, child never spawned."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        acquire = MagicMock(return_value=False)
-        spec = _spec(
-            db_path,
-            "run-timeout",
-            ["x"],
-            hold_lock=True,
-            acquire_fn=acquire,
-            release_fn=MagicMock(),
-            lock_file=tmp_path / "pipeline.lock",
-            scrape_locks_dir=tmp_path / "locks" / "scrape",
-            queue_timeout_s=0.01,
-        )
-        with (
-            patch("personalscraper.app._runner_engine.subprocess.Popen") as mock_popen,
-            patch("personalscraper.app.run_queue.time.sleep"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            engine.run_spawn_stream(spec)
-        assert exc.value.code == 1
-        mock_popen.assert_not_called()
-        row = _row(db_path, "run-timeout")
-        assert row["outcome"] == "error"
-        assert row["error_code"] == "queue_timeout"
-        assert json.loads(row["error_params"]) == {"seconds": 0}
-        assert row["error"].isascii(), f"the recorded line is English, got {row['error']!r}"
-
-
-class TestSerialRequeue:
-    """The serial re-queue drains in order once the lock frees (resolve queue)."""
-
-    def test_exit3_requeues_until_free_then_succeeds(self, tmp_path: Path) -> None:
-        """Probe + requeue: the child exits 3 once, then the second spawn succeeds."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        # First spawn's child exits 3 (lock busy at claim); second exits 0.
-        procs = [_fake_popen(["busy\n"], returncode=3), _fake_popen(["done\n"], returncode=0)]
-        is_lock_held = MagicMock(return_value=False)
-        spec = _spec(
-            db_path,
-            "run-requeue",
-            ["x"],
-            probe_lock_each_iter=True,
-            requeue_on_exit3=True,
-            is_lock_held_fn=is_lock_held,
-            lock_file=tmp_path / "pipeline.lock",
-        )
-        with (
-            patch("personalscraper.app._runner_engine.subprocess.Popen", side_effect=procs),
-            patch("personalscraper.app._runner_engine.time.sleep"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            engine.run_spawn_stream(spec)
-        assert exc.value.code == 0
-        row = _row(db_path, "run-requeue")
-        assert row["outcome"] == "success"
-
-    def test_exit3_requeue_deadline_finalizes_error(self, tmp_path: Path) -> None:
-        """A child that exits 3 past the deadline finalizes error (never infinite spin)."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        proc = _fake_popen(["busy\n"], returncode=3)
-        spec = _spec(
-            db_path,
-            "run-requeue-timeout",
-            ["x"],
-            probe_lock_each_iter=True,
-            requeue_on_exit3=True,
-            is_lock_held_fn=MagicMock(return_value=False),
-            lock_file=tmp_path / "pipeline.lock",
-            queue_timeout_s=-1.0,  # deadline already in the past
-        )
-        with (
-            patch("personalscraper.app._runner_engine.subprocess.Popen", return_value=proc),
-            patch("personalscraper.app._runner_engine.time.sleep"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            engine.run_spawn_stream(spec)
-        assert exc.value.code == 1
-        row = _row(db_path, "run-requeue-timeout")
-        assert row["outcome"] == "error"
-        assert row["error_code"] == "requeue_timeout"
-        assert json.loads(row["error_params"]) == {"seconds": -1}
-        assert row["error"].isascii(), f"the recorded line is English, got {row['error']!r}"
-
-
-# ---------------------------------------------------------------------------
 # PR #320 review cycle 1 — per-step timeout (F-M11), per-step steps_json and
-# failing-step attribution (F-M12), unsupported spec combination (m19).
+# failing-step attribution (F-M12).
 # ---------------------------------------------------------------------------
 
 
@@ -643,26 +480,3 @@ class TestPerStepBookkeeping:
             engine.run_spawn_stream(spec)
         assert exc.value.code == 0
         assert _row(db_path, "run-bookfail")["outcome"] == "success"
-
-
-class TestSpecGuards:
-    """``RunnerSpec`` refuses combinations no runner has ever exercised."""
-
-    def test_extra_steps_plus_requeue_on_exit3_is_rejected(self, tmp_path: Path) -> None:
-        """The exit-3 re-queue restarts the chain at step 1 — untested, so forbidden.
-
-        For the ``prime`` chain that would mean a second catalog poll and a
-        second tracker search per retry. Fail at construction rather than ship
-        that the first time someone combines them.
-        """
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        with pytest.raises(ValueError, match="requeue_on_exit3"):
-            _spec(db_path, "run-bad", ["a"], extra_steps=[["b"]], requeue_on_exit3=True)
-
-    def test_each_flag_alone_is_still_allowed(self, tmp_path: Path) -> None:
-        """Neither flag is forbidden on its own — only the untested pairing."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        assert _spec(db_path, "run-chain-ok", ["a"], extra_steps=[["b"]]) is not None
-        assert _spec(db_path, "run-requeue-ok", ["a"], requeue_on_exit3=True) is not None

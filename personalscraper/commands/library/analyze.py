@@ -314,12 +314,12 @@ def library_rescrape_item(
     """Re-scrape exactly one library item via TMDB/TVDB, live.
 
     The per-medium twin of ``library-rescrape --item-id``: no dry run, no filter,
-    the needs-rescrape predicate bypassed. It takes ``pipeline.lock`` itself (exit 3
-    when held, the code the maintenance runner re-queues on).
+    the needs-rescrape predicate bypassed. It holds the right to write itself (exit 3
+    when another writer holds it).
 
     Raises:
         typer.Exit: With code 1 when the indexer DB is missing, unreachable or the item resolves
-            nothing, and with code 3 when ``pipeline.lock`` is held.
+            nothing, and with code 3 when another writer holds the library.
 
     Examples:
         personalscraper library-rescrape-item 1600
@@ -363,7 +363,7 @@ def _rescrape(
     item_id: int | None,
     write_report: bool,
 ) -> None:
-    """Run a library re-scrape under ``pipeline.lock`` and report it.
+    """Run a library re-scrape holding the right to write, and report it.
 
     Args:
         ctx: The Typer context (its ``obj.config``).
@@ -380,7 +380,7 @@ def _rescrape(
 
     Raises:
         typer.Exit: 1 on a bad option, an unreachable index or an unresolved item;
-            3 when ``pipeline.lock`` is held.
+            3 when another writer holds the library.
     """
     import sqlite3  # noqa: PLC0415
 

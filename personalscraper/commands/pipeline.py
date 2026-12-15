@@ -247,7 +247,7 @@ def verify(
 
     The ``--list-checks`` listing and the unknown-``--check`` validation run
     **before** any lock/journal scaffold — a pure listing or an argument error
-    must not take ``pipeline.lock`` nor write a ``pipeline_run`` row. Only once
+    must not hold the right to write nor write a ``pipeline_run`` row. Only once
     the arguments are accepted does the real work run inside the shared
     :func:`~personalscraper.cli_helpers.boundary` scaffold via
     :func:`_verify_run`.
@@ -342,7 +342,7 @@ def enforce(
     """Enforce staging conventions: sanitize filenames, validate structure, check coherence.
 
     ``--list-checks`` and the unknown-``--check`` validation run **before** the
-    lock/journal scaffold (they must not take ``pipeline.lock`` nor journal a
+    lock/journal scaffold (they must not hold the right to write nor journal a
     run); the accepted-argument path runs the real work inside the shared
     :func:`~personalscraper.cli_helpers.boundary` scaffold via :func:`_enforce_run`.
     """

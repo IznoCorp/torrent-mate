@@ -482,20 +482,6 @@ class TestAdmission:
         assert launcher.started == []
         assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.ITEMS_HELD)
 
-    def test_a_pipeline_lock_file_holds_nothing(
-        self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
-    ) -> None:
-        """The admission reads no ``pipeline.lock``: the exclusion is the store's, and the file is nobody's here."""
-        lock = test_config.paths.data_dir / "pipeline.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text(str(os.getpid()))
-        uid = _ask(store, test_config, clock)
-
-        _supervisor(store, test_config, launcher, clock).tick_admission()
-
-        assert launcher.started == [uid]
-        assert lock.read_text() == str(os.getpid()), "the admission touched a file that is not its own"
-
     def test_a_live_scrape_resolve_lock_keeps_the_head_queued(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
@@ -773,10 +759,7 @@ class TestWatcherHalf:
     def test_the_input_reports_the_queue_busy_instead_of_the_lock(
         self, store: AppStore, watching: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
-        """``pipeline_lock_held`` is « a request is queued or running », whatever the lock file says."""
-        lock = watching.paths.data_dir / "pipeline.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text(str(os.getpid()))
+        """``pipeline_lock_held`` is « a request is queued or running », whatever the watcher's own poll says."""
         watcher = FakeWatcherHalf()
         watcher.inputs = [dataclasses.replace(_input(), pipeline_lock_held=True), _input()]
         engine = _ScriptedWatcherService()

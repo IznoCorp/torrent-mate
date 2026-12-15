@@ -71,7 +71,7 @@ class _Machine:
         self.history = config.app_db_path
         self.history.parent.mkdir(parents=True, exist_ok=True)
         ensure_app_schema(self.history)
-        self.lock = config.paths.data_dir / "pipeline.lock"
+        self.data_dir = config.paths.data_dir
         self.now = 1000.0
         self.alive: set[int] = set()
         self.launcher = FakeWorkerLauncher()
@@ -144,22 +144,13 @@ class _Machine:
         self.now += 1
         return self._runs.ask_maintenance(_ADMIN, entry, dry_run=False).uid
 
-    def hold_lock(self, pid: int) -> None:
-        """Write a ``pipeline.lock`` naming *pid*: a file nobody takes any more, which nobody must touch.
-
-        Args:
-            pid: The holder.
-        """
-        self.lock.parent.mkdir(parents=True, exist_ok=True)
-        self.lock.write_text(str(pid))
-
     def hold_item(self) -> Path:
         """Hold a scrape-resolve item as this very process, which truly lives (admission probes the real OS).
 
         Returns:
             The item lock.
         """
-        item = self.lock.parent / "locks" / "scrape" / "item.lock"
+        item = self.data_dir / "locks" / "scrape" / "item.lock"
         item.parent.mkdir(parents=True, exist_ok=True)
         item.write_text(str(os.getpid()))
         return item
@@ -255,10 +246,9 @@ class TestAKilledWorker:
         outcome, ended_at = machine.row(uid)
         assert outcome == "killed"
         assert ended_at is not None
-        assert not machine.lock.exists()
 
     def test_an_adopted_worker_that_is_gone_has_its_row_closed(self, machine: _Machine) -> None:
-        """No exit code, its pid gone: the request is ``interrupted``, the row ``killed``, no file left."""
+        """No exit code, its pid gone: the request is ``interrupted``, the row ``killed``."""
         uid, pid = machine.start_worker()
         machine.open_row(uid, pid)
         machine.alive.discard(pid)
@@ -269,7 +259,6 @@ class TestAKilledWorker:
         outcome, ended_at = machine.row(uid)
         assert outcome == "killed"
         assert ended_at is not None
-        assert not machine.lock.exists()
 
 
 class TestAWorkerGoneWhileItsChildLives:
@@ -391,36 +380,6 @@ class TestWhatIsLeftAlone:
         machine.supervisor.tick_admission()
 
         assert machine.row(uid) == before
-
-    @pytest.mark.parametrize("holder_alive", [True, False])
-    def test_a_lock_naming_another_pid_is_untouched(self, machine: _Machine, holder_alive: bool) -> None:
-        """Another process's lock stays, live or stale."""
-        uid, pid = machine.start_worker()
-        machine.open_row(uid, pid)
-        machine.hold_lock(_OTHER_PID)
-        if holder_alive:
-            machine.alive.add(_OTHER_PID)
-        machine.launcher.exit(uid, -15)
-        machine.alive.discard(pid)
-
-        machine.supervisor.tick_admission()
-
-        assert machine.lock.read_text() == str(_OTHER_PID)
-
-    @pytest.mark.parametrize("pid_reused", [True, False])
-    def test_a_lock_naming_the_dead_worker_is_left_alone(self, machine: _Machine, pid_reused: bool) -> None:
-        """The worker took no file: one that names its pid is nobody's to remove, its pid reused or not."""
-        uid, pid = machine.start_worker()
-        machine.open_row(uid, pid)
-        machine.hold_lock(pid)
-        machine.launcher.exit(uid, -15)
-        if not pid_reused:
-            machine.alive.discard(pid)
-
-        machine.supervisor.tick_admission()
-
-        assert machine.row(uid)[0] == "killed"
-        assert machine.lock.read_text() == str(pid)
 
     def test_another_runs_running_row_is_untouched_when_one_is_closed(self, machine: _Machine) -> None:
         """Closing the dead worker's row leaves a run still working ``running``."""

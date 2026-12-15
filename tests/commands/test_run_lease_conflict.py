@@ -1,10 +1,9 @@
 """A ``run`` that loses the race for the right to write ends cleanly, and the right it takes is the lease's.
 
-Before the lease took over from ``pipeline.lock``, a run that lost the file race wrote a terminal row for
-the uid a spawner promised, so that the uid resolved. The guard (``cli_helpers.write_hold``) leaves the uid
-to the queue: a request the supervisor answers is a row of its own, and a run that was refused never was
-one. What stays true, and is held here, is the command's own end: another writer's lease is a busy exit 1
-with the friendly sentence, nothing runs, and the lease is left as it was.
+A run that finds another writer's lease is refused by the guard (``cli_helpers.write_hold``) and leaves the
+uid a spawner promised to the queue: a request the supervisor answers is a row of its own, and a run that
+was refused never was one. What is held here is the command's own end: another writer's lease is a busy
+exit 1 with the friendly sentence, nothing runs, and the lease is left as it was.
 """
 
 from __future__ import annotations

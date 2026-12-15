@@ -7,7 +7,6 @@ reads: nothing for a poll that saw none, and no client call the poll did not alr
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -392,12 +391,3 @@ class TestTheSupervisorEmitsOneEventPerPoll:
 
         assert arrivals.ticks == 1  # the batch=False path ran
         assert [e.entries for e in seen if isinstance(e, DownloadRates)] == [entries]
-
-
-def test_the_poll_reads_no_lock_file(tmp_path: Path) -> None:
-    """The supervisor fills ``pipeline_lock_held`` from its queue: a live lock file is not the poll's to read."""
-    (tmp_path / "pipeline.lock").write_text(str(os.getpid()))
-
-    inp = _poll_once(tmp_path, _CountingClient([_item("idle", progress=1.0, download_speed=0, upload_speed=0)]))
-
-    assert inp.pipeline_lock_held is False

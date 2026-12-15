@@ -776,8 +776,8 @@ def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
 
     Raises:
         RepriseRefused: A writer is read (a pipeline-lane request the supervisor admitted, alive or not
-            yet settled, even one whose worker has not started; a process holding ``pipeline.lock``
-            while it lasts), a tunnel holds its lock, or a tunnel was admitted and its worker is not gone.
+            yet settled, even one whose worker has not started; a hand command holding the
+            lease), a tunnel holds its lock, or a tunnel was admitted and its worker is not gone.
     """
     found = hold.writer_of(
         target.running_pipeline(),
@@ -785,11 +785,10 @@ def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
         now,
         pid_alive=pid_alive,
         this_host=socket.gethostname(),
-        lock_file=data_dir / "pipeline.lock",
     )
-    # A writer not settled still refuses; a lock file left over a dead process is no writer, as it never was.
-    if found is not None and (found.alive or found.kind != "file"):
-        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(found.uid or data_dir / "pipeline.lock"))
+    # A writer not settled still refuses: its row says it ran, and nothing yet says it stopped.
+    if found is not None:
+        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(found.uid or found.command or data_dir))
     if any_tunnel_active(tunnel_locks_dir_for(data_dir)):
         raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(tunnel_locks_dir_for(data_dir)))
     # A worker holds no folder lock yet at its start; one that is gone left its request running.

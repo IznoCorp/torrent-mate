@@ -102,18 +102,6 @@ def _migrate(config: Config) -> None:
     ensure_app_schema(config.app_db_path)
 
 
-def _lock(config: Config) -> Path:
-    """The configuration's ``pipeline.lock``.
-
-    Args:
-        config: The configuration.
-
-    Returns:
-        Its path.
-    """
-    return config.paths.data_dir / "pipeline.lock"
-
-
 def _running(store: AppStore, action: str, *, dry_run: bool, kind: RunKind = RunKind.MAINTENANCE) -> RunRequest:
     """Store a maintenance ask and admit it, as the supervisor would.
 
@@ -192,29 +180,24 @@ def _row(config: Config, uid: str) -> dict[str, Any]:
     return dict(row)
 
 
-class TestNoFile:
-    """The worker takes no ``pipeline.lock`` for the child's life: the request's admission is the exclusion."""
+class TestTheChild:
+    """The worker takes no hold of its own for the child's life: the request's admission is the exclusion."""
 
     @pytest.mark.parametrize(("child_exit", "code", "outcome"), [(0, 0, "success"), (2, 1, "error"), (3, 1, "error")])
-    def test_no_lock_file_stands_for_the_childs_life(
+    def test_the_childs_exit_is_the_commands(
         self,
         store: AppStore,
         config: Config,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
         child_exit: int,
         code: int,
         outcome: str,
     ) -> None:
-        """The child finds no ``pipeline.lock`` in the data folder; a child's exit 3 is never read as items held."""
-        seen = tmp_path / "seen"
+        """A child's exit 3 is never read as items held."""
         _script(
             monkeypatch,
             f"""
-            import pathlib, sys
-            pathlib.Path({str(seen)!r}).write_text(
-                "LOCK" if pathlib.Path({str(_lock(config))!r}).exists() else "NO_LOCK"
-            )
+            import sys
             print("the command's output")
             sys.exit({child_exit})
             """,
@@ -223,8 +206,6 @@ class TestNoFile:
 
         assert _run(store, config, request) == code
 
-        assert seen.read_text() == "NO_LOCK"
-        assert not _lock(config).exists()
         row = _row(config, request.uid)
         assert (row["outcome"], row["kind"], row["command"]) == (outcome, "maintenance", "library-gc")
         assert (row["trigger"], row["dry_run"], row["options_json"]) == ("web", 0, "{}")
@@ -248,26 +229,11 @@ class TestNoFile:
 
         assert _row(config, request.uid)["output_tail"].splitlines() == [request.uid, f"none {os.getpid()}"]
 
-    def test_the_variable_is_not_handed_on_whatever_the_worker_inherited(
-        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A worker never sets the lock-parent variable; one in its own environment is not an order of its."""
-        monkeypatch.setenv("PERSONALSCRAPER_PIPELINE_LOCK_PARENT", "1")
-        _script(
-            monkeypatch,
-            'import os; print(os.environ.get("PERSONALSCRAPER_PIPELINE_LOCK_PARENT", "none"))',
-        )
-        request = _running(store, "library-gc", dry_run=False)
-
-        _run(store, config, request)
-
-        assert _row(config, request.uid)["output_tail"] == "1\n"
-
     @pytest.mark.parametrize("held", ["scrape", "tunnel"])
     def test_a_held_item_runs_nothing(
         self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, held: str
     ) -> None:
-        """A resolve or a tunnel holds an item: exit 3, no child, no row, and no file."""
+        """A resolve or a tunnel holds an item: exit 3, no child, no row."""
         asked = _script(monkeypatch, "pass")
         locks = config.paths.data_dir / "locks" / held
         locks.mkdir(parents=True, exist_ok=True)
@@ -277,7 +243,6 @@ class TestNoFile:
         assert _run(store, config, request) == worker.HELD_EXIT
 
         assert asked == []
-        assert not _lock(config).exists()
 
 
 class TestTheChildsPid:
@@ -477,7 +442,6 @@ class TestKill:
 
         with pytest.raises(ProcessLookupError):
             os.kill(int(pid_file.read_text()), 0)
-        assert not _lock(config).exists()
         row = _row(config, request.uid)
         assert (row["outcome"], row["output_tail"]) == ("killed", "started\n")
         assert sigterms == [], "the body did not handle the signal itself"
@@ -509,7 +473,6 @@ class TestKill:
 
         assert stopped == [-signal.SIGTERM]
         assert _row(config, request.uid)["outcome"] == "killed"
-        assert not _lock(config).exists()
 
 
 def _real_config(root: Path) -> Path:
@@ -567,7 +530,6 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_request(
 
     row = _row(config, request.uid)
     assert (code, row["outcome"]) == (0, "success"), row["output_tail"]
-    assert not (config.paths.data_dir / "pipeline.lock").exists()
     assert store.lease.read() is None, "the child took the lease of a supervisor that is not there"
 
 
@@ -674,7 +636,6 @@ def test_a_killed_workers_command_stays_the_writer_until_it_ends(
         store.runs.save(request)
         (tmp_path / "admitted").touch()
         _wait_until(written.exists, "the command's first write")
-        assert not (config.paths.data_dir / "pipeline.lock").exists(), "a real worker took a lock file"
 
         holder.kill()
         holder.wait()

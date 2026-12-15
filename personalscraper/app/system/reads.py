@@ -39,7 +39,7 @@ from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.hold import Writer
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
-from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunRequest, RunTrigger
+from personalscraper.app.supervisor.model import JobKind, MaintenanceJob, RunKind, RunRequest, RunTrigger
 from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, WEB, service_apps
 from personalscraper.app.system.events import ServiceState
 from personalscraper.app.tunnels.blocks import volume_of
@@ -478,7 +478,7 @@ def _left_behind(orphan: TmpOrphan, filed_onto: set[str], batch_since: float | N
     Args:
         orphan: The entry.
         filed_onto: The disks a tunnel held during the walk.
-        batch_since: When the pipeline run holding ``pipeline.lock`` took it; ``None`` when none does.
+        batch_since: When the pipeline run that writes was admitted; ``None`` when none does.
 
     Returns:
         ``False`` for a dispatch stage on a disk a tunnel files onto, one gone since (filed into
@@ -502,13 +502,13 @@ def _walk_orphans(config: Config, now: float, batch_since: float | None = None) 
     A dispatch's stage being written is the live copy, not a leftover: one on a disk a tunnel holds
     the dispatch lock of, read before the walk and after it so a dispatch ending meanwhile counts;
     one gone by the walk's end, filed into place; or one written since the running pipeline run
-    took ``pipeline.lock``.
+    was admitted.
 
     Args:
         config: The configuration.
         now: The epoch the ages are counted from.
-        batch_since: When the pipeline run holding ``pipeline.lock`` took it, read before the walk;
-            ``None`` when no pipeline run holds it (a maintenance command writes no stage).
+        batch_since: When the pipeline run that writes was admitted, read before the walk;
+            ``None`` when no pipeline run writes (a maintenance command writes no stage).
 
     Returns:
         The entries, :data:`_MAX_ORPHANS` at most.
@@ -535,7 +535,7 @@ class _OrphanSweep:
         Args:
             config: The configuration.
             clock: The epoch clock.
-            batch_since: When the pipeline run holding ``pipeline.lock`` took it; ``None`` when none does.
+            batch_since: When the pipeline run that writes was admitted; ``None`` when none does.
                 Read by the caller's thread when a walk starts, never by the walk's: it reads the stores.
         """
         self._config = config
@@ -573,7 +573,7 @@ class _OrphanSweep:
         """Walk once; a walk that fails leaves what was known, and the next read tries again.
 
         Args:
-            batch_since: When the pipeline run holding ``pipeline.lock`` took it; ``None`` when none does.
+            batch_since: When the pipeline run that writes was admitted; ``None`` when none does.
         """
         try:
             found = _walk_orphans(self._config, self._clock(), batch_since)
@@ -950,7 +950,6 @@ class SystemReads:
             now,
             pid_alive=process_runs,
             this_host=socket.gethostname(),
-            lock_file=self._config.paths.data_dir / "pipeline.lock",
         )
 
     def _lock_state(self, now: float) -> LockState:
@@ -975,10 +974,8 @@ class SystemReads:
         """When the pipeline run that writes began to write: the dispatch stages it writes are newer.
 
         Returns:
-            Its admission while a pipeline run or an identification resume is the writer, or the moment its
-            worker took ``pipeline.lock`` when that is later (the transition: the worker writes nothing
-            before it, and a stage older than its claim is a leftover); ``None`` when nobody writes or what
-            writes files nothing (a maintenance command, a rescrape).
+            Its admission while a pipeline run or an identification resume is the writer; ``None`` when nobody
+            writes or what writes files nothing (a maintenance command, a rescrape).
         """
         found = self._writer(self._clock())
         if found is None or not found.alive or found.since is None:
@@ -986,13 +983,10 @@ class SystemReads:
         holder, _, _ = self._holder(found)
         if holder not in (LockHolder.PIPELINE, LockHolder.DECISION):
             return None
-        taken = hold.file_writer(self._config.paths.data_dir / "pipeline.lock")
-        if taken is not None and taken.alive and taken.since is not None:
-            return max(found.since, taken.since)
         return found.since
 
     def _holder(self, found: Writer) -> tuple[LockHolder, str | None, str | None]:
-        """Name what writes: its request, its command, or for a lock file the row of its pid.
+        """Name what writes: its request, or its command.
 
         Args:
             found: The writer, alive.
@@ -1003,26 +997,8 @@ class SystemReads:
         if found.kind == "command":
             library = found.command is not None and found.command.startswith("library-")
             return (LockHolder.MAINTENANCE, found.command, None) if library else (LockHolder.PIPELINE, None, None)
-        if found.kind == "request":
-            request = self._store.runs.get(found.uid) if found.uid is not None else None
-            return self._holder_of(request) if request is not None else (LockHolder.UNKNOWN, None, None)
-        # The file does not say who took it: the pipeline lane's running request, else the running row of its pid.
-        running = self._store.runs.running(Lane.PIPELINE)
-        if running:
-            return self._holder_of(running[0])
-        row = None
-        if found.pid is not None:
-            try:
-                with self._runs.reader() as reader:
-                    row = reader.running_run_of_pid(found.pid)
-            except (RunHistoryUnavailable, sqlite3.Error) as exc:
-                log.warning("app.system.lock_holder_unread", error=type(exc).__name__)
-        if row is None:
-            return LockHolder.UNKNOWN, None, None
-        if row.kind == "maintenance":
-            return LockHolder.MAINTENANCE, row.command, row.run_uid
-        decided = row.trigger == RunTrigger.SCRAPE_RESOLVE
-        return LockHolder.DECISION if decided else LockHolder.PIPELINE, None, row.run_uid
+        request = self._store.runs.get(found.uid) if found.uid is not None else None
+        return self._holder_of(request) if request is not None else (LockHolder.UNKNOWN, None, None)
 
     @staticmethod
     def _holder_of(request: RunRequest) -> tuple[LockHolder, str | None, str | None]:

@@ -11,9 +11,11 @@ admit, a destructive real run whose ask had no fresh successful dry run) is refu
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
+import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import FrameType, TracebackType
@@ -30,8 +32,7 @@ from personalscraper.app._runner_engine import (
     run_spawn_stream,
 )
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, CatalogueAction, dry_run_succeeded
-from personalscraper.app.maintenance.registry import canonical_options_json
-from personalscraper.app.maintenance.runner import _build_argv
+from personalscraper.app.maintenance.registry import MaintenanceAction, canonical_options_json
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.logger import TRIAL_ENV, get_logger
@@ -158,6 +159,160 @@ def _stop_child(proc: subprocess.Popen[str]) -> None:
         log.warning("maintenance_action_sigkill", pid=proc.pid)
         os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
+
+
+# Each maintenance action uses one of two CLI conventions for dry-run:
+#
+#   "flag"  — the CLI has a ``--dry-run`` flag (default ``False``).
+#             DRY_RUN=1 → append ``--dry-run``.
+#             DRY_RUN=0 → nothing (already the default).
+#
+#   "apply" — the CLI has an ``--apply`` flag; the **absence** of ``--apply``
+#             means dry-run (safe default).
+#             DRY_RUN=1 → nothing (default is dry-run).
+#             DRY_RUN=0 → append ``--apply``.
+#
+# Derived by reading each library-* source file.
+
+_DRY_RUN_STYLE: dict[str, str] = {
+    # ── "flag" commands (--dry-run) ──────────────────────────────────────
+    "library-index": "flag",
+    "library-scan": "flag",
+    "library-backfill-ids": "flag",
+    "library-init-canonical": "flag",
+    "library-repair": "flag",
+    "library-reconcile": "flag",
+    "library-gc": "flag",
+    "library-rescrape": "flag",
+    "library-refresh-path": "flag",
+    "library-retire-ghost-items": "flag",
+    # ── "apply" commands (--apply, absent=dr) ─────────────────────────────
+    "library-clean": "apply",
+    "library-validate": "apply",
+    "library-fix-nfo": "apply",
+    "library-fix-orphan-files": "apply",
+    "library-fix-season-counts": "apply",
+    "library-dedup-titles": "apply",
+    "library-fix-canonical-provider": "apply",
+    "library-relink": "apply",
+    "library-merge-duplicate-items": "apply",
+    "library-remove-phantom-rows": "apply",
+    "library-idless": "apply",
+    "library-keep-best-copy": "apply",
+}
+
+
+def _optional_flags(action: MaintenanceAction, options: dict[str, Any]) -> list[str]:
+    """Render the optional (non-required) options that were supplied as CLI flags.
+
+    Args:
+        action: The resolved maintenance action from the registry.
+        options: The decoded options.
+
+    Returns:
+        The ``--name`` / ``--name value`` tokens, in registry order.
+    """
+    flags: list[str] = []
+    for opt in action.options:
+        if opt.required:
+            continue
+        if opt.name not in options:
+            continue
+        value = options[opt.name]
+        if opt.type == "bool":
+            if value is True:
+                flags.append(f"--{opt.name}")
+            # bool False → omit
+        else:
+            # str / int / enum
+            flags.extend([f"--{opt.name}", str(value)])
+    return flags
+
+
+def _dry_run_flags(action: MaintenanceAction, dry_run: bool) -> list[str]:
+    """Render the dry-run (or apply) flags the action's dry-run style asks for.
+
+    Args:
+        action: The resolved maintenance action from the registry.
+        dry_run: ``True`` when ``PERSONALSCRAPER_MAINT_DRY_RUN`` is ``"1"``.
+
+    Returns:
+        The flag tokens; empty when the action does not support a dry run.
+    """
+    flags: list[str] = []
+    # ── Dry-run flag ─────────────────────────────────────────────────────
+    if action.dry_run == "supported":
+        style = _DRY_RUN_STYLE.get(action.id, "flag")
+        if style == "flag" and dry_run:
+            flags.append("--dry-run")
+        elif style == "apply" and not dry_run:
+            # library-validate enforces ``--apply requires --fix`` (Finding B):
+            # an apply run must emit BOTH flags, otherwise the CLI exits 1. The
+            # bare (dry-run) invocation stays the validation report.
+            if action.id == "library-validate":
+                flags.append("--fix")
+            flags.append("--apply")
+    return flags
+
+
+def _build_argv(
+    action: MaintenanceAction,
+    options_json: str,
+    dry_run: bool,
+) -> list[str]:
+    """Build the ``library-*`` CLI argument list from validated options.
+
+    Args:
+        action: The resolved maintenance action from the registry.
+        options_json: Canonical JSON string of validated options.
+        dry_run: ``True`` when ``PERSONALSCRAPER_MAINT_DRY_RUN`` is ``"1"``.
+
+    Returns:
+        A command-line argument list starting with ``sys.executable``, suitable
+        for ``subprocess.Popen``.
+
+    Raises:
+        SystemExit: 2 when *options_json* is not valid JSON.
+    """
+    try:
+        options: dict[str, Any] = json.loads(options_json)
+    except json.JSONDecodeError as exc:
+        log.error(
+            "maintenance_runner_bad_options_json",
+            options_json=options_json,
+            error=str(exc),
+        )
+        sys.exit(2)
+
+    argv: list[str] = [sys.executable, "-m", "personalscraper", action.id]
+
+    # Collect positional (required) values — registry convention: required ⇒
+    # positional argument (no --flag prefix). They are appended LAST, after a
+    # ``--`` separator (Finding H), so a value that starts with ``-`` can never
+    # be reparsed as a flag by click.
+    positionals: list[str] = []
+    for opt in action.options:
+        if not opt.required:
+            continue
+        value = options.get(opt.name)
+        if value is None:
+            log.error(
+                "maintenance_runner_missing_required_option",
+                command=action.id,
+                option=opt.name,
+            )
+            sys.exit(2)
+        positionals.append(str(value))
+
+    argv.extend(_optional_flags(action, options))
+    argv.extend(_dry_run_flags(action, dry_run))
+
+    # ── Positional separator (Finding H) ─────────────────────────────────
+    if positionals:
+        argv.append("--")
+        argv.extend(positionals)
+
+    return argv
 
 
 def _refusal(

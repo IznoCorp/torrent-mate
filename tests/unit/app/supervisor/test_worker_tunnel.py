@@ -1,6 +1,6 @@
 """Unit tests for the worker's tunnel request (K4b P7, DESIGN § 2.2, § 2.3).
 
-A tunnel worker takes no ``pipeline.lock`` (N run at once): it runs the rung runner, which takes the
+A tunnel worker takes no hold on the whole staging (N run at once): it runs the rung runner, which takes the
 tunnel's own lock. A block ends the execution with exit 0 (the request settles ``success``); a tunnel
 whose lock is taken exits :data:`HELD_EXIT`, so the supervisor queues it again.
 """
@@ -53,7 +53,6 @@ from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, i
 from personalscraper.lock import (
     acquire_tunnel_lock,
     any_tunnel_active,
-    is_lock_held,
     release_tunnel_lock,
     tunnel_locks_dir_for,
 )
@@ -161,27 +160,6 @@ def _opener(kernels: Mapping[Rung, RungKernel]) -> worker.KernelOpener:
     return open_kernels  # type: ignore[return-value] — the fake ignores the settings' type
 
 
-def test_a_tunnel_runs_its_body_without_pipeline_lock(store: AppStore, test_config: Config) -> None:
-    """The tunnel body runs with ``pipeline.lock`` free: a tunnel never takes the global lock."""
-    request = _running_tunnel(store)
-    held: list[bool] = []
-
-    def body(config: Config, settings: object, req: RunRequest, app_store: AppStore) -> int:
-        held.append(is_lock_held(config.paths.data_dir / "pipeline.lock"))
-        return 0
-
-    code = worker.run_request(
-        request.uid,
-        config=test_config,
-        settings=None,  # type: ignore[arg-type] — the stub body never reads it
-        store=store,
-        bodies=worker.Bodies(tunnel=body),  # type: ignore[arg-type] — the stub ignores the settings' type
-    )
-
-    assert code == 0
-    assert held == [False]
-
-
 def test_the_tunnel_body_climbs_and_exits_zero(store: AppStore, test_config: Config) -> None:
     """The default tunnel body runs the rung runner over the opened kernels: the tunnel ends done, exit 0."""
     request = _running_tunnel(store)
@@ -251,7 +229,6 @@ def test_a_tunnel_waits_behind_an_admitted_run_with_no_lock_file(store: AppStore
 
     code = worker.tunnel_body(_opener({Rung.INGEST: ingest}))(test_config, None, request, store)  # type: ignore[arg-type]
 
-    assert not (test_config.paths.data_dir / "pipeline.lock").exists()
     assert code == HELD_EXIT
     assert ran == []
 
@@ -293,7 +270,6 @@ def test_a_body_failing_outside_a_kernel_blocks_its_tunnel(store: AppStore, test
         Rung.INGEST,
     )
     assert "the torrent client is unreachable" in str(tunnel.block_details["error"])
-    assert not is_lock_held(test_config.paths.data_dir / "pipeline.lock")
 
 
 def test_a_tunnel_unreadable_before_it_climbs_is_blocked(

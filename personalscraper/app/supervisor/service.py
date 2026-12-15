@@ -299,8 +299,8 @@ class RunService:
     ) -> RunAsked:
         """Ask one maintenance action: a live write in the pipeline lane, else a job.
 
-        A live write or destructive run is a ``maintenance`` request, which holds ``pipeline.lock``; a dry
-        run or a read-only action is a ``job`` request, which takes none. The action's own guards (the
+        A live write or destructive run is a ``maintenance`` request, which is a writer while it runs; a dry
+        run or a read-only action is a ``job`` request, which is none. The action's own guards (the
         right to delete, the dry run first) are the caller's.
 
         Without a *guard*, an equal ask waiting in the queue is joined. With one, the ask is strict: an
