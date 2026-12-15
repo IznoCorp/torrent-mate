@@ -163,9 +163,12 @@ document; French inside an English one only quotes UI copy, media titles or the 
   change ⇒ `make openapi` and commit the generated `frontend/openapi.json` and `contract/openapi.generated.json`;
   v0's `require_not_staging` stays, inert: no app sets `PERSONALSCRAPER_WEB_ROLE`); the
   auth perimeter is the single `guarded_api` dependency (never a per-route `Depends(require_session)`);
-  a run and a v1 rescrape start only under the supervisor's lease, and their worker holds `pipeline.lock` for its
-  lifetime; maintenance write actions still hold `pipeline.lock` for their runner's lifetime; `pipeline_run`
-  timestamps are epoch `time.time()`; `GET /api/version` serves the boot-cached BUILD_COMMIT.
+  a run and a v1 rescrape start only under the supervisor's lease; a writer (a pipeline-lane request, or a hand
+  command holding the lease) excludes every other, by its admission, and a maintenance request stays running
+  while its command lives; a typed write asks the queue while a supervisor runs, and a deletion takes its library
+  folders' locks and refuses while a writer runs; no code names `pipeline.lock` but v0's readers in
+  `app/reprise/` and `scripts/release_preflight.py`; `pipeline_run` timestamps are epoch `time.time()`;
+  `GET /api/version` serves the boot-cached BUILD_COMMIT.
 
 ## Reference index (lazy-load)
 

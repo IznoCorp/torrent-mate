@@ -290,7 +290,7 @@ Paths are under `personalscraper/`. The verdict is his four words: **adapt** (sa
 | --- | --- | --- |
 | `library.db` (indexer, migrations 001–016) | the index (`media_item`, `season`, `episode`, `media_release`, `media_file`, `scan_run`, `index_outbox`, `repair_queue`…), AND three tables that are not the index: `pipeline_run`, `scrape_decision`, `destructive_op` | `library-index`; the web for the three others |
 | `acquire.db` (migrations 001–024) | `followed_series`, `wanted`, `seed_obligation`, `ratio_state`, `cross_seed_history`, `cross_seed_quota`, `watch_state`, `aired_episode`, `staging_provenance`, `download_marks` | the `acquire/` lobe |
-| files in `data_dir` | `pipeline.lock`, `pipeline.pause`, `watcher.paused`, `ingested_torrents.json`, `trailers_state.json` | the pipeline |
+| files in `data_dir` | `pipeline.pause`, `watcher.paused`, `ingested_torrents.json`, `trailers_state.json`, and the `locks/` folder of the item, disk and library-folder locks; no `pipeline.lock`: the writer's exclusion is the supervisor's lease in `app.db` | the pipeline |
 | Redis | the event stream `personalscraper:events` (replay cursor) | the publisher |
 | `~/.torrentmate/config` (19 `.json5` overlays) and `.env` | configuration and secrets | the config editor |
 
@@ -351,8 +351,8 @@ staging may write nothing. tm-design (:8712) serves the maquette alone, on mocks
 - **`staging` IS the preprod** (« l'env staging est bien la préprod ! »). It runs the whole engine and shares NOTHING
   with prod but, possibly, the torrent client:
   - its own databases, all three (§ 3.2), with full freedom of schema;
-  - its own configuration — never prod's overlay files — and its own `data_dir` (its own `pipeline.lock`,
-    `ingested_torrents.json`, everything the pipeline keeps there) and its own staging space;
+  - its own configuration — never prod's overlay files — and its own `data_dir` (its own lease,
+    its own `locks/` folder, `ingested_torrents.json`, everything the pipeline keeps there) and its own staging space;
   - its own « disques de préprod »: dedicated mount points on the NTFS disks, so the same filesystem and its traps
     (NFC/NFD, macFUSE) are exercised; outside prod's media roots, which prod's indexer walks recursively;
   - outside Plex's production libraries — a dedicated Plex preprod library is the operator's affair;
