@@ -1,306 +1,151 @@
-# Logging convention
+# Logging
 
-## Why
+How the engine writes what it does: one structured logger, two sinks, a redaction layer, the naming and `exc_info`
+conventions, and the line between what a person reads and what a machine reads.
 
-The codebase historically had three parallel mechanisms for producing output from
-production modules: `structlog` (via `get_logger`), stdlib `logging.getLogger`, and
-raw `print()`. This created drift in the JSON log file (mix of key/value structlog
-events and formatted strings), made context binding inconsistent, and left reviewers
-guessing which style to use in new code. The convention below defines one canonical
-call site per channel so that every new logging call lands in the right place
-automatically.
+## One logger, three channels
 
-## Event naming guideline
+| Channel | Use for | API | Lands in |
+| --- | --- | --- | --- |
+| **Structured log** | Everything a developer or an operator may grep or aggregate: errors, progress, decisions, side effects. | `log = get_logger("<module>")`, then `log.info("event_name", key=value)`. | The console (colour) and the JSON file. |
+| **CLI output** | What a person reads in a command: headers, tables, summaries. | `state["console"].print(...)`, or `emit(...)` of `cli_helpers/output.py` when the command honours `--format`. | The terminal only. |
+| **Interactive prompt** | Reading an answer. | `typer.prompt(...)`, `typer.confirm(...)`, and `typer.echo(...)` for plain text. | The terminal only. |
 
-Event names are part of the **observability contract** — renames break log aggregation dashboards and regression pins in `tests/test_event_names.py`.
-
-Rules:
-
-- **Snake_case throughout** — no camelCase, no hyphens.
-- **Prefix by module concern** — e.g. `ingest_*`, `dispatch_*`, `scrape_*`, `tvdb_*`, `tmdb_*`, `circuit_*`, `verify_*` (illustrative; many other prefixes exist).
-- **Past-tense preferred for state changes** (`_moved_ok`, `_login_failed`, `_opened`, `_closed`, `_started`, `_completed`). Noun phrases are acceptable for recognized error states (e.g. `_lockout`, `_unexpected_error`) where past tense would be awkward.
-- **Stability** — treat event names as public API: a rename is a breaking change.
-
-## Channels
-
-| Channel                | Use for                                                                                                   | API                                                                                 | Where it lands                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------- |
-| **Structured log**     | Everything a developer or operator may want to grep/aggregate — errors, progress, decisions, side-effects | `log = get_logger("<module>")` + `log.info("event_name", key=value, ...)`           | Console (colored) + JSON file |
-| **CLI UI**             | User-facing output in CLI commands — headers, tables, prompts rendering, summaries                        | `state["console"].print(...)` (Rich)                                                | TTY only                      |
-| **Interactive prompt** | Read user input                                                                                           | `typer.prompt(...)` / `typer.confirm(...)`, `typer.echo(...)` for simple TTY output | TTY only                      |
-
-## Canonical snippets
-
-### Structured log
+There is no `print()` and no stdlib `logging.getLogger` in production modules (`personalscraper/logger.py` alone configures
+the standard library), and `structlog.get_logger` is not called directly: every module goes through
+`personalscraper.logger.get_logger`. These are conventions held by review: the AST script that once checked them,
+`scripts/check_logging.py`, was removed (`git show 2686d5e53^:scripts/check_logging.py` reads it).
 
 ```python
 from personalscraper.logger import get_logger
 
 log = get_logger("my_module")
 
-# Event name: snake_case, stable, grep-friendly.
-# Context goes in kwargs — never in the event string.
+# Event name: snake_case and stable. The context goes in keywords, never in the event string.
 log.info("rsync_start", source=src, dest=dst)
 log.warning("ffprobe_failed", path=str(path), error=str(exc))
-log.error("nfo_generation_failed", title=title, error=str(exc))
 log.exception("ingest_qbit_login_failed", host=host)
 ```
 
-### CLI UI
+## The sinks
 
-```python
-# Rich console passed through Typer context state.
-# Use for headers, tables, progress summaries — anything user-facing.
-state["console"].print("[bold green]Done.[/bold green]")
-state["console"].print(table)  # rich.table.Table
-```
+`configure_logging(verbose, quiet)` (`personalscraper/logger.py`), called by the CLI's top-level callback, sets up:
 
-### Interactive prompt
+- a **console** handler, rendered in colour at `INFO` (`DEBUG` with `--verbose`, `WARNING` with `--quiet`, which `--verbose`
+  overrides). When `PERSONALSCRAPER_TRIAL` is set (a worker's trial of a deleting command, whose output a person reads
+  before the real run) the console keeps only errors and has no colour; the file keeps everything;
+- a **JSON Lines file**, `logs/personalscraper.json` under the clone, always at `DEBUG`, rotated at midnight with 30 days of
+  backups (`cleanup_old_logs` removes older files too). A deployed environment writes it under its own clone; PM2 also
+  captures the console in its own logs (see [`operations.md`](operations.md)).
 
-```python
-import typer
+Standard-library records (`requests`, `urllib3`, `qbittorrentapi`, `httpx`) go through the same formatters: the third-party
+loggers sit at `WARNING` (`qbittorrentapi` at `INFO`, for its session events), and `enzyme`, which logs a benign MKV
+condition as an error, is silenced. Time stamps are ISO, local time.
 
-# Structured yes/no or free-text input.
-confirmed = typer.confirm("Move 42 files?", default=True)
-value = typer.prompt("Enter target disk", default="disk1")
+## Redaction
 
-# Simple plain-text TTY output (no Rich formatting needed).
-typer.echo("Processing…")
-```
+A secret must never reach a log file. `redact_secrets` is a structlog processor on both sinks and on the standard-library
+chain, with three layers, because each alone has a hole:
 
-## Migration recipes
+1. **By field name.** A key that looks like a secret (`api_key`, `token`, `password`, `passkey`, `authorization`,
+   `cookie_file`, `credentials`, compound forms such as `plex_token`) has its value replaced wholesale by
+   `***REDACTED***`. A counter such as `token_count` is not touched.
+2. **By URL content.** Every string is scrubbed for a credential inside a URL: a secret query parameter (`apikey=`,
+   `passkey=`, `token=`, also percent-encoded inside a magnet's tracker payload), the user and password of
+   `scheme://user:pass@host`, and a push token in a request path. The parameter name stays, so the line says which secret
+   was elided.
+3. **By value.** At configuration time the values of every environment variable whose name looks like a secret are
+   registered and replaced wherever they appear (the traceback of an exception included), whatever the surrounding text.
+   A value under eight characters is not registered.
 
-| Pattern (legacy)                                         | Replacement                                                                                                                             |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `logger = logging.getLogger(__name__)`                   | `log = get_logger("<short-tag>")`                                                                                                       |
-| `logger.info("moved %s to %s", src, dst)`                | `log.info("moved", source=src, dest=dst)`                                                                                               |
-| `logger.warning("disk low: %s GB free", free)`           | `log.warning("disk_usage_failed", free_gb=free)`                                                                                        |
-| `logger.exception("fail")`                               | `log.exception("event_name", **context)` — `exc_info` implicit, never pass it                                                           |
-| `logger.error(f"Dispatch failed for {title}")`           | `log.error("replace_swap_failed", title=title)`                                                                                         |
-| `print(...)` in CLI commands                             | `state["console"].print(...)`                                                                                                           |
-| `print(...)` next to `input(...)`                        | `typer.echo(...)`                                                                                                                       |
-| `before_sleep=before_sleep_log(logger, logging.WARNING)` | `build_retry_logger(log, "event_name")` from `personalscraper.core.http_helpers` (see `personalscraper/scraper/artwork.py` as template) |
+The traceback is redacted after it is rendered into a string, and the console's traceback shows no locals. A new secret
+field name is covered by the first layer when it follows the usual words; a new shape of secret in a URL is added to the
+regular expressions in `logger.py`.
 
-## exc_info rules
+## Event names
 
-Three rules apply to every structlog call site in the codebase:
+The event name is part of the observability contract: log queries, dashboards and the pins of `tests/test_event_names.py`
+depend on it, so a rename is a breaking change.
 
-**Rule A — `log.exception()` never takes `exc_info=...`.**
-`exc_info` is implicit for `.exception()`. Passing it is redundant and confusing.
+- snake_case throughout; no camelCase, no hyphen.
+- Prefixed by what emits it (`ingest_*`, `dispatch_*`, `scrape_*`, `circuit_*`, `verify_*`…); the application layer uses
+  dotted prefixes (`app.follows.reproject_failed`, `indexer.scan.disk_done`).
+- Past tense for a change of state (`_moved_ok`, `_login_failed`, `_opened`, `_started`, `_completed`); a noun phrase is
+  fine for a recognised error state (`_lockout`).
+- A domain event inside a step reads `<step>_<action>_<state>`: `verify_item_done` is the reference. An older short name
+  (`moved`, `rsync_start`) is tolerated where it exists; a new event follows the template.
 
-```python
-# correct
-log.exception("nfo_generation_failed", title=title)
+### Reserved keywords
 
-# wrong — do not do this
-log.exception("nfo_generation_failed", exc_info=True, title=title)
-```
+These names carry the same meaning wherever they appear.
 
-**Rule B — Non-exception levels inside `except` use `exc_info=True, error=str(exc)`.**
-For `log.warning()`, `log.error()`, `log.info()` inside an `except` block, attach the
-traceback explicitly with `exc_info=True` and include the message via `error=str(exc)`.
+| Keyword | Type | Meaning |
+| --- | --- | --- |
+| `item` | `str` | A human-readable item name (folder name or title). |
+| `item_id` | `int` | The item's primary key. |
+| `disk_id` | `str` | A disk identifier as in `config/disks.json5`. |
+| `status` | `str` | An outcome: `"valid"`, `"blocked"`, `"ok"`, `"failed"`. |
+| `errors` | `list[str]` | Failure reasons; an empty list is a success. |
+| `checks_passed`, `checks_total` | `int` | The verify counts. |
+| `path` | `str` | A filesystem path, always `str(path)`. |
+| `error` | `str` | `str(exc)`, alongside `exc_info`. |
+| `exit_code` | `int` | A command's exit code. |
 
-```python
-except OSError as exc:
-    log.warning("disk_usage_failed", disk=disk.id, exc_info=True, error=str(exc))
-```
+## `exc_info`
 
-**Rule C — Never pass an exception instance as `exc_info` inside an active `except` block.**
-`exc_info=exc` is banned inside `except` blocks project-wide. Always use `exc_info=True`. If the
-exception message is useful, add `error=str(exc)` alongside.
+- **A.** `log.exception(...)` never takes `exc_info`: it is implicit.
+- **B.** Any other level inside an `except` block attaches the traceback with `exc_info=True` and the message with
+  `error=str(exc)`:
 
-```python
-# correct
-log.error("nfo_generation_failed", title=title, exc_info=True, error=str(exc))
+  ```python
+  except OSError as exc:
+      log.warning("disk_usage_failed", disk=disk.id, exc_info=True, error=str(exc))
+  ```
 
-# wrong — do not do this
-log.error("nfo_generation_failed", title=title, exc_info=exc)
-```
+- **C.** Inside an active `except` block `exc_info` is never an exception instance: always `True`.
+- **D.** Outside an active `except` block (a tenacity `before_sleep` callback, a signal handler, a callback of a future)
+  `exc_info=True` finds no exception, so the instance itself is passed: `exc_info=exc if exc is not None else False`.
+  `build_retry_logger(log, "event_name")` in `personalscraper/core/http_helpers.py` is the canonical implementation.
 
-**RULE D — Callbacks outside active `except` blocks.**
+## A broad `except Exception`
 
-For loggers invoked OUTSIDE an active `except` block (e.g. tenacity `before_sleep` callbacks,
-signal handlers, async result handlers), `exc_info=True` does not work because `sys.exc_info()`
-is empty. Pass the exception INSTANCE directly so structlog can render the traceback from it.
+When catching `Exception` is unavoidable (a third-party adapter with an unpredictable hierarchy, a safety net that must keep
+a run going, a subscriber that must not break its emitter), the line carries `# noqa: BLE001 — <why narrowing is not
+feasible>`. The rule is on (`BLE` in the ruff selection) and applies to new and touched code.
 
-```python
-# In a tenacity before_sleep callback
-def _cb(retry_state: RetryCallState) -> None:
-    exc = retry_state.outcome.exception() if retry_state.outcome else None
-    log.warning("tmdb_retry", attempt=..., exc_info=exc if exc is not None else False, error=str(exc) if exc is not None else None)
-```
+## What a person reads and what a machine reads
 
-Wrong:
-
-```python
-exc_info=True   # sys.exc_info() is empty outside an active except — no traceback will render
-```
-
-See `personalscraper/core/http_helpers.py` (`build_retry_logger`) for the canonical implementation.
-
-## Enforcement
-
-The convention is enforced by `scripts/check_logging.py` (AST walker) and surfaced
-via `make lint-logging` (also included in the default `make lint` target).
-
-Four rules:
-
-| Rule                  | Violation                                                                                                                                                                                           | Severity |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `no-print`            | `print(` in `personalscraper/`                                                                                                                                                                      | error    |
-| `no-stdlib-logger`    | `logging.getLogger` in `personalscraper/` (except `personalscraper/logger.py`); also catches aliased imports (`import logging as lg`) and bare imports (`from logging import getLogger [as alias]`) | error    |
-| `no-structlog-direct` | `structlog.get_logger(...)` / `structlog.getLogger(...)` called directly — always go through `personalscraper.logger.get_logger`                                                                    | error    |
-| `no-fstring-log`      | `log.info(f"…")` — f-string as event arg (indicates string-mode logging)                                                                                                                            | warning  |
-
-Run manually:
-
-```bash
-python scripts/check_logging.py          # report only
-make lint-logging                        # exit non-zero on errors
-make lint                                # includes lint-logging
-```
-
-## Broad exception handling convention
-
-When catching `except Exception` is unavoidable (e.g. wrapping third-party adapters with
-unpredictable exception hierarchies, or safety catch-alls that must preserve pipeline
-continuation), annotate the line with `# noqa: BLE001 — <rationale>` explaining why
-narrowing is not feasible.
-
-```python
-# Correct — best-effort fallback where narrowing would suppress legitimate unknowns
-except Exception as exc:  # noqa: BLE001 — best-effort fallback; notification must not mask the underlying operation
-    log.exception("telegram_unexpected_error", error=str(exc))
-
-# Also correct — cross-module exception set makes narrowing impractical
-except Exception as e:  # noqa: BLE001 — catches TVDBError, requests.ConnectionError, CircuitOpenError; narrowing requires 3 cross-module imports
-    log.warning("show_tvdb_fallback_tmdb", title=title, exc_info=True, error=str(e))
-```
-
-Reference templates: `personalscraper/api/notify/telegram.py::TelegramNotifier.send`, `personalscraper/scraper/_match_tv.py::match_tvshow_detailed`.
-
-**Scope**: this is mandatory for **new code** added during review. A sweep of the 20+ pre-existing
-broad-except sites is out of scope per DESIGN §2 (only new/touched code is in scope).
-
-## Observability frontier
-
-### User-facing vs machine telemetry
-
-The pipeline has two distinct output audiences with different contracts:
-
-| Audience           | Channel        | API                        | Reaches                       |
-| ------------------ | -------------- | -------------------------- | ----------------------------- |
-| **Human operator** | CLI UI (Rich)  | `state["console"].print()` | TTY only                      |
-| **Machine / ops**  | Structured log | `log.info("event", **kw)`  | JSON log file + TTY (colored) |
-
-**Rule**: every pipeline command that emits a Rich summary (e.g. `[bold]Verify:[/bold] 3
-valid, 1 blocked`) MUST also emit a corresponding structlog event at the same call site.
-Rich-only summaries are invisible to log aggregation and to the pipeline-monitor host
-process. The parity test in `tests/integration/test_console_log_parity.py` enforces this
-contract automatically.
-
-**Correct pattern** (dual emission):
+A command that prints a summary to the console (`Verify: 3 valid, 1 blocked`) also logs it at the same place, because a
+console-only summary is invisible to log aggregation:
 
 ```python
 console.print(f"[bold]Verify:[/bold] {valid} valid, {blocked} blocked")
 log.info("verify_summary", valid=valid, blocked=blocked)
 ```
 
-**Wrong** (silent to machine):
+`tests/integration/test_console_log_parity.py` enforces it: a command that prints a bold summary needs a `@cli_telemetry`
+decorator or a `log.info` in its body.
 
-```python
-console.print(f"[bold]Verify:[/bold] {valid} valid, {blocked} blocked")
-# no structlog call — ops blind
-```
+### CLI telemetry
 
-### Domain event names: `<step>_<action>_<state>`
+A command is registered with `command_with_telemetry("<name>")` (`personalscraper/cli_app.py`), which wraps it in
+`@cli_telemetry` (`personalscraper/cli_telemetry.py`) and registers it with Typer. Three events per invocation:
 
-Domain events (emitted inside pipeline steps — not CLI layer) follow the three-segment
-template:
+| Event | When | Extra keywords |
+| --- | --- | --- |
+| `cli.invoke.<name>` | on entry | the command's keywords, `ctx` excluded |
+| `cli.complete.<name>` | a clean return | `exit_code` |
+| `cli.failed.<name>` | an unhandled exception | `error`, `error_type`; the exception is re-raised |
 
-```
-<step>_<action>_<state>
-```
+A `typer.Exit` is control flow, not a failure. The dotted key lets one prefix query select the CLI layer (`cli.*`),
+distinct from the domain events. The decorator sits between the registration and `@handle_cli_errors`, so that
+`cli.failed` fires before the error formatter swallows the exception. The `boundary()` decorator of
+`cli_helpers/boundary.py` records the same shape; a context variable makes exactly one of the two layers record.
 
-| Segment    | Meaning                                | Examples                                          |
-| ---------- | -------------------------------------- | ------------------------------------------------- |
-| `<step>`   | pipeline step or subsystem             | `verify`, `dispatch`, `scrape`, `ingest`          |
-| `<action>` | what happened at the item/object level | `item`, `file`, `disk`, `nfo`                     |
-| `<state>`  | outcome or lifecycle position          | `done`, `failed`, `skipped`, `started`, `missing` |
+## Where the code is
 
-Canonical example shipped in production:
-
-| Event name         | Emitted by                      | Meaning                             |
-| ------------------ | ------------------------------- | ----------------------------------- |
-| `verify_item_done` | `personalscraper/verify/run.py` | one item checked (valid or blocked) |
-
-`verify_item_done` is the reference implementation of the three-segment
-template — it is the only domain event currently shipped in this exact
-shape. The names below are **hypothetical templates** (not yet emitted
-anywhere in the codebase) showing how the same `<step>_<action>_<state>`
-pattern would apply if new domain events were added to those steps:
-
-| Hypothetical event   | Would belong to             | Meaning                               |
-| -------------------- | --------------------------- | ------------------------------------- |
-| `dispatch_move_done` | `personalscraper/dispatch/` | one item moved to permanent storage   |
-| `scrape_nfo_done`    | `personalscraper/scraper/`  | NFO generation completed for one item |
-
-Abbreviated or legacy names (e.g. `moved`, `rsync_start`) are tolerated in pre-existing
-code but new events MUST follow the three-segment template.
-
-### Standard keyword arguments for domain events
-
-The following keyword names are reserved and MUST carry consistent semantics wherever
-they appear across all domain events:
-
-| Keyword         | Type        | Meaning                                                            |
-| --------------- | ----------- | ------------------------------------------------------------------ |
-| `item`          | `str`       | Human-readable item name (folder name or title)                    |
-| `item_id`       | `int`       | Database primary key of the item                                   |
-| `disk_id`       | `str`       | Disk identifier as defined in `config/disks.json5`                 |
-| `status`        | `str`       | Outcome of the action — `"valid"`, `"blocked"`, `"ok"`, `"failed"` |
-| `errors`        | `list[str]` | Validation errors or failure reasons (empty list = success)        |
-| `checks_passed` | `int`       | Number of checks that passed (verify context)                      |
-| `checks_total`  | `int`       | Total checks attempted (verify context)                            |
-| `path`          | `str`       | Filesystem path (always `str(path)`, never a `Path` object)        |
-| `error`         | `str`       | Exception message — `str(exc)` (always alongside `exc_info`)       |
-| `exit_code`     | `int`       | Process / command exit code (CLI telemetry context)                |
-
-Do not reuse these names with different semantics. Do not use positional string
-formatting to embed these values in the event name itself.
-
-### CLI telemetry decorator (`cli_telemetry`)
-
-Every Typer command function MUST be wrapped with `@cli_telemetry("<cmd-name>")` from
-`personalscraper.cli_telemetry`. The decorator emits three events per invocation:
-
-| Event                     | When         | Extra kwargs                             |
-| ------------------------- | ------------ | ---------------------------------------- |
-| `cli.invoke.<cmd-name>`   | on entry     | all command kwargs (ctx excluded)        |
-| `cli.complete.<cmd-name>` | clean return | `exit_code=<int>`                        |
-| `cli.failed.<cmd-name>`   | on exception | `error=<str>`, `error_type=<class name>` |
-
-The decorator is placed **between** `@app.command()` and `@handle_cli_errors` so that
-`cli.failed` fires before the error formatter swallows the exception:
-
-```python
-@app.command()
-@cli_telemetry("verify")          # fires cli.invoke / cli.complete / cli.failed
-@handle_cli_errors                # formats and swallows exceptions for the user
-def verify(ctx: typer.Context, dry_run: bool = False) -> None:
-    ...
-```
-
-The event key uses dot notation (`cli.invoke.verify`) so that log aggregation tools can
-filter all CLI-layer events with a single prefix query (`cli.*`). This namespace is
-distinct from domain events (`verify_item_done`) — do not conflate the two.
-
-Source: `personalscraper/cli_telemetry.py`.
-
-## Pointers
-
-- `personalscraper/logger.py` — structlog factory, `configure_logging()`, `get_logger()`.
-- `personalscraper/cli_telemetry.py` — `cli_telemetry` decorator for CLI-layer events.
-- `scripts/check_logging.py` — AST walker enforcing the convention above.
-- `tests/integration/test_console_log_parity.py` — parity test enforcing dual emission.
-- `docs/archive/features/logging/DESIGN.md` — original design document (archived).
+- `personalscraper/logger.py`: the factory, `configure_logging`, `get_logger`, the redaction, `cleanup_old_logs`.
+- `personalscraper/cli_telemetry.py`: the telemetry decorator and `run_with_telemetry`.
+- `personalscraper/core/http_helpers.py`: `build_retry_logger`.
+- `tests/test_event_names.py` pins the literal event names; `tests/integration/test_console_log_parity.py` the dual emission.
+- The in-process events other components subscribe to are a different thing: [`event-bus.md`](event-bus.md).
