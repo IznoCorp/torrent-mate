@@ -38,8 +38,8 @@ role of each table.
 | `schema_version` | Singleton; mirrors `PRAGMA user_version`. |
 
 The run history (`pipeline_run`), the decision queue (`scrape_decision`) and the destructive-operation journal
-(`destructive_op`) are **not** in `library.db`: they belong to the application's store, `app.db` (migration
-`027_history_decisions_journal.sql` of `app/store/migrations/`). The indexer reads and writes them through the ports of
+(`destructive_op`) are **not** in `library.db`: they belong to the application's store, `app.db` (its baseline
+`028_baseline.sql` of `app/store/migrations/`). The indexer reads and writes them through the ports of
 `core/`, never by opening that store.
 
 JSON columns (`artwork_json`, `payload_json`, `stats_json`) are validated by
