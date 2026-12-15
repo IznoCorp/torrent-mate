@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
+import socket
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -280,6 +283,50 @@ def test_lock_end_to_end_claims_and_gives_back_the_lease(tmp_path, monkeypatch):
         assert store.lease.read() is None  # released on exit
     finally:
         store.close()
+
+
+def _under_a_supervisor(data_dir: Path) -> None:
+    """Hold the lease as a running supervisor, in the store the guard reads.
+
+    Args:
+        data_dir: The configured data directory.
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    store = AppStore(data_dir / "app.db")
+    try:
+        claimed = store.lease.claim(os.getpid(), socket.gethostname(), time.time(), 3600.0, lambda _pid: True)
+        assert claimed is not None
+    finally:
+        store.close()
+
+
+def test_a_typed_step_under_a_live_supervisor_is_refused_and_its_dry_run_runs(tmp_path, monkeypatch, capsys):
+    """Q2: a real step beside a supervisor is refused naming ``run``, and its ``--dry-run`` runs holding nothing."""
+    monkeypatch.setattr(_BMOD, "per_step_boundary", _PerStepSpy())
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    data_dir = tmp_path / ".data"
+    _under_a_supervisor(data_dir)
+    ran: list[bool] = []
+
+    @boundary(needs="app", lock=True, journal=False, staging=False)
+    def dispatch(ctx, *, bundle: CommandContext, dry_run: bool = False) -> None:
+        ran.append(dry_run)
+
+    config = _fake_config(data_dir=data_dir, db_path=None)
+    with pytest.raises(typer.Exit) as refused:
+        dispatch(_fake_ctx(config), dry_run=False)
+    assert (refused.value.exit_code, ran) == (1, [])
+    assert "`personalscraper run`" in " ".join(capsys.readouterr().out.split())
+
+    dispatch(_fake_ctx(config), dry_run=True)
+
+    assert ran == [True]
+    store = AppStore(data_dir / "app.db")
+    try:
+        lease = store.lease.read()
+    finally:
+        store.close()
+    assert lease is not None and lease.holder_kind == "supervisor"
 
 
 # --------------------------------------------------------------------------- #
