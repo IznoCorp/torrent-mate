@@ -263,16 +263,18 @@ search code.
 
 ## Rate limits & abuse policy
 
-C411 API documentation does not publish hard rate limits. The 5-min server-side
-cache on Torznab feeds and the Prowlarr-recommended 15-60 min RSS interval imply
-the tracker is not hostile to polling. Defensive policy:
+C411 API documentation does not publish hard rate limits, but one is measured: the tracker
+answers the **16th query inside a 60 s window** (the window opens at the first of the 15) with
+HTTP 429 « Rate limit exceeded. Retry in N seconds. » — 15 per 60 s, i.e. 0.25 per second, not
+15 per 30 s (a 16th call at 31 s naming 29 s is the same 60 s window). The transport's limiter
+spaces calls evenly, so the policy is:
 
-| Setting             | Value | Rationale                                                                 |
-| ------------------- | ----- | ------------------------------------------------------------------------- |
-| `rps`               | `0.5` | Family-default defensive rate — 1 req per 2s, comfortably under cache TTL |
-| `burst`             | `2`   | Allow short bursts when iterating categories                              |
-| `retry_max`         | `2`   | Transient failures only                                                   |
-| `circuit_threshold` | `3`   | Open circuit after 3 consecutive 5xx                                      |
+| Setting             | Value | Rationale                                                                      |
+| ------------------- | ----- | ------------------------------------------------------------------------------ |
+| `rps`               | `0.2` | One query every 5 s = 12 per 60 s, under the measured 15 with margin           |
+| `burst`             | `2`   | Allow short bursts when iterating categories                                   |
+| `retry_max`         | `2`   | Transient failures only                                                        |
+| `circuit_threshold` | `3`   | Open circuit after 3 consecutive 5xx                                           |
 
 Tunable via `config/tracker.json5` per-provider override.
 
