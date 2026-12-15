@@ -1,5 +1,16 @@
 # The backend brief
 
+**Where the mission stands (2026-12-15).** The lots K0 to K8 are merged on `develop`: the foundation and the engine
+moved under `app/`, accounts and rights, the library, the supervisor alone and the tunnels, the acquisition model,
+trackers and ratio, cross-seed, upload, and Système and Maintenance. K9's steps up to the baselines are merged too: v0 is
+deleted and `web` is v1's command, the run history, the decisions and the journal live in `app.db`, each store has one
+baseline, production has its own scope in the shared client, the reprise and its way back are written, and v1 has its
+own web process and deploy scripts. What remains is the rehearsal on the preprod and the switchover itself, which wait for the operator's word.
+The documents of the version in production are `docs/reference/operations.md` and its neighbours: the
+v0 documents this brief cites below were `docs/production/*`, read at `a50cf558d`
+(`git show a50cf558d:docs/production/<file>`). The rest of this page is the brief as it was written and ruled, kept so
+the rulings keep their reasons; where it says « today », read « on 2026-10-02 ».
+
 **Status: the operator's rulings of 2026-10-01 and 2026-10-02 are written in (§ 5, DECIDED); the lots of § 6 follow
 them.** The plan is a new application layer and a new HTTP v1 on the kept engine (§ 5 Q11); where a ruling of
 2026-10-02 replaces one of 2026-10-01, the earlier one is marked SUPERSEDED with its date, never deleted.
@@ -42,7 +53,7 @@ their lettered demands (L16-bis T1–T3, L17 A–K, L18 C–P, L23 Q–S, L24 A�
   - kept as they are: the canonical resolution write (#260, a scraper kernel the tunnel calls), the completeness
     read-model and `acquire/reconcile.py`, the deletion authority on seed obligations.
 
-**Two anti-decisions fall.** `docs/production/architecture.md` § « Anti-decisions » lists « No multi-user / no
+**Two anti-decisions fall.** `docs/production/architecture.md@a50cf558d` § « Anti-decisions » (now `docs/reference/architecture.md` § Anti-decisions) lists « No multi-user / no
 RBAC »: § 17 (dictated 2026-08-26, completed 08-30 and 09-27) overrules it. Its « No microservices » entry also
 says « one process per command »: that half falls to the supervisor of § 5 Q5, which runs the tunnels as its workers,
 the CLI becoming one of its clients (no service split follows — the rest of the entry stands). The brief treats both
@@ -319,7 +330,7 @@ Paths are under `personalscraper/`. The verdict is his four words: **adapt** (sa
 
 ## 4. Environments
 
-**Today** (`docs/production/web-ui.md` § ENV-SEP; retired by the rulings below): dev `~/dev/PersonalScraper` (no
+**Today** (`docs/production/web-ui.md@a50cf558d` § ENV-SEP; retired by the rulings below; the environments as they are now are `docs/reference/operations.md`): dev `~/dev/PersonalScraper` (no
 daemons); prod `~/deploy/torrentmate` (`main`, :8710, the watcher and every cron); staging `~/staging/torrentmate`
 (`staging`, :8711, web only, read-only by `require_not_staging`). All three SHARE `library.db`, `.data/`, the config
 (`tracker.json5` says so: « shared with prod/staging via PERSONALSCRAPER_CONFIG ») and the disks — which is why

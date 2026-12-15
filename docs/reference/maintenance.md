@@ -1,0 +1,200 @@
+# Maintenance
+
+The upkeep of the permanent library: what repairs it, what cleans it, and how the interface asks for those runs. The
+index it reads and corrects is described in [`indexer.md`](indexer.md), the analysis commands in
+[`insights.md`](insights.md), the commands themselves in [`commands.md`](commands.md).
+
+## Two layers
+
+| Layer | Operates on | Surfaced by |
+| --- | --- | --- |
+| `personalscraper/maintenance/` | The permanent library's files, and the metadata providers and Plex. | `library-clean`, `library-rescrape`, `library-rescrape-item`, `plex-guard` |
+| `personalscraper/indexer/repair.py` and the other index tools | The database only: the repair queue, the tombstones, the phantom rows. | `library-verify`, `library-repair`, `library-reconcile`, `library-gc`, the `library-fix-*` and `library-*` index commands |
+
+The first layer edits files (writes NFOs and artwork, renames episodes, deletes folders) and only notifies the indexer of
+the resulting change through the best-effort outbox. The second never touches a file on a disk.
+
+Every command of both layers is **dry-run by default** or has a dry-run mode, and the destructive ones refuse to run for
+real from the interface without a recent preview (see [Asking a run](#asking-a-run-from-the-interface)).
+
+## `disk_cleaner.py`
+
+`clean_library(config, apply=False, only=None, disk_filter=None, category_filter=None, permit=..., run_uid=None, *,
+journal)` cleans the media folders of every configured disk. Nothing is deleted unless `apply=True` (`--apply` on the
+command). It visits each mounted disk, each category folder it holds (the folder name comes from the category's
+`folder_name`) and each media folder in it (a dot-directory is skipped; an unmounted disk or a missing category folder is
+skipped), and applies the selected modes:
+
+| Mode | Removes |
+| --- | --- |
+| `actors` | The `.actors/` thumbnail folder. |
+| `junk` | Junk files (the names in `text_utils.JUNK_FILE_NAMES`) and the macOS `._*` resource forks. |
+| `empty` | Folders that are empty or hold only junk. |
+| `release` | Empty release-group folders (a dotted name with an upper-case group suffix). |
+| `orphans` | A whole stale release folder that holds no main video: the usual residue of a manual video delete (`.actors/`, a trailer, the NFO, the artwork). |
+
+`only` picks one mode; `None` runs every mode **except `orphans`**, which is opt-in (`--only orphans`) because it deletes
+whole folders. The result is a `CleanResult`: `dry_run`, `deleted_count`, `error_count`, `freed_bytes`, `skipped_by_obligation`,
+the per-item `details` and `errors`, and `unread` (the disks and folders the pass could not read).
+
+**Orphan detection is conservative.**
+
+- A *main video* is a file whose extension is in `core.media_types.VIDEO_EXTENSIONS`, of at least 50 MiB, with no
+  `trailer`, `teaser`, `sample` or `extra` in its name. The `Season NN/` sub-folders of a show are descended one level so
+  that episodes count.
+- A category whose content is not video (`audiobooks`) is never scanned in this mode.
+- A folder that cannot be listed counts as having a main video, so an unreadable folder is never deleted.
+
+**Every deletion goes through `delete_media_folder`** (`indexer/deletion.py`), which:
+
+- consults the **delete permit** (the seed-obligation guard: a file a tracker still requires to be seeded is vetoed and
+  counted in `skipped_by_obligation`; the consult also runs in a dry run, so a preview shows what would be kept);
+- removes the tree with `_scandir_rmtree`, a bottom-up walk over `os.scandir` entries that unlinks symlinks without
+  following them and tolerates **ghost dirents** (an entry the directory lists but the kernel cannot stat or unlink, the
+  known NFC/NFD inconsistency of NTFS through macFUSE): a ghost is recorded and skipped so the rest is still freed, and
+  when one blocks the final `rmdir` the item gets a precise error naming it, with the fix (unmount, then `ntfsfix`);
+- writes the deletion to the **destructive journal** (`destructive_op`, in `app.db`) through the `DestructionPort` the
+  composition root gives, with the actor `disk-clean` and the run's uid;
+- publishes a best-effort outbox event (`op = "move"`, a source path and an empty destination, the drainer's convention for
+  "removed") so the index follows at its next drain;
+- refuses, through the sandbox guard, a path outside the environment's own marked roots when the environment is a sandbox;
+  that counts as an error, not a deletion.
+
+## `rescraper.py`
+
+Targeted repairs of items already in the library. For each item it detects what is needed, resolves a provider id, fetches
+the provider's data **once**, and applies only the fixes needed. It reuses the scraper's components (`NFOGenerator`,
+`ArtworkDownloader`, the episode manager, the confidence matchers).
+
+`rescrape_library(config, conn=None, disk_filter=None, category_filter=None, item_id=None, only=None, interactive=False,
+dry_run=True, max_items=None, *, event_bus, registry, run_uid=None, doomed=None, unread=None, journal=None) ->
+LibraryRescrapeResult`.
+
+**Candidates.**
+
+- With `item_id` and an open `conn`, exactly that item, with the "needs a rescrape" predicate bypassed.
+- Otherwise a **walk of the disks** (`config.disks`, the category folders, the media folders; a show or a movie by the
+  category's family), which is what `library-rescrape` does.
+- With a `conn` and no `item_id`, the index's own query (`item_repo.find_items_needing_rescrape`: an NFO that is not
+  valid, or a metadata never refreshed). No command passes that combination today.
+
+**Per item.**
+
+1. Detect the needs: the NFO (missing or incomplete), the artwork (no poster), the episodes (a show's video with no
+   `SxxExx` marker). `only` (`nfo`, `artwork`, `episodes`) narrows it to one.
+2. Nothing needed: the item is reported skipped as `already_conforming`.
+3. Resolve the provider id: from the existing NFO first (`extract_nfo_ids`, no confidence gate), else by matching again
+   through the registry's clients. A match under `HIGH_CONFIDENCE` is refused (`low_confidence_match`) unless
+   `interactive` is set, where the operator is asked; no match at all is `no_match`.
+4. Apply the fixes independently: regenerate the NFO (and the episodes' NFOs), download the missing artwork, rename the
+   episodes to the canonical `SxxExx` form (season folders are created only for a season that receives a file).
+
+The event bus reaches the providers' transports, so a circuit breaker that trips during a long rescrape is seen by the
+subscribers of the run ([`pipeline-internals.md`](pipeline-internals.md#circuit-breaker)). One item's failure (an API
+error, a write error) is recorded in its record and counted, never raised.
+
+**Result.** `LibraryRescrapeResult`: `fixed_count`, `skipped_count`, `error_count`, the filters, `dry_run`, and a
+`RescrapeAction` per item (path, title, type, disk, category, `actions_taken`: `nfo_regenerated`,
+`episode_nfo_regenerated`, `artwork_downloaded`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
+`nfo` or `api_match`, the confidence and a timestamp). It is also the shape of `library_rescrape.json`.
+
+**What is destructive.** The cleaner deletes, irreversibly on `--apply`. The rescraper deletes no medium, but it
+overwrites an existing NFO and renames video files, which is why the interface counts it among the destructive actions.
+
+## `plex_guard.py`
+
+Plex's modern agents ignore the NFOs the pipeline writes and match on folder and file names alone, and the fuzzy match
+has picked the wrong entry for films the pipeline had identified exactly. Names are never changed to carry a hint, so the
+guard corrects the match over Plex's API:
+
+- it locates the item's Plex entry by path (a movie through `Media/Part.file`, a show through the episode listing);
+- it reads the entry's provider guids, and resolves the pipeline's canonical id (`tmdb-<id>` for a movie, `tvdb-<id>` for
+  a show) through Plex's `matches` endpoint, acting **only on a resolution to exactly one candidate**;
+- it applies the match with a `PUT …/match` (no prior unmatch, so a failed repair never leaves an item unmatched) and
+  reads the item again: `repaired` is reported only when the canonical guid is there.
+
+It is fail-soft: a Plex outage, a read-only token or an item Plex has not scanned yet is a per-item state
+(`aligned`, `misaligned`, `repaired`, `repair_failed`, `not_found`, `no_ids`, `plex_error`, `no_candidate`, `ambiguous`,
+`outside_sandbox`), never an exception.
+
+Three callers use it:
+
+- `plex-guard` (`commands/plex_guard.py`): `run_plex_guard` sweeps the dispatched items that have canonical ids (the index
+  is required: both the dispatch path and the ids live there), or the items given by `--item-id`; it reports only, and
+  repairs with `--repair`;
+- the Plex subscriber ([`event-bus.md`](event-bus.md#subscribers-that-ship)): `align_dispatched_movie` and
+  `align_dispatched_show` right after a dispatch, on the movie's TMDB id and the show's TVDB id, because the Movie agent
+  does not read the `.plexmatch` hint and nothing else compares Plex's guid with the folder's id at that moment;
+- a tunnel's Plex check: `check_folder`, which compares one folder with the identity held, writing nothing.
+
+## Asking a run from the interface
+
+The interface runs the maintenance commands as **actions**: the same commands as the terminal, started by the supervisor.
+
+### The catalogue
+
+`app/maintenance/actions.py` builds v1's catalogue (32 actions) from the shared registry (`app/maintenance/registry.py`,
+one `MaintenanceAction` per `library-*` command) less the actions with a mandatory option, which no request carries, plus
+two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-reproject`). An entry carries:
+
+- an `id`, the CLI command it runs;
+- a **group**: `query`, `scan`, `repair`, `clean`, `fix`, `analyze`;
+- a **risk**: `ro` (reads only), `write`, or `destructive`;
+- whether it is long-running, and whether it offers a dry run.
+
+`library-reconcile` is treated as read-only in v1 (it sends no option, so its writing flag is never passed). The destructive
+actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`, `library-fix-orphan-files`,
+`library-dedup-titles`, `library-keep-best-copy`, `library-remove-phantom-rows`, `library-merge-duplicate-items` and
+`library-retire-ghost-items`. An entry carries no wording: the interface words the id.
+
+### Asking
+
+`MaintenanceRuns` (`app/maintenance/runs.py`) lists the actions and asks the supervisor for a run, over `GET
+/api/v1/maintenance/actions` and `POST /api/v1/maintenance/actions/{actionId}/run`. The list gives, for each action, why it
+cannot run now: `maintenance.duplicate` (every mode it offers already waits or runs) or `instance.forbidden_write` (this
+instance refuses writes). An ask is refused in this order:
+
+1. the right (`pipeline.control`, and `library.delete` for a destructive action run for real);
+2. an identical request already waiting or running (`maintenance.duplicate`);
+3. a destructive real run without a **successful dry run of the same action in the last 30 minutes**
+   (`maintenance.dry_run_first`), measured against the moment of the ask so a run that waited in the queue is not refused
+   for its wait;
+4. an action that deletes files (`library-clean`, `library-keep-best-copy`) while the deletion journal does not answer
+   (`maintenance.journal_unavailable`).
+
+A busy machine is never a refusal: the request waits, `queued`. Another action, or the same one in another mode, queues
+behind the first.
+
+### Running
+
+The supervisor admits the request ([`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease)) and its
+worker runs `app/maintenance/execution.py`: it builds the command's argv from the catalogue, runs it as a child process
+(the same code path as the terminal, not a re-implementation), keeps its output and finalizes the run's `pipeline_run` row
+(`kind = 'maintenance'`).
+
+- **The dry-run flag** follows the command's own convention (`_DRY_RUN_STYLE` in `app/maintenance/runner.py`): `--dry-run`
+  for the scans and repairs, the absence of `--apply` for the `clean`, `fix` and `library-validate` families (which also
+  needs `--fix`).
+- **The lock.** A live write or destructive run holds `pipeline.lock` for the child's whole life. Six commands acquire it
+  themselves in their live mode (`library-clean`, `library-validate`, `library-rescrape`, `library-rescrape-item`,
+  `library-keep-best-copy`, `scrape-resolve`); the worker then only probes it, tells the child it is held
+  (`PARENT_LOCK_ENV`) and re-queues when the child exits with `3` (the uniform "lock busy" code). A held lock is a wait,
+  never a refusal.
+- **The output** is streamed to the Redis stream as it is produced and kept: a dry run's whole output, a real run's last
+  64 KiB (`RING_BUFFER_BYTES`), on the row.
+- **A stop.** A SIGTERM of the worker stops the child's process group first (then kills it after a grace period), closes
+  the row `killed`, and leaves.
+- **A refusal on the row.** An action outside the catalogue, a dry run the command has no flag for, a live write the
+  supervisor did not admit, and a destructive real run whose ask had no fresh dry run are refused on their row, with no
+  child started. In a sandbox the engine's own root guard still holds the command.
+
+`python -m personalscraper.app.maintenance.runner` is the same runner as a standalone process (configured by the
+`PERSONALSCRAPER_RUN_UID`, `PERSONALSCRAPER_MAINT_COMMAND`, `PERSONALSCRAPER_MAINT_OPTIONS_JSON` and
+`PERSONALSCRAPER_MAINT_DRY_RUN` variables): it exits `0` on success, `1` on a failed child or an expired queue wait, `2`
+on a misconfiguration and `143` when killed.
+
+### Reading the state
+
+Five read-only routes serve the maintenance panel: `GET /api/v1/maintenance/disks`, `/index-health`, `/locks`,
+`/schedulers` and `/destructive-log` (the destructive journal). The runs themselves are the engine's run history, with
+`kind = maintenance`.

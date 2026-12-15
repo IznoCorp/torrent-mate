@@ -1,0 +1,237 @@
+# Commands Reference
+
+The command line of the engine: the `personalscraper` executable (alias `torrentmate`), one Typer application. This
+page lists every command, what it does, what it touches and its options. `personalscraper <command> --help` is the
+authority for the exact flags and prints each in the interface's own language; the table of commands is generated from
+the application and reviewed against the code, so a command added to the application is added here.
+
+A command is either a step of the pipeline, a library or acquisition operation, or an operation of the processes around
+the pipeline (the web server, the supervisor). The processes and how they are deployed are in
+[`operations.md`](operations.md); the module map is in [`architecture.md`](architecture.md).
+
+## Global options
+
+They go **before** the command: `personalscraper --config /path/to/config run`.
+
+| Option | Effect |
+| --- | --- |
+| `--config`, `-c PATH` | The configuration directory, ahead of `PERSONALSCRAPER_CONFIG` and `./config/` ([`config-overlay-layout.md`](config-overlay-layout.md)). |
+| `--verbose`, `-v` | DEBUG logging. Use it to debug one step, not for a run. |
+| `--quiet`, `-q` | No console output. |
+| `--format`, `-f rich\|plain\|json` | The console format (`rich` by default). Anything else exits with code 2. |
+| `--version` | Print the version and exit. |
+
+Every command but `init-config` and `config …` loads the configuration first; a missing or invalid one exits with code 2.
+The environment is `PERSONALSCRAPER_ENV` (`dev`, `staging` or `prod`; never read as prod when absent): it names the stores
+a command opens ([`config-overlay-layout.md`](config-overlay-layout.md)).
+
+Most `library-*` maintenance commands also take their own `--config`/`-c` (and some `--db`) to point at a configuration or
+a store other than the loaded one.
+
+## Side effects
+
+| Mark | Meaning |
+| --- | --- |
+| read-only | Touches nothing on disk or in a store. |
+| FS | Modifies files or folders under staging or on the storage disks. |
+| DB | Writes a SQLite store (`library.db`, `acquire.db` or `app.db`). |
+| network | Calls an external service (TMDB, TVDB, qBittorrent, a tracker, Plex). |
+
+A command that changes data through `--apply` is a **preview by default** and says so: run it without `--apply` first.
+
+## The pipeline
+
+The nine steps run in this order, as `personalscraper run`, and each is also a command (`ingest`, `sort`, `clean`,
+`scrape`, `cleanup`, `enforce`, `verify`, `trailers`, `dispatch`). The steps are idempotent: a second run over what is
+processed changes nothing ([`pipeline-internals.md`](pipeline-internals.md)). Each takes `--dry-run`.
+
+| Command | Step | What it does | Touches |
+| --- | --- | --- | --- |
+| `ingest` | 1 | Copies the completed torrents of the download client into the staging area (a copy, not a move); the torrents already ingested are skipped. | FS, network |
+| `sort` | 2 | Sorts the ingested files into the category folders of staging and sanitises their names. | FS |
+| `clean` | 3 | Re-cleans polluted folder names and removes fuzzy duplicates. Skipped when no name is polluted. | FS |
+| `scrape` | 4 | Fetches the metadata and the artwork from TMDB and TVDB, writes the NFOs. Options: `--interactive`/`-i`, `--movies-only`, `--tvshows-only`. Fast-skips a staging area that is complete. | FS, network |
+| `cleanup` | 5 | Removes the empty folders left by the scrape. | FS |
+| `enforce` | 6 | Applies the staging conventions: sanitises names, validates the structure. Options: `--check NAME`, `--list-checks`. | FS |
+| `verify` | 7 | The quality gate before dispatch: judges every staged folder, fixing or blocking it. Options: `--check NAME`, `--list-checks`, `--movies-only`, `--tvshows-only`. | FS |
+| `trailers` | 8 | A step of the run; standalone it is the `trailers` group below. | FS, network |
+| `dispatch` | 9 | Files the verified folders on the disks (replace for movies, merge for shows, free-space choice). Option: `--no-post-maintenance` skips the index maintenance after a move. Runs verify first to obtain its list. | FS, DB |
+
+`process` runs the composite `clean` + `scrape` + `cleanup` (`--dry-run`, `--interactive`/`-i`).
+
+### `run`
+
+The whole pipeline, `ingest` to `dispatch`.
+
+| Option | Effect |
+| --- | --- |
+| `--dry-run` | Preview every step. |
+| `--interactive`, `-i` | Ask on an ambiguous scrape match. Refused while a supervisor holds its lease (a queued run has no terminal). |
+| `--skip-trailers` | Skip the trailers step. |
+| `--continue-on-trailer-error` | Go on to dispatch when the trailers step errors. |
+| `--no-post-maintenance` | Skip the index maintenance that follows a move. |
+| `--headless`, `--no-console` | No console output (cron, CI); pushes are still sent. |
+| `--detach` | With a live supervisor: queue the run and return at once instead of following it. Without one it is ignored with a notice. |
+| `--trigger-reason` | Hidden. Attributes the run in its history: `completion`, `safety_net`, `manual`, `web` or `scrape-resolve`; empty is unlabelled. Any other value is refused. |
+
+**Two ways to run.** While a **supervisor's lease is live** (`app.db`), `run` does not run in its own process: it asks the
+supervisor through the queue and follows the run to its end ([`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease)).
+With no live lease it runs here, under `pipeline.lock`; a second run exits with code 1. A lease whose state cannot be read
+exits with code 1 rather than guess.
+
+**Sentinel files** in `paths.data_dir`: `pipeline.pause` makes a running pipeline pause at the next step boundary
+(and the supervisor admit no run) until it is removed; `watcher.paused` stops the watcher half of the supervisor from
+starting runs on completions. `pipeline.lock` holds the pid of the run in progress.
+
+## Library: the index
+
+The index ([`indexer.md`](indexer.md)) is the table of what the disks hold. A scan fills it; the other commands read it,
+repair it or reconcile it with the disks.
+
+| Command | What it does | Touches |
+| --- | --- | --- |
+| `library-index` | A scan of the storage disks into `library.db`; prints a JSON summary. `--mode full\|quick` (quick short-circuits on the Merkle roots and directory mtimes), `--disk`, `--budget`/`--no-budget`, `--backfill-streams`, `--dry-run`, `--wait-for-lock SECONDS`, `--confirm-bulk-change` (overrides the bulk-restore freeze guard), `--rebuild` (quarantines a corrupt database and rebuilds). | DB |
+| `library-scan` | The visible alias of `library-index --mode full` (`--disk`/`-d`, `--dry-run`). | DB |
+| `library-status` | The summary of the latest completed scan. | read-only |
+| `library-refresh-path PATH…` | A targeted reconciliation after a **manual** rename, move or delete of folders (`--dry-run`). | DB |
+| `library-verify` | Re-stats every indexed file and queues the mismatches for repair (`--disk`, `--budget`, `--no-enqueue`). | DB |
+| `library-reconcile` | Detects index ↔ filesystem divergences without a rescan, read-only by default. `--scope` (repeatable: `merkle`, `dispatch_path`, `enrich`, `release`, `season`, `item`, `path_missing`), `--enqueue-repairs`, `--clean-fk-orphans`, `--read-only`/`--dry-run`. | DB with `--enqueue-repairs` |
+| `library-repair` | Drains the repair queue within a time budget (`--budget`, default 60 s; `--dry-run`). | FS, DB |
+| `library-doctor` | Health checks on the index: repair queue length, outbox lag, canonical-provider coverage, stuck scans (`--repair-queue-threshold`, `--outbox-lag-threshold-s`, `--canonical-threshold-pct`, `--stuck-scan-threshold-s`). | read-only |
+| `library-gc` | Garbage-collects the old `index_outbox` rows that are done (`--older-than-days`, default 30; `--dry-run`). | DB |
+| `library-ghost-audit` | Audits the disks for NTFS-via-macFUSE ghost directory entries (`--disk`). | read-only |
+| `library-catalogue-refresh` | Refreshes the aired-episodes catalogue of the shows that are due, at most `--max` (default 50). | DB, network |
+
+## Library: repairs of the data
+
+Each repair prints what it would change and writes only with `--apply`.
+
+| Command | What it repairs |
+| --- | --- |
+| `library-init-canonical` | Fills `canonical_provider` and seeds `external_ids_json` from the NFOs (`--dry-run`). Run it once after the first scan ([`external-ids-flow.md`](external-ids-flow.md)). |
+| `library-fix-canonical-provider` | A wrong `canonical_provider` on `media_item` rows. |
+| `library-fix-nfo` | NFO files broken by content after the closing root tag. |
+| `library-fix-orphan-files` | `media_file` rows whose `release_id` is NULL (`--purge-unrecoverable`, `--purge-release-orphans`). |
+| `library-fix-season-counts` | A `season.episode_count` that differs from the episode rows. |
+| `library-relink` | `media_file` rows with a NULL `release_id` (`--apply` or `--dry-run`). |
+| `library-dedup-titles` | `media_item` rows that differ only by NFD/NFC normalisation. |
+| `library-merge-duplicate-items` | Every group of items sharing a `dispatch_path`, merged into the oldest. |
+| `library-retire-ghost-items` | The items whose `dispatch_path` is gone, on every configured and mounted disk (`--dry-run`, `--disk`). |
+| `library-remove-phantom-rows` | The index rows that hold no file beside a row of the same provider id that holds some. |
+| `library-idless` | Lists the media with no provider id; with `--apply` repairs the rows from their NFO. |
+| `library-duplicates-by-id` | Reports the provider ids held by two or more rows, or by one row over two folders (read-only). |
+| `library-keep-best-copy` | Prints, and with `--apply` deletes, the lesser copy of each medium duplicated across rows. Refused while a run holds the pipeline lock or a seed obligation cannot be read. |
+
+## Library: the files and the metadata
+
+| Command | What it does | Touches |
+| --- | --- | --- |
+| `library-clean` | Removes `.actors/` folders, empty folders and junk files from the storage disks; a dry run unless `--apply`. `--only` selects a type (`orphans` removes the whole release folder of a release with no main video and is never part of the default run), `--disk`, `--category`. | FS |
+| `library-validate` | Validates the NFOs, artwork and naming of the library items. `--fix --apply` corrects, `--from-index` is a fast pre-screen from the index (no fix), `--check NAME`, `--list-checks`, `--disk`, `--category`. | FS |
+| `library-rescrape` | A targeted re-scrape of what is broken (a missing NFO or artwork, unrenamed episodes). `--only`, `--disk`, `--category`, `--interactive`, `--dry-run`, `--max-items`, `--item-id` (exclusive with `--disk` and `--category`; bypasses the needs-rescrape test). | FS, DB, network |
+| `library-rescrape-item ITEM_ID` | Re-scrapes exactly one item, live. | FS, DB, network |
+| `library-backfill-ids` | Backfills the missing cross-provider ids and ratings (`--show`, `--ids-only`, `--ratings-only`, `--dry-run`). See [`external-ids-flow.md`](external-ids-flow.md). | DB, network |
+| `library-analyze` | A summary of the codecs, audio and subtitles read from the index (`--disk`, `--category`, `--max-items`). | read-only |
+| `library-recommend` | Re-download recommendations from the index (`--sort`, `--export`, `--disk`, `--category`). | read-only |
+| `library-report` | Library statistics and a health report. | read-only |
+| `library-search QUERY` | Searches the indexed items with the flex-attribute query language (`--limit`). | read-only |
+| `library-show ITEM_ID` | Pretty-prints everything stored for one item. | read-only |
+| `plex-guard` | Checks that Plex matched every dispatched item to the pipeline's ids; read-only and fail-soft. `--repair` re-matches a misaligned item over the Plex API, `--item-id` restricts it. | network |
+
+`scrape-resolve STAGING_PATH` resolves a pending scrape decision by provider id (`--provider`, `--id`, `--via`): it fetches
+the metadata, writes the NFO and the artwork into the staging folder and marks the decision resolved. It takes the
+per-item scrape lock, so distinct items resolve in parallel and a global `pipeline.lock` holder makes it back off. Exit
+codes: 0 resolved, 1 a scrape error, 2 a misconfiguration (an unknown provider, no matching pending decision), 3 the lock
+is busy (the caller may retry).
+
+## Trailers
+
+`personalscraper trailers scan|download|audit|purge`: the options, the exit codes and the state file are in
+[`trailers.md`](trailers.md).
+
+## Acquisition
+
+The follow → search → grab chain ([`architecture.md`](architecture.md)). Under the supervisor these run as its jobs; the
+commands are the manual door.
+
+| Command | What it does |
+| --- | --- |
+| `follow add` | Follows a TV series by provider id (`--tvdb`, `--tmdb`, `--imdb`, `--title`); idempotent. |
+| `follow list` | Lists the followed series (`--all` includes the inactive). |
+| `follow remove` | Stops following a series, keeping its history (`--tvdb` or `--id`). |
+| `follow detect` | Detects the aired episodes of the followed series and queues them as wanted (`--dry-run`, `--series`). |
+| `follow backfill-metadata` | Fills the poster, overview and year of follows added before those fields existed (`--dry-run`). |
+| `search` | The search pass: states the availability of the pending wanted items at the trackers (`--dry-run`, `--limit`/`-n`, `--followed-id`). |
+| `grab` | The grab loop: searches the trackers and adds the top-ranked exact-episode torrents (`--dry-run`, `--limit`/`-n`, `--followed-id`). |
+| `acquisition-requeue` | Sends the `wanted` row of an item back to `pending` according to its journey state (`--hash`, `--dry-run`). |
+| `acquisition-rescrape` | Re-scrapes a precise grab (`--hash`, `--path`) or resumes the stuck items (`--stuck`, `--older-than` seconds, default 7200), seeded from the provenance registry (`--dry-run`). |
+| `acquisition-follow-duplicates` | Reports the provider ids held by two or more `followed_series` rows. |
+| `acquisition-follows-reproject` | Rewrites, for each follow, what its requesters enforce on the row; prints the count written. |
+| `acquisition-suggestions-refresh` | Rebuilds the suggestions deck from the providers' recommendations, at most `--max` seeds (default 25); `--force` ignores the six-day freshness. Prints a JSON summary. |
+
+## Seeding and torrents
+
+| Command | What it does |
+| --- | --- |
+| `torrents-list` | Lists the completed torrents of the active download client. |
+| `torrents adopt` | Marks the torrents already in the client as production's, with the instance tags; a preview unless `--apply`. Needs `production_scope`. |
+| `seed list` / `seed mark HASH` / `seed unmark HASH` | The `seed-pure` mark: a torrent the triage leaves alone. Under a `production_scope` the tag is `seed-only` and refused on a torrent that is not the instance's. |
+| `seed sweep` | One seed-obligation sweep: asks the client about every open obligation, stamps the satisfied and the released ones, pushes the alerts, prints one JSON line. `--silent` settles without telling anyone (the first sweep after the reprise); refused while a supervisor holds its lease. |
+| `seed purge` | A sandbox's purge: deletes its torrents whose seed obligation is met (`--dry-run`, `--max`, default 20). Refused in prod. |
+| `cross-seed` | The native cross-seeding engine: `--sweep` for the whole back-catalogue, `--hash H` for one torrent (idempotent). Exclusive. Exit 1 on an unreachable client or total failure, 2 on a bad combination. A disabled `cross_seed.enabled` exits 0. |
+
+## Processes and operations
+
+| Command | What it does |
+| --- | --- |
+| `web` | Serves v1 under `/api/v1` for a reverse proxy on this machine. `--host` (default `127.0.0.1`), `--port` (default 8713), `--interface PATH` (a published application build to serve behind the session; without it the API alone). Exits 1 under `prod` or `staging` without `web.plex_forward_url`, and under `prod` with a torrent client that has no `production_scope`. |
+| `supervise` | Starts the supervisor, the one process that starts runs, tunnels, acquisitions and jobs, and runs it until SIGTERM or SIGINT; a clean stop releases the lease. |
+| `health-check` | Daemon liveness, the recent log errors and a stuck lock; pushes to the accounts that receive it on an anomaly (`--lookback-minutes` 90, `--max-run-minutes` 60, `--no-alert`). Exit 0 healthy, 1 on an anomaly. Closes the journal rows of runs whose process is gone. |
+| `info providers` | A snapshot of the circuit state of every provider of the registry. |
+| `reprise` | Carries the data folder of the previous version into this one: says what it would carry, writes the stores with `--apply`, or goes `--back` (adds to the old ingest tracker what this version ingested since `--since`). Options `--from PATH`, `--apply`, `--back`, `--since`. |
+| `accounts create-owner EMAIL` | Seeds the Plex server's owner as an Admin account with a fallback password (typed twice, hidden); refused under prod. `--name`, `--plex-id`, `--plex-uuid`, `--plex-username`. |
+| `accounts set-password EMAIL` | Sets an account's password at a hidden prompt. |
+| `accounts open-session --owner` | Opens an owner session without a password and prints its token; `dev` only, every other environment is refused. |
+| `accounts token forget EMAIL` / `--all` | Forgets a kept Plex token, or every one. |
+| `accounts token purge-undecryptable` | Clears every kept Plex token that no key of `PLEX_TOKEN_KEYS` opens (`--force`). |
+| `accounts token-key rotate` | Re-seals every kept Plex token under the first key of `PLEX_TOKEN_KEYS`. |
+
+## Configuration
+
+| Command | What it does |
+| --- | --- |
+| `init-config` | Creates `./config/` from the `config.example/` template: `--yes` accepts the defaults, `--output` names another directory, `--dry-run` previews, `--force` overwrites, `--sync` adds what the template gained to an existing directory without touching a value (exclusive with `--force`). See [`config-overlay-layout.md`](config-overlay-layout.md). |
+| `config migrate-category` | Rewrites `media_item.category_id` for a renamed category (`--from`, `--to`). |
+
+## Scheduled jobs and their commands
+
+A job is fired by the supervisor's scheduler while `schedules.enabled` is on ([`operations.md`](operations.md)); the cron
+of each is in `app/schedulers/jobs.py` and overridable in `schedules.json5`.
+
+| Job | Same as the command |
+| --- | --- |
+| `index-full`, `index-enrich` | `library-index` |
+| `backfill-ids` | `library-backfill-ids` |
+| `suggestions-refresh` | `acquisition-suggestions-refresh` |
+| `follow-detect`, `search`, `grab` | `follow detect`, `search`, `grab` |
+| `health-check` | `health-check` |
+| `seed-sweep`, `seed-purge` | `seed sweep`, `seed purge` (the purge in the sandboxes only) |
+| `library-catalogue-refresh` | `library-catalogue-refresh` |
+| `cross-seed-sweep` | the supervisor's cross-seed lane asked a bounded share of `cross-seed --sweep` |
+
+## Make targets
+
+The development entry points (`make help` lists them):
+
+| Target | What it does |
+| --- | --- |
+| `make install-dev` | Installs the package in development mode with the dev dependencies. |
+| `make test`, `test-unit`, `test-integration`, `test-cov` | The test suites; `test-impacte` runs only the tests a change impacts. They default to half the processors. |
+| `make lint` | `ruff check`, `ruff format --check` and `mypy` — the gate before a commit. |
+| `make check` | The lot-close gate: lint, the guards, the OpenAPI drift check and the frontend checks. |
+| `make format` | Formats with ruff. |
+| `make openapi` | Exports the OpenAPI schemas (`contract/openapi.generated.json`, `frontend/openapi.json`). |
+| `make harness` | Runs every maquette rule by hand (CI runs them on a pull request that touches the maquette). |
+| `make update-ytdlp`, `perf-rebaseline`, `fixture`, `version`, `clean` | Maintenance of the tooling. |
+
+A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget ([`testing.md`](testing.md)).

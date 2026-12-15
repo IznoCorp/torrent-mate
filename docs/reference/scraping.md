@@ -1,0 +1,247 @@
+# Scraping Reference
+
+The provider facts the scraper depends on, the NFO invariants, artwork recovery, the decision queue for uncertain
+matches and the way the scraper calls the provider registry.
+
+## Security
+
+Never put an API key in a document: name the setting, and keep the value in the environment's `.env`.
+
+## TMDB API
+
+- The `year` search parameter is **not** a strict filter: it boosts relevance and still returns other years. Validate it
+  client-side.
+- Images: always send `include_image_language` with the configured language, its fallback, `en` and `null`
+  (`api/metadata/tmdb.py`). Without it far fewer images come back, the backdrops especially.
+- TMDB takes `fr-FR` / `en-US` style language codes.
+
+## TVDB API
+
+- API v4 is free for personal use under the provider's terms, and needs an application and an attribution.
+- Two key types: a **negotiated contract** key (no PIN: the login body carries `apikey` only) and a **user
+  subscription** key (needs a PIN). The pipeline uses the first. The login is deferred to the first real call, so the
+  registry builds without a network.
+- TVDB takes **three-letter** language codes (`fra`, `eng`): the pipeline converts between them and TMDB's (`fr-FR`) with
+  `map_language`.
+- TVDB has no « landscape » type. Its artwork types map as: posters (2, 7, 14, 27) to `poster`, or `season_poster` when a
+  season is given; backgrounds (3, 8, 15) to `backdrop`; clear logos (23, 25) to `landscape`; any other type is dropped
+  (`_tvdb_parsers.parse_artwork`).
+- **No cross-provider id translation in the TVDB client**, and none in the registry (the `IDCrossRef` capability was
+  removed: its only implementation returned an empty mapping). The foreign ids a provider's details carry
+  (`external_ids`) are reconciled by the scraper (`scraper/_xref.py`). See [`external-ids-flow.md`](external-ids-flow.md).
+
+## ffprobe Language Codes
+
+ffprobe returns ISO 639-2/B codes (`fre`); a Kodi NFO expects 639-2/T (`fra`). Convert with `ISO_639_2_B_TO_T` in
+`personalscraper/scraper/mediainfo.py` (twenty codes differ).
+
+## NFO Invariants
+
+- `is_nfo_complete()` (`nfo_utils.py`, imported as `_is_nfo_complete` in the scraper modules) is true when the file exists,
+  parses as XML, and holds at least one `<uniqueid>` whose text is non-empty and is not a placeholder: `0` and `None`
+  (written by older code when a provider id was missing) are refused, so such an NFO is scraped again. It drives the
+  fast-skip and the detection of a truncated NFO.
+- The verify step's `nfo_ids` check asks for both a TMDB and an IMDB id on a movie (one missing is a WARNING, the folder
+  still passes; both missing is an ERROR) and for a TVDB or a TMDB id on a show (both missing is an ERROR, there is no
+  WARNING tier). See [`pipeline-internals.md`](pipeline-internals.md#verify).
+
+## Artwork Recovery
+
+When the NFO is valid and the artwork is missing, the scraper reads the provider id from the NFO and downloads the
+artwork again, **without scraping again** (the step's `artwork_recovered` outcome).
+
+## TMDB /videos Endpoint
+
+- `GET /movie/{id}/videos` or `/tv/{id}/videos`, with `language`; a season has `/tv/{id}/season/{n}/videos`.
+- Each result has `id`, `iso_639_1`, `iso_3166_1`, `key`, `name`, `official`, `published_at`, `site`, `size` and `type`.
+- `trailer_finder.py` keeps the YouTube results only (Vimeo and the others are ignored: the URL is
+  `https://www.youtube.com/watch?v=<key>`), then prefers, in this order: an official Trailer, any Trailer, an official
+  Teaser, any Teaser, any other YouTube video. The first configured language that yields one wins.
+  See [`trailers.md`](trailers.md).
+
+## MediaElch
+
+An external scraper kept as the operator's manual fallback. The pipeline does not drive it.
+
+## Batch Confidence & Decision Queue
+
+An uncertain match is not accepted silently. The batch scraper files it in a decision queue that the operator drains in
+the interface (the Decisions page) or with `personalscraper scrape-resolve`. The queue is the `scrape_decision` table of
+the environment's `app.db`: the scraper writes it through the `DecisionPort` of `core/` (its four writes are fail-soft by
+contract: a failure to write is logged and never aborts a run), and the operator's verdicts (resolve, dismiss, reopen,
+unresolve) belong to the application's tunnel (`app/tunnels/decisions.py`).
+
+### Threshold constants
+
+All in `personalscraper/scraper/confidence.py`:
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `LOW_CONFIDENCE` | `0.5` | Below it the item is skipped; a decision row is filed beside. |
+| `HIGH_CONFIDENCE` | `0.8` | At or above it the match is accepted (unless ambiguous). |
+| `AMBIGUITY_DELTA` | `0.05` | A runner-up within this gap of the winner makes the match ambiguous. |
+
+### Three triggers
+
+`classify_decision_trigger` (`scraper/decision_triage.py`) is called by the movie and the TV service:
+
+| Trigger | Condition | Batch behaviour |
+| --- | --- | --- |
+| `below_threshold` | best confidence `< 0.5`, or no match | Additive: the item keeps `skipped_low_confidence` (it stays in staging) and a `scrape_decision` row is filed so the operator can pick a provider id by hand. |
+| `mid_band` | best confidence `>= 0.5` and `< 0.8` | `action="queued_for_decision"`: the item enters the queue for review and is not scraped alone. |
+| `ambiguous` | best `>= 0.8`, runner-up `>= 0.5`, gap `< 0.05` | `action="queued_for_decision"`: two candidates too close to call; the operator breaks the tie. |
+| _(clean)_ | best `>= 0.8`, no close runner-up | Accepted: the NFO and the artwork are written. |
+
+### Detailed match variants
+
+Each media kind has two matching functions in `confidence.py`:
+
+- `match_movie` / `match_tvshow` return only the best `MatchResult` (or `None`), for the paths that do not need the list.
+- `match_movie_detailed` / `match_tvshow_detailed` return `(MatchResult | None, list[DecisionCandidate])`: the best match
+  and a snapshot of at most five scored candidates, sorted by descending score. The batch enqueue stores it
+  (`candidates_json`), and the interface's live search of a decision uses the same scoring (rapidfuzz WRatio plus year
+  validation).
+
+### Decision queue drain
+
+Two surfaces drain the queue:
+
+1. **The interface.** `GET /api/v1/decisions/` lists the pending and the settled decisions; `POST
+   /api/v1/decisions/{decisionId}/resolve`, `/dismiss`, `/search` (a live provider search with a corrected title and
+   year), `/reopen` and `/unresolve` act on one. A resolve fetches by the chosen provider id through the scraper's
+   service paths and writes the NFO and the artwork into the staging folder.
+2. **The CLI.** `personalscraper scrape-resolve <staging_path> --provider tmdb|tvdb --id <provider_id>` does the same
+   from a shell, and marks the decision `resolved`. It takes the scrape-resolve lock, and `--via` records the provenance of the resolution: `pick` (the default, a candidate of
+   the queue) or `search_override`.
+
+On the next run a resolved folder holds a valid NFO and reads `skipped_already_done`: verify and dispatch go on as usual.
+
+### Event emission
+
+Each enqueued item emits `ItemProgressed(step="scrape", status="queued_for_decision", details={trigger, confidence,
+candidates_count})` on the bus. The `StepReport` counts `queued_for_decision` apart and lists the enqueued paths with the
+unmatched ones.
+
+## Three semantics (Provider Registry)
+
+The registry fixes the semantic of each capability; configuration only orders the providers. See
+[`architecture.md`](architecture.md#provider-registry) for the module layout, the boot validation and the events.
+
+| Mode | Protocols | Behaviour | On exhaustion |
+| --- | --- | --- | --- |
+| chain | `Searchable`, `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher` | Try the eligible providers in configured order; the first usable result wins. | `ProviderExhausted` |
+| fan_out | `RatingProvider` | Call every eligible provider and aggregate. | An empty result, no error |
+| locked | `ArtworkProvider`, `KeywordProvider`, `VideoProvider`, `RecommendationProvider` | Use the provider that produced the match; if it lacks the capability, nothing comes back (no cross-provider translation). | `None` |
+| direct | `IDValidator` | No semantic: dispatched by provider name, `registry.get("tmdb")`. | n/a |
+
+### Fallback triggers (chain)
+
+A provider is skipped in a `chain` iteration when:
+
+1. **Its circuit is open.** The breaker is open (the registry logs `registry_provider_skip` at DEBUG with reason
+   `circuit_open`).
+2. **A network exception.** A timeout, a 5xx or a refused connection: the call site catches the `ApiError` or `OSError`.
+3. **An empty result.** The provider answers 200 with no candidates (`registry_provider_skip` with reason `empty_result`).
+
+A fuzzy score below the threshold and an incomplete field stay in the scrape layer, which owns the domain logic; the
+registry's triggers are deterministic. `AttemptOutcome.reason` is the closed set `circuit_open`, `network`,
+`empty_result`, `other`.
+
+### Half-open eligibility
+
+A `HALF_OPEN` circuit counts as **eligible** for `chain` and `fan_out` (probe semantics). The transport lets exactly one
+request through; if it fails it raises an `ApiError`, which the call site catches and goes on to the next provider.
+Never exclude half-open providers: it defeats the probe.
+
+### Configuration reference
+
+[`architecture.md`](architecture.md#provider-registry) holds the module layout; `config.example/providers.json5` holds
+the shape of the user configuration.
+
+## Capability Cookbook
+
+Five call shapes, each traceable to a call site. They map onto the semantics above.
+
+### Example 1 — `chain(Searchable)`: search a title across providers
+
+Iterate the chain, classify the failure of each provider, and raise `ProviderExhausted` when every one failed.
+
+```python
+from personalscraper.api._contracts import ApiError, CircuitOpenError
+from personalscraper.api.metadata._contracts import Searchable
+from personalscraper.api.metadata.registry import AttemptOutcome, ProviderExhausted, RegistryProviderName
+
+attempted: list[AttemptOutcome] = []
+last_exception: Exception | None = None
+for provider in registry.chain(Searchable):  # type: ignore[type-abstract]
+    name = getattr(provider, "provider_name", "?")
+    try:
+        results = provider.search(title, year=year)
+    except CircuitOpenError as exc:
+        last_exception = exc
+        attempted.append(AttemptOutcome(provider=RegistryProviderName(name), reason="circuit_open"))
+        continue
+    except (ApiError, OSError) as exc:
+        last_exception = exc
+        attempted.append(AttemptOutcome(provider=RegistryProviderName(name), reason="network", detail=type(exc).__name__))
+        continue
+    if not results:
+        attempted.append(AttemptOutcome(provider=RegistryProviderName(name), reason="empty_result"))
+        continue
+    return results  # the first non-empty answer wins
+raise ProviderExhausted(capability="Searchable", attempted=attempted, last_exception=last_exception)
+```
+
+`chain` is right when any one provider's answer is acceptable (a search, a details lookup). `fan_out` is for combining
+answers, `locked` for an answer that must come from the provider of the match.
+
+### Example 2 — `chain(MovieDetailsProvider)`: details with the source-of-match invariant
+
+The same loop, with one rule: after a successful match, skip the providers whose `provider_name` is not the match's
+`source`, because an id is scoped to its provider. Foreign ids are reconciled in the external-ids flow
+([`external-ids-flow.md`](external-ids-flow.md)), not by iterating the chain again. A failing provider is reported with
+`registry.emit_provider_fallback(capability=…, from_provider=…, reason="circuit_open" | "network" | "other", item={…})`,
+the public hook for a chain iteration site. A call site: `indexer/scanner/_modes/backfill_ids.py` (the `backfill-ids`
+scan mode, which keeps the canonical provider's details).
+
+### Example 3 — `fan_out(RatingProvider)`: aggregate ratings
+
+`registry.fan_out(RatingProvider)` returns a `FanOutResult` with `values` (the eligible providers in configured order)
+and `attempted` (one `AttemptOutcome` per provider the circuit breaker filtered out). An empty `values` is not an
+error, which is the defining contrast with `chain`. A circuit that trips between the eligibility check and the call
+counts as an empty contribution and does not abort the loop. `RegistryFanOutCompleted` fires on every call, so a
+subscriber can audit partial coverage. A call site: `backfill_ids.py`, the ratings pass.
+
+### Example 4 — `locked(VideoProvider, match)`: an identity-locked fetch
+
+```python
+from personalscraper.api._contracts import MediaType
+from personalscraper.api.metadata._contracts import VideoProvider
+from personalscraper.api.metadata.registry import ProviderMatch, RegistryProviderName
+
+match = ProviderMatch(provider=RegistryProviderName("tmdb"), id=str(tmdb_id), media_type=MediaType("movie"))
+locked = registry.locked(VideoProvider, match)  # type: ignore[type-abstract, type-var]
+if locked is None:
+    return []  # LockedCapabilityUnresolved was already emitted by the registry
+videos = locked.provider.get_videos(locked.bound_id, MediaType("movie"), language="fr-FR")
+```
+
+`locked` is for what must come from the same provider as the scraped match: artwork that matches the metadata's source,
+keywords from its taxonomy, trailers from its `/videos`. `chain` would let another provider's id contaminate the result.
+When the match's own provider lacks the capability the answer is `None`: there is no fallback. Call sites:
+`trailers/discovery/trailer_finder.py`, `scraper/classifier.py` (keywords).
+
+### Example 5 — `get("tmdb")`: direct dispatch
+
+`registry.get("tmdb")` returns the raw provider instance. It is reserved for the `direct` capability (`IDValidator`) and
+for a path that is specific to a provider and that no protocol models (`acquire/detect.py` reads TMDB's and TVDB's own
+details this way). The circuit breaker still applies on the HTTP layer, but eligibility is **not** pre-filtered as it is
+with `chain` and `fan_out`; prefer the three operations everywhere else, which carry the eligibility filter, the events
+and the graceful fallback.
+
+### See also
+
+- [`indexer.md`](indexer.md#registry-integration): the `backfill-ids` walk, which combines `fan_out(RatingProvider)` and
+  `chain(MovieDetailsProvider | TvDetailsProvider)`.
+- [`external-ids-flow.md`](external-ids-flow.md): the cross-provider id flow at the pipeline level.
+- [`architecture.md`](architecture.md#provider-registry): module layout and boot sequence.

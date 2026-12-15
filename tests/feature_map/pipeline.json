@@ -1,6 +1,6 @@
 {
   "feature": "pipeline",
-  "design": "docs/production/pipeline-internals.md",
+  "design": "docs/reference/pipeline-internals.md",
   "sections": {
     "clean-fast-skip": {
       "tests": [
@@ -86,16 +86,22 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "enforce-ds_store-cleanup-scope-dev-4",
+      "anchor": "enforce-ds_store-cleanup-scope",
       "category": "documentation_only",
-      "reason": "Design rationale for ENFORCE vs library-clean DS_Store scope split — enforce behavior is covered by enforce unit tests; the design nuance is this reference.",
-      "expires": "2028-05-08"
+      "reason": "Reference prose of the pipeline's machinery: the rules it states are held by the dispatch, verify and scraper tests.",
+      "expires": "2027-06-30"
     },
     {
-      "anchor": "processscrape-counter-asymmetry-dev-5",
+      "anchor": "layout",
       "category": "documentation_only",
-      "reason": "Design rationale for scrape counter asymmetry (summary N != per-section scraped=Y) — upstream scrape tests cover actual counting behavior; this section documents the why.",
-      "expires": "2028-05-08"
+      "reason": "Reference prose of the pipeline's machinery: the rules it states are held by the dispatch, verify and scraper tests.",
+      "expires": "2027-06-30"
+    },
+    {
+      "anchor": "scrape-counters",
+      "category": "documentation_only",
+      "reason": "Reference prose of the pipeline's machinery: the rules it states are held by the dispatch, verify and scraper tests.",
+      "expires": "2027-06-30"
     }
   ]
 }

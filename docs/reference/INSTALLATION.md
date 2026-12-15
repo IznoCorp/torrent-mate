@@ -1,0 +1,141 @@
+# Installation
+
+Setting up TorrentMate: the engine (`personalscraper`, the command `torrentmate` is its alias) and its interface. This page
+covers a development checkout and the pieces a deployed environment needs; the deployed environments themselves (clones,
+PM2 apps, deploy scripts) are in [`operations.md`](operations.md). See also [`MANUAL.md`](MANUAL.md) for the use and
+[`CONFIGURATION.md`](CONFIGURATION.md) for the configuration.
+
+## Requirements
+
+### System
+
+| Requirement | Version | Why |
+| --- | --- | --- |
+| **Python** | 3.12 or later | `requires-python = ">=3.12"`. `uv` fetches one if the machine has none. |
+| **uv** | current | Installs the backend exactly from `uv.lock`; every command in this documentation can be prefixed with `uv run`. |
+| **Node.js** | 22 | Builds the interface (`webui/design`) and runs the maquette's checks. |
+| **Redis** | 5.0 or later | Relays the events of the engine to the interface (a Redis stream), one key per environment. |
+| **PM2** | global (npm) | Keeps the web and the supervisor of a deployed environment running. |
+| **ffmpeg** (with `ffprobe`) | current | Trailer handling, and the streams, codecs and languages read for the NFOs. |
+| **MediaInfo** | current | The indexer's file analysis (`pymediainfo` needs the library). |
+| **unrar** or **unar** | current | Extracts RAR archives before the scrape (`rarfile`'s backend). |
+| **rsync** | the system's | Moves media to permanent storage. |
+| **macFUSE** and **ntfs-3g** | optional | Only if the storage disks are NTFS volumes ([`storage.md`](storage.md)). |
+| A reverse proxy | optional | TLS and the public host of a deployed web; the proxy's configuration is the operator's ([`operations.md`](operations.md)). |
+
+On macOS with Homebrew:
+
+```bash
+brew install uv node redis ffmpeg media-info unrar
+npm install -g pm2          # there is no Homebrew formula for PM2
+```
+
+### External services
+
+- **qBittorrent** (or **Transmission**) with its web API enabled.
+- A **TMDB** account with an API key — <https://www.themoviedb.org/settings/api>.
+- A **TVDB** account with an API key (v4) — <https://thetvdb.com/dashboard/account/apikeys>.
+- A **Plex** server, for the sign-in of the interface and the library refresh after a dispatch.
+- Optional: an **OMDb** key (IMDb and Rotten Tomatoes ratings), a **Trakt** client id (recommendations), a **YouTube** key
+  and cookies (trailers), a Healthchecks URL (heartbeat), a Firebase service account (push), and the tracker accounts you
+  acquire from. Every credential is described in [`CONFIGURATION.md`](CONFIGURATION.md).
+
+## Install the checkout
+
+```bash
+git clone <repository url> torrent-mate
+cd torrent-mate
+
+uv sync --locked --extra dev      # creates .venv from uv.lock; activate it, or prefix commands with `uv run`
+./hooks/install.sh                # once per clone: sets core.hooksPath to hooks/ (never the global git config)
+```
+
+This installs the `personalscraper` package in editable mode, the commands `torrentmate` and `personalscraper` (the same
+entry point), and the development tools. `make install-dev` runs the same `uv sync --locked --extra dev`.
+
+`hooks/install.sh` is idempotent: it writes `core.hooksPath = hooks` (relative, so each worktree runs its own branch's hooks)
+into the clone's `.git/config` and refuses to run outside a git repository. The `commit-msg` hook refuses a commit message
+that is not in Conventional Commits form or carries a version prefix or an AI attribution.
+
+## Create the configuration
+
+```bash
+personalscraper init-config          # copies config.example/ to ./config/, asking for the key values
+```
+
+`--yes` accepts the defaults, `--output PATH` names another directory, `--force` overwrites an existing one (the old
+directory is kept beside it as `<name>.bak`) and `--dry-run` previews. The disks you store media on are declared in
+`config/disks.json5`; `dispatch` cannot file anything until they are. The layout is in
+[`config-overlay-layout.md`](config-overlay-layout.md).
+
+**A deployed environment** keeps its configuration **outside every git working tree**, in a directory of its own
+(`~/.torrentmate/config-<environment>`), named by `PERSONALSCRAPER_CONFIG` in its PM2 app; that directory is a local git
+repository (no remote) in which the application commits each change it saves. After an update of the code,
+`personalscraper init-config --sync` adds the keys the template gained, without ever changing a value.
+
+## Credentials
+
+```bash
+cp .env.example .env
+```
+
+Fill at least the credentials of the services you use:
+
+```ini
+QBIT_PASSWORD=<your qBittorrent password>
+TMDB_API_KEY=<your TMDB key>
+TVDB_API_KEY=<your TVDB key>
+```
+
+`.env` holds credentials only; hosts and ports live in `config/torrent.json5` (`clients.qbittorrent.host` and `.port`). The
+file is never committed. A deployed environment points `PERSONALSCRAPER_ENV_FILE` at its own secrets file instead, loaded
+alone. The full list of variables is in [`CONFIGURATION.md`](CONFIGURATION.md).
+
+## The staging area
+
+On its first run the pipeline creates the staging tree under `paths.staging_dir` and logs one warning,
+`staging_tree_created`, which is expected. No manual `mkdir` is needed. The layout is described in
+[`MANUAL.md`](MANUAL.md#the-staging-layout).
+
+## Check the installation
+
+```bash
+personalscraper --version            # the CLI is reachable
+personalscraper run --dry-run        # previews the pipeline, changes nothing
+make lint                            # ruff check, ruff format --check, mypy
+```
+
+The tests of what you touch run with `pytest`; the suites and their markers are in [`testing.md`](testing.md). A heavy local
+run goes through `scripts/heavy.sh`, which admits it against the machine's budget.
+
+## Run it
+
+- **In development**, run a command directly (`personalscraper run`, `personalscraper library-scan`, …); the commands are in
+  [`commands.md`](commands.md). `personalscraper web` serves the API and, with `--interface`, a built interface on a port
+  of your own; do not use a port a deployed environment's proxy points to.
+- **In a deployed environment**, PM2 keeps the web and the supervisor running, the poller keeps the clone current, and the
+  supervisor starts the runs and the scheduled jobs. Setting that up (the clones, the venvs, the overlay and secrets files,
+  the data directory's marker, the proxy, the first sign-in) is [`operations.md`](operations.md).
+- **PM2 across a reboot.** After the apps are running, `pm2 save` stores the list and `pm2 startup` prints the command that
+  restores it at boot (it needs `sudo`, run it yourself).
+
+## Update
+
+```bash
+git pull
+uv sync --locked --extra dev
+personalscraper init-config --sync --dry-run   # what the new template adds to a configuration, if anything
+```
+
+A deployed clone updates itself: promoting `staging` or `prod` makes the autodeploy poller rebuild and restart it
+([`operations.md`](operations.md#getting-code-to-an-environment)).
+
+## Uninstall
+
+```bash
+pm2 delete torrentmate-app torrentmate-supervisor torrentmate-autodeploy   # the preprod's: torrentmate-web-staging personalscraper-preprod-watch
+pm2 save
+```
+
+Then remove the clones, the venvs, the environment's configuration and secrets, and its data directory. The media on the
+disks are never touched by an uninstall.

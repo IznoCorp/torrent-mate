@@ -166,7 +166,7 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``k7-draft`` feature adds ``CrossSeedDraftChanged`` — a draft kept on a tracker moved (→ 80).
     The literal count guards against silent
     additions that bypass the documented event catalog in
-    ``docs/production/event-bus.md``.
+    ``docs/reference/event-bus.md``.
     """
     import personalscraper.app.accounts.events  # registers E8 (the catalog does not import app)
     import personalscraper.app.configuration.events  # registers ConfigurationChanged
@@ -209,7 +209,7 @@ def test_the_catalogue_doc_states_the_registry_count_and_documents_the_run_event
     import personalscraper.app.tunnels.events  # registers the tunnel events
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    doc = (Path(__file__).resolve().parents[2] / "docs" / "production" / "event-bus.md").read_text(encoding="utf-8")
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "reference" / "event-bus.md").read_text(encoding="utf-8")
     total = len(_EVENT_CLASS_REGISTRY)
     assert f"defines exactly {total} production event classes" in doc
     assert f"`len(_EVENT_CLASS_REGISTRY) == {total}`" in doc

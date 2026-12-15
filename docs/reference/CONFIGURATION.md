@@ -1,0 +1,338 @@
+# Configuration Reference
+
+Everything an operator can set: the environment variables and the credentials that live in the environment's secrets file,
+then every key of the configuration overlays with its type, its default and its meaning. Where the files live, how they are
+merged, who owns which key and how the application writes them is [`config-overlay-layout.md`](config-overlay-layout.md);
+the environments that each hold a configuration are in [`operations.md`](operations.md).
+
+Nothing here is read from a hard-coded path: storage paths, the staging layout and the categories are all configuration.
+The model is strict, so an unknown key is refused at load, and a value out of range is refused with the key's name.
+
+## Where a setting comes from
+
+| Source | Holds | Notes |
+| --- | --- | --- |
+| The overlays of the configuration directory | Every non-secret setting | JSON5, commented; seeded from `config.example/` by `personalscraper init-config`. |
+| The environment's secrets file | Credentials, and a few process switches | `.env` in a checkout, or the file `PERSONALSCRAPER_ENV_FILE` names; read by name, never committed. |
+| The process environment | Which environment this is, where the configuration and the secrets are | Set by the PM2 app of a deployed environment. |
+| The command line | A choice for one run | `--config`, `--dry-run`, the options of each command ([`commands.md`](commands.md)). |
+
+Secrets never sit in an overlay. Hosts and ports are configuration (`torrent.clients.<name>.host`), not secrets.
+
+## Environment variables
+
+### Which environment, where the files are
+
+| Variable | Meaning |
+| --- | --- |
+| `PERSONALSCRAPER_ENV` | The environment this process runs in: `dev`, `staging` or `prod`. **It must be set**: an absent or empty value is refused, never read as `prod`. It names the store files in `paths.data_dir` (`library.db`, `acquire.db`, `app.db` for `prod`; `library-staging.db` … for `staging`; `…-dev.db` for `dev`) and drives the isolation rules. An explicit `db_path` in the configuration wins. A data directory may carry a `.tm-environment` marker holding one of these names, and a process of another environment then refuses to load; `dev` and `staging` refuse an unmarked directory, and `staging` also refuses the default `web.stream_key`. |
+| `PERSONALSCRAPER_CONFIG` | The configuration directory; second in the resolution order, after `--config`. |
+| `PERSONALSCRAPER_ENV_FILE` | The secrets file, loaded **alone** (the process never reads another `.env`). Without it, the checkout's own `.env` is read, after the `.env` beside the configuration directory's parent when `PERSONALSCRAPER_CONFIG` names one: the checkout's file wins for every key it defines and the other only fills the keys it omits. |
+| `PERSONALSCRAPER_PM2_NAME` | The PM2 app the web's restart endpoint (`POST /api/v1/config/restart-web`) restarts. Unset: the endpoint answers 404 and the interface hides the button. |
+| `PERSONALSCRAPER_PM2_SUPERVISOR` | The PM2 app of this environment's supervisor, restarted together with the web when a restart is asked. |
+| `PERSONALSCRAPER_LANG` | The language of the messages a person reads (`en` or `fr`), ahead of `LC_ALL`, `LC_MESSAGES` and `LANG`. The default is English. |
+| `PERSONALSCRAPER_I18N_STRICT` | `1` makes a missing translation key or placeholder an error instead of a logged degradation. For tests. |
+| `PERSONALSCRAPER_MAINT_QUEUE_TIMEOUT` | Seconds a maintenance action started from the interface waits for `pipeline.lock` in the visible queue before giving up. Default 1800. |
+
+The runners the web starts receive a few more variables (`PERSONALSCRAPER_RUN_UID`, `PERSONALSCRAPER_TRIAL`,
+`PERSONALSCRAPER_PIPELINE_LOCK_PARENT`, `PERSONALSCRAPER_MAINT_COMMAND`, `…_MAINT_DRY_RUN`, `…_MAINT_OPTIONS_JSON`); they are
+set by the process that spawns the runner and are never operator settings. The deploy scripts have their own, documented with
+them in [`operations.md`](operations.md): `AUTODEPLOY_INTERVAL`, `TM_GIT_NET_TIMEOUT`, `TM_PROD_CLONE`, `TM_STAGING_CLONE`.
+
+### Credentials and service settings
+
+Which credential activates which provider is fixed in the code (`PROVIDER_CREDS`, `personalscraper/api/_activation.py`):
+a provider that the configuration enables and whose **gating** credential is missing fails the boot, loudly. An **optional**
+secret never deactivates anything.
+
+| Variable | Used by | Role |
+| --- | --- | --- |
+| `QBIT_USERNAME`, `QBIT_PASSWORD` | qBittorrent | Gating, both. Host and port are `torrent.clients.qbittorrent.host` and `.port`. |
+| `TRANSMISSION_USERNAME`, `TRANSMISSION_PASSWORD` | Transmission | Gating, both; used when `torrent.active` is `transmission`. |
+| `TMDB_API_KEY` | TMDB | Gating. The Bearer token of the v4 API. |
+| `TVDB_API_KEY` | TVDB | Gating. |
+| `OMDB_API_KEY` | OMDb, IMDb, Rotten Tomatoes | Gating for the three: IMDb and Rotten Tomatoes are façades over OMDb and share its key and its budget. Empty: no ratings backfill. |
+| `OMDB_DAILY_LIMIT` | OMDb | Optional. The daily request budget; default 1000 (the free tier). |
+| `TRAKT_CLIENT_ID` | Trakt | Gating (application-only authentication). The OAuth user endpoints are out of scope, so no client secret is read. |
+| `C411_API_KEY` | c411 | Gating. Its account statistics need the key's « profile (read) » scope. |
+| `C411_PASSKEY` | c411 | Optional: the announce passkey used by the seeding consumers. |
+| `C411_UPLOAD_API_KEY` | c411 | Optional: the separate key that publishes a torrent (three scopes, fixed at creation: Torznab/RSS read, torrent upload, upload drafts read/write). Absent: nothing is published, the search works. |
+| `DRAUPNIRR_API_KEY` | draupnirr | Gating: the account's announce key, which the site also takes as the API key. It is embedded in every `.torrent` URL a search returns: never paste one. |
+| `V3X_API_KEY` | v3x | Gating: a scoped API key with the `torznab` scope. The announce passkey is a different secret and authenticates nothing here. |
+| `DIGITALCORE_API_KEY` | digitalcore | Gating: sent as the `X-API-KEY` header, in no URL. |
+| `DIGITALCORE_PASSKEY` | digitalcore | Optional: the announce passkey. |
+| `PLEX_URL` | Plex | The server root; `http://localhost:32400` when unset. |
+| `PLEX_TOKEN` | Plex | Gating for the post-dispatch refresh: with it empty the refresh subscriber is not wired and no request is made. Sent as the `X-Plex-Token` header, never logged. |
+| `PLEX_TOKEN_KEYS` | the interface's sign-in | Comma-separated Fernet keys that seal the Plex tokens a sign-in keeps (`app.db`). The first encrypts, every one decrypts; to rotate, put the new key first, run `accounts token-key rotate`, then drop the old key. Empty: tokens are not kept. |
+| `FCM_SERVICE_ACCOUNT_FILE` | push | The path of the Firebase service-account JSON, the push channel's one secret (mode 600, outside every checkout). Empty: no push is sent. |
+| `HEALTHCHECK_URL` | Healthchecks | Gating for `notify.healthchecks`. |
+| `YOUTUBE_API_KEY` | trailers | The YouTube Data API key (100 quota units per search, 10 000 a day). Blank: the trailer search falls back to `yt-dlp`'s own search. |
+| `YOUTUBE_COOKIES_FILE` | trailers | A Netscape-format `cookies.txt` for `yt-dlp` (mode 600, on APFS-native storage). |
+| `YOUTUBE_COOKIES_FROM_BROWSER` | trailers | Alternative: read the cookies from a browser profile (`firefox`, `chrome`, `chromium`, `edge`, `opera`, `brave`, `safari`). |
+
+`.env.example` lists every key the code reads and is checked against it by `scripts/check_env_keys.py` (the test
+`tests/test_env_example_completeness.py` runs it); it also keeps `LIBRARY_ANALYZER_MAX_WORKERS`, which no code reads any more,
+and a few operator notes (announce URLs and the like) that are documentation only. The interface's secrets page lists the
+keys of that file and writes them, never reading a value back.
+
+## The overlays
+
+Each table gives the key, its type, its default and what it does. A key with no default is required. Durations are in
+seconds unless the name says otherwise. A `Path` may be relative to the working directory, but `paths.data_dir` must be
+absolute in a deployed environment.
+
+### `config.json5` — the master
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `config_version` | int | 1 | The schema version, kept for a future migration. |
+| `overlays` | list | the twenty overlays | The overlays to merge, in order. Popped before validation. |
+
+### `paths.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `paths.torrent_complete_dir` | path | required | Where the download client deposits completed torrents. |
+| `paths.staging_dir` | path | required | The staging area, before dispatch. |
+| `paths.data_dir` | path | `.data` | The state directory: the stores, the locks, the analysis files. Absolute once `init-config` has run. |
+
+### `disks.json5`
+
+`disks` is a list; `dispatch` files nothing until it holds at least one entry.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `disks[].id` | string | required | A free identifier matching `^[a-z][a-z0-9_]*$`. |
+| `disks[].path` | path | required | The absolute mount path. |
+| `disks[].categories` | list | required | The category ids this disk accepts. |
+| `disks[].fs_type` | one of `ntfs_macfuse`, `apfs`, `hfsplus`, `exfat`, `ext4`, `unknown` | none | Overrides the filesystem auto-detection; any other value is refused at load rather than degraded to the NTFS-safe `unknown`. See [`storage.md`](storage.md#operator-override). |
+
+### `categories.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `custom_categories` | list of string | `[]` | Category ids beyond the built-in ones. |
+| `categories.<id>.folder_name` | string | required | The category's folder name on disk. |
+| `categories.<id>.aliases` | list of string | `[]` | Other labels the CLI accepts for `--category`. |
+| `category_rules[]` | list | the template's | Classification rules, evaluated in order; the first that matches wins. |
+| `category_rules[].category` | string | required | The category the rule gives. |
+| `category_rules[].applies_to` | `movie`, `tv`, `both` | `both` | The media type the rule applies to. |
+| `category_rules[].path_contains` | string | none | A substring of the resolved staging path; case-sensitive. |
+| `category_rules[].path_regex` | regex | none | `re.search` on the resolved path; case-sensitive unless `(?i)`. |
+| `category_rules[].title_regex` | regex | none | `re.search` on the NFO title, else the file stem. |
+| `category_rules[].tmdb_genre_contains` | string | none | A substring of a TMDB genre name, in the scrape language; case-insensitive. |
+| `category_rules[].tmdb_keyword` | list of string | none | TMDB keywords; matches when at least one is present (the scraper then asks TMDB for `/keywords`). |
+| `anime_rule.enabled` | bool | true | Whether the anime rule runs. |
+| `anime_rule.requires_genre_id` | int | 16 | The TMDB Animation genre. |
+| `anime_rule.requires_origin_country` | list of string | `["JP"]` | ISO origin-country codes. |
+| `anime_rule.maps_to` | string | `anime` | The category it gives. |
+| `anime_rule.applies_to` | `movie`, `tv`, `both` | `tv` | The media types it covers. |
+| `genre_mapping.tmdb_movies`, `.tmdb_tv`, `.tvdb` | map of genre id → category | `{}` | The category of a genre, per provider. |
+| `genre_mapping.default_movies_category` | string | `movies` | The fallback when no movie genre matches. |
+| `genre_mapping.default_tv_category` | string | `tv_shows` | The fallback when no show genre matches. |
+
+The category ids and the move rules each family follows are in [`storage.md`](storage.md#move-rules-dispatch).
+
+### `patterns.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `staging_dirs[].id` | int 0–999 | required | The numeric prefix of the folder; unique. |
+| `staging_dirs[].name` | string | required | A kebab-case label; the folder is `<id as 3 digits>-<NAME IN CAPITALS>`. |
+| `staging_dirs[].file_type` | string | none | The file type this folder receives (`movie`, `tvshow`, …). |
+| `staging_dirs[].role` | `ingest` | none | Exactly one entry must carry `ingest`: the entry point of new downloads. |
+
+### `encoding.json5` — the library's preferences
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `library.video.preferred_codec` | string | `hevc` | The target codec for recommendations. |
+| `library.video.fallback_codecs` | list | `["av1"]` | Codecs accepted without a flag. |
+| `library.video.rejected_codecs` | list | `["mpeg2", "mpeg4"]` | Codecs always flagged. |
+| `library.video.preferred_resolution` | string | `1080p` | The target resolution label. |
+| `library.video.max_size_movie_gb` | float | 4.0 | The largest movie file wanted. |
+| `library.video.max_size_episode_gb` | float | 2.0 | The largest episode file wanted. |
+| `library.audio.profile_priority` | list | `["multi", "vf", "vostfr", "vo"]` | The order of preference of audio profiles. |
+| `library.subtitles.required_languages` | list | `["fra"]` | Languages that must be present, as ISO 639-2/T codes (`fra`, `eng`, `jpn`; not `fre`). |
+| `library.encoding_rules[]` | list | `[]` | Overrides for specific media. |
+| `library.encoding_rules[].criteria.genre`, `.title` | string | none | Case-insensitive substring to match. |
+| `library.encoding_rules[].criteria.tmdb_id` | string | none | An exact TMDB id. At least one criterion is required. |
+| `library.encoding_rules[].resolution`, `.codec` | string | none | The override; none leaves the preference as it is. |
+| `library.encoding_rules[].max_size_gb` | float | none | The size override. |
+
+### `scraper.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scraper.language` | string | `fr-FR` | The primary metadata language, in TMDB's BCP-47 form (TVDB calls are mapped to its 3-letter codes). |
+| `scraper.fallback_language` | string | `en-US` | Used when `language` has no translation. |
+| `scraper.prefer_local_title` | bool | true | Prefer the title in the configured language over the API match's. |
+| `scraper.episode_default_name` | string | `Episode` | The prefix of the synthetic title of an episode the provider lacks (`Episode 8`). |
+| `scraper.artwork_language` | string | `en` | The preferred artwork language (ISO 639-1). |
+| `ingest.min_ratio` | float | 0.0 | The seeding ratio a completed torrent needs to be ingested; below it, it stays in the client. 0 disables the threshold. |
+| `ingest.force_copy` | bool | false | Always copy, never move, so the client's payload is always preserved. Off, ingest copies while the torrent seeds or a seed obligation lives, and moves otherwise. |
+| `sort.verify_seed_pure` | bool | false | The sort step also skips any staging item matching a torrent the triage leaves alone (`seed-pure`), as a defence in depth behind the always-on ingest skip. |
+| `fuzzy_match.min_length_ratio` | float (0, 1] | 0.67 | `len(shorter) / len(longer)` under which two titles are rejected before scoring. |
+| `fuzzy_match.short_title_length` | int | 10 | The processed length at or below which a title is short. |
+| `fuzzy_match.short_title_threshold` | float | 95.0 | The WRatio score a short title needs. |
+| `fuzzy_match.long_title_threshold` | float | 90.0 | The WRatio score a longer title needs. |
+
+`process_clean.verify_seed_pure` is a model field reserved and not enforced; it has no overlay and stays `false`.
+
+### `thresholds.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `thresholds.min_free_space_staging_gb` | int | 20 | The free space the staging disk needs before ingest. |
+| `thresholds.min_free_space_disk_gb` | float | 100 | The free space a storage disk needs before dispatch files onto it. |
+| `thresholds.circuit_breaker_threshold` | int | 5 | Consecutive errors that open an API client's circuit breaker. |
+| `thresholds.circuit_breaker_cooldown` | int | 300 | Seconds before an open breaker lets a call through ([`pipeline-internals.md`](pipeline-internals.md#circuit-breaker)). |
+
+### `trailers.json5`
+
+The trailer step is off by default. Every key of the `trailers` section (languages, the search query, the file filters, the
+retry schedule, the circuit breakers, the YouTube quota, the `yt-dlp` options, the step's duration cap, the seasons and the
+library check) is documented with its default in [`trailers.md`](trailers.md#configuration).
+
+### `indexer.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `indexer.db_path` | path | derived | The library database; derived as `paths.data_dir / library[-<env>].db`. It must not sit on an external or macFUSE mount. |
+| `indexer.scan.budget_seconds` | int | 1800 | The hard time cap of a scan run. |
+| `indexer.scan.checkpoint_every_n_files` | int | 100 | A checkpoint is written every N files. |
+| `indexer.scan.max_workers_total` | int | 4 | The scan's parallel workers. |
+| `indexer.scan.n_strikes_for_softdelete` | int | 3 | Missed scans before a file is soft-deleted. |
+| `indexer.scan.read_rate_mb_per_sec` | float | none | An I/O throttle; none is unlimited. |
+| `indexer.scan.drop_indexes_during_full_scan` | bool | true | Drop and rebuild the non-primary indexes around a full cold scan. |
+| `indexer.scan.paranoia_window_seconds` | int | 86400 | The look-back of the quick mode's paranoia branch. |
+| `indexer.drift.merkle_delta_freeze_threshold` | float | 0.5 | A scan halts when the Merkle delta exceeds this fraction (a bulk restore); 1.0 disables the freeze. |
+| `indexer.spotlight.use_when_available` | bool | true | Delegate change detection to Spotlight where it exists. |
+| `indexer.log.deleted_item_retention_days` | int | 365 | Days a deletion tombstone is kept before the hard purge. |
+| `indexer.post_dispatch_maintenance.enabled` | bool | true | Run the index maintenance automatically after a dispatch. |
+
+The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.md) and [`storage.md`](storage.md#scan-budgets).
+
+### `acquire.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `acquire.db_path` | path | derived | The acquisition database (`paths.data_dir / acquire[-<env>].db`). A WAL-unsafe filesystem is refused. |
+| `acquire.cadence.tiers[]` | list | Hot / Warm / Cold | The search cadence by age of a wanted item. |
+| `acquire.cadence.tiers[].max_age_hours` | int | required | The age up to which the tier applies, ascending. |
+| `acquire.cadence.tiers[].interval_minutes` | int | required | The minutes between two searches in this tier. |
+| `acquire.cadence.cutoff_days` | int | 30 | The age at which a wanted item is abandoned; it must exceed the last tier's age in days. |
+| `acquire.bandwidth.per_torrent_down`, `.per_torrent_up` | bytes/s, or a string such as `"5MB"` | none | Per-torrent caps. Zero is refused: it is not the "unlimited" sentinel. |
+| `acquire.bandwidth.global_down`, `.global_up` | bytes/s | none | Caps applied to the client as a whole; none leaves the client's own setting alone. |
+
+### `metadata.json5` and `providers.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `metadata.providers.<name>.enabled` | bool | true | Switches a metadata provider (`tmdb`, `tvdb`, `omdb`, `imdb`, `rotten_tomatoes`, `trakt`). The template enables TMDB and TVDB only. |
+| `metadata.priorities.<use>` | map name → int | `{}` | The order of the providers for `movie_scraping`, `series_scraping`, `episode_scraping`, `recommendations` and `notations`; lower wins. |
+| `metadata.defaults.language`, `.fallback_language`, `.prefer_local_title` | string, string, bool | `fr-FR`, `en-US`, true | The language defaults of the providers. |
+| `metadata.episode_scraping_policy.lock_to_series_provider` | bool | true | An episode is scraped from the provider that owns the series. |
+| `metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched` | bool | false | Rename an episode no provider matched to a synthetic title. |
+| `metadata.season_pack_policy.enabled` | bool | true | Recognise season packs by name. |
+| `metadata.season_pack_policy.markers` | list of string | the template's | The name markers of a pack (`integrale`, `complete`, `coffret`, …). |
+| `providers.<Capability>` | map name → int > 0 | `{}` | The provider registry's chain, per capability: `Searchable`, `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher`, `RatingProvider`, `ArtworkProvider`, `KeywordProvider`, `VideoProvider`, `RecommendationProvider`, `IDValidator`. Lower is tried first. An unknown section is refused. |
+
+IMDb and Rotten Tomatoes feed ratings and id validation only; they never scrape a title. How the registry resolves a
+capability is [`architecture.md`](architecture.md#provider-registry). A locked capability (artwork, keywords, videos) is
+served only by a provider that owns the match's id.
+
+### `torrent.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `torrent.active` | string | `""` | The client used: `qbittorrent` or `transmission`. |
+| `torrent.clients.<name>.enabled` | bool | true | Whether the client is configured. |
+| `torrent.clients.<name>.host` | string | `localhost` | The client's host. |
+| `torrent.clients.<name>.port` | int | 8080 | The client's port (9091 for Transmission in the template). |
+| `torrent.clients.<name>.scope` | object | none | The part of a **shared** client this instance owns (a sandbox environment): `category`, `download_root`, `instance_tags` (default `["tm-preprod"]`; `seed-pure` and `seed-only` are refused there) and the deprecated `v0_seed_pure` (default true). |
+| `torrent.clients.<name>.production_scope` | object | none | Production's share of a client it shares with sandboxes: the whole client less their categories. `sandbox_categories` (required) and `instance_tags` (default `["tm-prod"]`). Refused in `staging` and `dev`, and beside `scope`. v1's processes refuse to start in `prod` on a client without it. |
+| `torrent.clients.<name>.sandbox_categories` | list | `()` | On an unscoped instance only: the sandboxes' categories, whose hashes it refuses to grab. Refused on a scoped instance. |
+
+How the scopes keep the environments apart is [`operations.md`](operations.md#the-three-environments).
+
+### `tracker.json5` and `ranking.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `tracker.providers.<name>.enabled` | bool | false | Switches a tracker (`c411`, `draupnirr`, `v3x`, `digitalcore`). It stays inactive until its gating credential is also present. |
+| `tracker.providers.<name>.cross_seed` | bool | false | Whether the tracker takes part in cross-seeding. |
+| `tracker.providers.<name>.accepts_uploads` | bool | false | Opt-in: the operator uploads to this tracker. |
+| `tracker.providers.<name>.economy.target_ratio` | float | required | The ratio the seeding loop works toward; at least `min_ratio`. |
+| `tracker.providers.<name>.economy.min_ratio` | float | 1.0 | The deletion floor. |
+| `tracker.providers.<name>.economy.min_seed_time` | duration | required | `"72h"` and the like (`s`, `m`, `h`, `d`, `w`), or integer seconds. |
+| `tracker.providers.<name>.economy.hit_and_run_grace` | duration | 0 | The grace after a download before a hit-and-run counts. |
+| `tracker.providers.<name>.economy.alert_threshold` | float or null | 1.2 | A ratio alert under this value; null switches it off. Absent applies 1.2, also with no economy block. |
+| `tracker.priority` | list | `[]` | The order the trackers are searched and preferred. |
+| `tracker.priority_by_media_type` | map `movie`/`tv` → list | `{}` | A different order for one media type. |
+| `tracker.max_total_results` | int | 50 | The results kept across all trackers. |
+| `tracker.max_per_tracker` | int | 30 | The results kept per tracker. |
+| `tracker.timeout_per_tracker` | seconds | 15 | The time each tracker has to answer a search. |
+| `ranking.criteria[]` | list | the template's | The scoring of a result. Each criterion: `field` (`resolution`, `codec`, `format`, `audio`, `language`, `source`, `seeders`, `size`, `provider`), `weight` (default 1.0) and either `values` (a token → score map) or `thresholds` (`[{at, score}]`, with `prefer: higher` or `lower`). Sizes accept strings such as `"5GB"`. |
+| `ranking.bonuses.freeleech`, `.silverleech` | int | 10, 5 | Added when a result is freeleech or silverleech. |
+| `ranking.min_seeders` | int | 1 | A release with fewer seeders is excluded. |
+| `ranking.size_thresholds_by_type` | map `movie`/`episode`/`season` → thresholds | none | Replaces the `size` criterion's thresholds for that kind of wanted item; its `prefer` still applies. |
+
+The seeding obligations the economy block carries, and how the application reads them, are in
+[`config-overlay-layout.md`](config-overlay-layout.md#the-tracker-economy-block).
+
+### `notify.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `notify.healthchecks.enabled` | bool | false | Switch the Healthchecks dead-man's-switch: a pipeline run pings `HEALTHCHECK_URL` at its start, on success and on failure; the pings are fail-soft. |
+| `push.fcm.web.api_key`, `.auth_domain`, `.project_id`, `.messaging_sender_id`, `.app_id`, `.vapid_key` | string | none | The web push's Firebase client values and VAPID key. All public (they ship in the interface's bundle): none is a secret. Empty: the interface cannot obtain a push token. |
+
+### `watch_seed.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `cross_seed.enabled` | bool | false | The kill-switch of the whole cross-seeding engine (per completion and sweep). |
+| `cross_seed.max_searches_per_day` | int | 250 | The daily quota; one unit is one torrent's search, whatever the number of trackers. The day is the local calendar day. |
+| `cross_seed.min_delay_between_searches_s` | seconds | 30 | The throttle between two searches, shared by every process. |
+| `cross_seed.exclude_recent_search_days` | int | 3 | A torrent searched within this many days is skipped. |
+| `cross_seed.verify_timeout_s` | seconds | 900 | How long to wait for the client to recheck an injected cross-seed; a check still running at the deadline rejects it (`verify_timeout`), one finished under 100 % is rejected at once (`recheck_failed`). |
+| `watch.enabled` | bool | false | The supervisor's watcher: fires a run when downloads complete. |
+| `watch.poll_interval_s` | seconds | 60 | The seconds between two watcher polls. |
+| `watch.debounce_s` | seconds | 60 | The grace delay, counted only while nothing is downloading; a new download resets it. |
+| `watch.safety_net_hours` | hours | 24 | With no successful run for this long, a safety-net run fires regardless of the debounce. |
+
+### `pipeline.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `pipeline.tunnels.enabled` | bool | false | Tunnels replace the batch run: one release is carried from its completion to its Plex match. Off, the batch path stays the pipeline. |
+| `pipeline.tunnels.max_parallel` | int ≥ 1 | 2 | How many tunnels run at once; the others wait. |
+| `pipeline.tunnels.settle_s` | seconds | `watch.debounce_s` | How long a completed release stays still before its tunnel starts. |
+
+### `schedules.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `schedules.enabled` | bool | false | The switch of the whole scheduler: the supervisor fires the jobs only while it is on. |
+| `schedules.jobs.<id>.enabled` | bool | the environment's default | Switches one job. |
+| `schedules.jobs.<id>.cron` | string | the environment's default | A five-field cron, in the machine's local time. |
+
+The job ids, their default cadence per environment and which of them are heavy are in
+[`operations.md`](operations.md#scheduling).
+
+### `web.json5`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `web.enabled` | bool | true | The kill-switch of the web server: off, `personalscraper web` exits at once. |
+| `web.host` | string | `127.0.0.1` | The bind address; the reverse proxy reaches it there. |
+| `web.port` | int | 8710 | The TCP port. Each environment has its own ([`operations.md`](operations.md#the-three-environments)). |
+| `web.redis_url` | string | `redis://127.0.0.1:6379/0` | The Redis that relays the events to the interface. |
+| `web.stream_key` | string | `personalscraper:events` | The Redis stream's key; each environment needs its own, and `staging` refuses the default. |
+| `web.stream_maxlen` | int | 10000 | The entries the stream keeps. |
+| `web.session_idle_days` | int > 0 | 30 | A session ends after this many days unused; each use renews it. |
+| `web.session_ttl_hours` | int | 720 | The lifetime of the legacy (v0) session cookie; v1 uses `session_idle_days`. |
+| `web.cookie_secure` | bool | true | The session cookie carries the `Secure` flag (HTTPS only). |
+| `web.dev_mode` | bool | false | Allow the web to boot without a built interface (a Vite dev proxy). |
+| `web.plex_forward_url` | string | none | Where plex.tv sends the sign-in window once the person confirms: the interface's public address. Configuration only, never derived from a request. `web` refuses to start without it under `prod` and `staging`. |

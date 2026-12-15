@@ -11,7 +11,7 @@
   watch: {
     enabled: false,
     // poll_interval_s: 60,
-    // debounce_s: 900,
+    // debounce_s: 60,
     // safety_net_hours: 24,
   },
 }

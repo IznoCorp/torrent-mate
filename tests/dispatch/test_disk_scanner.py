@@ -63,7 +63,7 @@ class TestGetDiskStatus:
         The only mount point is ``/``: the disk's volume was never mounted, yet its
         folder exists on the system disk.
 
-        Design: docs/production/storage.md#mounted-means-a-mounted-volume
+        Design: docs/reference/storage.md#mounted-means-a-mounted-volume
         Contract: A disk whose folder exists but whose volume is not mounted
         (only ``/`` is a mount point above it) reports ``is_mounted`` False.
         """
@@ -79,7 +79,7 @@ class TestGetDiskStatus:
     def test_tmp_folder_is_not_mounted_on_real_mount_table(self, tmp_path: Path) -> None:
         """With the real mount reading, a folder on the root device is not mounted.
 
-        Design: docs/production/storage.md#mounted-means-a-mounted-volume
+        Design: docs/reference/storage.md#mounted-means-a-mounted-volume
         Contract: Reading the real mount table, a folder on the root device
         is not a mounted disk.
         """

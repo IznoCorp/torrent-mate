@@ -1,0 +1,172 @@
+# Pipeline Internals
+
+The circuit breaker, the step contract, the fast-skip rules, how dispatch moves a folder and how verify judges it.
+The module map and the processes around the pipeline are in [`architecture.md`](architecture.md).
+
+## Circuit Breaker
+
+`core/circuit.py`. It sits **above** tenacity: tenacity retries a transient error (a 429, one timeout), the breaker
+detects a durable outage.
+
+- Trip: a number of consecutive 5xx, timeouts or connection errors opens the circuit for a cooldown. The default policy
+  is 5 failures and 300 seconds (`CircuitPolicy`); the notification provider's is 10 and 60 seconds.
+- Only 5xx, timeouts and connection errors count: never a 429 (tenacity's) nor a 4xx (a client error that retrying
+  later does not mend).
+- States: `CLOSED`, then `OPEN` after the failures, `HALF_OPEN` when the cooldown has elapsed, which lets one test call
+  through: a success closes it, a failure reopens it.
+- `guard()` is the check-then-raise (`CircuitOpenError`) the clients call, in place of `can_proceed()` plus a
+  hand-built exception.
+- Every breaker is built with an `EventBus` and emits `CircuitBreakerOpened`, `CircuitBreakerClosed` and
+  `CircuitBreakerHalfOpened`; the `correlation_id` of the run in progress is captured when the event is built. The HTTP
+  transport (`api/transport/_http.py`) owns two breakers per provider, the search circuit and a `<provider>-download`
+  circuit, so a download's 5xx never opens the search circuit.
+
+## Step Contracts
+
+The orchestrator (`pipeline.py`) runs `PipelineStep` objects (`pipeline_protocol.py`): a `name` and a call taking one
+immutable `StepContext` (`app`, `run_id`, `dry_run`, `interactive`, `verbose`, `upstream`, `extras`) and returning a
+`StepReport`, or a `(StepReport, extras)` pair. The nine production steps are registered in
+`pipeline_steps.DEFAULT_STEPS`, with their `StepSpec` in `STEP_SPECS`: `critical` (a crash aborts the run: ingest and
+sort), `extras_key` (verify hands its verified paths on as `"verified"`), `skip_when` (dispatch is skipped when nothing
+passed verify) and the typed payload class. Tests may pass plain callables through `step_overrides`;
+`apply_step_overrides` wraps each in a `LegacyCallableStep`.
+
+A `StepReport` carries the counters, the `details` lines the CLI and the HTML report render, the coded reasons
+(`StepReason`, one code and its parameters per item: the reasons leave the wire as codes, and the interface words them),
+and `details_payload`, the typed payload. `reports.STEP_REPORT_CONTRACT` maps the nine step names to their `*Details`
+dataclass and `validate_details_payload` refuses a report whose payload is not the declared one.
+
+## Fast-Skip (idempotence)
+
+The steps are idempotent: running again over what is already processed changes nothing. Two of them also decide cheaply
+that there is nothing to do.
+
+### Scrape fast-skip
+
+`scraper/run.py` checks before opening any provider: `_has_unscraped_items()` walks the staged movie and show
+folders, and `_needs_repair()` looks for structural repairs. When every folder holds a complete NFO and its essential
+artwork (the poster and the landscape) and no repair is due, the step returns an empty report and logs
+`scrape_fast_skip`. A folder with a valid NFO but missing artwork is not skipped: only its artwork is downloaded again,
+with no new match. An `OSError` while checking repairs counts as « repair needed », so a doubt never skips.
+
+### Clean fast-skip
+
+`process/run.py` calls `_has_polluted_folders()` on the movie and show category folders of the staging area
+(`process/reclean.py`). When no folder name is still polluted (`is_title_polluted`), the re-clean is skipped. The dedup
+runs anyway: it is a light fuzzy comparison.
+
+## Dispatch
+
+Dispatch files the verified staged folders on the disks. The rules of what replaces, what merges and which disk is
+chosen are in [`storage.md`](storage.md); this section is the machinery.
+
+### Layout
+
+`dispatch/dispatcher.py` is the `Dispatcher`; `run.py` is the step runner; `_movie.py` and `_tv.py` hold the replace and
+the merge; `_item.py` holds the template both share (`_dispatch_item`, parameterised by a `DispatchSpec`); `_transfer.py`
+holds rsync, the size verification and the removal primitives; `_identity.py` the identity guard; `disk_scanner.py` the
+disks' status; `media_index.py` the index write-through; `crash_recovery.py` the orphan sweep; `post_maintenance.py` the
+maintenance after a move; `events.py` the `ItemDispatched` event.
+
+### rsync flags
+
+The flags come from the destination's `FilesystemCapability`; an NTFS-via-macFUSE or unknown volume gets `-a --no-perms
+--no-owner --no-group --no-times --omit-dir-times --inplace --partial --exclude=.DS_Store --exclude=._*`. The table and
+the reasons are in [`storage.md`](storage.md#capability-table).
+
+### Staging→commit pattern
+
+- **New medium (`_move_new`).** rsync to a hidden stage, `<disk>/.tmp_dispatch_<len>_<category>_<name>`, which sits
+  beside the category folders (never inside one: a library section scans a category folder, and a stage inside it was
+  once indexed as a title), on the destination's volume so that the commit is one atomic `os.rename`. A stage left by an
+  interrupted attempt is resumed, not deleted: rsync runs with `--append-verify` and `--delete`, a file longer than its
+  source is dropped first, so no file of another version reaches the media folder. After the rename the sizes are verified
+  against the source (`verify_transfer`: each source file exists at the destination with the same size); only then the
+  source folder is removed. A failed verification removes the destination.
+- **Movie replace (`_movie.replace`).** Three phases: the new copy is written to `.tmp_replace_new_*`; the swap parks the
+  original as `.tmp_replace_old_*` and renames the new copy into place, restoring the original if that fails; the
+  cleanup removes the parked original and the source, and only warns if it fails, the replace being complete. After a
+  crash in the swap the parked copy may be the only copy of the original, so the orphan sweep never removes the
+  `.tmp_replace_*` folders.
+- **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
+  name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
+  destination's copy under another name goes to the backup. Then rsync runs with `--backup --backup-dir=.merge_backup/`
+  inside the destination, and on any failure `restore_merge_backup` puts the originals back one file at a time, going on
+  past an individual error. The backup is removed once the merge is verified; the orphan sweep removes a left one.
+- **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
+  destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
+  still requires to be seeded is not destroyed), refuses a positive identity conflict, transfers with the family's
+  strategy, writes the index and the outbox through, and emits `ItemDispatched`. A destruction (an overwrite, a purge) is
+  journalled once in the destructive journal, by the template, from the strategy's `TransferOutcome`.
+- **The identity guard.** A destructive overwrite is permitted only after a check by provider id: the right film by its
+  id, not by its name. `_identity.py` compares the staged NFO's ids with the NFO already on the disk (the movie's
+  `<title>.nfo`; the show's `tvshow.nfo`, TVDB first) and blocks on a **positive** mismatch only: a provider present on
+  both sides whose ids differ. When a side has no verifiable id (a folder scraped before NFOs existed) the check
+  **fails open**, since it cannot prove the folders differ, and logs the absence.
+- **Locks.** The batch dispatch runs under `pipeline.lock`. A tunnel's dispatch (a filing started from the interface)
+  holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
+  so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The
+  lock order is in [`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease).
+- **Crash recovery.** `crash_recovery.py` owns the single orphan sweep: `.tmp_dispatch_*` stages and their older
+  `_tmp_dispatch_*` form, `.merge_backup/` snapshots, `.ingest_tmp_*` copy stages and a stale torrent-client lockout
+  file. A standalone `personalscraper dispatch` runs it itself; in a full run the pipeline's boot-time recovery owns it.
+
+### Disk selection
+
+`conf.resolver.pick_disk_for()` considers only mounted disks that accept the category (« mounted »: the volume is a real
+mount point, not a folder on the system disk: `is_mounted`, see [`storage.md`](storage.md#mounted-means-a-mounted-volume))
+and have the room. If no disk has both, the item is skipped with an INFO log, and a reason code says the disk is full.
+
+### Standalone invocation
+
+`personalscraper dispatch` runs verify first to obtain the dispatchable list: there is no separate scan of the staging
+area. `--no-post-maintenance` skips the index maintenance that follows a move.
+
+## Verify
+
+`verify/` judges each staged folder before dispatch. Its checks are registered in a `CheckRegistry`
+(`verify/checks/registry.py`) keyed by stage and name, run in the explicit order of its `_ORDER` table, and each returns
+`CheckResult`s of severity `ERROR` (blocks the folder) or `WARNING`. Two stages exist: `STAGING` (the enforce step,
+post-sort, pre-scrape, read-only) and `DISPATCH` (the verify step, post-scrape, which may fix or block).
+
+- Movie `nfo_ids`: both a TMDB and an IMDB id are required for a pass. One missing is a WARNING (the check fails and does
+  not block); both missing is an ERROR (blocks).
+- TV show `nfo_ids`: a TVDB or a TMDB id is required (IMDB is not).
+- The other checks cover the files present, the naming, the NFOs and their ids, the artwork, the season structure, the
+  episode naming and NFOs, empty folders, the category, duplicate videos and NTFS-safe names; `personalscraper verify
+  --list-checks` prints the catalogue, and `--check <name>` runs one.
+
+## Event Bus
+
+The pipeline broadcasts its lifecycle and each item's progress through an in-process typed bus
+(`personalscraper.core.event_bus.EventBus`), the sole emit substrate: there is no parallel callback channel. The wiring,
+the event catalogue, the subscriber recipes, the boundary-only `AppContext` rule, the `current_correlation_id` convention
+and the serialisation contract are in [`event-bus.md`](event-bus.md); the emit sites of `Pipeline._run_step` go through
+the API it documents.
+
+---
+
+## Behavioral nuances
+
+Choices that have caused confusion. Do not change the behaviour without changing this section.
+
+### ENFORCE `.DS_Store` cleanup scope
+
+The enforce step's sanitiser deletes `.DS_Store` files (and AppleDouble `._*` files) **per item only**: inside the show
+or movie folder being enforced. It does not sweep disks. For a disk-wide cleanup (Plex and Kodi compatibility) run
+`personalscraper library-clean`: it walks every storage disk and removes `.DS_Store`, `.actors/`, empty folders and the
+other configured junk, never a media file. The split exists because enforce runs before dispatch, on staging items only,
+and does not know the storage disks, while `library-clean` works on permanent storage only.
+
+### Scrape counters
+
+The step's success count and the per-section log counters have different denominators.
+
+- The **step report** counts as a success every outcome that left the folder complete: a fresh scrape (`scraped`), an
+  `artwork_recovered` (the NFO was valid, the artwork was fetched again) and a `repaired` (the NFO fixed in place
+  without querying a provider).
+- The **per-section log lines** (`movies_done`, `tvshows_done`, field `scraped`) count only `action == scraped`: the
+  fresh provider queries that wrote or replaced an NFO from scratch.
+
+So the step's success count is greater than the sum of the sections' `scraped` by the number of repairs and artwork
+recoveries, which is normal. The first number tells a throughput, the second an API use; unifying them would hide one.

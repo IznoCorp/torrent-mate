@@ -1,0 +1,199 @@
+# Storage Reference
+
+The permanent disks: how they are configured, how dispatch chooses one, how the filesystem a disk carries changes the
+transfer and the scan, and how to rebuild the index of a disk.
+
+## Storage Disks
+
+The disks are configuration, never code: `config/disks.json5` lists them, and every disk names the categories it
+accepts. Nothing in the code knows a disk's name, its size or its brand.
+
+```json5
+{
+  disks: [
+    {
+      id: "drive_a", // the label every command and every index row uses
+      path: "/path/to/drive_a", // the mount point, or a folder under it
+      categories: ["movies", "tv_shows", "anime", "audiobooks"],
+      // fs_type: "hfsplus", // optional override of the detected filesystem, see below
+    },
+  ],
+}
+```
+
+- A category is one of the eleven built-in ids (`movies`, `movies_animation`, `movies_documentary`, `tv_shows`,
+  `tv_shows_animation`, `tv_shows_documentary`, `anime`, `audiobooks`, `standup`, `theater`, `tv_programs`) or a custom
+  id declared in `config/categories.json5`, which also carries each category's folder name on the disks.
+- A category may sit on several disks; a disk may take several categories.
+- Paths may contain spaces: quote them in a shell. The macOS file system is case-insensitive: rename a file whose case
+  changes in two steps.
+- `personalscraper info` prints each disk with its mount state and free space.
+
+## Move Rules (dispatch)
+
+- **Movies** (category ids `movies`, `movies_animation`, `movies_documentary`, `standup`, `theater`): when a folder
+  for the same title already exists on a disk, **replace it** with the staged version.
+- **TV shows** (`tv_shows`, `tv_shows_animation`, `tv_shows_documentary`, `anime`, `tv_programs`): when a folder
+  already exists, **merge** the new episode files into it, replacing the episodes that exist.
+- **New media** (no folder on any disk): move to the eligible disk with the **most free space**.
+
+**Matching an existing folder.** « Already exists » is resolved against the index (`library.db`) in three passes:
+(1) the exact normalised folder name; (2) the **canonical provider id**: the staged item's NFO id (`<uniqueid>`: TVDB for
+shows, TMDB for movies, the same provider-family separation as scraping) against the on-disk entry's
+`external_ids_json`; (3) a fuzzy name. The id pass sits between exact and fuzzy so a title already on disk under another
+folder name (a localised title, a wrong year, such as `Rick et Morty (2006)` and `Rick and Morty (2013)`, both TVDB
+`275274`) is recognised as the same item and merged or replaced into its existing folder, not filed as a duplicate. The
+on-disk folder keeps its own name. An item whose `external_ids_json` is empty falls through to the fuzzy pass; the id pass
+never overrides an exact-name hit and never crosses provider families.
+
+## Disk Space Threshold
+
+```
+free_space_gb >= max(min_free_gb, item_size_gb * 1.5)
+```
+
+`conf.resolver.pick_disk_for()` selects the target disk for a new item. A disk is eligible only when it is mounted (see
+[Mounted means a mounted volume](#mounted-means-a-mounted-volume)), accepts the item's category and satisfies the
+formula: the 1.5 factor leaves room for rsync's temporary and partial files, and `min_free_gb` is an absolute floor.
+`get_disk_status()` returns a `DiskStatus` with the free space. Movie and TV routing is inline in the dispatcher:
+`dispatch_movie()` replaces, `dispatch_tvshow()` merges.
+
+## Filesystem capability layer
+
+The transfer and the scan adapt to the filesystem of each disk through a `FilesystemCapability` strategy table
+(`personalscraper/indexer/_fs_capability.py`). The same `resolve_capability(path, fs_type_override)` is read by the
+transfer layer (`dispatch/_transfer.py`) and by the indexer's scanner, so a disk's filesystem is honoured the same way
+end to end. An explicit `fs_type` in `disks.json5` wins and skips the probe; otherwise the type is detected with
+`probe_mount`; an unmounted path or a non-Darwin host falls back to the restrictive `unknown` entry.
+
+### Mounted means a mounted volume
+
+A disk's `path` is usually a folder under `/Volumes/`. When the volume is not mounted (after a reboot, a failed mount) a
+folder of that path can still exist on the system disk, so `path.exists()` does not say « mounted ».
+`is_mounted(path)` (`personalscraper/core/sqlite/_fs_probe.py`) is true only when the path exists and its nearest mount
+point, read live with `os.path.ismount`, is not `/`. Every place that means « the disk is there » goes through it: the
+disk status, the dispatcher's existing-copy scan, the media index, the indexer's item stage, the library audit, the
+disk cleaner, the tunnels' arrivals, the System page, the configuration load warning. It is read live, unlike
+`probe_mount`, whose `mount` output is cached for the process. The crash-recovery sweep is the one place that does not
+use it: its roots include the staging folder, which may legitimately live on the system disk.
+
+### The probe
+
+One cached `probe_mount(path)` (`core/sqlite/_fs_probe.py`; `indexer/_fs_probe.py` re-exports it) reads `mount` once
+per process, with a 10 second timeout. `canonical_fs_type` matches the NTFS-via-macFUSE driver tokens by substring
+(`ufsd_ntfs`, `fuse_osxfuse`, `osxfuse`, `macfuse`, `ntfs`, `fuse-t`).
+
+### Capability table
+
+| fs_type | rsync extra flags | Unix perms | Apple metadata | NTFS name check | ctime in tier-1 | mtime granularity |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ntfs_macfuse` | `--no-perms --no-owner --no-group --no-times --omit-dir-times` | blocked | excluded | yes | yes | exact (1 ns) |
+| `unknown` | the same as `ntfs_macfuse` (restrictive fallback) | blocked | excluded | yes | yes | exact (1 ns) |
+| `apfs` | none beyond `-a --inplace --partial` | allowed | allowed | no | yes | exact (1 ns) |
+| `hfsplus` | none beyond `-a --inplace --partial` | allowed | allowed | no | yes | 1 s |
+| `exfat` | `--exclude=.DS_Store --exclude=._*` | allowed | excluded | no | no (no ctime) | 2 s |
+| `ext4` | none beyond `-a --inplace --partial` | allowed | allowed | no | yes | exact (1 ns) |
+
+`unknown` must equal `ntfs_macfuse`: a permissive default on an unrecognised filesystem could write Unix permissions or
+AppleDouble files to a real NTFS disk. The complete `ntfs_macfuse` prefix is pinned in `_fs_capability.py::_NTFS_RSYNC_FLAGS`
+and by a golden test (`tests/dispatch/test_transfer_argv.py`):
+
+```
+-a --no-perms --no-owner --no-group --no-times --omit-dir-times --inplace --partial --exclude=.DS_Store --exclude=._*
+```
+
+The flags that the table lists as perms and times are only part of it: the AppleDouble excludes apply to every
+filesystem marked « excluded » (`ntfs_macfuse`, `unknown`, `exfat`).
+
+**The drift comparison follows the capability.** The tier-1 comparison of the scanner (`fingerprint.normalize_tier1`,
+`round_mtime_ns`, used by the `quick` and `incremental` modes) drops ctime on `exfat` and floors mtime to the
+granularity of the filesystem. The same bucketing governs the gates of those modes: the Merkle root short-circuit, the
+`compute_merkle_delta` bulk-change freeze guard (`DiskBulkChangeDetected`) and the dir-mtime subtree skip, so sub-bucket
+jitter on a coarse filesystem cannot defeat the short-circuit nor trip the freeze on a healthy disk. For `ntfs_macfuse`,
+`apfs` and `ext4` the bucketing is the identity. Every other consumer of a stored Merkle root buckets through the same
+helper (`_build_disk_fingerprints`): the `library-doctor` drift check and the `library-repair` rewrite, so a stored root
+is never compared against a raw recomputation.
+
+### Operator override
+
+To force a type, for instance when a driver token is not recognised, set `fs_type` on the disk in
+`config/disks.json5` (`"hfsplus"` unlocks Unix permissions and disables the NTFS name check). Without it, the type is
+detected.
+
+### NTFS via macFUSE
+
+A disk that probes as `ntfs_macfuse` has these constraints, each already handled by the table above:
+
+- **No Unix permissions.** `chmod`, `chown` and `chgrp` are no-ops or fail with `EPERM`; every file reads
+  `rwxrwxrwx`. `rsync -a` would fail on times and permissions, hence `--no-perms --no-owner --no-group`.
+- **Deletion failures are metadata failures.** `os.chmod()` before a retry has no effect: a failure on `.actors/` or
+  `.DS_Store` is an NTFS metadata problem, not a permission problem.
+- **Mount flags.** At the start of a scan the indexer checks the flags of the mount and emits the warning
+  `indexer.disk.mount_flags_missing` when one is absent; a missing flag degrades I/O or lets macOS inject metadata
+  files, and never aborts the scan: `noatime` (without it each sequential read of a scan writes back to the NTFS
+  journal), `noappledouble` (no `._<name>` sidecar files), `noapplexattr` (no extended attributes stored in the volume),
+  `defer_permissions` (unprivileged access without a SUID helper), `allow_other` (a daemon running as another user, such
+  as Plex, can read the mount). `nodiratime` is Linux-only: `noatime` covers both on Darwin.
+- **Ghost entries.** A deleted entry can linger in a directory listing; `library-ghost-audit` lists them and
+  `library-retire-ghost-items` retires the index rows ([`indexer.md`](indexer.md#ghost-items)).
+
+## Scan budgets
+
+A full scan reads every file header of every disk, so it is bounded in time and resumable. `--budget <seconds>` on
+`library-index` (or `indexer.scan.budget_seconds` in `config/indexer.json5`, 1800 by default) caps one run: when it is
+spent the scanner writes a checkpoint and exits, and the next run resumes from it. `--no-budget` lifts the cap for a
+run that must finish. The scheduled scans are jobs of the supervisor's catalogue (`app/schedulers/jobs.py`, marked
+`heavy`: never two at once).
+
+- `--mode quick` (Merkle short-circuit and dir-mtime skip) is the cheap, frequent scan; `--mode incremental` reads only
+  what changed; `--mode full` walks every file and is kept for maintenance windows; `--mode enrich` reads the streams of
+  the files not yet enriched; `--mode verify` re-stats every indexed file and escalates mismatches to the repair queue
+  without soft-deleting.
+- The I/O of a scan is shaped by `indexer.scan.max_workers_total` (2 by default, capped by the number of mounted disks)
+  and `indexer.scan.read_rate_mb_per_sec` (80 by default; `null` is unlimited): the reader charges each video's whole
+  size to that shared limit, so the limit, not the disks, sets the pace of the enrichment.
+- Measure before you plan: the duration of a pass depends on the disks, the bus and the library. `scan_run` rows in
+  `library.db` and `library-status` hold the durations of the earlier passes.
+
+## Indexer cold-rebuild playbook
+
+Use it after: `library.db` is corrupt (`library-status` fails with `IndexerCorruptError`); a disk was replaced and its
+volume identity changed; the database was lost with the data folder; an unclean unmount left the index inconsistent with
+the disks.
+
+The database is `library.db` in `paths.data_dir`, with the environment's suffix outside production
+(`library-staging.db`, `library-dev.db`); `indexer.db_path` overrides it.
+
+**Quick path.**
+
+```bash
+# Quarantine the existing database and rescan from scratch.
+personalscraper library-index --rebuild
+personalscraper library-status
+```
+
+The quarantined database is renamed `<db_path>.corrupt-<unix_ts>`.
+
+**Manual path**, if `--rebuild` itself fails: move the database aside, run `personalscraper library-index --mode full`,
+then `personalscraper library-status`.
+
+**After a rebuild**, relink the files the scan left without a release (`media_file` rows whose `release_id` is NULL):
+`personalscraper library-relink --apply` (without `--apply` it only reports), then check the index with
+`personalscraper library-doctor`. Dispatch's post-maintenance runs the same relink after a move.
+
+**One disk.** When only one disk changed, scope the scan: `personalscraper library-index --mode full --disk <id>`
+(forces `max_workers=1`, so a neighbouring disk sees no parallel I/O). If the old row still holds a stale volume
+identity, the scanner logs `indexer.disk.uuid_changed` and updates it; no manual SQL. Add `--budget <seconds>` to cap a
+session; the next invocation resumes from the checkpoint.
+
+To rotate cold rebuilds over several disks, do one at a time: unmount the others to spare the bus, rebuild, read
+`library-status` (the generation advanced, `unreachable_strikes` is back to 0, the run's `scan_run.status` is `ok`),
+then move to the next.
+
+## Memory pressure during scans
+
+A scan reads many file headers. Reads bypass the file cache where they can (`F_NOCACHE` on the oshash and xxh3-partial
+paths in `fingerprint.py`, no prefetch hint in `mediainfo.py`), yet some growth under « Cached Files » in Activity Monitor
+is normal and reclaimable. Distinguish it from a leak with `vm_stat`, `memory_pressure` and `top -l 1 -o mem`: growth
+under « Wired », or against the macFUSE process itself, means the driver leaks and a remount is needed. The settings that
+bound the pressure are `max_workers_total` and `read_rate_mb_per_sec` above.

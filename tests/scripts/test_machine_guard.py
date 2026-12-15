@@ -445,7 +445,7 @@ def test_ps_and_lsof_are_bounded_and_a_hung_one_reads_as_nothing(monkeypatch: py
 def test_the_guard_runs_from_a_stdlib_copy_declared_in_no_ecosystem() -> None:
     """B-703: the guard's PM2 entry ran from the prod clone, which holds no guard before v1.
 
-    It runs from a copy in `~/.local/bin` (docs/production/maintenance.md), so it
+    It runs from a copy in `~/.local/bin` (docs/reference/maintenance.md), so it
     may import the standard library only, and `ecosystem.config.js` declares it nowhere.
     """
     imported: set[str] = set()

@@ -1,6 +1,6 @@
 {
   "feature": "indexer",
-  "design": "docs/production/indexer.md",
+  "design": "docs/reference/indexer.md",
   "sections": {
     "ghost-items": {
       "tests": [
@@ -58,36 +58,6 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "scheduled-jobs-pm2",
-      "category": "documentation_only",
-      "reason": "PM2 cutover (watch-seed 0.39.0) — operator scheduling documentation, no in-repo behavior to contract-test; the watcher daemon itself is covered by tests/integration/acquire/test_watcher_loop.py.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "weekly-enrich-pass-sunday-0430",
-      "category": "documentation_only",
-      "reason": "PM2 cutover (watch-seed 0.39.0) — operator scheduling documentation, no in-repo behavior to contract-test; the watcher daemon itself is covered by tests/integration/acquire/test_watcher_loop.py.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "weekly-backfill-ids-sunday-0500",
-      "category": "documentation_only",
-      "reason": "PM2 cutover (watch-seed 0.39.0) — operator scheduling documentation, no in-repo behavior to contract-test; the watcher daemon itself is covered by tests/integration/acquire/test_watcher_loop.py.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "legacy-agents-decommissioned",
-      "category": "documentation_only",
-      "reason": "PM2 cutover (watch-seed 0.39.0) — operator scheduling documentation, no in-repo behavior to contract-test; the watcher daemon itself is covered by tests/integration/acquire/test_watcher_loop.py.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "monitoring-cron-jobs",
-      "category": "documentation_only",
-      "reason": "PM2 cutover (watch-seed 0.39.0) — operator scheduling documentation, no in-repo behavior to contract-test; the watcher daemon itself is covered by tests/integration/acquire/test_watcher_loop.py.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "disk-swap-edge-case-merkle-delta-freeze",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
@@ -118,12 +88,6 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "full-fresh-rebuild-all-disks",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "indexer-reference",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
@@ -148,31 +112,13 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "per-disk-rotation-avoiding-usb-saturation",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "query-language",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
       "expires": "2028-05-08"
     },
     {
-      "anchor": "quick-nightly-scan-0330-every-day",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "repair-queue",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "rotating-full-scan-monthu-by-disk",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
       "expires": "2028-05-08"
@@ -188,12 +134,6 @@
       "category": "documentation_only",
       "reason": "lib-fold 0.19.0 — reference table for the ScanMode.full item stage (build_item_row / upsert_item_with_attrs / scan_and_stage_dir / _ensure_disk_row). Those functions are covered by tests/indexer/scanner/_modes/test_item_stage*.py and the characterization golden; the doc section is a reference table, not a single-function contract.",
       "expires": "2028-06-01"
-    },
-    {
-      "anchor": "single-disk-rebuild---rebuild-flag",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
     },
     {
       "anchor": "stale-lock",
@@ -226,34 +166,10 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "uninstalling-a-job",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "weekly-enrich-pass-sunday-0400",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "hard-delete-exceptions-sh-4-audit--2026-05-23",
-      "category": "documentation_only",
-      "reason": "Audit justification for hard-delete sites (item_repo.delete + remove_by_id) — design rationale, not a behavior contract.",
-      "expires": "2028-05-08"
-    },
-    {
       "anchor": "state-machine-media_file-lifecycle",
       "category": "documentation_only",
       "reason": "State machine diagram for media_file lifecycle — reference documentation, not a standalone automated contract.",
       "expires": "2028-05-08"
-    },
-    {
-      "anchor": "cli-wiring",
-      "category": "documentation_only",
-      "reason": "Phase 24 (registry docs rollout) — reference section covering CLI wiring for the indexer. Not a behavior reachable from a single public function. Promote to a contract test if regressions surface.",
-      "expires": "2028-05-28"
     },
     {
       "anchor": "failure-semantics",
@@ -278,6 +194,18 @@
       "category": "documentation_only",
       "reason": "Phase 24 (registry docs rollout) — reference section covering what backfill_ids does with the registry. Promote to a contract test if regressions surface.",
       "expires": "2028-05-28"
+    },
+    {
+      "anchor": "hard-delete-exceptions",
+      "category": "documentation_only",
+      "reason": "Reference prose of the indexer: the behaviour it describes is held by the indexer tests.",
+      "expires": "2027-06-30"
+    },
+    {
+      "anchor": "scheduled-jobs",
+      "category": "documentation_only",
+      "reason": "Reference prose of the indexer: the behaviour it describes is held by the indexer tests.",
+      "expires": "2027-06-30"
     }
   ]
 }

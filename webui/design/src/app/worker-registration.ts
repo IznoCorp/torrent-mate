@@ -1,7 +1,7 @@
 // The service worker's registration, and the discipline that keeps a cached
 // shell from becoming a stale one (L11, MODEL.md § 2 Part 13).
 //
-// THE DISCIPLINE IS PRODUCTION'S, AND IT IS PROVED (`web-ui.md` § PWA): a check
+// THE DISCIPLINE IS PRODUCTION'S, AND IT IS PROVED (`docs/production/web-ui.md@a50cf558d` § PWA): a check
 // on load, on `visibilitychange` and every 15 minutes; the served build compared
 // against the built one; a new worker asked to take over, and ONE reload. Two
 // things change here, and the second was got WRONG the first time.
