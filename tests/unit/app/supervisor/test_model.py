@@ -468,6 +468,14 @@ class TestKindsAndLanes:
 class TestWhatEachKindCarries:
     """A maintenance request carries an action; a job carries a scheduled job or an action."""
 
+    def test_a_maintenance_ask_without_options_keeps_the_text_it_always_had(self) -> None:
+        """No ``options`` key: an older supervisor reads the request, and two equal asks join as before."""
+        plain = _ask_job(RunKind.MAINTENANCE, MaintenanceJob("library-clean", dry_run=False))
+        typed = _ask_job(RunKind.MAINTENANCE, MaintenanceJob("library-clean", False, (("only", "junk"),)))
+
+        assert plain.options_json == '{"action": "library-clean", "dry_run": false}'
+        assert '"options": [["only", "junk"]]' in typed.options_json
+
     @pytest.mark.parametrize(
         ("kind", "work"),
         [

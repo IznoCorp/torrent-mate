@@ -21,6 +21,7 @@ from personalscraper.app.notifications.push_events import AppStoreAccounts, AppS
 from personalscraper.app.notifications.push_memory import PushMemory
 from personalscraper.app.store.component_repository import ComponentKind, ComponentState
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import COMMAND_HOLDER
 from personalscraper.app.system import components
 from personalscraper.app.system.components import (
     ComponentWatch,
@@ -544,6 +545,24 @@ def test_the_lease_expired_the_web_emits_once_and_pushes_once_its_return_does_no
 
     assert [e.state for e in seen][3:] == [ServiceState.REACHABLE]
     assert len(push.sent) == 1
+
+
+def test_a_hand_commands_lease_is_not_the_supervisor_up(
+    store: AppStore, clock: _Clock, watch: ComponentWatch, seen: list[ServiceStateChanged]
+) -> None:
+    """A command holds the lease for its life: the supervisor's row reads offline, not reachable."""
+    lease = LeaseWatch(store, watch, clock=clock)
+    store.lease.claim(
+        1, "host", clock.now, 3600.0, lambda pid: True, holder_kind=COMMAND_HOLDER, holder_command="library-gc"
+    )
+
+    for _ in range(5):
+        lease.look()
+        clock.now += 15
+
+    assert [(e.component, e.state) for e in seen if e.component == "supervisor"] == [
+        ("supervisor", ServiceState.OFFLINE)
+    ]
 
 
 def test_a_lease_released_by_a_clean_stop_is_down(

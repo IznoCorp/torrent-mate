@@ -22,6 +22,7 @@ from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
+    COMMAND_HOLDER,
     RequestState,
     RunKind,
     RunOptions,
@@ -439,6 +440,16 @@ class TestReads:
 
         assert service.queue_view().lease_live is True
         clock.now += 61.0
+        assert service.queue_view().lease_live is False
+
+    def test_a_hand_commands_lease_is_not_a_supervisors(
+        self, service: RunService, store: AppStore, clock: _Clock
+    ) -> None:
+        """A command holding the lease starts nothing queued: the view must not say a supervisor will."""
+        assert store.lease.claim(
+            4242, "host", clock.now, 60.0, lambda pid: True, holder_kind=COMMAND_HOLDER, holder_command="library-gc"
+        )
+
         assert service.queue_view().lease_live is False
 
     def test_the_queue_view_is_read_while_another_connection_holds_the_writer_lock(

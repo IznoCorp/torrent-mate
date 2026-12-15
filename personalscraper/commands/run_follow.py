@@ -33,7 +33,6 @@ from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.model import (
-    SUPERVISOR_HOLDER,
     AcquisitionJob,
     CrossSeedJob,
     Lane,
@@ -156,7 +155,7 @@ def lease_live(config: Config) -> bool:
         SupervisorStateUnreadable: ``app.db`` exists but its lease cannot be read.
     """
     lease = read_lease(config)
-    return lease is not None and lease.holder_kind == SUPERVISOR_HOLDER and lease.live(time.time())
+    return lease is not None and lease.supervised(time.time())
 
 
 def open_services(config: Config, settings: Settings) -> AppServices:

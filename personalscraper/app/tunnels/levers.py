@@ -156,7 +156,7 @@ class PipelineLevers:
         with self._store.snapshot():
             lease = self._store.lease.read()
         watcher_enabled = self._trigger_on()
-        lease_live = lease is not None and lease.live(self._clock())
+        lease_live = lease is not None and lease.supervised(self._clock())
         return PipelineView(
             steps=_STEPS,
             state=self._state(),

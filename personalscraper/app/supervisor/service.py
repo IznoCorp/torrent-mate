@@ -436,7 +436,7 @@ class RunService:
         return QueueView(
             running=running[0] if running else None,
             queued=queued,
-            lease_live=lease is not None and lease.live(self._clock()),
+            lease_live=lease is not None and lease.supervised(self._clock()),
             acquisition_running=acquisition_running[0] if acquisition_running else None,
             acquisition_queued=acquisition_queued,
         )

@@ -752,7 +752,7 @@ class SystemReads:
         self._schedules = schedules if schedules is not None else lambda: config.schedules
 
     def _supervisor_up(self, now: float) -> bool:
-        """Whether the engine holds a live lease.
+        """Whether a supervisor holds a live lease (a hand command's is not the engine).
 
         Args:
             now: The epoch.
@@ -761,7 +761,7 @@ class SystemReads:
             ``False`` when its lease expired, was released or was never taken.
         """
         lease = self._store.lease.read()
-        return lease is not None and lease.live(now)
+        return lease is not None and lease.supervised(now)
 
     def services(self) -> tuple[ComponentFact, ...]:
         """Read this site's services.
