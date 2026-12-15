@@ -382,7 +382,7 @@ class TestDecisionEnqueue:
     def test_enqueued_item_upserted_to_db(self, tmp_path: Path) -> None:
         """Item with ``queued_for_decision`` action → row inserted in scrape_decision.
 
-        Design: docs/reference/scraping.md#batch-confidence--decision-queue-s5--scrape-arbiter
+        Design: docs/reference/scraping.md#batch-confidence--decision-queue
         Contract: When run_scrape processes a ScrapeResult with
         action='queued_for_decision', the item is upserted into the
         scrape_decision table with status='pending', all extracted fields
