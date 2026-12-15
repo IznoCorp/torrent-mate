@@ -212,7 +212,7 @@ def _season_ownership(
         The season's aired count and its missing episodes — ``missing`` is
         ``None`` on any blind spot, empty when the season is complete.
     """
-    if row.followed_id is None or row.season is None:
+    if row.season is None:
         return _SeasonOwnership(aired=0, missing=None)
     try:
         aired = store.aired.list_for_followed(row.followed_id)
@@ -357,9 +357,9 @@ def _emit_for_row(
     last_threshold = mark.last_threshold if mark is not None else 0
     completed = mark.completed_emitted if mark is not None else False
 
-    # Feed title: the follow's title when the row belongs to one, else the
-    # client's own display name — a real observation, never an invented label.
-    title = title_by_id.get(row.followed_id, "") if row.followed_id is not None else ""
+    # Feed title: the follow's title, else the client's own display name when
+    # it holds none — a real observation, never an invented label.
+    title = title_by_id.get(row.followed_id, "")
     if not title:
         title = item.name
     provider = _resolve_provider(store, row_hash)
@@ -712,7 +712,7 @@ def reconcile_wanted(
                 # the caller (subscriber / detect CLI). Surface only rows this
                 # pass ACTUALLY transitioned (mark_done returned True) so a
                 # second, idempotent pass never re-emits FilmAcquired.
-                if row.kind == "movie" and row.followed_id is not None:
+                if row.kind == "movie":
                     closed_movie_followed_ids.append(row.followed_id)
                 log.info(
                     "acquire.reconcile.closed_owned",

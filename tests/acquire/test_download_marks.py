@@ -1,4 +1,4 @@
-"""Unit tests for DownloadMarksStore (migration 014 — download_marks table, O4/D7)."""
+"""Unit tests for DownloadMarksStore (the ``download_marks`` table, O4/D7)."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._download_marks import DownloadMark, DownloadMarksStore
+from personalscraper.core.sqlite import apply_migrations
 
 _MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 
 def _setup_db(conn: sqlite3.Connection) -> None:
-    """Create the download_marks table from migration 014 SQL."""
-    sql = (_MIGRATIONS_DIR / "014_download_marks.sql").read_text(encoding="utf-8")
-    conn.executescript(sql)
+    """Build the store's schema (the baseline), of which ``download_marks`` is one table."""
+    apply_migrations(conn, _MIGRATIONS_DIR)
 
 
 @pytest.fixture

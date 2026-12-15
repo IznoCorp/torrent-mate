@@ -1,14 +1,14 @@
-"""Unit tests for ``014_tunnels.sql`` — the tunnel store (K4b P2, DESIGN § 2.2, rulings O-1 A, O-2 A).
+"""Constraints of today's ``app.db``, held on a store the baseline built (k9 P17b).
 
-Additive: six new tables, no row of an existing table touched. The migration applies on a fresh
-store and on a store one version behind, whose rows it keeps; the closed sets (state, block and closure reasons,
-``resumes``, the rung names) are CHECKed; every child row goes with its tunnel
-(``ON DELETE CASCADE``, the connection's ``foreign_keys=ON``).
+The tunnel store (014) and the history, decision and journal tables (027) used to be proved by tests that
+applied the whole chain. The chain left for ``tests/fixtures/store_chains/``; these behaviours did not: a
+closed set is CHECKed, a hash and a staging path are unique, a tunnel's children go with it. They are held
+here over the shipped scripts, so a later migration that rebuilds one of these tables without its CHECK,
+UNIQUE or CASCADE falls on them.
 """
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -26,22 +26,22 @@ _TUNNEL = (
 )
 
 
-def _scripts_up_to(tmp_path: Path, version: int) -> Path:
-    """Copy the shipped scripts numbered at or below *version* into a directory of their own.
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    """A new ``app.db`` built by the shipped scripts (the baseline).
 
     Args:
         tmp_path: The test's temporary directory.
-        version: The last migration to copy.
 
-    Returns:
-        The directory holding the copies.
+    Yields:
+        The open connection (canonical PRAGMAs, ``foreign_keys=ON``).
     """
-    scripts = tmp_path / f"scripts-{version}"
-    scripts.mkdir(exist_ok=True)
-    for script in sorted(_MIGRATIONS_DIR.glob("*.sql")):
-        if int(script.stem.split("_")[0]) <= version:
-            shutil.copy(script, scripts / script.name)
-    return scripts
+    conn = open_db(tmp_path / "app.db")
+    apply_migrations(conn, _MIGRATIONS_DIR)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def _tunnel_row(
@@ -73,61 +73,11 @@ def _tunnel_row(
     return (tunnel_id, info_hash, 7, kind, rung, state, block_reason, resumes, closure_reason, 100, 100)
 
 
-@pytest.fixture
-def store(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    """A fresh store migrated with every shipped script.
-
-    Args:
-        tmp_path: The test's temporary directory.
-
-    Yields:
-        The open connection (canonical PRAGMAs, ``foreign_keys=ON``).
-    """
-    conn = open_db(tmp_path / "app.db")
-    apply_migrations(conn, _MIGRATIONS_DIR)
-    try:
-        yield conn
-    finally:
-        conn.close()
-
-
-def test_a_fresh_store_has_the_six_tables_at_version_14(store: sqlite3.Connection) -> None:
-    """Every table exists and ``user_version`` reads 22 (the latest, 022 on top)."""
+def test_a_new_store_has_the_six_tunnel_tables(store: sqlite3.Connection) -> None:
+    """Every tunnel table exists and ``user_version`` reads the baseline's number."""
     assert store.execute("PRAGMA user_version").fetchone()[0] == 28
     names = {row[0] for row in store.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(_TABLES) <= names
-
-
-def test_the_store_before_keeps_its_rows(tmp_path: Path) -> None:
-    """Applied on the store as the scripts before it leave it, the migration touches no existing row.
-
-    Args:
-        tmp_path: The test's temporary directory.
-    """
-    conn = open_db(tmp_path / "app.db")
-    try:
-        apply_migrations(conn, _scripts_up_to(tmp_path, 13))
-        assert conn.execute("PRAGMA user_version").fetchone()[0] < 14
-        conn.execute(
-            "INSERT INTO account (id, name, email, role_id, created_at, updated_at)"
-            " VALUES ('account-1', 'Alice', 'alice@example.test', 'household', 1.0, 1.0)"
-        )
-        conn.execute(
-            "INSERT INTO suggestion_rejection (account_id, provider, provider_id, kind, rejected_at)"
-            " VALUES ('account-1', 'tmdb', '42', 'movie', 2.0)"
-        )
-        conn.commit()
-        before = {
-            table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in ("account", "suggestion_rejection")
-        }  # noqa: S608 — fixed names
-
-        apply_migrations(conn, _scripts_up_to(tmp_path, 14))
-
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
-        after = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in before}  # noqa: S608 — fixed names
-        assert after == before
-    finally:
-        conn.close()
 
 
 @pytest.mark.parametrize(
@@ -237,3 +187,112 @@ def test_the_state_and_wanted_indexes_exist(store: sqlite3.Connection) -> None:
     }
     assert ("state",) in indexed
     assert ("wanted_id",) in indexed
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> dict[str, tuple[str, int, object]]:
+    """Read a table's columns as ``name -> (type, notnull, default)``.
+
+    Args:
+        conn: The store.
+        table: A table name.
+
+    Returns:
+        The columns.
+    """
+    return {row[1]: (row[2], row[3], row[4]) for row in conn.execute(f"PRAGMA table_info('{table}')")}  # noqa: S608
+
+
+def test_the_run_uid_is_unique(store: sqlite3.Connection) -> None:
+    """Two rows of one run are refused: the writers' ``INSERT OR IGNORE`` relies on it."""
+    insert = "INSERT INTO pipeline_run (run_uid, trigger, started_at) VALUES ('same', 'cli', 1)"
+    store.execute(insert)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.execute(insert)
+
+
+def test_the_partial_index_over_open_runs_backs_the_open_run_probe(store: sqlite3.Connection) -> None:
+    """The index is partial (``ended_at IS NULL``) and the planner uses it for the open-run probe."""
+    row = store.execute(
+        "SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_pipeline_run_open_command'"
+    ).fetchone()
+    assert row is not None
+    assert row[0] == "pipeline_run"
+    assert "WHERE ended_at IS NULL" in row[1]
+
+    plan = " ".join(
+        str(part)
+        for line in store.execute(
+            "EXPLAIN QUERY PLAN SELECT id FROM pipeline_run WHERE command = ? AND ended_at IS NULL", ("grab",)
+        )
+        for part in line
+    )
+    assert "idx_pipeline_run_open_command" in plan
+
+
+def test_scrape_decision_columns_and_index(store: sqlite3.Connection) -> None:
+    """The decision queue keeps its columns, its unique staging path and its status index."""
+    columns = _columns(store, "scrape_decision")
+
+    assert columns["staging_path"][:2] == ("TEXT", 1)
+    assert columns["status"] == ("TEXT", 1, "'pending'")
+    assert columns["extracted_year"][:2] == ("INTEGER", 0)
+    assert columns["created_at"][:2] == ("REAL", 1)
+    assert columns["resolved_at"][:2] == ("REAL", 0)
+    assert columns["settled_by"][:2] == ("TEXT", 0)
+    assert store.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_scrape_decision_status'"
+    ).fetchall() == [("idx_scrape_decision_status",)]
+
+
+_DECISION = (
+    'INSERT INTO scrape_decision (staging_path, media_kind, extracted_title, "trigger", candidates_json,'
+    " created_at, updated_at, settled_by) VALUES (?, 'movie', 'T', 'ambiguous', '[]', 1, 1, ?)"
+)
+
+
+@pytest.mark.parametrize("settler", ["operator", "engine", None])
+def test_a_decision_is_settled_by_an_operator_an_engine_or_nobody(
+    store: sqlite3.Connection, settler: str | None
+) -> None:
+    """``settled_by`` takes ``operator``, ``engine`` or NULL.
+
+    Args:
+        store: The head store.
+        settler: A value the column takes.
+    """
+    store.execute(_DECISION, ("/staging/a", settler))
+
+    assert store.execute("SELECT settled_by FROM scrape_decision").fetchall() == [(settler,)]
+
+
+@pytest.mark.parametrize("settler", ["robot", "", "Operator"])
+def test_any_other_settler_is_refused(store: sqlite3.Connection, settler: str) -> None:
+    """Any other value is refused by the CHECK.
+
+    Args:
+        store: The head store.
+        settler: An unknown settler.
+    """
+    with pytest.raises(sqlite3.IntegrityError):
+        store.execute(_DECISION, ("/staging/a", settler))
+
+
+def test_the_staging_path_of_a_decision_is_unique(store: sqlite3.Connection) -> None:
+    """One decision per folder: the writer's ``ON CONFLICT(staging_path)`` relies on it."""
+    store.execute(_DECISION, ("/staging/a", None))
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.execute(_DECISION, ("/staging/a", None))
+
+
+def test_destructive_op_columns_and_index(store: sqlite3.Connection) -> None:
+    """The journal keeps its six columns and its date index; every line is appended, none is unique."""
+    assert set(_columns(store, "destructive_op")) == {"id", "ts", "op", "path", "actor", "detail", "run_uid"}
+    assert store.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_destructive_op_ts'"
+    ).fetchall() == [("idx_destructive_op_ts",)]
+    line = "INSERT INTO destructive_op (ts, op, path, actor) VALUES (1.0, 'delete', '/p', 'a')"
+    store.execute(line)
+    store.execute(line)
+    assert store.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0] == 2

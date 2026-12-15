@@ -19,6 +19,7 @@ from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.cli import app
 from personalscraper.core.identity import MediaRef
+from tests._follows import seeded
 from tests.conftest import make_cli_runner
 
 runner = make_cli_runner()
@@ -64,10 +65,10 @@ def test_requeue_sends_grabbed_wanted_row_to_pending(test_config: Any, tmp_path:
     acquire_db = tmp_path / "acquire.db"
     cfg = _cfg_with_acquire(test_config, acquire_db)
 
-    store = build_acquire_store(cfg.acquire)
+    store = seeded(build_acquire_store(cfg.acquire))
     try:
         wid = store.wanted.add(
-            WantedItem(media_ref=MediaRef(tmdb_id=27205), kind="movie", status="pending", enqueued_at=1)
+            WantedItem(media_ref=MediaRef(tmdb_id=27205), kind="movie", status="pending", enqueued_at=1, followed_id=1)
         )
         store.wanted.mark_grabbed(wid, "grabHASH")
         store.provenance.upsert_grab(
@@ -186,9 +187,11 @@ def test_requeue_dry_run_does_not_touch_wanted(test_config: Any, tmp_path: Path)
     """--dry-run previews without transitioning the wanted row."""
     acquire_db = tmp_path / "acquire.db"
     cfg = _cfg_with_acquire(test_config, acquire_db)
-    store = build_acquire_store(cfg.acquire)
+    store = seeded(build_acquire_store(cfg.acquire))
     try:
-        wid = store.wanted.add(WantedItem(media_ref=MediaRef(tmdb_id=1), kind="movie", status="pending", enqueued_at=1))
+        wid = store.wanted.add(
+            WantedItem(media_ref=MediaRef(tmdb_id=1), kind="movie", status="pending", enqueued_at=1, followed_id=1)
+        )
         store.wanted.mark_grabbed(wid, "h")
         store.provenance.upsert_grab("h", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
     finally:

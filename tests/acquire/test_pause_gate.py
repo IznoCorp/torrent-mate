@@ -3,7 +3,8 @@
 The operator's ruling: « un suivi en pause n'est plus ni cherché ni téléchargé ; ses épisodes en
 attente restent en attente et repartent à la reprise ». The gate sits in the queue both passes
 share, BEFORE the ``limit``, so a capped pass counts takeable rows only. A paused follow's rows
-keep their status untouched; a row with no follow is unaffected.
+keep their status untouched. A REMOVED follow (``removed_at`` set, ``active = 0``) is gated the same way
+(k9 P17b: a follow is marked removed, never deleted under its closed rows).
 """
 
 from __future__ import annotations
@@ -66,12 +67,12 @@ def _follow(store: ConcreteAcquireStore, tvdb_id: int, *, active: bool = True) -
     return fid
 
 
-def _row(store: ConcreteAcquireStore, fid: int | None, tvdb_id: int, episode: int, *, status: str = "pending") -> int:
+def _row(store: ConcreteAcquireStore, fid: int, tvdb_id: int, episode: int, *, status: str = "pending") -> int:
     """Insert an episode ``wanted`` row in the given status, the way the search pass leaves it.
 
     Args:
         store: The acquire store.
-        fid: The owning follow's rowid, or ``None`` for a follow-less row.
+        fid: The owning follow's rowid.
         tvdb_id: The row's TVDB id.
         episode: The episode number.
         status: ``pending`` or ``available``.
@@ -187,19 +188,6 @@ def test_grab_pass_takes_the_row_again_once_the_follow_resumes(store: ConcreteAc
     assert _status(store, wid) == "grabbed"
 
 
-def test_grab_pass_ignores_a_paused_follow_for_a_follow_less_row(store: ConcreteAcquireStore) -> None:
-    """A row with no follow is taken as before, next to a paused follow's skipped one."""
-    paused = _follow(store, 11, active=False)
-    _row(store, paused, 11, 1, status="available")
-    free = _row(store, None, 12, 1, status="available")
-    orch = _orchestrator()
-
-    summary = _service(store, orch).run()
-
-    assert [c.args[0].id for c in orch.grab.call_args_list] == [free]
-    assert (summary.grabbed, summary.skipped) == (1, 1)
-
-
 def test_grab_pass_cap_counts_takeable_rows_only(store: ConcreteAcquireStore) -> None:
     """``limit=1`` whose first row is a paused follow's takes the next row: the gate is before the cap."""
     paused = _follow(store, 11, active=False)
@@ -271,19 +259,6 @@ def test_search_pass_takes_the_row_again_once_the_follow_resumes(store: Concrete
     assert [c.args[0].id for c in orch.search.call_args_list] == [wid]
 
 
-def test_search_pass_ignores_a_paused_follow_for_a_follow_less_row(store: ConcreteAcquireStore) -> None:
-    """A row with no follow is searched as before, next to a paused follow's skipped one."""
-    paused = _follow(store, 11, active=False)
-    _row(store, paused, 11, 1)
-    free = _row(store, None, 12, 1)
-    orch = _orchestrator()
-
-    summary = _service(store, orch).run_search()
-
-    assert [c.args[0].id for c in orch.search.call_args_list] == [free]
-    assert summary.skipped == 1
-
-
 def test_search_pass_cap_counts_takeable_rows_only(store: ConcreteAcquireStore) -> None:
     """``limit=1`` whose first row is a paused follow's searches the next row."""
     paused = _follow(store, 11, active=False)
@@ -350,3 +325,97 @@ def test_search_dry_run_preview_leaves_out_a_paused_follows_rows(store: Concrete
     text = out.getvalue()
     assert "tvdb_id=12" in text
     assert "tvdb_id=11" not in text
+
+
+# --- a removed follow (k9 P17b) -----------------------------------------------
+
+
+def _closed_row(store: ConcreteAcquireStore, fid: int, tvdb_id: int, status: str = "done") -> int:
+    """Insert an episode row already closed (its torrent landed), under a follow.
+
+    Args:
+        store: The acquire store.
+        fid: The owning follow's rowid.
+        tvdb_id: The row's TVDB id.
+        status: The closed status.
+
+    Returns:
+        The row's rowid.
+    """
+    return store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=tvdb_id),
+            kind="episode",
+            status=status,  # type: ignore[arg-type]
+            enqueued_at=_ENQUEUED_AT,
+            followed_id=fid,
+            season=1,
+            episode=9,
+        )
+    )
+
+
+def test_removing_a_follow_keeps_its_closed_rows_under_it_and_marks_it_removed(store: ConcreteAcquireStore) -> None:
+    """The queued rows go, the closed one keeps its follow, which stays as a removed row (no orphan)."""
+    fid = _follow(store, 11)
+    queued = _row(store, fid, 11, 1)
+    closed = _closed_row(store, fid, 11)
+
+    store.follow.delete(fid)
+
+    assert store.wanted.get(queued) is None
+    kept = store.wanted.get(closed)
+    assert kept is not None and kept.followed_id == fid
+    removed = store.follow.get(fid)
+    assert removed is not None and removed.removed_at is not None and removed.active is False
+
+
+def test_removing_a_follow_with_no_closed_row_deletes_it(store: ConcreteAcquireStore) -> None:
+    """Nothing is left to keep a follow for: it goes, as before."""
+    fid = _follow(store, 11)
+    _row(store, fid, 11, 1)
+
+    store.follow.delete(fid)
+
+    assert store.follow.get(fid) is None
+
+
+def test_a_removed_follow_is_not_listed_as_followed(store: ConcreteAcquireStore) -> None:
+    """The lists a pass or a card reads leave a removed follow out; ``list_all`` (titles by id) keeps it."""
+    kept = _follow(store, 12)
+    gone = _follow(store, 11)
+    _closed_row(store, gone, 11)
+
+    store.follow.delete(gone)
+
+    assert [f.id for f in store.follow.list_active()] == [kept]
+    assert store.follow.list_requests() == []
+    assert [f.id for f in store.follow.list_all()] == sorted([gone, kept])
+
+
+def test_the_passes_pick_no_row_of_a_removed_follow(store: ConcreteAcquireStore) -> None:
+    """A removed follow whose rows were left open (an app removal keeps them) is neither searched nor grabbed."""
+    fid = _follow(store, 11)
+    pending = _row(store, fid, 11, 1)
+    available = _row(store, fid, 11, 2, status="available")
+    assert store.follow.mark_removed(fid, now=_PINNED_NOW)
+    orch = _orchestrator()
+
+    searched = _service(store, orch).run_search()
+    grabbed = _service(store, orch).run()
+
+    orch.search.assert_not_called()
+    orch.grab.assert_not_called()
+    assert (searched.skipped, grabbed.skipped) == (1, 1)
+    assert (_status(store, pending), _status(store, available)) == ("pending", "available")
+
+
+def test_the_follow_a_row_belongs_to_is_never_deleted_under_it(store: ConcreteAcquireStore) -> None:
+    """The foreign key refuses what ``delete`` no longer does: a hard delete under a closed row."""
+    import sqlite3
+
+    fid = _follow(store, 11)
+    _closed_row(store, fid, 11)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store._ensure_open().execute("DELETE FROM followed_series WHERE id = ?", (fid,))

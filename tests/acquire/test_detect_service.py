@@ -149,9 +149,80 @@ def test_detect_service_movie_owned_retires_and_emits(store: ConcreteAcquireStor
     follow = store.follow.get(fid)
     # REMOVED, not paused: deactivating wrote the same state as « Mettre en
     # pause », so an acquired film and one the operator set aside were the
-    # same row (operator report 2026-08-08).
-    assert follow is None, "an acquired film leaves the follows"
+    # same row (operator report 2026-08-08). Its closed wanted row keeps its
+    # follow (k9 P17b: ``wanted.followed_id`` is NOT NULL), so the follow stays
+    # as a removed row and leaves every list of the follows.
+    assert follow is not None and follow.removed_at is not None, "an acquired film leaves the follows"
+    assert follow.active is False
+    assert store.follow.list_active() == []
     assert len(films) == 1 and films[0].followed_id == fid
+
+
+def test_detect_service_follows_again_a_film_acquired_then_gone(store: ConcreteAcquireStore) -> None:
+    """Following a film again, after its acquisition closed the first follow, wants it again.
+
+    The acquisition leaves the follow as a REMOVED row holding the closed (``done``) wanted row
+    (k9 P17b). Following the film again revives that row (``add`` clears ``removed_at``); the closed
+    row is history, so the dedup must not read it as « already wanted » and skip the film for good —
+    before 038 the removal nulled the row's follow, and the new follow found nothing.
+    """
+    ref = MediaRef(tmdb_id=1184918)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Le Robot sauvage", added_at=1, kind="movie"))
+    wid = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
+    store.wanted.mark_grabbed(wid, "abcd1234")
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        _service(store, _StubOwnership({ref}), EventBus()).run(
+            series=None, dry_run=False, today=date(2024, 1, 1), now=100
+        )
+    removed = store.follow.get(fid)
+    assert removed is not None and removed.removed_at is not None
+
+    again = store.follow.add(FollowedSeries(media_ref=ref, title="Le Robot sauvage", added_at=200, kind="movie"))
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        result = _service(store, _StubOwnership(set()), EventBus()).run(
+            series=None, dry_run=False, today=date(2024, 1, 1), now=300
+        )
+
+    assert again == fid, "the same medium is the same row"
+    revived = store.follow.get(fid)
+    assert revived is not None and revived.removed_at is None and revived.active is True
+    assert [a.outcome for a in result.actions] == [DetectOutcome.ENQUEUED]
+    rows = [r for r in store.wanted.list_pending() if r.followed_id == fid]
+    assert len(rows) == 1 and rows[0].enqueued_at == 300
+    done = store.wanted.get(wid)
+    assert done is not None and done.status == "done", "the closed row is history and stays"
+
+
+class _FailingOwnership:
+    """Ownership stub whose library cannot be read: ``owns`` raises."""
+
+    def owns(self, media_ref: MediaRef, **_: object) -> bool:
+        raise OSError("library store unavailable")
+
+
+def test_detect_service_keeps_a_done_film_row_as_a_duplicate_when_ownership_cannot_answer(
+    store: ConcreteAcquireStore,
+) -> None:
+    """With the library unreadable, a ``done`` row may be the file it holds: the film is not enqueued again.
+
+    A grab or search reconcile closes the row (``done``) without retiring the follow; the next detect then
+    reads ownership. If that read raises, the row is the only proof the film was acquired.
+    """
+    ref = MediaRef(tmdb_id=1184918)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Le Robot sauvage", added_at=1, kind="movie"))
+    wid = store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
+    store.wanted.mark_grabbed(wid, "abcd1234")
+    assert store.wanted.mark_done(wid)
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs([])):
+        result = _service(store, _FailingOwnership(), EventBus()).run(  # type: ignore[arg-type]
+            series=None, dry_run=False, today=date(2024, 1, 1), now=300
+        )
+
+    assert [a.outcome for a in result.actions] == [DetectOutcome.SKIPPED_DUP]
+    assert store.wanted.list_pending() == []
+    follow = store.follow.get(fid)
+    assert follow is not None and follow.active is True and follow.removed_at is None
 
 
 def test_detect_service_replaces_an_owned_film_when_authorised(store: ConcreteAcquireStore) -> None:

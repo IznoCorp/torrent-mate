@@ -102,7 +102,6 @@ def fall_back_to_episodes(
         distinguishable in the journal.
     """
     assert item.id is not None  # ensured by the callers' SELECTs
-    assert item.followed_id is not None
     assert item.season is not None
     season_wanted_id = item.id
     followed_id = item.followed_id
@@ -152,7 +151,6 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
     Returns:
         How many episode rows this call created.
     """
-    assert item.followed_id is not None
     assert item.season is not None
     open_statuses = tuple(sorted(OPEN_WANTED_STATUSES))
     reenqueued = 0
@@ -200,9 +198,9 @@ def remint_absorbed_episodes(store: AcquireStore, item: WantedItem, *, now: int)
         now: Unix epoch seconds, stamped on the re-enqueued rows.
 
     Returns:
-        How many episode rows were created (0 for a non-season or follow-less row).
+        How many episode rows were created (0 for a non-season row).
     """
-    if item.kind != "season" or item.id is None or item.followed_id is None or item.season is None:
+    if item.kind != "season" or item.id is None or item.season is None:
         return 0
     absorbed = sorted(
         {

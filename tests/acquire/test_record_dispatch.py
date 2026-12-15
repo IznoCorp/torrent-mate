@@ -33,6 +33,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 from tests.fixtures.torrent_scope import SCOPE
 
 # A representative per-tracker economy: c411, 72h min seed, ratio floor 1.0.
@@ -644,6 +645,7 @@ def test_record_dispatch_never_closes_wanted_row(store: ConcreteAcquireStore, tm
             enqueued_at=1_750_000_000,
             season=3,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
     store.wanted.mark_grabbed(wanted_id, "ABC123DEF456")
@@ -677,6 +679,7 @@ def test_record_dispatch_no_correlation_leaves_wanted_untouched(store: ConcreteA
             enqueued_at=1_750_000_000,
             season=3,
             episode=2,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
     store.wanted.mark_grabbed(wanted_id, "feedface")

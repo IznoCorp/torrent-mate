@@ -42,6 +42,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 _HASH = "beef" * 10
 _CUTOFF_DAYS = 30
@@ -72,6 +73,7 @@ def _available_row(store: ConcreteAcquireStore, *, enqueued_at: int | None = Non
             kind="movie",
             status="pending",
             enqueued_at=enqueued_at if enqueued_at is not None else int(time.time()),
+            followed_id=follow_of(store, MediaRef(tvdb_id=42), "movie"),
         )
     )
     store.wanted.record_search_outcome(rowid, "available", 3)

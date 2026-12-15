@@ -8,7 +8,6 @@ the confirmation delay. Fake client, real store over a tmp ``acquire.db``.
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,9 +24,6 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.core.sqlite import apply_migrations
-
-_MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 _FLOOR_S = 259_200  # 72 h, C411's seed-time floor
 _NOW = 1_800_000_000
@@ -387,33 +383,6 @@ def test_a_confirmed_release_lets_the_delete_authority_allow_the_path(
 
 
 # -- 8: the migration ------------------------------------------------------------------------
-
-
-def test_migration_025_adds_absent_since_and_keeps_rows(tmp_path: Path) -> None:
-    """On a database at version 24, migration 025 adds the column and keeps every row."""
-    old_dir = tmp_path / "migrations24"
-    old_dir.mkdir()
-    for script in _MIGRATIONS_DIR.glob("*.sql"):
-        if int(script.name.split("_", 1)[0]) <= 24:
-            shutil.copy(script, old_dir / script.name)
-    conn = sqlite3.connect(tmp_path / "old.db")
-    try:
-        apply_migrations(conn, old_dir)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 24
-        conn.execute(
-            "INSERT INTO seed_obligation (info_hash, source_tracker, min_seed_time_s, min_ratio, added_at) "
-            "VALUES ('aaaa', 'c411', 259200, 1.0, 5)"
-        )
-        conn.commit()
-        assert "absent_since" not in {r[1] for r in conn.execute("PRAGMA table_info(seed_obligation)")}
-
-        apply_migrations(conn, _MIGRATIONS_DIR)
-
-        assert conn.execute("PRAGMA user_version").fetchone()[0] >= 25
-        assert "absent_since" in {r[1] for r in conn.execute("PRAGMA table_info(seed_obligation)")}
-        assert conn.execute("SELECT info_hash, absent_since FROM seed_obligation").fetchall() == [("aaaa", None)]
-    finally:
-        conn.close()
 
 
 # -- scoped client: an obligation whose torrent sits in another category is not ours to judge ------

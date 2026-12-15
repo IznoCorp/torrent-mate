@@ -41,24 +41,20 @@ class SeasonRecovery:
         """
         self._store = store
 
-    def covering(self, followed_id: int | None, season: int | None) -> WantedItem | None:
+    def covering(self, followed_id: int, season: int | None) -> WantedItem | None:
         """Return the open season wanted covering this follow's season, if any.
-
-        A follow-less row is never covered: the store matches ``followed_id IS NULL`` across every
-        follow-less row, so a season row with no follow would otherwise cover the episodes of an
-        unrelated medium.
 
         The follow's season rows are read whole (a handful per follow) and the open one picked
         here, so the rule « open » is :data:`OPEN_WANTED_STATUSES` and nothing else.
 
         Args:
-            followed_id: The follow the episode belongs to, or ``None``.
+            followed_id: The follow the episode belongs to.
             season: The episode's season number, or ``None``.
 
         Returns:
             The oldest open season row of that follow and season, or ``None``.
         """
-        if followed_id is None or season is None:
+        if season is None:
             return None
         for row in self._store.wanted.list_for_followed(followed_id, kind="season"):
             if row.season == season and row.status in OPEN_WANTED_STATUSES:

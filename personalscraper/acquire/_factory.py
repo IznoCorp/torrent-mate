@@ -170,42 +170,35 @@ def build_acquire_context(
         # Follow D3 title resolver: the canonical series/movie title was resolved
         # + stored on the followed_series row at `follow add`, so the grab query
         # can be "{title} SxxEyy" (title-based trackers match that, not the bare
-        # provider ID). Standalone items (no followed_id) resolve to None → the
-        # query falls back to the ID. Store-backed keeps acquire/ self-contained
-        # (no metadata-registry import at grab time).
+        # provider ID). Store-backed keeps acquire/ self-contained (no
+        # metadata-registry import at grab time).
         def _title_resolver(item: WantedItem) -> str | None:
-            if item.followed_id is None:
-                return None
             row = store.follow.get(item.followed_id)
             return row.title if row is not None else None
 
         # Follow year resolver (#28): the followed_series row carries the release
         # year chosen at `follow add`, which disambiguates an ambiguous movie
         # title ("Wicker" → every "Wicker*" film). Store-backed like the title
-        # resolver; None for standalone items or a missing row.
+        # resolver.  None for a missing row.
         def _year_resolver(item: WantedItem) -> int | None:
-            if item.followed_id is None:
-                return None
             row = store.follow.get(item.followed_id)
             return row.year if row is not None else None
 
         # Original-title resolver (#435): the followed_series row carries the
         # movie's original-language title (captured at add / detect backfill),
         # so the identity filter accepts releases named in the original
-        # language. Store-backed like the title resolver; None for standalone
-        # items, a missing row, or an un-healed follow.
+        # language. Store-backed like the title resolver; None for a missing row
+        # or an un-healed follow.
         def _original_title_resolver(item: WantedItem) -> str | None:
-            if item.followed_id is None:
-                return None
             row = store.follow.get(item.followed_id)
             return row.original_title if row is not None else None
 
         # Season-pack coverage resolver (review F4): the number of aired
         # episodes for a season item's season, from the aired catalog cache.
-        # None for standalone items or an empty cache — filter_to_season then
+        # None for an empty cache — filter_to_season then
         # rejects episode-marker releases conservatively.
         def _episode_count_resolver(item: WantedItem) -> int | None:
-            if item.followed_id is None or item.season is None:
+            if item.season is None:
                 return None
             aired = store.aired.list_for_followed(item.followed_id)
             return len([r for r in aired if r.season == item.season]) or None
@@ -213,9 +206,9 @@ def build_acquire_context(
         # Season-year resolver (prod audit 2026-12-12): the years a release of
         # the item's season may carry, from the aired catalog cache, so the
         # identity filters drop a release of another season. None for
-        # standalone items or an empty cache — the year is then unchecked.
+        # an empty cache — the year is then unchecked.
         def _season_years_resolver(item: WantedItem) -> tuple[int, int] | None:
-            if item.followed_id is None or item.season is None:
+            if item.season is None:
                 return None
             return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
 
@@ -328,8 +321,6 @@ def build_search_service(
     # Follow D3 title resolver: same pattern as the factory — resolves the
     # followed-series title so tracker queries are "{title} SxxEyy", not a bare ID.
     def _title_resolver(item: WantedItem) -> str | None:
-        if item.followed_id is None:
-            return None
         row = store.follow.get(item.followed_id)
         return row.title if row is not None else None
 
@@ -338,8 +329,6 @@ def build_search_service(
     # filter_to_movie year-disabled) while the grab pass, correctly year-wired,
     # disagrees. Both feed the same _search_chain, so the wiring must match.
     def _year_resolver(item: WantedItem) -> int | None:
-        if item.followed_id is None:
-            return None
         row = store.follow.get(item.followed_id)
         return row.year if row is not None else None
 
@@ -347,7 +336,7 @@ def build_search_service(
     # so the search pass verdict and the grab never diverge on what counts as
     # « the season ».
     def _episode_count_resolver(item: WantedItem) -> int | None:
-        if item.followed_id is None or item.season is None:
+        if item.season is None:
             return None
         aired = store.aired.list_for_followed(item.followed_id)
         return len([r for r in aired if r.season == item.season]) or None
@@ -357,8 +346,6 @@ def build_search_service(
     # as « the movie » (a cross-language release must not read as available
     # to one pass and all_filtered to the other).
     def _original_title_resolver(item: WantedItem) -> str | None:
-        if item.followed_id is None:
-            return None
         row = store.follow.get(item.followed_id)
         return row.original_title if row is not None else None
 

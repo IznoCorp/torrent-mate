@@ -201,17 +201,12 @@ class SearchPassMixin(PassGatesMixin):
             from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
 
             # F4 — verify pack coverage against the aired-episode count; an
-            # empty cache (or a standalone item) yields None and the filter
-            # rejects episode-marker releases conservatively. The same cache
-            # gives the season's year window: a pack of another season must
-            # not spawn a season wanted (prod audit 2026-12-12).
-            expected_count: int | None = None
-            year_window: tuple[int, int] | None = None
-            if current.followed_id is not None:
-                expected_count = len(self._aired_episodes_for_season(current.followed_id, current.season)) or None
-                year_window = season_year_window(
-                    self._store.aired.list_for_followed(current.followed_id), current.season
-                )
+            # empty cache yields None and the filter rejects episode-marker
+            # releases conservatively. The same cache gives the season's year
+            # window: a pack of another season must not spawn a season wanted
+            # (prod audit 2026-12-12).
+            expected_count = len(self._aired_episodes_for_season(current.followed_id, current.season)) or None
+            year_window = season_year_window(self._store.aired.list_for_followed(current.followed_id), current.season)
             # Series-identity guard: the raw results of an episode search can
             # carry a WRONG show's season pack, and the season row this
             # conversion mints would re-run the search — guard the conversion
@@ -258,7 +253,6 @@ class SearchPassMixin(PassGatesMixin):
             verdict.outcome in _STARVATION_OUTCOMES
             and current.kind == "episode"
             and current.season is not None
-            and current.followed_id is not None
             and current.attempts >= _STARVATION_THRESHOLD
         ):
             key = (current.followed_id, current.season)
@@ -397,7 +391,7 @@ class SearchPassMixin(PassGatesMixin):
         """
         assert item.id is not None  # caller claimed it by id
         expected_count: int | None = None
-        if item.kind == "season" and item.followed_id is not None and item.season is not None:
+        if item.kind == "season" and item.season is not None:
             expected_count = len(self._aired_episodes_for_season(item.followed_id, item.season)) or None
         searched_at = int(time.time())
         rows: list[WantedCandidate] = []
@@ -474,7 +468,6 @@ class SearchPassMixin(PassGatesMixin):
             because the existing season row is terminal — the caller then applies
             the ordinary search verdict so the episode stays live.
         """
-        assert episode_item.followed_id is not None
         assert episode_item.season is not None
         fid = episode_item.followed_id
         season_num = episode_item.season
@@ -620,20 +613,17 @@ class SearchPassMixin(PassGatesMixin):
         aired_rows = self._store.aired.list_for_followed(followed_id)
         return [int(r.episode) for r in aired_rows if r.season == season]
 
-    def _follow_titles(self, followed_id: int | None) -> list[str | None]:
+    def _follow_titles(self, followed_id: int) -> list[str | None]:
         """Resolve a follow's known titles (display + original) for the season identity guard.
 
         Args:
-            followed_id: FK to the ``followed_series`` row, or ``None``
-                (standalone item).
+            followed_id: FK to the ``followed_series`` row.
 
         Returns:
             ``[title, original_title]`` of the follow row, or ``[None, None]``
             when the row is absent — an all-empty sequence leaves the guard
             inactive (an unknown wanted identity must not drop every pack).
         """
-        if followed_id is None:
-            return [None, None]
         row = self._store.follow.get(followed_id)
         if row is None:
             return [None, None]

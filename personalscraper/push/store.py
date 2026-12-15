@@ -2,9 +2,9 @@
 
 The subscriptions live in the environment's ``app`` store (Q2, 2026-10-01: one file per
 environment — ``app-dev.db``, ``app-staging.db``, ``app.db``); the table is created by the
-``app`` store's baseline migration (``app/store/migrations/001_baseline.sql``), and this
+``app`` store's baseline migration (``app/store/migrations/028_baseline.sql``), and this
 module is an implementation over a connection it is GIVEN. Nothing here opens a file.
-``account_id`` is a foreign key to the accounts table (``003_push_account_fk.sql``): deleting
+``account_id`` is a foreign key to the accounts table (the baseline's): deleting
 an account deletes its subscriptions.
 
 Rules the store keeps:

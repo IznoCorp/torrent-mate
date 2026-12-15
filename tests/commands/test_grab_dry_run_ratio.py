@@ -30,6 +30,7 @@ from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import follow_of
 
 _ECONOMY = TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time="72h")
 
@@ -122,7 +123,10 @@ def test_dry_run_top_is_the_one_the_real_grab_picks(tmp_path: Path) -> None:
     try:
         assert ctx.store is not None
         assert ctx.grab is not None
-        item = WantedItem(media_ref=_MEDIA_REF, kind="movie", status="pending", enqueued_at=int(time.time()))
+        item = WantedItem(
+            media_ref=_MEDIA_REF, kind="movie", status="pending", enqueued_at=int(time.time()), followed_id=1
+        )
+        follow_of(ctx.store, _MEDIA_REF, "movie", "Alpha", 2024)  # type: ignore[arg-type]
         ctx.store.wanted.add(item)
 
         real_top = ctx.grab.orchestrator.search(item, QualityProfile()).chosen

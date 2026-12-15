@@ -39,6 +39,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
+from tests._follows import follow_of
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 from tests.fixtures.torrent_scope import torrent as scoped_torrent
 
@@ -695,6 +696,7 @@ def test_a_removal_is_not_announced_again_as_gone_from_the_client_by_the_next_pa
             enqueued_at=1_750_000_000,
             season=3,
             episode=1,
+            followed_id=follow_of(store, MediaRef(tvdb_id=403245), "episode"),
         )
     )
     store.wanted.mark_grabbed(wanted_id, _HASH_A)

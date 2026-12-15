@@ -89,7 +89,7 @@ class LibrarySheetMedium:
         """
         wanted = wanted_by_hash(self._store, [info_hash]).get(info_hash)
         if wanted is not None:
-            follow = None if wanted.followed_id is None else self._store.follow.get(wanted.followed_id)
+            follow = self._store.follow.get(wanted.followed_id)
             ref = wanted.media_ref
             if follow is not None:
                 other = follow.media_ref

@@ -31,6 +31,7 @@ from personalscraper.subscribers.dispatch_reconcile import (
     PostDispatchReconcileSubscriber,
     build_post_dispatch_reconcile_subscriber,
 )
+from tests._follows import follow_of
 
 
 class _OwnsAll:
@@ -97,8 +98,10 @@ def test_post_dispatch_reconcile_subscriber_retires_acquired_film(store: Concret
 
     # REMOVED, not paused — the file is confirmed at its destination, so the
     # follow has nothing left to want. Deactivating wrote the same row as
-    # « Mettre en pause » and made the two indistinguishable.
-    assert store.follow.get(followed_id) is None
+    # « Mettre en pause » and made the two indistinguishable. The closed wanted row
+    # keeps its follow (k9 P17b), which stays as a removed row.
+    follow = store.follow.get(followed_id)
+    assert follow is not None and follow.removed_at is not None
 
     assert len(captured) == 1
     assert isinstance(captured[0], FilmAcquired)
@@ -181,7 +184,13 @@ def test_post_dispatch_reconcile_subscriber_fail_soft_on_reconcile_error() -> No
 def test_post_dispatch_reconcile_subscriber_close_unsubscribes(store: ConcreteAcquireStore) -> None:
     """After close(), a scan-completed no longer triggers reconciliation."""
     wanted_id = store.wanted.add(
-        WantedItem(media_ref=MediaRef(tmdb_id=10_003), kind="movie", status="pending", enqueued_at=1_750_000_000)
+        WantedItem(
+            media_ref=MediaRef(tmdb_id=10_003),
+            kind="movie",
+            status="pending",
+            enqueued_at=1_750_000_000,
+            followed_id=follow_of(store, MediaRef(tmdb_id=10_003), "movie"),
+        )
     )
     store.wanted.mark_grabbed(wanted_id, "0000111122223333")
 

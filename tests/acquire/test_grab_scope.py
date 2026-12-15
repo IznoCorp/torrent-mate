@@ -36,6 +36,7 @@ from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import seeded
 
 _RESOLVE = "personalscraper.acquire._resolve_walk.resolve_source"
 PROVIDER = "c411"
@@ -101,6 +102,7 @@ def _wanted() -> WantedItem:
         status="searching",
         enqueued_at=1_700_000_000,
         attempts=1,
+        followed_id=1,
     )
 
 
@@ -422,12 +424,16 @@ def test_scope_none_allows_the_pass_without_reading_categories() -> None:
 
 def test_a_refused_category_costs_no_tracker_search(tmp_path: Path) -> None:
     """Service level: a refused category skips the whole pass — zero tracker searches, rows untouched."""
-    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    store = seeded(build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")))
     try:
         for tvdb_id in (11111, 22222):
             store.wanted.add(
                 WantedItem(
-                    media_ref=MediaRef(tvdb_id=tvdb_id), kind="movie", status="available", enqueued_at=int(time.time())
+                    media_ref=MediaRef(tvdb_id=tvdb_id),
+                    kind="movie",
+                    status="available",
+                    enqueued_at=int(time.time()),
+                    followed_id=1,
                 )
             )
         orch = _orchestrator(_CategoryClient({}), scope=SCOPE)

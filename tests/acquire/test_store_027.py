@@ -23,6 +23,7 @@ from personalscraper.acquire.domain import (
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 
 @pytest.fixture
@@ -414,6 +415,7 @@ class TestWantedTrigger:
                 enqueued_at=200,
                 season=1,
                 trigger=trigger,  # type: ignore[arg-type]
+                followed_id=follow_of(store, MediaRef(tvdb_id=81189), "season"),
             )
         )
 
@@ -432,6 +434,7 @@ class TestWantedTrigger:
                 enqueued_at=200,
                 season=1,
                 trigger="manual",
+                followed_id=follow_of(store, MediaRef(tvdb_id=81189), "season"),
             )
         )
 
@@ -439,7 +442,7 @@ class TestWantedTrigger:
 
     def test_an_item_with_no_trigger_reads_unknown(self) -> None:
         """The default is NULL, an honest « unknown »: v0's frozen season route writes none."""
-        item = WantedItem(media_ref=MediaRef(tvdb_id=1), kind="movie", status="pending", enqueued_at=1)
+        item = WantedItem(media_ref=MediaRef(tvdb_id=1), kind="movie", status="pending", enqueued_at=1, followed_id=1)
         assert item.trigger is None
 
     def test_a_bad_trigger_is_refused_at_construction(self) -> None:
@@ -451,4 +454,5 @@ class TestWantedTrigger:
                 status="pending",
                 enqueued_at=1,
                 trigger="cli",  # type: ignore[arg-type]
+                followed_id=1,
             )

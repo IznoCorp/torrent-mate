@@ -12,6 +12,7 @@ from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 
 @pytest.fixture
@@ -33,6 +34,7 @@ def _add_wanted(store: ConcreteAcquireStore) -> int:
             kind="movie",  # type: ignore[arg-type]
             status="pending",  # type: ignore[arg-type]
             enqueued_at=1,
+            followed_id=follow_of(store, MediaRef(tmdb_id=550), "movie"),
         )
     )
 

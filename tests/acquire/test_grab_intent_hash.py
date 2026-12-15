@@ -37,6 +37,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope, TrackerEconomyConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests._follows import follow_of
 
 _HASH = "abcd" * 10
 _TRACKER = "c411"
@@ -66,6 +67,7 @@ def _searching_row(store: ConcreteAcquireStore, *, tvdb_id: int = 42) -> int:
             kind="movie",
             status="pending",
             enqueued_at=1_700_000_000,
+            followed_id=follow_of(store, MediaRef(tvdb_id=tvdb_id), "movie"),
         )
     )
     assert store.wanted.claim_for_search(rowid, 1_700_000_100) is True

@@ -25,6 +25,7 @@ from personalscraper.acquire.errors import AcquireCorruptError
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonInfo
 from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
+from tests._store_chains import ACQUIRE_CHAIN, chain_upto
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 NOW = 1_800_000_000.0
@@ -41,27 +42,6 @@ def store(tmp_path: Path) -> CatalogueStore:
     s = CatalogueStore(tmp_path / "acquire.db")
     yield s
     s.close()
-
-
-class TestMigration026:
-    """026 adds the two catalogue tables on top of a database at 025."""
-
-    def test_applies_on_a_database_at_025(self, tmp_path: Path) -> None:
-        """A 025 database is migrated to 026 with both tables and no loss."""
-        only_to_025 = tmp_path / "m025"
-        only_to_025.mkdir()
-        for sql in sorted(MIGRATIONS_DIR.glob("*.sql")):
-            if int(sql.name[:3]) <= 25:
-                (only_to_025 / sql.name).write_text(sql.read_text())
-        conn = sqlite3.connect(str(tmp_path / "acquire.db"))
-        apply_migrations(conn, only_to_025)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 25
-
-        apply_migrations(conn, MIGRATIONS_DIR)
-
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 37  # the full chain: 026 to 037 applied
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"catalogue_show", "catalogue_episode"} <= tables
 
 
 class TestNewerThanTheCode:
@@ -398,12 +378,8 @@ class TestReadOnly:
         reader.close()
 
     def test_a_database_without_the_catalogue_tables_reads_empty_and_is_not_migrated(self, tmp_path: Path) -> None:
-        """A store older than migration 026 has no catalogue: read as empty, left at its version."""
-        old = tmp_path / "m025"
-        old.mkdir()
-        for script in sorted(MIGRATIONS_DIR.glob("0[0-2][0-9]_*.sql")):
-            if script.name < "026":
-                (old / script.name).write_text(script.read_text())
+        """A store older than the catalogue (025, below the baseline) has none: read as empty, left at its version."""
+        old = chain_upto(ACQUIRE_CHAIN, 25, tmp_path / "m025")
         path = tmp_path / "acquire.db"
         conn = sqlite3.connect(path)
         apply_migrations(conn, old)

@@ -20,6 +20,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests._follows import seeded
 
 runner = CliRunner()
 
@@ -121,15 +122,10 @@ def test_search_dry_run_shows_queue(tmp_path: Path, monkeypatch) -> None:
     """--dry-run shows the queue with cadence gating, no tracker calls."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg))
     now = int(time.time())
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=111),
-            kind="movie",
-            status="pending",
-            enqueued_at=now,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=111), kind="movie", status="pending", enqueued_at=now, followed_id=1)
     )
     seed_store.wanted.add(
         WantedItem(
@@ -139,6 +135,7 @@ def test_search_dry_run_shows_queue(tmp_path: Path, monkeypatch) -> None:
             enqueued_at=now - 86400 * 40,  # 40 days ago — past default cutoff
             season=1,
             episode=3,
+            followed_id=1,
         )
     )
     seed_store.close()
@@ -180,15 +177,10 @@ def test_search_dry_run_writes_nothing(tmp_path: Path, monkeypatch) -> None:
     """--dry-run does not mutate the DB — before and after state identical."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg))
     now = int(time.time())
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=333),
-            kind="movie",
-            status="pending",
-            enqueued_at=now,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=333), kind="movie", status="pending", enqueued_at=now, followed_id=1)
     )
     seed_store.close()
 
@@ -228,15 +220,10 @@ def test_search_dry_run_no_tracker_calls(tmp_path: Path, monkeypatch) -> None:
     """--dry-run never hits the tracker registry (zero search_candidates calls)."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg))
     now = int(time.time())
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=444),
-            kind="movie",
-            status="pending",
-            enqueued_at=now,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=444), kind="movie", status="pending", enqueued_at=now, followed_id=1)
     )
     seed_store.close()
 
@@ -268,23 +255,13 @@ def test_search_dry_run_respects_limit(tmp_path: Path, monkeypatch) -> None:
     """--dry-run --limit 1 over 2 pending items processes only the first."""
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
-    seed_store = build_acquire_store(cfg)
+    seed_store = seeded(build_acquire_store(cfg))
     now = int(time.time())
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=555),
-            kind="movie",
-            status="pending",
-            enqueued_at=now,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=555), kind="movie", status="pending", enqueued_at=now, followed_id=1)
     )
     seed_store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=666),
-            kind="movie",
-            status="pending",
-            enqueued_at=now + 1,
-        )
+        WantedItem(media_ref=MediaRef(tvdb_id=666), kind="movie", status="pending", enqueued_at=now + 1, followed_id=1)
     )
     seed_store.close()
 
@@ -595,15 +572,27 @@ def test_search_reconcile_never_requeues_nor_confirms_a_hash_without_a_client(tm
     from personalscraper.commands.search import _reconcile_before_search
     from personalscraper.core.event_bus import EventBus
 
-    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    store = seeded(build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")))
     try:
         grabbed_id = store.wanted.add(
-            WantedItem(media_ref=MediaRef(tvdb_id=4), kind="episode", status="pending", enqueued_at=1_900_000_000)
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=4),
+                kind="episode",
+                status="pending",
+                enqueued_at=1_900_000_000,
+                followed_id=1,
+            )
         )
         assert store.wanted.claim_for_search(grabbed_id, 1_900_000_100) is True
         store.wanted.mark_grabbed(grabbed_id, "a" * 40)
         searching_id = store.wanted.add(
-            WantedItem(media_ref=MediaRef(tvdb_id=5), kind="episode", status="pending", enqueued_at=1_900_000_000)
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=5),
+                kind="episode",
+                status="pending",
+                enqueued_at=1_900_000_000,
+                followed_id=1,
+            )
         )
         assert store.wanted.claim_for_search(searching_id, 1_900_000_100) is True
         store.wanted.record_grab_intent(searching_id, "b" * 40)
@@ -715,6 +704,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
             status="searching",
             enqueued_at=1_700_000_000,
             attempts=1,
+            followed_id=1,
         )
 
         grabbed = grab_ctx.grab.orchestrator.search(item, QualityProfile()).chosen

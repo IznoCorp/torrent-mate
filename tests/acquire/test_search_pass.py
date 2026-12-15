@@ -26,6 +26,7 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._follows import seeded
 
 # ---------------------------------------------------------------------------
 # Reuse the house patterns from test_service.py.
@@ -61,10 +62,7 @@ def _pin_service_clock() -> Iterator[None]:
 def _pending_item(tvdb_id: int = 99) -> WantedItem:
     """Minimal pending WantedItem — mirrors test_service._pending_item."""
     return WantedItem(
-        media_ref=MediaRef(tvdb_id=tvdb_id),
-        kind="movie",
-        status="pending",
-        enqueued_at=1_700_000_000,
+        media_ref=MediaRef(tvdb_id=tvdb_id), kind="movie", status="pending", enqueued_at=1_700_000_000, followed_id=1
     )
 
 
@@ -111,6 +109,7 @@ def test_search_pass_adds_no_torrent(store: ConcreteAcquireStore) -> None:
     operation, « À récupérer » existed for milliseconds inside a single function
     call and the operator could never see what was available but not yet taken.
     """
+    seeded(store)
     store.wanted.add(_pending_item())
 
     # A fake torrent client that RECORDS every add() call. Wire it into the
@@ -152,6 +151,7 @@ def test_search_pass_records_available_verdict(store: ConcreteAcquireStore) -> N
     must match the contract: status='available', outcome='available',
     found == number of takeable candidates.
     """
+    seeded(store)
     rowid = store.wanted.add(_pending_item())
 
     orch = MagicMock(spec=GrabOrchestrator)
@@ -184,6 +184,7 @@ def test_search_pass_works_without_torrent_client(store: ConcreteAcquireStore) -
     never touches it.  A service built without one must complete the pass and
     persist the verdict.
     """
+    seeded(store)
     store.wanted.add(_pending_item())
 
     orch = MagicMock(spec=GrabOrchestrator)
