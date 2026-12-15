@@ -613,18 +613,20 @@ before committing the file.
 
 (guide) Whether the `.torrent` download and the by-TMDB lookup count in the 120 is not documented.
 A Torznab `429` carries no `Retry-After` header: its XML `<error/>` body says « Retry in N seconds »
-(seen on prod, 2026-12-12).
+(seen on prod, 2026-12-12). Measured on prod: Torznab answers the **16th query inside a 60 s
+window** (the window opens at the first of the 15) with that `429` — 15 per 60 s, not 15 per 30 s
+(a 16th call at 31 s naming 29 s is the same 60 s window), well under the guide's 120.
 
 The client's own settings (`TorznabDescriptor` defaults, not tunable in `tracker.json5`):
 
 | Setting      | Value                                                                                               |
 | ------------ | --------------------------------------------------------------------------------------------------- |
-| Throttle     | 0.5 request/s; searches and downloads each have their own limiter                                   |
+| Throttle     | 0.2 request/s (one every 5 s = 12 per 60 s, under the measured 15); searches and downloads each have their own limiter |
 | Attempts     | 3, with exponential backoff, on `429`, `500`, `502`, `503`, `504`, timeouts and connection errors; a `429` naming its delay (`Retry-After`, or « Retry in N seconds » in the body) waits that delay plus 1 s instead, up to 60 s — a longer one is not retried |
 | Circuit      | opens after **5** consecutive failed calls (`5xx`, timeout, connection); 300 s cooldown; searches and downloads have separate circuits |
 | Timeout      | 15 s                                                                                                |
 
-Both limiters together stay at or under 60 requests per minute, per process.
+Both limiters together stay at or under 24 requests per minute, per process.
 
 ---
 
