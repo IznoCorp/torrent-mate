@@ -1,245 +1,151 @@
-# Insights Reference
+# Insights
 
-Read-only analytics, reporting, and recommendation layer over the indexer SQLite DB.
+The read-only analytics, reporting and recommendation layer over the library index (`library.db`).
 
 ## Overview
 
-The `insights/` package (`personalscraper/insights/`) provides the analysis,
-reporting, and recommendation functions that power the `library-analyze`,
-`library-recommend`, and `library-report` CLI commands. It consumes the rows the
-indexer wrote into the SQLite DB and turns them into health summaries, per-file
-codec/audio/subtitle analysis, re-download recommendations, and a human-readable
-report.
+`personalscraper/insights/` powers `library-analyze`, `library-recommend` and `library-report`, and the maintenance
+actions of the same names (the `analyze` category of the maintenance registry, see [`maintenance.md`](maintenance.md)). It
+turns the rows the indexer persisted into a health summary, a per-file codec, audio and subtitle analysis, re-download
+recommendations and a readable report.
 
-The package is strictly **read-only**: it never walks the filesystem, never runs
-ffprobe, and never writes to the indexer DB. Every figure it surfaces comes from
-rows the indexer scan and enrich passes already persisted (see
-`docs/reference/indexer.md`). The stream-level data (codec / audio / subtitle /
-HDR / Atmos) is read exclusively from the `media_stream` rows that
-`indexer.scanner._modes.enrich` populated — `insights` is the sole reader of
-that table and has no ffprobe successor to the deleted `analyzer.analyze_library`
-re-scan. Side outputs (`library_recommendations.json`, the report) are written by
-the CLI command layer, not by the package itself.
+The package is strictly **read-only**: it never walks the filesystem, never runs ffprobe and never writes to the database.
+Every figure comes from rows the scan and enrich passes already wrote ([`indexer.md`](indexer.md)); the stream-level data
+(codec, audio, subtitle, HDR, Atmos) is read only from the `media_stream` rows the enrich pass fills. The files the
+commands produce (`library_recommendations.json`, the CSV) are written by the command layer, not by the package.
 
-## Package layout
+| Module | Purpose |
+| --- | --- |
+| `analytics.py` | The aggregate health summary (`analyze`) and the per-file stream analysis (`analyze_from_index`). |
+| `reporter.py` | `generate_report` and `format_report_text`: the analysis plus other commands' JSON outputs, as a report. |
+| `recommender.py` | `generate_recommendations`: the analysis crossed with the preferences. |
+| `models.py` | The dataclasses the three modules produce and consume. |
 
-| Module           | Purpose                                                                 |
-| ---------------- | ----------------------------------------------------------------------- |
-| `analytics.py`   | DB-backed aggregate health summary and per-file stream analysis.        |
-| `reporter.py`    | Aggregates the analysis plus command JSON outputs into a health report. |
-| `recommender.py` | Crosses analysis with user preferences to produce re-download recs.     |
-| `models.py`      | Dataclasses produced and consumed across the three modules.             |
+## What it reads
 
-## Data sources
+The column shapes are in [`indexer.md`](indexer.md) and [`indexer-json-shapes.md`](indexer-json-shapes.md).
 
-`insights` reads the indexer schema (see `docs/reference/indexer.md` and
-`docs/reference/indexer-json-shapes.md` for the column shapes):
+| Table | What is read |
+| --- | --- |
+| `media_item` | The totals, `kind`, `title`, `category_id`, `nfo_status`, `artwork_json`, `date_metadata_refreshed`. |
+| `media_stream` | Per file: `codec`, `lang`, `channels`, `width`, `height`, `duration_ms`, `bitrate`, `hdr_format`, `is_atmos`, `is_default`, `forced`, `format`. |
+| `media_file` | `filename`, `size_bytes`, `path_id`, `release_id`, and `deleted_at` (a soft-deleted file is left out). |
+| `media_release`, `episode`, `season` | The link from a file to the movie or the show it belongs to; `season.has_poster` for the season poster gaps. |
+| `item_attribute` | `dispatch_disk` and `dispatch_path`: the disk distribution, the item paths and the disk filter. |
+| `item_issue` | The directory-hygiene issues of the report (`actors_dir_present`, `junk_files`…). |
+| `path`, `disk` | The path to disk joins of the per-disk sizes. |
 
-| Table            | What is read                                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `media_item`     | Totals, `kind`, `title`, `year`, `category_id`, `nfo_status`, `artwork_json`, `date_metadata_refreshed`.                                      |
-| `media_stream`   | Per-file `codec`, `lang`, `channels`, `width`/`height`, `duration_ms`, `bitrate`, `hdr_format`, `is_atmos`, `is_default`, `forced`, `format`. |
-| `media_file`     | `filename`, `size_bytes`, `path_id`, `release_id` (size aggregation, soft-delete filter).                                                     |
-| `media_release`  | Links a file to its owning movie item or episode.                                                                                             |
-| `season`         | `has_poster` (season poster gaps), `item_id` (joins episode files to the show).                                                               |
-| `episode`        | `season_id` / `id` — joins episode-level `media_release` rows back to the show item.                                                          |
-| `item_attribute` | `dispatch_disk` / `dispatch_path` (per-disk distribution, item paths, disk/path filters).                                                     |
-| `item_issue`     | Directory-hygiene issue tags (`actors_dir_present`, `junk_files`, etc.) for the report.                                                       |
-| `path` / `disk`  | Path → disk joins for per-disk size aggregation and absolute path reconstruction.                                                             |
+`analyze` needs a finished scan; `analyze_from_index` needs a finished enrich pass (`library-index --mode enrich`): an item
+with no `media_stream` row is skipped.
 
-All of these must already be populated. `analyze` requires a completed scan;
-`analyze_from_index` requires a completed enrich pass (`library-index --mode
-enrich`) — items with no `media_stream` rows are silently skipped.
-
-## analytics.py
-
-Two public functions, both read-only DB queries.
+## `analytics.py`
 
 ### `analyze(conn) -> AnalysisResult`
 
-Aggregate library health summary, queried entirely from the DB. Computes:
+The aggregate summary, from the database alone:
 
-- Totals: `total_items`, `movies_count` (`kind='movie'`), `shows_count`
-  (`kind='show'`), `total_size_gb`.
-- NFO breakdown (`NfoStatusCounts`): `valid` / `invalid` / `missing` (missing
-  also counts `nfo_status IS NULL`).
-- Poster coverage (`ArtworkCounts`): present / missing, via
-  `json_extract(artwork_json, '$.poster')`.
-- `seasons_missing_poster` from `season.has_poster = 0`.
-- Per-category breakdowns: `items_per_category`, `nfo_invalid_by_category`,
-  `poster_missing_by_category`.
-- `items_needing_rescrape`: items with `nfo_status != 'valid'` **or**
-  `date_metadata_refreshed IS NULL` (rescraper candidates).
-- Per-disk distribution: `items_per_disk` (from `item_attribute.dispatch_disk`)
-  and `size_per_disk_gb` (sum of `media_file.size_bytes` joined to disk).
-- `top_largest`: top-20 `(title, size_gb)` by descending size, resolved either
-  via `media_release` linkage (post-enrich, exact) or a `dispatch_path` fallback.
-- `scan_issues` / `actors_dir_count`: directory-hygiene issue counts from
-  `item_issue` (so the report can flag dirty directories without re-walking disks).
-
-Returns an `AnalysisResult`. Consumed by `reporter.generate_report` and by
-`maintenance/rescraper.py`.
+- the totals: items, movies (`kind = 'movie'`), shows (`kind = 'show'`) and the total size in GB;
+- the NFO breakdown (`valid`, `invalid`, `missing`, a null status counting as missing);
+- the poster coverage (`json_extract(artwork_json, '$.poster')`, a null `artwork_json` counting as missing) and
+  `seasons_missing_poster`;
+- the per-category breakdowns: items, invalid NFOs, missing posters;
+- `items_needing_rescrape`: items whose NFO is not valid, or never refreshed (`date_metadata_refreshed IS NULL`);
+- the per-disk distribution: `items_per_disk` (from `dispatch_disk`) and `size_per_disk_gb`;
+- `top_largest`: the 20 biggest `(title, size_gb)`, resolved through `media_release` or, for an item with no release,
+  through its `dispatch_path`;
+- `scan_issues` and `actors_dir_count`, counted from `item_issue`, so the report flags a dirty folder without walking
+  the disks.
 
 ### `analyze_from_index(conn, disk_filter=None, category_filter=None, max_items=None) -> LibraryAnalysisResult`
 
-Per-file codec/audio/subtitle/HDR/Atmos analysis built from `media_stream`
-rows (the sole stream reader). For each `media_item`, it collects the video
-files reachable through `media_release` (movie releases and episode releases),
-filters non-video extensions and soft-deleted files, then builds one
-`MediaFileAnalysis` per file:
+The per-file analysis. For each `media_item` it collects the video files reachable through `media_release` (a movie's
+releases, an episode's), leaves out the non-video extensions and the soft-deleted files, and builds one `MediaFileAnalysis`
+per file:
 
-- HDR detection comes from `media_stream.hdr_format` (`VideoInfo.hdr` is `True`
-  only when that column is set).
-- Dolby Atmos comes from `media_stream.is_atmos`, with a codec + channel-count
-  fallback (`eac3` with ≥ 8 channels) for rows enriched before migration 004.
-- Subtitle `format` / `forced` / `is_default` and `AudioTrack.is_default` fall
-  back to conservative defaults (`"unknown"` / `False`) when absent.
-- The audio profile (`multi` / `vf` / `vostfr` / `vo`) is deduced from the track
-  languages by `deduce_audio_profile` (see below).
+- HDR comes from `media_stream.hdr_format`: `VideoInfo.hdr` is true only when the column is set.
+- Dolby Atmos comes from `media_stream.is_atmos`; a row with no value falls back on the codec and the channel count
+  (`eac3` with eight channels or more).
+- A subtitle's `format`, `forced` and `is_default` fall back on `"unknown"`, `False`, `False`.
+- The audio profile comes from `deduce_audio_profile`.
 
-Optional filters narrow the result: `disk_filter` (matches
-`item_attribute.dispatch_disk`), `category_filter` (matches
-`media_item.category_id`), and `max_items` (cap in title-sort order). Items with
-no `media_stream` rows are skipped. Returns a `LibraryAnalysisResult`, consumed
-inline by `library-recommend`.
+`disk_filter` matches `item_attribute.dispatch_disk`, `category_filter` matches `media_item.category_id`, and `max_items`
+caps the items in title order.
 
 ### `deduce_audio_profile(audio_tracks, subtitle_tracks) -> str`
 
-Helper used by `analyze_from_index`. Rules:
+Languages are compared once folded (`fr`, `fre`, `fra` and `fr-FR` are one language):
 
-- `multi` — ≥ 2 audio tracks with different languages.
-- `vf` — a single French audio track (`fra` / `fre`).
-- `vostfr` — non-French audio with a French subtitle track.
-- `vo` — non-French audio without French subtitles (also the empty-track default).
+- `multi`: two audio tracks or more in different languages;
+- `vf`: one audio language, French;
+- `vostfr`: one audio language that is not French, with a French subtitle;
+- `vo`: one audio language that is not French, without a French subtitle; also the answer for no audio track at all.
 
-## reporter.py
+## `reporter.py`
 
-Aggregates the DB analysis and supplementary command JSON outputs into a single
-`LibraryReport` dataclass.
+`generate_report(analysis_result=None, validation_data=None, recommendation_data=None, disk_statuses=None,
+rescrape_data=None) -> LibraryReport`: every argument is optional, and the report holds what is given.
+`analysis_result` (from `analyze`) is the source of the totals, the NFO and artwork status, the disk distribution, the
+largest items and the scan issues. The other inputs are what other commands wrote:
 
-### `generate_report(analysis_result=None, validation_data=None, recommendation_data=None, disk_statuses=None, rescrape_data=None) -> LibraryReport`
+- `validation_data`: `library_validation.json` (`library-validate`): the valid, fixable and issue counts;
+- `recommendation_data`: `library_recommendations.json` (`library-recommend`): the count, the estimated savings, the
+  priorities;
+- `disk_statuses`: the live free space of each disk;
+- `rescrape_data`: `library_rescrape.json` (`library-rescrape`): the fixed, skipped and error counts.
 
-Every argument is optional — the report includes whatever data is present.
-`analysis_result` (from `analytics.analyze`) is the single source of truth for
-totals, NFO / artwork status, disk distribution, top-largest items, and
-scan-issue counts. The supplementary JSON inputs are individual command outputs
-this report folds in when present:
+`format_report_text(report)` renders the report as sectioned text (overview, disks, categories, scan issues, validation,
+recommendations) with, for each issue, an explanation and the command that fixes it (`library-clean --only junk --apply`,
+`library-rescrape --only nfo`). The words come from the interface's strings; `--format json` emits the report's fields.
 
-- `validation_data` — `library_validation.json` (from `library-validate`):
-  valid / fixable / issue counts and per-item error/warning tallies.
-- `recommendation_data` — `library_recommendations.json` (from
-  `library-recommend`): recommendation count, estimated savings, per-priority
-  breakdown, and top recommendation details.
-- `disk_statuses` — live `DiskStatus` objects for free-space per disk.
-- `rescrape_data` — `library_rescrape.json` (from `library-rescrape`): fixed /
-  skipped / error counts and per-action tallies.
+## `recommender.py`
 
-### `format_report_text(report) -> str`
+`generate_recommendations(items, prefs, id_lookup=None) -> LibraryRecommendationResult` crosses the analysis with the
+`library` block of `config/encoding.json5` (`LibraryPrefs`, `conf/models/preferences.py`):
 
-Renders a `LibraryReport` as a detailed multi-line human-readable report
-(sectioned: overview, disks, categories, scan issues, validation,
-recommendations). The text includes per-issue explanations and suggested
-remediation commands (e.g. `library-clean --only junk --apply`,
-`library-rescrape --only nfo`). User-facing report strings are in French; the
-JSON form (`--format json`) emits the raw `LibraryReport` fields.
+- `video.preferred_codec` (`hevc`), `video.fallback_codecs` (`["av1"]`), `video.rejected_codecs`
+  (`["mpeg2", "mpeg4"]`), `video.preferred_resolution` (`1080p`), `video.max_size_movie_gb` (`4.0`),
+  `video.max_size_episode_gb` (`2.0`);
+- `audio.profile_priority` (`["multi", "vf", "vostfr", "vo"]`);
+- `subtitles.required_languages` (`["fra"]`);
+- `encoding_rules`: per-media overrides. A rule's `criteria` is a `tmdb_id` (exact), a `title` (case-insensitive substring)
+  or a `genre`, and it asks for a `resolution`, a `codec` or a `max_size_gb`. The first matching rule wins and makes the
+  recommendation `high`. Genre matching is not done yet (it needs the NFO's genres), and there is no `imdb_id` criterion.
 
-## recommender.py
+The logic:
 
-### `generate_recommendations(items, prefs, id_lookup=None) -> LibraryRecommendationResult`
+- **A movie**: the rule override, a rejected codec (`high`) or a non-preferred one (`medium`), an oversize against
+  `max_size_movie_gb` (`medium`, `high` beyond twice), an audio profile ranked below the best (`medium`), a missing
+  required subtitle language (`low`). The saving is the file's size less the target, or about 40 % of its size for a codec
+  change.
+- **A show**: disparate codecs across the episodes (`medium`), rejected codecs (`high`), non-preferred codecs (`medium`),
+  oversized episodes (`medium`). The saving is the total size less the estimated target.
 
-Crosses the per-file analysis (`LibraryAnalysisItem` list) with the user's
-`LibraryPrefs` (from `config.library`) to produce a prioritized list of
-re-download recommendations. The output format is the contract for future
-auto-download integration. Movies and TV shows are evaluated by separate
-internal helpers.
+A conforming item gets no recommendation. Priorities are `high`, `medium`, `low` (`PRIORITY_*`). The result carries
+`generated_at`, `total_recommendations`, `estimated_total_savings_gb` and the `items`, each a `Recommendation`: the
+`current` and `target` states, the non-empty `reasons`, the `priority`, `estimated_savings_gb`, the ids, and
+`matched_rule_index`. A sort (`priority`, `size`, `codec`) is applied by the command.
 
-**Inputs (from `LibraryPrefs` — the `library` block, `config/encoding.json5`):**
+## `models.py`
 
-- `video.preferred_codec` (default `hevc`), `video.fallback_codecs`
-  (default `["av1"]`), `video.rejected_codecs` (default `["mpeg2", "mpeg4"]`).
-- `video.preferred_resolution` (default `1080p`),
-  `video.max_size_movie_gb` (default `4.0`),
-  `video.max_size_episode_gb` (default `2.0`).
-- `audio.profile_priority` (default `["multi", "vf", "vostfr", "vo"]`).
-- `subtitles.required_languages` (default `["fra"]`).
-- `encoding_rules` — override rules matched per item. Each rule has
-  `criteria` (`tmdb_id` exact, `title` case-insensitive substring, or `genre`)
-  plus at least one target (`resolution`, `codec`, `max_size_gb`). The first
-  matching rule wins and forces `high` priority. Note: `genre` matching is
-  currently deferred (requires NFO genre data), and the legacy `imdb_id`
-  criterion was dropped — rules key by `tmdb_id` / `title` / `genre` only.
+| Dataclass | Role |
+| --- | --- |
+| `NfoStatusCounts`, `ArtworkCounts` | The NFO and poster breakdowns. |
+| `AnalysisResult` | The summary `analyze` returns. |
+| `VideoInfo`, `AudioTrack`, `SubtitleTrack` | One stream of a file. |
+| `MediaFileAnalysis`, `LibraryAnalysisItem`, `LibraryAnalysisResult` | A file, a movie or show with its files, and the whole result of `analyze_from_index`. |
+| `CurrentState`, `TargetState`, `Recommendation`, `LibraryRecommendationResult` | A recommendation and its container (also the shape of `library_recommendations.json`). |
 
-**Recommendation logic:**
+## Commands
 
-- **Movies** — checks (in order) encoding-rule overrides, rejected/non-preferred
-  codec, oversize (vs `max_size_movie_gb`, escalated to `high` above 2×), audio
-  profile rank, and missing required subtitles. Estimated savings are computed
-  from the target size, or roughly from a codec downgrade (HEVC ≈ 40 % smaller).
-- **TV shows** — flags disparate codecs across episodes, rejected / non-preferred
-  per-episode codecs, and oversized episodes (vs `max_size_episode_gb`). Savings
-  are estimated from total vs target episode size.
+The three commands are in `personalscraper/commands/library/analyze.py` (together with `library-rescrape`, which belongs to
+[`maintenance.md`](maintenance.md)); the catalogue of every command is [`commands.md`](commands.md).
 
-Conforming items (no reasons) yield no recommendation. Priority is one of
-`high` / `medium` / `low` (`PRIORITY_*` constants).
+| Command | Reads | Writes |
+| --- | --- | --- |
+| `library-analyze` | `analyze_from_index` | Nothing: it prints the codec and audio-profile distributions. Options `--disk`, `--category`, `--max-items`. |
+| `library-recommend` | `analyze_from_index`, then `generate_recommendations` | `library_recommendations.json` in `paths.data_dir`, and a CSV with `--export csv`. Options `--sort priority\|size\|codec`, `--export`, `--disk`, `--category`. |
+| `library-report` | `analyze`, then `generate_report` and `format_report_text` | Nothing: it prints the report, from `library_validation.json`, `library_recommendations.json` and `library_rescrape.json` when they exist, with the live free space of each disk. `--format json` prints the fields. |
 
-**Output (`LibraryRecommendationResult`):** `generated_at`,
-`total_recommendations`, `estimated_total_savings_gb`, and an `items` list of
-`Recommendation` objects. Each `Recommendation` carries `current` /`target`
-encoding states, human-readable `reasons` (always non-empty), `priority`,
-`estimated_savings_gb`, `tmdb_id` / `imdb_id` (for future auto-download), and
-`matched_rule_index`.
-
-## models.py
-
-Dataclasses shared across the package:
-
-| Dataclass                      | Role                                                                       |
-| ------------------------------ | -------------------------------------------------------------------------- |
-| `NfoStatusCounts`              | NFO valid / invalid / missing breakdown.                                   |
-| `ArtworkCounts`                | Poster present / missing counts.                                           |
-| `AnalysisResult`               | Aggregate health summary returned by `analyze`.                            |
-| `VideoInfo`                    | Per-file video stream (codec, dimensions, bitrate, HDR).                   |
-| `AudioTrack`                   | One audio track (codec, language, channels, Atmos, default).               |
-| `SubtitleTrack`                | One subtitle track (language, format, forced, default).                    |
-| `MediaFileAnalysis`            | One video file with its video/audio/subtitle profile.                      |
-| `LibraryAnalysisItem`          | One movie/show with all analyzed files.                                    |
-| `LibraryAnalysisResult`        | Result of `analyze_from_index`.                                            |
-| `CurrentState` / `TargetState` | Current vs desired encoding state for a recommendation.                    |
-| `Recommendation`               | One re-download recommendation.                                            |
-| `LibraryRecommendationResult`  | Top-level recommendations container (also `library_recommendations.json`). |
-
-Priority constants: `PRIORITY_HIGH` (`"high"`), `PRIORITY_MEDIUM` (`"medium"`),
-`PRIORITY_LOW` (`"low"`).
-
-## CLI commands
-
-The package is surfaced by three Typer commands in
-`personalscraper/commands/library/analyze.py` (Typer maps the function name's
-underscores to hyphens):
-
-| Command             | Reads via                                            | Writes                                                                     |
-| ------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------- |
-| `library-analyze`   | `analyze_from_index`                                 | Nothing — prints codec/audio summary.                                      |
-| `library-recommend` | `analyze_from_index` → `generate_recommendations`    | `library_recommendations.json` (+ optional `library_recommendations.csv`). |
-| `library-report`    | `analyze` + `generate_report` → `format_report_text` | Nothing — prints/emits the report.                                         |
-
-- `library-analyze` summarizes codec / audio-profile distributions read from the
-  enrich-populated `media_stream` rows. The result is **not** persisted —
-  `library-recommend` re-runs the analysis inline. Options: `--disk`,
-  `--category`, `--max-items`. (`--from-index` is a deprecated no-op kept for
-  back-compat; the DB is always the source.)
-- `library-recommend` feeds the inline analysis to the recommender using
-  preferences from `config.library`, sorts by `--sort` (`priority` / `size` /
-  `codec`), and writes `library_recommendations.json` to `paths.data_dir`.
-  Options: `--sort`, `--export csv`, `--disk`, `--category`, `--from-index`
-  (deprecated no-op).
-- `library-report` queries the DB via `analyze` and folds in the
-  `library_validation.json` / `library_recommendations.json` /
-  `library_rescrape.json` outputs plus live disk free space, then renders with
-  `format_report_text` (or raw JSON under `--format json`).
-
-Both `library-analyze` and `library-recommend` require a prior
-`library-index --mode enrich` run; when no `media_stream` rows exist they print
-an explicit hint to run enrich first. See `docs/reference/commands.md` for the
-full command catalog and `docs/reference/indexer.md` for the indexer/enrich
-pipeline.
+`library-analyze` does not keep its result: `library-recommend` runs the analysis again inline. `--from-index` is a
+no-op kept for the old invocations; the database is the only source. Both need a prior `library-index --mode enrich`,
+and say so when no `media_stream` row exists.
