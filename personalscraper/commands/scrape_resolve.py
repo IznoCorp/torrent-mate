@@ -134,11 +134,11 @@ def scrape_resolve(
         1 — scrape error (API failure, NFO write failure).
         2 — misconfiguration (missing DB, unknown provider, no matching
             pending decision row, invalid provider for media kind).
-        3 — lock busy (same item already resolving, or a global pipeline
-            holder is active). Distinct from 1 so the web decisions runner
-            can QUEUE (retry the spawn) on lock races without ever retrying
+        3 — busy (same item already resolving, or a writer holds the
+            supervisor's lease). Distinct from 1 so the web decisions runner
+            can QUEUE (retry the spawn) on such races without ever retrying
             a real scrape failure (operator directive 2026-07-15: a resolve
-            must never surface a 409 while a pipeline run holds the lock).
+            must never surface a 409 while a writer runs).
     """
     config = ctx.obj.config
     console = state["console"]
