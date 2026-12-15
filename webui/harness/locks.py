@@ -189,6 +189,10 @@ REACHABLE = """(selector)=>{
 
 # THE WORD A HELD LOCK AND AN ACTIVE PAUSE WEAR, the interface's own.
 HELD_SAID = "pris"
+# WHAT A STALE HOLDER IS TOLD (pipeline-lock-prep, question 4): there is no file and
+# a dead holder blocks nothing, so the line says the process is gone and that the
+# supervisor settles it — never that something stays or that nothing can start.
+STALE_LINE = "Le processus qui l'a pris ne tourne plus ; le superviseur le constate à son prochain passage."
 # ONE PAIR FOR EVERY MECHANISM ON OR OFF — read whole, since « actif » is inside « inactif ».
 STATES = json.loads((pathlib.Path(__file__).resolve().parent.parent / "design" / "src" / "i18n" / "fr.json")
                     .read_text(encoding="utf-8"))["states"]
@@ -376,6 +380,8 @@ async def main():
         stale = await page.evaluate(ROW_FACT, "locks/pipeline")
         journal.check("a stale lock is named as stale, not as held",
                       bool(stale) and "obsolète" in stale["value"], f"{stale!r}")
+        journal.check("a stale lock says its holder is gone and the supervisor settles it",
+                      bool(stale) and stale["detail"] == STALE_LINE, f"{stale!r}")
 
         # 2 — THE PENDING SWEEP SKELETONS ITS OWN BLOCK, and the other three
         # rows still answer.
