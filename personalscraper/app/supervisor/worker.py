@@ -1,24 +1,24 @@
 """The worker: one asked run or rescrape, in a process of its own (``python -m``).
 
 The supervisor starts it detached, with the request's uid in ``PERSONALSCRAPER_RUN_UID`` and nothing
-in its argv. For a request of the pipeline lane (a run, a rescrape, a maintenance write) it takes
-``pipeline.lock`` exactly as ``personalscraper run`` does, so a run stays excluded from every foreign
-holder of the lock and v0's readers of the file see the worker's pid. A lost race exits
-:data:`LOST_LOCK_EXIT` before anything is written (no ``pipeline_run`` row): the supervisor puts the
-request back in the queue.
+in its argv. A request of the pipeline lane (a run, a rescrape, a maintenance write) takes no lock file: its
+admission, saved before this process started, is the exclusion (DESIGN § 2.2). What it does once
+started is the other half of claim-then-verify: it checks that no item lock is live (a resolve's, a
+tunnel's, a deletion's library folder). One is: it exits :data:`HELD_EXIT` before anything is written (no
+``pipeline_run`` row), and the supervisor puts the request back in the queue, waiting ``items_held``.
 
-Under the lock it runs today's body, unchanged: a pipeline run (:func:`execute_run`, the
+Past that check it runs today's body, unchanged: a pipeline run (:func:`execute_run`, the
 ``--no-console`` semantics) or the rescrape of one item (:func:`rescrape_item`); or a maintenance
-action's command as its child (:func:`~personalscraper.app.maintenance.execution.run_action`), which is
-told the worker holds the lock. A ``job`` request takes no lock: a scheduled job's body
+action's command as its child (:func:`~personalscraper.app.maintenance.execution.run_action`), which
+runs under this worker's request. A ``job`` request is no writer of its lane: a scheduled job's body
 (:mod:`.job_execution`), or a dry or read-only maintenance action. A SIGTERM during a maintenance action
 stops its child first. An acquisition request
-takes no lock (its lane is beside the pipeline's): it runs its pass in-process through the engine's
+checks no item (its lane is beside the pipeline's): it runs its pass in-process through the engine's
 services (:func:`run_acquisition_job`), never as a CLI step, with what the commands ran around it (the
-reconcile and reswitch, the Redis subscriber). A tunnel request takes no
-``pipeline.lock`` either (N tunnels run at once): it runs the rung runner
+reconcile and reswitch, the Redis subscriber). A tunnel request checks none either (N tunnels run
+at once): it runs the rung runner
 (:func:`~personalscraper.app.tunnels.steps.run_tunnel`), which takes the tunnel's own lock — a lock
-it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0; a pause at a rung boundary
+it cannot take exits :data:`HELD_EXIT` too, and a block exits 0; a pause at a rung boundary
 exits :data:`PAUSED_EXIT`, and ``killPipeline``'s SIGTERM blocks the tunnel ``step_error`` on its rung
 and exits :data:`KILLED_EXIT`. The lever writes the request's kill mark (:func:`kill_mark`) before it
 signals: a SIGTERM with no mark is the machine's (the weekly reboot, PM2), and the worker dies of it as it
@@ -26,7 +26,7 @@ always did, its tunnel left on its way and its request queued again (one landing
 leaves the staging waits until the filed folder is saved). A SIGTERM that lands while the
 worker starts is held until its request's kind says what it means. The tunnel's moves go out on a
 bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
-announces the block it leaves. A cross-seed request takes no lock and writes no row either: it settles what
+announces the block it leaves. A cross-seed request checks no item and writes no row either: it settles what
 a dead worker left of a publication, then searches, publishes, drafts or follows one torrent as its act says
 (:mod:`.cross_seed_execution`). A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
@@ -74,8 +74,8 @@ from personalscraper.app.supervisor.execution import execute_run, rescrape_item
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.launcher import (
+    HELD_EXIT,
     KILLED_EXIT,
-    LOST_LOCK_EXIT,
     NOT_RUN_EXIT,
     PAUSED_EXIT,
     RUN_UID_ENV,
@@ -96,13 +96,7 @@ from personalscraper.conf.isolation import EnvironmentIsolationError, assert_pro
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.config import get_settings
-from personalscraper.lock import (
-    acquire_pipeline_lock,
-    release_lock,
-    release_tunnel_locks_of,
-    scrape_locks_dir_for,
-    tunnel_locks_dir_for,
-)
+from personalscraper.lock import release_tunnel_locks_of, tunnel_locks_dir_for
 from personalscraper.logger import configure_logging, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -122,7 +116,7 @@ log = get_logger("app.supervisor.worker")
 #: not running, a body that raised).
 FAILED_EXIT: Final = 1
 
-#: A body: runs one request under the lock and returns its exit code.
+#: A body: runs one request and returns its exit code.
 Body = Callable[["Config", "Settings", RunRequest], int]
 
 #: A tunnel body: runs one tunnel request over the environment's ``app.db`` and returns its exit code.
@@ -525,7 +519,7 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
     """
 
     def run_acquisition(config: Config, settings: Settings, request: RunRequest) -> int:
-        """Run *request*'s job in this process, on its row: no CLI step, no ``pipeline.lock``.
+        """Run *request*'s job in this process, on its row: no CLI step.
 
         The row carries each pass's counts and closes ``success`` on exit 0, else ``error``.
 
@@ -615,7 +609,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
     """
 
     def run_tunnel_request(config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:
-        """Run *request*'s tunnel: no ``pipeline.lock``, the tunnel's own lock taken by the runner.
+        """Run *request*'s tunnel: the tunnel's own lock is taken by the runner.
 
         Args:
             config: Loaded configuration.
@@ -625,7 +619,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
 
         Returns:
             0 when the tunnel ran (done, blocked or waiting: each settles its request ``success``) or had
-            nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again;
+            nothing to run; :data:`HELD_EXIT` when a lock it needs is held, so it is queued again;
             :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended or filed its medium before it ran;
             :data:`PAUSED_EXIT` when ``pipeline.pause`` stopped it at a rung boundary;
             :data:`KILLED_EXIT` when ``killPipeline`` stopped it (its SIGTERM, or its mark at a rung
@@ -710,7 +704,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 raise
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
         if outcome is TunnelRunOutcome.LOCKED:
-            return LOST_LOCK_EXIT
+            return HELD_EXIT
         if outcome is TunnelRunOutcome.PAUSED:
             return PAUSED_EXIT
         return NOT_RUN_EXIT if outcome is TunnelRunOutcome.NOT_RUN else 0
@@ -744,7 +738,7 @@ def _run_maintenance_action(
             action_id=job.action,
             dry_run=job.dry_run,
             trigger=request.trigger.value,
-            holds_lock=request.kind.lane is Lane.PIPELINE,
+            lane=request.kind.lane,
             asked_at=request.asked_at,
             options=dict(job.options),
             on_child=on_child,
@@ -754,7 +748,7 @@ def _run_maintenance_action(
 
 
 def _run_maintenance(config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:
-    """Run a maintenance write: the action's command, under the lock this worker holds.
+    """Run a maintenance write: the action's command, under the request this worker runs.
 
     The child's pid goes on the request at spawn, so a worker killed outright leaves the request
     knowing which process still writes.
@@ -1031,23 +1025,6 @@ class _Heartbeat:
         self._thread.join()
 
 
-def _release_own_lock(lock_file: Path) -> None:
-    """Remove ``pipeline.lock`` only while it still names this worker.
-
-    A command that took it over and died without handing it back left its own pid there: the lock
-    reads as free, and another process may have claimed it since.
-
-    Args:
-        lock_file: ``pipeline.lock``.
-    """
-    try:
-        holder = lock_file.read_text().strip()
-    except OSError:
-        return
-    if holder == str(os.getpid()):
-        release_lock(lock_file)
-
-
 def run_request(
     uid: RunUid,
     *,
@@ -1060,9 +1037,9 @@ def run_request(
 ) -> int:
     """Run request *uid*, beating its heartbeat, and return the exit code.
 
-    A pipeline-lane request (a run, a rescrape, a maintenance write) runs under ``pipeline.lock``; an
-    acquisition pass, a job and a cross-seed run under none, a tunnel under its own lock, taken by the
-    rung runner.
+    A pipeline-lane request (a run, a rescrape, a maintenance write) runs under its admission, and checks
+    the item locks once: an acquisition pass, a job and a cross-seed check none, a tunnel takes its own
+    lock in the rung runner.
 
     Args:
         uid: The request.
@@ -1074,8 +1051,9 @@ def run_request(
         clock: The epoch clock of the heartbeats.
 
     Returns:
-        The body's exit code; :data:`LOST_LOCK_EXIT` when ``pipeline.lock`` is held (nothing ran; never for
-        an acquisition request, a job or a cross-seed, which take none), or a tunnel's lock;
+        The body's exit code; :data:`HELD_EXIT` when an item lock is live at the start of a pipeline-lane
+        request (nothing ran; never for an acquisition request, a job or a cross-seed, which check none), or a
+        tunnel's lock is held;
         :data:`FAILED_EXIT` when the request is unknown, not ``running`` (the supervisor saves
         the admission before it starts the worker, so any other state means it did not admit
         this run), or the body raised.
@@ -1092,11 +1070,9 @@ def run_request(
         # Only a tunnel worker tells a kill from the machine's SIGTERM: any other dies of it, as it always did.
         _HELD.release()
     data_dir = config.paths.data_dir
-    lock_file = data_dir / "pipeline.lock"
-    takes_lock = request.kind.lane is Lane.PIPELINE
-    if takes_lock and not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(data_dir)):
-        log.warning("worker.lost_lock", uid=uid)
-        return LOST_LOCK_EXIT
+    if request.kind.lane is Lane.PIPELINE and (held := hold.held_item(data_dir)) is not None:
+        log.warning("worker.items_held", uid=uid, held=held)
+        return HELD_EXIT
     log.info("worker.started", uid=uid, kind=request.kind, pid=os.getpid())
     try:
         with _Heartbeat(store, uid, heartbeat_interval_s, clock):
@@ -1106,8 +1082,6 @@ def run_request(
                 log.exception("worker.failed", uid=uid, kind=request.kind)
                 code = FAILED_EXIT
     finally:
-        if takes_lock:
-            _release_own_lock(lock_file)
         # The mark is this run's: a request queued again is never stopped by an old kill.
         kill_mark(data_dir, uid).unlink(missing_ok=True)
     log.info("worker.ended", uid=uid, kind=request.kind, code=code)

@@ -1,12 +1,12 @@
 """A maintenance action run inside the worker: the runner's engine, under the request's uid (K8, T-2).
 
 The worker builds the command's argv from v1's typed catalogue, runs it as its child, keeps its output
-(a dry run's whole, a real run's tail) and finalizes the ``pipeline_run`` row. ``pipeline.lock`` is the
-worker's to hold: for a live write it already holds it, and the child is told so
-(:data:`~personalscraper.lock.PARENT_LOCK_ENV`). A SIGTERM of the worker stops the child first, closes
-the row ``killed``, then leaves as :class:`ActionKilled`. What must not run (an action outside the
-catalogue, a dry run the command has no flag for, a live write the supervisor did not admit, a destructive
-real run whose ask had no fresh successful dry run) is refused on its row, no child started.
+(a dry run's whole, a real run's tail) and finalizes the ``pipeline_run`` row. A live write is a request of
+the pipeline lane, whose admission is its exclusion; the child knows it by the request's uid in its environment
+and the worker being its parent (``cli_helpers.write_hold``), and takes nothing. A SIGTERM of the worker
+stops the child first, closes the row ``killed``, then leaves as :class:`ActionKilled`. What must not run
+(an action outside the catalogue, a dry run the command has no flag for, a live write the supervisor did not
+admit, a destructive real run whose ask had no fresh successful dry run) is refused on its row, no child started.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from personalscraper.app._runner_engine import (
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, CatalogueAction, dry_run_succeeded
 from personalscraper.app.maintenance.registry import canonical_options_json
 from personalscraper.app.maintenance.runner import _build_argv
+from personalscraper.app.supervisor.model import Lane
 from personalscraper.core.run_history_port import RunHistoryUnavailable
-from personalscraper.lock import PARENT_LOCK_ENV
 from personalscraper.logger import TRIAL_ENV, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -169,7 +169,7 @@ def _refusal(
         action: The catalogue's action; ``None`` when it knows none of that id.
         dry_run: The mode asked.
         admitted: Whether the worker runs a pipeline-lane request the supervisor admitted: the writer's
-            exclusion is the admission's, so a live write that was not admitted is refused.
+            exclusion is the admission's, so a live write of another lane is refused.
         db_path: ``app.db``, where the runs' history is.
         asked_at: The moment of the ask.
 
@@ -200,7 +200,7 @@ def run_action(
     action_id: str,
     dry_run: bool,
     trigger: str,
-    holds_lock: bool,
+    lane: Lane,
     asked_at: float,
     options: Mapping[str, str | int | bool] | None = None,
     on_child: Callable[[int], object] | None = None,
@@ -213,8 +213,8 @@ def run_action(
         action_id: The action's id in v1's catalogue.
         dry_run: Preview the action without modifying anything.
         trigger: The request's trigger, the row's.
-        holds_lock: Whether the caller is a pipeline-lane worker the supervisor admitted, which holds
-            ``pipeline.lock`` for this action while the file lasts and is told to hand it to the child.
+        lane: The lane of the request the caller runs: a live write is admitted only from the pipeline lane,
+            where the admission is the exclusion.
         asked_at: The moment the run was asked, which a destructive real run's dry run is read against.
         options: The action's own options a hand command asked with; none for the interface's ask, which
             runs the whole action. The dry run a destructive real run needs is always the whole action's.
@@ -241,7 +241,7 @@ def run_action(
         if_absent=True,
     )
     action = CATALOGUE.get(action_id)
-    refusal = _refusal(action, dry_run=dry_run, admitted=holds_lock, db_path=db_path, asked_at=asked_at)
+    refusal = _refusal(action, dry_run=dry_run, admitted=lane is Lane.PIPELINE, db_path=db_path, asked_at=asked_at)
     if action is None or refusal is not None:
         log.error("maintenance_action_refused", run_uid=run_uid, command=action_id, reason=refusal)
         writer.finalize(run_uid, OUTCOME_ERROR, error=refusal)
@@ -252,9 +252,6 @@ def run_action(
         env[TRIAL_ENV] = "1"
         # A forced colour would put escape sequences in what the operator reads.
         env.pop("FORCE_COLOR", None)
-    env.pop(PARENT_LOCK_ENV, None)
-    if holds_lock:
-        env[PARENT_LOCK_ENV] = str(os.getpid())
     child: dict[str, subprocess.Popen[str]] = {}
 
     # A dry run's output is the list a real deletion is confirmed on: a tail of it would pass for the whole.
@@ -283,7 +280,7 @@ def run_action(
             )
         except SystemExit as exit_:
             # The engine ends a detached runner by exiting; here its code is the action's. A child's
-            # own code is never handed on: its 3 would read as the worker's lost lock.
+            # own code is never handed on: its 3 would read as the worker's items held.
             return 0 if exit_.code == 0 else 1
         except ActionKilled:
             _stop_child(child["proc"])

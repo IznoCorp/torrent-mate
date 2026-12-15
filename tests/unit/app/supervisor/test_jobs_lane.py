@@ -369,14 +369,15 @@ class TestMaintenance:
         ("sentinel", "content", "reason"),
         [
             ("pipeline.pause", "", WaitReason.PAUSED),
-            ("pipeline.lock", str(os.getpid()), WaitReason.PIPELINE_LOCK_HELD),
+            ("locks/scrape/item.lock", str(os.getpid()), WaitReason.ITEMS_HELD),
         ],
-        ids=["paused", "locked"],  # a pid in an id differs between xdist workers
+        ids=["paused", "item_held"],  # a pid in an id differs between xdist workers
     )
-    def test_the_pause_and_the_lock_stop_a_maintenance_request(
+    def test_the_pause_and_a_held_item_stop_a_maintenance_request(
         self, lanes: _Lanes, sentinel: str, content: str, reason: WaitReason
     ) -> None:
         """It waits, never refused."""
+        (lanes.config.paths.data_dir / sentinel).parent.mkdir(parents=True, exist_ok=True)
         (lanes.config.paths.data_dir / sentinel).write_text(content)
         write = lanes.action("library-clean", dry_run=False)
 
@@ -386,7 +387,7 @@ class TestMaintenance:
 
 
 class TestGoneWorker:
-    """Only a request that takes ``pipeline.lock`` can have lost it."""
+    """Only a request of the pipeline lane checks the items, so only it can have exited 3 unseen."""
 
     def _go(self, lanes: _Lanes) -> None:
         """Admit what is queued, then make every worker gone before its first heartbeat.
@@ -401,7 +402,7 @@ class TestGoneWorker:
         lanes.tick()
 
     def test_a_gone_job_with_no_row_is_never_run_a_second_time(self, lanes: _Lanes) -> None:
-        """A job takes no lock: gone, it is ``interrupted``, never queued again."""
+        """A job checks no item: gone, it is ``interrupted``, never queued again."""
         uid = lanes.job("seed-sweep")
 
         self._go(lanes)
@@ -410,7 +411,7 @@ class TestGoneWorker:
         assert lanes.launcher.started == [uid]
 
     def test_a_gone_maintenance_worker_that_ran_nothing_is_queued_again(self, lanes: _Lanes) -> None:
-        """No row and no heartbeat: it lost ``pipeline.lock``, so it runs again."""
+        """No row and no heartbeat: it found an item held, so it runs again."""
         uid = lanes.action("library-clean", dry_run=False)
 
         self._go(lanes)

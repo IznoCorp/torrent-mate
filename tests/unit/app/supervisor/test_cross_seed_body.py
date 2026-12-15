@@ -32,7 +32,7 @@ from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, RunTrigger
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.worker import FAILED_EXIT, LOST_LOCK_EXIT, Bodies, run_request
+from personalscraper.app.supervisor.worker import FAILED_EXIT, HELD_EXIT, Bodies, run_request
 from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -424,7 +424,7 @@ class TestTheAct:
         code = world.run(_publishing(CrossSeedAct.UPLOAD), engine=engine, publications=publications)
 
         assert code == FAILED_EXIT
-        assert code not in (LOST_LOCK_EXIT, QUOTA_SPENT_EXIT)
+        assert code not in (HELD_EXIT, QUOTA_SPENT_EXIT)
 
 
 class _Worker:

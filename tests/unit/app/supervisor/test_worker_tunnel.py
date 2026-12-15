@@ -2,7 +2,7 @@
 
 A tunnel worker takes no ``pipeline.lock`` (N run at once): it runs the rung runner, which takes the
 tunnel's own lock. A block ends the execution with exit 0 (the request settles ``success``); a tunnel
-whose lock is taken exits :data:`LOST_LOCK_EXIT`, so the supervisor queues it again.
+whose lock is taken exits :data:`HELD_EXIT`, so the supervisor queues it again.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import (
+    HELD_EXIT,
     KILLED_EXIT,
-    LOST_LOCK_EXIT,
     NOT_RUN_EXIT,
     PAUSED_EXIT,
     kill_mark,
@@ -222,7 +222,7 @@ def test_a_block_settles_the_request_success(store: AppStore, test_config: Confi
 
 
 def test_a_tunnel_whose_lock_is_taken_exits_lost_lock(store: AppStore, test_config: Config) -> None:
-    """Its lock live in another process: nothing runs, the worker exits ``LOST_LOCK_EXIT`` to be queued again."""
+    """Its lock live in another process: nothing runs, the worker exits ``HELD_EXIT`` to be queued again."""
     request = _running_tunnel(store)
     data_dir = test_config.paths.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -233,7 +233,7 @@ def test_a_tunnel_whose_lock_is_taken_exits_lost_lock(store: AppStore, test_conf
     finally:
         release_tunnel_lock(held)
 
-    assert code == LOST_LOCK_EXIT
+    assert code == HELD_EXIT
 
 
 def test_a_tunnel_waits_behind_an_admitted_run_with_no_lock_file(store: AppStore, test_config: Config) -> None:
@@ -252,7 +252,7 @@ def test_a_tunnel_waits_behind_an_admitted_run_with_no_lock_file(store: AppStore
     code = worker.tunnel_body(_opener({Rung.INGEST: ingest}))(test_config, None, request, store)  # type: ignore[arg-type]
 
     assert not (test_config.paths.data_dir / "pipeline.lock").exists()
-    assert code == LOST_LOCK_EXIT
+    assert code == HELD_EXIT
     assert ran == []
 
 

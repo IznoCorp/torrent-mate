@@ -6,22 +6,22 @@ One loop, two cadences (:meth:`Supervisor.run`):
   lease (claim it, or renew it); settle the requests whose worker ended (its exit code, for a worker
   this process started), is gone (an adopted worker's pid no longer runs) or went silent (a stale
   heartbeat): the outcome of its ``pipeline_run`` row, else ``interrupted`` — or back to the queue
-  for a gone worker that never beat and left no row (it lost ``pipeline.lock``). A tunnel request
+  for a gone worker that never beat and left no row (it found an item held and exited 3). A tunnel request
   writes no row: a gone or signal-killed tunnel worker is settled from its tunnel in ``app.db``,
   ``success`` once the tunnel is done, blocked or closed, back to the queue while it is still on its
   way (it resumes from its persisted rung); a tunnel worker the pause stopped at a rung boundary goes
   back to the queue ``paused``, one ``killPipeline`` stopped settles ``killed`` once its tunnel is blocked
   (still on its way, the block refused, it goes back to the queue, never lost); announce the
   requests seen for the first time; then, in each lane (``Lane``), while the lane has room, start its
-  head — the pipeline lane's unless ``pipeline.pause`` is present or ``pipeline.lock`` (or a
-  scrape-resolve lock) is held, the head then recording why it waits. The acquisition lane takes
-  neither (its passes take no ``pipeline.lock``): one acquisition request runs beside the one pipeline
+  head — the pipeline lane's unless ``pipeline.pause`` is present or an item lock (a scrape resolve's,
+  a tunnel's, a deletion's library folder) is live, the head then recording why it waits. The acquisition
+  lane takes neither: one acquisition request runs beside the one pipeline
   request, so a grab never waits behind a whole run. The tunnel lane (K4b) admits up to
   ``pipeline.tunnels.max_parallel`` tunnels, and none while ``pipeline.tunnels.enabled`` is false; it
-  pauses and waits on ``pipeline.lock`` as the pipeline lane does, and the two lanes exclude each
+  pauses and waits on a running writer as the pipeline lane does, and the two lanes exclude each
   other: no tunnel starts while a pipeline-lane request waits or runs (O-13 A: the waiting one runs
   once the running tunnels end), and no pipeline-lane request starts while a tunnel runs (its worker
-  would lose ``pipeline.lock`` to the tunnel's lock). The jobs lane (K8) takes no lock and does not
+  would find the tunnel's lock held). The jobs lane (K8) takes no lock and does not
   pause: two requests at once, at most one heavy job, never two identical ones. The cross-seed lane
   (K6) takes no lock and does not pause either: one at a time, a hand search first, then a
   completion's, then the schedule's, and none while the day's searches are spent (every request still
@@ -30,10 +30,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   a pipeline-lane request and follows its rules. The admission is saved BEFORE the worker is
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
-  request settled, its ``pipeline_run`` row still ``running`` is closed ``killed``, and the
-  ``pipeline.lock`` naming its dead pid is removed. A ``running`` row no running request holds,
-  whose process is gone, is closed ``killed`` too, at its last sign of life: once a minute, the
-  first sweep with the lease (P25 D-1).
+  request settled, its ``pipeline_run`` row still ``running`` is closed ``killed``. A ``running`` row no
+  running request holds, whose process is gone, is closed ``killed`` too, at its last sign of life: once
+  a minute, the first sweep with the lease (P25 D-1).
 - **The schedules**, after each admission (:meth:`Supervisor.tick_schedules`): the scheduler asks of
   the queue each job whose boundary passed (K8, ``app.schedulers.scheduler``); nothing while
   ``schedules.enabled`` is false.
@@ -84,8 +83,8 @@ from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.launcher import (
+    HELD_EXIT,
     KILLED_EXIT,
-    LOST_LOCK_EXIT,
     NOT_RUN_EXIT,
     PAUSED_EXIT,
     QUOTA_SPENT_EXIT,
@@ -108,9 +107,7 @@ from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
-    any_library_folder_held,
     any_scrape_resolve_active,
-    release_lock,
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
     tunnel_waits_on_held,
@@ -364,7 +361,7 @@ def _heavy(request: RunRequest) -> bool:
 
 
 def _settlement_of(code: int) -> Settlement:
-    """How a worker's exit code settles its request (``LOST_LOCK_EXIT`` excepted: it is re-queued).
+    """How a worker's exit code settles its request (``HELD_EXIT`` excepted: it is re-queued).
 
     Args:
         code: The exit code; negative when a signal killed the worker.
@@ -893,11 +890,11 @@ class Supervisor:
             code: Its worker's exit code, if one was read.
 
         Returns:
-            ``True`` for a worker that lost the race for ``pipeline.lock``, or a cross-seed worker that
+            ``True`` for a worker that found an item held, or a cross-seed worker that
             found the day's searches spent.
         """
-        if code == LOST_LOCK_EXIT:
-            self._requeue_lost_lock(request)
+        if code == HELD_EXIT:
+            self._requeue_items_held(request)
             return True
         if code == QUOTA_SPENT_EXIT and request.kind is RunKind.CROSS_SEED:
             request.back_to_queue(WaitReason.QUOTA_SPENT)
@@ -906,15 +903,15 @@ class Supervisor:
             return True
         return False
 
-    def _requeue_lost_lock(self, request: RunRequest) -> None:
-        """Put back in the queue a request whose worker lost the race for ``pipeline.lock``.
+    def _requeue_items_held(self, request: RunRequest) -> None:
+        """Put back in the queue a request whose worker found an item held once started.
 
         Args:
             request: The running request.
         """
-        request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        request.back_to_queue(WaitReason.ITEMS_HELD)
         if self._store.runs.save(request):
-            log.info("supervisor.worker_lost_lock", uid=request.uid, kind=request.kind)
+            log.info("supervisor.worker_items_held", uid=request.uid, kind=request.kind)
 
     def _requeue_paused_tunnel(self, request: RunRequest) -> None:
         """Put back in the queue a tunnel request whose worker stopped at a rung boundary under the pause.
@@ -958,7 +955,7 @@ class Supervisor:
 
         Its tunnel done, blocked or closed: the worker ended its execution, the request settles
         ``success`` (a block ends an execution, DESIGN § 2.2). Still queued or running: the worker
-        stopped mid-climb (killed, or it lost a lock unseen), so the request is queued again and the
+        stopped mid-climb (killed, or it found a lock held unseen), so the request is queued again and the
         tunnel resumes from its last persisted rung (§ 2.3).
 
         Args:
@@ -973,7 +970,7 @@ class Supervisor:
     def _settle_silent(self, request: RunRequest, now: float, *, gone: bool) -> None:
         """Settle a request whose worker is gone or silent, from its ``pipeline_run`` row.
 
-        A gone worker that left no row and never beat its heartbeat ran nothing: it lost the lock
+        A gone worker that left no row and never beat its heartbeat ran nothing: it found an item held
         (exit 3, unseen by a supervisor that is not its parent), so its request is queued again. A
         row that cannot be read now is retried at the next tick, never taken for a missing one —
         up to :data:`MAX_UNREADABLE_ROW_READS` reads in a row, then the request is ``interrupted``.
@@ -983,7 +980,7 @@ class Supervisor:
             now: The tick's epoch.
             gone: Whether its worker's pid no longer runs (else its heartbeat is stale).
         """
-        # A silent worker still alive owns its row and its lock.
+        # A silent worker still alive owns its row.
         dead_pid = request.worker_pid if gone else None
         try:
             outcome = self._row_outcome(request)
@@ -997,7 +994,7 @@ class Supervisor:
                 self._settle(request, Settlement.INTERRUPTED, now, exit_code=None, dead_pid=dead_pid)
             return
         self._unreadable_reads.pop(request.uid, None)
-        # Only a lane that takes ``pipeline.lock`` can lose it: an acquisition or job worker that vanished
+        # Only the pipeline lane checks the items before it writes: an acquisition or job worker that vanished
         # unseen may have run (it writes as it goes), so it is settled, never run a second time.
         # A gone tunnel worker is settled from its tunnel (``_settle_gone_tunnel``); one here is silent
         # but alive, and its run is not started twice beside it.
@@ -1007,7 +1004,7 @@ class Supervisor:
             and request.heartbeat_at == request.admitted_at
             and request.kind.lane is Lane.PIPELINE
         ):
-            self._requeue_lost_lock(request)
+            self._requeue_items_held(request)
             return
         settlement = (
             Settlement.INTERRUPTED if outcome is None else _ROW_SETTLEMENTS.get(outcome, Settlement.INTERRUPTED)
@@ -1029,10 +1026,10 @@ class Supervisor:
         return PipelineRunWriter(self._config.app_db_path).outcome(request.uid)
 
     def _close_dead_run(self, request: RunRequest, pid: int) -> None:
-        """Close what a dead worker left open: its ``running`` row, then its ``pipeline.lock``.
+        """Close what a dead worker left open: its ``running`` row.
 
         The row is closed ``killed`` (what it never finalized was cut short, however its request
-        settled). The lock is removed only when it names *pid* and *pid* no longer runs.
+        settled). The worker took no file: there is none to remove.
 
         Args:
             request: The settled request; its uid is the row's.
@@ -1040,14 +1037,6 @@ class Supervisor:
         """
         if PipelineRunWriter(self._config.app_db_path).close_abandoned(request.uid, "killed"):
             log.info("supervisor.run_row_closed", uid=request.uid, worker_pid=pid)
-        lock_file = self._config.paths.data_dir / "pipeline.lock"
-        try:
-            holder = int(lock_file.read_text().strip())
-        except (OSError, ValueError):
-            return  # no lock, or one that names nobody: ``acquire_lock`` reclaims it
-        if holder == pid and not self._pid_alive(pid):
-            release_lock(lock_file)
-            log.info("supervisor.dead_lock_removed", uid=request.uid, worker_pid=pid)
 
     def _close_orphan_runs(self, now: float) -> None:
         """Close the ``running`` rows whose process is gone and that no running request holds (P25 D-1).
@@ -1295,9 +1284,9 @@ class Supervisor:
             For the pipeline and tunnel lanes: ``paused`` when ``pipeline.pause`` is present;
             ``behind_run`` when the other of the two lanes holds a request that excludes this one
             (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
-            the tunnel lane, O-13 A); ``pipeline_lock_held`` when a writer runs (``hold.writer``), a
-            scrape-resolve lock is held, or, for the pipeline lane, a library folder is held (a
-            deletion's: the worker would lose the race); ``None`` otherwise. The acquisition, jobs and
+            the tunnel lane, O-13 A); ``items_held`` when a writer runs (``hold.writer``), a
+            scrape-resolve lock is held, or, for the pipeline lane, a tunnel lock or a library folder is
+            held (the worker would find it and exit); ``None`` otherwise. The acquisition, jobs and
             cross-seed lanes neither pause nor lock: ``None`` for them, save ``quota_spent`` for the
             cross-seed lane while today's searches are spent.
         """
@@ -1312,20 +1301,15 @@ class Supervisor:
         if (data_dir / "pipeline.pause").exists():
             return WaitReason.PAUSED
         writing = hold.excludes(
-            hold.writer(
-                self._store,
-                self._clock(),
-                pid_alive=self._pid_alive,
-                this_host=self._host,
-                lock_file=data_dir / "pipeline.lock",
-            )
+            hold.writer(self._store, self._clock(), pid_alive=self._pid_alive, this_host=self._host)
         )
         if writing or any_scrape_resolve_active(scrape_locks_dir_for(data_dir)):
-            return WaitReason.PIPELINE_LOCK_HELD
-        if lane is Lane.PIPELINE and any_library_folder_held(data_dir):
-            # A deletion holds its folders and takes no file: the batch would lose to it, so it waits.
-            # A tunnel does not: its dispatch waits for the folder itself, and holds one as it files.
-            return WaitReason.PIPELINE_LOCK_HELD
+            return WaitReason.ITEMS_HELD
+        if lane is Lane.PIPELINE and hold.held_item(data_dir) is not None:
+            # What the worker checks once started: a tunnel's lock, a deletion's folders. The request waits
+            # in the open instead of starting to lose. A tunnel does not wait for a folder here: its dispatch
+            # waits for it itself, and holds one as it files.
+            return WaitReason.ITEMS_HELD
         return None
 
     def _excluded(self, lane: Lane) -> bool:

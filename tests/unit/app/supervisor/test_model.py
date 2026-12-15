@@ -158,7 +158,7 @@ class TestAsk:
         assert {s.value for s in Settlement} == {"success", "error", "killed", "interrupted", "abandoned"}
         assert {w.value for w in WaitReason} == {
             "behind_run",
-            "pipeline_lock_held",
+            "items_held",
             "paused",
             "worker_start_failed",
             "quota_spent",
@@ -235,15 +235,22 @@ class TestTransitions:
     def test_back_to_queue_returns_a_running_request_with_its_reason(self) -> None:
         """Back to queue returns a running request with its reason."""
         request = _running()
-        request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        request.back_to_queue(WaitReason.ITEMS_HELD)
         assert request.state is RequestState.QUEUED
-        assert request.wait_reason is WaitReason.PIPELINE_LOCK_HELD
+        assert request.wait_reason is WaitReason.ITEMS_HELD
         assert (request.worker_pid, request.admitted_at, request.heartbeat_at) == (None, None, None)
+
+    def test_a_reason_stored_under_the_old_name_is_read_as_the_new_one(self) -> None:
+        """A row still waiting as ``pipeline_lock_held`` (stored before the rename) reads ``items_held``."""
+        assert WaitReason("pipeline_lock_held") is WaitReason.ITEMS_HELD
+        assert WaitReason.ITEMS_HELD.value == "items_held"
+        with pytest.raises(ValueError, match="no_such_reason"):
+            WaitReason("no_such_reason")
 
     def test_a_request_sent_back_can_be_admitted_again(self) -> None:
         """A request sent back can be admitted again."""
         request = _running()
-        request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
+        request.back_to_queue(WaitReason.ITEMS_HELD)
         request.admit(5151, NOW + 9)
         assert request.state is RequestState.RUNNING
         assert request.worker_pid == 5151
@@ -357,7 +364,7 @@ class TestStale:
 class TestWait:
     """A queued request records why it still waits."""
 
-    @pytest.mark.parametrize("reason", [WaitReason.BEHIND_RUN, WaitReason.PIPELINE_LOCK_HELD, WaitReason.PAUSED])
+    @pytest.mark.parametrize("reason", [WaitReason.BEHIND_RUN, WaitReason.ITEMS_HELD, WaitReason.PAUSED])
     def test_a_queued_request_records_its_reason(self, reason: WaitReason) -> None:
         """A queued request records its reason, and stays queued."""
         request = _ask()
