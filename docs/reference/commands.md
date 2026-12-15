@@ -227,7 +227,7 @@ The development entry points (`make help` lists them):
 | --- | --- |
 | `make install-dev` | Installs the package in development mode with the dev dependencies. |
 | `make test`, `test-unit`, `test-integration`, `test-cov` | The test suites; `test-impacte` runs only the tests a change impacts. They default to half the processors. |
-| `make lint` | `ruff check`, `ruff format --check` and `mypy` — the phase gate. |
+| `make lint` | `ruff check`, `ruff format --check` and `mypy` — the gate before a commit. |
 | `make check` | The lot-close gate: lint, the guards, the OpenAPI drift check and the frontend checks. |
 | `make format` | Formats with ruff. |
 | `make openapi` | Exports the OpenAPI schemas (`contract/openapi.generated.json`, `frontend/openapi.json`). |

@@ -2,11 +2,11 @@
 
 **Where the mission stands (2026-12-15).** The lots K0 to K8 are merged on `develop`: the foundation and the engine
 moved under `app/`, accounts and rights, the library, the supervisor alone and the tunnels, the acquisition model,
-trackers and ratio, cross-seed, upload, and Système and Maintenance. K9's phases up to the baselines are merged too: v0 is
+trackers and ratio, cross-seed, upload, and Système and Maintenance. K9's steps up to the baselines are merged too: v0 is
 deleted and `web` is v1's command, the run history, the decisions and the journal live in `app.db`, each store has one
 baseline, production has its own scope in the shared client, the reprise and its way back are written, and v1 has its
-own web process and deploy scripts. What remains is the rehearsal on the preprod and the switchover itself, which wait for the
-orchestrator's and the operator's word. The documents of the version in production are `docs/reference/operations.md` and its neighbours: the
+own web process and deploy scripts. What remains is the rehearsal on the preprod and the switchover itself, which wait for the operator's word.
+The documents of the version in production are `docs/reference/operations.md` and its neighbours: the
 v0 documents this brief cites below were `docs/production/*`, read at `a50cf558d`
 (`git show a50cf558d:docs/production/<file>`). The rest of this page is the brief as it was written and ruled, kept so
 the rulings keep their reasons; where it says « today », read « on 2026-10-02 ».

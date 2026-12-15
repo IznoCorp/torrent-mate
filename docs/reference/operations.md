@@ -237,7 +237,7 @@ the application, while it is kept.
 
 `scripts/machine_guard.py` is the machine-wide guard against a saturating run: once a minute it reads the one-minute load
 and, after three minutes in a row above the machine's capacity, kills the heavy process trees whose working directory is an
-agent's workspace checkout or a checkout's scratchpad — never a service nor a `claude` process. It is the source; the
+development workspace checkout or a checkout's scratchpad — never a service nor the coding assistant's own process. It is the source; the
 machine runs a copy of it.
 
 **Why a copy.** The apps of `ecosystem.config.js` run from the prod clone, which holds no guard until the release that

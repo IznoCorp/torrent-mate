@@ -129,7 +129,7 @@ The design reference of the interface is the maquette under `webui/design/`; its
 
 ## Tests and development
 
-The suites, the markers and the golden files are in [`testing.md`](testing.md); the gates of a phase and of a lot are in
+The suites, the markers and the golden files are in [`testing.md`](testing.md); the gates a change must pass are in
 `CLAUDE.md` and [`method.md`](method.md). The module map is [`architecture.md`](architecture.md).
 
 ## Things to remember
