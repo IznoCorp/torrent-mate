@@ -1605,11 +1605,11 @@ class TestSpacedApostropheRetryQuery:
 
     def _orchestrator(
         self,
-        by_query: "dict[str, list[TrackerResult]]",
+        by_query: dict[str, list[TrackerResult]],
         *,
         title: str = "Au nom d'un autre",
-        original: "str | None" = None,
-    ) -> "tuple[GrabOrchestrator, list[str]]":
+        original: str | None = None,
+    ) -> tuple[GrabOrchestrator, list[str]]:
         queries: list[str] = []
         registry = MagicMock()
 
