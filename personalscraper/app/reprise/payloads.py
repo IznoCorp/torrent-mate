@@ -218,6 +218,7 @@ def obligation(row: Row, trackers: Collection[str]) -> Write:
                 satisfied_at=row["satisfied_at"],
                 breached_at=row["breached_at"],
                 released_at=row["released_at"],
+                absent_since=row["absent_since"],
             ),
         )
 

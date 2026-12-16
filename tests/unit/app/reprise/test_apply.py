@@ -564,6 +564,7 @@ def test_every_carried_column_arrives_as_v0_held_it(ready: World) -> None:
         satisfied_at=1_600_000_005,
         breached_at=1_600_000_006,
         released_at=1_600_000_007,
+        absent_since=1_600_000_014,
     )
     v0.cross_seed("bb01", KNOWN_TRACKER)
     v0.journal("/invented/old-folder", ts=1_600_000_008.5)
@@ -745,6 +746,31 @@ def test_two_v0_obligations_of_one_torrent_and_tracker(ready: World, second: dic
     # Named under its own heading, not only counted.
     section = render(build_report(first, applied=True)).partition("## Obligations that stop the day")[2]
     assert (f"{KNOWN_TRACKER} AA05" in section.partition("##")[0]) is blocks
+
+
+def test_an_obligation_v0_finds_absent_keeps_its_clock(ready: World) -> None:
+    """v0's sweep stamped when the torrent first went missing: v1 carries that instant, not a fresh clock."""
+    ready.v0.obligation("aa05", absent_since=V0_TIME + 7)
+    ready.v0.obligation("aa06")
+
+    plan = _apply(ready)
+
+    held = dict(_acquire(ready, "SELECT info_hash, absent_since FROM seed_obligation"))
+    assert held == {"aa05": V0_TIME + 7, "aa06": None}
+    # Read back, the carried row is the one asked for: a second run finds nothing to say.
+    assert [line.differs for line in _dry(ready).lines] == [False, False]
+    assert {line.end for line in plan.lines} == {End.CARRIED}
+
+
+def test_an_obligation_whose_absence_v1_cleared_since_is_listed(ready: World) -> None:
+    """The absence mark is compared like the other dates: v1's sweep that moved it is told, not hidden."""
+    ready.v0.obligation("aa05", absent_since=V0_TIME + 7)
+    _apply(ready)
+    assert ready.config.acquire.db_path is not None
+    with closing(sqlite3.connect(ready.config.acquire.db_path, isolation_level=None)) as conn:
+        conn.execute("UPDATE seed_obligation SET absent_since = NULL")
+
+    assert [line.differs for line in _dry(ready).lines] == [True]
 
 
 def test_an_obligation_v1_moved_since_does_not_block(ready: World) -> None:

@@ -152,7 +152,7 @@ def test_the_data_folder_does_not_name_the_environment(ready: World, marker: str
     assert _refusal(ready.config, ready.v0.root) is Refusal.WRONG_ENVIRONMENT
 
 
-@pytest.mark.parametrize(("acquire", "library"), [(23, 16), (24, 15), (25, 16), (24, 17)])
+@pytest.mark.parametrize(("acquire", "library"), [(24, 16), (25, 15), (26, 16), (25, 17)])
 def test_another_schema_number(tmp_path: Path, ready: World, acquire: int, library: int) -> None:
     """v0's stores are read at the numbers the reprise knows, and no other; nothing is migrated."""
     other = V0(tmp_path / "other", acquire_schema=acquire, library_schema=library)
@@ -162,7 +162,7 @@ def test_another_schema_number(tmp_path: Path, ready: World, acquire: int, libra
         plan_reprise(ready.config, other.root)
 
     assert caught.value.code is Refusal.SOURCE_SCHEMA
-    assert caught.value.params["known"] == (24 if acquire != 24 else 16)
+    assert caught.value.params["known"] == (25 if acquire != 25 else 16)
     assert (other.acquire.read_bytes(), other.library.read_bytes()) == before
 
 
