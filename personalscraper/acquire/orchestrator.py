@@ -73,7 +73,7 @@ from personalscraper.acquire._filters import (
     filter_to_season,
     season_year_window,
 )
-from personalscraper.acquire._query import build_search_query
+from personalscraper.acquire._query import build_search_query, build_spaced_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.api._contracts import ApiError, MediaType
@@ -197,11 +197,14 @@ class _QueryAttempt:
         results: The narrowed candidates (possibly empty — for a movie whose
             identity filter dropped everything, both verdict fields are
             ``None`` and the empty list flows on to ``rank_candidates``).
+        raw_hits: How many releases the tracker returned for the query, before
+            any identity narrowing (``0`` when the query never got an answer).
     """
 
     hard_stop: "_SearchChainResult | None" = None
     empty_verdict: "_SearchChainResult | None" = None
     results: "list[TrackerResult]" = field(default_factory=list)
+    raw_hits: int = 0
 
 
 #: High-level bucket a search verdict falls into. Kept as a named alias so the
@@ -568,6 +571,7 @@ class GrabOrchestrator:
         # « Wicker* » films); keep only releases naming the wanted identity so
         # ranking cannot pick the wrong one. ---
         results = outcome.results
+        raw_hits = len(results)
         year_window = (
             self._season_years_resolver(item)
             if self._season_years_resolver is not None and item.kind in ("episode", "season")
@@ -585,7 +589,8 @@ class GrabOrchestrator:
                         ranked=[],
                         top=None,
                         raw_before_filter=raw_before_filter,
-                    )
+                    ),
+                    raw_hits=raw_hits,
                 )
         elif item.kind == "season" and item.season is not None:
             # F4 — coverage against the aired-episode count; None rejects any episode-marker release.
@@ -602,7 +607,8 @@ class GrabOrchestrator:
                 # 'no_matching_episode' on a season row would surface a lie in
                 # the row's last_search_outcome (review F12).
                 return _QueryAttempt(
-                    empty_verdict=_SearchChainResult(exit_path="no_matching_season", ranked=[], top=None)
+                    empty_verdict=_SearchChainResult(exit_path="no_matching_season", ranked=[], top=None),
+                    raw_hits=raw_hits,
                 )
         elif item.kind == "movie" and title is not None:
             # #28 — a movie title query pulls the WRONG « Wicker* » films; keep
@@ -614,7 +620,7 @@ class GrabOrchestrator:
             # language while the follow carries the localized display title.
             results = filter_to_movie(results, [title, original_title], year)
 
-        return _QueryAttempt(results=results)
+        return _QueryAttempt(results=results, raw_hits=raw_hits)
 
     def _search_chain(
         self,
@@ -717,7 +723,8 @@ class GrabOrchestrator:
         # --- First attempt: the display-title query. Hard failures (outage,
         # auth, circuit, degraded) state their verdict immediately — retrying
         # them with another spelling would muddle an honest diagnosis. ---
-        first = self._query_and_narrow(item, build_search_query(item, title, year), title, original_title, year)
+        first_query = build_search_query(item, title, year)
+        first = self._query_and_narrow(item, first_query, title, original_title, year)
         if first.hard_stop is not None:
             return first.hard_stop
 
@@ -742,20 +749,35 @@ class GrabOrchestrator:
         # it reads titles case- and punctuation-blind, 2026-12-12). A hard
         # failure here must not overwrite the first attempt's honest verdict,
         # so it degrades to the first attempt.
-        if (chosen_rank is None or not chosen_rank[0]) and original_title and original_title != title:
+        # The first query drops the apostrophe, which a release that
+        # spells the elision « D.un » never matches (« Au nom dun autre » found 1
+        # hit, « Au nom d un autre » 25, measured 2026-12-16): a title holding an
+        # apostrophe gets the same stage once more with the apostrophe as a
+        # space, after the original-title retry. Same retry rules.
+        retries: "list[tuple[str, str]]" = []
+        if original_title and original_title != title:
+            retries.append(("acquire.search.retry_original_title", build_search_query(item, original_title, year)))
+        for spaced_title in (title, original_title):
+            spaced_query = build_spaced_search_query(item, spaced_title, year)
+            if spaced_query is not None and all(spaced_query != sent for _event, sent in retries):
+                retries.append(("acquire.search.retry_spaced_apostrophe", spaced_query))
+        for event, retry_query in retries:
+            if chosen_rank is not None and chosen_rank[0]:
+                break
             log.info(
-                "acquire.search.retry_original_title",
+                event,
                 kind=item.kind,
                 title=title,
                 original_title=original_title,
+                first_query=first_query,
+                first_raw_hits=first.raw_hits,
+                query=retry_query,
             )
-            second = self._query_and_narrow(
-                item, build_search_query(item, original_title, year), title, original_title, year
-            )
-            if second.hard_stop is None and second.results:
-                # Nothing was takeable from the first attempt: the second one's
+            retried = self._query_and_narrow(item, retry_query, title, original_title, year)
+            if retried.hard_stop is None and retried.results:
+                # Nothing was takeable from the earlier attempts: this one's
                 # outcome stands (all_filtered either way when it has none).
-                chosen, chosen_rank = second, _rank(second)
+                chosen, chosen_rank = retried, _rank(retried)
 
         if chosen_rank is None:
             if chosen.empty_verdict is not None:
@@ -1155,6 +1177,7 @@ class GrabOrchestrator:
 __all__ = [
     "GrabOrchestrator",
     "build_search_query",
+    "build_spaced_search_query",
     "GrabOutcome",
     "SearchDisposition",
     "SearchVerdict",

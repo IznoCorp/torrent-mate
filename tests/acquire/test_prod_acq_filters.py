@@ -27,6 +27,7 @@ from personalscraper.acquire.domain import AiredEpisodeRow, WantedItem
 from personalscraper.acquire.orchestrator import (
     GrabOrchestrator,
     build_search_query,
+    build_spaced_search_query,
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
@@ -460,6 +461,36 @@ class TestQueryApostrophe:
     def test_episode_query(self) -> None:
         """Episode queries drop it too."""
         assert build_search_query(_item("episode", 2, 1), "Grey's Anatomy") == "Greys Anatomy S02E01"
+
+
+class TestSpacedApostropheQuery:
+    """The second-chance query reads the apostrophe as a space."""
+
+    def test_elision_becomes_a_space(self) -> None:
+        """« Au nom d'un autre » → ``Au nom d un autre 2026`` (C411: 25 hits against 1 for ``dun``)."""
+        assert build_spaced_search_query(_item("movie"), "Au nom d'un autre", 2026) == "Au nom d un autre 2026"
+
+    @pytest.mark.parametrize("apostrophe", ["'", "’", "‘", "ʼ", "`", "´"])
+    def test_every_apostrophe_form(self, apostrophe: str) -> None:
+        """Every apostrophe form is read as a space, the season marker kept."""
+        query = build_spaced_search_query(_item("season", season=1), f"L{apostrophe}empire LVMH")
+        assert query == "L empire LVMH S01"
+
+    def test_episode_query(self) -> None:
+        """An episode query keeps its SxxEyy marker."""
+        assert build_spaced_search_query(_item("episode", 2, 1), "Grey's Anatomy") == "Grey s Anatomy S02E01"
+
+    def test_title_without_apostrophe_has_no_second_query(self) -> None:
+        """No apostrophe: the query would repeat the first one."""
+        assert build_spaced_search_query(_item("movie"), "Inception", 2010) is None
+
+    def test_no_title_has_no_second_query(self) -> None:
+        """A title-less item falls back to an ID query: nothing to space."""
+        assert build_spaced_search_query(_item("movie"), None, 2010) is None
+
+    def test_apostrophe_beside_a_space_adds_nothing(self) -> None:
+        """A trailing apostrophe collapses to the first query's text: no second query."""
+        assert build_spaced_search_query(_item("movie"), "Les Années 80 '", 2026) is None
 
 
 class TestOrchestratorWiring:
