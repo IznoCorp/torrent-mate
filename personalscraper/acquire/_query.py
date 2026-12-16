@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 #: (« L'empire » → « Lempire ») still matches (measured on C411, 2026-12-12).
 _QUERY_APOSTROPHES = re.compile("['\u2018\u2019\u02bc`\u00b4]")
 
+#: A run of whitespace, collapsed to one space once an apostrophe became a space.
+_WHITESPACE_RUN = re.compile(r"\s+")
+
 
 def build_search_query(item: WantedItem, title: str | None, year: int | None = None) -> str:
     """Build a tracker search query from a wanted item + resolved series title.
@@ -56,14 +59,7 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
         A non-empty query string.
     """
     if title:
-        title = _QUERY_APOSTROPHES.sub("", title)
-        if item.kind == "episode" and item.season is not None and item.episode is not None:
-            return f"{title} S{item.season:02d}E{item.episode:02d}"
-        if item.kind == "season" and item.season is not None:
-            return f"{title} S{item.season:02d}"
-        if year is not None:
-            return f"{title} {year}"
-        return title
+        return _compose_query(item, _QUERY_APOSTROPHES.sub("", title), year)
     media_ref = item.media_ref
     if media_ref.tvdb_id is not None:
         return str(media_ref.tvdb_id)
@@ -72,4 +68,53 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
     return str(media_ref.imdb_id)
 
 
-__all__ = ["build_search_query"]
+def _compose_query(item: WantedItem, title: str, year: int | None) -> str:
+    """Append the episode / season marker or the movie year to an already cleaned title.
+
+    Args:
+        item: The claimed wanted item (kind, season, episode).
+        title: The title, apostrophes already handled by the caller.
+        year: The movie's release year, or ``None``.
+
+    Returns:
+        The query text.
+    """
+    if item.kind == "episode" and item.season is not None and item.episode is not None:
+        return f"{title} S{item.season:02d}E{item.episode:02d}"
+    if item.kind == "season" and item.season is not None:
+        return f"{title} S{item.season:02d}"
+    if year is not None:
+        return f"{title} {year}"
+    return title
+
+
+def build_spaced_search_query(item: WantedItem, title: str | None, year: int | None = None) -> str | None:
+    """Build the second-chance query of a title that holds an apostrophe: the apostrophe as a space.
+
+    :func:`build_search_query` drops the apostrophe, which suits ``L'empire`` →
+    ``Lempire`` and ``80's`` → ``80s`` but not an elision a release spells
+    ``D.un``: C411 answered « Au nom dun autre 2026 » with 1 hit (a ``Dun``
+    spelling the identity guard leaves nothing to take from) and
+    « Au nom d un autre 2026 » with 25, the ``Au.Nom.D.un.Autre.2026`` releases
+    among them (measured 2026-12-16; ``Lempire`` and ``L empire`` both found
+    25 and reached ``L.Empire.*``). The search chain therefore tries this form
+    too, once everything before it left nothing to take.
+
+    Args:
+        item: The claimed wanted item.
+        title: The resolved title, or ``None``.
+        year: The movie's release year, or ``None``.
+
+    Returns:
+        The query, or ``None`` when the title holds no apostrophe (the query would
+        repeat :func:`build_search_query`'s, a wasted tracker call).
+    """
+    if not title or not _QUERY_APOSTROPHES.search(title):
+        return None
+    spaced = _WHITESPACE_RUN.sub(" ", _QUERY_APOSTROPHES.sub(" ", title)).strip()
+    query = _compose_query(item, spaced, year)
+    first = _WHITESPACE_RUN.sub(" ", build_search_query(item, title, year)).strip()
+    return None if query == first else query
+
+
+__all__ = ["build_search_query", "build_spaced_search_query"]

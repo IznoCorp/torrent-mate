@@ -182,6 +182,7 @@ def _run_dry(
 
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
         build_search_query,
+        build_spaced_search_query,
         rank_candidates,
         season_year_window,
     )
@@ -228,12 +229,17 @@ def _run_dry(
         from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415
 
         profile = resolve_effective_profile(store, item)
-        queries = [build_search_query(item, title, year)]
+        queries = [(t("cli_acquisition.grab.attempt_search"), build_search_query(item, title, year))]
         if original_title and original_title != title:
-            queries.append(build_search_query(item, original_title, year))
+            queries.append((t("cli_acquisition.grab.attempt_retry"), build_search_query(item, original_title, year)))
+        # Mirror the real grab's spaced-apostrophe retry (« Au nom d un autre »).
+        for spaced_title in (title, original_title):
+            spaced_query = build_spaced_search_query(item, spaced_title, year)
+            if spaced_query is not None and all(spaced_query != sent for _label, sent in queries):
+                queries.append((t("cli_acquisition.grab.attempt_retry_spaced"), spaced_query))
         results: list[TrackerResult] | None = None
         circuit_open = False
-        for attempt_no, attempt_query in enumerate(queries):
+        for label, attempt_query in queries:
             try:
                 outcome = registry.search_candidates(attempt_query, media_type, year)
             except CircuitOpenError:
@@ -242,9 +248,6 @@ def _run_dry(
                 console.print("  [yellow]" + t("cli_acquisition.grab.circuit_open") + "[/yellow]")
                 circuit_open = True
                 break
-            label = (
-                t("cli_acquisition.grab.attempt_search") if attempt_no == 0 else t("cli_acquisition.grab.attempt_retry")
-            )
             attempt = t(
                 "cli_acquisition.grab.attempt_line",
                 label=label,
