@@ -28,7 +28,7 @@ from personalscraper.logger import get_logger
 log = get_logger("app.reprise")
 
 #: The schema numbers of v0's stores this code knows how to read.
-ACQUIRE_SCHEMA: Final = 24
+ACQUIRE_SCHEMA: Final = 25
 LIBRARY_SCHEMA: Final = 16
 
 #: v0's trailers state, beside its stores.

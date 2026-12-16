@@ -1,7 +1,7 @@
 """Invented stores for the reprise's tests: v0's at its own schema numbers, v1's at head.
 
 Every medium, hash and path is made up. v0's stores are built by the migration scripts up to the
-numbers production's v0 is at (``acquire.db`` 24, ``library.db`` 16), so their tables are v0's.
+numbers production's v0 is at (``acquire.db`` 25, ``library.db`` 16), so their tables are v0's.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ def _insert(db_path: Path, table: str, values: dict[str, Any]) -> int:
 class V0:
     """v0's data folder: its two stores and its ingest tracker."""
 
-    def __init__(self, root: Path, *, acquire_schema: int = 24, library_schema: int = 16) -> None:
+    def __init__(self, root: Path, *, acquire_schema: int = 25, library_schema: int = 16) -> None:
         """Create the three files, empty.
 
         Args:

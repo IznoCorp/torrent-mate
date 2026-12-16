@@ -92,7 +92,7 @@ def carry_search(
 
 
 def _comparable(obligation: SeedObligation) -> SeedObligation:
-    """An obligation as it is compared: without its row id, its absence mark and its hash's case.
+    """An obligation as it is compared: without its row id and its hash's case.
 
     Args:
         obligation: One carried, or one stored.
@@ -100,4 +100,4 @@ def _comparable(obligation: SeedObligation) -> SeedObligation:
     Returns:
         It, comparable with another.
     """
-    return replace(obligation, id=None, absent_since=None, info_hash=obligation.info_hash.lower())
+    return replace(obligation, id=None, info_hash=obligation.info_hash.lower())

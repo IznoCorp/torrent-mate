@@ -950,8 +950,8 @@ class _SeedSubStore:
                 INSERT INTO seed_obligation
                   (info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, cross_seed_of)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   satisfied_at, breached_at, released_at, absent_since, cross_seed_of)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     obligation.info_hash,
@@ -963,6 +963,7 @@ class _SeedSubStore:
                     obligation.satisfied_at,
                     obligation.breached_at,
                     obligation.released_at,
+                    obligation.absent_since,
                     obligation.cross_seed_of,
                 ),
             )

@@ -462,6 +462,7 @@ def _obligation_values(row: Row) -> tuple[object, ...]:
         "satisfied_at",
         "breached_at",
         "released_at",
+        "absent_since",
     )
     return tuple(row[column] for column in columns)
 

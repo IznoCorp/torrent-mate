@@ -194,7 +194,7 @@ def test_a_source_that_moves_during_the_copy_is_refused(
     assert caught.value.params["path"] == str(store)
 
 
-@pytest.mark.parametrize("schema", [24, 23])
+@pytest.mark.parametrize("schema", [25, 24])
 def test_the_copies_are_private_and_gone_after_the_run(
     tmp_path: Path, ready: World, monkeypatch: pytest.MonkeyPatch, schema: int
 ) -> None:
@@ -210,7 +210,7 @@ def test_the_copies_are_private_and_gone_after_the_run(
         lambda copy: modes.append((copy.parent.parent, stat.S_IMODE(copy.parent.stat().st_mode))),
     )
 
-    if schema == 24:
+    if schema == 25:
         plan_reprise(ready.config, v0.root)
     else:
         with pytest.raises(RepriseRefused):

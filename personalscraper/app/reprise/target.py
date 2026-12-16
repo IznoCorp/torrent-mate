@@ -383,11 +383,11 @@ class V1Stores:
 
         Returns:
             ``(min_seed_time_s, min_ratio, added_at, dispatched_path, satisfied_at, breached_at,
-            released_at)``, or ``None``.
+            released_at, absent_since)``, or ``None``.
         """
         return self._one(
             "SELECT min_seed_time_s, min_ratio, added_at, dispatched_path, satisfied_at, breached_at,"
-            " released_at FROM seed_obligation"
+            " released_at, absent_since FROM seed_obligation"
             " WHERE lower(info_hash) = ? AND source_tracker = ?",
             info_hash.lower(),
             tracker,
