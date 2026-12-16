@@ -172,6 +172,7 @@
     "circuit_open": "Circuit du tracker ouvert — élément ignoré.",
     "attempt_search": "Recherche",
     "attempt_retry": "Nouvel essai (titre d'origine)",
+    "attempt_retry_spaced": "Nouvel essai (apostrophe en espace)",
     "attempt_line": "{{label}} : {{results}} résultat(s) ({{queried}} interrogé(s), {{errored}} en erreur)",
     "no_match": "Aucun résultat ne correspond à l'élément wanted (titre/épisode/année).",
     "after_filter": "Après filtrage et dédoublonnage : {{candidates}} candidat(s)",

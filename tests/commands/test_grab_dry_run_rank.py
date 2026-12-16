@@ -622,3 +622,73 @@ def test_grab_dry_run_retries_original_title_after_a_book_only_query(tmp_path: P
     assert "Before.I.Go.To.Sleep.2014" in result.output, f"the film must be the Top; got:\n{result.output}"
 
     test_store.close()
+
+
+def test_grab_dry_run_retries_the_apostrophe_as_a_space(tmp_path: Path, monkeypatch) -> None:
+    """The preview mirrors the real grab's spaced-apostrophe retry.
+
+    « Au nom d'un autre » is first searched as ``Au nom dun autre 2026`` (nothing
+    takeable on C411); the release the wanted row needs, ``Au.Nom.D.un.Autre…``,
+    answers only ``Au nom d un autre 2026``.
+    """
+    db_path = tmp_path / "acquire.db"
+    cfg = AcquireConfig(db_path=db_path)
+    seed_store = build_acquire_store(cfg)
+    media_ref = MediaRef(tmdb_id=1)
+    follow_id = seed_store.follow.add(
+        FollowedSeries(
+            media_ref=media_ref,
+            title="Au nom d'un autre",
+            year=2026,
+            added_at=int(time.time()),
+            active=True,
+            kind="movie",
+        )
+    )
+    seed_store.wanted.add(
+        WantedItem(
+            media_ref=media_ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_id,
+        )
+    )
+    seed_store.close()
+
+    film = TrackerResult(
+        provider="c411",
+        tracker_id="fm",
+        title="Au.Nom.D.un.Autre.2026.MULTi.VFF.1080p.WEB.EAC3.5.1.H265-GL0P",
+        size=ByteSize(6_000_000_000),
+        seeders=200,
+        leechers=0,
+        resolution="1080p",
+        info_hash="d00d0004",
+        download_url="https://c411.test/t/film",
+    )
+    by_query = {"Au nom d un autre 2026": [film]}
+    mock_registry = MagicMock()
+    mock_registry.search_candidates.side_effect = lambda q, _t, _y: SearchOutcome(
+        results=by_query.get(q, []), trackers_queried=1, trackers_errored=0
+    )
+    mock_registry.ranking = _SEEDER_RANKING
+
+    test_store = build_acquire_store(cfg)
+    from personalscraper.acquire.context import AcquireContext
+
+    mock_acquire = AcquireContext(tracker_registry=mock_registry, store=test_store, grab=None)
+    mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False):
+        yield mock_app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+    assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
+    assert "Retry (apostrophe as a space)" in result.output, f"the preview must retry; got:\n{result.output}"
+    assert "Au.Nom.D.un.Autre.2026" in result.output, f"the film must be the Top; got:\n{result.output}"
+
+    test_store.close()

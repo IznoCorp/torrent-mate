@@ -172,6 +172,7 @@
     "circuit_open": "Tracker circuit open — skipped this item.",
     "attempt_search": "Search",
     "attempt_retry": "Retry (original title)",
+    "attempt_retry_spaced": "Retry (apostrophe as a space)",
     "attempt_line": "{{label}}: {{results}} results ({{queried}} queried, {{errored}} errored)",
     "no_match": "No result matches the wanted item (title/episode/year).",
     "after_filter": "After filter+dedup: {{candidates}} candidates",
