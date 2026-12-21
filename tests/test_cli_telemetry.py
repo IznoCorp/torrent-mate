@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 
+import click
 import pytest
 import typer
 
@@ -115,3 +116,24 @@ def test_cli_telemetry_decorator_preserves_function_name() -> None:
         pass
 
     assert my_command.__name__ == "my_command"
+
+
+def test_a_context_passed_by_keyword_is_never_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """Row 536 D19: typer hands ``ctx`` to a command by keyword, and its repr reached the run's stored output.
+
+    The raw log of a maintenance run read ``ctx=<typer._click.core.Context object at 0x10f44cb00>``: an object
+    repr, different at each run, in the text the operator reads as the command's result.
+    """
+
+    @cli_telemetry("test-kw-ctx")
+    def wrapped(ctx: typer.Context, config: str | None = None) -> None:
+        pass
+
+    with caplog.at_level(logging.INFO, logger="cli.telemetry"):
+        # What a running command receives is typer's vendored base class, not ``typer.Context`` itself.
+        wrapped(ctx=typer.Context.__mro__[1](click.Command("x")), config="c.json5")
+
+    (record,) = [r for r in caplog.records if "cli.invoke.test-kw-ctx" in r.getMessage()]
+    assert "Context object" not in record.getMessage()
+    assert "'ctx'" not in record.getMessage()
+    assert "c.json5" in record.getMessage()

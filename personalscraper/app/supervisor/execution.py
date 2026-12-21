@@ -41,6 +41,8 @@ from personalscraper.subscribers.debug_log import DebugLogSubscriber
 from personalscraper.trailers.state import TrailerStepFailed
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from rich.console import Console
 
     from personalscraper.conf.models.config import Config

@@ -36,6 +36,7 @@ from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.core.run_history_port import RunErrorCode as RunErrorCode
 from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.core.terminal_text import strip_ansi
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam as ReasonParam
@@ -528,10 +529,10 @@ class RunHistory:
             kind=row.kind,
             command=command_of(row),
             steps=row.steps,
-            error=row.error,
+            error=None if row.error is None else strip_ansi(row.error),
             error_code=error_code,
             error_params=error_params_of(row.error_params) if error_code else None,
             options_json=row.options_json,
-            output_tail=row.output_tail,
+            output_tail=None if row.output_tail is None else strip_ansi(row.output_tail),
             subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),
         )

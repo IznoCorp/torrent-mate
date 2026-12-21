@@ -497,3 +497,14 @@ def test_a_run_no_row_holds_is_the_queue_s_line_and_an_unread_queue_refuses_it(d
     assert held.page().runs == ()
     with pytest.raises(AppUnavailable):
         RunHistory(db_path, waiting=unreadable).run("asked")
+
+
+def test_a_run_stored_with_terminal_escapes_is_read_without_them(db_path: Path) -> None:
+    """Row 536 D19: rows written before the output was cleaned on writing still read as text."""
+    coloured = "\x1b[2m17:50\x1b[0m [\x1b[32minfo\x1b[0m] indexer.cli.status"
+    _row(db_path, "old", started_at=1000.0, kind="maintenance", command="library-status", output_tail=coloured)
+
+    detail = RunHistory(db_path).run("old")
+
+    assert detail is not None
+    assert detail.output_tail == "17:50 [info] indexer.cli.status"
