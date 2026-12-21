@@ -38,19 +38,35 @@ type ByTitle = Record<string, unknown>;
  * for a sheet reachable by identity — `/media/:provider/:id` is the address the
  * constitution's DOIT-11 gives it — which removes the question entirely.
  *
+ * A FILM AND A SHOW CAN SHARE ONE NUMBER (row 533, D14): the optional `kind` the
+ * request names is then the only kind answered, as the server's is.
+ *
  * @param provider The provider, `tmdb`, `tvdb` or `imdb`.
  * @param identifier The identifier at that provider.
+ * @param kind `movie` or `show` when the request names one.
  * @returns Every title carrying that identity, in the fixture's own order.
  */
-function titlesFor(provider: string, identifier: string): string[] {
+function titlesFor(provider: string, identifier: string, kind?: string | null): string[] {
   const found: string[] = [];
   for (const [title, sheet] of Object.entries(MEDIA_SHEETS as Sheets)) {
     const identifiers = sheet.ids as Record<string, unknown> | undefined;
+    if (kind && sheet.kind !== kind) continue;
     if (identifiers && String(identifiers[provider] ?? "") === identifier) {
       found.push(title);
     }
   }
   return found;
+}
+
+/**
+ * The kind a request names, or null: only the two the contract declares are kinds.
+ *
+ * @param request The request.
+ * @returns `movie`, `show`, or null when the address carries none.
+ */
+function kindOf(request: MockRequest): string | null {
+  const kind = request.query.get("kind");
+  return kind === "movie" || kind === "show" ? kind : null;
 }
 
 /**
@@ -98,10 +114,12 @@ function portraitsFor(cast: unknown): Record<string, string> {
  *
  * @param provider The provider, `tmdb`, `tvdb` or `imdb`.
  * @param identifier The identifier at that provider.
+ * @param kind `movie` or `show` when the request names one: a candidate of the other kind is not it.
  * @returns The composed sheet, or null when no candidate carries the identity.
  */
-export function candidateSheet(provider: string, identifier: string): unknown {
+export function candidateSheet(provider: string, identifier: string, kind?: string | null): unknown {
   for (const decision of mockState().pendingDecisions) {
+    if (kind && decision.kind !== kind) continue;
     const candidate = decision.candidates.find(
       (one) => one.provider === provider && String(one.id) === identifier);
     if (candidate === undefined) continue;
@@ -188,11 +206,12 @@ function yearOf(written: unknown): number | null {
  * @returns The sheet, or null when no title answers that identity.
  */
 function sheet(request: MockRequest): unknown {
-  const titles = titlesFor(request.parameters.provider, request.parameters.providerId);
+  const kind = kindOf(request);
+  const titles = titlesFor(request.parameters.provider, request.parameters.providerId, kind);
   const found = underAnyTitle(MEDIA_SHEETS as ByTitle, titles) as
     | Record<string, unknown>
     | undefined;
-  if (found === undefined) return candidateSheet(request.parameters.provider, request.parameters.providerId);
+  if (found === undefined) return candidateSheet(request.parameters.provider, request.parameters.providerId, kind);
   // The posters and the wide visual live in families of their own, keyed by the
   // same titles. Composing them here is what the demand register asks the
   // backend to do once, in one payload.
@@ -418,9 +437,12 @@ export function mediaRoutes(): MockRoute[] {
       GET,
       "/media/{provider}/{providerId}/seasons",
       (request) => {
+        // A FILM HAS NO SEASONS: asked as one, the address names no show.
+        if (kindOf(request) === "movie") return null;
         const titles = titlesFor(
           request.parameters.provider,
           request.parameters.providerId,
+          kindOf(request),
         );
         // THE CATALOGUE IS THE SHEET'S OWN, and this answered a different
         // family. `SEASONS` is keyed by title like everything else here, but it
@@ -447,6 +469,7 @@ export function mediaRoutes(): MockRoute[] {
         const titles = titlesFor(
           request.parameters.provider,
           request.parameters.providerId,
+          kindOf(request),
         );
         // A MEDIUM NO IDENTITY NAMES IS NOT RE-SCRAPED, and the layer says so
         // with a 404 rather than an acknowledgement: a handler that answered a

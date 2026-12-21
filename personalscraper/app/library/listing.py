@@ -16,7 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from personalscraper.app.errors import AppUnavailable, RefusalCode
-from personalscraper.app.library.identity import ref_key
+from personalscraper.app.library.identity import MediaKind, ref_key
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
@@ -186,29 +186,36 @@ def open_reader(index: LibraryIndex) -> AbstractContextManager[LibraryReader]:
         raise library_unavailable(exc) from exc
 
 
-def holders_of(reader: LibraryReader, ref: MediaRef) -> list[IndexItem]:
+def holders_of(reader: LibraryReader, ref: MediaRef, kind: MediaKind | None = None) -> list[IndexItem]:
     """Every row carrying the reference's id.
 
     Args:
         reader: The open index.
         ref: The medium.
+        kind: Keep only the rows of that kind (a film and a show can share one provider number),
+            asked of the index itself: a TMDB or IMDb id otherwise names the movie holders first, so a show
+            held beside a film of the same number would be filtered out after the fact. ``None`` takes the
+            kind the id names.
 
     Returns:
         The holding rows, live or not, by id.
     """
     provider, provider_id = ref_key(ref)
-    return reader.holders(provider.value, provider_id)
+    return reader.holders(provider.value, provider_id, kind)
 
 
-def held_of(reader: LibraryReader, ref: MediaRef) -> tuple[list[IndexItem], dict[ItemId, set[str]]]:
+def held_of(
+    reader: LibraryReader, ref: MediaRef, kind: MediaKind | None = None
+) -> tuple[list[IndexItem], dict[ItemId, set[str]]]:
     """The rows holding a reference and the media folders of their live files.
 
     Args:
         reader: The open index.
         ref: The medium.
+        kind: Keep only the rows of that kind; ``None`` keeps them all.
 
     Returns:
         ``(holders, {item_id: folders})``; a holder absent from the mapping has no live file.
     """
-    holders = holders_of(reader, ref)
+    holders = holders_of(reader, ref, kind)
     return holders, reader.live_folders([row.item_id for row in holders])

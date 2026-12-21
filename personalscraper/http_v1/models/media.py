@@ -10,7 +10,7 @@ while every required property, null included, is always assigned.
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from pydantic import Field, WithJsonSchema
@@ -34,17 +34,21 @@ from personalscraper.http_v1.contract import V1_PREFIX, ContractModel
 ProviderIdValue = Annotated[int | str, WithJsonSchema({"oneOf": [{"type": "integer"}, {"type": "string"}]})]
 
 
-def poster_route_url(provider: Provider, provider_id: str) -> str:
+def poster_route_url(provider: Provider, provider_id: str, kind: Literal["movie", "show"]) -> str:
     """``readMediaPoster``'s URL for one identity, prefix included, usable as an image source.
+
+    A film and a show can share one provider number, so the URL names the kind the poster is of: without it
+    the route would read the lowest holding row of either kind and both media would show one folder's poster.
 
     Args:
         provider: The provider the id belongs to.
         provider_id: The id at that provider, percent-encoded as one path segment.
+        kind: What the medium is.
 
     Returns:
-        ``/api/v1/media/{provider}/{providerId}/poster``.
+        ``/api/v1/media/{provider}/{providerId}/poster?kind={kind}``.
     """
-    return f"{V1_PREFIX}/media/{provider.value}/{quote(provider_id, safe='')}/poster"
+    return f"{V1_PREFIX}/media/{provider.value}/{quote(provider_id, safe='')}/poster?kind={kind}"
 
 
 class CastMemberModel(ContractModel):

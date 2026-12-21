@@ -104,6 +104,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readErrors",
             "readDeletionJournal",
             "readPipeline",
+            "readMediaSheet",
+            "readMediaSeasons",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),
@@ -195,6 +197,7 @@ EVENT_FIELDS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
         "ItemDispatched": ("action",),
         "ItemProgressed": ("status",),
+        "RunSettled": ("kind",),
     }
 )
 

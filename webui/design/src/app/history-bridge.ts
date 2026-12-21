@@ -14,7 +14,7 @@ import {
   type CarriedIdentity,
   type LayerRecord,
 } from "../lib/navigation-entry";
-import { heldIdentity, providerAddress } from "../lib/held-identity";
+import { heldIdentity, kindSearch, providerAddress } from "../lib/held-identity";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { go } from "../lib/navigate";
 import { firstStuckFolder } from "../lib/queue";
@@ -256,7 +256,7 @@ fillScreensDoor({
   // instead of to a dead link.
   mediaSheet: (title: string, carried?: CarriedIdentity) => {
     const known = carried ?? heldIdentity(title.normalize("NFC"));
-    const ids = providerAddress(known?.ids);
+    const ids = providerAddress(known?.ids, known?.kind);
     if (!known || !ids) return screens.resolution();
     // THE PANEL LEAVES INSIDE THE COMMIT, so the transition captures it OPEN
     // and its departure has something to draw.
@@ -275,7 +275,14 @@ fillScreensDoor({
     // on it and the ladder's handler REOPENS the panel, and a second Back
     // leaves for the list. R188 counts it, for this opener and its siblings.
     go(
-      { to: "/media/$provider/$id", params: ids, state: carryingState(known) },
+      {
+        to: "/media/$provider/$id",
+        params: { provider: ids.provider, id: ids.id },
+        // THE KIND RIDES THE ADDRESS (row 533): `?kind=` is what keeps a film's
+        // link from answering the TV show that shares its TMDB number.
+        search: kindSearch(ids),
+        state: carryingState(known),
+      },
       leavePanel,
     );
   },

@@ -35,6 +35,20 @@ export const mediaLiveRules: readonly LiveRule[] = [
       + "too and does not belong: it absorbs WANTED rows and downloads nothing, "
       + "so a sheet's owned counts do not move",
   },
+  {
+    types: ["RunSettled"],
+    keys: [SHEETS_KEY],
+    // A RE-SCRAPE IS ASKED AND ANSWERED 202, AND ENDS LATER: the verb re-reads the
+    // sheet when it is accepted, before the worker has written anything. The
+    // settlement is the moment the index holds the new read; the other kinds of
+    // run (a pipeline, a job) move no sheet that a dispatch's own event does not.
+    when: (data) => data.kind === "rescrape",
+    sample: { kind: "rescrape" },
+    because:
+      "a re-scrape ends after its request was answered, and the sheet's "
+      + "metadata refresh date is what it wrote (row 534, D16): the sheet is read again "
+      + "when the run settles, not when it was asked",
+  },
 ];
 
 /** The events that reach a media sheet and deliberately refresh nothing. */

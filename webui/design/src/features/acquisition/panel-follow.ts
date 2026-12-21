@@ -95,10 +95,11 @@ function redrawOnIdentityArrival(subject: string): void {
 function pendingSeasons(title: string): { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> } | null {
   if (sharedQueryClient === undefined) return null;
   const followed = sharedQueryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
-  const ids = followed.find((one) => one.title === title)?.ids ?? heldIdentity(title)?.ids;
-  const address = providerAddress(ids);
+  const follow = followed.find((one) => one.title === title);
+  const held = heldIdentity(title);
+  const address = providerAddress(follow?.ids ?? held?.ids, follow?.kind ?? held?.kind);
   if (address === null) return null;
-  const query = seasonsQuery(address.provider, address.id);
+  const query = seasonsQuery(address.provider, address.id, address.kind);
   if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
@@ -146,7 +147,8 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   else if (facts.seasonsPending) askForSeasons(subject);
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
-  const kind = translate(isFilm ? "panels.follow.film" : "panels.follow.series");
+  // A RELEASE NOTHING TYPES says neither: « Film » for a season pack was a claim nothing made (row 529).
+  const kind = facts.kindKnown ? translate(isFilm ? "panels.follow.film" : "panels.follow.series") : null;
   // A RELEASE FOUND AND NOT TAKEN is taken at the scheduler's next pass anyway;
   // the sheet says when, beside the act that does it now. The hour is the
   // server's next search, read as the follows' line reads it: none scheduled
@@ -169,7 +171,7 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
     title: follow.title,
     poster: { t: follow.title, k: follow.kind, source: follow.poster ?? heldIdentity(title)?.poster },
     meta:
-      `${follow.year ? String(follow.year) + " · " : ""}${kind}` +
+      [follow.year ? String(follow.year) : null, kind].filter((part) => part !== null).join(" · ") +
       `${fraction ? " · " + fraction + translate("panels.follow.episodesSuffix") : ""}`,
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.

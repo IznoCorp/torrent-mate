@@ -14,6 +14,7 @@ from tests.unit.app.library.world import World
 
 _JPEG = b"\xff\xd8\xff\xe0poster"
 _PNG = b"\x89PNG\r\n\x1a\nposter"
+_SHOW_JPEG = b"\xff\xd8\xff\xe0show"
 
 
 def _held_show(world: World, root: Path) -> Path:
@@ -219,3 +220,34 @@ def test_a_media_folder_linking_out_of_the_disk_is_never_read(world: World, tmp_
     world.index.movie_file(movie, "films/Heat")
 
     _refused(world, MediaRef(tmdb_id=949))
+
+
+def test_the_poster_of_the_other_kind_is_not_found(world: World, tmp_path: Path) -> None:
+    """The folder is a show's: asked as a film (a number a film may share) there is no poster to serve."""
+    folder = _held_show(world, tmp_path / "disk1")
+    (folder / "poster.jpg").write_bytes(_JPEG)
+
+    with pytest.raises(AppNotFound) as refused:
+        world.sheets.read_local_poster(world.actor, MediaRef(tvdb_id=391101), "movie")
+
+    assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
+    assert world.sheets.read_local_poster(world.actor, MediaRef(tvdb_id=391101), "show").content == _JPEG
+
+
+def test_a_film_and_a_show_of_one_number_have_each_their_own_poster(world: World, tmp_path: Path) -> None:
+    """D14: with the kind named, the two media held under one TMDB number serve two different folders' posters."""
+    root = tmp_path / "disk1"
+    world.index.mount(1, root)
+    film = world.index.item("Heat", tmdb="949", poster_url=None, poster_file=True)
+    world.index.movie_file(film, "films/Heat (1995)")
+    show = world.index.item("Outer Range", kind="show", tvdb="391101", tmdb="949", poster_url=None, poster_file=True)
+    world.index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
+    (root / "films" / "Heat (1995)").mkdir(parents=True)
+    (root / "films" / "Heat (1995)" / "poster.jpg").write_bytes(_JPEG)
+    (root / "series" / "Outer Range (2022)" / "Saison 01").mkdir(parents=True)
+    (root / "series" / "Outer Range (2022)" / "poster.jpg").write_bytes(_SHOW_JPEG)
+
+    movie_poster = world.sheets.read_local_poster(world.actor, MediaRef(tmdb_id=949), "movie")
+    show_poster = world.sheets.read_local_poster(world.actor, MediaRef(tmdb_id=949), "show")
+
+    assert (movie_poster.content, show_poster.content) == (_JPEG, _SHOW_JPEG)

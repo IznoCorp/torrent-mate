@@ -494,6 +494,8 @@ class TvServiceWriteMixin:
         if lookup is None:
             return result
         match, show_data, tmdb_id, resolved_title = lookup
+        # The result names the identity it was forced with, as a free match's does (see ``scrape_movie_forced``).
+        result.match = match
         return self._write_confirmed_show(
             show_dir,
             match,

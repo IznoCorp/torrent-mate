@@ -25,11 +25,14 @@ import { dialog, followedTitles, stopFollow, toast, redraw } from "../../lib/she
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { timeOfDay } from "../../lib/clock";
+import { currentPathname, currentSearch, go } from "../../lib/navigate";
+import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import { followedAs } from "../../lib/titles";
 
 /** A medium the reader asked to remove: the title its row reads, and the identity it was drawn with. */
-export type Doomed = { title: string; ref: MediaRef };
+/** A medium to delete: its title, its identity, and what it is when the surface that offered it knows (a film and a show can share a number). */
+export type Doomed = { title: string; ref: MediaRef; kind?: MediaKind };
 
 /**
  * Removes media from the library: the layer deletes, the selection ends, the
@@ -64,7 +67,53 @@ async function removeMedia(doomed: Doomed[], went: (gone: Doomed[]) => void): Pr
     return medium.outcome === "kept" && one !== undefined ? [{ ...one, medium }] : [];
   });
   if (gone.length > 0) went(gone);
+  if (gone.length > 0) leaveTheSheetOf(gone);
   if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length);
+}
+
+/* The path of a medium's sheet: `/media/<provider>/<id>`. */
+const SHEET_PATH = /^\/media\/([^/]+)\/([^/]+)\/?$/;
+
+/**
+ * Leaves the sheet a deleted medium was opened on, for the Médiathèque.
+ *
+ * AFTER A DELETION THE SCREEN SAYS IT IS DONE AND LEAVES THE SHEET (row 533, D14).
+ * It stayed: the sheet re-read an address its medium no longer held and drew
+ * whatever the server answered under that number — in the audit, a TV show that
+ * shared the film's TMDB number, with a « Suivre » button that would have followed
+ * it. A sheet of a medium the library no longer holds is not a sheet to stay on.
+ *
+ * THE SHEET IS RECOGNISED BY THE MEDIUM IT SHOWS, not by the address alone: a sheet
+ * opened at its TMDB number is deleted by the identity the library holds it under,
+ * which may be its TVDB one — the sheet's own `ids` hold both.
+ *
+ * THE KIND IS PART OF THAT IDENTITY: deleting the film at a number while the show of the
+ * same number is open leaves the open sheet where it is. The open sheet's kind is the
+ * address's `?kind=`, else the sheet's own; the deleted medium's is the one its surface
+ * handed over, and a side that does not know it matches either kind.
+ *
+ * THE ENTRY IS REPLACED, not pushed: a Back from the Médiathèque must not land on
+ * the sheet of what is gone.
+ *
+ * Args:
+ *     gone: The media the layer deleted.
+ */
+function leaveTheSheetOf(gone: Doomed[]): void {
+  const open = SHEET_PATH.exec(currentPathname() ?? "");
+  if (open === null) return;
+  const [provider, id] = [decodeURIComponent(open[1]), decodeURIComponent(open[2])];
+  // THE KIND THE ADDRESS NAMES picks the sheet's own cache entry — its key's fourth slot — and
+  // says which medium of that number is open: the film's sheet and the show's are two sheets.
+  const addressed = mediaSearch(Object.fromEntries(new URLSearchParams(currentSearch() ?? ""))).kind;
+  const shown = sharedQueryClient?.getQueryData<{ ids?: Record<string, string | number>; kind?: string } | null>(
+    ["/api/v1/media", provider, id, addressed ?? null]);
+  const openKind = addressed ?? asMediaKind(shown?.kind) ?? undefined;
+  const identities: Record<string, string>[] = [{ [provider]: id }];
+  if (shown?.ids) identities.push(Object.fromEntries(Object.entries(shown.ids).map(([name, value]) => [name, String(value)])));
+  const deleted = gone.some((one) =>
+    identities.some((held) => held[one.ref.provider] === one.ref.providerId)
+    && (openKind === undefined || one.kind === undefined || one.kind === openKind));
+  if (deleted) go({ to: "/media", replace: true });
 }
 
 /**

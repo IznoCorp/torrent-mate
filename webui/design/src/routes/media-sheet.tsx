@@ -14,6 +14,7 @@ import { rootRoute } from "../app/root-route";
 import { followActions } from "../features/acquisition/queries";
 import { MediaScreen } from "../features/media/media-screen";
 import { MediaCrossSeed } from "../features/trackers/media-cross-seed";
+import { mediaSearch, type MediaKind } from "../lib/held-identity";
 
 // THE FOLLOWS AND THE CROSS-SEED COMPOSE HERE. The media screen says whether its
 // medium is followed, and the follows are the acquisition feature's; it shows
@@ -21,10 +22,12 @@ import { MediaCrossSeed } from "../features/trackers/media-cross-seed";
 // features never import each other (invariant 7), so the route hands one to
 // the other.
 function MediaRouteScreen() {
+  const { kind } = mediaRoute.useSearch();
   return (
     <MediaScreen
+      kind={kind}
       readFollows={() => followActions?.all() ?? []}
-      crossSeed={(provider, id) => <MediaCrossSeed provider={provider} identifier={id} />}
+      crossSeed={(provider, id, kind) => <MediaCrossSeed provider={provider} identifier={id} kind={kind} />}
     />
   );
 }
@@ -43,11 +46,17 @@ function MediaRouteScreen() {
 // explicit exception rather than a gap: the surface must lead to the
 // resolution, never to a dead link.
 //
-// NO search param: the legacy sheet had no open-season state either; a
-// season's `Disclosure` opens per render and is toggled natively by the finger,
-// so there is nothing here for the address to carry.
+// ONE search param, `kind` (row 533, D14): TMDB numbers a film and a TV show
+// apart, so `/media/tmdb/53565` names both and the server could only guess —
+// it guessed the show. `?kind=movie|show` says which; the PATH stays DOIT-11's
+// stable identity, and an address that carries no kind reads as it always did
+// (the show first). Anything but the two tokens is no kind. There is no
+// open-season state to carry: a season's `Disclosure` opens per render and is
+// toggled natively by the finger.
+type MediaSearchParams = { kind?: MediaKind };
 export const mediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/media/$provider/$id",
+  validateSearch: (raw: Record<string, unknown>): MediaSearchParams => mediaSearch(raw),
   component: MediaRouteScreen,
 });

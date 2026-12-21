@@ -102,6 +102,21 @@ def test_an_unknown_id_is_not_found_and_nothing_is_queued(world: World) -> None:
     assert _asked(world) == []
 
 
+def test_a_kind_the_library_does_not_hold_under_that_id_is_not_found(world: World) -> None:
+    """The library holds a film at ``tmdb/949``: a rescrape asked of the show of that number is refused."""
+    movie = world.index.item("Heat", tmdb="949")
+    world.index.movie_file(movie, "films/Heat")
+
+    with pytest.raises(AppNotFound) as refused:
+        world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=949), "show")
+
+    assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
+    assert _asked(world) == []
+    accepted = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=949), "movie")
+    assert [item for item, _state, _uid in _asked(world)] == [movie]
+    assert accepted.queued is True
+
+
 def test_holders_without_live_files_are_not_found(world: World) -> None:
     """Rows hold the id but none has a live file (a tombstone, a 0-file phantom): 404, no request."""
     gone = world.index.item("Gone", tmdb="7")

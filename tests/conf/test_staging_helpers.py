@@ -4,7 +4,7 @@ import pytest
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
-from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
+from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, folder_names_of, staging_path
 from personalscraper.core.media_types import FileType
 
 
@@ -113,3 +113,20 @@ class TestFindIngestDir:
         entry = find_ingest_dir(config)
         assert entry.role == "ingest"
         assert folder_name(entry) == "097-TEMP"
+
+
+class TestFolderNamesOf:
+    """Tests for conf.staging.folder_names_of helper."""
+
+    def test_names_every_directory_of_a_file_type(self):
+        """Both ``app`` directories are named, and only them."""
+        config = _make_config(_DEFAULT_DIRS)
+
+        assert folder_names_of(config, FileType.APP) == {"005-APPS", "006-ANDROID"}
+        assert folder_names_of(config, FileType.TVSHOW) == {"002-TVSHOWS"}
+
+    def test_a_file_type_no_directory_files_is_empty(self):
+        """No entry of that type: an empty set, never a ``KeyError``."""
+        config = _make_config([_DEFAULT_DIRS[0], _DEFAULT_DIRS[6]])
+
+        assert folder_names_of(config, FileType.TVSHOW) == frozenset()

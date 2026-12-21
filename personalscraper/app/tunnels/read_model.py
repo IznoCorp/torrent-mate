@@ -35,6 +35,7 @@ duplicated: v1 never imports ``web/``.
 from __future__ import annotations
 
 import hashlib
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -86,6 +87,7 @@ __all__ = [
     "StagedFolder",
     "StagedFolderFacts",
     "StagingBuckets",
+    "kind_named_by",
     "media_id_for",
     "named_staged_media",
     "staged_card_journeys",
@@ -388,11 +390,15 @@ class Closure:
         reason: Why it closed.
         at: When.
         winner: For ``superseded``, the release line in place.
+        folder_gone: ``files_absent`` because the medium's staging folder left the disk (a rung past the
+            ingest found it gone), not because the torrent's content left the client's disk (the ingest's):
+            the two read differently, and the second is the only one that names qBittorrent.
     """
 
     reason: ClosureReason
     at: int
     winner: str | None
+    folder_gone: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -534,6 +540,33 @@ _ABSORBED: Final = "absorbed"
 
 #: The length of a staging ``mediaId``: v0's ``media_id_for``.
 _MEDIA_ID_LENGTH: Final = 16
+
+#: A release name's episode marker (``S04E05``, ``S04E05E06``) and its season marker (``S04``, ``S01-S04``,
+#: ``Saison 4``, ``Season.4``): a word of its own, so a film named ``S1m0ne`` is none.
+_EPISODE_NAMED: Final = re.compile(r"(?<![A-Za-z0-9])S\d{1,3}E\d{1,3}(?![0-9])", re.IGNORECASE)
+_SEASON_NAMED: Final = re.compile(
+    r"(?<![A-Za-z0-9])(?:S\d{1,3}|(?:saison|season)[ ._-]*\d{1,3})(?![A-Za-z0-9])", re.IGNORECASE
+)
+
+
+def kind_named_by(name: str) -> TunnelKind | None:
+    """Say what a release's own name says it is: an episode, a season, or nothing.
+
+    A release dropped by hand, or a direct add the arrival read no grab of, has no kind of its own
+    (nothing sets one before its sort), yet its name says ``S04`` (row 529).
+
+    Args:
+        name: The release's name, or its folder's.
+
+    Returns:
+        ``episode`` for an ``SxxExx`` marker, ``season`` for a season's marker alone, ``None`` when the
+        name names neither (a film, or a name saying nothing).
+    """
+    if _EPISODE_NAMED.search(name):
+        return TunnelKind.EPISODE
+    if _SEASON_NAMED.search(name):
+        return TunnelKind.SEASON
+    return None
 
 
 def media_id_for(relative_path: str) -> str:
@@ -1077,6 +1110,8 @@ class CardReads:
         staging_root: str | PathLike[str],
         trackers: TrackerFacts | None = None,
         medium_waits: Callable[[TunnelId], bool] | None = None,
+        show_dirs: Collection[str] = (),
+        film_dirs: Collection[str] = (),
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1092,7 +1127,12 @@ class CardReads:
                 outage is then read.
             medium_waits: Whether a tunnel's last execution was refused at a media folder's lock still
                 held (``tunnel_waits_on_held``); ``None`` when none is wired, and no such wait is read.
+            show_dirs: The staging's show directories, by name under the root: a tunnel whose folder left
+                the staging is still read as a series by the directory it was opened in.
+            film_dirs: The staging's film directories, likewise: a film.
         """
+        self._show_dirs = frozenset(show_dirs)
+        self._film_dirs = frozenset(film_dirs)
         self._tunnels = tunnels
         self._trackers = trackers
         self._medium_waits = medium_waits
@@ -1334,14 +1374,21 @@ class CardReads:
         )
         closure = None
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is not None and tunnel.closed_at is not None:
-            closure = Closure(tunnel.closure_reason, tunnel.closed_at, tunnel.closure_winner)
+            closure = Closure(
+                tunnel.closure_reason,
+                tunnel.closed_at,
+                tunnel.closure_winner,
+                # The ingest closes before any staging folder exists: a tunnel that has one was closed past it.
+                folder_gone=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.staging_path is not None,
+            )
         return Card(
             journey_id=tunnel.id,
             title=title,
             kind=tunnel.kind
             or (acquisition.kind if acquisition is not None else None)
             or (folder.kind if folder is not None else None)
-            or (grabbed.kind if grabbed is not None else None),
+            or (grabbed.kind if grabbed is not None else None)
+            or self._kind_left(tunnel),
             media_key=grabbed.media_key if grabbed is not None else tunnel.media_key,
             info_hash=tunnel.info_hash,
             ladder=self._tunnel_ladder(tunnel, acquisition, carried),
@@ -1356,9 +1403,42 @@ class CardReads:
             closure=closure,
             media_id=media_id if owns else None,
             wanted_id=tunnel.wanted_id,
-            series=folder is not None and folder.series,
+            series=folder.series if folder is not None else self._directory_of(tunnel.staging_path) in self._show_dirs,
             poster=next((one.poster for one in (acquisition, *carried) if one is not None and one.poster), None),
         )
+
+    def _directory_of(self, staging_path: str | None) -> str | None:
+        """The staging directory a tunnel's folder was opened in, by name under the root.
+
+        Args:
+            staging_path: The folder, absolute under the staging root or already relative to it.
+
+        Returns:
+            The directory's name; ``None`` for a tunnel with no folder, or one outside the root.
+        """
+        if staging_path is None:
+            return None
+        path = PurePosixPath(unicodedata.normalize("NFC", staging_path))
+        root = PurePosixPath(unicodedata.normalize("NFC", str(self._staging_root)))
+        relative = path.relative_to(root) if path.is_relative_to(root) else path
+        return relative.parts[0] if len(relative.parts) > 1 else None
+
+    def _kind_left(self, tunnel: Tunnel) -> TunnelKind | None:
+        """What a tunnel whose own kind and acquisition say nothing is, from its directory and its name.
+
+        The staging's folder, which says a film by its directory, is not read for a folder that left the
+        disk; the tunnel keeps where it was opened. Then the name: a release naming a season is one.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Its kind, or ``None`` when nothing says it.
+        """
+        if self._directory_of(tunnel.staging_path) in self._film_dirs:
+            return TunnelKind.MOVIE
+        name = tunnel.release_name or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else "")
+        return kind_named_by(name)
 
     def _carried(self, tunnel: Tunnel) -> tuple[Acquisition, ...]:
         """The acquisitions a staged folder's tunnel carries though it names none (row 410).

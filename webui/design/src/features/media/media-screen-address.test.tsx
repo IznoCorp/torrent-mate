@@ -44,14 +44,14 @@ vi.mock("./queries", async (importOriginal) => ({
  *
  * @returns The header's text and the whole screen's.
  */
-async function rendered(): Promise<{ bar: string; screen: string }> {
+async function rendered(kind?: "movie" | "show"): Promise<{ bar: string; screen: string }> {
   const { MediaScreen } = await import("./media-screen");
   void i18next.changeLanguage("fr");
   const html = renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null }),
+      createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null, kind }),
     ),
   );
   const text = (markup: string) => markup.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
@@ -82,21 +82,30 @@ describe("the seasons read of a sheet", () => {
     seasonsAsked.length = 0;
   });
 
-  it("is not asked for a film", async () => {
+  /** Whether each render asked for the read to be made (the hook's fourth argument). */
+  const made = () => seasonsAsked.map((asked) => asked[3]);
+
+  it("is not made for a film its sheet says is one", async () => {
     sheet = FILM;
     await rendered();
-    expect(seasonsAsked.length).toBeGreaterThan(0);
-    for (const asked of seasonsAsked) expect(asked[2]).toBe(false);
+    expect(made().length).toBeGreaterThan(0);
+    expect(made()).toEqual(made().map(() => false));
   });
 
-  it("is not asked while the kind is unknown", async () => {
-    await rendered();
-    for (const asked of seasonsAsked) expect(asked[2]).toBe(false);
+  it("is not made for a film its address says is one, before the sheet lands", async () => {
+    await rendered("movie");
+    expect(made().length).toBeGreaterThan(0);
+    expect(made()).toEqual(made().map(() => false));
   });
 
-  it("is asked for a series", async () => {
+  it("is made for a series", async () => {
     sheet = SHOW;
     await rendered();
-    for (const asked of seasonsAsked) expect(asked[2]).toBe(true);
+    expect(made()).toEqual(made().map(() => true));
+  });
+
+  it("is made while nothing says what the medium is, so a series' rows need not wait for its sheet", async () => {
+    await rendered();
+    expect(made()).toEqual(made().map(() => true));
   });
 });

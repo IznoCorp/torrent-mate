@@ -20,6 +20,7 @@
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
+import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
@@ -43,10 +44,17 @@ import { DecisionBlock } from "../acquisition/decision-block";
  */
 export type MediaScreenProperties = {
   readFollows: () => unknown[];
-  crossSeed: (provider: string, id: string) => ReactNode;
+  crossSeed: (provider: string, id: string, kind?: MediaKind) => ReactNode;
+  /**
+   * What the address says the medium is, when it says (`?kind=`, row 533): a
+   * film and a show can share one provider number, and every read the screen
+   * makes names the kind the address names. The route reads it and hands it
+   * down, so the screen stays a function of what it is given.
+   */
+  kind?: MediaKind;
 };
 
-export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -71,7 +79,7 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
   // FROM THE CACHE, BY ADDRESS (invariant 4, DOIT-11). The engine looked its
   // sheet up by TITLE out of a fixture keyed by title; the address is the
   // identity, and it is what the request carries.
-  const sheetRead = useMediaSheet(provider, id);
+  const sheetRead = useMediaSheet(provider, id, kind);
   // WHAT THE TAP KNEW SURVIVES A FAILED READ. The query library drops its
   // placeholder the moment the read errors — it applies only while `pending` —
   // so the year, the kind and the cast the screen was showing vanished and the
@@ -108,16 +116,18 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
      none of them to the INCOMPLETE ones — the very media the question is
      about. */
   //
-  // ASKED OF A SERIES ONLY. A film has no seasons, and its address answers 404
+  // NEVER ASKED OF A FILM. A film has no seasons, and its address answers 404
   // `media.not_found` — three of them, and three red lines in the console, on one
-  // opening of a healthy sheet (row 532, D10). While the sheet has not said its
-  // kind the seasons wait too: asking first and learning after is what asked.
-  const seasonsRead = useMediaSeasons(provider, id, isFilm === false);
+  // opening of a healthy sheet (row 532, D10). The medium is a film when the address
+  // says so (`?kind=movie`) or when the sheet has said so; while neither is known the
+  // read is asked as it always was, so a series' rows can be drawn before its sheet lands.
+  const seasonsWanted = kind !== "movie" && isFilm !== true;
+  const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
   const catalogue = seasonsRead.data;
   // The seasons have no placeholder — nothing the tap knew says what is
   // aired — so their flight is the plain one. A read never asked is not in
-  // flight: a film waits for nothing, and a kind not yet known is the sheet's own wait.
-  const seasonsInFlight = isFilm === false && seasonsRead.isPending;
+  // flight: a film waits for nothing.
+  const seasonsInFlight = seasonsWanted && seasonsRead.isPending;
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader
@@ -332,7 +342,7 @@ export function MediaScreen({ readFollows, crossSeed }: MediaScreenProperties) {
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}
-          {crossSeed(provider, id)}
+          {crossSeed(provider, id, kind)}
 
           <div className="note" data-part="note">
             <b>{t("screens.media.noteTitle")}</b> {t("screens.media.noteBody")}

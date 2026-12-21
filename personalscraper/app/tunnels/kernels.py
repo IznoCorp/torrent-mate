@@ -44,6 +44,7 @@ from personalscraper.app.tunnels.blocks import (
     RungVanished,
     deferral_block,
     ratio_threshold,
+    volume_of,
 )
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -262,6 +263,40 @@ class EngineKernels:
             kernels[Rung.PLEX] = PlexMatchRung(PlexClient(self.settings.plex_url, self.settings.plex_token))
         return kernels
 
+    def _staged(self, tunnel: Tunnel, medium: Path | None) -> Path:
+        """The medium a rung past the ingest runs on, found on the disk.
+
+        A staging folder that left the disk (removed or moved by hand, the staging purged) fails the
+        engine's step with a bare ``No such file or directory`` that blocks the tunnel ``step_error``
+        again at each « Relancer ». The tunnel model has two words for it, the ingest's own: the folder's
+        volume not mounted is the ``content_missing`` block, which the lift watch resumes at the remount;
+        the volume there, nothing brings the folder back, and the tunnel closes ``files_absent``. A
+        filed tunnel runs in the library, whose folder is not this check's.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is, if known.
+
+        Returns:
+            The medium.
+
+        Raises:
+            RungRefused: The tunnel has no medium in the staging yet.
+            RungBlocked: ``content_missing``: the folder's volume is not mounted.
+            RungVanished: ``files_absent``: the folder is gone from a volume that is there.
+        """
+        folder = _required(medium)
+        if tunnel.filed or folder.exists():
+            return folder
+        volume = volume_of(str(folder))
+        if volume is not None and not self.mounted(volume):
+            raise RungBlocked(
+                BlockReason.CONTENT_MISSING,
+                {"path": str(folder), "volume": volume},
+                f"the medium's volume is not mounted: {volume}",
+            )
+        raise RungVanished(ClosureReason.FILES_ABSENT, f"the medium's folder is gone: {folder}")
+
     def ingest(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Ingest the tunnel's own torrent into the staging.
 
@@ -470,7 +505,7 @@ class EngineKernels:
         from personalscraper.sorter.run import media_root_for, sort_one  # noqa: PLC0415
         from personalscraper.sorter.sorter import DESTINATION_REFUSED  # noqa: PLC0415
 
-        medium = _required(medium)
+        medium = self._staged(tunnel, medium)
         if medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
             return None
         staging_dir = self.config.paths.staging_dir
@@ -539,7 +574,7 @@ class EngineKernels:
         """
         from personalscraper.process.run import clean_item  # noqa: PLC0415
 
-        cleaned = clean_item(_required(medium), self.config, event_bus=self.event_bus)
+        cleaned = clean_item(self._staged(tunnel, medium), self.config, event_bus=self.event_bus)
         if cleaned.report.error_count:
             raise RungRefused(f"clean failed: {_problems(cleaned.report.reasons) or cleaned.folder.name}")
         return cleaned.folder
@@ -581,7 +616,7 @@ class EngineKernels:
             scrape_item_forced,
         )
 
-        folder = _required(medium)
+        folder = self._staged(tunnel, medium)
         records = self._decisions()
         chosen = records.operator_choice(folder) if records is not None else None
         if tunnel.filed and chosen is None:
@@ -714,7 +749,7 @@ class EngineKernels:
         """
         from personalscraper.process.run import cleanup_item  # noqa: PLC0415
 
-        cleanup_item(_required(medium), config=self.config, event_bus=self.event_bus)
+        cleanup_item(self._staged(tunnel, medium), config=self.config, event_bus=self.event_bus)
         return None
 
     def enforce(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -735,7 +770,7 @@ class EngineKernels:
         """
         from personalscraper.enforce.run import run_enforce  # noqa: PLC0415
 
-        report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=_required(medium))
+        report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=self._staged(tunnel, medium))
         if report.error_count:
             raise RungRefused(f"enforce failed: {_problems(report.reasons) or report.error_count}")
         return None
@@ -757,7 +792,7 @@ class EngineKernels:
         """
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        folder = _required(medium)
+        folder = self._staged(tunnel, medium)
         result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
             raise RungRefused(f"verify {result.status}: {'; '.join(result.error_codes)}")
@@ -779,7 +814,7 @@ class EngineKernels:
         run_trailers(
             self.config,
             self.config.paths.staging_dir,
-            [_TrailerCandidate(_required(medium))],
+            [_TrailerCandidate(self._staged(tunnel, medium))],
             event_bus=self.event_bus,
             registry=self.registry,
         )
@@ -823,7 +858,9 @@ class EngineKernels:
         )
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        verified = verify_one(_required(medium), self.settings, self.config, fix=False, event_bus=self.event_bus)
+        verified = verify_one(
+            self._staged(tunnel, medium), self.settings, self.config, fix=False, event_bus=self.event_bus
+        )
         if verified.status not in _DISPATCHABLE:
             raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.error_codes)}")
         precedence = self._precedence_for(tunnel, verified.media_type)

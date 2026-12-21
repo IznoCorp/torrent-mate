@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, Path, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.library.identity import Provider, parse_media_ref
+from personalscraper.app.library.identity import MediaKind, Provider, parse_media_ref
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
@@ -44,6 +44,16 @@ _POSTER_IMAGE: Final = {"schema": {"type": "string", "format": "binary"}}
 
 ProviderParam = Annotated[Provider, Path(description="the provider the identifier belongs to")]
 ProviderIdParam = Annotated[str, Path(alias="providerId", description="the identifier at that provider")]
+KindParam = Annotated[
+    MediaKind | None,
+    Query(
+        description=(
+            "what the medium is. A film and a show can share one provider number, so a caller that knows "
+            "which it means names it: it is then the only kind asked, and a held medium of the other kind "
+            "answers 404 `media.not_found`. Absent: the show first, then the film."
+        )
+    ),
+]
 
 
 @router.get(
@@ -59,6 +69,7 @@ def read_media_sheet(
     provider_id: ProviderIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    kind: KindParam = None,
 ) -> MediaSheet:
     """One medium's sheet: the provider's facts crossed with the library's.
 
@@ -67,6 +78,7 @@ def read_media_sheet(
         provider_id: The id at that provider.
         signed_in: The signed-in actor.
         app_services: The application services.
+        kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
         The sheet; a film's carries no episodes, seasons or TMDB television id.
@@ -75,9 +87,8 @@ def read_media_sheet(
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    return MediaSheet.from_facts(
-        app_services.sheets.read_sheet(signed_in, ref), local_poster_url=poster_route_url(provider, provider_id)
-    )
+    facts = app_services.sheets.read_sheet(signed_in, ref, kind)
+    return MediaSheet.from_facts(facts, local_poster_url=poster_route_url(provider, provider_id, facts.kind))
 
 
 @router.get(
@@ -95,6 +106,7 @@ def read_media_poster(
     provider_id: ProviderIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    kind: KindParam = None,
 ) -> Response:
     """The poster file the medium's library folder holds, resolved on its disk now.
 
@@ -103,6 +115,7 @@ def read_media_poster(
         provider_id: The id at that provider.
         signed_in: The signed-in actor.
         app_services: The application services.
+        kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
         The image, under its media type.
@@ -115,7 +128,7 @@ def read_media_poster(
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    poster = app_services.sheets.read_local_poster(signed_in, ref)
+    poster = app_services.sheets.read_local_poster(signed_in, ref, kind)
     return Response(content=poster.content, media_type=poster.media_type)
 
 
@@ -131,6 +144,7 @@ def read_media_seasons(
     provider_id: ProviderIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    kind: KindParam = None,
 ) -> MediaSeasons:
     """A show's seasons and what the library holds of each.
 
@@ -139,6 +153,7 @@ def read_media_seasons(
         provider_id: The id at that provider.
         signed_in: The signed-in actor.
         app_services: The application services.
+        kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
         The seasons, the held episodes and the aired counts.
@@ -147,7 +162,7 @@ def read_media_seasons(
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    return MediaSeasons.from_facts(app_services.library.read_seasons(signed_in, ref))
+    return MediaSeasons.from_facts(app_services.library.read_seasons(signed_in, ref, kind))
 
 
 @router.get(
@@ -195,6 +210,7 @@ def read_media_cross_seed(
     provider_id: ProviderIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    kind: KindParam = None,
 ) -> MediaCrossSeedModel:
     """The medium's torrents in the download client, each with its cross-seed tracker by tracker.
 
@@ -203,6 +219,7 @@ def read_media_cross_seed(
         provider_id: The id at that provider.
         signed_in: The signed-in actor.
         app_services: The application services.
+        kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
         The origins; none when no torrent carries the medium, never a 404.
@@ -212,7 +229,7 @@ def read_media_cross_seed(
         AppUnavailable: ``download.client_unavailable``, no download client answers.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    return MediaCrossSeedModel.from_origins(app_services.trackers.downloads.read_media_cross_seed(signed_in, ref))
+    return MediaCrossSeedModel.from_origins(app_services.trackers.downloads.read_media_cross_seed(signed_in, ref, kind))
 
 
 @router.post(
@@ -227,6 +244,7 @@ def rescrape_media(
     provider_id: ProviderIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    kind: KindParam = None,
 ) -> RescrapeQueued:
     """Ask the providers for one medium's metadata again.
 
@@ -235,6 +253,7 @@ def rescrape_media(
         provider_id: The id at that provider.
         signed_in: The signed-in actor.
         app_services: The application services.
+        kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
         The acceptance: running now, or visibly in file.
@@ -243,4 +262,4 @@ def rescrape_media(
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    return RescrapeQueued.from_acceptance(app_services.rescrape.request_rescrape(signed_in, ref))
+    return RescrapeQueued.from_acceptance(app_services.rescrape.request_rescrape(signed_in, ref, kind))
