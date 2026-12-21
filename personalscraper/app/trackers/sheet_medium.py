@@ -17,13 +17,15 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.catalogue import ProviderLookup
     from personalscraper.api.metadata._base import MediaDetails
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 
-__all__ = ["LibrarySheetMedium", "TmdbPosters"]
+__all__ = ["LibrarySheetMedium", "TmdbPosters", "library_medium_factory"]
 
 log = get_logger("app.trackers.sheet_medium")
 
@@ -227,3 +229,24 @@ class LibrarySheetMedium:
                 if rows:
                     return rows
         return []
+
+
+def library_medium_factory(
+    tunnels: _TunnelsByHash,
+    index_of: Callable[[], LibraryIndex | None],
+    posters: PosterSource | None,
+) -> Callable[[AcquireStore], LibrarySheetMedium]:
+    """Return the factory a publication service names a sheet's medium with.
+
+    Every medium the factory builds reads its poster through the same ``posters``, so the memo of a
+    :class:`TmdbPosters` serves the whole process rather than one sheet build.
+
+    Args:
+        tunnels: The tunnels, read by torrent hash.
+        index_of: Opens the library index for one build; ``None`` when no index is configured.
+        posters: The poster source, built once by the caller.
+
+    Returns:
+        A factory taking the acquire store of one build.
+    """
+    return lambda store: LibrarySheetMedium(store, tunnels, index_of(), posters)

@@ -15,7 +15,7 @@ import pytest
 import personalscraper.app.store as app_store_package
 from personalscraper.acquire.publication_sheet import SheetMedium
 from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
-from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters
+from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters, library_medium_factory
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.identity import MediaRef
@@ -467,6 +467,23 @@ def test_two_renders_of_the_same_show_ask_tmdb_once(
 
     first = reader.medium_of(HASH_A)
     second = reader.medium_of(HASH_A)
+
+    assert first is not None and second is not None
+    assert second.poster_url == first.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"
+    assert tmdb.asked == [("tv", 1396)]
+
+
+def test_two_sheet_builds_through_the_factory_ask_tmdb_once(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex
+) -> None:
+    """The factory a publication service names the medium with shares one poster reader across its builds."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
+    library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+    medium_for = library_medium_factory(tunnels, lambda: LibraryIndex(library.path), TmdbPosters(FakeProviders(tmdb)))
+
+    first = medium_for(stores.seeding).medium_of(HASH_A)
+    second = medium_for(stores.seeding).medium_of(HASH_A)
 
     assert first is not None and second is not None
     assert second.poster_url == first.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"

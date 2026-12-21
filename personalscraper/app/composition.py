@@ -1059,7 +1059,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
@@ -1118,6 +1118,8 @@ def _build_tracker_services(
         switches=switches,
         runs=runs,
     )
+    # One poster reader for the process: its memo serves every sheet built, not one build.
+    posters = TmdbPosters(providers)
     uploads = UploadService(
         session=session,
         open_store=open_store,
@@ -1127,7 +1129,7 @@ def _build_tracker_services(
         switches=switches,
         runs=runs,
         asked=asked_cross_seeds,
-        medium=lambda store: LibrarySheetMedium(store, tunnels, LibraryIndex(index_db), TmdbPosters(providers)),
+        medium=library_medium_factory(tunnels, lambda: LibraryIndex(index_db), posters),
         streams=lambda: MediaInfoWrapper(min_size_mb=0),
     )
     return TrackerServices(
