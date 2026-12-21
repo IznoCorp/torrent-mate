@@ -537,11 +537,18 @@ def test_the_site_s_torrent_is_downloaded_with_the_key_in_a_header(http: respons
     assert API_KEY not in request.url
 
 
-@pytest.mark.parametrize("site_id", [None, "", "../../x", "a/b", "a?b=c", "9 9", "abc", "-1", "9" * 13])
-def test_a_download_needs_a_numeric_id(http: responses.RequestsMock, site_id: str | None) -> None:
-    """No id, or one that could reach another path: nothing is requested."""
+@pytest.mark.parametrize("site_id", ["", "../../x", "a/b", "a?b=c", "9 9", "abc", "-1", "9" * 13])
+def test_a_download_needs_a_numeric_id(http: responses.RequestsMock, site_id: str) -> None:
+    """An id that could reach another path: nothing is requested."""
     with pytest.raises(ValueError, match="site"):
         _publisher().fetch(Published(site_id=site_id))
+    assert len(http.calls) == 0
+
+
+def test_an_answer_with_no_id_has_no_torrent_to_download(http: responses.RequestsMock) -> None:
+    """The engine reads ``NotImplementedError`` as « no torrent of the site's »: ours is kept."""
+    with pytest.raises(NotImplementedError):
+        _publisher().fetch(Published(site_id=None))
     assert len(http.calls) == 0
 
 

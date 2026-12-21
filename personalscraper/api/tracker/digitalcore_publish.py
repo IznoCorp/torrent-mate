@@ -304,13 +304,17 @@ class DigitalCorePublisher:
             The file, as digitalcore serves it.
 
         Raises:
-            ValueError: The sheet has no id, or one that is not a number.
+            NotImplementedError: The answer gave no id: there is no torrent of the site's to take, so the engine
+                keeps ours (DESIGN § 2.6 row 2, the pair ends active with no site id).
+            ValueError: The id is not a number.
             NotSent: There is no key.
             ApiError: digitalcore refused the key or failed.
         """
         site_id = published.site_id
-        if site_id is None or _identifier(site_id) != site_id:
-            raise ValueError("the site's id of the sheet is missing or is not a number")
+        if site_id is None:
+            raise NotImplementedError("the answer gave no id: there is no torrent of the site's to download")
+        if _identifier(site_id) != site_id:
+            raise ValueError("the site's id of the sheet is not a number")
         if self._transport is None:
             raise NotSent(f"{_PROVIDER}: upload_key_missing")
         return self._transport.get_bytes(

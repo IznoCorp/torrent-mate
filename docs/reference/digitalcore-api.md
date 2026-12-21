@@ -208,6 +208,12 @@ The page sends **no title**: the sheet is named from the `.torrent` (its answer 
 torrent it was given (`announce`, `source`, `private`), so the hash it serves is never ours and the cross-seed's step
 12 (take the site's own torrent) always runs.
 
+Step 12 needs the `id` of the answer to download the site's torrent. When the answer gives no usable id (a 2xx the code
+cannot read, § The answer), there is nothing to download: the publisher's `fetch` raises `NotImplementedError`, the
+engine keeps our entry, and the entry's hash is **ours, not the site's**. The pair ends `active` with no site id and the
+publication is `sent` (DESIGN § 2.6 row 2). The site's rewritten torrent is then not taken, so that entry is not the one
+the site lists.
+
 What the page tells the uploader to include (its own text): MediaInfo of at least one file for a multi-file release,
 screenshots of at least one file for movies, TV, games and xxx, the IMDb link for movies and TV, an NFO for a scene
 release, the correct category, tags for games, xxx and music, a preview image; « Torrents missing required
