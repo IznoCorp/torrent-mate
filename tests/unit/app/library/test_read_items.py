@@ -224,6 +224,18 @@ def test_only_live_identified_rows_are_served(world: World) -> None:
     assert page.loaded == 1
 
 
+def test_a_poster_the_nfo_wrote_over_http_is_served_over_https(world: World) -> None:
+    """The NFO may name a poster by ``http://``: an HTTPS app serves it by ``https://`` (no mixed content)."""
+    item = world.index.item("Heat", tmdb="949", poster_url="http://image.tmdb.org/t/p/w342/heat.jpg")
+    world.index.movie_file(item, "films/Heat")
+
+    (entry,) = world.library.read_items(
+        world.actor, category=None, sort=LibrarySort.RECENT, reversed_=False, query=None, page=0
+    ).items
+
+    assert entry.poster_url == "https://image.tmdb.org/t/p/w342/heat.jpg"
+
+
 def test_an_entry_carries_its_facts(world: World) -> None:
     """An entry carries its year, kind, leaf, synopsis, every id and its poster URL."""
     item = world.index.item(
