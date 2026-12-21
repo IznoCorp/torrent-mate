@@ -30,7 +30,12 @@ alignment shipped (12 → 21 December: 4 minutes in 250 cron rows):
   ``~/.pm2/pm2.log``, 2026-12-18 and 2026-12-19 ``seed-sweep``), and both run to the end. An
   instance of a PM2 cron app therefore holds a per-app ``flock`` for its life: a second live one
   waits for it for a few seconds (the first one is being stopped: the kernel frees the lock when
-  it dies, SIGKILL included), then, the lock still held, leaves without working.
+  it dies, SIGKILL included), then, the lock still held, leaves without working. The holder
+  stamps its cron minute in the lock file once its alignment is over; an instance that takes the
+  lock and finds its own minute stamped leaves too, so a holder whose work ends within the wait
+  (``seed-sweep`` takes 0.3 s) does not hand the instant to the second one. A sleeper the second
+  fire stops never stamps: its replacement runs. A holder SIGKILLed after stamping, mid-work,
+  costs its instant (the next one retries).
 """
 
 from __future__ import annotations
@@ -95,8 +100,38 @@ def seconds_to_cron_minute(now: float, window: float = ALIGN_WINDOW_S) -> float:
     return left + ALIGN_GRACE_S
 
 
+def cron_instant(started: float, window: float = ALIGN_WINDOW_S) -> int:
+    """The cron minute (epoch // 60) an instance started at ``started`` belongs to.
+
+    Args:
+        started: The instance's start epoch.
+        window: How many seconds before a minute count as an early start.
+
+    Returns:
+        The minute the cron means: an early start (last ``window`` seconds of a minute) and the
+        on-time start of the second fire both map to the same value.
+    """
+    return int((started + window) // _SECONDS_PER_MINUTE)
+
+
+def stamp_cron_slot(minute: int) -> None:
+    """Record in the held lock file that this process works the cron instant ``minute``.
+
+    Called once the alignment sleep is over, so a sleeper the second fire kills never stamps and its
+    replacement still runs. The stamp stays in the file after the process exits.
+
+    Args:
+        minute: The cron instant, from :func:`cron_instant`.
+    """
+    if _held_slot is None:
+        return
+    os.ftruncate(_held_slot, 0)
+    os.pwrite(_held_slot, str(minute).encode(), 0)
+
+
 def hold_cron_slot(
     name: str,
+    minute: int,
     *,
     lock_dir: Path | None = None,
     clock: Callable[[], float] = time.time,
@@ -105,8 +140,12 @@ def hold_cron_slot(
 ) -> bool:
     """Take the single-instance lock of a PM2 cron app, waiting a few seconds for a holder to go.
 
+    A lock taken after a holder that already worked this ``minute`` (its stamp is in the file) is
+    given back: the instant has run, however short the holder's work was.
+
     Args:
         name: The PM2 app's name.
+        minute: The cron instant of this instance, from :func:`cron_instant`.
         lock_dir: Directory of the lock files (default: the system temp dir).
         clock: Epoch clock, injectable for tests.
         sleep: Sleep function, injectable for tests.
@@ -114,7 +153,8 @@ def hold_cron_slot(
 
     Returns:
         ``True`` once this process holds the lock (until it exits); ``False`` when another live
-        process still holds it after ``wait`` seconds.
+        process still holds it after ``wait`` seconds, or when one that held it has worked
+        ``minute`` already.
     """
     global _held_slot
     directory = lock_dir if lock_dir is not None else Path(tempfile.gettempdir())
@@ -130,6 +170,9 @@ def hold_cron_slot(
                 return False
             sleep(_SLOT_POLL_S)
             continue
+        if os.pread(fd, 32, 0) == str(minute).encode():
+            os.close(fd)
+            return False
         _held_slot = fd
         return True
 
@@ -168,16 +211,20 @@ def align_to_cron_minute(
     if started is None:
         started = now()
     name = env.get(PM2_NAME_ENV, "")
-    if name and not hold_cron_slot(name, lock_dir=lock_dir, clock=now, sleep=sleep):
+    minute = cron_instant(started)
+    if name and not hold_cron_slot(name, minute, lock_dir=lock_dir, clock=now, sleep=sleep):
         log.warning("cron_align.duplicate", app=name)
         raise typer.Exit(0)
     wait = started + seconds_to_cron_minute(started) - now()
-    if wait <= 0.0:
-        return 0.0
-    log.info("cron_align.waiting", seconds=round(wait, 2))
-    try:
-        sleep(wait)
-    except KeyboardInterrupt:
-        log.info("cron_align.superseded")
-        raise typer.Exit(0) from None
+    if wait > 0.0:
+        log.info("cron_align.waiting", seconds=round(wait, 2))
+        try:
+            sleep(wait)
+        except KeyboardInterrupt:
+            log.info("cron_align.superseded")
+            raise typer.Exit(0) from None
+    else:
+        wait = 0.0
+    if name:
+        stamp_cron_slot(minute)
     return wait
