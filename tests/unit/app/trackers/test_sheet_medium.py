@@ -7,17 +7,23 @@ title, the year, the synopsis and the category are the library's rows of those i
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
 import personalscraper.app.store as app_store_package
+from personalscraper.acquire._ports import AcquireStore
 from personalscraper.acquire.publication_sheet import SheetMedium
 from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
+from personalscraper.app.composition import _build_tracker_services
+from personalscraper.app.supervisor.cross_seed_execution import publications_of
 from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters, library_medium_factory
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
@@ -487,4 +493,99 @@ def test_two_sheet_builds_through_the_factory_ask_tmdb_once(
 
     assert first is not None and second is not None
     assert second.poster_url == first.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"
+    assert tmdb.asked == [("tv", 1396)]
+
+
+@pytest.mark.parametrize("miss", [{"poster": None}, {"fails": True}], ids=["no-poster", "down"])
+def test_a_tmdb_miss_is_asked_again_at_the_next_render(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, miss: dict[str, object]
+) -> None:
+    """Only a link found is kept: a failed call or a poster-less answer is asked again, and a later hit is read."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
+    library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb(**miss)  # type: ignore[arg-type]
+    reader = _posters_reader(stores, tunnels, library, tmdb)
+
+    first = reader.medium_of(HASH_A)
+    tmdb.fails = False
+    tmdb.poster = "https://image.tmdb.org/t/p/w780/fromtmdb.jpg"
+    second = reader.medium_of(HASH_A)
+
+    assert first is not None and second is not None
+    assert first.poster_url == _TVDB_POSTER
+    assert second.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"
+    assert tmdb.asked == [("tv", 1396), ("tv", 1396)]
+
+
+class _UploadServiceSpy:
+    """Stands in for ``UploadService`` and keeps the keyword arguments the composition wired it with."""
+
+    wired: dict[str, object]
+
+    def __init__(self, **wired: object) -> None:
+        """Keep what the composition passed."""
+        type(self).wired = wired
+
+
+def _renders_through(medium_for: Callable[[AcquireStore], LibrarySheetMedium], stores: Stores) -> None:
+    """Build two sheets' mediums with one factory, as two renders of the same show do."""
+    for _ in range(2):
+        assert medium_for(stores.seeding).medium_of(HASH_A) is not None
+
+
+def test_the_web_composition_shares_one_poster_reader_across_its_sheet_builds(
+    stores: Stores,
+    tunnels: TunnelRepository,
+    library: FixtureIndex,
+    test_config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``_build_tracker_services`` builds one ``TmdbPosters`` for the process, not one per render."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
+    library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+    monkeypatch.setattr("personalscraper.app.trackers.publication.UploadService", _UploadServiceSpy)
+    monkeypatch.setattr("personalscraper.app.composition._AppTunnels", lambda _store: tunnels)
+    test_config.indexer.db_path = library.path
+    ensure_app_schema(test_config.app_db_path)
+
+    _build_tracker_services(test_config, MagicMock(), MagicMock(), MagicMock(), FakeProviders(tmdb))
+
+    medium_for = _UploadServiceSpy.wired["medium"]
+    _renders_through(medium_for, stores)  # type: ignore[arg-type]
+    assert tmdb.asked == [("tv", 1396)]
+
+
+class _EngineSpy:
+    """Stands in for the opened engine and keeps the keyword arguments its publication service is built with."""
+
+    def __init__(self) -> None:
+        """Keep nothing yet."""
+        self.wired: dict[str, object] = {}
+
+    def publication_service(self, **wired: object) -> None:
+        """Keep what the worker's composition passed."""
+        self.wired = wired
+
+
+def test_the_worker_composition_shares_one_poster_reader_across_its_sheet_builds(
+    stores: Stores,
+    tunnels: TunnelRepository,
+    library: FixtureIndex,
+    test_config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``publications_of`` builds one ``TmdbPosters`` for the worker, not one per render."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
+    library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+    registry = FakeProviders(tmdb)
+    monkeypatch.setattr("personalscraper.app.composition._build_library_registry", lambda *_a, **_k: registry)
+    test_config.indexer.db_path = library.path
+    engine = _EngineSpy()
+
+    publications_of(test_config, MagicMock(tunnels=tunnels), engine)  # type: ignore[arg-type]
+
+    medium_for = engine.wired["medium"]
+    _renders_through(medium_for, stores)  # type: ignore[arg-type]
     assert tmdb.asked == [("tv", 1396)]
