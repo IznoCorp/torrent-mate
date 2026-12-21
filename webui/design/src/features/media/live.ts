@@ -45,8 +45,8 @@ export const mediaLiveRules: readonly LiveRule[] = [
     when: (data) => data.kind === "rescrape",
     sample: { kind: "rescrape" },
     because:
-      "a re-scrape ends after its request was answered, and « Métadonnées "
-      + "rafraîchies » is what it wrote (row 534, D16): the sheet is read again "
+      "a re-scrape ends after its request was answered, and the sheet's "
+      + "metadata refresh date is what it wrote (row 534, D16): the sheet is read again "
       + "when the run settles, not when it was asked",
   },
 ];
