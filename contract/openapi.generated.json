@@ -8685,7 +8685,7 @@
       },
       "TrackerModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).",
+        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).\n    ratio_unknown_reason: Why its ratio is unknown, as a code the interface words; ``None`` when it is known.",
         "properties": {
           "alertThreshold": {
             "anyOf": [
@@ -8736,6 +8736,19 @@
             "title": "Name",
             "type": "string"
           },
+          "ratioUnknownReason": {
+            "enum": [
+              "notPublished",
+              "keyLacksScope",
+              "keyRefused",
+              "unreachable",
+              "error",
+              "switchedOff",
+              "notReadYet",
+              null
+            ],
+            "title": "Ratiounknownreason"
+          },
           "reachable": {
             "title": "Reachable",
             "type": "boolean"
@@ -8771,7 +8784,8 @@
           "disabled",
           "crossSeed",
           "reachable",
-          "unreachableSince"
+          "unreachableSince",
+          "ratioUnknownReason"
         ],
         "title": "TrackerModel",
         "type": "object"

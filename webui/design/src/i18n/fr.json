@@ -490,6 +490,15 @@
       "errorSubject": "les trackers",
       "ratio": "Ratio {{ratio}}",
       "ratioUnknown": "Ratio inconnu",
+      "ratioUnknownReasons": {
+        "notPublished": "Ce tracker ne publie pas le ratio du compte.",
+        "keyLacksScope": "La clé API n'a pas la portée « profile:read » : créez-en une avec cette portée sur le tracker.",
+        "keyRefused": "Le tracker refuse la clé API : remplacez-la.",
+        "unreachable": "Le tracker ne répond pas à la lecture du compte.",
+        "error": "Le tracker répond par une erreur à la lecture du compte.",
+        "switchedOff": "Le tracker est désactivé : son compte n'est pas lu.",
+        "notReadYet": "Le compte n'a pas encore été lu."
+      },
       "trend": "Tendance : {{trend}}",
       "trends": {
         "up": "en hausse",

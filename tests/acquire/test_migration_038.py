@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -88,12 +89,19 @@ def _wanted(
 
 
 def _migrated(conn: sqlite3.Connection) -> None:
-    """Apply the shipped scripts over the store.
+    """Apply the shipped scripts up to 038 over the store (a later script is not this file's).
 
     Args:
         conn: The store at 037.
     """
-    apply_migrations(conn, _MIGRATIONS_DIR)
+    upto = Path(tempfile.mkdtemp(prefix="acquire-upto-038-"))
+    try:
+        for script in sorted(Path(_MIGRATIONS_DIR).glob("*.sql")):
+            if int(script.name.split("_", 1)[0]) <= 38:
+                shutil.copy(script, upto / script.name)
+        apply_migrations(conn, upto)
+    finally:
+        shutil.rmtree(upto)
 
 
 #: The columns 038 copies, in the table's order; ``followed_id`` is the one it may change.

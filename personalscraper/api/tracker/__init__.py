@@ -31,6 +31,7 @@ from personalscraper.api.tracker._registry import failure_kind
 if TYPE_CHECKING:
     from personalscraper.api._activation import resolve_active as resolve_active
     from personalscraper.api.tracker._factory import build_tracker_client as build_tracker_client
+    from personalscraper.api.tracker._factory import publishes_account_stats as publishes_account_stats
     from personalscraper.api.tracker._publish import CategoryNamer as CategoryNamer
     from personalscraper.api.tracker._publish import DraftKeeper as DraftKeeper
 
@@ -39,6 +40,7 @@ _LAZY: dict[str, str] = {
     "CategoryNamer": "personalscraper.api.tracker._publish",
     "DraftKeeper": "personalscraper.api.tracker._publish",
     "build_tracker_client": "personalscraper.api.tracker._factory",
+    "publishes_account_stats": "personalscraper.api.tracker._factory",
     "resolve_active": "personalscraper.api._activation",
 }
 
@@ -55,6 +57,7 @@ __all__ = [
     "build_tracker_client",
     "failure_kind",
     "fetch_torrent_source",
+    "publishes_account_stats",
     "rank",
     "resolve_active",
     "resolve_source",

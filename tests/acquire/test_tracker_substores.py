@@ -248,6 +248,36 @@ class TestHealth:
         assert row is not None
         assert (row.reachable, row.auth_failures, row.failure_kind) == (True, 0, "api")
 
+    def test_the_account_reads_refusal_is_kept_and_cleared_without_touching_the_rest(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """Row 535: ``record_stats_refusal`` writes the account read's own outcome, ``None`` clears it."""
+        store.tracker_health.record_ok("c411", 100)
+        store.tracker_health.record_stats_refusal("c411", 200, "scope")
+        kept = store.tracker_health.get("c411")
+        assert kept is not None
+        assert (kept.stats_refusal, kept.reachable, kept.last_ok_at, kept.updated_at) == ("scope", True, 100, 200)
+
+        store.tracker_health.record_stats_refusal("c411", 300, None)
+        cleared = store.tracker_health.get("c411")
+        assert cleared is not None
+        assert (cleared.stats_refusal, cleared.updated_at) == (None, 300)
+
+    def test_a_refusal_of_a_tracker_with_no_row_makes_the_row_reachable(self, store: ConcreteAcquireStore) -> None:
+        """No call was recorded yet: the row is made, the tracker is not called unreachable by it."""
+        store.tracker_health.record_stats_refusal("digitalcore", 100, "auth")
+        row = store.tracker_health.get("digitalcore")
+        assert row is not None
+        assert (row.stats_refusal, row.reachable, row.last_ok_at, row.last_failure_at) == ("auth", True, None, None)
+
+    def test_a_later_call_outcome_leaves_the_refusal_alone(self, store: ConcreteAcquireStore) -> None:
+        """``record_ok`` / ``record_failure`` are other calls' outcomes: the account read's refusal stays."""
+        store.tracker_health.record_stats_refusal("c411", 100, "scope")
+        store.tracker_health.record_ok("c411", 200)
+        store.tracker_health.record_failure("c411", 300, "timeout", answered=False)
+        row = store.tracker_health.get("c411")
+        assert row is not None and row.stats_refusal == "scope"
+
     def test_disable_records_the_reason_and_says_it_is_new(self, store: ConcreteAcquireStore) -> None:
         """The first disable returns ``True``; the row carries reason, message, since."""
         assert store.tracker_health.disable("c411", "identifierRefused", "key refused", 500) is True

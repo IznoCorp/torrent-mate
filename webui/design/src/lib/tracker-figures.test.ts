@@ -12,7 +12,7 @@ const FIGURES: Figures = { ratio: 1.42, ratioInfinite: false, downloadedBytes: 1
 function tracker(name: string, figures: Figures | null): Schemas["Tracker"] {
   return {
     name, figures, trend: figures === null ? null : "stable", alertThreshold: 1, brokenObligations: [], enabled: true,
-    disabled: null, reachable: true, unreachableSince: null,
+    disabled: null, reachable: true, unreachableSince: null, ratioUnknownReason: null,
     crossSeed: { enabled: false, acceptsUploads: false, engineEnabled: true, active: 0, failed: 0, lastInjectedAt: null },
   };
 }

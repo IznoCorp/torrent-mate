@@ -252,6 +252,14 @@ Authorization: Bearer <key>
   scope »: the key still searches, and two auth errors would switch the tracker off.
 - On that `403` both the sweep's poll and the switch-on probe ask `t=caps`, and its answer is what
   the tracker's health records (`app/trackers/stats_poll.py`, `app/trackers/activation.py`).
+- Measured 2026-12-21 with the dev key (one read-only request): `403`, body
+  `{"error": true, "statusCode": 403, "message": "Cette clé API n'a pas le scope requis : profile:read."}`.
+  The path, the `Authorization: Bearer` header and the host are right; the fix is on the tracker: create a key
+  with the « Profil (lecture) » scope and put it in `C411_API_KEY`.
+- The poll keeps the refusal beside the health (`tracker_health.stats_refusal`, migration 039: `scope` here, else
+  the failure's kind), and the tracker's card says why its ratio is unknown from it
+  (`Tracker.ratioUnknownReason`, `keyLacksScope`): `docs/reference/frontend-backend-demands-v1.md` and the contract
+  hold the other codes.
 
 ### Example answer (guide)
 

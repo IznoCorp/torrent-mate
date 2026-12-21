@@ -119,6 +119,9 @@ CrossSeedUploadIssue = Literal[
 #: The ``failure_kind`` of a refusal of the tracker's identifier (HTTP 401/403, Torznab 100-102): the one
 #: kind that counts toward ``TrackerHealthRow.auth_failures``.
 TRACKER_FAILURE_AUTH: Final = "auth"
+#: The ``stats_refusal`` of an account read refused for want of a right while the key itself is good (C411's key
+#: without ``profile:read``): not an identifier refusal, so it counts toward no switch-off.
+TRACKER_STATS_REFUSAL_SCOPE: Final = "scope"
 #: The quality floors a requester can set, as vertical resolutions.
 REQUESTER_FLOORS: frozenset[int] = frozenset({720, 1080, 2160})
 
@@ -723,6 +726,9 @@ class TrackerHealthRow:
         disabled_since: When the tracker was switched off.
         ratio_alerted_at: When the ratio alert was sent, ``None`` once the ratio recovered.
         updated_at: Unix epoch seconds of the last write to the row.
+        stats_refusal: The kind the last account read failed with (``"scope"`` for a key without the right to the
+            statistics, else ``"auth"``, ``"api"``, ``"circuit"``, ``"timeout"``…), ``None`` when it gave figures
+            or none was made (migration 039).
     """
 
     tracker: str
@@ -738,6 +744,7 @@ class TrackerHealthRow:
     disabled_since: int | None
     ratio_alerted_at: int | None
     updated_at: int
+    stats_refusal: str | None = None
 
 
 class CrossSeedWrite(IntEnum):
@@ -857,6 +864,7 @@ __all__ = [
     "OPEN_WANTED_STATUSES",
     "REQUESTER_FLOORS",
     "TRACKER_FAILURE_AUTH",
+    "TRACKER_STATS_REFUSAL_SCOPE",
     "AiredEpisode",
     "AiredEpisodeRow",
     "CrossSeedOutcome",

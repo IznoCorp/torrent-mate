@@ -162,6 +162,7 @@ class TrackerModel(ContractModel):
         cross_seed: Its cross-seed at rest.
         reachable: Whether it answers.
         unreachable_since: Since when it does not (epoch seconds).
+        ratio_unknown_reason: Why its ratio is unknown, as a code the interface words; ``None`` when it is known.
     """
 
     name: str
@@ -174,6 +175,9 @@ class TrackerModel(ContractModel):
     cross_seed: TrackerCrossSeedModel
     reachable: bool
     unreachable_since: float | None
+    ratio_unknown_reason: Literal[
+        "notPublished", "keyLacksScope", "keyRefused", "unreachable", "error", "switchedOff", "notReadYet", None
+    ]
 
     @classmethod
     def from_tracker(cls, tracker: Tracker) -> TrackerModel:
@@ -196,4 +200,5 @@ class TrackerModel(ContractModel):
             cross_seed=TrackerCrossSeedModel.from_summary(tracker.cross_seed),
             reachable=tracker.reachable,
             unreachable_since=tracker.unreachable_since,
+            ratio_unknown_reason=(None if tracker.ratio_unknown_reason is None else tracker.ratio_unknown_reason.value),
         )
