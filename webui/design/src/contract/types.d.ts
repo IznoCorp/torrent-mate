@@ -407,6 +407,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/{provider}/{providerId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files a deletion of a held medium would remove
+         * @description Measured at request time on the medium's media folders, every level of them: the videos by name and size (an episode each for a show) and every other file the folders hold (metadata, artwork, subtitles, trailers, hidden files) counted and summed. A deletion removes the whole media folder, so these are the true figures of its confirmation, and the video's own name is the sheet's « Fichier ». A folder that cannot be measured whole (its disk is not mounted, it does not resolve inside its disk, a directory cannot be listed) is counted in `unread` and left out of the figures: it is never read as empty. Refused 404 `media.not_found` when no library row holding the id has a live file. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500.
+         */
+        get: operations["readMediaFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{provider}/{providerId}/poster": {
         parameters: {
             query?: never;
@@ -2566,6 +2586,24 @@ export interface components {
             /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
             offCatalogue: number[];
         };
+        /** @description one video of a medium, as it is filed on its disk */
+        VideoFile: {
+            /** @description the file's own name, with no folder */
+            name: string;
+            /** @description its size, in bytes */
+            sizeBytes: number;
+        };
+        /** @description what a deletion of a held medium would remove, measured on its media folders (`readMediaFiles`) */
+        MediaFiles: {
+            /** @description its videos, sorted by name — an episode each for a show; a film's one is the name of its file */
+            videos: components["schemas"]["VideoFile"][];
+            /** @description how many other files its media folders hold: metadata, artwork, subtitles, trailers, hidden files */
+            sideFiles: number;
+            /** @description their size together, in bytes */
+            sideBytes: number;
+            /** @description how many of its media folders could not be measured (a disk that is not mounted, a folder that does not resolve inside its disk, an unreadable directory); the figures leave them out, so a non-zero value makes every figure a lower bound, never a total */
+            unread: number;
+        };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {
             /**
@@ -4452,6 +4490,37 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readMediaFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the provider the identifier belongs to */
+                provider: "tvdb" | "tmdb" | "imdb";
+                /** @description the identifier at that provider */
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaFiles"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

@@ -3710,6 +3710,39 @@
         "title": "MediaCrossSeedOriginModel",
         "type": "object"
       },
+      "MediaFiles": {
+        "additionalProperties": false,
+        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.",
+        "properties": {
+          "sideBytes": {
+            "title": "Sidebytes",
+            "type": "integer"
+          },
+          "sideFiles": {
+            "title": "Sidefiles",
+            "type": "integer"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/VideoFileModel"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "videos",
+          "sideFiles",
+          "sideBytes",
+          "unread"
+        ],
+        "title": "MediaFiles",
+        "type": "object"
+      },
       "MediaRefModel": {
         "additionalProperties": false,
         "description": "The contract's ``MediaRef``: a medium named by its provider identity.\n\nAttributes:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.",
@@ -8932,6 +8965,26 @@
           "commit"
         ],
         "title": "Version",
+        "type": "object"
+      },
+      "VideoFileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``VideoFile``: one video of a medium, as it is filed.\n\nAttributes:\n    name: The file's own name.\n    size_bytes: Its size, in bytes.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "sizeBytes"
+        ],
+        "title": "VideoFileModel",
         "type": "object"
       },
       "WatcherAnswer": {
@@ -17140,6 +17193,108 @@
           }
         },
         "summary": "Read Media Cross Seed"
+      }
+    },
+    "/media/{provider}/{providerId}/files": {
+      "get": {
+        "description": "The files a deletion of one held medium would remove, measured on its disks.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Its videos by name and size, and the other files of its media folders counted and summed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault, before any disk is read.\n    AppNotFound: ``media.not_found`` when no row holding the id has a live file.\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readMediaFiles",
+        "parameters": [
+          {
+            "description": "the provider the identifier belongs to",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Provider",
+              "description": "the provider the identifier belongs to"
+            }
+          },
+          {
+            "description": "the identifier at that provider",
+            "in": "path",
+            "name": "providerId",
+            "required": true,
+            "schema": {
+              "description": "the identifier at that provider",
+              "title": "Providerid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Media Files"
       }
     },
     "/media/{provider}/{providerId}/poster": {

@@ -11,19 +11,22 @@ the reads never merge one, they count it.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppBadRequest, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import aired_of_season, off_catalogue
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.facts import refuse_not_found
+from personalscraper.app.library.files import MediumFiles, measure_folders
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import (
     LibrarySort,
@@ -31,6 +34,7 @@ from personalscraper.app.library.listing import (
     open_reader,
     ordered_by_missing,
     page_of,
+    resolve_media_folder,
 )
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.core.identity import MediaRef
@@ -46,6 +50,7 @@ __all__ = [
     "LibraryReads",
     "LibrarySort",
     "Membership",
+    "MediumFiles",
     "SeasonFacts",
     "SeasonsFacts",
 ]
@@ -410,6 +415,54 @@ class LibraryReads:
             ids=held.ids,
             kind=held.kind,
         )
+
+    @requires("readMediaFiles")
+    def read_files(self, actor: Actor, ref: MediaRef) -> MediumFiles:
+        """Measure the files a deletion of one medium would remove: its media folders, as they stand on disk.
+
+        Args:
+            actor: Who reads; authorised by ``@requires`` (``library.read``).
+            ref: The medium, by the one id the wire names.
+
+        Returns:
+            Its videos by name and size and the other files of its folders counted and
+            summed. A folder on a disk that is not mounted, outside its disk, or unreadable is
+            counted ``unread``, never empty. An id held more than once reads every holder's
+            folders, each directory once.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when no row holding the id has a live file.
+            AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+        """
+        provider, provider_id = ref_key(ref)
+        with open_reader(self._index) as reader:
+            holders, folders = held_of(reader, ref)
+            live = [row for row in holders if row.item_id in folders]
+            if not live:
+                raise AppNotFound(
+                    "No library row holds this id.",
+                    code=RefusalCode.MEDIA_NOT_FOUND,
+                    params={"provider": provider.value, "providerId": provider_id},
+                )
+            mounted = {row.item_id: reader.mounted_media_folders(row.item_id) for row in live}
+        # One directory once, whichever spelling reached it (NFC / NFD are one folder on APFS).
+        found: dict[tuple[int, int], Path] = {}
+        unresolved = 0
+        for row in live:
+            unmounted = max(0, len(folders[row.item_id]) - len(mounted[row.item_id]))
+            unresolved += unmounted
+            for mount_path, folder in mounted[row.item_id]:
+                resolved = resolve_media_folder(mount_path, folder)
+                if resolved is None:
+                    unresolved += 1
+                    continue
+                try:
+                    stat = os.stat(resolved[1])
+                except OSError:
+                    unresolved += 1
+                    continue
+                found.setdefault((stat.st_dev, stat.st_ino), resolved[1])
+        return measure_folders(found.values(), unresolved=unresolved)
 
     @requires("readMediaSeasons")
     def read_seasons(self, actor: Actor, ref: MediaRef) -> SeasonsFacts:

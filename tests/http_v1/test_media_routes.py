@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
-from personalscraper.app.errors import AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -30,6 +30,7 @@ from personalscraper.app.library.facts import (
     SeasonSummaryFact,
     refuse_not_found,
 )
+from personalscraper.app.library.files import MediumFiles, VideoFile
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import LibraryReads, SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccepted
@@ -103,6 +104,13 @@ _SEASONS = SeasonsFacts(
     aired={1: 24, 2: None},
 )
 
+_FILES = MediumFiles(
+    videos=(VideoFile(name="Nosferatu.mkv", size_bytes=9_523_537_062),),
+    side_files=4,
+    side_bytes=1_024,
+    unread=0,
+)
+
 _READ = frozenset({Right.LIBRARY_READ})
 _RESCRAPE = frozenset({Right.LIBRARY_RESCRAPE})
 
@@ -155,6 +163,13 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef]]:
         refuse(ref)
         return _SEASONS
 
+    def read_files(self: LibraryReads, actor: object, ref: MediaRef) -> MediumFiles:
+        """The film's files."""
+        calls.append(("read_files", ref))
+        if ref.tmdb_id == 404:
+            raise AppNotFound("No library row holds this id.", code=RefusalCode.MEDIA_NOT_FOUND)
+        return _FILES
+
     def request_rescrape(self: LibraryRescrape, actor: object, ref: MediaRef) -> RescrapeAccepted:
         """An accepted rescrape, queued."""
         calls.append(("request_rescrape", ref))
@@ -163,6 +178,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef]]:
 
     monkeypatch.setattr(MediaSheets, "read_sheet", read_sheet)
     monkeypatch.setattr(LibraryReads, "read_seasons", read_seasons)
+    monkeypatch.setattr(LibraryReads, "read_files", read_files)
     monkeypatch.setattr(LibraryRescrape, "request_rescrape", request_rescrape)
     return calls
 
@@ -462,6 +478,60 @@ class TestReadMediaSeasons:
         assert asked == []
 
 
+class TestReadMediaFiles:
+    """``GET /media/{provider}/{providerId}/files``."""
+
+    def test_the_videos_and_the_files_beside_them(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
+    ) -> None:
+        """Each video by name and size, the other files counted and summed, the folders left unread counted."""
+        response = v1_client(rights=_READ).get("/media/tmdb/653/files")
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "videos": [{"name": "Nosferatu.mkv", "sizeBytes": 9_523_537_062}],
+            "sideFiles": 4,
+            "sideBytes": 1_024,
+            "unread": 0,
+        }
+        assert asked == [("read_files", MediaRef(tmdb_id=653))]
+
+    def test_a_medium_the_library_does_not_hold_is_not_found(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
+    ) -> None:
+        """No row holds the id: 404 ``media.not_found``."""
+        response = v1_client(rights=_READ).get("/media/tmdb/404/files")
+
+        assert response.status_code == 404
+        assert response.json()["code"] == "media.not_found"
+
+    def test_a_bad_identity_is_a_bad_request(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
+    ) -> None:
+        """An id its provider cannot hold: 400 ``request.invalid``, no disk read."""
+        response = v1_client(rights=_READ).get("/media/tmdb/abc/files")
+
+        assert response.status_code == 400
+        assert response.json()["code"] == "request.invalid"
+        assert asked == []
+
+    def test_no_session_is_unauthenticated(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
+    ) -> None:
+        """No session: 401."""
+        assert v1_client(role=None).get("/media/tmdb/653/files").status_code == 401
+
+    def test_without_library_read_it_is_forbidden(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
+    ) -> None:
+        """A role without ``library.read``: 403 ``right.missing`` naming it, the service never asked."""
+        response = v1_client(rights=_RESCRAPE).get("/media/tmdb/653/files")
+
+        assert response.status_code == 403
+        assert (response.json()["code"], response.json()["params"]) == ("right.missing", {"rights": ["library.read"]})
+        assert asked == []
+
+
 class TestRescrapeMedia:
     """``POST /media/{provider}/{providerId}/rescrape``."""
 
@@ -553,6 +623,7 @@ class TestLibraryUnavailable:
             ("GET", "/media/tmdb/1365362", _READ),
             ("GET", "/media/tvdb/403245/seasons", _READ),
             ("GET", "/media/tvdb/403245/poster", _READ),
+            ("GET", "/media/tmdb/653/files", _READ),
             ("POST", "/media/tvdb/403245/rescrape", _RESCRAPE),
         ],
     )

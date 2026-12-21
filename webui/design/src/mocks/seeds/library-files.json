@@ -1,0 +1,14 @@
+{
+  "movie": {
+    "extension": "mkv",
+    "videoBytes": 8400000000,
+    "sideFiles": 5,
+    "sideBytes": 3200000
+  },
+  "show": {
+    "extension": "mkv",
+    "videoBytes": 1300000000,
+    "sideFiles": 3,
+    "sideBytes": 2100000
+  }
+}

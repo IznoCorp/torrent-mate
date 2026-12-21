@@ -20,7 +20,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.cross_seed import MediaCrossSeedModel
-from personalscraper.http_v1.models.media import MediaSeasons, MediaSheet, RescrapeQueued, poster_route_url
+from personalscraper.http_v1.models.media import MediaFiles, MediaSeasons, MediaSheet, RescrapeQueued, poster_route_url
 
 router = APIRouter()
 
@@ -34,6 +34,10 @@ _RESCRAPE_RESPONSES = {status: answer for status, answer in _READ_RESPONSES.item
 #: ``readMediaPoster``'s refusals: it changes nothing (no 409); its 503 is the library index
 #: that cannot be read (``library.unavailable``), since it reads no provider.
 _POSTER_RESPONSES = {status: answer for status, answer in _READ_RESPONSES.items() if status != 409}
+
+#: ``readMediaFiles``'s refusals: the poster's — a read of the library's folders that changes nothing
+#: (no 409), 404 for an id no row holds, its 503 the library index that cannot be read.
+_FILES_RESPONSES = _POSTER_RESPONSES
 
 #: ``readMediaPoster``'s answer: the file's bytes, under the media type its extension names.
 _POSTER_IMAGE: Final = {"schema": {"type": "string", "format": "binary"}}
@@ -144,6 +148,39 @@ def read_media_seasons(
     """
     ref = parse_media_ref(provider.value, provider_id)
     return MediaSeasons.from_facts(app_services.library.read_seasons(signed_in, ref))
+
+
+@router.get(
+    "/media/{provider}/{providerId}/files",
+    operation_id="readMediaFiles",
+    response_model=MediaFiles,
+    status_code=200,
+    responses=_FILES_RESPONSES,
+)
+def read_media_files(
+    provider: ProviderParam,
+    provider_id: ProviderIdParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> MediaFiles:
+    """The files a deletion of one held medium would remove, measured on its disks.
+
+    Args:
+        provider: The provider the id belongs to.
+        provider_id: The id at that provider.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Its videos by name and size, and the other files of its media folders counted and summed.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming the field at fault, before any disk is read.
+        AppNotFound: ``media.not_found`` when no row holding the id has a live file.
+        AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+    """
+    ref = parse_media_ref(provider.value, provider_id)
+    return MediaFiles.from_files(app_services.library.read_files(signed_in, ref))
 
 
 @router.get(

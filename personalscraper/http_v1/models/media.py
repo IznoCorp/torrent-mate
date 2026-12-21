@@ -23,6 +23,7 @@ from personalscraper.app.library.facts import (
     MediaStatus,
     SeasonSummaryFact,
 )
+from personalscraper.app.library.files import MediumFiles, VideoFile
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import RescrapeAccepted
@@ -312,6 +313,63 @@ class MediaSeasons(ContractModel):
             seasons=[SeasonModel.from_fact(season) for season in facts.seasons],
             owned={season: list(numbers) for season, numbers in facts.owned.items()},
             aired=dict(facts.aired),
+        )
+
+
+class VideoFileModel(ContractModel):
+    """The contract's ``VideoFile``: one video of a medium, as it is filed.
+
+    Attributes:
+        name: The file's own name.
+        size_bytes: Its size, in bytes.
+    """
+
+    name: str
+    size_bytes: int
+
+    @classmethod
+    def from_video(cls, video: VideoFile) -> VideoFileModel:
+        """Map one video.
+
+        Args:
+            video: The service's video.
+
+        Returns:
+            The body.
+        """
+        return cls(name=video.name, size_bytes=video.size_bytes)
+
+
+class MediaFiles(ContractModel):
+    """``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.
+
+    Attributes:
+        videos: Its videos by name and size, an episode each for a show.
+        side_files: How many other files its media folders hold.
+        side_bytes: Their size together, in bytes.
+        unread: How many of its media folders could not be measured; the figures leave them out.
+    """
+
+    videos: list[VideoFileModel]
+    side_files: int
+    side_bytes: int
+    unread: int
+
+    @classmethod
+    def from_files(cls, files: MediumFiles) -> MediaFiles:
+        """Map a medium's files.
+
+        Args:
+            files: The service's files.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            videos=[VideoFileModel.from_video(video) for video in files.videos],
+            side_files=files.side_files,
+            side_bytes=files.side_bytes,
+            unread=files.unread,
         )
 
 

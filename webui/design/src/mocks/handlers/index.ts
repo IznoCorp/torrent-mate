@@ -19,6 +19,7 @@ import { membershipRoutes } from "./membership";
 import { notificationRoutes } from "./notifications";
 import { ownSessionRoutes } from "./own-sessions";
 import { mediaRoutes } from "./media";
+import { mediaFilesRoutes } from "./media-files";
 import { pipelineRoutes } from "./pipeline";
 import { requesterRoutes } from "./requesters";
 import { stagingRoutes } from "./staging";
@@ -36,6 +37,7 @@ export function routes(): MockRoute[] {
     ...libraryRoutes(),
     ...membershipRoutes(),
     ...mediaRoutes(),
+    ...mediaFilesRoutes(),
     ...acquisitionRoutes(),
     ...acquisitionVerbRoutes(),
     ...closureRoutes(),

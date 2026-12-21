@@ -50,7 +50,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/library/categories": ("readLibraryCategories",),
     "/api/v1/library/incomplete": ("readLibraryIncomplete",),
     "/api/v1/library/membership": ("readLibraryMembership",),
-    "/api/v1/media": ("readMediaSheet", "readMediaSeasons"),
+    "/api/v1/media": ("readMediaSheet", "readMediaSeasons", "readMediaFiles"),
     "/api/v1/media/cross-seed": ("readMediaCrossSeed",),
     "/api/v1/maintenance/actions": ("readMaintenanceActions",),
     "/api/v1/maintenance/destructive-log": ("readDeletionJournal",),
