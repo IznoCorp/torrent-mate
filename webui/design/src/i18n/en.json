@@ -1037,6 +1037,9 @@
       "watchRunning": "In progress…",
       "watchFigures": "{{detected}} new episodes detected, {{available}} available, {{grabbed}} grabbed.",
       "watchNothing": "Nothing new.",
+      "watchNothingOwned_one": "Nothing new, {{count}} already owned.",
+      "watchNothingOwned_other": "Nothing new, {{count}} already owned.",
+      "watchQueued": "Waiting — the check starts as soon as the machine is free.",
       "watchFailed": "New-release detection could not run.",
       "boundOwed": "not adjustable here yet",
       "noRuns": "No pass recorded.",
@@ -1046,6 +1049,8 @@
       "runBlocked_one": "{{count}} blocked",
       "runBlocked_other": "{{count}} blocked",
       "runNothing": "nothing new",
+      "runNothingOwned_one": "nothing new, {{count}} already owned",
+      "runNothingOwned_other": "nothing new, {{count}} already owned",
       "runSeconds_one": "{{count}} s",
       "runSeconds_other": "{{count}} s",
       "runMinutes_one": "{{count}} min",
@@ -1206,6 +1211,7 @@
         "running": "in progress",
         "killed": "interrupted",
         "paused": "paused",
+        "queued": "waiting",
         "blocked": "blocked"
       },
       "triggeredBy": "trigger: {{trigger}}",
@@ -1245,7 +1251,7 @@
       "unmatched_other": "{{count}} unidentified",
       "counted": "{{name}}: {{count}}",
       "count": {
-        "detected": "detected",
+        "detected": "examined",
         "enqueued": "queued",
         "skipped_owned": "already owned",
         "skipped_dup": "duplicates",
@@ -3202,6 +3208,9 @@
     },
     "route": {
       "unknown": "This action does not exist on this server."
+    },
+    "run": {
+      "not_found": "That pass does not exist: it was never asked, or it is no longer kept."
     },
     "internal": "The server hit an error: try again in a moment.",
     "auth": {

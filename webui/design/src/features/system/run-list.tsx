@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
+import { detectionWords, type DetectionCounts } from "./detection-words";
 import { blockedStep, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "./compose";
@@ -137,14 +138,12 @@ export function whatItDid(run: RunSummary,
   // over a count is the report contradicting itself; a run still going and a
   // command whose steps count nothing have nothing to report yet but their time.
   if (run.command === DETECTION_COMMAND || run.kind === MAINTENANCE || run.outcome === "running") {
-    const found = run.command === DETECTION_COMMAND
-      ? (steps[0]?.counts as { detected?: number } | undefined)?.detected
-      : undefined;
-    const parts = [];
-    if (found !== undefined) {
-      parts.push(found === 0
-        ? say("screens.system.runNothing", { count: 0 })
-        : say("screens.system.detectedCount", { count: found }));
+    const parts: string[] = [];
+    // A DETECTION THAT RECORDED NOTHING YET (still going, or waiting) says nothing of what it found.
+    if (run.command === DETECTION_COMMAND && steps[0]?.counts) {
+      parts.push(detectionWords(steps[0]?.counts as DetectionCounts | undefined, say as never, {
+        found: "screens.system.detectedCount", owned: "screens.system.runNothingOwned", nothing: "screens.system.runNothing",
+      }));
     }
     if (duration !== "") parts.push(duration);
     return [stopped, climbing, ...parts].filter(Boolean).join(" · ");
