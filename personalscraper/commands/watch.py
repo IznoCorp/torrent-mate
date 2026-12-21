@@ -414,11 +414,61 @@ def _followed_item_label(row: ProvenanceRow) -> str:
     return row.kind or ""
 
 
+def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> float | None:
+    """Read a torrent's size in GiB from the client, or ``None`` when it cannot be read.
+
+    Args:
+        torrent_client: The torrent client, or ``None``.
+        info_hash: The torrent's info-hash.
+
+    Returns:
+        The size in GiB, or ``None`` (no client, listing error, torrent gone).
+    """
+    if torrent_client is None:
+        return None
+    try:
+        items = torrent_client.get_by_hashes({info_hash})
+    except Exception:  # noqa: BLE001 — advisory: the size only sharpens the message
+        log.warning("watcher_followed_space_size_unavailable", info_hash=info_hash[:12], exc_info=True)
+        return None
+    return items[0].size_bytes / _GIB if items else None
+
+
+def _space_cause(size_gib: float | None, free_gib: float | None, min_free_gb: int) -> str:
+    """State why ingest defers: it needs the torrent's size PLUS the minimum free.
+
+    ingest's predicate is ``free - size >= minimum`` (``_check_disk_space``), so a disk
+    with more free space than the minimum can still be too full for this torrent.
+
+    Args:
+        size_gib: The torrent's size in GiB, or ``None`` when unknown.
+        free_gib: The staging disk's free space in GiB, or ``None`` when unreadable.
+        min_free_gb: The staging free-space minimum in GiB.
+
+    Returns:
+        One sentence ending with a full stop.
+    """
+    if size_gib is None or free_gib is None:
+        size_text = "unknown" if size_gib is None else f"{size_gib:.1f} GiB"
+        free_text = "unreadable" if free_gib is None else f"{free_gib:.1f} GiB"
+        return (
+            f"it needs its own size ({size_text}) plus the {min_free_gb} GiB minimum free, "
+            f"and staging has {free_text} free."
+        )
+    needed = size_gib + min_free_gb
+    return (
+        f"it is {size_gib:.1f} GiB and staging must keep {min_free_gb} GiB free after it, "
+        f"so {needed:.1f} GiB is needed and staging has {free_gib:.1f} GiB free "
+        f"(short by {needed - free_gib:.1f} GiB)."
+    )
+
+
 def _alert_followed_space_deferrals(
     deferred: dict[str, str],
     *,
     store: AcquireStore | None,
     notifier: Notifier | None,
+    torrent_client: TorrentLister | None,
     ingest_dir: Path | None,
     config: Config,
     alerted: set[str],
@@ -440,6 +490,8 @@ def _alert_followed_space_deferrals(
         deferred: This cycle's deferral snapshot (info-hash → reason).
         store: The acquisition store (its ``provenance`` sub-store names the follows), or ``None``.
         notifier: The operator's notifier, or ``None`` (the pass then only logs).
+        torrent_client: The torrent client, asked for the torrent's size (the deferral is
+            ``free - size < minimum``, so the size is half of the cause), or ``None``.
         ingest_dir: The staging ingest dir whose free space is reported, or ``None``.
         config: The typed configuration (``thresholds.min_free_space_staging_gb`` is reported).
         alerted: Hashes already announced; mutated in place.
@@ -462,6 +514,7 @@ def _alert_followed_space_deferrals(
             free_gib = shutil.disk_usage(ingest_dir).free / _GIB
         except OSError:
             free_gib = None
+        size_gib = _torrent_size_gib(torrent_client, info_hash)
         name = journey_release_name(row) or info_hash[:12]
         label = _followed_item_label(row)
         log.warning(
@@ -470,15 +523,15 @@ def _alert_followed_space_deferrals(
             release=name,
             item=label,
             free_gib=None if free_gib is None else round(free_gib, 1),
+            size_gib=None if size_gib is None else round(size_gib, 1),
             min_free_gib=min_free_gb,
         )
         if notifier is None:
             continue
-        free_text = "unreadable" if free_gib is None else f"{free_gib:.1f} GiB"
         message = (
             f"💾 <b>Followed download waiting for staging space</b>\n"
             f"<b>{html.escape(name)}</b>{f' ({html.escape(label)})' if label else ''} is complete "
-            f"but cannot be ingested: staging has {free_text} free, the minimum is {min_free_gb} GiB. "
+            f"but cannot be ingested: {_space_cause(size_gib, free_gib, min_free_gb)} "
             f"Nothing was moved or deleted; free space on the staging disk and it goes through."
         )
         if not notifier.send(message):
@@ -876,6 +929,7 @@ def watch(ctx: typer.Context) -> None:
                 last_deferred,
                 store=store,
                 notifier=space_notifier,
+                torrent_client=torrent_client,
                 ingest_dir=deferral_ingest_dir,
                 config=config,
                 alerted=space_alerted,

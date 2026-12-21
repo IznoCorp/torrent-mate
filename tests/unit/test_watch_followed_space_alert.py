@@ -70,6 +70,14 @@ class _Notifier:
         return self._accepts
 
 
+class _Client:
+    """Torrent client stub: the followed episode weighs 15 GiB."""
+
+    def get_by_hashes(self, hashes: set[str]) -> list[SimpleNamespace]:
+        """Return the torrent with its size, as the client reports it."""
+        return [SimpleNamespace(hash=h, size_bytes=15 * _GIB) for h in hashes]
+
+
 @pytest.fixture
 def staging_31_gib_free(monkeypatch: pytest.MonkeyPatch) -> None:
     """The staging disk holds 31 GiB free (prod, 2026-12-18)."""
@@ -82,6 +90,7 @@ def _alert(deferred: dict[str, str], notifier: _Notifier | None, alerted: set[st
         deferred,
         store=SimpleNamespace(provenance=_Provenance()),  # type: ignore[arg-type]
         notifier=notifier,  # type: ignore[arg-type]
+        torrent_client=_Client(),  # type: ignore[arg-type]
         ingest_dir=Path("/staging/001-INGEST"),
         config=SimpleNamespace(thresholds=SimpleNamespace(min_free_space_staging_gb=20)),  # type: ignore[arg-type]
         alerted=alerted,
@@ -93,7 +102,11 @@ class TestFollowedSpaceAlert:
     """The operator is told once per followed torrent deferred for space."""
 
     def test_followed_episode_deferred_on_space_is_announced(self) -> None:
-        """The message names the release and states the free space and the threshold."""
+        """The message names the release and the real predicate: size + minimum against the free space.
+
+        Prod's 31 GiB free is ABOVE the 20 GiB minimum; the 15 GiB torrent is what makes the
+        deferral right (15 + 20 = 35 needed, 4 short), and the message must say so.
+        """
         notifier = _Notifier()
         _alert({FOLLOWED_HASH: "insufficient_space"}, notifier, set())
 
@@ -101,8 +114,11 @@ class TestFollowedSpaceAlert:
         message = notifier.sent[0]
         assert "Loups.garous.S03E04" in message
         assert "S03E04" in message
-        assert "31.0 GiB" in message
+        assert "15.0 GiB" in message
         assert "20 GiB" in message
+        assert "35.0 GiB is needed" in message
+        assert "31.0 GiB free" in message
+        assert "short by 4.0 GiB" in message
 
     def test_one_alert_per_torrent_across_cycles(self) -> None:
         """The watcher polls every cycle: the same torrent is announced once."""
