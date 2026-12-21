@@ -208,3 +208,58 @@ class TestScrapeTvshowForced:
 
         assert result.action == "error"
         assert "TVDB down" in (result.error or "")
+
+
+class TestForcedResultNamesItsIdentity:
+    """A forced scrape's result names the identity it wrote (row 534, D15).
+
+    A follow-driven scrape is forced with the followed film's id, and a tunnel records "the engine
+    identified this folder" from the result's ``match``. A forced result that carried none left
+    the folder's decision as the earlier copy had filed it, and the sheet read that.
+    """
+
+    def test_a_forced_movie_names_the_provider_and_id_it_scraped(self, scraper: Scraper, tmp_path: Path) -> None:
+        """The result's match is the id the scrape was forced with, from the provider's own title."""
+        movie_dir = tmp_path / "The Matrix (1999)"
+        movie_dir.mkdir()
+        (movie_dir / "The.Matrix.1999.1080p.mkv").write_text("video")
+
+        with (
+            patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=_MOVIE_DATA),
+            patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+            patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+        ):
+            result = scraper.scrape_movie_forced(movie_dir, 603)
+
+        assert result.action == "scraped", result.error
+        assert result.match is not None, "a forced scrape left no identity for the decision to record"
+        assert (result.match.source, result.match.api_id, result.match.api_title) == ("tmdb", 603, "The Matrix")
+
+    def test_a_forced_show_names_the_provider_and_id_it_scraped(self, scraper: Scraper, tmp_path: Path) -> None:
+        """The same for a show, in the provider the scrape was forced with."""
+        show_dir = tmp_path / "Top Chef Le Concours Parallele (2026)"
+        show_dir.mkdir()
+        (show_dir / "Top.Chef.S17E10.mkv").write_bytes(b"\x00")
+        show_data = {
+            "id": 475278,
+            "name": "Top Chef Le Concours Parallele",
+            "original_name": "Top Chef Le Concours Parallele",
+            "overview": "Cooking.",
+            "genres": [{"name": "Reality"}],
+            "first_air_date": "2026-01-01",
+            "external_ids": {"imdb_id": "", "tvdb_id": 475278},
+            "images": {"posters": [], "backdrops": []},
+            "seasons": [],
+        }
+
+        with (
+            patch("personalscraper.scraper.tv_service_write.fetch_show_data", return_value=(show_data, None)),
+            patch.object(scraper, "_build_episode_map", return_value={}),
+            patch.object(scraper, "_xref_enrichment", return_value=None),
+            patch.object(scraper._artwork, "download_tvshow_artwork", return_value=[]),
+        ):
+            result = scraper.scrape_tvshow_forced(show_dir, "tvdb", 475278)
+
+        assert result.action == "scraped", result.error
+        assert result.match is not None, "a forced scrape left no identity for the decision to record"
+        assert (result.match.source, result.match.api_id) == ("tvdb", 475278)

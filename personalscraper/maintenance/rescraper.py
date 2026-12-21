@@ -1205,6 +1205,45 @@ def _unread_in(media_dir: Path, media_type: str) -> list[Unread]:
     return found
 
 
+def publish_rescrape_to_index(conn: sqlite3.Connection, config: Config, result: LibraryRescrapeResult) -> None:
+    """Bring the index up to date with what a live rescrape just wrote, when the rescrape ends.
+
+    A rescrape writes an NFO through the outbox (``nfo_write``), and the index's own facts of the
+    item (its overview, its poster, the date the provider data was read: the NFO's mtime) are read
+    from the file by the scanner's item stage, which only a pipeline run or a scan ran. The outbox
+    waited for the next run and the sheet kept the earlier read (row 534, D16). Both are done here:
+    the outbox is drained, then each rescraped folder is staged again as the dispatch stages what it
+    moved. Fail-soft, as the dispatch's index work: the rescrape's files are written, and the next
+    scan catches the index up.
+
+    Args:
+        conn: Open connection to the indexer database the rescrape wrote its outbox rows in.
+        config: Loaded configuration (the disks name where a folder lives).
+        result: What the rescrape did, item by item.
+    """
+    from personalscraper.indexer.outbox._drain import drain_if_present  # noqa: PLC0415 — the indexer loads when a rescrape ends
+    from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir  # noqa: PLC0415 — idem
+
+    try:
+        drain_if_present(conn, config.indexer)
+    except Exception:  # noqa: BLE001 — the files are written; the next drain applies the rows
+        log.warning("library_rescrape_outbox_drain_failed", exc_info=True)
+    disks = {disk.id: disk for disk in config.disks}
+    for action in result.items:
+        disk = disks.get(action.disk)
+        folder = Path(action.path)
+        if disk is None or not folder.is_dir():
+            log.warning("library_rescrape_index_skipped", path=action.path, disk=action.disk)
+            continue
+        try:
+            scan_and_stage_dir(
+                conn, folder, disk, action.category, "show" if action.media_type == "tvshow" else "movie"
+            )
+            conn.commit()
+        except Exception:  # noqa: BLE001 — idem: the next scan reads the folder
+            log.warning("library_rescrape_index_stage_failed", path=action.path, exc_info=True)
+
+
 def rescrape_library(
     config: Config,
     conn: sqlite3.Connection | None = None,

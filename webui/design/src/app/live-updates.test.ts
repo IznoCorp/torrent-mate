@@ -29,12 +29,13 @@ let sequence = 0;
  * What one event of the stream refreshes.
  *
  * @param type The backend's event class name.
+ * @param data The payload the relay carries, none by default.
  * @returns The addresses asked again, sorted, each once.
  */
-function refreshedBy(type: string): string[] {
+function refreshedBy(type: string, data: Record<string, unknown> = {}): string[] {
   asked.length = 0;
   sequence += 1;
-  announce({ id: `1-${sequence}`, type, data: {} });
+  announce({ id: `1-${sequence}`, type, data });
   return [...new Set(asked)].sort();
 }
 
@@ -70,5 +71,17 @@ describe("the pipeline's levers", () => {
 describe("the engine's queue", () => {
   it.each(["RunAdmitted", "RunSettled"])("%s moves the pipeline's status: a worker started, or one exited", (type) => {
     expect(refreshedBy(type)).toContain(PIPELINE);
+  });
+});
+
+describe("a re-scrape's settlement (row 534, D16)", () => {
+  const SHEETS = "/api/v1/media";
+
+  it("reads the media sheets again when the run that settled was a re-scrape", () => {
+    expect(refreshedBy("RunSettled", { kind: "rescrape" })).toContain(SHEETS);
+  });
+
+  it.each(["pipeline", "job", "maintenance"])("leaves the sheets alone when the run that settled was a %s", (kind) => {
+    expect(refreshedBy("RunSettled", { kind })).not.toContain(SHEETS);
   });
 });
