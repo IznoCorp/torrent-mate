@@ -192,6 +192,10 @@ capture proves it. Neither route has a downloaded-file capture yet.
 understand as « accepted, no site id », never as a refusal. What the wiki does not say is listed at the end (« Not read »):
 none of it is guessed.
 
+`api/tracker/v3x_publish.py` (`V3xPublisher`) builds this request. Its keys are the optional `V3X_UPLOAD_API_KEY` (scope `upload`) and
+`V3X_PASSKEY`; without either it publishes nothing and the search is untouched. The example configuration keeps
+`accepts_uploads: false`, so nothing is sent until the operator turns it on.
+
 ### Request
 
 `POST https://api.v3x.club/api/torrents`, `multipart/form-data`, `Authorization: Bearer <key>` **only**: the write scopes refuse
