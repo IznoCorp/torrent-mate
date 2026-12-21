@@ -573,6 +573,41 @@ def test_a_closure_seen_by_the_account_is_absent(
     assert card.closure.winner is None
 
 
+@pytest.mark.parametrize(
+    ("reason", "staging_path", "folder_gone"),
+    [
+        (ClosureReason.FILES_ABSENT, "/staging/001-TV Shows/Silo", True),
+        (ClosureReason.FILES_ABSENT, None, False),
+        (ClosureReason.TORRENT_REMOVED, "/staging/001-TV Shows/Silo", False),
+    ],
+    ids=["staging-folder-left", "client-content-gone", "torrent-removed"],
+)
+def test_a_grabbed_release_closed_files_absent_says_whose_files_went(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    reason: ClosureReason,
+    staging_path: str | None,
+    folder_gone: bool,
+) -> None:
+    """``files_absent`` has two causes: the torrent's content left the client's disk, or the staging folder left.
+
+    The ingest closes the first before any staging folder exists; a rung past it closes the second. The card
+    names which, so the screen never says « disappeared from qBittorrent's disk » of a torrent whose files are
+    intact (row 529, review r1).
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    closed = _tunnel("t-closed", rungs=_passed(Rung.INGEST), rung=Rung.SORT, staging_path=staging_path)
+    closed.state = TunnelState.RUNNING
+    closed.close(reason, None, 300)
+    repository.save(closed)
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert card.closure is not None
+    assert card.closure.folder_gone is folder_gone
+
+
 def test_sorted_is_done_before_identified(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

@@ -30,18 +30,15 @@ const WINNER_MARK = "\u2063";
  * release's torrent keeps seeding. The winner's release line, named whole,
  * may break after each of its dots.
  *
- * A FOLDER DROPPED BY HAND that left the staging names the folder, never a torrent client it never
- * touched (row 529).
+ * `files_absent` HAS TWO CAUSES, and the server says which (`folderGone`): the medium's staging folder left
+ * the disk, which names the folder and says nothing of a torrent client (the torrent may be intact, or never
+ * have existed); or the torrent's content left the client's disk, which names qBittorrent (row 529).
  *
  * @param closure The closure, as served.
- * @param medium The card's own words about what it is: dropped by hand or not.
  * @returns The two sentences, as markup.
  */
-export function closureMarkup(
-  closure: NonNullable<MediumCard["closure"]>,
-  medium: Pick<MediumCard, "droppedByHand"> = {},
-): string {
-  const reason = closure.reason === FILES_ABSENT && medium.droppedByHand ? "folder_gone" : closure.reason;
+export function closureMarkup(closure: NonNullable<MediumCard["closure"]>): string {
+  const reason = closure.reason === FILES_ABSENT && closure.folderGone === true ? "folder_gone" : closure.reason;
   const why = i18next.t(`surfaces.card.closure.${reason}`, { winner: WINNER_MARK });
   const then = i18next.t(closure.reason === SUPERSEDED ? "surfaces.card.closure.seeding" : "surfaces.card.closure.reopens");
   const winner = escapeMarkup(closure.winner ?? "").replace(RELEASE_BREAK, ".<wbr>");

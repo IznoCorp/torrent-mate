@@ -87,7 +87,7 @@ export type MediumCard = {
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
-  closure?: { reason: string; at: number; winner: string | null } | null;
+  closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean } | null;
 };
 
 /** The foot a section offers for its own action. */
@@ -377,7 +377,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
     reason: medium.closure
-      ? closureMarkup(medium.closure, medium)
+      ? closureMarkup(medium.closure)
       : medium.plexMatch
       ? escapeMarkup(i18next.t(nothingFound ? "surfaces.card.plexNotFound" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))

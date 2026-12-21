@@ -58,6 +58,8 @@ export type ClosureDetails = {
   release?: string;
   /** How many minutes ago the tunnel closed — what orders the list (DECIDED 1). */
   minutesAgo?: number;
+  /** For `files_absent`: the staging folder left, not the torrent's content from the client's disk. */
+  folderGone?: boolean;
 };
 
 /**
@@ -152,7 +154,12 @@ export function poseClosure(
       const { strip, absorbedBy, ...closed } = row;
       void strip;
       void absorbedBy;
-      return { ...closed, release, ladder: closedLadder(row, reason), closure: { reason, at, winner } };
+      // A FOLDER NO TORRENT CARRIES closes `files_absent` only when its staging folder left (row 529).
+      const folderGone = reason === "files_absent" && (details.folderGone === true || row.droppedByHand === true);
+      return {
+        ...closed, release, ladder: closedLadder(row, reason),
+        closure: { reason, at, winner, ...(folderGone ? { folderGone } : {}) },
+      };
     });
   }
 }

@@ -13165,6 +13165,10 @@
               "null"
             ],
             "description": "for `superseded`, the release line of the file in place"
+          },
+          "folderGone": {
+            "type": "boolean",
+            "description": "for `files_absent`, served when true: the medium's staging folder left the disk, which says nothing of the torrent's content in the client; absent when its content left the client's disk"
           }
         },
         "required": [
