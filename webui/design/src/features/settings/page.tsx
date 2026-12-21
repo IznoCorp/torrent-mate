@@ -337,7 +337,7 @@ export function SettingsPage(): ReactElement | null {
       <TopicRow title={t("screens.settings.secretsTitle")} subtitle={t("screens.settings.secretsSubtitle")}
         value={String(SECRETS.length)} target={{ "data-topic": "secrets" }} />
       <TopicRow title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}
-        value={t("screens.settings.arrow")} target={{ "data-ranking-editor": "" }} />
+        value={t("screens.settings.arrow")} target={{ "data-profile": "global" }} />
       <div className="note" data-part="note">
         <b>{t("screens.settings.mapNoteLead")}</b>
         {t("screens.settings.mapNoteRest")}
