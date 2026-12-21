@@ -107,7 +107,8 @@ PROVIDER_OPTIONAL_SECRETS: dict[str, list[str]] = {
     # made, and a search key that leaks then publishes nothing. Without it nothing is published.
     "c411": ["C411_PASSKEY", "C411_UPLOAD_API_KEY"],
     # digitalcore's passkey is its announce credential (announce / RSS): it authenticates no API
-    # call, and its absence never deactivates the tracker.
+    # call, and its absence never deactivates the tracker. Its publisher sends with the search key (the site
+    # has no scope) and announces with this passkey: without it nothing is published.
     "digitalcore": ["DIGITALCORE_PASSKEY"],
     # v3x's publisher: the announce passkey its torrents carry, and the upload key, made apart from the
     # search key (``V3X_API_KEY``, scope ``torznab``) for the same reason as C411's. Without either nothing
