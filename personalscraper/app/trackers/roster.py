@@ -17,7 +17,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import TRACKER_FAILURE_AUTH, TRACKER_STATS_REFUSAL_SCOPE
-from personalscraper.api.tracker._factory import publishes_account_stats
+from personalscraper.api.tracker import publishes_account_stats
 from personalscraper.app.trackers.entries import ClientEntries, ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
