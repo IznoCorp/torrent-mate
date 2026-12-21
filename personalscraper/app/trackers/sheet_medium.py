@@ -76,6 +76,7 @@ class LibrarySheetMedium:
             category=categories.pop() if len(categories) == 1 else None,
             year=rows[0].year if rows else None,
             synopsis=rows[0].overview if rows else None,
+            poster_url=rows[0].poster_url if rows else None,
         )
 
     def _known(self, info_hash: str) -> tuple[MediaRef, _RowKind, str | None] | None:

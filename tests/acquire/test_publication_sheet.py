@@ -683,6 +683,31 @@ def test_the_description_says_the_film_in_the_tracker_s_language(tmp_path: Path)
     assert len(french) >= 20
 
 
+@pytest.mark.parametrize(
+    ("named", "shown"),
+    [
+        ("https://image.tmdb.org/t/p/original/abc123.jpg", "https://image.tmdb.org/t/p/w500/abc123.jpg"),
+        ("https://image.tmdb.org/t/p/w342/abc123.jpg", "https://image.tmdb.org/t/p/w342/abc123.jpg"),
+        ("https://artworks.thetvdb.com/banners/posters/1-1.jpg", None),
+        ("http://image.tmdb.org/t/p/original/abc123.jpg", None),
+        ("https://image.tmdb.org/t/p/originalhttps://artworks.thetvdb.com/banners/1.jpg", None),
+        (None, None),
+    ],
+)
+def test_the_description_shows_the_poster_the_library_names_when_the_tracker_can_show_it(
+    tmp_path: Path, named: str | None, shown: str | None
+) -> None:
+    """C411's moderators ask the presentation to show the poster: a direct link on TMDB's host, else none."""
+    sheet = _sheet(tmp_path, medium=replace(_medium(), poster_url=named))
+
+    publication = sheet.publication
+    assert publication.poster_url == shown
+    assert ("[img]" in publication.description) is (shown is not None)
+    if shown is not None:
+        assert f"[img]{shown}[/img]" in publication.description
+    assert "$" not in publication.description
+
+
 def test_the_same_torrent_twice_has_the_same_digest(tmp_path: Path) -> None:
     """What is sent is what was read."""
     first = _sheet(tmp_path)
@@ -716,6 +741,7 @@ _OTHER_PARTS: dict[str, object] = {
     "episode": 9,
     "audio": (AudioTrack(lang="en", title=None, codec="A_AC3", channels=2),),
     "mediainfo": "other",
+    "poster_url": "https://image.tmdb.org/t/p/w500/other.jpg",
 }
 
 

@@ -342,6 +342,18 @@ def test_the_mediainfo_report_travels_as_the_upload_page_s_file(http: responses.
     assert files["nfo"] == (f"{FILM}.nfo", NFO)
 
 
+def test_the_poster_travels_as_the_upload_page_s_custom_poster_url(http: responses.RequestsMock) -> None:
+    """Without TMDB data the page asks a direct link to an image: its ``customPosterUrl`` field."""
+    poster = "https://image.tmdb.org/t/p/w500/abc123.jpg"
+    _serve_options(http, 6)
+    http.post(UPLOAD_URL, json={"data": {"id": 1234}})
+
+    _publisher().send(replace(_publication(), poster_url=poster))
+
+    fields, _files = _parts(http.calls[1].request)
+    assert fields["customPosterUrl"] == poster
+
+
 def test_a_season_above_30_and_an_episode_above_20_take_the_id_the_options_give(
     http: responses.RequestsMock,
 ) -> None:

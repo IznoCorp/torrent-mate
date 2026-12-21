@@ -499,6 +499,21 @@ a multipart **file** `mediainfo` (plain text, `mediainfo.txt` when pasted,
 too. TorrentMate sends the main video's report (`MediaInfoWrapper.text_report`, its folders removed)
 as `mediainfo.txt`, origin `uploader`, beside the NFO, which is the release's own when it ships one.
 
+**The poster** (C411's upload page, public front-end code read on 2026-12-21; a moderator asked
+« l'affiche manque » of an upload that had none). The page's presentation checklist says « La présentation montre un visuel qui
+s'affiche, hébergé en lien direct, et un résumé ». The page's own presentation is rendered from a TMDB record
+(`tmdbData`, `POST /api/presentation-templates/render`); with no TMDB record it warns « Cover manquante » and offers
+a direct link to an image, `customPosterUrl` (HTTPS, JPG, PNG, WebP or GIF, 5 MB at most, checked by
+`POST /api/torrents/poster/preview`), a field of the upload's multipart body and not of a draft's. TorrentMate
+writes its own description, so it has to carry the poster itself: the sheet takes the poster link the library's
+NFO names when it is a TMDB one (`image.tmdb.org`, the allow-listed host; `original` reduced to `w500`), shows it
+first in the description (`[center][img]…[/img][/center]`, the draft's too) and sends it as `customPosterUrl`
+with an upload. Another host (TVDB artwork) is not shown: the description has no poster then. A published
+torrent's cover is changed by `POST /api/torrents/<infohash>/poster` (`{customPosterUrl}`), its description,
+title, options and NFO by `PATCH /api/torrents/<infohash>` (`title`, `description`, `descriptionFormat`,
+`categoryId`, `subcategoryId`, `options`, `nfoContent`), both with the page's session CSRF token; whether an
+API key is taken there is not documented.
+
 **What the publisher reads of an answer** (success and refusal shapes from TorrentMaker's client, not
 captured): a 2xx is accepted, `data.id` kept when present; a 4xx is a refusal, `message` its words; a
 3xx or a 5xx is unanswered. It sends `torrent`, `nfo` (named after the title sent), `title`,

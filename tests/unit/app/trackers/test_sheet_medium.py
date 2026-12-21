@@ -166,6 +166,19 @@ def test_a_torrent_only_its_tunnel_identified_is_named(
     )
 
 
+def test_the_poster_is_the_one_the_library_s_nfo_names(
+    tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium
+) -> None:
+    """The sheet's description shows it."""
+    _tunnel(tunnels)
+    library.item("The Film", tmdb="603", poster_url="https://image.tmdb.org/t/p/original/abc123.jpg")
+
+    medium = reader.medium_of(HASH_A)
+
+    assert medium is not None
+    assert medium.poster_url == "https://image.tmdb.org/t/p/original/abc123.jpg"
+
+
 def test_the_acquisition_names_it_before_the_tunnel(
     stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium
 ) -> None:
