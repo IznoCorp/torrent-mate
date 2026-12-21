@@ -95,7 +95,7 @@ class TestAllFilteredNamesItsFilter:
     def test_movie_identity_filter_emptied_the_search(self, caplog: pytest.LogCaptureFixture) -> None:
         """Two raw hits, none of them the wanted film: the identity filter is named."""
         other_films = [
-            _result("Lola.vers.la.mer.2019.FRENCH.1080p.WEB-DL.x264-GRP", "bbbb0001"),
+            _result("Lola.Runs.Away.2019.FRENCH.1080p.WEB-DL.x264-GRP", "bbbb0001"),
             _result("Lola.2022.MULTi.1080p.WEB.x265-GRP", "bbbb0002"),
         ]
         orch = _orchestrator(other_films, "LOLA")
