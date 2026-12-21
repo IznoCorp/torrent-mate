@@ -288,7 +288,7 @@ class EngineKernels:
         folder = _required(medium)
         if tunnel.filed or folder.exists():
             return folder
-        volume = volume_of(folder)
+        volume = volume_of(str(folder))
         if volume is not None and not self.mounted(volume):
             raise RungBlocked(
                 BlockReason.CONTENT_MISSING,
