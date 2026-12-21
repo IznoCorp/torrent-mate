@@ -1806,6 +1806,9 @@
         "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé",
         "move": "renommé ou déplacé"
       },
+      "opWithoutEpisodes": {
+        "metadata-refresh": "métadonnées et visuels régénérés"
+      },
       "actor": {
         "dispatch": "par le pipeline",
         "disk-clean": "par le nettoyage des disques",

@@ -280,6 +280,8 @@ class JournalRow(ContractModel):
         op: What was done, as a code.
         path: To what.
         title: The medium's title, when the index knows it.
+        kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a
+            show's differently.
         actor: What did it, as a code.
         run_uid: The run it belongs to.
     """
@@ -288,6 +290,7 @@ class JournalRow(ContractModel):
     op: Literal["overwrite", "delete", "metadata-refresh", "move"]
     path: str
     title: str | None
+    kind: Literal["movie", "show", None] = None
     actor: Literal["cli", "dispatch", "disk-clean", "maintenance", "preprod-purge", "web"]
     run_uid: str | None
 
@@ -322,6 +325,7 @@ class DeletionJournal(ContractModel):
                         "op": row.op,
                         "path": row.path,
                         "title": row.title,
+                        "kind": row.kind,
                         "actor": row.actor,
                         "run_uid": row.run_uid,
                     }

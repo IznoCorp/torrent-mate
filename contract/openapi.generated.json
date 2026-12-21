@@ -2743,7 +2743,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.",
         "properties": {
           "actor": {
             "enum": [
@@ -2760,6 +2760,14 @@
           "at": {
             "title": "At",
             "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show",
+              null
+            ],
+            "title": "Kind"
           },
           "op": {
             "enum": [

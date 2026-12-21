@@ -1806,6 +1806,9 @@
         "metadata-refresh": "metadata and artwork regenerated, no episode overwritten",
         "move": "renamed or moved"
       },
+      "opWithoutEpisodes": {
+        "metadata-refresh": "metadata and artwork regenerated"
+      },
       "actor": {
         "dispatch": "by the pipeline",
         "disk-clean": "by the disk cleanup",

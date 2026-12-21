@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.app_context import AppContext
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
     from personalscraper.subscribers.plex import PlexSubscriber
     from personalscraper.subscribers.redis_stream import RedisEventPublisher
@@ -399,6 +400,52 @@ def execute_run(
     return 0
 
 
+class _SignedJournal:
+    """A destructive journal that signs every row with the surface that asked, whoever wrote it.
+
+    The rescraper writes its rows as ``maintenance``; a rescrape of one item is asked from a medium's sheet, and
+    the journal must say where the operator acted (row 536 D20).
+    """
+
+    def __init__(self, journal: DestructionPort, actor: str) -> None:
+        """Wrap *journal*.
+
+        Args:
+            journal: The journal rows go to.
+            actor: The actor every row carries.
+        """
+        self._journal = journal
+        self._actor = actor
+
+    def record(
+        self,
+        *,
+        op: str,
+        path: Path | str,
+        actor: str,
+        detail: str | None = None,
+        run_uid: str | None = None,
+    ) -> None:
+        """Append one row under the surface's actor; never raises.
+
+        Args:
+            op: The operation kind.
+            path: What it was done to.
+            actor: The actor the writer named; replaced.
+            detail: Optional context.
+            run_uid: The run it belongs to.
+        """
+        self._journal.record(op=op, path=path, actor=self._actor, detail=detail, run_uid=run_uid)
+
+    def reachable(self) -> bool:
+        """Say whether the journal answers.
+
+        Returns:
+            What the wrapped journal says.
+        """
+        return self._journal.reachable()
+
+
 def rescrape_item(
     config: Config,
     settings: Settings,
@@ -407,6 +454,7 @@ def rescrape_item(
     console: Console,
     run_row: RunRowFactory,
     step_boundary: StepBoundary,
+    journal_actor: str | None = None,
 ) -> int:
     """Re-scrape exactly one library item via TMDB/TVDB, live, under the right to write the caller holds.
 
@@ -421,6 +469,8 @@ def rescrape_item(
         run_row: Opens the ``pipeline_run`` row of the run (the CLI's ``cli_run_row``), so the engine
             never imports the command layer.
         step_boundary: Opens the per-invocation application context (the CLI's ``per_step_boundary``).
+        journal_actor: The surface the ask came from (``web``, ``cli``), which signs every journal row in place of
+            the rescraper's own ``maintenance``; ``None`` leaves the rows as the rescraper writes them.
 
     Returns:
         The exit code: 0 on success, 1 on an unreachable index, a bad combination or an unresolved item.
@@ -471,7 +521,11 @@ def rescrape_item(
                     registry=app_context.provider_registry,
                     # The worker runs under the request's uid; a rescrape typed by hand journals none.
                     run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
-                    journal=app_context.destruction,
+                    journal=(
+                        app_context.destruction
+                        if journal_actor is None or app_context.destruction is None
+                        else _SignedJournal(app_context.destruction, journal_actor)
+                    ),
                 )
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates

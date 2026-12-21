@@ -9534,6 +9534,18 @@
             ],
             "description": "the medium's title, when the server knows it"
           },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "movie",
+              "show",
+              null
+            ],
+            "description": "what kind of medium the row names, when the index knows it: a film's row and a show's are not worded alike"
+          },
           "actor": {
             "type": "string",
             "enum": [

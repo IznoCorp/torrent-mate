@@ -2340,6 +2340,11 @@ export interface components {
             /** @description the medium's title, when the server knows it */
             title: string | null;
             /**
+             * @description what kind of medium the row names, when the index knows it: a film's row and a show's are not worded alike
+             * @enum {string|null}
+             */
+            kind?: "movie" | "show" | null;
+            /**
              * @description what did it, as a code. The engine stores some with the account that asked (`web:<account>`, `cli:<account>`): the server serves the code without that suffix
              * @enum {string}
              */

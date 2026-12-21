@@ -55,6 +55,22 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
 }
 
 /**
+ * What was done, in the words that fit what it was done to (row 536 D20).
+ *
+ * A SERIES' SENTENCE IS NOT A FILM'S: « aucun épisode écrasé » under a film claims episodes it never had. Only a
+ * medium the index says is a show, or a row from a server that predates the kind (none given), keeps it.
+ *
+ * @param row The entry.
+ * @returns The sentence.
+ */
+function opWords(row: DeletionJournal["rows"][number]): string {
+  const known = row.kind === "movie" || row.kind === null;
+  return i18next.t(`screens.maintenance.${known ? "opWithoutEpisodes" : "op"}.${row.op}`, {
+    defaultValue: i18next.t(`screens.maintenance.op.${row.op}`),
+  });
+}
+
+/**
  * One row of the deletion journal.
  *
  * @param row The entry.
@@ -65,7 +81,7 @@ export function journalRow(row: DeletionJournal["rows"][number]): FactRow {
     label: subjectOf(row),
     value: dayStampOf(row.at),
     secondaryLine: [
-      i18next.t(`screens.maintenance.op.${row.op}`),
+      opWords(row),
       i18next.t(`screens.maintenance.actor.${row.actor}`, { defaultValue: row.actor }),
     ].join(" · "),
   };

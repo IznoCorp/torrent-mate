@@ -851,14 +851,14 @@ class LibraryReader:
         ).fetchone()
         return IndexFigures(**{name: int(row[name]) for name in row.keys()})
 
-    def titles_of_paths(self, paths: Iterable[str]) -> dict[str, str]:
-        """Name the medium whose folder holds each path, on the disks the index says are mounted.
+    def _holders_of_paths(self, paths: Iterable[str]) -> dict[str, ItemId]:
+        """Name the one item whose media folder holds each path, on the disks the index says are mounted.
 
         Args:
             paths: Absolute paths.
 
         Returns:
-            ``{path: title}`` for the paths inside the media folder of one item with live files.
+            ``{path: item id}`` for the paths inside the media folder of exactly one item with live files.
         """
         disks = self._conn.execute(
             "SELECT id, mount_path FROM disk WHERE is_mounted = 1 AND mount_path IS NOT NULL"
@@ -877,15 +877,43 @@ class LibraryReader:
             for folder, items in folder_holders(self._conn, folders.values()).items()
             if len(items) == 1
         }
+        return {path: holders[folder] for path, folder in folders.items() if folder in holders}
+
+    def titles_of_paths(self, paths: Iterable[str]) -> dict[str, str]:
+        """Name the medium whose folder holds each path, on the disks the index says are mounted.
+
+        Args:
+            paths: Absolute paths.
+
+        Returns:
+            ``{path: title}`` for the paths inside the media folder of one item with live files.
+        """
+        holders = self._holders_of_paths(paths)
         if not holders:
             return {}
-        marks = ", ".join("?" for _ in holders)
+        items = set(holders.values())
+        marks = ", ".join("?" for _ in items)
         titles = dict(
-            self._conn.execute(
-                f"SELECT m.id, {_TITLE_SQL} FROM media_item m WHERE m.id IN ({marks})", list(holders.values())
-            )
+            self._conn.execute(f"SELECT m.id, {_TITLE_SQL} FROM media_item m WHERE m.id IN ({marks})", list(items))
         )
-        return {path: str(titles[holders[folder]]) for path, folder in folders.items() if folder in holders}
+        return {path: str(titles[item]) for path, item in holders.items()}
+
+    def kinds_of_paths(self, paths: Iterable[str]) -> dict[str, str]:
+        """Say what kind of medium holds each path, on the disks the index says are mounted.
+
+        Args:
+            paths: Absolute paths.
+
+        Returns:
+            ``{path: kind}`` (``movie`` or ``show``) for the paths inside the media folder of one item with live files.
+        """
+        holders = self._holders_of_paths(paths)
+        if not holders:
+            return {}
+        items = set(holders.values())
+        marks = ", ".join("?" for _ in items)
+        kinds = dict(self._conn.execute(f"SELECT m.id, m.kind FROM media_item m WHERE m.id IN ({marks})", list(items)))
+        return {path: str(kinds[item]) for path, item in holders.items()}
 
     def titles_of_folder_names(self, names: Iterable[str]) -> dict[str, str]:
         """Name the medium held by each media folder name, on the disks the index says are mounted.
