@@ -147,13 +147,15 @@ function maintenancePanel(
           },
         ],
       },
-      // WHAT THE LAST ASK BECAME, under the buttons that made it (row 536 D19).
-      { type: "commandOutcome", action: action.id },
       // « LANCER POUR DE VRAI » STANDS UNDER WHAT THE TRIAL NAMED, and observes by
       // itself: it opens when a trial settles and closes thirty minutes later.
       deletes && heldRights().holds("pipeline.control")
         ? { type: "runForReal", action: action.id, title: words.title, unavailable: refused ?? null }
         : null,
+      // WHAT THE LAST ASK BECAME, under the buttons that made it (row 536 D19). IT STANDS LAST, below « Lancer pour de
+      // vrai »: placed above, it pushed that button off a phone's first screen, and reaching it by scrolling redraws
+      // the panel (rule run_for_real, b12: a slept device keeps the button open until it is pressed).
+      { type: "commandOutcome", action: action.id },
     ],
   };
 }

@@ -19,6 +19,7 @@ import { sendRun } from "./action-verbs";
 import { maintenanceRoutes } from "../../mocks/handlers/maintenance";
 import { pipelineRoutes } from "../../mocks/handlers/pipeline";
 import { mockDials, resetMockState } from "../../mocks/state";
+import * as stream from "../../mocks/stream";
 import { resolve } from "../../mocks/router";
 import { CommandOutcomeView, failureOf, launchedRunQuery } from "./panel-outcome";
 
@@ -118,6 +119,37 @@ describe("a launched command whose run cannot be read", () => {
 
     expect(asked.uid).toBeTruthy();
     expect([read.status, read.coded?.code]).toEqual([404, "run.not_found"]);
+    resetMockState();
+  });
+});
+
+describe("the mock's real run", () => {
+  const ask = (dryRun: boolean, action = "library-status") => {
+    const routes = maintenanceRoutes();
+    const path = `/maintenance/actions/${action}/run`;
+    const found = resolve(routes, "POST", path);
+    if (found === null) throw new Error("no route");
+    return found.route.handle({ path, parameters: found.parameters, query: new URLSearchParams(), body: { dryRun } });
+  };
+
+  it("names its run and sends no event, as the lock it holds says nothing settled yet", () => {
+    // A REAL RUN HOLDS THE LOCK until the layer resets: an event announcing it settled would move the levers
+    // the harness holds still until an event arrives (rule levers_stay_live).
+    resetMockState();
+    const emitted = vi.spyOn(stream, "emit");
+    const asked = ask(false) as { uid: string };
+    expect(asked.uid).toMatch(/^maintenance-run-/);
+    expect(emitted).not.toHaveBeenCalled();
+    emitted.mockRestore();
+    resetMockState();
+  });
+
+  it("announces a deleting command's trial as settled, which holds no lock", () => {
+    resetMockState();
+    const emitted = vi.spyOn(stream, "emit");
+    ask(true, "library-clean");
+    expect(emitted).toHaveBeenCalledWith("RunSettled", expect.objectContaining({ settlement: "success" }));
+    emitted.mockRestore();
     resetMockState();
   });
 });

@@ -22,7 +22,7 @@ const TRIAL_OUTPUT = [
 const RUN_OUTPUT = ["scanning 001-MOVIES", "scanning 002-TVSHOWS", "14 entries read, nothing to repair"].join("\n");
 
 /**
- * Records a command's run in the history, succeeded and ended now, and says it settled.
+ * Records a command's run in the history, succeeded and ended now, and says a trial settled.
  *
  * A TRIAL names what a deleting command would touch and opens its real run; any other run writes its own log.
  *
@@ -39,6 +39,8 @@ export function recordMaintenanceRun(command: string, dryRun: boolean): string {
     kind: "maintenance", command, steps: [], error: null, optionsJson: "{}", outputTail: dryRun ? TRIAL_OUTPUT : RUN_OUTPUT,
   };
   state.pipelineRuns = [run, ...state.pipelineRuns];
-  emit("RunSettled", { uid: runUid, kind: "job", settlement: "success" });
+  // A TRIAL HOLDS NO LOCK, so it is settled for good. A REAL RUN keeps the lock the ask took until the layer
+  // resets: announcing it settled would move the levers with no pipeline event (rule levers_stay_live).
+  if (dryRun) emit("RunSettled", { uid: runUid, kind: "job", settlement: "success" });
   return runUid;
 }
