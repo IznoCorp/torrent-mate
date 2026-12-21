@@ -22,13 +22,13 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
-import { isReserveExhausted, isReserveRead, suggestions } from "./queries";
+import { isReserveExhausted, isReserveRead, reserveUnavailable, suggestions } from "./queries";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
 import { icons } from "../../lib/shell-doors";
 import { deckPile } from "./variants";
-import { svgIcon } from "../../lib/markup-text";
+import { escapeHtml, svgIcon } from "../../lib/markup-text";
 
 /** How many more the footer asks for at a time. */
 const BATCH = 30;
@@ -121,6 +121,30 @@ export function passerSug(position: number): void {
 }
 
 /**
+ * The empty mark of a deck that CANNOT be refilled, when the layer said why (dev audit D25).
+ *
+ * « Aucune suggestion pour le moment » promises suggestions that no refresh will bring while no provider that
+ * recommends is able to run. The sentence says there is no source and names each one's lack, from the contract's
+ * codes; the secret's label is Réglages' own (`settings.secrets.*`), and every value the layer names is escaped.
+ *
+ * Returns:
+ *     The mark, or null when the layer did not say the deck lacks a source.
+ */
+function noSourceHTML(): string | null {
+  const unavailable = reserveUnavailable();
+  if (unavailable === undefined) return null;
+  const lines = unavailable.sources.map((source) => {
+    const secret = i18next.t(`settings.secrets.${source.secret}`, { defaultValue: source.secret });
+    const provider = i18next.t(`settings.labels.${source.provider}`, { defaultValue: source.provider });
+    return `<p data-part="empty-state/source">${escapeHtml(say(`noSourceCause.${source.cause}`, {
+      provider, secret, interpolation: { escapeValue: false },
+    }))}</li>`;
+  });
+  return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("noSourceLead")}</b>
+        <p>${say("noSourceRest")}</p>${lines.join("")}</div>`;
+}
+
+/**
  * The pile, as markup — or the end mark when it has been spent.
  *
  * ITS « LOAD MORE » IS A FOOTER'S ACTION, NOT THE SCREEN'S (B-315 a). It wore
@@ -156,7 +180,7 @@ export function nothingLeftHTML(inList = false): string {
   // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
     if (!isReserveRead()) return "";
-    return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
+    return noSourceHTML() ?? `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
   }
   const exhausted = isReserveExhausted();
   const restKey = exhausted ? "allSeenRestExhausted" : inList ? "allSeenRestList" : "allSeenRest";
@@ -362,8 +386,9 @@ export function sugFoot(): void {
   if (!foot) return;
   const state = uiState();
   if ((state.sugCount as number) >= reserve().length) {
-    // THE SENTENCE IS THE SAMPLE'S: a server's reserve says nothing at its end.
-    const end = readsTheMocksSample()
+    // THE SENTENCE IS THE SAMPLE'S: a server's reserve says nothing at its end. And a deck that cannot be refilled
+    // has no « reserve loaded of 503 » to speak of: the empty mark above says why it is empty.
+    const end = readsTheMocksSample() && reserveUnavailable() === undefined
       ? `<p class="${endMark()}">${say("endOfReserve", { loaded: reserve().length })}</p>`
       : "";
     if (end !== lastFooter || foot.innerHTML === "") {

@@ -1,0 +1,103 @@
+// An empty Découvrir that cannot be refilled says so, and why (dev audit D25).
+//
+// « Aucune suggestion pour le moment » promises suggestions that no refresh could bring: no provider that
+// recommends (Trakt, OMDb) was able to run. The layer now says it on the deck's first page, and the empty mark
+// names what each source lacks — in the interface's words, from the contract's codes — to every account that
+// reads Découvrir, whatever its rights.
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Schemas } from "../../lib/contract-schemas";
+import { installSuggestionsLookup, loadMoreSuggestions, suggestionsQuery } from "./queries";
+
+vi.mock("../../lib/store-access", () => ({
+  store: {
+    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: null } }),
+    write: () => undefined,
+    touch: () => undefined,
+  },
+  useUiState: () => ({ sugGone: new Set<number>(), sugOrder: null }),
+}));
+
+// THE FEED WIRES A RESIZE LISTENER WHEN IT LOADS: it is loaded once a window exists to hold it.
+vi.hoisted(() => {
+  (globalThis as { window?: unknown }).window = { addEventListener: () => undefined };
+});
+const { nothingLeftHTML } = await import("./discover-feed");
+
+const UNAVAILABLE: Schemas["SuggestionsUnavailable"] = {
+  reason: "no_source",
+  sources: [
+    { provider: "trakt", secret: "TRAKT_CLIENT_ID", cause: "key_missing" },
+    { provider: "omdb", secret: "OMDB_API_KEY", cause: "not_configured" },
+  ],
+};
+
+let client: QueryClient;
+
+/**
+ * Publishes a first page the layer answered, as the boot's lookup would hold it.
+ *
+ * @param page The page.
+ */
+function answered(page: Schemas["SuggestionPage"]): void {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  installSuggestionsLookup(client);
+  client.setQueryData(suggestionsQuery.queryKey, page as never);
+}
+
+beforeEach(() => {
+  client = new QueryClient();
+});
+
+afterEach(() => {
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+describe("the empty reserve of a deck with no source", () => {
+  it("names each source and what it lacks instead of promising suggestions « for now »", () => {
+    answered({ suggestions: [], nextCursor: null, unavailable: UNAVAILABLE });
+
+    const html = nothingLeftHTML();
+
+    // THE SECRET IS NAMED BY RÉGLAGES' LABEL, the one the operator finds under « Secrets et accès ».
+    expect(html).toContain("Identifiant client Trakt");
+    expect(html).toContain("Clé API OMDb");
+    expect(html).toContain("est posée, mais le fournisseur n'est pas listé");
+    expect(html).not.toContain("pour le moment");
+    expect(html).toContain('data-part="empty-state"');
+  });
+
+  it("keeps the plain sentence when the layer says nothing of a missing source", () => {
+    answered({ suggestions: [], nextCursor: null });
+
+    expect(nothingLeftHTML()).toContain("pour le moment");
+  });
+
+  it("escapes what the layer names, as it escapes every value it prints", () => {
+    answered({
+      suggestions: [],
+      nextCursor: null,
+      unavailable: {
+        reason: "no_source",
+        sources: [{ provider: "<img src=x>", secret: "<script>x</script>", cause: "key_missing" }],
+      },
+    });
+
+    const html = nothingLeftHTML();
+
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<img");
+  });
+
+  it("is still told after a later page was appended", async () => {
+    answered({ suggestions: [], nextCursor: "deck-30", unavailable: UNAVAILABLE });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ suggestions: [], nextCursor: null }), {
+      status: 200, headers: { "content-type": "application/json" },
+    }));
+
+    await loadMoreSuggestions();
+
+    expect(client.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.unavailable).toEqual(UNAVAILABLE);
+  });
+});

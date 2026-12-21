@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.acquisition.recommendation_sources import MissingSource
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.reads import LibraryReads
@@ -1257,6 +1258,7 @@ def _build_acquisition_services(
             rejections=AccountRejections(app_store),
             owner=owner,
             bus=event_bus,
+            sources_missing=partial(_recommendation_sources_missing, config),
         ),
         triggers=AcquisitionRuns(
             open_store=open_store,
@@ -1265,6 +1267,29 @@ def _build_acquisition_services(
             schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
         ),
     )
+
+
+def _recommendation_sources_missing(config: Config) -> tuple[MissingSource, ...]:
+    """Name the recommenders that are no source, read at each call (dev audit D25).
+
+    The providers the refresh asks are those listed under ``providers.RecommendationProvider``; a secret counts
+    as set when the environment's env file gives it a value, as the secrets surface reads it. Only presence
+    leaves this function: never a value.
+
+    Args:
+        config: The typed configuration.
+
+    Returns:
+        Empty when a recommender is listed; else each recommender with why it is no source.
+    """
+    from dotenv import dotenv_values  # noqa: PLC0415 — only a deck read asks for it
+
+    from personalscraper.app.acquisition.recommendation_sources import (  # noqa: PLC0415 — idem
+        missing_sources,
+    )
+
+    defined = {key for key, value in dotenv_values(env_file_path(), interpolate=False).items() if value}
+    return missing_sources(configured=tuple(config.providers.RecommendationProvider), defined_secrets=defined)
 
 
 def ratio_standing_of(

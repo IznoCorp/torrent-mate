@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, WithJsonSchema, field_validator
+from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
 
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.releases import ReleaseOffer
@@ -297,16 +297,60 @@ class SuggestionModel(ContractModel):
         )
 
 
+class MissingSourceModel(ContractModel):
+    """The contract's ``MissingSource``: one provider that could recommend and does not.
+
+    Attributes:
+        provider: The provider's name.
+        secret: The key of the secret it needs.
+        cause: ``key_missing`` (the secret is not set) or ``not_configured`` (it is set, the provider is not listed).
+    """
+
+    provider: str
+    secret: str
+    cause: Literal["key_missing", "not_configured"]
+
+
+class SuggestionsUnavailableModel(ContractModel):
+    """The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.
+
+    Attributes:
+        reason: ``no_source``: no provider that recommends is able to run.
+        sources: The recommenders, each with why it is no source.
+    """
+
+    reason: Literal["no_source"]
+    sources: list[MissingSourceModel]
+
+
 class SuggestionPageModel(ContractModel):
     """The contract's ``SuggestionPage``: one page of the suggestions deck.
 
     Attributes:
         suggestions: The page's cards, in deck order.
         next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.
+        unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.
     """
 
     suggestions: list[SuggestionModel]
     next_cursor: str | None
+    unavailable: SuggestionsUnavailableModel | None = None
+
+    @model_serializer(mode="wrap")
+    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
+    def _omit_absent_reason(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """Leave ``unavailable`` out of the body when the page has nothing to say of it.
+
+        Args:
+            handler: Pydantic's own serialisation of the model.
+
+        Returns:
+            The body, without ``unavailable`` when it is ``None``.
+        """
+        body = handler(self)
+        if body.get("unavailable") is None:
+            body.pop("unavailable", None)
+        return body
 
     @classmethod
     def from_page(cls, page: SuggestionPage) -> SuggestionPageModel:
@@ -321,6 +365,17 @@ class SuggestionPageModel(ContractModel):
         return cls(
             suggestions=[SuggestionModel.from_card(card) for card in page.items],
             next_cursor=page.after,
+            unavailable=(
+                SuggestionsUnavailableModel(
+                    reason="no_source",
+                    sources=[
+                        MissingSourceModel(provider=one.provider, secret=one.secret, cause=one.cause)
+                        for one in page.no_source
+                    ],
+                )
+                if page.no_source
+                else None
+            ),
         )
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -744,6 +745,38 @@ class TestReadSuggestions:
 
         assert first["nextCursor"] is not None
         assert (past.status_code, past.json()) == (200, {"suggestions": [], "nextCursor": None})
+
+    def test_a_deck_with_no_source_to_be_refilled_from_says_so_and_why(
+        self,
+        v1_client: Callable[..., TestClient],
+        acquire: ConcreteAcquireStore,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """D25: no provider lists under ``RecommendationProvider``; the first page names what each lacks.
+
+        The OMDb key is in the env file and Trakt's is not: OMDb is « not configured » (it is not listed),
+        Trakt is « key missing ». The text is the interface's: only codes come out. A page that continues
+        the deck says nothing of it.
+        """
+        env_file = tmp_path / "secrets.env"
+        env_file.write_text("OMDB_API_KEY=present\n")
+        monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(env_file))
+        _deck(acquire, 25)
+        client = v1_client(rights=_REQUEST)
+
+        first = client.get("/acquisition/suggestions").json()
+        second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()
+
+        assert first["unavailable"] == {
+            "reason": "no_source",
+            "sources": [
+                {"provider": "trakt", "secret": "TRAKT_CLIENT_ID", "cause": "key_missing"},
+                {"provider": "omdb", "secret": "OMDB_API_KEY", "cause": "not_configured"},
+            ],
+        }
+        assert "unavailable" not in second
+        assert "present" not in str(first)
 
     def test_a_well_formed_cursor_the_server_never_issued_is_request_invalid(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore

@@ -29,6 +29,7 @@ import { poseTunnelError } from "./handlers/follow-errors";
 import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identity";
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
 import { poseTrackerOutage } from "./handlers/posed-outage";
+import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
@@ -83,6 +84,8 @@ export type MockSeeds = {
   poseBlock: typeof poseBlock;
   /** Poses one dependency down — a DERIVATION, never read: the backend serves its reachability (BK6). */
   poseServiceDown: typeof poseServiceDown;
+  /** Poses a deck no provider that recommends can refill — a DERIVATION, never read: the server serves the reason (dev audit D25). */
+  poseNoSuggestionSource: typeof poseNoSuggestionSource;
   /** Poses one tracker down holding searches — a DERIVATION, never read: the backend serves its outage, one card (ruling A). */
   poseTrackerOutage: typeof poseTrackerOutage;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
@@ -196,6 +199,7 @@ export const mockSeeds: MockSeeds = {
   poseBlock,
   poseServiceDown,
   poseTrackerOutage,
+  poseNoSuggestionSource,
   poseCompleteDownloads,
   liftBlock,
   liftCause,

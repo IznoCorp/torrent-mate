@@ -228,7 +228,10 @@ def refresh_suggestions(
     if not force and last is not None and now - last < min_interval_s:
         return SuggestionsRefreshReport(fresh=True)
     if not providers:
-        log.info("acquire.suggestions_refresh.no_provider")
+        # A WARNING, NOT AN INFO: a run that asked nobody must not read as a quiet success (dev audit D25). The run
+        # itself stays a success (a weekly job red for good on an instance without Trakt would be a false defect);
+        # the deck read tells the reader why it stays empty.
+        log.warning("acquire.suggestions_refresh.no_provider")
         return SuggestionsRefreshReport()
 
     deck: dict[tuple[str, str, str], SuggestionRow] = {}

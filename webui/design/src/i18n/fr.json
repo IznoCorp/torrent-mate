@@ -3048,6 +3048,12 @@
     "skip": "Passer",
     "onTmdb": " sur TMDB",
     "emptyReserve": "Aucune suggestion pour le moment.",
+    "noSourceLead": "Aucune suggestion ne peut arriver.",
+    "noSourceRest": "Les suggestions viennent de fournisseurs qui recommandent, et aucun n'est actif :",
+    "noSourceCause": {
+      "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
+      "not_configured": "{{provider}} : « {{secret}} » est posée, mais le fournisseur n'est pas listé dans les recommandations (providers.RecommendationProvider)."
+    },
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",
     "allSeenRestList": "Les {{count}} suggestions chargées ont été vues — d'autres attendent d'être chargées.",

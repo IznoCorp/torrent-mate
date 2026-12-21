@@ -46,6 +46,7 @@ from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
+from personalscraper.app.acquisition.recommendation_sources import MissingSource
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.indexer.library_view import IndexUnavailable
@@ -221,10 +222,14 @@ class SuggestionPage:
     Attributes:
         items: The cards, in deck order.
         after: The ``after`` that continues the deck, or ``None`` when this page ends it.
+        no_source: The recommenders that are no source, and why, when the deck has none to be refilled from;
+            told on the deck's first page only (empty when it has one, on a later page, or when this service
+            is not told).
     """
 
     items: tuple[SuggestedMedium, ...]
     after: str | None
+    no_source: tuple[MissingSource, ...] = ()
 
 
 def media_ref_of(provider: str, provider_id: str, external_ids: Mapping[str, str] | None = None) -> MediaRef | None:
@@ -354,6 +359,7 @@ class Suggestions:
         rejections: RejectionStore,
         owner: Callable[[], AccountId],
         bus: EventBus,
+        sources_missing: Callable[[], tuple[MissingSource, ...]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -366,7 +372,10 @@ class Suggestions:
             rejections: The titles each account rejected.
             owner: The account a follow with no requester is the ask of (ruling 9).
             bus: The process's bus, where an account's own deck moving is published.
+            sources_missing: Names, per read, the recommenders that are no source when the deck has none to
+                be refilled from; ``None`` says nothing of it.
         """
+        self._sources_missing = sources_missing
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._open_index = open_index
@@ -414,7 +423,11 @@ class Suggestions:
             titles = self._seed_titles(actor, store, kept)
         items = tuple(_medium_of(row, key, titles.get((row.reason, row.seed_key, row.kind))) for row in kept)
         # A page short of its limit read the deck to its end: nothing follows it.
-        return SuggestionPage(items=items, after=items[-1].cursor if len(items) == limit else None)
+        return SuggestionPage(
+            items=items,
+            after=items[-1].cursor if len(items) == limit else None,
+            no_source=() if after is not None or self._sources_missing is None else self._sources_missing(),
+        )
 
     @requires("rejectSuggestion")
     def reject(self, actor: Actor, suggestion_id: str) -> None:

@@ -2256,6 +2256,30 @@ export interface components {
             suggestions: components["schemas"]["Suggestion"][];
             /** @description the `cursor` the next page is asked with, opaque; null once the server knows the deck has no more (a cursor may still lead to an empty page) */
             nextCursor: string | null;
+            /** @description why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions */
+            unavailable?: components["schemas"]["SuggestionsUnavailable"] | null;
+        };
+        /** @description why a suggestions deck cannot be refilled */
+        SuggestionsUnavailable: {
+            /**
+             * @description `no_source`: no provider that recommends (Trakt, OMDb) is listed under `RecommendationProvider`
+             * @enum {string}
+             */
+            reason: "no_source";
+            /** @description each recommender and why it is no source */
+            sources: components["schemas"]["MissingSource"][];
+        };
+        /** @description a provider that could recommend and does not */
+        MissingSource: {
+            /** @description the provider's name */
+            provider: string;
+            /** @description the key of the secret it needs, as the secrets list names it */
+            secret: string;
+            /**
+             * @description `key_missing`: the secret is not set; `not_configured`: it is set and the provider is not listed
+             * @enum {string}
+             */
+            cause: "key_missing" | "not_configured";
         };
         Release: {
             /** @description the candidate's handle: `grabForFollow` chooses a release by it, never by its name */

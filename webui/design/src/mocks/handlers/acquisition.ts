@@ -22,6 +22,7 @@ import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights 
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { servedOutages } from "./posed-outage";
+import { noSuggestionSource } from "./posed-no-source";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -448,6 +449,9 @@ export function acquisitionRoutes(): MockRoute[] {
       const cursor = request.query.get("cursor");
       const from = cursor === null ? 0 : ISSUED_CURSORS.get(cursor);
       if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
+      // A DECK POSED WITHOUT A SOURCE holds no card, and says why on its first page only.
+      const unavailable = noSuggestionSource();
+      if (unavailable !== undefined) return { suggestions: [], nextCursor: null, ...(cursor === null ? { unavailable } : {}) };
       return deckPage(from);
     }),
     // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.
