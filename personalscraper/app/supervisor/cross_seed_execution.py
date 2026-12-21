@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.tracker.c411_publish import C411Publisher
 from personalscraper.api.tracker.digitalcore_publish import DigitalCorePublisher
+from personalscraper.api.tracker.draupnirr_publish import DraupnirrPublisher
 from personalscraper.api.tracker.v3x_publish import V3xPublisher
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import CrossSeedAct
@@ -105,6 +106,7 @@ def publishers_of(event_bus: EventBus) -> dict[str, TorrentPublisher]:
         "c411": C411Publisher.from_env(os.environ, event_bus=event_bus),
         "v3x": V3xPublisher.from_env(os.environ, event_bus=event_bus),
         "digitalcore": DigitalCorePublisher.from_env(os.environ, event_bus=event_bus),
+        "draupnirr": DraupnirrPublisher.from_env(os.environ, event_bus=event_bus),
     }
 
 

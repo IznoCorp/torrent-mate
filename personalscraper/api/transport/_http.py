@@ -305,7 +305,9 @@ class HttpTransport:
             data=data,
         )
 
-    def get_bytes(self, url: str, *, max_bytes: int = _DEFAULT_MAX_BYTES) -> bytes:
+    def get_bytes(
+        self, url: str, *, max_bytes: int = _DEFAULT_MAX_BYTES, header: str | None = None, prefix: str = ""
+    ) -> bytes:
         """Download a raw binary body via a streamed GET, size-capped.
 
         Provider-agnostic binary fetch used to pull ``.torrent`` metainfo
@@ -329,12 +331,17 @@ class HttpTransport:
             url: Absolute download URL, or a path relative to ``base_url``.
             max_bytes: Hard cap on the downloaded size in bytes. Exceeding it
                 aborts the stream immediately.
+            header: Name of a header carrying the policy's API key on this request only. A request
+                that carries it follows no redirect (the key would go wherever it points), and a
+                3xx answer is an :class:`ApiError`.
+            prefix: Text before the key in that header's value (``"Bearer "``).
 
         Returns:
             The raw response body as ``bytes`` (never parsed, regardless of
             ``policy.response_format``).
 
         Raises:
+            TypeError: ``header`` is given and the policy's auth is not an :class:`ApiKeyAuth`.
             ValueError: If the body is empty, or exceeds ``max_bytes``. This
                 is a provider-agnostic error by design — the transport stays
                 decoupled from any provider family. Callers (e.g. the torrent
@@ -348,8 +355,24 @@ class HttpTransport:
         else:
             full_url = f"{self._policy.base_url.rstrip('/')}{url}"
 
+        key_headers: dict[str, str] | None = None
+        if header is not None:
+            auth = self._policy.auth
+            if not isinstance(auth, ApiKeyAuth):
+                raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
+            key_headers = auth.header_form(header, prefix)
+
         def _download_mapper(resp: requests.Response) -> bytes:
             """Stream the response body, enforcing the size cap and non-empty rule."""
+            if key_headers is not None and 300 <= resp.status_code < 400:
+                # Not followed (the key is in the request): ``ok`` is true of a 3xx, which is no torrent.
+                resp.close()
+                raise ApiError(
+                    provider=self._policy.provider_name,
+                    http_status=resp.status_code,
+                    provider_code=0,
+                    message=resp.reason or "redirect not followed",
+                )
             # ``stream=True`` keeps the underlying connection open until the body
             # is consumed or the response is closed. The oversize path raises
             # mid-stream, so close on EVERY exit (success, oversize, empty) to
@@ -380,6 +403,7 @@ class HttpTransport:
             response_mapper=_download_mapper,
             override_url=full_url,  # D9: skip auth_params() merge.
             stream=True,
+            headers=key_headers,
         )
 
     def post_form_once(
