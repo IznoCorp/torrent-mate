@@ -267,9 +267,7 @@ def _finish_app_context(
     # handed to the acquisition context. The registry is then built with the health: its factory skips a tracker
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
-    from personalscraper.acquire.store import (
-        build_acquire_store,
-    )
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
     from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
         build_tracker_health,
         fail_open,
@@ -349,9 +347,7 @@ def build_engine_ports(config: Config) -> EnginePorts:
     Returns:
         The three ports.
     """
-    from personalscraper.indexer.destructive_journal import (
-        AppDestructionJournal,
-    )
+    from personalscraper.indexer.destructive_journal import AppDestructionJournal  # noqa: PLC0415 — the concretes load where they are composed
     from personalscraper.pipeline_history import PipelineRunWriter  # noqa: PLC0415 — same
     from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415 — same
 
@@ -1296,9 +1292,7 @@ def ratio_standing_of(
     Returns:
         Tracker name → its standing, or ``None``.
     """
-    from personalscraper.acquire.standing import (
-        RatioStanding,
-    )
+    from personalscraper.acquire.standing import RatioStanding  # noqa: PLC0415 — the acquisition tree loads when these services are built
 
     def standing_of(tracker: str) -> str | None:
         """Say where one tracker's ratio stands now.
