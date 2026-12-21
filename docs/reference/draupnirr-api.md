@@ -221,6 +221,53 @@ ratio too low, release awaiting media verification.
 
 ---
 
+## Upload
+
+`POST /api/upload`, multipart, the key in `X-Api-Key` or in the form field `apikey`. Written by K7 P16 (R9, R10); **no
+upload was ever made or captured**, so everything below is read from the wiki or probed read-only, not observed.
+
+### What was read, and what could not be
+
+| Source                                                                                                         | Read on    |
+| -------------------------------------------------------------------------------------------------------------- | ---------- |
+| The members' wiki (signed in, by the operator), the upload endpoint's summary in § Endpoints                    | 2026-10-04 |
+| Read-only requests with no account and no key: `GET /api/upload`, `GET /api/categories`, the wiki and upload pages | 2026-12-21 |
+
+What the 2026-12-21 requests showed, and nothing more:
+
+- `GET /api/upload` answers 405 and names `POST` as the one method: the path and the method are right.
+- `GET /api/categories` answers 401 without a key: the category slugs are not public.
+- The wiki and the upload page redirect to the login page. The login page loads a single script (`passkeys.js`), so,
+  unlike digitalcore, **no front-end code of the upload form is public** to read its fields from. The site's
+  `robots.txt` also refuses this agent's crawler by name, so nothing more was fetched.
+
+**Unread — R9 and R10, served only to a signed-in account.** This document therefore does **not** say, and the
+publisher guesses none of them: the **names of the form fields** (the `.torrent`'s, the category's, the NFO's, the
+MediaInfo's), the **category slugs** and which of them `requires_moderation`, the **`meta[…]` names** and which are
+mandatory, the **piece sizes**, the **largest NFO**, the **naming rules** of a release, banned groups and sources, who may
+upload and from which rank an upload skips moderation, the daily upload limit, the exact words and status of a refusal and
+of a duplicate (the wiki gives only « 404 on `GET /api/torrents/{infohash}` is safe to upload »), and whether the site
+rewrites the torrent it takes.
+
+### What is known
+
+| Fact                                                                                          | Source                       |
+| --------------------------------------------------------------------------------------------- | ---------------------------- |
+| `.torrent` at most 10 MB                                                                      | wiki                         |
+| Source tag `DRAUPNIRR`, so the hash is the site's own (§ Cross-seed)                          | wiki                         |
+| Answer **201** `{id, infohash, status, awaiting_validation}`, `status` `approved` or `pending` | wiki                         |
+| `id` is an opaque sqid, an infohash is accepted wherever an id is                             | wiki                         |
+| Asking by hash: `GET /api/torrents/{infohash}`, 404 unknown, 422 malformed, 401 without a key  | wiki, 401 probed 2026-12-21 |
+| Upload bucket 30 requests / minute / IP                                                       | wiki                         |
+| A 404 on the question by hash is also the site's own duplicate check                          | wiki                         |
+
+### Not built
+
+Without the field names, the request cannot be written, and a guessed name is an upload the site reads as empty. The
+publisher of K7 P16 for draupnirr waits for R9 and R10: they are read by a signed-in account and added here.
+
+---
+
 ## Economy
 
 All from the wiki (`ratio-economie`, `hit-and-run`); nothing here is verified by a capture.
