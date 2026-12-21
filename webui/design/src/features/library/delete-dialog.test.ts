@@ -30,6 +30,8 @@ vi.mock("../../lib/query-client", () => ({
   quietWhenCancelled: () => undefined,
   sharedQueryClient: {
     ensureQueryData: async () => undefined,
+    // THE FILES READ is not under test here (`delete-dialog-figures.test.ts` is): it answers nothing.
+    fetchQuery: async () => undefined,
     getQueryData: (key: string[]) =>
       key[0] === "ref" ? { rows: ROWS[key[1]] ?? 1, inLibrary: (ROWS[key[1]] ?? 1) > 0 } : undefined,
   },

@@ -11,11 +11,15 @@
 //
 // EVERY FIGURE IS A SERVED ANSWER: how many rows an identity names is the exact
 // membership read by that identity, and an incomplete show's owned episodes are
-// the incomplete shows' read. The dialog asks for both before it opens, so it never counts
+// the incomplete shows' read, and the files a removal takes are the ones the server
+// measured on the medium's folders (`readMediaFiles`): their number, their size and the
+// side files beside them. The dialog asks for all of them before it opens, so it never counts
 // from a page of the listing. The removal itself is still the engine's. Whether a title is FOLLOWED is asked of
 // the `followedTitles` door, because the library never imports acquisition.
 import i18next from "i18next";
 import { membershipByRefQuery, type MediaRef, type Membership } from "../../lib/membership";
+import { mediaFilesQuery, wholly, type MediaFiles } from "../../lib/media-files";
+import { sizeOf } from "../../lib/byte-size";
 import { HELD, quietWhenCancelled, sharedQueryClient } from "../../lib/query-client";
 import { dialog, followedTitles, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -173,8 +177,45 @@ function incompleteShow(ref: MediaRef): IncompleteShow | undefined {
     ?.find((show) => String((show.ids as Record<string, string | number> | null)?.[ref.provider] ?? "") === ref.providerId);
 }
 
-/** The video files a medium stands for: an incomplete show's owned episodes, otherwise its media. */
-function filesOf(one: Doomed): number {
+/** What the files read answered for each medium, by `provider:providerId`; a medium whose read failed has none. */
+type Measured = Map<string, MediaFiles>;
+
+/** The key a medium is held under in what was measured. */
+function keyOf(ref: MediaRef): string {
+  return `${ref.provider}:${ref.providerId}`;
+}
+
+/**
+ * Measures every medium a removal names, from the server, fresh.
+ *
+ * NEVER FROM THE CACHE: the figures say what would go NOW, and a folder gains and loses
+ * files between two openings. A read that fails leaves its medium out, and the dialog
+ * says it unread rather than guess.
+ *
+ * Args:
+ *     doomed: The media a removal names.
+ *
+ * Returns:
+ *     What each answered.
+ */
+async function measure(doomed: Doomed[]): Promise<Measured> {
+  const answers = await Promise.allSettled(
+    doomed.map((one) => sharedQueryClient?.fetchQuery({ ...mediaFilesQuery(one.ref), staleTime: 0 })),
+  );
+  const measured: Measured = new Map();
+  answers.forEach((answer, index) => {
+    if (answer.status === "fulfilled" && answer.value !== undefined) measured.set(keyOf(doomed[index].ref), answer.value);
+  });
+  return measured;
+}
+
+/**
+ * The video files a medium stands for: what the server measured, otherwise (a read
+ * that failed) an incomplete show's owned episodes, otherwise its media.
+ */
+function filesOf(one: Doomed, measured: Measured): number {
+  const files = measured.get(keyOf(one.ref));
+  if (files !== undefined) return files.videos.length;
   const show = incompleteShow(one.ref);
   return show ? show.owned : mediaNamedBy(one.ref);
 }
@@ -202,10 +243,14 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   // THE ANSWERS FIRST: a dialog whose whole purpose is to say exactly what
   // would go does not open on figures it has not read — nor at all when the
   // cache's reset cancels a read.
+  let measured: Measured;
   try {
-    await Promise.all([
-      sharedQueryClient?.ensureQueryData(libraryIncompleteQuery),
-      ...doomed.map((one) => sharedQueryClient?.ensureQueryData(membershipByRefQuery(one.ref))),
+    [, measured] = await Promise.all([
+      Promise.all([
+        sharedQueryClient?.ensureQueryData(libraryIncompleteQuery),
+        ...doomed.map((one) => sharedQueryClient?.ensureQueryData(membershipByRefQuery(one.ref))),
+      ]),
+      measure(doomed),
     ]);
   } catch (failure) {
     quietWhenCancelled(failure);
@@ -231,15 +276,22 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   // The follow is the acquisition's, named by title — it is stopped, never deleted.
   const followedDoomed = doomed.filter((one) => followedAs(followingNow, one.title) !== undefined);
   const followed = followedDoomed.map((one) => one.title);
-  const files = totalOf(doomed, filesOf);
+  const files = totalOf(doomed, (one) => filesOf(one, measured));
   const media = totalOf(doomed, mediaOf);
+  // THE FIGURES ARE TOTALS ONLY WHEN EVERY MEDIUM WAS MEASURED WHOLE. One whose read failed,
+  // or whose folder could not be read, makes any sum a lower bound, and a destructive
+  // confirmation states no figure it cannot stand behind: it says « non mesuré ».
+  const answered = doomed.map((one) => measured.get(keyOf(one.ref)));
+  const wholeRead = answered.every(wholly);
+  const measuredFiles = answered.filter((answer): answer is MediaFiles => answer !== undefined);
+  const videoBytes = measuredFiles.reduce((sum, one) => sum + one.videos.reduce((bytes, video) => bytes + video.sizeBytes, 0), 0);
+  const sideFiles = measuredFiles.reduce((sum, one) => sum + one.sideFiles, 0);
   // What the four rows above the fold account for, so « et N autres » names
   // media like every other figure in this dialog.
   const shown = totalOf(doomed.slice(0, 4), mediaOf);
   // A followed medium that names two rows is two media coming back at the next
   // search.
   const followedMedia = totalOf(followedDoomed, mediaOf);
-  const size = say("size", { size: (files * 0.41).toFixed(1).replace(".", ",") });
   const heading =
     titles.length > 1
       ? say("headingMany", { media })
@@ -251,7 +303,7 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   if (titles.length > 1) {
     const entries = doomed.slice(0, 4).map((one) => ({
       text: one.title,
-      value: counted(filesOf(one), "fileOne", "fileMany"),
+      value: counted(filesOf(one, measured), "fileOne", "fileMany"),
     }));
     if (titles.length > 4)
       entries.push({ text: counted(media - shown, "otherOne", "otherMany"), value: "" });
@@ -261,8 +313,11 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   body.push({
     type: "manifest",
     entries: [
-      { text: say("videoFiles"), value: say("videoFilesValue", { files, size }) },
-      { text: say("metadata"), value: say("metadataValue", { count: files * 3 }) },
+      {
+        text: say("videoFiles"),
+        value: wholeRead ? say("videoFilesValue", { files, size: sizeOf(videoBytes) }) : say("unread"),
+      },
+      { text: say("metadata"), value: wholeRead ? say("metadataValue", { count: sideFiles }) : say("unread") },
       { text: say("libraryRows"), value: counted(media, "itemOne", "itemMany") },
       { text: say("plexEntry"), value: say("plexEntryValue", { count: media }) },
     ],

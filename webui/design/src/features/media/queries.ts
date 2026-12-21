@@ -15,6 +15,8 @@ import { read } from "../../lib/query-client";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import { completenessHeld, completenessQuery, offCatalogueBySeason, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
+import { mediaFilesQuery } from "../../lib/media-files";
+import type { MediaRef } from "../../lib/membership";
 
 /** One sheet, as the layer composes it. */
 export type MediaSheetPayload = Record<string, unknown>;
@@ -81,14 +83,37 @@ export function useMediaSheet(provider: string, identifier: string) {
 /**
  * The season catalogue at one address, and what we hold of it.
  *
+ * ASKED ONLY OF A SERIES. A film has no seasons: the server answers its address 404
+ * `media.not_found`, a failure printed in the console of a healthy screen, so the caller
+ * says whether the medium is one it is asking of — and while it does not know (the sheet
+ * has not said its kind), it waits.
+ *
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
+ * @param wanted Whether the medium is a series, the only kind that has seasons.
  * @returns The query.
  */
-export function useMediaSeasons(provider: string, identifier: string) {
+export function useMediaSeasons(provider: string, identifier: string, wanted = true) {
   return useQuery({
     ...seasonsQuery(provider, identifier),
-    enabled: provider !== "" && identifier !== "",
+    enabled: wanted && provider !== "" && identifier !== "",
+  });
+}
+
+/**
+ * The files the library holds of one medium, measured by the server.
+ *
+ * ASKED ONLY OF A MEDIUM THE LIBRARY HOLDS: the server answers any other 404.
+ *
+ * @param provider The provider, as the address names it.
+ * @param identifier The identifier at that provider.
+ * @param wanted Whether the sheet needs it: a film the library holds.
+ * @returns The query.
+ */
+export function useMediaFiles(provider: string, identifier: string, wanted: boolean) {
+  return useQuery({
+    ...mediaFilesQuery({ provider, providerId: identifier } as MediaRef),
+    enabled: wanted && provider !== "" && identifier !== "",
   });
 }
 

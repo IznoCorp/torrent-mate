@@ -1,0 +1,82 @@
+// The « Fichier » row of a film's sheet states the file the library holds (row 532, D12).
+//
+// WHAT MAKES THIS NON-VACUOUS. The row was built from the title —
+// `Nosferatu.1922.MULTi.1080p.mkv` — while the file on the disk is `Nosferatu.mkv`: a maquette
+// placeholder that survived the wiring. The words are read from the rendered row, over the
+// answers the files read can give: a name, a wait, a failure, no file at all.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import fr from "../../i18n/fr.json";
+import { MediaLibraryFacts } from "./media-library-facts";
+
+// THE SEASON LIST is not under test and reads its own stores.
+vi.mock("./season-list", () => ({ SeasonList: () => null }));
+
+type Props = Parameters<typeof MediaLibraryFacts>[0];
+
+/** What a files read reports, as the query hook does. */
+type FilesRead = NonNullable<Props["files"]>;
+
+const FILM: Props = {
+  sheet: { kind: "movie", title: "Nosferatu", year: 1922, owned: true, ids: { tmdb: 653 } } as unknown as Props["sheet"],
+  isFilm: true, owns: true, ownershipKnown: true, inFlight: false, followed: false, standing: "off" as Props["standing"],
+  followTitle: "Nosferatu", seasons: [], owned: undefined, offCatalogue: {}, own: 0, aired: 0, pct: null, catalog: [],
+  catalogEp: 0, title: "Nosferatu", seasonsInFlight: false, seasonsFailed: false, failed: false, sheetInFlight: false,
+  files: undefined,
+};
+
+/**
+ * The text of the « Fichier » row of a film's sheet over one files read.
+ *
+ * @param files What the files read reports.
+ * @returns The row's value.
+ */
+function fileRow(files: FilesRead): string {
+  void i18next.changeLanguage("fr");
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(MediaLibraryFacts, { ...FILM, files }),
+    ),
+  );
+  const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+  const at = text.indexOf(`|${fr.screens.media.file}|`);
+  return text.slice(at + fr.screens.media.file.length + 2).split("|")[0];
+}
+
+/** A files read that has landed. */
+const landed = (videos: { name: string; sizeBytes: number }[]): FilesRead =>
+  ({ isPending: false, isError: false, data: { videos, sideFiles: 4, sideBytes: 335, unread: 0 } }) as unknown as FilesRead;
+
+describe("a film's « Fichier » row", () => {
+  it("states the name the library holds, never one composed from the title", () => {
+    const shown = fileRow(landed([{ name: "Nosferatu.mkv", sizeBytes: 9_523_537_062 }]));
+    expect(shown).toBe("Nosferatu.mkv");
+    expect(shown).not.toMatch(/MULTi|1080p/);
+  });
+
+  it("states every video when the film holds several", () => {
+    const shown = fileRow(landed([{ name: "A.mkv", sizeBytes: 1 }, { name: "B.mkv", sizeBytes: 2 }]));
+    expect(shown).toContain("A.mkv");
+    expect(shown).toContain("B.mkv");
+  });
+
+  it("waits while the read is out, and says nothing it does not know", () => {
+    const shown = fileRow({ isPending: true, isError: false, data: undefined } as unknown as FilesRead);
+    expect(shown).not.toMatch(/\.mkv/);
+  });
+
+  it("says the file was not read after a failure, never a name", () => {
+    const shown = fileRow({ isPending: false, isError: true, data: undefined } as unknown as FilesRead);
+    expect(shown).toBe(fr.screens.media.unread);
+  });
+
+  it("says the file is unread when the folder could not be measured", () => {
+    const shown = fileRow({ isPending: false, isError: false, data: { videos: [], sideFiles: 0, sideBytes: 0, unread: 1 } } as unknown as FilesRead);
+    expect(shown).toBe(fr.screens.media.unread);
+  });
+});

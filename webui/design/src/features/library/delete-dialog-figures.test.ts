@@ -1,0 +1,115 @@
+// The figures of the delete confirmation are the ones the server measured (row 532, D13).
+//
+// WHAT MAKES THIS NON-VACUOUS. « Voici exactement ce qui serait supprimé » printed
+// `files * 0.41` Go and `files * 3` metadata files — a film of 9,5 Go with five side files
+// read « 0,4 Go » and « 3 fichiers ». The words are read from the descriptor the dialog is
+// handed, over what the files read answers for each medium: its videos and sizes, its side
+// files, a folder it could not measure, a read that failed.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
+import type { MediaRef } from "../../lib/membership";
+
+const opened: DialogDescriptor[] = [];
+/** What the files read answers, by `provider:providerId`; a missing key is a read that fails. */
+let answers: Record<string, unknown> = {};
+
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol("held"),
+  quietWhenCancelled: () => undefined,
+  sharedQueryClient: {
+    ensureQueryData: async () => undefined,
+    getQueryData: (key: string[]) => (key[0] === "ref" ? { rows: 1, inLibrary: true } : undefined),
+    fetchQuery: async (query: { queryKey: string[] }) => {
+      const answer = answers[`${query.queryKey[1]}:${query.queryKey[2]}`];
+      if (answer === undefined) throw new Error("the files read failed");
+      return answer;
+    },
+  },
+}));
+vi.mock("../../lib/membership", () => ({
+  membershipByRefQuery: (ref: MediaRef) => ({ queryKey: ["ref", `${ref.provider}:${ref.providerId}`] }),
+}));
+vi.mock("../../lib/store-access", () => ({ store: { write: () => undefined } }));
+vi.mock("./queries", () => ({ libraryIncompleteQuery: { queryKey: ["incomplete"] }, deleteLibraryItems: async () => [] }));
+vi.mock("../../lib/shell-doors", () => ({
+  redraw: () => undefined,
+  dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
+  toast: { show: () => undefined },
+  followedTitles: () => [],
+  stopFollow: () => undefined,
+}));
+
+const { openDeleteDialog } = await import("./delete-dialog");
+
+/** The medium a row was drawn with. */
+const NOSFERATU = { title: "Nosferatu", ref: { provider: "tmdb", providerId: "653" } as MediaRef };
+const WILLIE = { title: "Willie", ref: { provider: "tmdb", providerId: "53565" } as MediaRef };
+
+/**
+ * The value of one manifest row of the opened dialog.
+ *
+ * @param label The row's label.
+ * @returns Its value.
+ */
+function valueOf(label: string): string {
+  const manifests = opened[0].body.flatMap((block) => (block.type === "manifest" ? block.entries : []));
+  const entry = manifests.find((one) => one.text === label);
+  expect(entry, `a row « ${label} »`).toBeDefined();
+  return entry?.value ?? "";
+}
+
+const say = (key: string, options?: Record<string, string | number>) =>
+  i18next.t(`verbs.library.delete.${key}`, options);
+
+describe("the delete confirmation's figures", () => {
+  beforeEach(() => {
+    opened.length = 0;
+    answers = {};
+  });
+
+  it("states the size and the side files the server measured, not a multiple of the count", async () => {
+    answers["tmdb:653"] = {
+      videos: [{ name: "Nosferatu.mkv", sizeBytes: 9_523_537_062 }],
+      sideFiles: 5,
+      sideBytes: 12_345_678,
+      unread: 0,
+    };
+    await openDeleteDialog([NOSFERATU]);
+    expect(valueOf(say("videoFiles"))).toContain("9,5");
+    expect(valueOf(say("videoFiles"))).not.toContain("0,4");
+    expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 5 }));
+  });
+
+  it("adds the media of a selection together", async () => {
+    answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 9_000_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
+    answers["tmdb:53565"] = { videos: [{ name: "W.mkv", sizeBytes: 336_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
+    await openDeleteDialog([NOSFERATU, WILLIE]);
+    expect(valueOf(say("videoFiles"))).toContain("9,3");
+    expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 10 }));
+  });
+
+  it("counts an episode a video each", async () => {
+    answers["tmdb:653"] = {
+      videos: [{ name: "a.mkv", sizeBytes: 100 }, { name: "b.mkv", sizeBytes: 100 }, { name: "c.mkv", sizeBytes: 100 }],
+      sideFiles: 0,
+      sideBytes: 0,
+      unread: 0,
+    };
+    await openDeleteDialog([NOSFERATU]);
+    expect(valueOf(say("videoFiles"))).toMatch(/^3 · /);
+  });
+
+  it("says unread — no figure — when a folder could not be measured", async () => {
+    answers["tmdb:653"] = { videos: [], sideFiles: 0, sideBytes: 0, unread: 1 };
+    await openDeleteDialog([NOSFERATU]);
+    expect(valueOf(say("videoFiles"))).toBe(say("unread"));
+    expect(valueOf(say("metadata"))).toBe(say("unread"));
+  });
+
+  it("says unread — no figure — when the read failed", async () => {
+    await openDeleteDialog([NOSFERATU]);
+    expect(valueOf(say("videoFiles"))).toBe(say("unread"));
+    expect(valueOf(say("metadata"))).toBe(say("unread"));
+  });
+});
