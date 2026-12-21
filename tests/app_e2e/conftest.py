@@ -240,6 +240,22 @@ def running(app: FastAPI) -> Iterator[str]:
 
 
 @pytest.fixture
+def a_recommender(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the deck a source to be refilled from: Trakt listed under ``RecommendationProvider``, its id set.
+
+    Without one the deck says it has none (dev audit D25), which is a state of its own; a test about the
+    deck's plain empty reserve names this fixture. The configuration is read through the server's own
+    reference, so listing the provider here is seen by the server built after or before it.
+
+    Args:
+        test_config: The synthetic configuration, shared with ``app_server``.
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.setenv("TRAKT_CLIENT_ID", "an-id")
+    test_config.providers.RecommendationProvider["trakt"] = 1
+
+
+@pytest.fixture
 def app_server(test_config: Config, published_client: Path) -> Iterator[AppServer]:
     """A seeded v1 server serving the published client, on a free port, stopped after the test.
 
