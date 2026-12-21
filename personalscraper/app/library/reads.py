@@ -25,7 +25,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import aired_of_season, off_catalogue
 from personalscraper.app.library.completeness import CatalogueView
-from personalscraper.app.library.facts import refuse_not_found
+from personalscraper.app.library.facts import https_url, refuse_not_found
 from personalscraper.app.library.files import MediumFiles, measure_folders
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import (
@@ -198,7 +198,7 @@ def _entry(row: IndexItem) -> LibraryEntry:
         category_id=row.category_id,
         overview=row.overview,
         ids=row.ids,
-        poster_url=row.poster_url,
+        poster_url=https_url(row.poster_url),
         local_poster=row.local_poster,
     )
 
