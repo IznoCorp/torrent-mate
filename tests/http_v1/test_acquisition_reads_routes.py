@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -750,18 +749,16 @@ class TestReadSuggestions:
         self,
         v1_client: Callable[..., TestClient],
         acquire: ConcreteAcquireStore,
-        tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """D25: no provider lists under ``RecommendationProvider``; the first page names what each lacks.
 
-        The OMDb key is in the env file and Trakt's is not: OMDb is « not configured » (it is not listed),
+        The OMDb key is in the environment and Trakt's is not: OMDb is « not configured » (it is not listed),
         Trakt is « key missing ». The text is the interface's: only codes come out. A page that continues
         the deck says nothing of it.
         """
-        env_file = tmp_path / "secrets.env"
-        env_file.write_text("OMDB_API_KEY=present\n")
-        monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(env_file))
+        monkeypatch.setenv("OMDB_API_KEY", "present")
+        monkeypatch.delenv("TRAKT_CLIENT_ID", raising=False)
         _deck(acquire, 25)
         client = v1_client(rights=_REQUEST)
 

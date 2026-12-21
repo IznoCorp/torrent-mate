@@ -138,7 +138,7 @@ function noSourceHTML(): string | null {
     const provider = i18next.t(`settings.labels.${source.provider}`, { defaultValue: source.provider });
     return `<p data-part="empty-state/source">${escapeHtml(say(`noSourceCause.${source.cause}`, {
       provider, secret, interpolation: { escapeValue: false },
-    }))}</li>`;
+    }))}</p>`;
   });
   return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("noSourceLead")}</b>
         <p>${say("noSourceRest")}</p>${lines.join("")}</div>`;

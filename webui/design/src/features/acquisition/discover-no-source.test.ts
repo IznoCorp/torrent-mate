@@ -66,6 +66,9 @@ describe("the empty reserve of a deck with no source", () => {
     expect(html).toContain("est posée, mais le fournisseur n'est pas listé");
     expect(html).not.toContain("pour le moment");
     expect(html).toContain('data-part="empty-state"');
+    // WELL-FORMED: each line opens and closes as a paragraph, no stray list item left from an earlier shape.
+    expect(html).not.toContain("</li>");
+    expect(html.match(/<p/g)?.length).toBe(html.match(/<\/p>/g)?.length);
   });
 
   it("keeps the plain sentence when the layer says nothing of a missing source", () => {

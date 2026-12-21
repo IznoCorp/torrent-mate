@@ -9,13 +9,24 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
+import pytest
 
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.acquisition.recommendation_sources import MissingSource, missing_sources
+from personalscraper.app.acquisition.recommendation_sources import (
+    MissingSource,
+    missing_sources,
+    recommendation_sources_missing,
+)
 from personalscraper.app.acquisition.suggestions import Suggestions
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from tests.unit.app.acquisition.test_suggestions import _actor, _Library, _NoTitles, _Rejections
+
+if TYPE_CHECKING:
+    from personalscraper.conf.models.config import Config
 
 TRAKT = "TRAKT_CLIENT_ID"
 OMDB = "OMDB_API_KEY"
@@ -40,6 +51,30 @@ def test_a_key_that_is_set_but_whose_provider_is_not_listed_says_not_configured(
 def test_one_listed_recommender_is_a_source() -> None:
     """Nothing is missing once the refresh has a provider to ask."""
     assert missing_sources(configured=("trakt",), defined_secrets=(TRAKT,)) == ()
+
+
+def test_a_listed_recommender_without_its_key_is_no_source_and_says_its_key_is_missing() -> None:
+    """Listed is not provisioned: the engine builds a recommender only with its key, so the refresh asks nobody."""
+    assert missing_sources(configured=("trakt",), defined_secrets=()) == (
+        MissingSource(provider="trakt", secret=TRAKT, cause="key_missing"),
+        MissingSource(provider="omdb", secret=OMDB, cause="key_missing"),
+    )
+
+
+def test_the_keys_presence_is_read_where_the_engine_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine resolves a key from the process environment, not from the env file's text."""
+    monkeypatch.setenv(TRAKT, "from-the-process-environment")
+    monkeypatch.delenv(OMDB, raising=False)
+    config = SimpleNamespace(providers=SimpleNamespace(RecommendationProvider={"trakt": 1}))
+
+    assert recommendation_sources_missing(cast("Config", config)) == ()
+
+    monkeypatch.delenv(TRAKT)
+
+    assert recommendation_sources_missing(cast("Config", config)) == (
+        MissingSource(provider="trakt", secret=TRAKT, cause="key_missing"),
+        MissingSource(provider="omdb", secret=OMDB, cause="key_missing"),
+    )
 
 
 def test_a_provider_that_does_not_recommend_is_no_source() -> None:
