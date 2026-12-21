@@ -648,7 +648,40 @@ def filter_to_season(
 
         # Partial coverage (E01-E05 of 12, keyword + lone episode) → dropped.
 
+    # Name every survivor with the year window's verdict on it. The season probe of
+    # « Les Groos » S01 left one unnamed survivor on every prod pass, and the log could
+    # not say whether it was the 2022 pack or the 2026 one the window exists to drop.
+    for r in kept:
+        _title, parsed_year = _parse_release_identity(r.title)
+        log.info(
+            "acquire.filter.season_survivor",
+            title=r.title,
+            parsed_year=parsed_year,
+            year_window=year_window,
+            year_verdict=_season_year_verdict(parsed_year, year_window),
+        )
     return kept
+
+
+def _season_year_verdict(parsed_year: int | None, year_window: tuple[int, int] | None) -> str:
+    """Say what the season-year window concluded about a release that survived it.
+
+    Args:
+        parsed_year: The release's year, as guessit parsed it.
+        year_window: ``(first, last)`` from :func:`season_year_window`, or ``None``.
+
+    Returns:
+        ``no_window`` (the season's years are unknown, nothing was checked), ``no_year``
+        (the release names no year, so it cannot be refuted), ``inside_window``, or
+        ``exempt_title_year`` (the year is outside the window but is a word of the
+        wanted title, like « 1923 »).
+    """
+    if year_window is None:
+        return "no_window"
+    if parsed_year is None:
+        return "no_year"
+    first, last = year_window
+    return "inside_window" if first - 1 <= parsed_year <= last + 1 else "exempt_title_year"
 
 
 #: Minimum rapidfuzz token-set score between a release's parsed title and a

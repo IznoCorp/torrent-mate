@@ -4,6 +4,16 @@ Automates the full media workflow: ingest from qBittorrent, sort by type,
 scrape metadata from TMDB/TVDB, verify quality, and dispatch to storage disks.
 """
 
+import os as _os
+import time as _time
+
+from dotenv import load_dotenv as _load_dotenv
+
+#: Epoch at which this process first imported the package: the nearest reading to the process
+#: start available without psutil, taken before the ~0.7 s of imports that follow (``personalscraper.cron_align``
+#: needs it to tell a cron app PM2 started early from one the imports merely delayed).
+PROCESS_START_EPOCH = _time.time()
+
 # Load .env into os.environ at package import time so any subsequent module
 # that reads credentials (api/_activation.py, api/torrent/_factory.py, etc.)
 # sees them. Without this, the CLI starts without .env and every provider
@@ -16,10 +26,6 @@ scrape metadata from TMDB/TVDB, verify quality, and dispatch to storage disks.
 # the checkout it runs from may carry another environment's .env, whose secrets
 # must not reach os.environ. A named file that is missing loads nothing rather
 # than falling back to the local .env. Variables already exported still win.
-import os as _os
-
-from dotenv import load_dotenv as _load_dotenv
-
 _explicit_env_file = _os.environ.get("PERSONALSCRAPER_ENV_FILE")
 if not _explicit_env_file:
     _load_dotenv()

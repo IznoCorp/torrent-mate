@@ -155,6 +155,7 @@ class WatchHelpers:
         torrent_client: TorrentLister,
         store: AcquireStore | None,
         *,
+        event_bus: EventBus,
         ask: Callable[[str], None] | None = None,
     ) -> None:
         """Resolve what the watch loop resolved once at boot.
@@ -163,10 +164,16 @@ class WatchHelpers:
             config: Loaded configuration.
             torrent_client: The active torrent client.
             store: The acquisition store, or ``None`` when acquisition is absent.
+            event_bus: The process's bus, which the push relay listens on: each followed download waiting
+                for staging space is put on it once as a disk-full warning.
             ask: Asks the cross-seed of one completed hash (:func:`completion_ask`); ``None`` asks
                 nothing.
         """
         self._ask = ask
+        self._event_bus = event_bus
+        # Followed torrents already announced as waiting for staging space (once per torrent, in
+        # memory: a restart announces a still-waiting one once more).
+        self._space_alerted: set[str] = set()
         self._config = config
         self._client = torrent_client
         self._store = store
@@ -196,6 +203,18 @@ class WatchHelpers:
             self._deferral_ingest_dir,
             self._last_deferred,
         )
+        if inp is not None:
+            # A followed download parked on staging space is told to the operator once (fail-soft;
+            # never deletes or moves anything).
+            watching._alert_followed_space_deferrals(
+                self._last_deferred,
+                store=self._store,
+                event_bus=self._event_bus,
+                torrent_client=self._client,
+                ingest_dir=self._deferral_ingest_dir,
+                config=self._config,
+                alerted=self._space_alerted,
+            )
         return inp
 
     def cross_seed(self, out: WatcherOutput, state: WatcherState) -> WatcherState:
@@ -423,6 +442,7 @@ def supervise(ctx: typer.Context) -> None:
                 app_context.torrent_client,
                 acquire.store if acquire is not None else None,
                 ask=completion_ask(services),
+                event_bus=app_context.event_bus,
             )
 
     plex = partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None
