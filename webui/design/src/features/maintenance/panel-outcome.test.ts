@@ -16,7 +16,11 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 vi.mock("../../lib/shell-doors", () => ({ toast: { show: vi.fn() }, panel: { redraw: vi.fn() }, dialog: undefined }));
 
 import { sendRun } from "./action-verbs";
-import { CommandOutcomeView, launchedRunQuery } from "./panel-outcome";
+import { maintenanceRoutes } from "../../mocks/handlers/maintenance";
+import { pipelineRoutes } from "../../mocks/handlers/pipeline";
+import { mockDials, resetMockState } from "../../mocks/state";
+import { resolve } from "../../mocks/router";
+import { CommandOutcomeView, failureOf, launchedRunQuery } from "./panel-outcome";
 
 await i18next.changeLanguage("fr");
 
@@ -70,6 +74,51 @@ describe("a launched command's outcome", () => {
   it("says a run that wrote nothing wrote nothing", () => {
     // french-ok: the rendered words
     expect(drawn(run({ outcome: "success", outputTail: "" }))).toContain("n'a rien écrit");
+  });
+});
+
+describe("a launched command whose run cannot be read", () => {
+  const drawnFailed = (failure: "missing" | "unreadable") =>
+    renderToStaticMarkup(createElement(CommandOutcomeView, { uid: "run-42", run: undefined, failure })).replaceAll("&#x27;", "'");
+
+  it("says the command could not start when the server holds no run, and links no run", () => {
+    const html = drawnFailed("missing");
+    // french-ok: the rendered words
+    expect(html).toContain("n'a pas pu démarrer");
+    expect(html).toContain('data-state="missing"');
+    expect(html).not.toContain("Demande envoyée"); // french-ok: the rendered words
+    expect(html).not.toContain("data-run=");
+  });
+
+  it("says the read failed, never « asked », and keeps the link to the run", () => {
+    const html = drawnFailed("unreadable");
+    // french-ok: the rendered words
+    expect(html).toContain("n'a pas pu être lu");
+    expect(html).not.toContain("Demande envoyée"); // french-ok: the rendered words
+    expect(html).toContain('data-run="run-42"');
+  });
+
+  it("sorts a failure: the server's 404 is missing, anything else unreadable", () => {
+    expect(failureOf({ status: 404, title: "Not Found", detail: "", code: "run.not_found" })).toBe("missing");
+    expect(failureOf({ status: 503, title: "Unavailable", detail: "", code: "library.unavailable" })).toBe("unreadable");
+    expect(failureOf(new Error("offline"))).toBe("unreadable");
+  });
+
+  it("is what the mock gives a command whose request never became a run", async () => {
+    resetMockState();
+    mockDials.setMaintenanceLeavesNoRun(true);
+    const at = (routes: ReturnType<typeof maintenanceRoutes>, method: string, path: string, body?: unknown) => {
+      const found = resolve(routes, method, path);
+      if (found === null) throw new Error(`no route ${method} ${path}`);
+      return found.route.handle({ path, parameters: found.parameters, query: new URLSearchParams(), body });
+    };
+    const asked = at(maintenanceRoutes(), "POST", "/maintenance/actions/library-status/run", { dryRun: false }) as { uid: string };
+
+    const read = at(pipelineRoutes(), "GET", `/pipeline/history/${asked.uid}`) as { status: number; coded?: { code: string } };
+
+    expect(asked.uid).toBeTruthy();
+    expect([read.status, read.coded?.code]).toEqual([404, "run.not_found"]);
+    resetMockState();
   });
 });
 

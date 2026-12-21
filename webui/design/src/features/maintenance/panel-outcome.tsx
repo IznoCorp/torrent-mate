@@ -11,7 +11,7 @@
 import type { ReactElement } from "react";
 import i18next from "i18next";
 import { useQuery } from "@tanstack/react-query";
-import { read } from "../../lib/query-client";
+import { isRequestFailure, read } from "../../lib/query-client";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, ruleNote, runLog, sheetActions } from "../../ui/variants";
@@ -36,6 +36,27 @@ const HISTORY = "/api/v1/pipeline/history";
  */
 export const launchedRunQuery = (action: string) => ["maintenance/launched", action];
 
+/** The HTTP status a run nobody holds is answered with. */
+const NOT_FOUND = 404;
+
+/**
+ * Why the run the ask named cannot be shown, when its read failed.
+ *
+ * `missing`: the server holds no such run (a request given up before a worker took it left none): the command
+ * never ran. `unreadable`: the read itself failed, which says nothing of the command.
+ */
+export type ReadFailure = "missing" | "unreadable";
+
+/**
+ * Sorts a failed read of the launched run.
+ *
+ * @param error What the read threw.
+ * @returns `missing` for the server's 404, `unreadable` for any other failure.
+ */
+export function failureOf(error: unknown): ReadFailure {
+  return isRequestFailure(error) && error.status === NOT_FOUND ? "missing" : "unreadable";
+}
+
 /** What the interface keeps of an ask the server accepted. */
 export type LaunchedRun = { uid: string; dry: boolean };
 
@@ -55,11 +76,30 @@ function stateKey(run: RunDetail | undefined): string {
  *
  * @param props.uid The run the last ask named, or null when none was asked.
  * @param props.run The run as the server describes it, once read.
+ * @param props.failure Why the run could not be read, when its read failed.
  * @returns The block; nothing before an ask.
  */
-export function CommandOutcomeView({ uid, run }: { uid: string | null; run: RunDetail | undefined }): ReactElement | null {
+export function CommandOutcomeView(
+  { uid, run, failure }: { uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null },
+): ReactElement | null {
   if (uid === null) return null;
   const say = (key: string) => i18next.t(`panels.maintenance.outcome.${key}`);
+  // A FAILED READ IS SAID, NEVER « ASKED » FOREVER: « asked » is the state before the run is read, and a read
+  // that failed will not turn it into anything. A run the server does not hold has no screen to link.
+  if (run === undefined && failure) {
+    return (
+      <div data-part="maintenance/outcome" data-state={failure}>
+        <p className={ruleNote()} data-part="maintenance/outcome-said">{say(failure === "missing" ? "neverRan" : "unreadable")}</p>
+        {failure === "missing" ? null : (
+          <div className={sheetActions({ flush: true })} data-part="sheet/actions">
+            <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="sheet/action" data-run={uid}>
+              {say("seeRun")}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
   const output = run?.outputTail ?? null;
   const settled = run !== undefined && run.outcome !== "queued" && run.outcome !== "running";
   return (
@@ -93,12 +133,12 @@ function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"]
     staleTime: Infinity,
   });
   const uid = launched?.uid ?? null;
-  const { data: run } = useQuery({
+  const { data: run, isError, error } = useQuery({
     queryKey: [HISTORY, uid],
     queryFn: async () => (await read(`${HISTORY}/${uid}`)) as RunDetail,
     enabled: uid !== null,
   });
-  return <CommandOutcomeView uid={uid} run={run} />;
+  return <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} />;
 }
 
 // KEYED BY THE COMMAND: another command's panel is another block, never this one's outcome.

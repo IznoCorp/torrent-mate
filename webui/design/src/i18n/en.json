@@ -2577,7 +2577,9 @@
         "killed": "Interrupted before the end.",
         "paused": "Paused.",
         "wroteNothing": "The command wrote nothing.",
-        "seeRun": "See the run"
+        "seeRun": "See the run",
+        "neverRan": "The command could not start: it left no run in the history.",
+        "unreadable": "The command's run could not be read: try again in a moment."
       },
       "runForRealMention": "after the dry run",
       "real": {

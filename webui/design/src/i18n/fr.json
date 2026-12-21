@@ -2577,7 +2577,9 @@
         "killed": "Interrompue avant la fin.",
         "paused": "En pause.",
         "wroteNothing": "La commande n'a rien écrit.",
-        "seeRun": "Voir le passage"
+        "seeRun": "Voir le passage",
+        "neverRan": "La commande n'a pas pu démarrer : elle n'a laissé aucun passage dans l'historique.",
+        "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant."
       },
       "runForRealMention": "après l'essai",
       "real": {

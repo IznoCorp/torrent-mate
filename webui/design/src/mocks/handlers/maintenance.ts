@@ -16,6 +16,9 @@ const RUNNING: PipelineState = "running";
 const QUEUED: PipelineState = "queued";
 const IDLE: PipelineState = "idle";
 
+// The uid an ask names when its request settled before any worker opened its run.
+const NEVER_RAN_UID = "maintenance-never-ran";
+
 // The rows the server answers when no limit is asked.
 const JOURNAL_PAGE = 50;
 
@@ -56,6 +59,8 @@ export function maintenanceRoutes(): MockRoute[] {
           // WHAT A DELETING COMMAND'S TRIAL NAMED is recorded: it opens the real run.
           return { state: QUEUED, uid: known.risk === "destructive" ? recordMaintenanceRun(known.id, true) : null };
         }
+        // A REQUEST THAT NEVER BECAME A RUN: the ask names a uid the history will never hold (row 536 D19).
+        if (held.maintenanceLeavesNoRun) return { state: QUEUED, uid: NEVER_RAN_UID };
         // THE LOCK IS THE COMMAND'S when it starts at once; queued behind a run, it is not yet.
         if (held.pipelineState === IDLE) {
           held.maintenanceCommand = known.id;
