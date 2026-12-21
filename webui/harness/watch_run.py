@@ -244,9 +244,11 @@ async def main():
         said = await page.evaluate(TEXT, FIGURES_PART)
         journal.check("the run the veille launched carries counts",
                       isinstance(counts, dict) and bool(counts), f"{counts}")
-        journal.check("and every one of them is DRAWN, as the layer answered it",
+        # RE-AIMED OUT LOUD (row 536 D17): the counts now carry skipped_owned, and a part worth
+        # zero is left unsaid (zero already owned is no news); every figure above zero is drawn.
+        journal.check("and every one of them above zero is DRAWN, as the layer answered it",
                       bool(said) and isinstance(counts, dict)
-                      and all(str(value) in said for value in counts.values()),
+                      and all(str(value) in said for value in counts.values() if value),
                       f"{said!r} against {counts}")
 
         # 3 — THE ZERO CASE IS SAID, and it is another sentence.
