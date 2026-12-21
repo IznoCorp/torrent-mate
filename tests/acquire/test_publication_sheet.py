@@ -691,6 +691,8 @@ def test_the_description_says_the_film_in_the_tracker_s_language(tmp_path: Path)
         ("https://artworks.thetvdb.com/banners/posters/1-1.jpg", None),
         ("http://image.tmdb.org/t/p/original/abc123.jpg", None),
         ("https://image.tmdb.org/t/p/originalhttps://artworks.thetvdb.com/banners/1.jpg", None),
+        ("https://image.example.org/t/p/original/abc123.jpg", None),
+        ("https://image.tmdb.org.example.org/t/p/original/abc123.jpg", None),
         (None, None),
     ],
 )

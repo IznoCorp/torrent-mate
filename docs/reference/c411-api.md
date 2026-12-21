@@ -508,7 +508,9 @@ a direct link to an image, `customPosterUrl` (HTTPS, JPG, PNG, WebP or GIF, 5 MB
 writes its own description, so it has to carry the poster itself: the sheet takes the poster link the library's
 NFO names when it is a TMDB one (`image.tmdb.org`, the allow-listed host; `original` reduced to `w500`), shows it
 first in the description (`[center][img]…[/img][/center]`, the draft's too) and sends it as `customPosterUrl`
-with an upload. Another host (TVDB artwork) is not shown: the description has no poster then. A published
+with an upload. The library's NFO often names TVDB artwork (the library is TVDB-first): the sheet's reader then asks TMDB, through the
+application's own client, for the medium's poster by its TMDB id (the first poster TMDB lists, at `w500`); with no TMDB
+id, no poster or no answer from TMDB, the description has no poster block. A published
 torrent's cover is changed by `POST /api/torrents/<infohash>/poster` (`{customPosterUrl}`), its description,
 title, options and NFO by `PATCH /api/torrents/<infohash>` (`title`, `description`, `descriptionFormat`,
 `categoryId`, `subcategoryId`, `options`, `nfoContent`), both with the page's session CSRF token; whether an

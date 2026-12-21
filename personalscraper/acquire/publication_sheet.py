@@ -569,6 +569,23 @@ def _read_tracks(origin: TorrentItem, entry: str, streams: FileStreams) -> Seque
         return None
 
 
+def tmdb_poster(url: str | None, *, size: str | None = None) -> str | None:
+    """Return a TMDB poster link in the size a presentation shows, ``None`` for any other link.
+
+    Args:
+        url: A poster link, whatever its host.
+        size: The TMDB size to give it; ``None`` keeps a sized link and reduces ``original`` to a size a page shows.
+
+    Returns:
+        The TMDB link, ``None`` for another host or shape.
+    """
+    found = _TMDB_POSTER.fullmatch(url or "")
+    if found is None:
+        return None
+    chosen = size or (_POSTER_SIZE if found["size"] == "original" else found["size"])
+    return f"https://image.tmdb.org/t/p/{chosen}/{found['file']}"
+
+
 def _poster(medium: SheetMedium | None) -> str | None:
     """Return the link the presentation shows the medium's poster by, ``None`` when no tracker would show it.
 
@@ -576,13 +593,9 @@ def _poster(medium: SheetMedium | None) -> str | None:
         medium: The medium, when identified.
 
     Returns:
-        A TMDB poster link, ``original`` reduced to a size a page shows; ``None`` for any other host or shape.
+        A TMDB poster link; ``None`` for any other host or shape.
     """
-    found = _TMDB_POSTER.fullmatch(medium.poster_url or "") if medium is not None else None
-    if found is None:
-        return None
-    size = _POSTER_SIZE if found["size"] == "original" else found["size"]
-    return f"https://image.tmdb.org/t/p/{size}/{found['file']}"
+    return tmdb_poster(medium.poster_url) if medium is not None else None
 
 
 def _description(

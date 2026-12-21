@@ -354,6 +354,17 @@ def test_the_poster_travels_as_the_upload_page_s_custom_poster_url(http: respons
     assert fields["customPosterUrl"] == poster
 
 
+def test_no_poster_sends_no_custom_poster_url(http: responses.RequestsMock) -> None:
+    """The field is the page's answer to a missing cover: with no poster it is absent, never empty."""
+    _serve_options(http, 6)
+    http.post(UPLOAD_URL, json={"data": {"id": 1234}})
+
+    _publisher().send(_publication())
+
+    fields, _files = _parts(http.calls[1].request)
+    assert "customPosterUrl" not in fields
+
+
 def test_a_season_above_30_and_an_episode_above_20_take_the_id_the_options_give(
     http: responses.RequestsMock,
 ) -> None:

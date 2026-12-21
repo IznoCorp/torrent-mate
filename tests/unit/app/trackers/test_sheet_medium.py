@@ -14,7 +14,8 @@ import pytest
 
 import personalscraper.app.store as app_store_package
 from personalscraper.acquire.publication_sheet import SheetMedium
-from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium
+from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
+from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.identity import MediaRef
@@ -325,3 +326,131 @@ def test_an_index_that_cannot_be_read_is_not_an_empty_one(
 
     with pytest.raises(IndexUnavailable):
         LibrarySheetMedium(stores.seeding, tunnels, LibraryIndex(tmp_path / "absent.db")).medium_of(HASH_A)
+
+
+_TVDB_POSTER = "https://artworks.thetvdb.com/banners/v4/series/375921/posters/64f30bf7d09a8.jpg"
+_NFO_TMDB_POSTER = "https://image.tmdb.org/t/p/original/fromnfo.jpg"
+
+
+class FakeTmdb:
+    """A TMDB client that answers what the test planted and records what it was asked."""
+
+    def __init__(
+        self, poster: str | None = "https://image.tmdb.org/t/p/w780/fromtmdb.jpg", *, fails: bool = False
+    ) -> None:
+        """Keep the poster the details name, or make every call fail."""
+        self.poster = poster
+        self.fails = fails
+        self.asked: list[tuple[str, int | str]] = []
+
+    def _details(self, kind: str, provider_id: int | str) -> MediaDetails:
+        self.asked.append((kind, provider_id))
+        if self.fails:
+            raise OSError("TMDB is down")
+        images = [] if self.poster is None else [ArtworkItem(type="poster", url=self.poster)]
+        return MediaDetails(provider="tmdb", provider_id=str(provider_id), images=images)
+
+    def get_tv(self, provider_id: int | str) -> MediaDetails:
+        """Return a show's details."""
+        return self._details("tv", provider_id)
+
+    def get_movie(self, provider_id: int | str) -> MediaDetails:
+        """Return a film's details."""
+        return self._details("movie", provider_id)
+
+
+class FakeProviders:
+    """The application's provider lookup: TMDB only, or nothing."""
+
+    def __init__(self, tmdb: FakeTmdb | None) -> None:
+        """Keep the client."""
+        self.tmdb = tmdb
+
+    def get(self, provider: str) -> FakeTmdb | None:
+        """Return the TMDB client, nothing for another provider."""
+        return self.tmdb if provider == "tmdb" else None
+
+
+def _posters_reader(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, tmdb: FakeTmdb | None
+) -> LibrarySheetMedium:
+    return LibrarySheetMedium(
+        stores.seeding, tunnels, LibraryIndex(library.path), posters=TmdbPosters(FakeProviders(tmdb))
+    )
+
+
+def test_a_show_whose_nfo_poster_is_tvdb_artwork_gets_its_tmdb_poster(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex
+) -> None:
+    """C411 shows TMDB's host: the show's TMDB poster, at the size a presentation shows."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
+    library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+
+    medium = _posters_reader(stores, tunnels, library, tmdb).medium_of(HASH_A)
+
+    assert medium is not None
+    assert medium.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"
+    assert tmdb.asked == [("tv", 1396)]
+
+
+def test_a_film_whose_nfo_poster_is_tvdb_artwork_asks_tmdb_for_a_film(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex
+) -> None:
+    """A film's number and a show's are two spaces."""
+    _tunnel(tunnels)
+    library.item("The Film", tmdb="603", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+
+    medium = _posters_reader(stores, tunnels, library, tmdb).medium_of(HASH_A)
+
+    assert medium is not None
+    assert medium.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"
+    assert tmdb.asked == [("movie", 603)]
+
+
+def test_a_tmdb_poster_the_nfo_names_is_kept_and_tmdb_is_not_asked(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex
+) -> None:
+    """Nothing to resolve."""
+    _tunnel(tunnels)
+    library.item("The Film", tmdb="603", poster_url=_NFO_TMDB_POSTER)
+    tmdb = FakeTmdb()
+
+    medium = _posters_reader(stores, tunnels, library, tmdb).medium_of(HASH_A)
+
+    assert medium is not None
+    assert medium.poster_url == _NFO_TMDB_POSTER
+    assert tmdb.asked == []
+
+
+@pytest.mark.parametrize(
+    "tmdb", [FakeTmdb(poster=None), FakeTmdb(fails=True), None], ids=["no-poster", "down", "no-client"]
+)
+def test_a_tmdb_that_gives_no_poster_leaves_the_nfo_s(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, tmdb: FakeTmdb | None
+) -> None:
+    """The sheet then shows none (the NFO's TVDB link is not one it shows), and is still read."""
+    _tunnel(tunnels)
+    library.item("The Film", tmdb="603", poster_url=_TVDB_POSTER)
+
+    medium = _posters_reader(stores, tunnels, library, tmdb).medium_of(HASH_A)
+
+    assert medium is not None
+    assert medium.poster_url == _TVDB_POSTER
+
+
+def test_a_medium_with_no_tmdb_id_does_not_ask_tmdb(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex
+) -> None:
+    """A TVDB-only show has no TMDB number to ask by."""
+    followed_id = stores.follow("Followed Show", ref=MediaRef(tvdb_id=81189))
+    stores.grabbed(HASH_A, followed_id, ref=MediaRef(tvdb_id=81189))
+    library.item("Library Show", kind="show", tvdb="81189", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+
+    medium = _posters_reader(stores, tunnels, library, tmdb).medium_of(HASH_A)
+
+    assert medium is not None
+    assert medium.poster_url == _TVDB_POSTER
+    assert tmdb.asked == []

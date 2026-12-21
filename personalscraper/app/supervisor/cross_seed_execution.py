@@ -19,7 +19,7 @@ from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.tracker.c411_publish import C411Publisher
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import CrossSeedAct
-from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium
+from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters
 from personalscraper.app.trackers.title_ids import TunnelTitleIds
 from personalscraper.conf.loader import load_config
 from personalscraper.indexer.library_view import LibraryIndex
@@ -116,11 +116,21 @@ def publications_of(config: Config, store: AppStore, engine: CrossSeedService) -
     Returns:
         The service.
     """
+    from personalscraper.app.composition import (  # noqa: PLC0415 — the composition loads the whole application
+        LazyProviders,
+        _build_library_registry,
+    )
+    from personalscraper.config import get_settings  # noqa: PLC0415 — the settings are read when a sheet is built
+    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415 — idem
+
     index_db = config.indexer.db_path
     index = None if index_db is None else LibraryIndex(index_db)
+    # The sheet the person reads resolves its TMDB poster through the web's registry; this worker reads it the same
+    # way, so that the two digests are equal. The registry is built on the first TMDB call only.
+    providers = LazyProviders(lambda: _build_library_registry(config, get_settings(), event_bus=EventBus()))
     return engine.publication_service(
         publishers=publishers_of,
-        medium=lambda acquire: LibrarySheetMedium(acquire, store.tunnels, index),
+        medium=lambda acquire: LibrarySheetMedium(acquire, store.tunnels, index, TmdbPosters(providers)),
         streams=MediaInfoWrapper(min_size_mb=0),
         read_config=load_config,
     )

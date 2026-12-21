@@ -661,7 +661,7 @@ def build_app_services(
     push_relay = build_push_relay(config, app_store, push_channel)
     push_relay.subscribe(event_bus)
     acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus)
-    trackers = _build_tracker_services(config, app_store, runs, event_bus)
+    trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -1027,7 +1027,7 @@ class _AppTunnels:
 
 
 def _build_tracker_services(
-    config: Config, app_store: AppStore, runs: RunService, event_bus: EventBus
+    config: Config, app_store: AppStore, runs: RunService, event_bus: EventBus, providers: ProviderLookup
 ) -> TrackerServices:
     """Build the trackers' services (K5, K6), inert: ``acquire.db`` and the client are opened at each call.
 
@@ -1041,6 +1041,7 @@ def _build_tracker_services(
         app_store: The environment's ``app.db``, whose tunnels name an entry's medium.
         runs: The run queue a hand cross-seed search is asked in.
         event_bus: The process's bus, where a removal's events are emitted.
+        providers: The process's provider lookup, where a sheet's TMDB poster is read.
 
     Returns:
         The bundle.
@@ -1058,7 +1059,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
@@ -1126,7 +1127,7 @@ def _build_tracker_services(
         switches=switches,
         runs=runs,
         asked=asked_cross_seeds,
-        medium=lambda store: LibrarySheetMedium(store, tunnels, LibraryIndex(index_db)),
+        medium=lambda store: LibrarySheetMedium(store, tunnels, LibraryIndex(index_db), TmdbPosters(providers)),
         streams=lambda: MediaInfoWrapper(min_size_mb=0),
     )
     return TrackerServices(
