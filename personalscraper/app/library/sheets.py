@@ -240,7 +240,9 @@ class MediaSheets:
                 does not answer.
         """
         with open_reader(self._index) as reader:
-            holders, folders = held_of(reader, ref)
+            # Asked BY KIND: a TMDB or IMDb id names the movie holders first, so a show held beside a film
+            # of the same number would never be seen by a ``show`` read.
+            holders, folders = held_of(reader, ref, kind)
             live = [row for row in holders if row.item_id in folders]
             held = next((row for row in live if kind in (None, row.kind)), None)
             mounted = reader.mounted_media_folders(held.item_id) if held is not None else []

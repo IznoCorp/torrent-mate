@@ -268,6 +268,34 @@ def test_a_film_asked_where_a_show_is_held_is_the_providers_film(world: World) -
     assert world.tmdb.calls == [("movie", "949")]
 
 
+def _film_and_show_held_under_one_number(world: World) -> None:
+    """Hold the film « Heat » and the show « Outer Range » under TMDB 949, each with its files."""
+    film = world.index.item("Heat", tmdb="949", year=1995)
+    world.index.movie_file(film, "films/Heat")
+    show = world.index.item("Outer Range", kind="show", tvdb="391101", tmdb="949", year=2022)
+    world.index.episodes(show, 1, [1, 2], folder="series/Outer Range (2022)/Saison 01")
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.shows["949"] = _show_sharing_the_number()
+
+
+def test_both_media_held_under_one_number_the_show_kind_reads_the_held_show(world: World) -> None:
+    """D14: a film AND a show held at one number: ``kind=show`` is the held show, owned, never the film's rows."""
+    _film_and_show_held_under_one_number(world)
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "show")
+
+    assert (sheet.kind, sheet.title, sheet.owned) == ("show", "Outer Range", True)
+
+
+def test_both_media_held_under_one_number_the_movie_kind_reads_the_held_film(world: World) -> None:
+    """The same library asked as a film: the held film, owned."""
+    _film_and_show_held_under_one_number(world)
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert (sheet.kind, sheet.title, sheet.owned) == ("movie", "Heat", True)
+
+
 def test_a_kind_that_agrees_with_the_held_row_reads_it(world: World) -> None:
     """The kind the row holds is accepted: the held sheet, owned."""
     movie = world.index.item("Heat", tmdb="949", year=1995)

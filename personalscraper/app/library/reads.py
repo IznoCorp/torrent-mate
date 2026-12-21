@@ -436,7 +436,9 @@ class LibraryReads:
         if kind == "movie":
             raise refuse_not_found(provider.value)
         with open_reader(self._index) as reader:
-            holders, folders = held_of(reader, ref)
+            # A ``show`` kind asks the index for the show holders: a film held at the same TMDB number
+            # would otherwise be the only holder it answers.
+            holders, folders = held_of(reader, ref, "show" if kind == "show" else None)
         shows = [row for row in holders if row.kind == "show"]
         if holders and not shows and kind is None:
             raise refuse_not_found(provider.value)
