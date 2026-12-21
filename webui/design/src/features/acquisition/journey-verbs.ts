@@ -18,7 +18,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
-import { journeyAddress, journeyIdOf } from "../../lib/queue";
+import { journeyAddress, journeyIdOf, servedCard } from "../../lib/queue";
+import { watchForReblock } from "./journey-reblock";
+import { stoppedAt } from "./todo-order";
 
 /** What both journey operations answer, as the contract declares it. */
 type JourneyAnswer = {
@@ -62,6 +64,9 @@ async function resumeJourney(
     const journeyId = await journeyIdOf(subject);
     if (journeyId === null) throw new Error("no journey answers to that acquisition");
     const address = journeyAddress(journeyId, verb === "requeue" ? "requeue" : "rescrape");
+    // WHEN THE CARD WAS BLOCKED BEFORE THE ASK, so a step that blocks again is told apart from the one it was.
+    const before = await servedCard(subject);
+    const was = before === undefined || before.closure != null ? null : stoppedAt(before);
     const answered = await send<JourneyAnswer>("POST", address);
     if (answered === HELD) {
       toast?.show({ message: say(verb + "Held") });
@@ -70,6 +75,16 @@ async function resumeJourney(
     const outcome = answered as JourneyAnswer | undefined;
     toast?.show({
       message: outcome?.queued ? say(verb + "Queued") : say(verb + "Asked"),
+    });
+    // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was.
+    watchForReblock({
+      was,
+      reread: async () => {
+        await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+        const card = await servedCard(subject);
+        return card === undefined || card.closure != null ? null : stoppedAt(card);
+      },
+      said: () => toast?.show({ message: i18next.t("verbs.journey.blockedAgain", { title: before?.title ?? subject }) }),
     });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a

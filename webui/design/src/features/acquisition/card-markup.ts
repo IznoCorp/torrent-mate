@@ -377,7 +377,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
     reason: medium.closure
-      ? closureMarkup(medium.closure)
+      ? closureMarkup(medium.closure, medium)
       : medium.plexMatch
       ? escapeMarkup(i18next.t(nothingFound ? "surfaces.card.plexNotFound" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))

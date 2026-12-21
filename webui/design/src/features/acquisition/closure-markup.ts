@@ -14,6 +14,8 @@ import type { MediumCard, MediumCardFoot } from "./card-markup";
 export const CLOSED_TONE = "neutral";
 // A superseded release: its torrent keeps seeding; any other closure reopens.
 const SUPERSEDED = "superseded";
+// The closure a folder no torrent carries has when it leaves the staging: its words are the folder's.
+const FILES_ABSENT = "files_absent";
 
 // Where a release line may break: after each of its dots. Its words are
 // joined by dots, never spaces, and a line of fifty figures that breaks only at
@@ -28,11 +30,19 @@ const WINNER_MARK = "\u2063";
  * release's torrent keeps seeding. The winner's release line, named whole,
  * may break after each of its dots.
  *
+ * A FOLDER DROPPED BY HAND that left the staging names the folder, never a torrent client it never
+ * touched (row 529).
+ *
  * @param closure The closure, as served.
+ * @param medium The card's own words about what it is: dropped by hand or not.
  * @returns The two sentences, as markup.
  */
-export function closureMarkup(closure: NonNullable<MediumCard["closure"]>): string {
-  const why = i18next.t(`surfaces.card.closure.${closure.reason}`, { winner: WINNER_MARK });
+export function closureMarkup(
+  closure: NonNullable<MediumCard["closure"]>,
+  medium: Pick<MediumCard, "droppedByHand"> = {},
+): string {
+  const reason = closure.reason === FILES_ABSENT && medium.droppedByHand ? "folder_gone" : closure.reason;
+  const why = i18next.t(`surfaces.card.closure.${reason}`, { winner: WINNER_MARK });
   const then = i18next.t(closure.reason === SUPERSEDED ? "surfaces.card.closure.seeding" : "surfaces.card.closure.reopens");
   const winner = escapeMarkup(closure.winner ?? "").replace(RELEASE_BREAK, ".<wbr>");
   return escapeMarkup(`${why} ${then}`).replace(WINNER_MARK, winner);
