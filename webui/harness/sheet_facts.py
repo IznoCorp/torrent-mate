@@ -84,8 +84,10 @@ async def read_sheet(page, errors, journal, where):
         where: Where the page is drawn, for the verdicts' names.
     """
     before = len(await page.evaluate(ANSWERED))
-    await page.evaluate("([title, ids])=>window.__screens.mediaSheet(title, { title, poster: null, ids })",
-                        [FILM["title"], FILM["ids"]])
+    # OPENED AS A FILM'S CARD OPENS IT: the identity travels with its kind, so the address says
+    # `?kind=movie` and the seasons read is not made before the sheet has even landed.
+    await page.evaluate("([title, ids, kind])=>window.__screens.mediaSheet(title, { title, poster: null, ids, kind })",
+                        [FILM["title"], FILM["ids"], FILM["kind"]])
     await page.wait_for_timeout(SETTLED * 3)
 
     asked = (await page.evaluate(ANSWERED))[before:]
