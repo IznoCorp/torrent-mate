@@ -10,25 +10,29 @@ const opened: DialogDescriptor[] = [];
 const said: string[] = [];
 const left: unknown[] = [];
 let pathname = "/media/tmdb/53565";
+let search = "";
 let kept = false;
 // What the open sheet's query holds: the identities the medium is known under.
 let sheetIds: Record<string, number> | undefined;
+let sheetKind: string | undefined;
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   quietWhenCancelled: () => undefined,
   sharedQueryClient: {
     ensureQueryData: async () => undefined,
-    getQueryData: (key: string[]) => (key[0] === "ref" ? { rows: 1, inLibrary: true } : undefined),
-    getQueryCache: () => ({
-      findAll: () => (sheetIds === undefined ? [] : [{ state: { data: { ids: sheetIds } } }]),
-    }),
+    // The open sheet's own entry, by the kind slot of its key (`[addr, provider, id, kind|null]`).
+    getQueryData: (key: unknown[]) =>
+      key[0] === "/api/v1/media"
+        ? (sheetIds === undefined ? undefined : { ids: sheetIds, kind: sheetKind })
+        : key[0] === "ref" ? { rows: 1, inLibrary: true } : undefined,
   },
 }));
 vi.mock("../../lib/membership", () => ({ membershipByRefQuery: () => ({ queryKey: ["ref"] }) }));
 vi.mock("../../lib/store-access", () => ({ store: { write: () => undefined } }));
 vi.mock("../../lib/navigate", () => ({
   currentPathname: () => pathname,
+  currentSearch: () => search,
   go: (target: unknown) => left.push(target),
 }));
 vi.mock("./queries", () => ({
@@ -55,8 +59,8 @@ async function confirm(): Promise<void> {
 }
 
 /** The medium a row was drawn with. */
-function medium(provider: string, providerId: string) {
-  return [{ title: "Willie", ref: { provider, providerId } as MediaRef }];
+function medium(provider: string, providerId: string, kind?: "movie" | "show") {
+  return [{ title: "Willie", ref: { provider, providerId } as MediaRef, kind }];
 }
 
 describe("the open sheet of a deleted medium", () => {
@@ -67,9 +71,11 @@ describe("the open sheet of a deleted medium", () => {
     pathname = "/media/tmdb/53565";
     kept = false;
     sheetIds = undefined;
+    sheetKind = undefined;
+    search = "";
   });
 
-  it("leaves for the Médiathèque, with the toast, replacing its entry", async () => {
+  it("leaves for the library, with the toast, replacing its entry", async () => {
     await openDeleteDialog(medium("tmdb", "53565"));
     await confirm();
     expect(said.length).toBeGreaterThan(0);
@@ -99,6 +105,29 @@ describe("the open sheet of a deleted medium", () => {
   it("goes nowhere when it was not deleted from a sheet", async () => {
     pathname = "/media";
     await openDeleteDialog(medium("tmdb", "53565"));
+    await confirm();
+    expect(left).toEqual([]);
+  });
+
+  it("stays when the film of its number is deleted and the show's sheet is the open one", async () => {
+    pathname = "/media/tmdb/53565";
+    search = "?kind=show";
+    await openDeleteDialog(medium("tmdb", "53565", "movie"));
+    await confirm();
+    expect(left).toEqual([]);
+  });
+
+  it("leaves when the film of its number is deleted and the film's sheet is the open one", async () => {
+    search = "?kind=movie";
+    await openDeleteDialog(medium("tmdb", "53565", "movie"));
+    await confirm();
+    expect(left).toEqual([{ to: "/media", replace: true }]);
+  });
+
+  it("reads the open sheet's kind from its own entry when the address names none", async () => {
+    sheetIds = { tmdb: 53565 };
+    sheetKind = "show";
+    await openDeleteDialog(medium("tmdb", "53565", "movie"));
     await confirm();
     expect(left).toEqual([]);
   });

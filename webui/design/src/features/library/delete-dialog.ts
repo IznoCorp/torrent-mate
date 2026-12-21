@@ -21,13 +21,15 @@ import { dialog, followedTitles, stopFollow, toast, redraw } from "../../lib/she
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { timeOfDay } from "../../lib/clock";
-import { currentPathname, go } from "../../lib/navigate";
+import { currentPathname, currentSearch, go } from "../../lib/navigate";
+import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import type { IncompleteShow } from "./types";
 import { followedAs } from "../../lib/titles";
 
 /** A medium the reader asked to remove: the title its row reads, and the identity it was drawn with. */
-export type Doomed = { title: string; ref: MediaRef };
+/** A medium to delete: its title, its identity, and what it is when the surface that offered it knows (a film and a show can share a number). */
+export type Doomed = { title: string; ref: MediaRef; kind?: MediaKind };
 
 /**
  * Removes media from the library: the layer deletes, the selection ends, the
@@ -82,6 +84,11 @@ const SHEET_PATH = /^\/media\/([^/]+)\/([^/]+)\/?$/;
  * opened at its TMDB number is deleted by the identity the library holds it under,
  * which may be its TVDB one — the sheet's own `ids` hold both.
  *
+ * THE KIND IS PART OF THAT IDENTITY: deleting the film at a number while the show of the
+ * same number is open leaves the open sheet where it is. The open sheet's kind is the
+ * address's `?kind=`, else the sheet's own; the deleted medium's is the one its surface
+ * handed over, and a side that does not know it matches either kind.
+ *
  * THE ENTRY IS REPLACED, not pushed: a Back from the Médiathèque must not land on
  * the sheet of what is gone.
  *
@@ -92,12 +99,17 @@ function leaveTheSheetOf(gone: Doomed[]): void {
   const open = SHEET_PATH.exec(currentPathname() ?? "");
   if (open === null) return;
   const [provider, id] = [decodeURIComponent(open[1]), decodeURIComponent(open[2])];
-  const shown = sharedQueryClient?.getQueryCache().findAll({ queryKey: ["/api/v1/media", provider, id] })
-    .map((query) => query.state.data as { ids?: Record<string, string | number> } | null | undefined)
-    .find((sheet) => sheet?.ids !== undefined);
+  // THE KIND THE ADDRESS NAMES picks the sheet's own cache entry — its key's fourth slot — and
+  // says which medium of that number is open: the film's sheet and the show's are two sheets.
+  const addressed = mediaSearch(Object.fromEntries(new URLSearchParams(currentSearch() ?? ""))).kind;
+  const shown = sharedQueryClient?.getQueryData<{ ids?: Record<string, string | number>; kind?: string } | null>(
+    ["/api/v1/media", provider, id, addressed ?? null]);
+  const openKind = addressed ?? asMediaKind(shown?.kind) ?? undefined;
   const identities: Record<string, string>[] = [{ [provider]: id }];
   if (shown?.ids) identities.push(Object.fromEntries(Object.entries(shown.ids).map(([name, value]) => [name, String(value)])));
-  const deleted = gone.some((one) => identities.some((held) => held[one.ref.provider] === one.ref.providerId));
+  const deleted = gone.some((one) =>
+    identities.some((held) => held[one.ref.provider] === one.ref.providerId)
+    && (openKind === undefined || one.kind === undefined || one.kind === openKind));
   if (deleted) go({ to: "/media", replace: true });
 }
 

@@ -34,7 +34,7 @@ type Router = {
 /** What `go()` needs of the history — what keeps one call, one entry. */
 type RouterHistory = {
   flush: () => void;
-  location: { state: unknown; pathname?: string };
+  location: { state: unknown; pathname?: string; search?: string };
 };
 
 let router: Router | null = null;
@@ -219,4 +219,16 @@ export function currentEntryState(): unknown {
  */
 export function currentPathname(): string | undefined {
   return history?.location.pathname;
+}
+
+/**
+ * The query string the current entry is at, `?` included (empty when it has none).
+ *
+ * Read at the moment it is asked, never copied.
+ *
+ * Returns:
+ *     The search, or undefined before the shell's boot has handed the history over.
+ */
+export function currentSearch(): string | undefined {
+  return history?.location.search;
 }

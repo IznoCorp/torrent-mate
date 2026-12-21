@@ -685,7 +685,8 @@ class TestPosterOfARow:
 
     def test_a_film_is_named_by_its_tmdb_id_first(self) -> None:
         """A film with a TVDB and a TMDB id: the TMDB poster URL (the interface's MOVIE_ORDER)."""
-        assert self._row("movie", {"tvdb": 1234, "tmdb": 438631}).poster == "/api/v1/media/tmdb/438631/poster?kind=movie"
+        row = self._row("movie", {"tvdb": 1234, "tmdb": 438631})
+        assert row.poster == "/api/v1/media/tmdb/438631/poster?kind=movie"
 
     def test_a_show_is_named_by_its_tvdb_id_first(self) -> None:
         """A show with both ids: the TVDB poster URL."""
