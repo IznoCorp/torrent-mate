@@ -26,7 +26,7 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { Chip } from "../chip";
 import { PosterArtwork } from "../poster";
 import { Icon } from "../../ui/icon";
-import { Breakable } from "../breakable";
+import { Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
 import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, sheetPoster, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
@@ -219,7 +219,9 @@ export function PanelContent({
   const avatar = descriptor.avatar && descriptor.avatar !== failedAvatar ? descriptor.avatar : null;
   const identity = (
     <>
-      <h2 className={sheetTitle()} data-part="sheet/title">{descriptor.title}</h2>
+      <h2 className={sheetTitle()} data-part="sheet/title">
+        <Breakable text={descriptor.title} at={RELEASE_SEPARATORS} />
+      </h2>
       {descriptor.subtitle ? (
         <span className="sheetsub">{descriptor.subtitle}</span>
       ) : null}
