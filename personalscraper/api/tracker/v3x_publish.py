@@ -7,11 +7,12 @@ captured, so an answer that is not understood is never taken for a refusal.
   transport of its own: the write scopes refuse a query parameter, nothing is retried, no breaker is shared with
   the searches, and no tracker health is written whatever the answer.
 * The sub-category is an id of ``GET /api/categories``, found by its name just before the sending. The wiki names
-  three (« Film », « Série TV », « Documentaire »); a library category it does not say is an issue, and a tree that
+  three (the film, series and documentary ones); a library category it does not say is an issue, and a tree that
   cannot be read, or that does not hold exactly that name, sends nothing.
 * The torrent leaves with the declaration of the right to share it (``rightsDeclared``), the medium's TMDB or IMDb
-  link (``noTmdb`` when the library holds neither), and an NFO that holds a real MediaInfo dump: the release's own
-  NFO has the main video's report appended when it holds none.
+  link (``tmdbUrl``, which the wiki says takes either), and an NFO that holds a real MediaInfo dump: the release's own
+  NFO has the main video's report appended when it holds none. A film or a series is asked a link: a medium the
+  library holds no TMDB or IMDb id of is the ``medium_unidentified`` issue, and ``noTmdb`` is never sent.
 * v3x never renames a release, so this publisher is no ``ReleaseNamer``; its drafts' body and answers are unread,
   so it is no ``DraftKeeper``. It is a ``HashAsker``: an unanswered sending is asked of ``/api/torrents/exists``.
 """
@@ -73,7 +74,7 @@ V3X_RULES: Final = PublicationRules(
 
 #: The sub-category's name, as the wiki says it, for each library category it covers.
 _FILM: Final = "Film"
-_SERIES: Final = "Série TV"
+_SERIES: Final = "Série TV"  # french-ok: the tracker's own sub-category name, matched against its API
 _DOCUMENTARY: Final = "Documentaire"
 _SUBCATEGORY_NAMES: Final = {
     ids.MOVIES: _FILM,
@@ -351,6 +352,8 @@ class V3xPublisher:
         """Return what stops a publication before v3x is asked anything."""
         found = {
             "category_unknown": publication.category not in _SUBCATEGORY_NAMES,
+            # Every sub-category v3x takes here is a film or a series, which the wiki asks a TMDB or IMDb link of.
+            "medium_unidentified": publication.tmdb_id is None and not publication.imdb_id,
             # The passkey too: without it no torrent can be announced.
             "upload_key_missing": not (self._upload_key and self._passkey),
         }
@@ -407,17 +410,15 @@ class V3xPublisher:
 
     @staticmethod
     def _medium_link(publication: Publication) -> dict[str, str]:
-        """Return the fields that say which medium it is: its TMDB or IMDb page, else the site's « not on TMDB » box.
+        """Return the field that says which medium it is: ``tmdbUrl``, its TMDB page, else its IMDb page.
 
         Args:
-            publication: The sheet's content.
+            publication: The sheet's content; it holds one of the two ids (``medium_unidentified`` otherwise).
 
         Returns:
-            ``tmdbUrl``; or ``noTmdb`` and the clean ``title`` when the library holds neither id.
+            ``tmdbUrl``, which the wiki says takes a TMDB or an IMDb link (``api-upload``).
         """
         if publication.tmdb_id is not None:
             kind = "tv" if publication.category in ids.TV_CATEGORY_IDS else "movie"
             return {"tmdbUrl": f"https://www.themoviedb.org/{kind}/{publication.tmdb_id}"}
-        if publication.imdb_id:
-            return {"tmdbUrl": f"https://www.imdb.com/title/{publication.imdb_id}/"}
-        return {"noTmdb": "true", "title": publication.title}
+        return {"tmdbUrl": f"https://www.imdb.com/title/{publication.imdb_id}/"}

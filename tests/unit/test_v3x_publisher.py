@@ -51,24 +51,32 @@ FILM = "Great.Film.2024.MULTi.VFF.1080p.BluRay.HDLight.DTS.5.1.x265-GRP"
 SHOW = "Some.Show.S02E03.FRENCH.1080p.WEB.H264-GRP"
 HASH = "0123456789abcdef0123456789abcdef01234567"
 
+
+def _name(category: str) -> str:
+    """Return the sub-category name the publisher looks a library category up by: the tracker's own."""
+    words = V3xPublisher(upload_key=None, passkey=None, event_bus=EventBus()).category_words(category)
+    assert words is not None
+    return words
+
+
 #: The tree as the wiki describes it (``{categories: [{id, name, slug, subcategories}]}``); the ids are made up.
 TREE: dict[str, Any] = {
     "categories": [
         {
             "id": 1,
-            "name": "Films & Vidéos",
-            "slug": "films-videos",
+            "name": "Video",
+            "slug": "video",
             "subcategories": [
-                {"id": 12, "name": "Film", "slug": "film"},
-                {"id": 13, "name": "Série TV", "slug": "serie-tv"},
-                {"id": 14, "name": "Documentaire", "slug": "documentaire"},
+                {"id": 12, "name": _name(CID.MOVIES), "slug": "film"},
+                {"id": 13, "name": _name(CID.TV_SHOWS), "slug": "series"},
+                {"id": 14, "name": _name(CID.MOVIES_DOCUMENTARY), "slug": "documentary"},
             ],
         },
         {
             "id": 2,
             "name": "Audio",
             "slug": "audio",
-            "subcategories": [{"id": 21, "name": "Musique", "slug": "musique"}],
+            "subcategories": [{"id": 21, "name": "Music", "slug": "music"}],
         },
     ]
 }
@@ -215,7 +223,7 @@ def test_a_film_leaves_with_the_documented_fields(http: responses.RequestsMock) 
 
 
 def test_a_series_leaves_with_its_own_sub_category_and_link(http: responses.RequestsMock) -> None:
-    """« Série TV », and TMDB's ``tv`` address."""
+    """The series sub-category, and TMDB's ``tv`` address."""
     _serve_tree(http)
     http.post(UPLOAD_URL, status=201, json={"id": "abc-2"})
 
@@ -237,16 +245,16 @@ def test_without_tmdb_the_imdb_link_is_given(http: responses.RequestsMock) -> No
     assert "noTmdb" not in fields
 
 
-def test_a_medium_with_neither_is_declared_absent_from_tmdb(http: responses.RequestsMock) -> None:
-    """The site's « not on TMDB » box lifts the link; then it asks a clean title."""
-    _serve_tree(http)
-    http.post(UPLOAD_URL, status=201, json={"id": "abc-4"})
+def test_a_medium_with_neither_id_is_an_issue_the_person_settles(http: responses.RequestsMock) -> None:
+    """The wiki asks a link for every film and series: none is made up, and ``noTmdb`` is never sent."""
+    publisher = _publisher()
+    unlinked = _publication(tmdb_id=None, imdb_id=None)
 
-    _publisher().send(_publication(tmdb_id=None, imdb_id=None))
-
-    fields, _files = _parts(http.calls[1].request)
-    assert fields["noTmdb"] == "true" and fields["title"] == FILM
-    assert "tmdbUrl" not in fields
+    assert publisher.check(replace(unlinked, torrent=None), read_rules=False) == ("medium_unidentified",)
+    assert publisher.check(replace(unlinked, torrent=None)) == ("medium_unidentified",)
+    with pytest.raises(NotSent):
+        publisher.send(unlinked)
+    assert len(http.calls) == 0
 
 
 def test_the_report_is_added_to_an_nfo_that_holds_none(http: responses.RequestsMock) -> None:
@@ -343,13 +351,16 @@ def test_a_category_the_wiki_does_not_name_is_said_without_asking_the_site(
     assert len(http.calls) == 0
 
 
-@pytest.mark.parametrize(
-    ("category", "words"),
-    [(CID.MOVIES, "Film"), (CID.TV_SHOWS, "Série TV"), (CID.MOVIES_DOCUMENTARY, "Documentaire"), (CID.THEATER, None)],
-)
-def test_a_category_is_said_in_the_site_s_own_words(category: str, words: str | None) -> None:
-    """The sheet shows the sub-category the publication would go to, or none."""
-    assert _publisher().category_words(category) == words
+def test_a_category_is_said_in_the_site_s_own_words() -> None:
+    """The sheet shows the sub-category the publication would go to, or none; animation goes with its parent."""
+    publisher = _publisher()
+    film, series, documentary = (_name(CID.MOVIES), _name(CID.TV_SHOWS), _name(CID.MOVIES_DOCUMENTARY))
+
+    assert len({film, series, documentary}) == 3
+    assert publisher.category_words(CID.MOVIES_ANIMATION) == film
+    assert publisher.category_words(CID.ANIME) == publisher.category_words(CID.TV_SHOWS_ANIMATION) == series
+    assert publisher.category_words(CID.THEATER) is None
+    assert publisher.category_words("") is None
 
 
 def test_a_check_asks_the_tree_and_a_clean_sheet_has_no_issue(http: responses.RequestsMock) -> None:

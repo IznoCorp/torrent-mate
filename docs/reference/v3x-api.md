@@ -207,11 +207,11 @@ none of it is guessed.
 | `file` | the `.torrent`, mandatory, 32 MiB at most (413 `file_too_large`) | the torrent built for the pair, named `<release>.torrent` |
 | `categoryId` | the id of a **sub-category**, mandatory; a root id is refused (400 `invalid_category`); the tree is `GET /api/categories` | read from the tree just before the sending, by the sub-category's name (§ Categories) |
 | `rightsDeclared` | `true`, mandatory (400 `rights_not_declared`) | `true`: the declaration of the right to share the content, made in the account's name; nothing leaves without the person's gesture |
-| `tmdbUrl` or `tmdbId`, and `nfo` | mandatory for a film or a series | `tmdbUrl` (`https://www.themoviedb.org/movie/<id>` or `/tv/<id>`, the wiki's example form); an IMDb link when only that is known |
-| `noTmdb` | `true` lifts the TMDB link (sport, show, amateur video); then a clean `title` and a description are given | only when the medium has neither a TMDB nor an IMDb id |
+| `tmdbUrl` or `tmdbId`, and `nfo` | mandatory for a film or a series; `api-upload` says « `tmdbUrl` (lien TMDB/IMDB) OU `tmdbId` », and `prerequis-publication` « un lien TMDB ou IMDB valide » | `tmdbUrl`: `https://www.themoviedb.org/movie/<id>` or `/tv/<id>` (the wiki's example form), else `https://www.imdb.com/title/<id>/` when the library holds only an IMDb id. A medium with neither id is the `medium_unidentified` issue: nothing is sent |
+| `noTmdb` | `true` lifts the TMDB link for content absent from TMDB: « sport, émission, vidéo amateur » (`api-upload`); then a clean `title` and a description are given | not sent: the sub-categories TorrentMate takes are a film, a series and a documentary, which carry a TMDB record. The wiki does not say whether « émission » covers the library's `tv_programs`, `standup` or `theater`, which have no documented sub-category either |
 | `nfo` | text; **for a video it must hold a real dump** (MediaInfo text, FFProbe json/xml or BDInfo), else 400 `mediainfo_required`; a name-only NFO is refused. For a pack, one episode's MediaInfo is enough | the release's own NFO, with MediaInfo's report of the main video appended when the NFO holds none; the report alone when there is no NFO |
 | `description`, `descriptionFormat` | `standard` (BBCode) or `html` (reserved to members who may); 300 000 characters at most | the sheet's BBCode, `standard` |
-| `title` | the clean displayed title; for a film or a series the TMDB reference fills it | only with `noTmdb` |
+| `title` | the clean displayed title; for a film or a series the TMDB reference fills it (`nommer-release`: « rien à mettre dans `title` pour un film/série ») | not sent |
 | `releaseName` | the release name shown when the `.torrent` carries another; empty means the torrent's own name, the default | not sent: the torrent's name is the release's |
 | `posterUrl`, `backdropUrl` | direct links; **an untrusted host refuses the whole upload** (400 `image_host_untrusted`, `field`); a film's or a series' poster comes from TMDB by itself | not sent |
 | `language` | optional; its values are not documented | not sent: the name carries the tag |
@@ -338,6 +338,8 @@ A rule the wiki does not say is not guessed; each is a gap, with what TorrentMat
 | The key scope that downloads `/torrents/<id>/download` (the wiki shows a Bearer key without naming the scope) | The upload key is used; a 401 or 403 stops the download of the site's file, which only a hash different from ours ever asks |
 | The shape of an `exists` for a sheet awaiting review or refused | Only `active` and `pending_review` count as « there » |
 | The banned teams' list (live on the site) | The site refuses the tag at upload (400, its words kept) |
+| The tracker's rule for a medium TMDB does not know (a film or a series with no TMDB or IMDb record), and for which sub-category `noTmdb` stands | `medium_unidentified`: the sheet says it and the person settles it; `noTmdb` is never sent |
+| What a TVDB-only series is for v3x (the library holds a TVDB id and no TMDB id) | `medium_unidentified`; the wiki states the TVDB id for search only |
 | The drafts' body and answers (R15) | Publish only |
 | How long a review takes, and how its decision is announced | Nothing is followed from the API |
 
