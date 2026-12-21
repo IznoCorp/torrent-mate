@@ -1177,3 +1177,41 @@ def test_watch_now_help(tmp_path: Path) -> None:
         result = runner.invoke(app, ["watch-now", "--help"])
 
     assert result.exit_code == 0, f"watch-now --help failed:\n{result.output}"
+
+
+# ---------------------------------------------------------------------------
+# 16.  A followed torrent deferred on staging space reaches the operator
+# ---------------------------------------------------------------------------
+
+
+def test_followed_space_deferral_is_alerted_from_the_loop(tmp_path: Path) -> None:
+    """The cycle hands its deferral snapshot, the store and the config to the alert pass."""
+    from personalscraper.acquire.watcher import WatcherInput
+    from personalscraper.commands.watch import watch
+
+    h = "9a7768ead1e5" + "0" * 28
+    inp = WatcherInput(
+        completed_hashes=frozenset({h}),
+        ingested_hashes=frozenset(),
+        seed_pure_hashes=frozenset(),
+        sentinel_present=False,
+        pipeline_lock_held=False,
+        now=0.0,
+        deferred_hashes=frozenset({h}),
+    )
+    fake_app = _make_fake_app_context()
+    ctx = _make_ctx(tmp_path, enabled=True)
+
+    with (
+        _WatchPatches(fake_app, is_lock_held=False) as p,
+        patch("personalscraper.commands.watch._poll", return_value=(inp, {h: "insufficient_space"})),
+        patch("personalscraper.commands.watch._alert_followed_space_deferrals") as alert,
+    ):
+        p.set_single_cycle()
+
+        watch(ctx)
+
+    alert.assert_called_once()
+    assert alert.call_args.args[0] == {h: "insufficient_space"}
+    assert alert.call_args.kwargs["store"] is fake_app.acquire.store
+    assert alert.call_args.kwargs["config"] is ctx.obj.config

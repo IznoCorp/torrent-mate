@@ -22,7 +22,9 @@ each extracted into module-level, independently testable units:
 from __future__ import annotations
 
 import dataclasses
+import html
 import json
+import shutil
 import signal
 import subprocess
 import sys
@@ -33,6 +35,7 @@ from typing import TYPE_CHECKING
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.acquire._provenance_store import journey_release_name
 from personalscraper.acquire.watcher import (
     WatcherDecision,
     WatcherInput,
@@ -44,7 +47,7 @@ from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import _build_app_context, handle_cli_errors
 from personalscraper.core.tags import SEED_PURE
-from personalscraper.ingest.deferral import classify_deferrals, deferral_probe_dirs
+from personalscraper.ingest.deferral import REASON_INSUFFICIENT_SPACE, classify_deferrals, deferral_probe_dirs
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.lock import is_lock_held
 from personalscraper.logger import get_logger
@@ -52,9 +55,13 @@ from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._provenance_store import ProvenanceRow
+    from personalscraper.api.notify._contracts import Notifier
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+    from personalscraper.core.app_context import AppContext
 
 log = get_logger(__name__)
 
@@ -356,6 +363,126 @@ def _poll_deferrals(
         )
         last_deferred = deferred
     return deferred, last_deferred
+
+
+_GIB = 1024**3
+
+
+def _build_space_alert_notifier(app_context: AppContext, settings: Settings) -> Notifier | None:
+    """Build the Telegram notifier the watcher alerts through, or ``None`` without credentials.
+
+    The pipeline wires the same notifier for its own alerts; the watcher daemon is a
+    separate process and never had one. Fail-soft: an alert channel is never a boot
+    blocker for the daemon.
+
+    Args:
+        app_context: The daemon's app context (its event bus carries the transport's call reports).
+        settings: The application settings (Telegram token and chat id).
+
+    Returns:
+        The notifier, or ``None`` when Telegram is not configured or cannot be built.
+    """
+    try:
+        from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415
+        from personalscraper.api.transport._http import HttpTransport  # noqa: PLC0415
+
+        if not TelegramNotifier.is_configured(settings):
+            return None
+        transport = HttpTransport(
+            TelegramNotifier.policy(settings.telegram_bot_token),
+            event_bus=app_context.event_bus,
+        )
+        return TelegramNotifier(transport, settings.telegram_chat_id)
+    except Exception:
+        log.warning("watcher_notifier_init_failed", exc_info=True)
+        return None
+
+
+def _followed_item_label(row: ProvenanceRow) -> str:
+    """Name what a followed journey holds for the operator: ``S03E04``, ``S03``, or ``movie``.
+
+    Args:
+        row: The journey's ``staging_provenance`` row.
+
+    Returns:
+        A short label, empty when the row carries no usable identity.
+    """
+    if row.kind == "episode" and row.season is not None and row.episode is not None:
+        return f"S{row.season:02d}E{row.episode:02d}"
+    if row.kind == "season" and row.season is not None:
+        return f"S{row.season:02d}"
+    return row.kind or ""
+
+
+def _alert_followed_space_deferrals(
+    deferred: dict[str, str],
+    *,
+    store: AcquireStore | None,
+    notifier: Notifier | None,
+    ingest_dir: Path | None,
+    config: Config,
+    alerted: set[str],
+) -> None:
+    """Tell the operator, once per torrent, that a FOLLOWED download waits for staging space.
+
+    A completed torrent that ingest would skip on ``insufficient_space`` waits in the
+    deferral list with no one told: on prod (2026-12-18) the staging SSD sat at 31 GiB
+    free against a 20 GiB minimum and followed episodes waited 5.5 to 10.7 hours, the
+    only trace a ``watcher_deferred_changed`` log line. Only torrents with a
+    ``staging_provenance`` row (a follow-driven grab) are announced: a game or an app
+    parked in the same list is not the operator's follow. NOTHING is deleted or moved
+    here — the alert only reports the figures.
+
+    Fail-soft and at most ONE attempt per torrent (*alerted* is the caller's memo): a
+    refusing channel must neither spam nor hold the poll loop cycle after cycle.
+
+    Args:
+        deferred: This cycle's deferral snapshot (info-hash → reason).
+        store: The acquisition store (its ``provenance`` sub-store names the follows), or ``None``.
+        notifier: The operator's notifier, or ``None`` (the pass then only logs).
+        ingest_dir: The staging ingest dir whose free space is reported, or ``None``.
+        config: The typed configuration (``thresholds.min_free_space_staging_gb`` is reported).
+        alerted: Hashes already announced; mutated in place.
+    """
+    if store is None or ingest_dir is None:
+        return
+    for info_hash, reason in deferred.items():
+        if reason != REASON_INSUFFICIENT_SPACE or info_hash in alerted:
+            continue
+        try:
+            row = store.provenance.by_hash(info_hash)
+        except Exception:  # noqa: BLE001 — advisory: a lookup error never breaks the watch
+            log.warning("watcher_followed_space_lookup_failed", info_hash=info_hash[:12], exc_info=True)
+            continue
+        if row is None:
+            continue
+        alerted.add(info_hash)
+        min_free_gb = config.thresholds.min_free_space_staging_gb
+        try:
+            free_gib = shutil.disk_usage(ingest_dir).free / _GIB
+        except OSError:
+            free_gib = None
+        name = journey_release_name(row) or info_hash[:12]
+        label = _followed_item_label(row)
+        log.warning(
+            "watcher_followed_deferred_space",
+            info_hash=info_hash[:12],
+            release=name,
+            item=label,
+            free_gib=None if free_gib is None else round(free_gib, 1),
+            min_free_gib=min_free_gb,
+        )
+        if notifier is None:
+            continue
+        free_text = "unreadable" if free_gib is None else f"{free_gib:.1f} GiB"
+        message = (
+            f"💾 <b>Followed download waiting for staging space</b>\n"
+            f"<b>{html.escape(name)}</b>{f' ({html.escape(label)})' if label else ''} is complete "
+            f"but cannot be ingested: staging has {free_text} free, the minimum is {min_free_gb} GiB. "
+            f"Nothing was moved or deleted; free space on the staging disk and it goes through."
+        )
+        if not notifier.send(message):
+            log.warning("watcher_followed_space_alert_failed", info_hash=info_hash[:12])
 
 
 def _poll(
@@ -713,6 +840,10 @@ def watch(ctx: typer.Context) -> None:
     # the daemon lifetime) + last snapshot for change-only logging.
     deferral_dirs, deferral_ingest_dir = _resolve_deferral_dirs(config)
     last_deferred: dict[str, str] = {}
+    # Followed torrents already announced as waiting for staging space (once per torrent,
+    # in memory: a daemon restart announces a still-waiting one once more).
+    space_alerted: set[str] = set()
+    space_notifier = _build_space_alert_notifier(app_context, settings)
 
     try:
         while not _shutdown_requested:
@@ -738,6 +869,17 @@ def watch(ctx: typer.Context) -> None:
             if inp is None:
                 _interruptible_sleep(config.watch.poll_interval_s)
                 continue
+
+            # ALERT — a followed download parked on staging space is told to the operator
+            # once (fail-soft; never deletes or moves anything).
+            _alert_followed_space_deferrals(
+                last_deferred,
+                store=store,
+                notifier=space_notifier,
+                ingest_dir=deferral_ingest_dir,
+                config=config,
+                alerted=space_alerted,
+            )
 
             # DECIDE — consult the (pure) decision engine.
             out = svc.evaluate(inp, state)
