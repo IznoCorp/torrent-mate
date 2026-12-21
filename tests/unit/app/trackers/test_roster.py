@@ -187,6 +187,17 @@ def test_figures_win_over_a_stale_refusal(test_config: Config, stores: Stores) -
     assert trackers["c411"].ratio_unknown_reason is None
 
 
+def test_figures_win_over_a_switch_off(test_config: Config, stores: Stores) -> None:
+    """A tracker switched off after its ratio was read keeps the figures the card shows: no reason to give."""
+    stores.seeding.tracker_observations.append(_observation("c411", NOW, 1.5))
+    stores.seeding.tracker_health.disable("c411", "identifierRefused", "refused", NOW)
+
+    tracker = _read(config_with(test_config), stores)["c411"]
+
+    assert tracker.disabled is not None
+    assert tracker.ratio_unknown_reason is None
+
+
 @pytest.mark.parametrize("refusal", [None, "scope"])
 def test_a_tracker_that_publishes_no_account_statistics_says_so_even_switched_off(
     test_config: Config, stores: Stores, refusal: str | None
