@@ -8590,7 +8590,7 @@
               "show",
               null
             ],
-            "description": "whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for (row 106)"
+            "description": "whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for, whose name names no season or episode (row 106). A release naming a season or an episode, and a medium opened in the show directory, is a show even when its folder has left the staging (row 529)"
           },
           "withoutPoster": {
             "type": "boolean",
@@ -13165,6 +13165,10 @@
               "null"
             ],
             "description": "for `superseded`, the release line of the file in place"
+          },
+          "folderGone": {
+            "type": "boolean",
+            "description": "for `files_absent`, served when true: the medium's staging folder left the disk, which says nothing of the torrent's content in the client; absent when its content left the client's disk"
           }
         },
         "required": [
