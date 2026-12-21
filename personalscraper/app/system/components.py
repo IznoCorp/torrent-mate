@@ -187,11 +187,13 @@ class ComponentWatch:
             return Component(kind, component_id, None, None, now)
         state = None if before is None else before.state
         since = None if before is None else before.since
+        in_a_row = before is not None and now - before.checked_at <= _IN_A_ROW_INTERVALS * every_s
         if answering:
-            if state is not ComponentState.REACHABLE:
+            # A look long after the last one means the watch was stopped (a reboot, a restart): what
+            # answers now came up since, whatever the last look before the stop saw.
+            if state is not ComponentState.REACHABLE or not in_a_row:
                 since = now
             return Component(kind, component_id, ComponentState.REACHABLE, since, now)
-        in_a_row = before is not None and now - before.checked_at <= _IN_A_ROW_INTERVALS * every_s
         failures = before.failures + 1 if before is not None and in_a_row else 1
         if state is not ComponentState.OFFLINE and before is not None and failures >= _FAILED_LOOKS_FOR_OFFLINE:
             # Offline since the first of the failed looks: the row's own ``checked_at``.

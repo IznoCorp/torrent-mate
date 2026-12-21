@@ -330,6 +330,10 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                 "qbittorrentapi": {"level": "DEBUG" if verbose else "INFO"},
                 "httpcore": {"level": "DEBUG" if verbose else "WARNING"},
                 "httpx": {"level": "DEBUG" if verbose else "WARNING"},
+                # websockets logs every handshake header at DEBUG, the session
+                # cookie included, as free text redact_secrets cannot see: it
+                # stays at WARNING even under --verbose.
+                "websockets": {"level": "WARNING"},
                 # enzyme mislabels a benign condition (an unrecognised/vendor
                 # EBML element id while parsing an MKV — parsing continues
                 # normally) as logger.error(), its only call above WARNING.

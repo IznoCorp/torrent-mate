@@ -299,7 +299,7 @@ def delete_media_folder(
 
 
 def remove_items(
-    db_path: Path, item_ids: Sequence[ItemId], *, journal: DestructionPort, actor: str, reason: str
+    db_path: Path, item_ids: Sequence[ItemId], *, journal: DestructionPort | None, actor: str, reason: str
 ) -> int:
     """Remove index rows (their releases, files, seasons and episodes by cascade), tombstoned and journaled.
 
@@ -307,10 +307,15 @@ def remove_items(
     rows (``record_destruction(op="delete", path="index:media_item/<id>")``) are written
     after it commits, through the journal's own connection, and never raise.
 
+    The index row's own line (``index:media_item/<id>``, an id each re-index reuses) names
+    nothing: a caller that already journaled the folders it deleted, which name the medium,
+    passes no journal so the deletion is one line, not two.
+
     Args:
         db_path: Path of ``library.db``.
         item_ids: The ``media_item`` rows to remove.
-        journal: The destructive journal, given by the composition root, that records it.
+        journal: The destructive journal, given by the composition root, that records it;
+            ``None`` when the rows' removal is already traced by the folders' own lines.
         actor: Who deletes, written to the journal (``web:<account id>``).
         reason: The tombstones' ``deleted_item.reason``.
 
@@ -340,7 +345,8 @@ def remove_items(
             conn.execute("ROLLBACK")
             raise
     for item_id in removed:
-        journal.record(op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
+        if journal is not None:
+            journal.record(op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
         log.info("app.library.delete_row_removed", item_id=item_id, actor=actor)
     return len(removed)
 
