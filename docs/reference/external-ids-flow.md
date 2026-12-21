@@ -72,7 +72,7 @@ added. A rating-provider failure never aborts a scrape. Per family, an id is dro
 consulted and did not confirm it (rejected, or errored: `xref_validate_id_rejected`, `xref_validate_id_failed`), and kept
 unvalidated when no facade is wired (`xref_no_client_for_family`) so that OMDb not being provisioned never empties an NFO.
 
-A movie follows the same shape with TMDB as the canonical family (`MovieService._apply_external_ids`). When the canonical
+A movie follows the same shape with TMDB as the canonical family (`MovieServiceMixin._apply_movie_external_ids`). When the canonical
 provider of a show is TMDB (TVDB unavailable), the roles of the canonical and the cross-referenced family swap, and the
 NFO writer flags the default `<uniqueid>` from `canonical_provider`.
 
