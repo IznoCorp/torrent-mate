@@ -136,7 +136,7 @@ export function MediaDetails({
             </button>
             ) : null}{" "}
             {remove && removalRef !== null ? (
-            <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-part="sheet/action" data-tone="danger" data-del={title} data-del-ref={refKey(removalRef)}>
+            <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-part="sheet/action" data-tone="danger" data-del={title} data-del-ref={refKey(removalRef)} data-del-kind={isFilm ? "movie" : "show"}>
               <Icon paths={icons.trash} />
               {t("screens.media.delete")}
             </button>

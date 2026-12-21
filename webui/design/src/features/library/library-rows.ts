@@ -110,6 +110,6 @@ export function libraryRowMarkup(
   if (!heldRights().holds("library.delete")) return card;
   return swipeRowMarkup(
     card,
-    `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="del" data-del="${escapeHtml(row.title)}"${key === undefined ? "" : ` data-del-ref="${escapeHtml(key)}"`}>${svgIcon(reference.icons.trash)}${removeLabel}</button>`,
+    `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="del" data-del="${escapeHtml(row.title)}"${key === undefined ? "" : ` data-del-ref="${escapeHtml(key)}"`}${row.kind === "movie" || row.kind === "show" ? ` data-del-kind="${row.kind}"` : ""}>${svgIcon(reference.icons.trash)}${removeLabel}</button>`,
   );
 }

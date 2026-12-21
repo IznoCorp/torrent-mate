@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.library.facts import refuse_not_found
-from personalscraper.app.library.identity import Provider, ref_key
+from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.app.supervisor.service import RunAsked, RunService
 from personalscraper.core.identity import ItemId, MediaRef
@@ -57,7 +57,7 @@ class LibraryRescrape:
         self._runs = runs
 
     @requires("rescrapeMedia")
-    def request_rescrape(self, actor: Actor, ref: MediaRef) -> RescrapeAccepted:
+    def request_rescrape(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> RescrapeAccepted:
         """Rescrape one medium: a queued request per holding row with live files.
 
         One rescrape request is asked per holding row with live files (a duplicate with
@@ -67,19 +67,20 @@ class LibraryRescrape:
         Args:
             actor: Who asks; authorised by ``@requires`` (``library.rescrape``).
             ref: The medium, by the one id the wire names.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it: only a row of that kind is rescraped.
 
         Returns:
             The acceptance, naming the lowest holding row's request; queued when any of
             the requests still waits.
 
         Raises:
-            AppNotFound: ``media.not_found`` when no row holding the id has a live file.
+            AppNotFound: ``media.not_found`` when no row holding the id (as that kind) has a live file.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
         provider, provider_id = ref_key(ref)
         with open_reader(self._index) as reader:
-            holders, folders = held_of(reader, ref)
+            holders, folders = held_of(reader, ref, kind)
         live = sorted(row.item_id for row in holders if row.item_id in folders)
         if not live:
             raise refuse_not_found(provider.value)

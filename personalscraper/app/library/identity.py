@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
 from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.core.identity import MediaRef
+
+#: What a medium is. TMDB (and TVDB) number films and shows apart, so ``tmdb/53565`` names a film AND a TV
+#: show: the kind is part of what identifies a medium wherever an address can be read either way.
+MediaKind = Literal["movie", "show"]
 
 _NUMERIC_ID: Final[re.Pattern[str]] = re.compile(r"[1-9][0-9]*")
 _IMDB_ID: Final[re.Pattern[str]] = re.compile(r"tt[0-9]+")

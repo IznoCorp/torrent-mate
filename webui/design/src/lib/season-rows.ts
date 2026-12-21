@@ -4,6 +4,7 @@
 // follow panel — and features never import each other. Written once here, so
 // the key, the projection and the arithmetic are the same object on both
 // surfaces rather than two copies that part company on the first change (§13).
+import { mediaReadPath, type MediaKind } from "./held-identity";
 import { read } from "./query-client";
 import { followKeyOfTitle, followSegment } from "./follow-key";
 import type { components } from "../contract/types";
@@ -29,14 +30,15 @@ export type SeasonsAnswer = {
  *
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
+ * @param kind What the address says the medium is, when it says: a film and a show can share one number.
  * @returns The query's key and function.
  */
-export function seasonsQuery(provider: string, identifier: string) {
+export function seasonsQuery(provider: string, identifier: string, kind?: MediaKind | null) {
   return {
-    queryKey: ["/api/v1/media", provider, identifier, "seasons"] as const,
+    queryKey: ["/api/v1/media", provider, identifier, kind ?? null, "seasons"] as const,
     queryFn: async (): Promise<SeasonsAnswer> => {
       const answered = await read<Record<string, unknown>>(
-        `/api/v1/media/${encodeURIComponent(provider)}/${encodeURIComponent(identifier)}/seasons`);
+        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "seasons"));
       // The catalogue is the sheet's own, so it wears the sheet's names — the
       // contract's.
       return {

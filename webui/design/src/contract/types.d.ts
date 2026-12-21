@@ -376,7 +376,7 @@ export interface paths {
         };
         /**
          * One media sheet, by its provider identity
-         * @description For ANY provider identity, not only a medium the library holds: a resolution candidate's poster opens its sheet (B-578), so the backend answers a sheet from the provider for an identifier it has never stored, owned false. Refused 404 `media.not_found` when the provider does not know the id, 503 `provider.unavailable` when the provider does not answer. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
+         * @description For ANY provider identity, not only a medium the library holds: a resolution candidate's poster opens its sheet (B-578), so the backend answers a sheet from the provider for an identifier it has never stored, owned false. TMDB and TVDB number films and shows apart, so an identifier can name both: `?kind=movie|show` says which (B-533, D14); the path stays DOIT-11's stable identity and the kind is a query beside it. Refused 404 `media.not_found` when the provider does not know the id, 503 `provider.unavailable` when the provider does not answer. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
          */
         get: operations["readMediaSheet"];
         put?: never;
@@ -2537,7 +2537,7 @@ export interface components {
             seasons?: components["schemas"]["SeasonSummary"][];
             /** @description the TMDB television identifier, on the eleven sheets that carry one — a string, as the fixture holds it */
             tmdbTelevisionId?: string;
-            /** @description the poster's address: the provider's image URL (TMDB or TVDB artwork); else, when the library folder holds the poster, the address of `readMediaPoster` for this medium (`/api/v1/media/{provider}/{providerId}/poster`); else null. The maquette's mock layer answers its own build-local copies of the same pictures in their place. */
+            /** @description the poster's address: the provider's image URL (TMDB or TVDB artwork); else, when the library folder holds the poster, the address of `readMediaPoster` for this medium (`/api/v1/media/{provider}/{providerId}/poster?kind={kind}`, the kind being the medium's own: a film and a show can share a number); else null. The maquette's mock layer answers its own build-local copies of the same pictures in their place. */
             poster?: string | null;
             /** @description the poster at gallery definition: the provider's image URL, or null — the same as `poster` */
             posterHighDefinition?: string | null;
@@ -3458,7 +3458,7 @@ export interface components {
          *     - `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`
          *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
          *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
-         *     - `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`
+         *     - `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>?kind=<kind>`
          *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
@@ -4386,7 +4386,10 @@ export interface operations {
     };
     readMediaSheet: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it. */
+                kind?: "movie" | "show";
+            };
             header?: never;
             path: {
                 /** @description the provider the identifier belongs to */
@@ -4418,7 +4421,10 @@ export interface operations {
     };
     readMediaSeasons: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it. */
+                kind?: "movie" | "show";
+            };
             header?: never;
             path: {
                 /** @description the provider the identifier belongs to */
@@ -4460,7 +4466,10 @@ export interface operations {
     };
     readMediaPoster: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it. */
+                kind?: "movie" | "show";
+            };
             header?: never;
             path: {
                 /** @description the provider the identifier belongs to */
@@ -4492,7 +4501,10 @@ export interface operations {
     };
     readMediaCrossSeed: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it. */
+                kind?: "movie" | "show";
+            };
             header?: never;
             path: {
                 /** @description the provider the identifier belongs to */
@@ -4523,7 +4535,10 @@ export interface operations {
     };
     rescrapeMedia: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description what the medium is. A film and a show can share one provider number (`tmdb/53565` names a film AND a TV show), so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film (an address that carries none). Every card the interface draws carries the kind (`kind` beside `ids`), and the interface passes it. */
+                kind?: "movie" | "show";
+            };
             header?: {
                 /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
