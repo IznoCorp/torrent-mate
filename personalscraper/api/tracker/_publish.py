@@ -14,7 +14,10 @@ A tracker that keeps drafts also offers :class:`DraftKeeper`, apart: one that ha
 methods, and nothing asks them. Its two writes go through
 :meth:`~personalscraper.api.transport._http.HttpTransport.json_once`.
 
-C411's is :mod:`~personalscraper.api.tracker.c411_publish`; nothing builds it yet.
+A tracker that can say whether it lists a torrent offers :class:`HashAsker`, apart too: an unanswered
+sending is asked of it by hash.
+
+C411's is :mod:`~personalscraper.api.tracker.c411_publish`, v3x's :mod:`~personalscraper.api.tracker.v3x_publish`.
 """
 
 from __future__ import annotations
@@ -221,6 +224,30 @@ class TorrentPublisher(Protocol):
         ...
 
 
+@runtime_checkable
+class HashAsker(Protocol):
+    """Capability — ask the tracker whether it lists a torrent, by its info-hash (K7 DESIGN § 2.6)."""
+
+    def ask_by_hash(self, info_hash: str) -> Published | None:
+        """Return the tracker's sheet of that torrent, ``None`` when it says it has none.
+
+        It is asked of a sending that had no answer: « it is there » makes the publication ``sent``. Anything
+        it cannot say, a refused key, a busy site or an answer not understood, is an exception and proves nothing.
+
+        Args:
+            info_hash: The 40 hexadecimal digits of the hash, in either case.
+
+        Returns:
+            What the tracker holds of it, ``None`` when it lists nothing a person could see.
+
+        Raises:
+            ValueError: The value is not an info-hash, or the answer is not understood.
+            NotSent: Nothing left.
+            Exception: The tracker did not answer, or refused.
+        """
+        ...
+
+
 @dataclass(frozen=True)
 class Draft:
     """A draft a tracker keeps.
@@ -310,6 +337,7 @@ __all__ = [
     "CategoryNamer",
     "Draft",
     "DraftKeeper",
+    "HashAsker",
     "NotSent",
     "Publication",
     "PublicationRules",
