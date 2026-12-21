@@ -106,6 +106,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipeline",
             "readMediaSheet",
             "readMediaSeasons",
+            "readMediaFiles",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),
