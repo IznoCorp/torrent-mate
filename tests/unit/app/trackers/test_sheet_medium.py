@@ -496,14 +496,14 @@ def test_two_sheet_builds_through_the_factory_ask_tmdb_once(
     assert tmdb.asked == [("tv", 1396)]
 
 
-@pytest.mark.parametrize("miss", [FakeTmdb(poster=None), FakeTmdb(fails=True)], ids=["no-poster", "down"])
+@pytest.mark.parametrize("miss", [{"poster": None}, {"fails": True}], ids=["no-poster", "down"])
 def test_a_tmdb_miss_is_asked_again_at_the_next_render(
-    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, miss: FakeTmdb
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, miss: dict[str, object]
 ) -> None:
     """Only a link found is kept: a failed call or a poster-less answer is asked again, and a later hit is read."""
     _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
     library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
-    tmdb = miss
+    tmdb = FakeTmdb(**miss)  # type: ignore[arg-type]
     reader = _posters_reader(stores, tunnels, library, tmdb)
 
     first = reader.medium_of(HASH_A)
