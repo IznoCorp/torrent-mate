@@ -55,7 +55,7 @@ secret never deactivates anything.
 | `C411_API_KEY` | c411 | Gating. Its account statistics need the key's « profile (read) » scope. |
 | `C411_PASSKEY` | c411 | Optional: the announce passkey used by the seeding consumers. |
 | `C411_UPLOAD_API_KEY` | c411 | Optional: the separate key that publishes a torrent (three scopes, fixed at creation: Torznab/RSS read, torrent upload, upload drafts read/write). Absent: nothing is published, the search works. |
-| `DRAUPNIRR_API_KEY` | draupnirr | Gating: the account's announce key, which the site also takes as the API key. It is embedded in every `.torrent` URL a search returns: never paste one. |
+| `DRAUPNIRR_API_KEY` | draupnirr | Gating: the account's announce key, which the site also takes as the API key. It is embedded in every `.torrent` URL a search returns: never paste one. The publisher sends with it (the `X-Api-Key` header) and the torrents it makes announce with it: it must be the passkey, never a `drp_` device token. |
 | `V3X_API_KEY` | v3x | Gating: a scoped API key with the `torznab` scope. The announce passkey is a different secret and authenticates nothing here. |
 | `V3X_PASSKEY` | v3x | Optional: the announce passkey, which the announce URL of a torrent made to be uploaded carries. It authenticates no API call. |
 | `V3X_UPLOAD_API_KEY` | v3x | Optional: the separate key that publishes a torrent (scope `upload`), sent as `Authorization: Bearer`. Absent: nothing is published, the search works. |

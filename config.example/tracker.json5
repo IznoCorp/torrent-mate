@@ -3,6 +3,8 @@
   // PROVIDER_CREDS (activation-gating): draupnirr → DRAUPNIRR_API_KEY — the account's
   //   announce key (profile page, settings): the site has ONE secret, sent as the Torznab
   //   `apikey=` query param. Shipped off: nothing changes until the key AND `enabled`.
+  //   Its publisher sends with that same key (header `X-Api-Key`) and the torrents it makes
+  //   announce with it: it must be the passkey, never a `drp_` device token.
   // PROVIDER_CREDS (activation-gating): v3x → V3X_API_KEY — a scoped API key (settings,
   //   integrations page) with the `torznab` scope, sent as the `apikey=` query param. The
   //   announce passkey is a DIFFERENT secret and never authenticates the API. Shipped off:
@@ -35,6 +37,7 @@
       draupnirr: {
         enabled: false,
         cross_seed: false,
+        accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {                 // fill from the site's rules, signed in
         //   target_ratio: 2.0,
         //   min_ratio: 0.4,          // wiki: floor 0.4 beyond 5 GB downloaded, while enforcement is on
