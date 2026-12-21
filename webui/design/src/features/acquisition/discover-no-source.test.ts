@@ -5,6 +5,7 @@
 // names what each source lacks — in the interface's words, from the contract's codes — to every account that
 // reads Découvrir, whatever its rights.
 import { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../lib/contract-schemas";
 import { installSuggestionsLookup, loadMoreSuggestions, suggestionsQuery } from "./queries";
@@ -60,11 +61,18 @@ describe("the empty reserve of a deck with no source", () => {
 
     const html = nothingLeftHTML();
 
-    // THE SECRET IS NAMED BY RÉGLAGES' LABEL, the one the operator finds under « Secrets et accès ».
-    expect(html).toContain("Identifiant client Trakt");
-    expect(html).toContain("Clé API OMDb");
-    expect(html).toContain("est posée, mais le fournisseur n'est pas listé");
-    expect(html).not.toContain("pour le moment");
+    // THE SECRET IS NAMED BY RÉGLAGES' LABEL, the one the operator finds under « Secrets et accès ». Every
+    // sentence is read from the interface's strings, never retyped here.
+    expect(html).toContain(i18next.t("settings.secrets.TRAKT_CLIENT_ID"));
+    expect(html).toContain(i18next.t("settings.secrets.OMDB_API_KEY"));
+    expect(html).toContain(
+      i18next.t("discover.noSourceCause.not_configured", {
+        provider: i18next.t("settings.labels.omdb"),
+        secret: i18next.t("settings.secrets.OMDB_API_KEY"),
+        interpolation: { escapeValue: false },
+      }),
+    );
+    expect(html).not.toContain(i18next.t("discover.emptyReserve"));
     expect(html).toContain('data-part="empty-state"');
     // WELL-FORMED: each line opens and closes as a paragraph, no stray list item left from an earlier shape.
     expect(html).not.toContain("</li>");
@@ -74,7 +82,7 @@ describe("the empty reserve of a deck with no source", () => {
   it("keeps the plain sentence when the layer says nothing of a missing source", () => {
     answered({ suggestions: [], nextCursor: null });
 
-    expect(nothingLeftHTML()).toContain("pour le moment");
+    expect(nothingLeftHTML()).toContain(i18next.t("discover.emptyReserve"));
   });
 
   it("escapes what the layer names, as it escapes every value it prints", () => {
