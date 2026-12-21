@@ -26,7 +26,6 @@ import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { timeOfDay } from "../../lib/clock";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
-import type { IncompleteShow } from "./types";
 import { followedAs } from "../../lib/titles";
 
 /** A medium the reader asked to remove: the title its row reads, and the identity it was drawn with. */
@@ -170,13 +169,6 @@ export function mediaNamedBy(ref: MediaRef): number {
   return Math.max(1, membershipOf(ref)?.rows ?? 1);
 }
 
-/** The incomplete show an identity names, if the index knows one. */
-function incompleteShow(ref: MediaRef): IncompleteShow | undefined {
-  return sharedQueryClient
-    ?.getQueryData<IncompleteShow[]>(libraryIncompleteQuery.queryKey)
-    ?.find((show) => String((show.ids as Record<string, string | number> | null)?.[ref.provider] ?? "") === ref.providerId);
-}
-
 /** What the files read answered for each medium, by `provider:providerId`; a medium whose read failed has none. */
 type Measured = Map<string, MediaFiles>;
 
@@ -210,14 +202,22 @@ async function measure(doomed: Doomed[]): Promise<Measured> {
 }
 
 /**
- * The video files a medium stands for: what the server measured, otherwise (a read
- * that failed) an incomplete show's owned episodes, otherwise its media.
+ * The video files a medium stands for, when the server measured every folder of it.
+ *
+ * NEVER A GUESS: a medium whose read failed, or whose folders were not all measured, has
+ * no count — not its owned episodes, not the media its identity names, not the videos of
+ * a partial answer. The dialog says it « non mesuré ».
+ *
+ * Args:
+ *     one: The medium.
+ *     measured: What the files reads answered.
+ *
+ * Returns:
+ *     The video files it holds, or null when they were not measured whole.
  */
-function filesOf(one: Doomed, measured: Measured): number {
+function filesOf(one: Doomed, measured: Measured): number | null {
   const files = measured.get(keyOf(one.ref));
-  if (files !== undefined) return files.videos.length;
-  const show = incompleteShow(one.ref);
-  return show ? show.owned : mediaNamedBy(one.ref);
+  return wholly(files) ? files.videos.length : null;
 }
 
 /** How many media a removal names. */
@@ -276,13 +276,14 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   // The follow is the acquisition's, named by title — it is stopped, never deleted.
   const followedDoomed = doomed.filter((one) => followedAs(followingNow, one.title) !== undefined);
   const followed = followedDoomed.map((one) => one.title);
-  const files = totalOf(doomed, (one) => filesOf(one, measured));
+  const counts = doomed.map((one) => filesOf(one, measured));
+  const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
   const media = totalOf(doomed, mediaOf);
   // THE FIGURES ARE TOTALS ONLY WHEN EVERY MEDIUM WAS MEASURED WHOLE. One whose read failed,
   // or whose folder could not be read, makes any sum a lower bound, and a destructive
   // confirmation states no figure it cannot stand behind: it says « non mesuré ».
   const answered = doomed.map((one) => measured.get(keyOf(one.ref)));
-  const wholeRead = answered.every(wholly);
+  const wholeRead = counts.every((count) => count !== null);
   const measuredFiles = answered.filter((answer): answer is MediaFiles => answer !== undefined);
   const videoBytes = measuredFiles.reduce((sum, one) => sum + one.videos.reduce((bytes, video) => bytes + video.sizeBytes, 0), 0);
   const sideFiles = measuredFiles.reduce((sum, one) => sum + one.sideFiles, 0);
@@ -301,9 +302,9 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
 
   const body: DialogDescriptor["body"] = [];
   if (titles.length > 1) {
-    const entries = doomed.slice(0, 4).map((one) => ({
+    const entries = doomed.slice(0, 4).map((one, index) => ({
       text: one.title,
-      value: counted(filesOf(one, measured), "fileOne", "fileMany"),
+      value: counts[index] === null ? say("unread") : counted(counts[index], "fileOne", "fileMany"),
     }));
     if (titles.length > 4)
       entries.push({ text: counted(media - shown, "otherOne", "otherMany"), value: "" });

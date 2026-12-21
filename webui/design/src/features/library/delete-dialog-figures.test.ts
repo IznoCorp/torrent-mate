@@ -13,13 +13,16 @@ import type { MediaRef } from "../../lib/membership";
 const opened: DialogDescriptor[] = [];
 /** What the files read answers, by `provider:providerId`; a missing key is a read that fails. */
 let answers: Record<string, unknown> = {};
+/** The incomplete shows the index knows, whose owned count the old fallback printed. */
+let incomplete: unknown[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   quietWhenCancelled: () => undefined,
   sharedQueryClient: {
     ensureQueryData: async () => undefined,
-    getQueryData: (key: string[]) => (key[0] === "ref" ? { rows: 1, inLibrary: true } : undefined),
+    getQueryData: (key: string[]) =>
+      key[0] === "ref" ? { rows: 1, inLibrary: true } : key[0] === "incomplete" ? incomplete : undefined,
     fetchQuery: async (query: { queryKey: string[] }) => {
       const answer = answers[`${query.queryKey[1]}:${query.queryKey[2]}`];
       if (answer === undefined) throw new Error("the files read failed");
@@ -66,6 +69,7 @@ describe("the delete confirmation's figures", () => {
   beforeEach(() => {
     opened.length = 0;
     answers = {};
+    incomplete = [];
   });
 
   it("states the size and the side files the server measured, not a multiple of the count", async () => {
@@ -111,5 +115,44 @@ describe("the delete confirmation's figures", () => {
     await openDeleteDialog([NOSFERATU]);
     expect(valueOf(say("videoFiles"))).toBe(say("unread"));
     expect(valueOf(say("metadata"))).toBe(say("unread"));
+  });
+
+  describe("the per-medium list of a selection", () => {
+    /** The value of each row of the list above « Voici exactement… », by title. */
+    function listed(): Record<string, string> {
+      const first = opened[0].body.find((block) => block.type === "manifest");
+      return Object.fromEntries((first?.type === "manifest" ? first.entries : []).map((entry) => [entry.text, entry.value ?? ""]));
+    }
+
+    const WHOLE = { videos: [{ name: "N.mkv", sizeBytes: 9 }, { name: "M.mkv", sizeBytes: 9 }], sideFiles: 1, sideBytes: 1, unread: 0 };
+
+    it("counts the files of a medium measured whole", async () => {
+      answers["tmdb:653"] = WHOLE;
+      answers["tmdb:53565"] = WHOLE;
+      await openDeleteDialog([NOSFERATU, WILLIE]);
+      expect(listed()[NOSFERATU.title]).toBe(i18next.t("verbs.library.delete.fileMany", { count: 2 }));
+    });
+
+    it("says « non mesuré » for a medium whose read failed, never a guessed count", async () => {
+      answers["tmdb:653"] = WHOLE;
+      await openDeleteDialog([NOSFERATU, WILLIE]);
+      expect(listed()[NOSFERATU.title]).toBe(i18next.t("verbs.library.delete.fileMany", { count: 2 }));
+      expect(listed()[WILLIE.title]).toBe(say("unread"));
+    });
+
+    it("says « non mesuré » rather than the owned episodes of an incomplete show whose read failed", async () => {
+      incomplete = [{ ids: { tmdb: "53565" }, owned: 7 }];
+      answers["tmdb:653"] = WHOLE;
+      await openDeleteDialog([NOSFERATU, WILLIE]);
+      expect(listed()[WILLIE.title]).toBe(say("unread"));
+    });
+
+    it("says « non mesuré » rather than the partial videos of a medium with an unmeasured folder", async () => {
+      answers["tmdb:653"] = { ...WHOLE, unread: 1 };
+      answers["tmdb:53565"] = WHOLE;
+      await openDeleteDialog([NOSFERATU, WILLIE]);
+      expect(listed()[NOSFERATU.title]).toBe(say("unread"));
+      expect(listed()[WILLIE.title]).toBe(i18next.t("verbs.library.delete.fileMany", { count: 2 }));
+    });
   });
 });
