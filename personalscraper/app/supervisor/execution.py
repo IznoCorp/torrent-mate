@@ -425,7 +425,10 @@ def rescrape_item(
     Returns:
         The exit code: 0 on success, 1 on an unreachable index, a bad combination or an unresolved item.
     """
-    from personalscraper.maintenance.rescraper import rescrape_library  # noqa: PLC0415 — patched at source by tests
+    from personalscraper.maintenance.rescraper import (  # noqa: PLC0415 — patched at source by tests
+        publish_rescrape_to_index,
+        rescrape_library,
+    )
 
     command = "library-rescrape-item"
     mode = "[bold green]" + t("cli_library.analyze.mode_live") + "[/bold green]"
@@ -473,6 +476,8 @@ def rescrape_item(
                     run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
                     journal=app_context.destruction,
                 )
+                # The index shows what the rescrape wrote as soon as it ends, not at the next pipeline run.
+                publish_rescrape_to_index(conn, config, result)
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates
                 # (item_id combined with disk/category filter).
