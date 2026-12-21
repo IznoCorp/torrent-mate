@@ -17,21 +17,25 @@ const row = (extra: object) => ({
 describe("a journal row's sentence", () => {
   it("names no episode under a film, and says the interface acted", () => {
     expect(journalRow(row({ kind: "movie" })).secondaryLine)
-      .toBe("métadonnées et visuels régénérés · depuis l'interface"); // french-ok: the rendered line
+      // french-ok: the rendered line
+      .toBe("métadonnées et visuels régénérés · depuis l'interface");
   });
 
   it("keeps « aucun épisode écrasé » for a show", () => {
     expect(journalRow(row({ kind: "show", title: "Silo (2023)", actor: "dispatch" })).secondaryLine)
-      .toBe("métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline"); // french-ok: the rendered line
+      // french-ok: the rendered line
+      .toBe("métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline");
   });
 
   it("claims no episode for a medium the index does not know", () => {
     expect(journalRow(row({ kind: null, title: null })).secondaryLine)
-      .toBe("métadonnées et visuels régénérés · depuis l'interface"); // french-ok: the rendered line
+      // french-ok: the rendered line
+      .toBe("métadonnées et visuels régénérés · depuis l'interface");
   });
 
   it("words a deletion the same whatever the kind", () => {
     expect(journalRow(row({ op: "delete", kind: "movie" })).secondaryLine)
-      .toBe("supprimé · depuis l'interface"); // french-ok: the rendered line
+      // french-ok: the rendered line
+      .toBe("supprimé · depuis l'interface");
   });
 });

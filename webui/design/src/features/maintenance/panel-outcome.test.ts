@@ -68,7 +68,8 @@ describe("a launched command's outcome", () => {
   });
 
   it("says a run that wrote nothing wrote nothing", () => {
-    expect(drawn(run({ outcome: "success", outputTail: "" }))).toContain("n'a rien écrit"); // french-ok: the rendered words
+    // french-ok: the rendered words
+    expect(drawn(run({ outcome: "success", outputTail: "" }))).toContain("n'a rien écrit");
   });
 });
 

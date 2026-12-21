@@ -122,7 +122,7 @@ def test_a_rescrape_signs_its_rows_with_the_surface_that_asked(test_config, monk
     assert [(row["op"], row["actor"]) for row in rows] == [("metadata-refresh", "web")]
 
 
-def test_a_rescrape_nobody_signed_stays_the_maintenances(test_config, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_rescrape_nobody_signed_keeps_the_maintenance_actor(test_config, monkeypatch: pytest.MonkeyPatch) -> None:
     """No surface named: the rows keep the actor the rescraper writes."""
     rows = _rescrape_with(test_config, monkeypatch)
 
