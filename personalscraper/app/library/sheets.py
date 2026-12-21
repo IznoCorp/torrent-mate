@@ -32,6 +32,7 @@ from personalscraper.app.library.facts import (
     fetch_details,
     genres_of,
     hero_of,
+    https_url,
     poster_of,
     refuse_not_found,
     status_of,
@@ -256,7 +257,7 @@ class MediaSheets:
             if key is not None:
                 episodes = self._view.episodes_at(key)
         provider_poster = poster_of(details)
-        poster_url = provider_poster or (held.poster_url if held is not None else None)
+        poster_url = provider_poster or (https_url(held.poster_url) if held is not None else None)
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)

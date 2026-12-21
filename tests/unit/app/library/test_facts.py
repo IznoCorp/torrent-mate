@@ -8,6 +8,7 @@ from personalscraper.app.library.facts import (
     MediaStatus,
     genres_of,
     hero_of,
+    https_url,
     status_of,
     trailer_key_of,
 )
@@ -70,3 +71,13 @@ def test_hero_falls_back_to_the_top_level_backdrop() -> None:
     assert hero_of(with_image) == "https://a/b.jpg"
     assert hero_of(without) == "https://a/top.jpg"
     assert hero_of(MediaDetails(provider="tmdb", provider_id="1")) is None
+
+
+def test_a_plain_http_address_is_served_over_https() -> None:
+    """Only the scheme changes; an https address, another scheme, an empty one and ``None`` are left alone."""
+    assert https_url("http://image.tmdb.org/t/p/w342/a.jpg") == "https://image.tmdb.org/t/p/w342/a.jpg"
+    assert https_url("HTTP://artworks.thetvdb.com/b.jpg") == "https://artworks.thetvdb.com/b.jpg"
+    assert https_url("https://image.tmdb.org/a.jpg") == "https://image.tmdb.org/a.jpg"
+    assert https_url("/api/v1/media/tmdb/1/poster") == "/api/v1/media/tmdb/1/poster"
+    assert https_url("") == ""
+    assert https_url(None) is None
