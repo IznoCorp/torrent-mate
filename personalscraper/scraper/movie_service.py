@@ -553,7 +553,7 @@ class MovieServiceMixin:
         # IMDb / Rotten-Tomatoes ratings into the NFO. Runs here, on the write
         # shared by the automatic scrape and the operator-forced resolve, so
         # both paths produce an identical NFO (the forced==auto invariant).
-        self._apply_external_ids(movie_data_dict, match, year)
+        self._apply_movie_external_ids(movie_data_dict, match, year)
 
         # Generate and write NFO
         try:
@@ -596,13 +596,17 @@ class MovieServiceMixin:
         result.action = "scraped"
         return result
 
-    def _apply_external_ids(
+    def _apply_movie_external_ids(
         self,
         movie_data_dict: dict[str, Any],
         match: "MatchResult",
         year: int | None,
     ) -> None:
         """Fold the Q5=B external-ids pass result into ``movie_data_dict`` in place.
+
+        Named apart from ``TvServiceWriteMixin._apply_external_ids``: ``Scraper`` composes both
+        mixins, and a shared name made the movie pass (TMDB hard-wired canonical) answer the TV
+        write, so a TVDB-canonical show's TMDB id was never validated.
 
         Movies are TMDB-canonical, so ``tmdb`` is never re-validated or dropped;
         the only non-canonical family is the IMDb id carried in TMDb's
