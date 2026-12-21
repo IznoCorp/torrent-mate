@@ -87,7 +87,7 @@ export type MediumCard = {
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
-  closure?: { reason: string; at: number; winner: string | null } | null;
+  closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean } | null;
 };
 
 /** The foot a section offers for its own action. */

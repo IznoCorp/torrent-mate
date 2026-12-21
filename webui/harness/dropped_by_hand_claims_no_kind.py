@@ -1,13 +1,15 @@
-"""R-row147b — the sheet of a release dropped by hand does not claim a series (row 147).
+"""R-row147b — the sheet of a release dropped by hand claims no kind (rows 147 and 529).
 
-The real v1 server serves `kind: null` for a folder dropped in the ingest directory: nothing says what
-it is. The sheet of that card drew « Série · — épisodes » and « Aucune donnée de saison connue pour cette
-série… » — two claims nothing made (report-142's capture, `sheet-1-*.png`). A release whose kind nothing
-says draws as a film: no series word, no fraction, no seasons note.
+The real v1 server serves `kind: null` for a folder dropped in the ingest directory whose name and
+directory say nothing: nothing says what it is. The sheet of that card drew « Série · — épisodes » and
+« Aucune donnée de saison connue pour cette série… » — two claims nothing made (report-142's capture,
+`sheet-1-*.png`). Row 147 drew it as a film instead; row 529 withdrew that too, because « Film » was
+still a claim nothing made (a season pack was labelled « Film »). A release whose kind nothing says draws
+no kind word at all, no fraction and no seasons note: the sheet still draws no seasons, as a film does.
 
 WHAT IS READ, on `acq-card-dropped-by-hand` (the mock world's posed release, `kind: null`, no identity),
-at both widths: the card's body is tapped, and the sheet it opens must say « Film » in its meta line and
-carry none of the two series claims. The card is tapped as an operator taps it, so the panel is the one
+at both widths: the card's body is tapped, and the sheet it opens must say neither « Film » nor « Série »
+and carry none of the series claims. The card is tapped as an operator taps it, so the panel is the one
 the delegation opens, never one the rule builds.
 """
 import asyncio
@@ -30,7 +32,7 @@ READ = """() => {
 
 
 async def main():
-    journal = Journal("R-row147b — the sheet of a release dropped by hand does not claim a series")
+    journal = Journal("R-row147b — the sheet of a release dropped by hand claims no kind")
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel=browser_channel(), args=chrome_launch_args())
         errors = []
@@ -44,7 +46,8 @@ async def main():
             await ready(page)
             read = await page.evaluate(READ)
             journal.check(f"{name}: the card opens its sheet", read["open"], read["text"][:120])
-            journal.check(f"{name}: the sheet says « {FOLLOW['film']} »", FOLLOW["film"] in read["text"], read["text"][:160])
+            journal.check(f"{name}: the sheet does not say « {FOLLOW['film']} »", FOLLOW["film"] not in read["text"],
+                          read["text"][:160])
             journal.check(f"{name}: the sheet does not say « {FOLLOW['series']} »",
                           f"{FOLLOW['series']} ·" not in read["text"] and not read["text"].startswith(FOLLOW["series"]),
                           read["text"][:160])

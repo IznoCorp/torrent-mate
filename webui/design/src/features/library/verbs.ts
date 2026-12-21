@@ -25,6 +25,7 @@ import { panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { mediaNamedBy, openDeleteDialog, type Doomed } from "./delete-dialog";
 import { refOfKey } from "../../lib/membership";
+import { asMediaKind } from "../../lib/held-identity";
 import { sortWays } from "./sorting";
 import { closeThenApply } from "../../ui/pill-select";
 
@@ -116,5 +117,6 @@ registerVerb("del", (title, element) => {
   const ref = refOfKey(element.dataset.delRef);
   if (ref === null) return;
   panel.close();
-  openDeleteDialog([{ title, ref }]);
+  // THE KIND THE ROW OR THE SHEET WAS DRAWN WITH: a film and a show can share a number (row 533).
+  openDeleteDialog([{ title, ref, kind: asMediaKind(element.dataset.delKind) ?? undefined }]);
 });

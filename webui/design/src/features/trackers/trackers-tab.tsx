@@ -66,6 +66,17 @@ export function failureSentence(tracker: Tracker): string | null {
 }
 
 /**
+ * Why a tracker's ratio is unknown, in the operator's words (DOIT-2: every « nothing » has its reason shown).
+ *
+ * @param tracker The tracker, as its own answer carries it.
+ * @returns The sentence, or null when its ratio is known.
+ */
+export function ratioReasonWords(tracker: Pick<Tracker, "ratioUnknownReason">): string | null {
+  const reason = tracker.ratioUnknownReason;
+  return reason === null ? null : i18next.t(`screens.trackers.ratioUnknownReasons.${reason}`);
+}
+
+/**
  * The chips one row wears — the row and the legend read this one derivation.
  *
  * @param tracker The tracker, as its own answer carries it.
@@ -152,6 +163,11 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
         <span className={factValue()} data-part="trackers/ratio">
           {ratio === null ? t("screens.trackers.ratioUnknown") : t("screens.trackers.ratio", { ratio: written(ratio, 2) })}
         </span>
+        {tracker.ratioUnknownReason === null ? null : (
+          <span className={factDetail()} data-part="trackers/ratio-reason" data-reason={tracker.ratioUnknownReason}>
+            {ratioReasonWords(tracker)}
+          </span>
+        )}
         {isOn(tracker) && trend !== null ? (
           <span className={factDetail()} data-part="trackers/trend">
             {t("screens.trackers.trend", { trend: t(`screens.trackers.trends.${trend}`) })}

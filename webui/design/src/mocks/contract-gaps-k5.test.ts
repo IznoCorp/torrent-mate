@@ -201,10 +201,32 @@ describe("an account the engine cannot read is UNKNOWN, never a zero (K5-G6)", (
     expect(trackers.some((tracker) => tracker.figures !== null)).toBe(true);
   });
 
+  it("says why a ratio is unknown, and says nothing of a known one (row 535, DOIT-2)", () => {
+    expect(SCHEMAS.Tracker.required).toContain("ratioUnknownReason");
+    expect(SCHEMAS.Tracker.properties.ratioUnknownReason.enum).toEqual([
+      "notPublished", "keyLacksScope", "keyRefused", "unreachable", "error", "switchedOff", "notReadYet", null,
+    ]);
+    const trackers = call("GET", "/trackers").payload as any[];
+    for (const tracker of trackers) {
+      const unknown = tracker.figures === null || (tracker.figures.ratio === null && !tracker.figures.ratioInfinite);
+      expect(tracker.ratioUnknownReason === null, tracker.name).toBe(!unknown);
+    }
+  });
+
+  it("serves the reason a state posed, until a measure lands", () => {
+    trackerDials.poseRatioUnknown("c411", "keyLacksScope");
+    const posed = (call("GET", "/trackers").payload as any[]).find((tracker) => tracker.name === "c411");
+    expect(posed).toMatchObject({ figures: null, trend: null, ratioUnknownReason: "keyLacksScope" });
+    trackerDials.poseTrackerRatio("c411", 1.1);
+    const measured = (call("GET", "/trackers").payload as any[]).find((tracker) => tracker.name === "c411");
+    expect(measured.ratioUnknownReason).toBeNull();
+  });
+
   it("gives an UNKNOWN account figures when a measure lands, never before", () => {
     const unknown = (call("GET", "/trackers").payload as any[]).find((tracker) => tracker.figures === null)!;
     trackerDials.poseTrackerRatio(unknown.name, 1.5);
     const measured = (call("GET", "/trackers").payload as any[]).find((tracker) => tracker.name === unknown.name);
     expect(measured.figures).toMatchObject({ ratio: 1.5, ratioInfinite: false });
+    expect(measured.ratioUnknownReason).toBeNull();
   });
 });

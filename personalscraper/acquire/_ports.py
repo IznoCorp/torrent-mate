@@ -881,6 +881,10 @@ class TrackerHealthSubStore(Protocol):
         """Record a failed call: unreachable when unanswered, one more refusal when *kind* is ``"auth"``."""
         ...
 
+    def record_stats_refusal(self, tracker: str, at: int, kind: str | None) -> None:
+        """Record what the last account read came to: the kind it failed with, ``None`` when it gave figures."""
+        ...
+
     def disable(self, tracker: str, reason: TrackerDisabledReason, message: str, at: int) -> bool:
         """Switch the tracker off for a failure; ``True`` when this call did it, ``False`` when already off."""
         ...

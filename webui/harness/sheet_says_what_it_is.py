@@ -27,7 +27,9 @@ STATES = ("mediasheet-movie", "mediasheet-series", "mediasheet-no-trailer", "med
 READ = """(words) => {
   const screen = document.querySelector('[data-part="screen"][data-open][data-key^="mediaSheet:"]');
   const [, , provider, id] = location.pathname.split('/');
-  const sheet = window.__queries.getQueryData(['/api/v1/media', provider, decodeURIComponent(id ?? '')]) ?? null;
+  // THE KIND THE ADDRESS NAMES is the key's fourth element (row 533): null when it names none.
+  const kind = new URLSearchParams(location.search).get('kind');
+  const sheet = window.__queries.getQueryData(['/api/v1/media', provider, decodeURIComponent(id ?? ''), kind]) ?? null;
   const text = (node) => node?.textContent.replace(/\\s+/g, ' ').trim() ?? null;
   const synopsisHeading = [...(screen?.querySelectorAll('[data-part="heading"]') ?? [])]
     .find((heading) => heading.textContent.trim() === words.synopsis);

@@ -21,6 +21,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.library.identity import MediaKind
     from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedOrigin, MediaCrossSeedRead
     from personalscraper.app.trackers.model import BrokenObligation, Tracker
@@ -155,12 +156,16 @@ class DownloadService:
         return self._obligations.read()
 
     @requires("readMediaCrossSeed")
-    def read_media_cross_seed(self, actor: Actor, ref: MediaRef) -> tuple[MediaCrossSeedOrigin, ...]:
+    def read_media_cross_seed(
+        self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None
+    ) -> tuple[MediaCrossSeedOrigin, ...]:
         """Read the cross-seed of a medium's torrents.
 
         Args:
             actor: Who asks; needs ``trackers.view``.
             ref: The medium, by the id it is asked with.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it: a torrent known to carry the other
+                kind of medium under that id is not this medium's.
 
         Returns:
             Its origin torrents in the client with their pairs; empty when it has none.
@@ -168,7 +173,7 @@ class DownloadService:
         Raises:
             AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
         """
-        origins = self._media_cross_seed.read(ref)
+        origins = self._media_cross_seed.read(ref, kind)
         if origins is None:
             raise client_unavailable()
         return origins

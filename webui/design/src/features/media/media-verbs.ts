@@ -22,7 +22,7 @@
 //
 // THE ENGINE LOST A BRANCH BY IT (D5). The `data-rescrape` branch of
 // `engine/legacy.js@c0a5062ac` was deleted, not duplicated.
-import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { asMediaKind, heldIdentity, mediaReadPath, providerAddress } from "../../lib/held-identity";
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
@@ -71,14 +71,13 @@ async function rescrapeMedia(client: QueryClient, title: string): Promise<void> 
   // provider identity has no sheet and no address, so there is nothing to ask
   // about. It is SAID — a verb that answered silence would be the defect this
   // file exists to end, wearing a different cause.
-  const identity = providerAddress(heldIdentity(title.normalize("NFC"))?.ids);
+  const held = heldIdentity(title.normalize("NFC"));
+  const identity = providerAddress(held?.ids, held?.kind);
   if (identity === null) {
     toast?.show({ message: say("rescrapeUnidentified", { title }) });
     return;
   }
-  const address =
-    `/api/v1/media/${encodeURIComponent(identity.provider)}/` +
-    `${encodeURIComponent(identity.id)}/rescrape`;
+  const address = mediaReadPath(identity, "rescrape");
   if (inFlight.has(address)) return;
   inFlight.add(address);
   try {
@@ -94,9 +93,15 @@ async function rescrapeMedia(client: QueryClient, title: string): Promise<void> 
     // THE SHEET, AND THE SHEET ALONE. The seasons read at the same address is a
     // different key and the act moves nothing in it; refetching it would be a
     // second request nobody's surface is waiting for.
+    //
+    // WHATEVER KIND THE OPEN SCREEN WAS ADDRESSED WITH: the key carries the kind
+    // the address named, which may be none (a pasted link), so it is matched by
+    // identity and by being the sheet's own — never the seasons' — rather than
+    // by the one spelling this verb happens to know.
     await client.refetchQueries({
-      queryKey: ["/api/v1/media", identity.provider, identity.id],
-      exact: true,
+      predicate: ({ queryKey }) =>
+        queryKey[0] === "/api/v1/media" && queryKey[1] === identity.provider
+        && queryKey[2] === identity.id && queryKey.length === 4,
     });
     // AND THE OPEN PANEL IS PUT BACK FROM WHAT CAME. A panel producer is a
     // function from the cache to a descriptor, not a component: nothing
@@ -134,8 +139,10 @@ export function installMediaVerbs(client: QueryClient): void {
     if (!title) return;
     const provider = cell?.getAttribute("data-provider");
     const identifier = cell?.getAttribute("data-provider-id");
+    // THE KIND THE CARD WAS DRAWN WITH rides the poster as it rides the card (row 533).
+    const kind = asMediaKind(cell?.getAttribute("data-kind"));
     screens.mediaSheet(title, provider && identifier
-      ? { title, poster: null, ids: { [provider]: identifier } }
+      ? { title, poster: null, ids: { [provider]: identifier }, kind }
       : undefined);
   });
   // A season cell's episode: the feature says it, the frame places it.

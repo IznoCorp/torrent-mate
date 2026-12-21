@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
-from personalscraper.core.delete_permit import ALLOW
+from personalscraper.core.delete_permit import ALLOW, PermitDecision
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo
@@ -266,6 +266,27 @@ def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -
         destroyed=success and impact == "overwrite",
         metadata_refreshed=success and impact == "metadata-refresh",
     )
+
+
+def _supersedes_payload(spec: DispatchSpec, source: Path, dest: Path) -> bool:
+    """Tell whether filing ``source`` over ``dest`` deletes or replaces media a seed may be owed.
+
+    A replace (a movie) supersedes the whole folder in place, so its payload is always superseded.
+    A merge supersedes only the episode videos it overwrites or purges (:func:`_classify_merge_impact`'s
+    ``"overwrite"``, the same reading that decides the ``overwrite`` journal row): a season added
+    beside the ones in place, or a sidecar rewritten, leaves every other season's payload as it was.
+
+    Args:
+        spec: The family being dispatched.
+        source: Staging directory (the new version).
+        dest: Existing on-disk directory.
+
+    Returns:
+        True when the filing deletes or replaces library content under ``dest``.
+    """
+    if spec.existing_action == "replaced":
+        return True
+    return _classify_merge_impact(source, dest) == "overwrite"
 
 
 def _is_library_content(rel: Path) -> bool:
@@ -928,11 +949,16 @@ def _dispatch_item_holding(
         # F2: the consult is fail-open. A permit whose may_delete raises must NOT
         # crash the dispatch — treat the error as ALLOW and do NOT mark_breach on
         # an errored consult (a breach is only recorded on a positive VETO).
-        try:
-            decision = dispatcher._permit.may_delete(dest)
-        except Exception as exc:
-            log.warning("dispatch.permit_error", path=str(dest), error=str(exc), action=verb)
-            decision = ALLOW
+        #
+        # A merge that brings only new episodes (and, at most, regenerated sidecars) deletes and
+        # replaces nothing a seed owes: the seasons already in the folder are untouched, so their
+        # obligations are neither consulted nor breached (row 528).
+        decision: PermitDecision = ALLOW
+        if _supersedes_payload(spec, src, dest):
+            try:
+                decision = dispatcher._permit.may_delete(dest)
+            except Exception as exc:
+                log.warning("dispatch.permit_error", path=str(dest), error=str(exc), action=verb)
         if decision is not ALLOW:
             log.warning("acquire.hnr_risk", path=str(dest), reason=str(decision), action=verb)
             dispatcher._recorder.mark_breach(dest)

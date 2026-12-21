@@ -160,6 +160,25 @@ def test_a_torrent_the_tunnel_identified_is_found_too(
     assert [origin.info_hash for origin in found] == [HASH_D]
 
 
+def test_a_film_and_a_show_of_one_number_are_told_apart_by_the_kind(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """D14: ``tmdb/603`` names a film and a show; the kind asked keeps the torrents of that one only."""
+    shared = MediaRef(tmdb_id=603)
+    stores.grabbed(HASH_A, stores.follow("Show", ref=shared, kind="show"), ref=shared)
+    stores.grabbed(
+        HASH_B, stores.follow("Film", ref=shared, kind="movie"), kind="movie", season=None, episode=None, ref=shared
+    )
+    client = FakeClient([entry(HASH_A), entry(HASH_B)])
+    read = _read(config, stores, tunnels, client)
+
+    def hashes(kind: str | None) -> set[str]:
+        """The origins' hashes for one kind asked."""
+        return {origin.info_hash for origin in read.read(shared, kind) or ()}  # type: ignore[arg-type]
+
+    assert (hashes("movie"), hashes("show"), hashes(None)) == ({HASH_B}, {HASH_A}, {HASH_A, HASH_B})
+
+
 def test_a_medium_without_a_torrent_is_an_empty_list(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """No origin carries it: empty, not unknown."""
     stores.grabbed(HASH_A, stores.follow("Show"), ref=MediaRef(tvdb_id=81189))

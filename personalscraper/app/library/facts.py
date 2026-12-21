@@ -35,6 +35,7 @@ PROVIDER_CACHE_MAX: Final[int] = 256
 
 _NOT_FOUND: Final[int] = 404
 _YOUTUBE_KEY: Final[re.Pattern[str]] = re.compile(r"(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{6,})")
+_PLAIN_HTTP: Final[re.Pattern[str]] = re.compile(r"^http://", re.IGNORECASE)
 
 
 class GenreId(StrEnum):
@@ -376,6 +377,22 @@ def cast_portraits_of(details: MediaDetails) -> dict[str, str]:
     return portraits
 
 
+def https_url(url: str | None) -> str | None:
+    """Serve an image address over HTTPS.
+
+    An NFO written by an older scraper names its poster by ``http://``; the app is served over
+    HTTPS, where the browser flags (and upgrades) each such image as mixed content. The providers'
+    image hosts answer over HTTPS, so only the scheme changes.
+
+    Args:
+        url: An image address, possibly empty, or ``None``.
+
+    Returns:
+        The address with a plain ``http://`` scheme replaced by ``https://``; any other value as given.
+    """
+    return None if url is None else _PLAIN_HTTP.sub("https://", url)
+
+
 def poster_of(details: MediaDetails) -> str | None:
     """The provider's first poster URL, or ``None``."""
     return next((image.url for image in details.images if image.type == "poster" and image.url), None)
@@ -465,14 +482,14 @@ class ProviderSheetCache:
             clock: The owning :class:`MediaSheets`' clock, epoch seconds.
         """
         self._clock = clock
-        self._entries: OrderedDict[tuple[str, str], tuple[ProviderSheet, float]] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, str, str], tuple[ProviderSheet, float]] = OrderedDict()
         self._lock = threading.Lock()
 
-    def get(self, key: tuple[str, str]) -> ProviderSheet | None:
+    def get(self, key: tuple[str, str, str]) -> ProviderSheet | None:
         """Return a fresh answer, or ``None``.
 
         Args:
-            key: ``(provider, provider id)``.
+            key: ``(provider, provider id, kind)``: a film and a show can share one provider number.
 
         Returns:
             The cached answer when it has not expired.
@@ -484,11 +501,11 @@ class ProviderSheetCache:
             self._entries.move_to_end(key)
             return entry[0]
 
-    def put(self, key: tuple[str, str], sheet: ProviderSheet) -> None:
+    def put(self, key: tuple[str, str, str], sheet: ProviderSheet) -> None:
         """Keep an answer for :data:`PROVIDER_CACHE_TTL_S`, evicting the oldest past the bound.
 
         Args:
-            key: ``(provider, provider id)``.
+            key: ``(provider, provider id, kind)``: a film and a show can share one provider number.
             sheet: The answer.
         """
         with self._lock:

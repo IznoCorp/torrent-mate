@@ -743,4 +743,7 @@ class MovieServiceMixin:
             confidence=1.0,
             source="tmdb",
         )
+        # The result names the identity it was forced with, as a free match's does: a tunnel records
+        # "the engine identified this folder" from it, and a scrape a follow forced left none.
+        result.match = match
         return self._write_confirmed_movie(movie_dir, match, movie_data, title, year, result)

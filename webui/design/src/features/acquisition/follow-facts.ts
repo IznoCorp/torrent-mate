@@ -49,6 +49,12 @@ export type FollowFacts = {
   /** The medium has an identity and its seasons read has not landed yet. */
   seasonsPending: boolean;
   isFilm: boolean;
+  /**
+   * Something says what the medium is: a follow, its card or the library. False for a release nothing
+   * identifies and no card types (`isFilm` is then only the fall-back that draws it no seasons): the
+   * panel says neither « Film » nor « Série » of it.
+   */
+  kindKnown: boolean;
   /** In the library and missing episodes. */
   incomplete: boolean;
   /** Watched: something is looking for it. */
@@ -192,6 +198,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
+  const carried = (acquisition ?? arrival)?.kind ?? membership.kind ?? null;
+  const known = carried !== null || followed.some((one) => one.title === title)
+    || incompleteShows.some((show) => show.title === title);
   const follow: FollowSubject =
     followed.find((one) => one.title === title) ??
     incompleteShows
@@ -204,17 +213,19 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     // the library answers it for this very title (B-581), and a series only
     // when one of them says so. A release dropped by hand in the ingest
     // directory is served `kind: null` (nothing says it, row 106) and the
-    // library does not know it: it draws as a film — « Série · — épisodes » and
-    // « Aucune donnée de saison » were claims nothing made (row 147).
+    // library does not know it: it draws no seasons, as a film does — « Série · —
+    // épisodes » and « Aucune donnée de saison » were claims nothing made (row
+    // 147) — and `kindKnown` is false, so the panel says no « Film » either
+    // (row 529). The server types what a name or a directory says (`kind`).
     {
       title,
-      kind: (acquisition ?? arrival)?.kind ?? membership.kind ?? "movie",
+      kind: carried ?? "movie",
       year: "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
-  const address = providerAddress(follow.ids ?? heldIdentity(title)?.ids);
+  const address = providerAddress(follow.ids ?? heldIdentity(title)?.ids, follow.kind);
   const seasonsAnswer = address
-    ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id).queryKey)
+    ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
     : undefined;
   const isFollowed = followed.some((one) => one.title === title);
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS (NE-DOIT-PAS-1): the
@@ -247,6 +258,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     seasons,
     seasonsPending: (address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined),
     isFilm,
+    kindKnown: known,
     incomplete,
     isFollowed,
     inLibrary,

@@ -34,7 +34,7 @@ function catalogueOf(title: string): Record<string, Episode[]> | undefined {
   const wanted = providerAddress(heldIdentity(title)?.ids);
   if (wanted === null || sharedQueryClient === undefined) return undefined;
   for (const query of sharedQueryClient.getQueryCache().getAll()) {
-    const [address, , , part] = query.queryKey as unknown[];
+    const [address, , , , part] = query.queryKey as unknown[];
     if (address !== "/api/v1/media" || part !== undefined) continue;
     const sheet = query.state.data as { ids?: Record<string, number | string>; episodes?: Record<string, Episode[]> } | null | undefined;
     const held = providerAddress(sheet?.ids);

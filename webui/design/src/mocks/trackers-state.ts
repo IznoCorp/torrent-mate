@@ -17,7 +17,8 @@ type Schemas = components["schemas"];
 
 // WHAT THE LAYER HOLDS, before the cross-seed's projections are folded in at the
 // read: the cross-seed's own subject answers those fields (`cross-seed-state.ts`).
-type HeldTracker = Omit<Schemas["Tracker"], "crossSeed">;
+// THE REASON A RATIO IS UNKNOWN is derived at the read too, as the server derives it (`trackers/roster.py`).
+type HeldTracker = Omit<Schemas["Tracker"], "crossSeed" | "ratioUnknownReason">;
 type HeldDownload = Omit<Schemas["Download"], "crossSeed">;
 type HeldObligation = Omit<Schemas["Obligation"], "crossSeedOf">;
 
@@ -32,6 +33,8 @@ export type TrackersHeld = {
   clientAvailable: boolean;
   /** The reasons a removal that keeps files answers, when a state poses them; else the library guard's. */
   keptBecause: KeptBecause[] | null;
+  /** The reason a state POSED for a tracker's unknown ratio, by tracker; the read derives the others. */
+  ratioReasons: Record<string, NonNullable<Schemas["Tracker"]["ratioUnknownReason"]>>;
 };
 
 /** Why a removal kept the files deletion asked for (the contract's `filesKeptBecause`). */
@@ -61,6 +64,7 @@ export function trackersState(): TrackersHeld {
       removals: [],
       clientAvailable: true,
       keptBecause: null,
+      ratioReasons: {},
     };
     held.set(owner, subject);
   }
@@ -88,6 +92,7 @@ export type TrackerDials = {
   setObligationBreached: (infoHash: string) => void;
   poseBrokenObligation: (infoHash: string) => void;
   poseTrackerRatio: (tracker: string, ratio: number) => void;
+  poseRatioUnknown: (tracker: string, reason: NonNullable<Schemas["Tracker"]["ratioUnknownReason"]>) => void;
   poseEntry: (infoHash: string, fields: Partial<Schemas["Download"]>) => void;
   poseOneEntry: (infoHash: string) => void;
   trackerRemovals: () => TrackersHeld["removals"];
@@ -297,7 +302,20 @@ export const trackerDials: TrackerDials = {
       if (held.name !== tracker) continue;
       // A TRACKER THE ENGINE COULD NOT READ is UNKNOWN until a measure lands: the measure gives it figures (K5-G6).
       held.figures = { ...(held.figures ?? NO_FIGURES), ratio, ratioInfinite: false, observedAt: nowSeconds() };
+      delete trackersState().ratioReasons[tracker];
     }
+  },
+  poseRatioUnknown: (tracker: string, reason: NonNullable<Schemas["Tracker"]["ratioUnknownReason"]>) => {
+    // A DERIVATION, SHOWN AS ONE: the account was never read, and the engine says why — a key without the
+    // profile scope, a tracker with no statistics endpoint. The dev tracker's real refusals, which the seeds
+    // (taken from a healthy account) do not hold.
+    const subject = trackersState();
+    for (const held of subject.trackers) {
+      if (held.name !== tracker) continue;
+      held.figures = null;
+      held.trend = null;
+    }
+    subject.ratioReasons[tracker] = reason;
   },
   poseEntry: (infoHash: string, fields: Partial<Schemas["Download"]>) => {
     // A DERIVATION, SHOWN AS ONE: a real entry given what no seed holds — the

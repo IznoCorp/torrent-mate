@@ -56,7 +56,7 @@ def _poster(entry: LibraryEntry) -> str | None:
         return entry.poster_url
     order = _MOVIE_ORDER if entry.kind == "movie" else _SHOW_ORDER
     provider = next(known for known in order if known.value in entry.ids)
-    return poster_route_url(provider, str(entry.ids[provider.value]))
+    return poster_route_url(provider, str(entry.ids[provider.value]), entry.kind)
 
 
 def _ids(ids: Mapping[str, int | str]) -> dict[str, int | str]:

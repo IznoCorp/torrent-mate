@@ -2,6 +2,7 @@
 // them: a release CANDIDATE, a settled DECISION, and the list of candidates
 // with what the ranking is allowed to claim about them. Each keeps the reason
 // it is the shape it is; the screen keeps only the arbitration.
+import { asMediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
 import { dayStampOf } from "../../lib/clock";
 import { type PendingDecision, type SettledDecision } from "./types";
@@ -94,6 +95,8 @@ export function ReleaseCard({
     "data-mediasheet": title || undefined,
     "data-provider": opts.identity?.provider,
     "data-provider-id": opts.identity === undefined ? undefined : String(opts.identity.id),
+    // THE KIND THE CANDIDATE IS OF: its number may also be a TV show's (row 533).
+    "data-kind": opts.identity === undefined ? undefined : asMediaKind(opts.k) ?? undefined,
     "aria-label": t("surfaces.card.sheetOf", { title }),
   };
   return (

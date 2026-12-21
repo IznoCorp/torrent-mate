@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.api._activation import PROVIDER_CREDS
-from personalscraper.api.tracker._contracts import TorrentSearchable, TrackerConstructible
+from personalscraper.api.tracker._contracts import AccountStatsReadable, TorrentSearchable, TrackerConstructible
 from personalscraper.api.tracker._errors import TrackerConfigError, TrackerConfigIssue
 from personalscraper.api.tracker._registry import OutcomeCallback, TrackerRegistry
 from personalscraper.logger import get_logger
@@ -47,6 +47,21 @@ def _resolve_tracker_class(name: str) -> type:
     module_path, _, class_name = dotted.partition(":")
     module = importlib.import_module(module_path)
     return getattr(module, class_name)  # type: ignore[no-any-return]
+
+
+def publishes_account_stats(name: str) -> bool:
+    """Say whether a tracker's client claims :class:`AccountStatsReadable`, without building one.
+
+    The roster asks it for a tracker with no reading, to tell a tracker that publishes no account (digitalcore: no
+    statistics endpoint for a normal key) from one whose read has not landed or was refused.
+
+    Args:
+        name: Tracker name key (e.g. ``"c411"``).
+
+    Returns:
+        ``True`` when the client class reads the account; ``False`` when it does not, or has no implementation.
+    """
+    return name in _TRACKER_CLASSES and issubclass(_resolve_tracker_class(name), AccountStatsReadable)
 
 
 def _build_client(
@@ -268,4 +283,4 @@ def build_tracker_registry(
     )
 
 
-__all__ = ["build_tracker_client", "build_tracker_registry"]
+__all__ = ["build_tracker_client", "build_tracker_registry", "publishes_account_stats"]

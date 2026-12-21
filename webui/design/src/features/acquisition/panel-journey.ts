@@ -164,18 +164,28 @@ function sheetTarget(
   title: string,
   ids: Record<string, string | number | null | undefined> | null | undefined,
   decisions: Decisions | undefined,
+  kind?: string | null,
 ): Record<string, string> | null {
-  const known = (held: typeof ids) => providerAddress(held
+  const known = (held: typeof ids, kindOf?: unknown) => providerAddress(held
     ? Object.fromEntries(Object.entries(held).filter((entry): entry is [string, string | number] =>
       entry[1] !== null && entry[1] !== undefined && entry[1] !== ""))
-    : null);
-  const choice = settledDecisionOf(decisions, { title })?.choice;
-  const address = known(ids)
-    ?? (choice ? { provider: choice.provider, id: String(choice.id) } : null)
-    ?? known(heldIdentity(title)?.ids);
+    : null, kindOf);
+  const settled = settledDecisionOf(decisions, { title });
+  const choice = settled?.choice;
+  const held = heldIdentity(title);
+  // THE KIND comes with the identity it was read beside — the card's, the decision's, the cache's —
+  // because a film and a show can share one provider number (row 533).
+  const address = known(ids, kind)
+    ?? (choice ? providerAddress({ [choice.provider]: String(choice.id) }, settled?.kind) ?? { provider: choice.provider, id: String(choice.id) } : null)
+    ?? known(held?.ids, held?.kind);
   return address === null
     ? null
-    : { mediasheet: title, provider: address.provider, "provider-id": address.id };
+    : {
+      mediasheet: title,
+      provider: address.provider,
+      "provider-id": address.id,
+      ...(address.kind === undefined ? {} : { kind: address.kind }),
+    };
 }
 
 /**
@@ -317,7 +327,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const season = own?.season ?? null;
   const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
   const release = own?.release || releaseOf(title, decisions);
-  const toSheet = sheetTarget(title, own?.ids, decisions);
+  const toSheet = sheetTarget(title, own?.ids, decisions, own?.kind);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the
   // season has left both tabs, where it went and the sheet.

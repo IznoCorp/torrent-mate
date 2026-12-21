@@ -70,6 +70,20 @@ def find_by_file_type(config: Config, file_type: FileType) -> StagingDirConfig:
     )
 
 
+def folder_names_of(config: Config, file_type: FileType) -> frozenset[str]:
+    """Name every staging directory that files one kind of file.
+
+    Args:
+        config: The loaded Config instance.
+        file_type: The FileType enum member to look up.
+
+    Returns:
+        The on-disk names (:func:`folder_name`) of each ``staging_dirs`` entry of that file type; empty
+        when the configuration has none.
+    """
+    return frozenset(folder_name(entry) for entry in config.staging_dirs if entry.file_type == file_type.value)
+
+
 def find_ingest_dir(config: Config) -> StagingDirConfig:
     """Return the staging entry designated as the ingest directory.
 

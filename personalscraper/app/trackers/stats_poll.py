@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Final
 
 import requests
 
-from personalscraper.acquire.domain import RatioState, TrackerObservation
+from personalscraper.acquire.domain import TRACKER_STATS_REFUSAL_SCOPE, RatioState, TrackerObservation
 from personalscraper.acquire.events import RatioMeasured
 from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, failure_kind
 from personalscraper.app.trackers.activation import PROBE_FAILURES, lacks_statistics_right
@@ -136,13 +136,18 @@ class AccountStatsPoll:
             # The kind only: a connection error's text carries the request URL.
             kind = failure_kind(exc)
             log.warning("tracker_stats_failed", tracker=name, kind=kind)
-            if lacks_statistics_right(exc) and isinstance(client, CategoryListable):
+            scope = lacks_statistics_right(exc)
+            # The account read's own outcome, kept apart from the call that judges the key: it is the reason the
+            # tracker's card gives for an unknown ratio (a key without the scope reads fine on ``t=caps``).
+            health.record_stats_refusal(name, TRACKER_STATS_REFUSAL_SCOPE if scope else kind)
+            if scope and isinstance(client, CategoryListable):
                 _record_caps(health, name, client)
             else:
                 health.record_failure(name, kind)
             return False
         # Recorded as a real call, so the pass's health probe does not call the tracker a second time.
         health.record_ok(name)
+        health.record_stats_refusal(name, None)
 
         observed_at = int(stats.observed_at)
         finite = stats.ratio is not None and not stats.infinite and math.isfinite(stats.ratio)

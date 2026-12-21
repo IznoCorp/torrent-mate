@@ -7,6 +7,7 @@ asserted is the ``pipeline_run`` row a failed rescrape leaves behind, not a call
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,7 +23,9 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import t
 from personalscraper.indexer import migrations
 from personalscraper.indexer.db import IndexerInvalidPathError, ensure_library_schema
-from personalscraper.maintenance.rescraper import LibraryRescrapeResult
+from personalscraper.indexer.outbox._publish import publish_event
+from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
+from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction
 
 
 @contextmanager
@@ -199,3 +202,95 @@ def test_a_rescrape_journals_under_the_requests_uid(
     )
 
     assert seen.get("run_uid", "absent") == journaled
+
+
+_NFO = (
+    '<?xml version="1.0" encoding="UTF-8"?><movie><title>Primer</title><year>2004</year>'
+    '<uniqueid type="tmdb" default="true">14337</uniqueid><plot>{plot}</plot></movie>'
+)
+_FIRST_READ = 1_700_000_000.0
+_RESCRAPED_AT = 1_800_000_000.0
+
+
+def test_a_rescrape_leaves_the_index_showing_what_it_wrote(test_config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The index write is applied and the item's NFO facts re-read when the rescrape ends (row 534, D16).
+
+    The rescrape rewrites the NFO and publishes an ``nfo_write`` through the outbox; nothing drained
+    the outbox before the next pipeline run, and the sheet's « Métadonnées rafraîchies » (the NFO's
+    mtime as the index last read it) stayed on the earlier read. The real scanner stage and the real
+    outbox drain run over a migrated index; only the provider-facing rescrape is replaced by a
+    function that does what it does to the folder and the outbox.
+    """
+    db_path = _migrated_index(test_config)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    disk = test_config.disks[0]
+    folder = disk.path / "cat_movies" / "Primer (2004)"
+    folder.mkdir(parents=True)
+    (folder / "Primer (2004).mkv").write_bytes(b"\x00")
+    nfo = folder / "Primer.nfo"
+    nfo.write_text(_NFO.format(plot="First read."), encoding="utf-8")
+    os.utime(nfo, (_FIRST_READ, _FIRST_READ))
+    with sqlite3.connect(db_path) as conn:
+        item_id = scan_and_stage_dir(conn, folder, disk, "movies", "movie")
+    assert item_id is not None
+
+    def rescrape(*args: object, **kwargs: object) -> LibraryRescrapeResult:
+        nfo.write_text(_NFO.format(plot="Second read."), encoding="utf-8")
+        os.utime(nfo, (_RESCRAPED_AT, _RESCRAPED_AT))
+        with sqlite3.connect(db_path) as conn:
+            disk_row = conn.execute("SELECT id FROM disk WHERE label = ?", (disk.id,)).fetchone()[0]
+        publish_event(
+            disk_row,
+            op="nfo_write",
+            payload={
+                "rel_path": "cat_movies/Primer (2004)/Primer.nfo",
+                "item_kind": "movie",
+                "tmdb_id": None,
+                "imdb_id": None,
+            },
+            db_path=db_path,
+            source="scraper",
+        )
+        action = RescrapeAction(
+            path=str(folder),
+            title="Primer",
+            media_type="movie",
+            disk=disk.id,
+            category="movies",
+            actions_taken=["nfo_regenerated"],
+            actions_skipped=[],
+            errors=[],
+            tmdb_id="14337",
+            id_source="nfo",
+            match_confidence=None,
+        )
+        return LibraryRescrapeResult(
+            rescraped_at="2026",
+            disk_filter=None,
+            category_filter=None,
+            only_filter=None,
+            dry_run=False,
+            fixed_count=1,
+            skipped_count=0,
+            error_count=0,
+            items=[action],
+            candidate_count=1,
+        )
+
+    @contextmanager
+    def run_row(config: object, command: str):
+        yield MagicMock()
+
+    monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", rescrape)
+
+    code = rescrape_item(
+        test_config, MagicMock(), item_id, console=Console(quiet=True), run_row=run_row, step_boundary=_step_boundary
+    )
+
+    assert code == 0
+    with sqlite3.connect(db_path) as check:
+        pending = check.execute("SELECT COUNT(*) FROM index_outbox WHERE status = 'pending'").fetchone()[0]
+        read = check.execute("SELECT date_provider_read, overview FROM media_item WHERE id = ?", (item_id,)).fetchone()
+    check.close()
+    assert pending == 0, "the rescrape's index write is still waiting for the next pipeline run"
+    assert read == (_RESCRAPED_AT, "Second read."), "the index still holds the earlier read of the NFO"

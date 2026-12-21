@@ -443,6 +443,17 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "trackers-ratio-unknown-reasons",
+      "Trackers — des ratios inconnus qui disent pourquoi : c411 sans la portée profile:read, un tracker qui ne publie pas son ratio, lacale éteint (COMPOSÉ, POSÉ)",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.poseRatioUnknown("c411", "keyLacksScope");
+        window.__mocks?.poseRatioUnknown("draupnirr.xyz", "notPublished");
+        applyState({ page: "trackers", trackersTab: "trackers", phase: "ready" });
+      },
+    ],
+    [
       "tracker-off-by-failure",
       "Trackers — lacale, désactivé après une panne : injoignable (réel, la configuration de l'opérateur ; date COMPOSÉE)",
       () => oneTracker("lacale"),

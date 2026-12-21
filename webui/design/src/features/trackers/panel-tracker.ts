@@ -20,7 +20,7 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackersKey, type Setting, type Tracker } from "./queries";
-import { failureSentence } from "./trackers-tab";
+import { failureSentence, ratioReasonWords } from "./trackers-tab";
 import { switchedThisVisit } from "./cross-seed-verbs";
 import "./panel-cross-seed";
 
@@ -128,6 +128,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const tracker = cache.held<Tracker[]>(trackersKey)?.find((one) => one.name === name);
   if (tracker === undefined) return null;
   const ratio = ratioOf(tracker);
+  const reason = ratioReasonWords(tracker);
   const catalogue = cache.held<Schemas["SettingsTopic"][]>(CATALOGUE_KEY);
   const settings = (catalogue ?? []).flatMap((topic) => topic.settings);
   const facts: FactLine[] = [
@@ -158,6 +159,10 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
     meta: ratio === null ? say("ratioUnknown") : say("ratio", { ratio: written(ratio, 2) }),
     blocs: [
       { type: "faits", lignes: facts },
+      // WHY THE RATIO IS UNKNOWN, said once, as a sentence under the facts: « Ratio inconnu » alone leaves the
+      // operator nothing to do (DOIT-2). A sentence has no place as a fact's value, which the table keeps short
+      // and flush right.
+      reason === null ? null : { type: "note", text: reason },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.
       { type: "crossSeedSwitch", tracker: tracker.name, summary: tracker.crossSeed, switched: switchedThisVisit.get(tracker.name) ?? null },
       { type: "note", text: policyNote(catalogue, policy.length) },

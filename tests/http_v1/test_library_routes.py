@@ -216,7 +216,7 @@ _SHOW_ITEM = {
     "category": "tv_shows",
     "overview": None,
     "ids": {"tvdb": 404040},
-    "poster": "/api/v1/media/tvdb/404040/poster",
+    "poster": "/api/v1/media/tvdb/404040/poster?kind=show",
     "year": None,
     "kind": "show",
 }
@@ -341,7 +341,7 @@ class TestReadLibraryRecent:
             {
                 "title": "Outer Range",
                 "ids": {"tvdb": 404040},
-                "poster": "/api/v1/media/tvdb/404040/poster",
+                "poster": "/api/v1/media/tvdb/404040/poster?kind=show",
                 "year": None,
                 "kind": "show",
             },
@@ -685,15 +685,16 @@ class TestPosterOfARow:
 
     def test_a_film_is_named_by_its_tmdb_id_first(self) -> None:
         """A film with a TVDB and a TMDB id: the TMDB poster URL (the interface's MOVIE_ORDER)."""
-        assert self._row("movie", {"tvdb": 1234, "tmdb": 438631}).poster == "/api/v1/media/tmdb/438631/poster"
+        row = self._row("movie", {"tvdb": 1234, "tmdb": 438631})
+        assert row.poster == "/api/v1/media/tmdb/438631/poster?kind=movie"
 
     def test_a_show_is_named_by_its_tvdb_id_first(self) -> None:
         """A show with both ids: the TVDB poster URL."""
-        assert self._row("show", {"tmdb": 438631, "tvdb": 1234}).poster == "/api/v1/media/tvdb/1234/poster"
+        assert self._row("show", {"tmdb": 438631, "tvdb": 1234}).poster == "/api/v1/media/tvdb/1234/poster?kind=show"
 
     def test_a_medium_with_an_imdb_id_only(self) -> None:
         """An IMDb id alone: the IMDb poster URL."""
-        assert self._row("movie", {"imdb": "tt1160419"}).poster == "/api/v1/media/imdb/tt1160419/poster"
+        assert self._row("movie", {"imdb": "tt1160419"}).poster == "/api/v1/media/imdb/tt1160419/poster?kind=movie"
 
 
 class TestDeleteLibraryItemsEndToEnd:

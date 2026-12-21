@@ -4,6 +4,8 @@ import json
 import logging
 import time
 
+import pytest
+
 from personalscraper.logger import cleanup_old_logs, configure_logging, get_logger
 
 
@@ -59,6 +61,30 @@ def test_configure_logging_silences_enzyme_error_noise(tmp_path, monkeypatch):
     assert not any("is not in the specs" in line for line in lines), (
         f"enzyme's error-level noise leaked into the log: {lines}"
     )
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+# uvicorn hands websockets its own ``uvicorn.error`` logger, so the handshake trace is
+# written there, not under ``websockets``: both names must stay out of the file.
+@pytest.mark.parametrize("logger_name", ["websockets.server", "uvicorn.error"])
+def test_configure_logging_keeps_websocket_handshakes_out_of_the_log(tmp_path, monkeypatch, verbose, logger_name):
+    """The websockets library's handshake trace never reaches personalscraper.json.
+
+    Regression: at DEBUG, ``websockets`` logs every handshake header, the
+    ``tm_v1_session`` cookie included, as free text that ``redact_secrets``
+    cannot see; every live session was written in clear to the log.
+    """
+    import personalscraper.logger as logger_mod
+
+    logs_dir = tmp_path / "logs"
+    monkeypatch.setattr(logger_mod, "LOGS_DIR", logs_dir)
+    configure_logging(verbose=verbose)
+
+    logging.getLogger(logger_name).debug("< cookie: tm_v1_session=not-a-real-value")
+
+    log_file = logs_dir / "personalscraper.json"
+    text = log_file.read_text() if log_file.exists() else ""
+    assert "tm_v1_session" not in text, f"a handshake header leaked into the log: {text}"
 
 
 def test_cleanup_old_logs_deletes_old_files(tmp_path):

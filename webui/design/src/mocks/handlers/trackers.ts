@@ -62,10 +62,30 @@ function enabledOf(tracker: string): boolean {
  * @param enabled Whether its setting is on.
  * @returns Null while it is on.
  */
-function disabledOf(tracker: Omit<Schemas["Tracker"], "crossSeed">, enabled: boolean): Schemas["Tracker"]["disabled"] {
+function disabledOf(
+  tracker: Omit<Schemas["Tracker"], "crossSeed" | "ratioUnknownReason">,
+  enabled: boolean,
+): Schemas["Tracker"]["disabled"] {
   if (tracker.disabled?.by === "failure") return tracker.disabled;
   if (enabled) return null;
   return { by: "operator", reason: null, since: null };
+}
+
+/**
+ * Why a tracker's ratio is unknown, as the server derives it from what it holds (`trackers/roster.py`).
+ *
+ * @param tracker The tracker as the layer holds it.
+ * @param disabled Whether it is switched off, by the operator or by a failure.
+ * @returns Null while its ratio is known; `switchedOff` for an account never read of a tracker that is off,
+ *   `notReadYet` for one that is on, `notPublished` for volumes with no ratio.
+ */
+function ratioUnknownReasonOf(
+  tracker: Omit<Schemas["Tracker"], "crossSeed" | "ratioUnknownReason">,
+  disabled: Schemas["Tracker"]["disabled"],
+): Schemas["Tracker"]["ratioUnknownReason"] {
+  const figures = tracker.figures;
+  if (figures === null) return trackersState().ratioReasons[tracker.name] ?? (disabled === null ? "notReadYet" : "switchedOff");
+  return figures.ratio === null && !figures.ratioInfinite ? "notPublished" : null;
 }
 
 // The engine's probe code for each kind of failure the layer holds.
@@ -92,8 +112,10 @@ export function trackerRoutes(): MockRoute[] {
     route("readTrackers", GET, "/trackers", (): Schemas["Tracker"][] =>
       trackersState().trackers.map((tracker) => {
         const enabled = enabledOf(tracker.name);
+        const disabled = disabledOf(tracker, enabled);
         return {
-          ...tracker, alertThreshold: alertThresholdOf(tracker.name), enabled, disabled: disabledOf(tracker, enabled),
+          ...tracker, alertThreshold: alertThresholdOf(tracker.name), enabled, disabled,
+          ratioUnknownReason: ratioUnknownReasonOf(tracker, disabled),
           // THE CROSS-SEED'S COUNTS DERIVED FROM THE SAME PAIRS the downloads read answers, its torrents still in the client.
           crossSeed: trackerCrossSeed(tracker.name, trackersState().downloads),
         };

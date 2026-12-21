@@ -32,12 +32,13 @@ from personalscraper.app.library.facts import (
     fetch_details,
     genres_of,
     hero_of,
+    https_url,
     poster_of,
     refuse_not_found,
     status_of,
     trailer_key_of,
 )
-from personalscraper.app.library.identity import Provider, ref_key
+from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
@@ -213,32 +214,40 @@ class MediaSheets:
         self._sheets = ProviderSheetCache(clock)
 
     @requires("readMediaSheet")
-    def read_sheet(self, actor: Actor, ref: MediaRef) -> MediaSheetFacts:
+    def read_sheet(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> MediaSheetFacts:
         """Read a medium's sheet: the provider's facts crossed with the library's.
 
         A medium the library does not hold is still answered (owned ``False``).
 
+        A film and a show share provider numbers, so a caller that knows what it asks names the
+        ``kind``: it is then the only kind the provider is asked, and a held row of the other kind
+        is ANOTHER medium that happens to share the number, so the sheet reads the provider as the
+        asked kind and is not owned. With no ``kind`` the show is asked first (an address that carries none).
+
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
             ref: The medium.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it.
 
         Returns:
             The sheet's facts.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the provider does not know the id, or for
+            AppNotFound: ``media.not_found`` when the provider does not know the id as that kind, or for
                 an IMDb id the library does not hold (no client reads a sheet by IMDb id).
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
                 does not answer.
         """
         with open_reader(self._index) as reader:
-            holders, folders = held_of(reader, ref)
+            # Asked BY KIND: a TMDB or IMDb id names the movie holders first, so a show held beside a film
+            # of the same number would never be seen by a ``show`` read.
+            holders, folders = held_of(reader, ref, kind)
             live = [row for row in holders if row.item_id in folders]
-            mounted = reader.mounted_media_folders(live[0].item_id) if live else []
-        held = live[0] if live else None
+            held = next((row for row in live if kind in (None, row.kind)), None)
+            mounted = reader.mounted_media_folders(held.item_id) if held is not None else []
         provider, provider_id = self._provider_for(ref, held)
-        answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else None)
+        answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else kind)
         details = answer.details
         ids = _sheet_ids(held, details.external_ids, provider, provider_id)
         is_show = answer.kind == "show"
@@ -248,7 +257,7 @@ class MediaSheets:
             if key is not None:
                 episodes = self._view.episodes_at(key)
         provider_poster = poster_of(details)
-        poster_url = provider_poster or (held.poster_url if held is not None else None)
+        poster_url = provider_poster or (https_url(held.poster_url) if held is not None else None)
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
@@ -285,7 +294,7 @@ class MediaSheets:
         )
 
     @requires("readMediaPoster")
-    def read_local_poster(self, actor: Actor, ref: MediaRef) -> LocalPoster:
+    def read_local_poster(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> LocalPoster:
         """Read the poster file of the library folder holding a medium.
 
         The folder is the index's (the row the sheet reads: the lowest holding row with
@@ -295,6 +304,7 @@ class MediaSheets:
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
             ref: The medium.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it: only a row of that kind is read.
 
         Returns:
             The poster's bytes and media type.
@@ -306,7 +316,7 @@ class MediaSheets:
         """
         provider, _ = ref_key(ref)
         with open_reader(self._index) as reader:
-            holders, folders = held_of(reader, ref)
+            holders, folders = held_of(reader, ref, kind)
             live = [row for row in holders if row.item_id in folders]
             mounted = reader.mounted_media_folders(live[0].item_id) if live else []
         for mount_path, folder in mounted:
@@ -343,7 +353,7 @@ class MediaSheets:
                     return name, str(held.ids[name])
         raise refuse_not_found(Provider.IMDB.value)
 
-    def provider_sheet(self, provider: str, provider_id: str, kind: Literal["movie", "show"] | None) -> ProviderSheet:
+    def provider_sheet(self, provider: str, provider_id: str, kind: MediaKind | None) -> ProviderSheet:
         """Read a provider's answer, through the five-minute cache.
 
         A TVDB show is crossed with TMDB through its TMDB id for what TVDB does not give:
@@ -354,14 +364,16 @@ class MediaSheets:
         Args:
             provider: ``"tvdb"`` or ``"tmdb"``.
             provider_id: The id at that provider.
-            kind: The medium's kind when the library knows it.
+            kind: The medium's kind when the library or the caller knows it; the only kind asked.
 
         Returns:
-            The answer.
+            The answer. The cache keeps a film and a show of one number apart; with no ``kind``
+            a cached show answers first, as the provider asks it first.
         """
-        cached = self._sheets.get((provider, provider_id))
-        if cached is not None and (kind is None or cached.kind == kind):
-            return cached
+        for asked in (kind,) if kind is not None else ("show", "movie"):
+            cached = self._sheets.get((provider, provider_id, asked))
+            if cached is not None:
+                return cached
         details, answered = fetch_details(self._providers.get(provider), provider, provider_id, kind)
         creator = details.creator
         tmdb_id = details.external_ids.get("tmdb", "").strip()
@@ -377,7 +389,7 @@ class MediaSheets:
                     creator = creator or crossed.creator
                     details = _crossed_trailer_and_rating(details, crossed)
         answer = ProviderSheet(details=details, kind=answered, creator=creator)
-        self._sheets.put((provider, provider_id), answer)
+        self._sheets.put((provider, provider_id, answered), answer)
         return answer
 
     @staticmethod
