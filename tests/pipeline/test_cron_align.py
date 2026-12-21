@@ -11,7 +11,10 @@ minute boundary BEFORE it opens its row: the second fire stops it while it sleep
 
 from __future__ import annotations
 
+import fcntl
 import math
+import os
+from pathlib import Path
 
 import pytest
 import typer
@@ -106,6 +109,55 @@ class TestAlignToCronMinute:
         with pytest.raises(typer.Exit) as raised:
             align_to_cron_minute(environ=CRON_ENV, clock=lambda: BOUNDARY - 1.0, sleep=interrupted)
         assert raised.value.exit_code == 0
+
+
+class TestOneProcessPerCronInstant:
+    """The two ways the alignment alone let a cron instant run twice (``pipeline_run``, 12-16 → 12-21)."""
+
+    def test_a_slow_start_that_crossed_the_minute_still_waits_for_the_grace(self) -> None:
+        """Started 1 s early, imports ended 0.3 s past the minute: the clock says « not early », the start says early.
+
+        The row ``follow-detect`` 1810 (2026-12-19) was opened at ``:00.58`` by such an instance, which the
+        second fire then SIGKILLed mid-run.
+        """
+        clock = _Clock(BOUNDARY + 0.3)
+        slept = align_to_cron_minute(environ=CRON_ENV, clock=clock.time, sleep=clock.sleep, started_at=BOUNDARY - 1.0)
+        assert math.isclose(slept, ALIGN_GRACE_S - 0.3, abs_tol=1e-3)
+        assert math.isclose(clock.now, BOUNDARY + ALIGN_GRACE_S, abs_tol=1e-3)
+
+    def test_a_second_live_instance_of_the_app_leaves_without_working(self, tmp_path: Path) -> None:
+        """PM2 fired the second time while the first was ``launching`` and stopped nothing: only one runs.
+
+        The first instance holds the app's slot (here an open ``flock`` on the same file); the second waits
+        for it, still finds it held, and ends clean, no row opened.
+        """
+        env = {**CRON_ENV, "name": "personalscraper-seed-sweep"}
+        holder = os.open(tmp_path / "personalscraper-cron-personalscraper-seed-sweep.lock", os.O_CREAT | os.O_RDWR)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        try:
+            clock = _Clock(BOUNDARY + 0.3)
+            with pytest.raises(typer.Exit) as raised:
+                align_to_cron_minute(environ=env, clock=clock.time, sleep=clock.sleep, lock_dir=tmp_path)
+            assert raised.value.exit_code == 0
+            assert sum(clock.slept) >= 5.0
+        finally:
+            os.close(holder)
+
+    def test_the_instance_replacing_a_stopped_one_takes_the_slot_once_it_is_gone(self, tmp_path: Path) -> None:
+        """The normal fire: the second fire stops the first (SIGINT), whose lock goes with it; the next runs."""
+        env = {**CRON_ENV, "name": "personalscraper-grab"}
+        holder = os.open(tmp_path / "personalscraper-cron-personalscraper-grab.lock", os.O_CREAT | os.O_RDWR)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        clock = _Clock(BOUNDARY + 0.3)
+
+        def sleep_until_the_first_dies(seconds: float) -> None:
+            clock.sleep(seconds)
+            if sum(clock.slept) >= 1.0 and holder >= 0:
+                os.close(holder)
+
+        slept = align_to_cron_minute(environ=env, clock=clock.time, sleep=sleep_until_the_first_dies, lock_dir=tmp_path)
+        assert slept == 0.0
+        assert 1.0 <= sum(clock.slept) < 5.0
 
 
 class TestRootCallbackAligns:
