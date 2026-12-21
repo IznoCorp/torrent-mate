@@ -248,6 +248,16 @@ def test_the_body_is_the_documented_upload_names_for_a_season(http: responses.Re
     assert body["options"] == {"1": [8], "2": 26, "7": 122, "6": 96}
 
 
+def test_a_draft_body_never_carries_a_custom_poster_url(http: responses.RequestsMock) -> None:
+    """The page's draft body has no such field: the poster travels in the description only."""
+    _serve_options(http, 6)
+    http.post(DRAFTS_URL, json={"data": {"id": 5}})
+
+    _publisher().save_draft(replace(_publication(), poster_url="https://image.tmdb.org/t/p/w500/abc123.jpg"))
+
+    assert "customPosterUrl" not in _body(http.calls[1].request)
+
+
 def test_a_language_c411_has_no_value_for_is_left_out_not_defaulted(http: responses.RequestsMock) -> None:
     """« VO » has none: the option is absent, the others stay (T-11)."""
     _serve_options(http, 6)

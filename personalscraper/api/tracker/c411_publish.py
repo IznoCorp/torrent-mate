@@ -505,6 +505,9 @@ class C411Publisher:
         if publication.mediainfo:
             fields["mediainfoOrigin"] = _REPORT_ORIGIN
             files["mediainfo"] = (_REPORT_FILE, publication.mediainfo.encode("utf-8", "replace"), "text/plain")
+        if publication.poster_url:
+            # The page's second way to give the cover when no TMDB record is attached: a direct link to an image.
+            fields["customPosterUrl"] = publication.poster_url
         answer = self._transport.post_form_once(_UPLOAD_PATH, fields, files, header="Authorization", prefix="Bearer ")
         if 200 <= answer.status < 300:
             return Published(site_id=_site_id(answer.body))

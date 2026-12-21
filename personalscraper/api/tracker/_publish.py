@@ -108,6 +108,8 @@ class Publication:
             ask what they hold.
         mediainfo: MediaInfo's text report of the main video, its folders removed; empty when it cannot be
             read. It goes beside the NFO, which is often the release's own and no technical report.
+        poster_url: A direct link to the medium's poster, on a host the trackers' presentations may show; ``None``
+            when the library names none. The description already shows it; a tracker's own cover field takes it too.
     """
 
     title: str
@@ -123,6 +125,7 @@ class Publication:
     torrent: bytes | None = field(default=None, repr=False)
     audio: tuple[AudioTrack, ...] = ()
     mediainfo: str = field(default="", repr=False)
+    poster_url: str | None = None
 
 
 @dataclass(frozen=True)

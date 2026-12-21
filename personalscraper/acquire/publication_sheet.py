@@ -117,6 +117,13 @@ _COMPLETE_NAME: Final = re.compile(r"^(Complete name\s*:\s*).*$", re.MULTILINE)
 _NFO_READ_BOUND: Final = 16 * 1024 * 1024
 _DEFAULT_DESCRIPTION_LANGUAGE: Final = "fr"
 _UNSAID: Final = "—"
+#: A TMDB poster link: TMDB is among the image hosts C411's guide allows. The NFO also names TVDB artwork and, for a
+#: fallback, two links glued together; neither is taken.
+_TMDB_POSTER: Final = re.compile(
+    r"https://image\.tmdb\.org/t/p/(?P<size>original|w\d+)/(?P<file>[\w-]+\.(?:jpg|jpeg|png|webp))"
+)
+#: The size a presentation shows the poster at: TMDB's ``original`` is several MB, C411's cover limit is 5 MB.
+_POSTER_SIZE: Final = "w500"
 
 
 class StreamTrack(Protocol):
@@ -185,6 +192,7 @@ class SheetMedium:
         category: The library's category id of the medium, ``None`` when the library has none.
         year: Its year.
         synopsis: Its synopsis.
+        poster_url: The poster URL the library's NFO names, whatever its host.
     """
 
     media_ref: MediaRef
@@ -192,6 +200,7 @@ class SheetMedium:
     category: str | None
     year: int | None = None
     synopsis: str | None = None
+    poster_url: str | None = None
 
 
 class SheetMediumReader(Protocol):
@@ -240,6 +249,7 @@ class PublicationSheet:
             "episode": sent.episode,
             "audio": [[track.lang, track.title, track.codec, track.channels] for track in sent.audio],
             "mediainfo": hashlib.sha256(sent.mediainfo.encode("utf-8", "surrogatepass")).hexdigest(),
+            "poster_url": sent.poster_url,
             "media": None if ref is None else [ref.tvdb_id, ref.tmdb_id, ref.imdb_id],
         }
         encoded = json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass")
@@ -559,9 +569,39 @@ def _read_tracks(origin: TorrentItem, entry: str, streams: FileStreams) -> Seque
         return None
 
 
+def tmdb_poster(url: str | None, *, size: str | None = None) -> str | None:
+    """Return a TMDB poster link in the size a presentation shows, ``None`` for any other link.
+
+    Args:
+        url: A poster link, whatever its host.
+        size: The TMDB size to give it; ``None`` keeps a sized link and reduces ``original`` to a size a page shows.
+
+    Returns:
+        The TMDB link, ``None`` for another host or shape.
+    """
+    found = _TMDB_POSTER.fullmatch(url or "")
+    if found is None:
+        return None
+    chosen = size or (_POSTER_SIZE if found["size"] == "original" else found["size"])
+    return f"https://image.tmdb.org/t/p/{chosen}/{found['file']}"
+
+
+def _poster(medium: SheetMedium | None) -> str | None:
+    """Return the link the presentation shows the medium's poster by, ``None`` when no tracker would show it.
+
+    Args:
+        medium: The medium, when identified.
+
+    Returns:
+        A TMDB poster link; ``None`` for any other host or shape.
+    """
+    return tmdb_poster(medium.poster_url) if medium is not None else None
+
+
 def _description(
     language: str,
     medium: SheetMedium | None,
+    poster: str | None,
     publication_title: str,
     quality: dict[str, str | None],
     tracks: Sequence[StreamTrack],
@@ -572,6 +612,7 @@ def _description(
     Args:
         language: The template's language.
         medium: The medium, when identified.
+        poster: The poster's link, ``None`` for none.
         publication_title: The release's name.
         quality: The name's quality tags.
         tracks: The main video's tracks.
@@ -595,6 +636,7 @@ def _description(
     ]
     subtitles = dict.fromkeys((code or "?").upper() for code in _languages(tracks, "subtitle"))
     return Template(template.read_text(encoding="utf-8")).substitute(
+        poster="" if poster is None else f"[center][img]{poster}[/img][/center]\n\n",
         heading=heading,
         synopsis=(medium.synopsis if medium is not None else None) or _UNSAID,
         resolution=resolution,
@@ -681,6 +723,7 @@ def build_sheet(
 
     rules = publisher.rules if publisher is not None else None
     total_size = sum(size for _name, size in files)
+    poster = _poster(found)
     publication = Publication(
         title=title,
         category=category or "",
@@ -691,6 +734,7 @@ def build_sheet(
         description=_description(
             rules.description_language if rules is not None else _DEFAULT_DESCRIPTION_LANGUAGE,
             found,
+            poster,
             title,
             quality,
             tracks,
@@ -705,6 +749,7 @@ def build_sheet(
             if track.kind == "audio"
         ),
         mediainfo=report,
+        poster_url=poster,
     )
     # The name the tracker's naming rules ask for; its language tag is read again from it.
     if isinstance(publisher, ReleaseNamer):
