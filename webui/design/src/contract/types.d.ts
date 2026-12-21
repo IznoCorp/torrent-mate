@@ -2537,7 +2537,7 @@ export interface components {
             seasons?: components["schemas"]["SeasonSummary"][];
             /** @description the TMDB television identifier, on the eleven sheets that carry one — a string, as the fixture holds it */
             tmdbTelevisionId?: string;
-            /** @description the poster's address: the provider's image URL (TMDB or TVDB artwork); else, when the library folder holds the poster, the address of `readMediaPoster` for this medium (`/api/v1/media/{provider}/{providerId}/poster`); else null. The maquette's mock layer answers its own build-local copies of the same pictures in their place. */
+            /** @description the poster's address: the provider's image URL (TMDB or TVDB artwork); else, when the library folder holds the poster, the address of `readMediaPoster` for this medium (`/api/v1/media/{provider}/{providerId}/poster?kind={kind}`, the kind being the medium's own: a film and a show can share a number); else null. The maquette's mock layer answers its own build-local copies of the same pictures in their place. */
             poster?: string | null;
             /** @description the poster at gallery definition: the provider's image URL, or null — the same as `poster` */
             posterHighDefinition?: string | null;

@@ -9,6 +9,7 @@ in ``tests/unit/app/library`` and ``tests/unit/app/trackers``.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from datetime import date
 
@@ -168,3 +169,16 @@ def test_a_value_that_is_no_kind_is_a_bad_request(
     assert response.json()["code"] == "request.invalid"
     assert response.json()["params"] == {"fields": ["query.kind"]}
     assert kinds == []
+
+
+@pytest.mark.parametrize("kind", ["movie", "show"])
+def test_the_sheet_names_the_kind_in_its_folder_poster_address(
+    v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A film and a show can share a number: the poster address the sheet hands out carries the sheet's own kind."""
+    local = dataclasses.replace(_FILM, kind=kind, local_poster=True)  # type: ignore[arg-type]
+    monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None: local)
+
+    body = v1_client(rights=_READ).get("/media/tmdb/53565", params={"kind": kind}).json()
+
+    assert body["poster"] == f"/api/v1/media/tmdb/53565/poster?kind={kind}"

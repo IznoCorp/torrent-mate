@@ -306,7 +306,7 @@ class TestReadMediaSheet:
 
         body = v1_client(rights=_READ).get("/media/tvdb/79168").json()
 
-        assert body["poster"] == "/api/v1/media/tvdb/79168/poster"
+        assert body["poster"] == "/api/v1/media/tvdb/79168/poster?kind=show"
         assert body["posterHighDefinition"] is None
 
     def test_no_poster_anywhere_is_null(

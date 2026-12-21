@@ -418,15 +418,16 @@ class LibraryReads:
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
             ref: The show.
-            kind: ``"movie"`` or ``"show"`` when the caller knows it: a film has no seasons.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it: a film has no seasons, and a ``show``
+                kind names the show even where a held film carries the same number.
 
         Returns:
             The catalogued and held seasons, the held episodes, the aired counts. A show
             never catalogued lists its held seasons with nothing known of them.
 
         Raises:
-            AppNotFound: ``media.not_found`` for a ``movie`` kind, for an id a held movie carries, for an IMDb id
-                the library does not hold, and when the provider does not know the id.
+            AppNotFound: ``media.not_found`` for a ``movie`` kind, for an id a held movie carries when no kind is
+                named, for an IMDb id the library does not hold, and when the provider does not know the id.
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
                 does not answer for an id the library does not hold.
@@ -437,9 +438,10 @@ class LibraryReads:
         with open_reader(self._index) as reader:
             holders, folders = held_of(reader, ref)
         shows = [row for row in holders if row.kind == "show"]
-        if holders and not shows:
+        if holders and not shows and kind is None:
             raise refuse_not_found(provider.value)
-        if not holders:
+        if not shows:
+            # A held film under this number is ANOTHER medium than the show a ``show`` kind names.
             if provider is Provider.IMDB:
                 raise refuse_not_found(provider.value)
             self._media_sheets.provider_sheet(provider.value, provider_id, "show")

@@ -242,17 +242,30 @@ def test_the_provider_cache_keeps_a_film_and_a_show_of_one_number_apart(world: W
     assert world.tmdb.calls == [("movie", "949"), ("tv", "949")]
 
 
-def test_a_kind_that_contradicts_the_held_row_is_not_found(world: World) -> None:
-    """The library holds the film: asked as a show, the address names no medium."""
+def test_a_show_asked_where_a_film_is_held_is_the_providers_show(world: World) -> None:
+    """The library holds the film: the same number asked as a show names ANOTHER medium, read from the provider."""
     movie = world.index.item("Heat", tmdb="949", year=1995)
     world.index.movie_file(movie, "films/Heat")
     world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.shows["949"] = _show_sharing_the_number()
 
-    with pytest.raises(AppNotFound) as refused:
-        world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "show")
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "show")
 
-    assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
-    assert world.tmdb.calls == []
+    assert (sheet.kind, sheet.title, sheet.owned) == ("show", "Chiec non ky dieu", False)
+    assert world.tmdb.calls == [("tv", "949")]
+
+
+def test_a_film_asked_where_a_show_is_held_is_the_providers_film(world: World) -> None:
+    """The library holds the show: the same number asked as a film is the film, not owned, never a refusal."""
+    show = world.index.item("Chiec non ky dieu", kind="show", tmdb="949", tvdb="12")
+    world.index.episodes(show, 1, [1])
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.shows["949"] = _show_sharing_the_number()
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert (sheet.kind, sheet.title, sheet.owned) == ("movie", "Heat", False)
+    assert world.tmdb.calls == [("movie", "949")]
 
 
 def test_a_kind_that_agrees_with_the_held_row_reads_it(world: World) -> None:

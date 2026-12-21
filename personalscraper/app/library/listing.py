@@ -147,15 +147,16 @@ def holders_of(reader: LibraryReader, ref: MediaRef, kind: MediaKind | None = No
     Args:
         reader: The open index.
         ref: The medium.
-        kind: Keep only the rows of that kind (a film and a show can share one provider number);
-            ``None`` keeps them all.
+        kind: Keep only the rows of that kind (a film and a show can share one provider number),
+            asked of the index itself: a TMDB or IMDb id otherwise names the movie holders first, so a show
+            held beside a film of the same number would be filtered out after the fact. ``None`` takes the
+            kind the id names.
 
     Returns:
         The holding rows, live or not, by id.
     """
     provider, provider_id = ref_key(ref)
-    rows = reader.holders(provider.value, provider_id)
-    return rows if kind is None else [row for row in rows if row.kind == kind]
+    return reader.holders(provider.value, provider_id, kind)
 
 
 def held_of(

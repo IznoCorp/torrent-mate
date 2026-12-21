@@ -83,9 +83,8 @@ def read_media_sheet(
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    return MediaSheet.from_facts(
-        app_services.sheets.read_sheet(signed_in, ref, kind), local_poster_url=poster_route_url(provider, provider_id)
-    )
+    facts = app_services.sheets.read_sheet(signed_in, ref, kind)
+    return MediaSheet.from_facts(facts, local_poster_url=poster_route_url(provider, provider_id, facts.kind))
 
 
 @router.get(

@@ -234,6 +234,18 @@ def test_a_film_has_no_seasons_whatever_the_provider_would_say(world: World) -> 
     assert (world.tmdb.calls, world.tvdb.calls) == ([], [])
 
 
+def test_seasons_of_a_show_asked_where_a_film_is_held_read_the_providers_show(world: World) -> None:
+    """The library holds only the film: a ``show`` kind names ANOTHER medium and the provider is asked as a show."""
+    film = world.index.item("Heat", tmdb="949")
+    world.index.movie_file(film, "films/Heat")
+    world.tmdb.shows["949"] = MediaDetails(provider="tmdb", provider_id="949", title="Chiec non ky dieu")
+
+    facts = world.library.read_seasons(world.actor, MediaRef(tmdb_id=949), "show")
+
+    assert dict(facts.owned) == {}
+    assert world.tmdb.calls == [("tv", "949")]
+
+
 def test_seasons_of_an_imdb_id_the_library_does_not_hold_is_not_found(world: World) -> None:
     """No client reads seasons by an IMDb id the library does not hold: ``media.not_found``."""
     with pytest.raises(AppNotFound) as refusal:

@@ -221,7 +221,8 @@ class MediaSheets:
 
         A film and a show share provider numbers, so a caller that knows what it asks names the
         ``kind``: it is then the only kind the provider is asked, and a held row of the other kind
-        is not that medium. With no ``kind`` the show is asked first (an address that carries none).
+        is ANOTHER medium that happens to share the number, so the sheet reads the provider as the
+        asked kind and is not owned. With no ``kind`` the show is asked first (an address that carries none).
 
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
@@ -232,8 +233,7 @@ class MediaSheets:
             The sheet's facts.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the provider does not know the id as that kind,
-                when the library holds the id only as the other kind, or for
+            AppNotFound: ``media.not_found`` when the provider does not know the id as that kind, or for
                 an IMDb id the library does not hold (no client reads a sheet by IMDb id).
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
@@ -243,8 +243,6 @@ class MediaSheets:
             holders, folders = held_of(reader, ref)
             live = [row for row in holders if row.item_id in folders]
             held = next((row for row in live if kind in (None, row.kind)), None)
-            if live and held is None:
-                raise refuse_not_found(ref_key(ref)[0].value)
             mounted = reader.mounted_media_folders(held.item_id) if held is not None else []
         provider, provider_id = self._provider_for(ref, held)
         answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else kind)
