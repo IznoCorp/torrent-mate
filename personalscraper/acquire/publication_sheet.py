@@ -250,6 +250,8 @@ class PublicationSheet:
             "audio": [[track.lang, track.title, track.codec, track.channels] for track in sent.audio],
             "mediainfo": hashlib.sha256(sent.mediainfo.encode("utf-8", "surrogatepass")).hexdigest(),
             "poster_url": sent.poster_url,
+            "tmdb_id": sent.tmdb_id,
+            "imdb_id": sent.imdb_id,
             "media": None if ref is None else [ref.tvdb_id, ref.tmdb_id, ref.imdb_id],
         }
         encoded = json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass")
@@ -750,6 +752,8 @@ def build_sheet(
         ),
         mediainfo=report,
         poster_url=poster,
+        tmdb_id=found.media_ref.tmdb_id if found is not None else None,
+        imdb_id=found.media_ref.imdb_id if found is not None else None,
     )
     # The name the tracker's naming rules ask for; its language tag is read again from it.
     if isinstance(publisher, ReleaseNamer):

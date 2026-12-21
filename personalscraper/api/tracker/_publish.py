@@ -14,7 +14,10 @@ A tracker that keeps drafts also offers :class:`DraftKeeper`, apart: one that ha
 methods, and nothing asks them. Its two writes go through
 :meth:`~personalscraper.api.transport._http.HttpTransport.json_once`.
 
-C411's is :mod:`~personalscraper.api.tracker.c411_publish`; nothing builds it yet.
+A tracker that can say whether it lists a torrent offers :class:`HashAsker`, apart too: an unanswered
+sending is asked of it by hash.
+
+C411's is :mod:`~personalscraper.api.tracker.c411_publish`, v3x's :mod:`~personalscraper.api.tracker.v3x_publish`.
 """
 
 from __future__ import annotations
@@ -110,6 +113,9 @@ class Publication:
             read. It goes beside the NFO, which is often the release's own and no technical report.
         poster_url: A direct link to the medium's poster, on a host the trackers' presentations may show; ``None``
             when the library names none. The description already shows it; a tracker's own cover field takes it too.
+        tmdb_id: The medium's TMDB id as the library holds it, ``None`` when it has none; a tracker that asks a link
+            to the medium's page makes it from this.
+        imdb_id: The medium's IMDb id (``tt0133093``), ``None`` when the library has none.
     """
 
     title: str
@@ -126,6 +132,8 @@ class Publication:
     audio: tuple[AudioTrack, ...] = ()
     mediainfo: str = field(default="", repr=False)
     poster_url: str | None = None
+    tmdb_id: int | None = None
+    imdb_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -213,6 +221,30 @@ class TorrentPublisher(Protocol):
 
     def fetch(self, published: Published) -> bytes:
         """Download the tracker's own ``.torrent``, for a site that rewrites it."""
+        ...
+
+
+@runtime_checkable
+class HashAsker(Protocol):
+    """Capability — ask the tracker whether it lists a torrent, by its info-hash (K7 DESIGN § 2.6)."""
+
+    def ask_by_hash(self, info_hash: str) -> Published | None:
+        """Return the tracker's sheet of that torrent, ``None`` when it says it has none.
+
+        It is asked of a sending that had no answer: « it is there » makes the publication ``sent``. Anything
+        it cannot say, a refused key, a busy site or an answer not understood, is an exception and proves nothing.
+
+        Args:
+            info_hash: The 40 hexadecimal digits of the hash, in either case.
+
+        Returns:
+            What the tracker holds of it, ``None`` when it lists nothing a person could see.
+
+        Raises:
+            ValueError: The value is not an info-hash, or the answer is not understood.
+            NotSent: Nothing left.
+            Exception: The tracker did not answer, or refused.
+        """
         ...
 
 
@@ -305,6 +337,7 @@ __all__ = [
     "CategoryNamer",
     "Draft",
     "DraftKeeper",
+    "HashAsker",
     "NotSent",
     "Publication",
     "PublicationRules",

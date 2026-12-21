@@ -207,6 +207,15 @@ def test_a_film_with_nothing_wrong_has_no_issue(tmp_path: Path) -> None:
     assert sheet.media_ref == MediaRef(tmdb_id=42)
 
 
+def test_the_sheet_carries_the_medium_s_ids_for_a_tracker_that_asks_a_link(tmp_path: Path) -> None:
+    """A tracker asks the medium's TMDB or IMDb page: the publication holds the library's ids, none made up."""
+    both = _sheet(tmp_path / "a", medium=replace(_medium(), media_ref=MediaRef(tmdb_id=42, imdb_id="tt0133093")))
+    none = _sheet(tmp_path / "b", unidentified=True)
+
+    assert (both.publication.tmdb_id, both.publication.imdb_id) == (42, "tt0133093")
+    assert (none.publication.tmdb_id, none.publication.imdb_id) == (None, None)
+
+
 def test_no_line_of_a_generated_nfo_or_description_holds_a_folder_of_the_machine(tmp_path: Path) -> None:
     """MediaInfo's text gives full paths (F9): the sheet keeps the file's name."""
     sheet = _sheet(tmp_path, [f"{_FILM}/{_FILM}.mkv", f"{_FILM}/poster.jpg"])
@@ -744,6 +753,8 @@ _OTHER_PARTS: dict[str, object] = {
     "audio": (AudioTrack(lang="en", title=None, codec="A_AC3", channels=2),),
     "mediainfo": "other",
     "poster_url": "https://image.tmdb.org/t/p/w500/other.jpg",
+    "tmdb_id": 99,
+    "imdb_id": "tt9999999",
 }
 
 

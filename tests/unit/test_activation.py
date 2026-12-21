@@ -153,6 +153,14 @@ class TestResolveOptionalSecret:
         """Digitalcore with no passkey → {'DIGITALCORE_PASSKEY': None}."""
         assert resolve_optional_secret("digitalcore", env={}) == {"DIGITALCORE_PASSKEY": None}
 
+    def test_v3x_upload_key_and_passkey_are_optional(self) -> None:
+        """v3x's publisher keys are optional and apart from the search key ``V3X_API_KEY``."""
+        assert resolve_optional_secret("v3x", env={"V3X_UPLOAD_API_KEY": "u", "V3X_API_KEY": "search"}) == {
+            "V3X_PASSKEY": None,
+            "V3X_UPLOAD_API_KEY": "u",
+        }
+        assert resolve_optional_secret("v3x", env={}) == {"V3X_PASSKEY": None, "V3X_UPLOAD_API_KEY": None}
+
     def test_resolve_active_unaffected_by_missing_passkey(self) -> None:
         """NON-GATING PROOF: resolve_active() ignores PROVIDER_OPTIONAL_SECRETS.
 

@@ -148,6 +148,12 @@ def test_the_uploads_switch_written_shows_at_the_next_read(config_dir: Path, loa
     assert live.read().tracker.providers["c411"].accepts_uploads is True
 
 
+@pytest.mark.parametrize("tracker", ["c411", "v3x"])
+def test_every_publisher_ships_its_uploads_switch_off(loaded: Config, tracker: str) -> None:
+    """The example configuration publishes nothing until the operator turns a tracker's switch on."""
+    assert loaded.tracker.providers[tracker].accepts_uploads is False
+
+
 def test_a_tracker_taken_out_of_the_files_accepts_no_upload(config_dir: Path, loaded: Config) -> None:
     """A process still holds it: nothing is published there."""
     provider = loaded.tracker.providers["c411"].model_copy(update={"accepts_uploads": True})

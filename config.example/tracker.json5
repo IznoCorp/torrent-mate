@@ -10,7 +10,9 @@
   // PROVIDER_CREDS (activation-gating): digitalcore → DIGITALCORE_API_KEY — an API key
   //   (Settings → Security → Generate a new API Key), sent as the `X-API-KEY` header, never in
   //   a URL. Shipped off: nothing changes until the key AND `enabled`.
-  // PROVIDER_OPTIONAL_SECRETS (non-gating, RP2): c411 → C411_PASSKEY,
+  // PROVIDER_OPTIONAL_SECRETS (non-gating, RP2): c411 → C411_PASSKEY, C411_UPLOAD_API_KEY;
+  //   v3x → V3X_PASSKEY, V3X_UPLOAD_API_KEY (the upload key, scope `upload`, apart from the
+  //   search key);
   //   digitalcore → DIGITALCORE_PASSKEY (announce / RSS; authenticates nothing here)
   // A missing passkey never deactivates a tracker (DESIGN §Non-Goals, D3).
   tracker: {
@@ -41,6 +43,7 @@
       v3x: {
         enabled: false,
         cross_seed: false,
+        accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {                 // fill from the site's rules, signed in
         //   target_ratio: 1.0,       // wiki: aim for a ratio of at least 1
         //   min_ratio: 0.5,          // wiki: new downloads refused below 0.5 beyond 50 GiB (warning at 0.7)

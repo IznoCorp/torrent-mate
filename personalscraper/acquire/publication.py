@@ -50,7 +50,7 @@ from personalscraper.api.torrent._contracts import (
     TorrentStateInspector,
 )
 from personalscraper.api.torrent._create import build_torrent, piece_length_for
-from personalscraper.api.tracker._publish import DraftKeeper, NotSent, Published, Refused, RulesUnread
+from personalscraper.api.tracker._publish import DraftKeeper, HashAsker, NotSent, Published, Refused, RulesUnread
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -317,6 +317,12 @@ class PublicationService:
             provider = config.tracker.providers.get(tracker)
             media_type = _media_type_for(publication.title)
             if not config.cross_seed.enabled or provider is None or not provider.enabled:
+                return
+            publisher = self._publishers.get(tracker)
+            if publication.state == "unanswered" and isinstance(publisher, HashAsker):
+                # The hash is a better question than a title's search, and it costs none of its quota.
+                publications.followed(source, tracker, self._wall_clock())
+                self._listed_by_hash(injection, publisher, source, tracker)
                 return
             if tracker not in self._registry.queryable_for(str(media_type)):
                 # Dated all the same: undated, it would be chosen before the tracker's others at every pass.
@@ -905,9 +911,44 @@ class PublicationService:
             log.warning("acquire.publication.unanswered", info_hash=source, tracker=tracker, error=type(exc).__name__)
             publications.unanswered(source, tracker)
             self._unanswered(injection, self._publication(source, tracker))
-            return "unanswered"
+            # A tracker that can be asked by hash is asked at once: « it is there » ends the doubt (§ 2.6).
+            return self._listed_by_hash(injection, publisher, source, tracker) or "unanswered"
         publications.answered_sent(
             source, tracker, self._wall_clock(), site_id=published.site_id, site_hash=published.info_hash or None
+        )
+        return self._complete(injection, self._publication(source, tracker))
+
+    def _listed_by_hash(
+        self, injection: CrossSeedInjection, publisher: TorrentPublisher, source: str, tracker: str
+    ) -> PublicationResult | None:
+        """Ask the tracker, by hash, about an unanswered publication, and finish it when it lists it (§ 2.6).
+
+        Nothing is sent, and the search's quota is not spent. A tracker that cannot be asked, one that does not
+        list it and one that fails to say prove nothing: the publication stays ``unanswered``, its entry sharing.
+
+        Args:
+            injection: The client side of the pass.
+            publisher: The tracker's publisher.
+            source: The origin's info-hash.
+            tracker: The tracker.
+
+        Returns:
+            What finishing it ended in; ``None`` when nothing was learned.
+        """
+        publication = self._publication(source, tracker)
+        if not isinstance(publisher, HashAsker) or publication.state != "unanswered" or publication.info_hash is None:
+            return None
+        try:
+            found = publisher.ask_by_hash(publication.info_hash)
+        except Exception as exc:  # noqa: BLE001 — whatever it raises, it says nothing of the publication
+            log.warning("acquire.publication.hash_unasked", info_hash=source, tracker=tracker, error=type(exc).__name__)
+            return None
+        if found is None:
+            return None
+        if not self._secure(injection, publication):
+            return "unfinished"
+        self._store.publications.answered_sent(
+            source, tracker, self._wall_clock(), site_id=found.site_id, site_hash=found.info_hash or None
         )
         return self._complete(injection, self._publication(source, tracker))
 
