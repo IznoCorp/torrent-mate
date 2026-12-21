@@ -691,13 +691,21 @@ class TestWatchHelpers:
             patch("personalscraper.commands.supervise.watching._alert_followed_space_deferrals") as alert,
         ):
             assert helpers.poll() is inp
+            assert helpers.poll() is inp
 
-        alert.assert_called_once()
-        assert alert.call_args.args[0] == {info_hash: "insufficient_space"}
-        assert alert.call_args.kwargs["store"] is store
-        assert alert.call_args.kwargs["event_bus"] is bus
-        assert alert.call_args.kwargs["torrent_client"] is client
-        assert alert.call_args.kwargs["config"] is test_config
+        assert alert.call_count == 2
+        for call in alert.call_args_list:
+            assert call.args[0] == {info_hash: "insufficient_space"}
+            assert call.kwargs["store"] is store
+            assert call.kwargs["event_bus"] is bus
+            assert call.kwargs["torrent_client"] is client
+            assert call.kwargs["config"] is test_config
+            # The alert is armed by the staging ingest dir: ``None`` would silence it at its first line.
+            assert call.kwargs["ingest_dir"] is not None
+            assert call.kwargs["ingest_dir"] == helpers._deferral_ingest_dir
+        # One memo for the watcher's whole life: a fresh set per poll would announce the torrent on every pass.
+        first, second = (call.kwargs["alerted"] for call in alert.call_args_list)
+        assert first is second is helpers._space_alerted
 
     def test_a_skipped_cycle_alerts_nothing(self, test_config: Config) -> None:
         """A cycle the poll gave up (no input) does not announce a deferral it did not read."""
@@ -885,6 +893,8 @@ def _supervise_and(
     config: Config,
     acquire_db: Path,
     drive: Callable[[Supervisor, ConcreteAcquireStore, FakeWorkerLauncher], None],
+    *,
+    event_bus: EventBus | None = None,
 ) -> None:
     """Run ``supervise`` and, in place of its loop, drive the supervisor it built.
 
@@ -893,11 +903,12 @@ def _supervise_and(
         config: The configuration the CLI loads.
         acquire_db: Where the environment's ``acquire.db`` is made.
         drive: Given the supervisor the command built, its acquisition store and its launcher.
+        event_bus: The application context's bus; a fresh one when omitted.
     """
     store = build_acquire_store(AcquireConfig(db_path=acquire_db))
     client = MagicMock()
     client.get_completed.return_value = [_source_item()]
-    context = MagicMock(event_bus=EventBus(), acquire=MagicMock(store=store), torrent_client=client)
+    context = MagicMock(event_bus=event_bus or EventBus(), acquire=MagicMock(store=store), torrent_client=client)
     launcher = FakeWorkerLauncher()
 
     def driven(self: Supervisor, should_stop: object, sleep: object = None) -> None:
@@ -939,6 +950,25 @@ class TestTheCrossSeedWiring:
         _supervise_and(cli_runner, config, tmp_path / "acquire.db", drive)
 
         assert asked == [(RunTrigger.COMPLETION, CrossSeedJob(_SOURCE_HASH, None, False))]
+
+    def test_the_booted_watcher_alerts_on_the_application_contexts_bus(
+        self, cli_runner: CliRunner, test_config: Config, tmp_path: Path
+    ) -> None:
+        """The bus the push relay listens on is the one the command's watcher half puts its alert on."""
+        config = test_config.model_copy(update={"watch": test_config.watch.model_copy(update={"enabled": True})})
+        context_bus = EventBus()
+        buses: list[object] = []
+
+        def drive(supervisor: Supervisor, store: ConcreteAcquireStore, launcher: FakeWorkerLauncher) -> None:
+            supervisor.tick_admission()
+            with patch("personalscraper.app.supervisor.watching._alert_followed_space_deferrals") as alert:
+                supervisor.tick_watcher()
+            buses.extend(call.kwargs["event_bus"] for call in alert.call_args_list)
+
+        _supervise_and(cli_runner, config, tmp_path / "acquire.db", drive, event_bus=context_bus)
+
+        assert len(buses) == 1
+        assert buses[0] is context_bus
 
     def test_the_booted_supervisor_holds_the_lane_while_the_quota_is_spent(
         self, cli_runner: CliRunner, test_config: Config, tmp_path: Path

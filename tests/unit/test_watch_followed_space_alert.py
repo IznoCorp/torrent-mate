@@ -41,6 +41,7 @@ _DiskUsage = namedtuple("_DiskUsage", "total used free")
 FOLLOWED_HASH = "9a7768ead1e5" + "0" * 28
 GAME_HASH = "b2cb42338157" + "0" * 28
 RATIO_HASH = "d39db4e9654e" + "0" * 28
+SECOND_FOLLOWED_HASH = "c4d5e6f7a8b9" + "0" * 28
 _STAGING = Path("/staging/001-INGEST")
 
 
@@ -71,7 +72,7 @@ class _Provenance:
 
     def by_hash(self, info_hash: str) -> ProvenanceRow | None:
         """Return the followed episode's row, or ``None`` for any other torrent."""
-        return _row(info_hash) if info_hash == FOLLOWED_HASH else None
+        return _row(info_hash) if info_hash in (FOLLOWED_HASH, SECOND_FOLLOWED_HASH) else None
 
 
 class _Bus:
@@ -178,6 +179,35 @@ class TestFollowedSpaceAlert:
         _alert({FOLLOWED_HASH: "insufficient_space"}, bus, alerted)
 
         assert len(bus.emitted) == 1
+
+
+def test_an_unreadable_staging_space_is_logged_and_the_next_row_is_still_read(
+    monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents
+) -> None:
+    """The first read of the disk fails: its line says so, nothing is emitted for it, the next row goes on."""
+    reads: list[Path] = []
+
+    def disk_usage(path: Path) -> _DiskUsage:
+        reads.append(path)
+        if len(reads) == 1:
+            raise OSError("staging unreachable")
+        return _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB)
+
+    monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
+    bus = _Bus()
+    alerted: set[str] = set()
+
+    with logged_events() as logs:
+        _alert({FOLLOWED_HASH: "insufficient_space", SECOND_FOLLOWED_HASH: "insufficient_space"}, bus, alerted)
+
+    lines = [e for e in logs if e["event"] == "watcher_followed_deferred_space"]
+    assert [e["free_gib"] for e in lines] == [None, 31.0]
+    assert [e["info_hash"] for e in lines] == [FOLLOWED_HASH[:12], SECOND_FOLLOWED_HASH[:12]]
+    # Only the readable row reaches the bus; the unreadable one is not retried on the next pass.
+    assert [(w.free_bytes, w.threshold_bytes) for w in bus.emitted if isinstance(w, DiskFullWarning)] == [
+        (31 * _GIB, 35 * _GIB)
+    ]
+    assert alerted == {FOLLOWED_HASH, SECOND_FOLLOWED_HASH}
 
 
 class _Push:
