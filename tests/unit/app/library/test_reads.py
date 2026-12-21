@@ -225,6 +225,15 @@ def test_seasons_of_a_movie_is_not_found(world: World) -> None:
     assert refusal.value.code is RefusalCode.MEDIA_NOT_FOUND
 
 
+def test_a_film_has_no_seasons_whatever_the_provider_would_say(world: World) -> None:
+    """Asked as a film, a number is not a show: ``media.not_found``, and no provider is asked."""
+    with pytest.raises(AppNotFound) as refusal:
+        world.library.read_seasons(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert refusal.value.code is RefusalCode.MEDIA_NOT_FOUND
+    assert (world.tmdb.calls, world.tvdb.calls) == ([], [])
+
+
 def test_seasons_of_an_imdb_id_the_library_does_not_hold_is_not_found(world: World) -> None:
     """No client reads seasons by an IMDb id the library does not hold: ``media.not_found``."""
     with pytest.raises(AppNotFound) as refusal:

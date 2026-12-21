@@ -143,19 +143,21 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef]]:
                 params={"provider": "tmdb"},
             )
 
-    def read_sheet(self: MediaSheets, actor: object, ref: MediaRef) -> MediaSheetFacts:
+    def read_sheet(self: MediaSheets, actor: object, ref: MediaRef, kind: str | None = None) -> MediaSheetFacts:
         """The film for a TMDB id, the show for a TVDB id."""
         calls.append(("read_sheet", ref))
         refuse(ref)
         return _SHOW if ref.tvdb_id is not None else _FILM
 
-    def read_seasons(self: LibraryReads, actor: object, ref: MediaRef) -> SeasonsFacts:
+    def read_seasons(self: LibraryReads, actor: object, ref: MediaRef, kind: str | None = None) -> SeasonsFacts:
         """The show's seasons."""
         calls.append(("read_seasons", ref))
         refuse(ref)
         return _SEASONS
 
-    def request_rescrape(self: LibraryRescrape, actor: object, ref: MediaRef) -> RescrapeAccepted:
+    def request_rescrape(
+        self: LibraryRescrape, actor: object, ref: MediaRef, kind: str | None = None
+    ) -> RescrapeAccepted:
         """An accepted rescrape, queued."""
         calls.append(("request_rescrape", ref))
         refuse(ref)
@@ -233,7 +235,7 @@ class TestReadMediaSheet:
     ) -> None:
         """A key and a name without a language cannot fill the contract's ``Trailer``: null, the title stays."""
         unlanguaged = dataclasses.replace(_FILM, trailer_language=None)
-        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref: unlanguaged)
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None: unlanguaged)
 
         body = v1_client(rights=_READ).get("/media/tmdb/949").json()
 
@@ -300,7 +302,7 @@ class TestReadMediaSheet:
     ) -> None:
         """No provider poster, one in the library folder: ``poster`` is the v1 poster route of that identity."""
         local = dataclasses.replace(_SHOW, owned=True, local_poster=True)
-        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref: local)
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda self, actor, ref, kind=None: local)
 
         body = v1_client(rights=_READ).get("/media/tvdb/79168").json()
 
@@ -329,7 +331,7 @@ class TestReadMediaPoster:
         """
         calls: list[MediaRef] = []
 
-        def read_local_poster(self: MediaSheets, actor: object, ref: MediaRef) -> LocalPoster:
+        def read_local_poster(self: MediaSheets, actor: object, ref: MediaRef, kind: str | None = None) -> LocalPoster:
             """The folder's PNG for the held show, a refusal for anything else."""
             calls.append(ref)
             if ref.tvdb_id != 79168:

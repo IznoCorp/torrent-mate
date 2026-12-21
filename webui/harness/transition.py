@@ -499,7 +499,7 @@ READ_PRIMING = """()=>{
   // '/api/v1/media', and `find` took whichever came first.
   const sheet = window.__queries.getQueryCache().getAll()
     .find((query) => query.queryKey[0] === '/api/v1/media'
-                     && query.queryKey.length === 3);
+                     && query.queryKey.length === 4);
   // THE TITLE, AND ONLY PRIMING DRAWS IT BEFORE THE READ LANDS. RE-AIMED, said out
   // loud: this read the META line, because the title was
   // derived from the route by the engine's resolver and drawn whether or not

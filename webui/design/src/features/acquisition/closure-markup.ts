@@ -47,11 +47,17 @@ export function closureMarkup(closure: NonNullable<MediumCard["closure"]>): stri
  * @param medium The card's row.
  * @returns The foot, or undefined for a closure with no sheet behind it.
  */
-export function closureFoot(medium: Pick<MediumCard, "title" | "ids">): MediumCardFoot | undefined {
-  const address = providerAddress(medium.ids ?? null);
+export function closureFoot(medium: Pick<MediumCard, "title" | "ids"> & { kind?: string | null }): MediumCardFoot | undefined {
+  const address = providerAddress(medium.ids ?? null, medium.kind);
   if (address === null) return undefined;
   return {
     label: i18next.t("panels.journey.seeSheet"),
-    attributes: { "data-mediasheet": medium.title, "data-provider": address.provider, "data-provider-id": address.id },
+    attributes: {
+      "data-mediasheet": medium.title,
+      "data-provider": address.provider,
+      "data-provider-id": address.id,
+      // THE KIND THE CARD IS DRAWN WITH: a film and a show can share one number (row 533).
+      ...(address.kind === undefined ? {} : { "data-kind": address.kind }),
+    },
   };
 }

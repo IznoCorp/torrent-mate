@@ -24,7 +24,7 @@ from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.library.catalogue import aired_of_season, off_catalogue
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.facts import refuse_not_found
-from personalscraper.app.library.identity import Provider, ref_key
+from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import (
     LibrarySort,
     held_of,
@@ -412,28 +412,31 @@ class LibraryReads:
         )
 
     @requires("readMediaSeasons")
-    def read_seasons(self, actor: Actor, ref: MediaRef) -> SeasonsFacts:
+    def read_seasons(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> SeasonsFacts:
         """Read a show's seasons against its catalogue and the library.
 
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
             ref: The show.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it: a film has no seasons.
 
         Returns:
             The catalogued and held seasons, the held episodes, the aired counts. A show
             never catalogued lists its held seasons with nothing known of them.
 
         Raises:
-            AppNotFound: ``media.not_found`` for an id a held movie carries, for an IMDb id
+            AppNotFound: ``media.not_found`` for a ``movie`` kind, for an id a held movie carries, for an IMDb id
                 the library does not hold, and when the provider does not know the id.
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
                 does not answer for an id the library does not hold.
         """
+        provider, provider_id = ref_key(ref)
+        if kind == "movie":
+            raise refuse_not_found(provider.value)
         with open_reader(self._index) as reader:
             holders, folders = held_of(reader, ref)
         shows = [row for row in holders if row.kind == "show"]
-        provider, provider_id = ref_key(ref)
         if holders and not shows:
             raise refuse_not_found(provider.value)
         if not holders:

@@ -212,9 +212,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
       year: "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
-  const address = providerAddress(follow.ids ?? heldIdentity(title)?.ids);
+  const address = providerAddress(follow.ids ?? heldIdentity(title)?.ids, follow.kind);
   const seasonsAnswer = address
-    ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id).queryKey)
+    ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
     : undefined;
   const isFollowed = followed.some((one) => one.title === title);
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS (NE-DOIT-PAS-1): the

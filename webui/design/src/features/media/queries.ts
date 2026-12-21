@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
+import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
 import { completenessHeld, completenessQuery, offCatalogueBySeason, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
 
 /** One sheet, as the layer composes it. */
@@ -45,9 +46,10 @@ export function carriedSheet(provider: string, identifier: string): MediaSheetPa
  *
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
+ * @param kind What the address says the medium is, when it says: a film and a show can share one number.
  * @returns The query.
  */
-export function useMediaSheet(provider: string, identifier: string) {
+export function useMediaSheet(provider: string, identifier: string, kind?: MediaKind | null) {
   // OPTIMISTIC PRIMING — « A généralisée + amorçage optimiste » (operator,
   // 2026-08-31), which is the optimistic-answer property's discipline applied to an ARRIVAL: the screen
   // opens with what the tap already knows, in real content, on the first frame.
@@ -67,11 +69,11 @@ export function useMediaSheet(provider: string, identifier: string) {
   // what lets a rule tell PRIMED content from SERVED content. A rule that cannot
   // is green on a screen that never enriches.
   return useQuery({
-    queryKey: ["/api/v1/media", provider, identifier],
+    queryKey: ["/api/v1/media", provider, identifier, kind ?? null],
     placeholderData: () => carriedSheet(provider, identifier),
     queryFn: async () => {
       const answered = await read<MediaSheetPayload | null>(
-        `/api/v1/media/${encodeURIComponent(provider)}/${encodeURIComponent(identifier)}`);
+        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }));
       return answered;
     },
     enabled: provider !== "" && identifier !== "",
@@ -83,11 +85,12 @@ export function useMediaSheet(provider: string, identifier: string) {
  *
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
+ * @param kind What the address says the medium is, when it says.
  * @returns The query.
  */
-export function useMediaSeasons(provider: string, identifier: string) {
+export function useMediaSeasons(provider: string, identifier: string, kind?: MediaKind | null) {
   return useQuery({
-    ...seasonsQuery(provider, identifier),
+    ...seasonsQuery(provider, identifier, kind),
     enabled: provider !== "" && identifier !== "",
   });
 }

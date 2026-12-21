@@ -219,3 +219,15 @@ def test_a_media_folder_linking_out_of_the_disk_is_never_read(world: World, tmp_
     world.index.movie_file(movie, "films/Heat")
 
     _refused(world, MediaRef(tmdb_id=949))
+
+
+def test_the_poster_of_the_other_kind_is_not_found(world: World, tmp_path: Path) -> None:
+    """The folder is a show's: asked as a film (a number a film may share) there is no poster to serve."""
+    folder = _held_show(world, tmp_path / "disk1")
+    (folder / "poster.jpg").write_bytes(_JPEG)
+
+    with pytest.raises(AppNotFound) as refused:
+        world.sheets.read_local_poster(world.actor, MediaRef(tvdb_id=391101), "movie")
+
+    assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
+    assert world.sheets.read_local_poster(world.actor, MediaRef(tvdb_id=391101), "show").content == _JPEG

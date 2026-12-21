@@ -42,12 +42,11 @@ function found(value: unknown, title: string, depth: number): CarriedIdentity | 
       record.ids !== null &&
       typeof record.ids === "object"
     ) {
-      const kind = record.kind ?? record.k;
       return {
         title: named,
         poster: typeof record.poster === "string" ? record.poster : null,
         ids: record.ids as CarriedIdentity["ids"],
-        kind: typeof kind === "string" ? kind : null,
+        kind: asMediaKind(record.kind ?? record.k),
       };
     }
   }
@@ -83,23 +82,94 @@ export function heldIdentity(title: string): CarriedIdentity | null {
   return null;
 }
 
+/** What a medium is. TMDB and TVDB number films and shows apart: `tmdb/53565` names a film AND a TV show. */
+export type MediaKind = "movie" | "show";
+
+/**
+ * The kind a read, a card or a follow says, in the contract's two words.
+ *
+ * A download's `episode` and `season` are a show's; anything else says nothing.
+ *
+ * Args:
+ *     raw: A `kind` as a record carries it.
+ *
+ * Returns:
+ *     `movie`, `show`, or null when the value names no kind.
+ */
+export function asMediaKind(raw: unknown): MediaKind | null {
+  if (raw === "movie") return "movie";
+  return raw === "show" || raw === "episode" || raw === "season" ? "show" : null;
+}
+
+/** Where one medium is reached: its provider, its identifier there, and its kind when something knows it. */
+export type ProviderAddress = { provider: string; id: string; kind?: MediaKind };
+
 /**
  * The address one set of provider identifiers is reached at.
  *
  * TVDB first, then TMDB — the order the sheet itself displays, so the address
  * and what it shows cannot drift apart.
  *
+ * THE KIND TRAVELS WITH IT (row 533, D14). A film and a show can share one
+ * TMDB number, so an address that drops the kind makes the server guess — and it
+ * guessed the show. Every card already holds its `kind` beside its `ids`; this is
+ * the one place that pairs them, so no caller can forget it.
+ *
  * Args:
  *     ids: The provider identifiers, when there are any.
+ *     kind: What the medium is, when the record the ids came from says it.
  *
  * Returns:
- *     The provider and its identifier, or null when neither provider is named.
+ *     The provider, its identifier and the kind when known, or null when neither provider is named.
  */
 export function providerAddress(
   ids: Record<string, number | string> | null | undefined,
-): { provider: string; id: string } | null {
+  kind?: unknown,
+): ProviderAddress | null {
   if (!ids) return null;
-  if (ids.tvdb) return { provider: "tvdb", id: String(ids.tvdb) };
-  if (ids.tmdb) return { provider: "tmdb", id: String(ids.tmdb) };
-  return null;
+  const known = asMediaKind(kind);
+  const named = ids.tvdb ? { provider: "tvdb", id: String(ids.tvdb) } : ids.tmdb ? { provider: "tmdb", id: String(ids.tmdb) } : null;
+  if (named === null) return null;
+  return known === null ? named : { ...named, kind: known };
+}
+
+/**
+ * The search the media route carries for one address: `?kind=`, or nothing.
+ *
+ * Args:
+ *     address: The medium's address.
+ *
+ * Returns:
+ *     `{ kind }` when the address knows its kind, otherwise undefined.
+ */
+export function kindSearch(address: Pick<ProviderAddress, "kind">): { kind: MediaKind } | undefined {
+  return address.kind === undefined ? undefined : { kind: address.kind };
+}
+
+/**
+ * The path of one `/api/v1/media/{provider}/{providerId}` read, `?kind=` included.
+ *
+ * Args:
+ *     address: The medium's address.
+ *     operation: The operation under the identity — `seasons`, `cross-seed`, `rescrape` — or none for the sheet.
+ *
+ * Returns:
+ *     The path to ask.
+ */
+export function mediaReadPath(address: ProviderAddress, operation = ""): string {
+  const base = `/api/v1/media/${encodeURIComponent(address.provider)}/${encodeURIComponent(address.id)}`;
+  return `${base}${operation ? `/${operation}` : ""}${address.kind === undefined ? "" : `?kind=${address.kind}`}`;
+}
+
+/**
+ * The search the media route accepts: `kind` when it is one of the two tokens, nothing otherwise.
+ *
+ * Args:
+ *     raw: The route's search, as parsed from the address.
+ *
+ * Returns:
+ *     `{ kind }`, or an empty search — an address with no kind, or a value that is none, reads as it always did.
+ */
+export function mediaSearch(raw: Record<string, unknown>): { kind?: MediaKind } {
+  return raw.kind === "movie" || raw.kind === "show" ? { kind: raw.kind } : {};
 }

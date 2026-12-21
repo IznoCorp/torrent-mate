@@ -465,14 +465,14 @@ class ProviderSheetCache:
             clock: The owning :class:`MediaSheets`' clock, epoch seconds.
         """
         self._clock = clock
-        self._entries: OrderedDict[tuple[str, str], tuple[ProviderSheet, float]] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, str, str], tuple[ProviderSheet, float]] = OrderedDict()
         self._lock = threading.Lock()
 
-    def get(self, key: tuple[str, str]) -> ProviderSheet | None:
+    def get(self, key: tuple[str, str, str]) -> ProviderSheet | None:
         """Return a fresh answer, or ``None``.
 
         Args:
-            key: ``(provider, provider id)``.
+            key: ``(provider, provider id, kind)``: a film and a show can share one provider number.
 
         Returns:
             The cached answer when it has not expired.
@@ -484,11 +484,11 @@ class ProviderSheetCache:
             self._entries.move_to_end(key)
             return entry[0]
 
-    def put(self, key: tuple[str, str], sheet: ProviderSheet) -> None:
+    def put(self, key: tuple[str, str, str], sheet: ProviderSheet) -> None:
         """Keep an answer for :data:`PROVIDER_CACHE_TTL_S`, evicting the oldest past the bound.
 
         Args:
-            key: ``(provider, provider id)``.
+            key: ``(provider, provider id, kind)``: a film and a show can share one provider number.
             sheet: The answer.
         """
         with self._lock:

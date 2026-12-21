@@ -177,6 +177,83 @@ def test_a_medium_the_library_does_not_hold(world: World) -> None:
     assert world.tmdb.calls == [("tv", "949"), ("movie", "949")]
 
 
+def _show_sharing_the_number() -> MediaDetails:
+    """TMDB's TV answer for the number « Heat » (movie 949) shares: another medium altogether."""
+    return MediaDetails(
+        provider="tmdb", provider_id="949", title="Chiec non ky dieu", year=1984, creator="Merv Griffin"
+    )
+
+
+def test_a_film_the_library_does_not_hold_is_the_film_when_the_kind_says_so(world: World) -> None:
+    """D14: a TMDB film and a TMDB show share numbers; the kind the caller names is the only one asked."""
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.shows["949"] = _show_sharing_the_number()
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert (sheet.kind, sheet.title, sheet.owned) == ("movie", "Heat", False)
+    assert world.tmdb.calls == [("movie", "949")]
+
+
+def test_a_show_the_library_does_not_hold_is_the_show_when_the_kind_says_so(world: World) -> None:
+    """The same number asked as a show answers the show, never the film, and asks the film nothing."""
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.shows["949"] = _show_sharing_the_number()
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "show")
+
+    assert (sheet.kind, sheet.title) == ("show", "Chiec non ky dieu")
+    assert world.tmdb.calls == [("tv", "949")]
+
+
+def test_a_kind_the_provider_does_not_know_is_not_found_without_asking_the_other(world: World) -> None:
+    """Only a show carries the number: asked as a film it is not found, and the show is not tried."""
+    world.tmdb.shows["949"] = _show_sharing_the_number()
+
+    with pytest.raises(AppNotFound) as refused:
+        world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
+    assert world.tmdb.calls == [("movie", "949")]
+
+
+def test_the_provider_cache_keeps_a_film_and_a_show_of_one_number_apart(world: World) -> None:
+    """Read as a film then as a show within the five minutes: each answers its own, neither the other's."""
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.shows["949"] = _show_sharing_the_number()
+
+    film = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+    show = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "show")
+    again = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert (film.title, show.title, again.title) == ("Heat", "Chiec non ky dieu", "Heat")
+    assert world.tmdb.calls == [("movie", "949"), ("tv", "949")]
+
+
+def test_a_kind_that_contradicts_the_held_row_is_not_found(world: World) -> None:
+    """The library holds the film: asked as a show, the address names no medium."""
+    movie = world.index.item("Heat", tmdb="949", year=1995)
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = _movie_details()
+
+    with pytest.raises(AppNotFound) as refused:
+        world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "show")
+
+    assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
+    assert world.tmdb.calls == []
+
+
+def test_a_kind_that_agrees_with_the_held_row_reads_it(world: World) -> None:
+    """The kind the row holds is accepted: the held sheet, owned."""
+    movie = world.index.item("Heat", tmdb="949", year=1995)
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = _movie_details()
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949), "movie")
+
+    assert (sheet.kind, sheet.owned) == ("movie", True)
+
+
 def test_an_id_no_provider_knows(world: World) -> None:
     """An id the provider answers 404 for, as a show and as a movie: ``media.not_found``."""
     with pytest.raises(AppNotFound) as refused:

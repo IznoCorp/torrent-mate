@@ -95,10 +95,11 @@ function redrawOnIdentityArrival(subject: string): void {
 function pendingSeasons(title: string): { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> } | null {
   if (sharedQueryClient === undefined) return null;
   const followed = sharedQueryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
-  const ids = followed.find((one) => one.title === title)?.ids ?? heldIdentity(title)?.ids;
-  const address = providerAddress(ids);
+  const follow = followed.find((one) => one.title === title);
+  const held = heldIdentity(title);
+  const address = providerAddress(follow?.ids ?? held?.ids, follow?.kind ?? held?.kind);
   if (address === null) return null;
-  const query = seasonsQuery(address.provider, address.id);
+  const query = seasonsQuery(address.provider, address.id, address.kind);
   if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.

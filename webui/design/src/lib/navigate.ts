@@ -34,7 +34,7 @@ type Router = {
 /** What `go()` needs of the history — what keeps one call, one entry. */
 type RouterHistory = {
   flush: () => void;
-  location: { state: unknown };
+  location: { state: unknown; pathname?: string };
 };
 
 let router: Router | null = null;
@@ -206,4 +206,17 @@ export function go(
  */
 export function currentEntryState(): unknown {
   return history?.location.state;
+}
+
+/**
+ * The path the current entry is at.
+ *
+ * Read at the moment it is asked, never copied: a Back or a restore changes the
+ * entry under whoever holds a copy.
+ *
+ * Returns:
+ *     The pathname, or undefined before the shell's boot has handed the history over.
+ */
+export function currentPathname(): string | undefined {
+  return history?.location.pathname;
 }

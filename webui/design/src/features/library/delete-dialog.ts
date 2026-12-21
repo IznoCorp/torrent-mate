@@ -21,6 +21,7 @@ import { dialog, followedTitles, stopFollow, toast, redraw } from "../../lib/she
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { timeOfDay } from "../../lib/clock";
+import { currentPathname, go } from "../../lib/navigate";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import type { IncompleteShow } from "./types";
 import { followedAs } from "../../lib/titles";
@@ -61,7 +62,43 @@ async function removeMedia(doomed: Doomed[], went: (gone: Doomed[]) => void): Pr
     return medium.outcome === "kept" && one !== undefined ? [{ ...one, medium }] : [];
   });
   if (gone.length > 0) went(gone);
+  if (gone.length > 0) leaveTheSheetOf(gone);
   if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length);
+}
+
+/* The path of a medium's sheet: `/media/<provider>/<id>`. */
+const SHEET_PATH = /^\/media\/([^/]+)\/([^/]+)\/?$/;
+
+/**
+ * Leaves the sheet a deleted medium was opened on, for the Médiathèque.
+ *
+ * AFTER A DELETION THE SCREEN SAYS IT IS DONE AND LEAVES THE SHEET (row 533, D14).
+ * It stayed: the sheet re-read an address its medium no longer held and drew
+ * whatever the server answered under that number — in the audit, a TV show that
+ * shared the film's TMDB number, with a « Suivre » button that would have followed
+ * it. A sheet of a medium the library no longer holds is not a sheet to stay on.
+ *
+ * THE SHEET IS RECOGNISED BY THE MEDIUM IT SHOWS, not by the address alone: a sheet
+ * opened at its TMDB number is deleted by the identity the library holds it under,
+ * which may be its TVDB one — the sheet's own `ids` hold both.
+ *
+ * THE ENTRY IS REPLACED, not pushed: a Back from the Médiathèque must not land on
+ * the sheet of what is gone.
+ *
+ * Args:
+ *     gone: The media the layer deleted.
+ */
+function leaveTheSheetOf(gone: Doomed[]): void {
+  const open = SHEET_PATH.exec(currentPathname() ?? "");
+  if (open === null) return;
+  const [provider, id] = [decodeURIComponent(open[1]), decodeURIComponent(open[2])];
+  const shown = sharedQueryClient?.getQueryCache().findAll({ queryKey: ["/api/v1/media", provider, id] })
+    .map((query) => query.state.data as { ids?: Record<string, string | number> } | null | undefined)
+    .find((sheet) => sheet?.ids !== undefined);
+  const identities: Record<string, string>[] = [{ [provider]: id }];
+  if (shown?.ids) identities.push(Object.fromEntries(Object.entries(shown.ids).map(([name, value]) => [name, String(value)])));
+  const deleted = gone.some((one) => identities.some((held) => held[one.ref.provider] === one.ref.providerId));
+  if (deleted) go({ to: "/media", replace: true });
 }
 
 /**
