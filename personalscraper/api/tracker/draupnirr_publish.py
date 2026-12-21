@@ -12,13 +12,17 @@ captured, so an answer that is not understood is never taken for a refusal.
   answer gives the sheet's opaque id and the hash, so ours is normally the one listed; the site's own torrent is
   downloaded only when the answer names another hash.
 * The category is a slug the wiki states: ``films-film`` for a film, the family's ``films`` for the other film kinds,
-  ``series`` for every series kind. A disc image and a ``VO`` release go to categories whose slug the wiki does not
-  state: ``category_unknown``. A film or a series asks its TMDB association (``medium_unidentified``) and a series its
-  episode marker (``kind_unsupported`` when the season is unknown).
-* The release's name is not sent as a title: the site's bot (Ratatosk) writes the film and series names from the
-  technical sheet, and ``meta[work_title]`` would be a guess from a name that holds the release's, not the work's.
-  What is sent is the report (``mediainfo``), the TMDB identity, the episode marker and the two facets no probe can read
-  (the source, only when it is a word of the closed vocabulary, and the team the name ends with).
+  ``series`` for every series kind (the field takes a category's slug or a sub-category's). A disc image goes to a
+  category whose slug the wiki does not state, and a ``VO`` release is refused too: ``vo`` is a slug the wiki lists, but
+  it does not say whether it takes VO series, so none is sent there until the operator rules: ``category_unknown``. A
+  disc is the wiki's ``COMPLETE.Bluray``, ``COMPLETE.UHD.Bluray`` or ``COMPLETE.DVD`` (a ``BDMV`` or ``ISO`` too);
+  ``S01.COMPLETE`` is an ordinary series marker. A film or a series asks its TMDB association
+  (``medium_unidentified``) and a series its episode marker (``kind_unsupported`` when the season is unknown).
+* ``meta[work_title]`` is not sent: the library holds no title of the work, and a guess from the release's name would
+  be wrong. The wiki says that without it the canonical name cannot be written and the release keeps the name of its
+  ``.torrent``, which is the name we give it. What is sent is the report (``mediainfo``), the TMDB identity, the episode
+  marker and the two facets no probe can read (the source, only when it is a word of the closed vocabulary, and the
+  team the name ends with).
 * No anonymity field exists on the API. draupnirr keeps no draft on its side, so this publisher is no ``DraftKeeper``;
   it renames nothing (``ReleaseNamer``). It is a ``HashAsker``: an unanswered sending is asked of
   ``GET /api/torrents/{infohash}``.
@@ -94,7 +98,11 @@ _SLUGS: Final = {
     **dict.fromkeys(ids.TV_CATEGORY_IDS, _SERIES_FAMILY),
 }
 #: The tokens of a release's name that say a disc image, which has a category of its own.
-_DISC_MARKERS: Final = frozenset({"COMPLETE", "BDMV", "BDISO", "ISO", "DVDR", "DVD5", "DVD9"})
+_DISC_MARKERS: Final = frozenset({"BDMV", "BDISO", "ISO", "DVDR", "DVD5", "DVD9"})
+#: ``COMPLETE`` makes a disc only before one of the wiki's three disc sources (``COMPLETE.Bluray``,
+#: ``COMPLETE.UHD.Bluray``, ``COMPLETE.DVD``): ``S01.COMPLETE`` is a finished series' marker.
+_COMPLETE: Final = "COMPLETE"
+_DISC_SOURCES: Final = frozenset({"BLURAY", "UHD", "DVD"})
 #: A disc's own folder in a file's path.
 _DISC_FOLDER: Final = re.compile(r"(?:^|[\\/])(?:BDMV|VIDEO_TS)(?:[\\/]|$)", re.IGNORECASE)
 #: The source facet's closed vocabulary (wiki: Nomenclature › Films), by the source folded to its letters and digits.
@@ -338,7 +346,8 @@ class DraupnirrPublisher:
                 keeps ours.
             ValueError: The id is not one path segment.
             NotSent: There is no key.
-            ApiError: The site refused (a quarantined release, a ratio under the floor) or failed.
+            ApiError: The site refused (a quarantined release, a ratio under the floor), failed, or redirected: a
+                redirect is never followed, since the key is in the request.
         """
         site_id = published.site_id
         if site_id is None:
@@ -347,8 +356,9 @@ class DraupnirrPublisher:
             raise ValueError("the site's id of the sheet is not one path segment")
         if self._transport is None:
             raise NotSent(f"{_PROVIDER}: upload_key_missing")
+        # The key travels as this request's own header, which the transport never lets a redirect carry elsewhere.
         return self._transport.get_bytes(
-            _DOWNLOAD_PATH.format(site_id=site_id), max_bytes=DRAUPNIRR_RULES.max_torrent_bytes
+            _DOWNLOAD_PATH.format(site_id=site_id), max_bytes=DRAUPNIRR_RULES.max_torrent_bytes, header=_KEY_HEADER
         )
 
     def _issues(self, publication: Publication) -> tuple[str, ...]:
@@ -380,7 +390,10 @@ class DraupnirrPublisher:
         slug = _SLUGS.get(publication.category)
         if slug is None or publication.language.upper() == "VO":
             return None
-        if {token.upper() for token in re.split(r"[\W_]+", after_title(publication.title)) if token} & _DISC_MARKERS:
+        tokens = [token.upper() for token in re.split(r"[\W_]+", after_title(publication.title)) if token]
+        if set(tokens) & _DISC_MARKERS:
+            return None
+        if any(first == _COMPLETE and then in _DISC_SOURCES for first, then in zip(tokens, tokens[1:], strict=False)):
             return None
         if any(_DISC_FOLDER.search(name) or name.lower().endswith(".iso") for name, _size in publication.files):
             return None

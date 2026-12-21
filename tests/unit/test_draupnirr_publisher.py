@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import requests
 import responses
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.tracker._publish import (
@@ -382,6 +383,42 @@ def test_what_the_wiki_sends_elsewhere_or_asks_more_of_is_said_and_nothing_is_as
     assert len(http.calls) == 0
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Some.Show.S01.COMPLETE.MULTi.1080p.WEB.DL.x264-GRP",
+        "Some.Show.COMPLETE.MULTi.1080p.WEB.DL.x264-GRP",
+        "Some.Show.S01.MULTi.1080p.BluRay.COMPLETE.x264-GRP",
+    ],
+    ids=["season-pack", "finished-series", "complete-after-the-source"],
+)
+def test_a_finished_series_pack_is_not_a_disc(title: str) -> None:
+    """The wiki's ``COMPLETE`` is a series marker too: only its three disc sources make a disc."""
+    publication = _publication(title, category=CID.TV_SHOWS, source="WEB-DL", season=1, episode=None)
+
+    assert _publisher().check(publication) == ()
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Some.Show.S01.MULTi.1080p.COMPLETE.Bluray.AVC-GRP",
+        "Some.Show.S01.MULTi.2160p.COMPLETE.UHD.Bluray.HEVC-GRP",
+        "Some.Show.S01.MULTi.COMPLETE.DVD.MPEG2-GRP",
+        "Great.Film.2024.MULTi.1080p.COMPLETE.BLURAY.AVC-GRP",
+    ],
+    ids=["series-bluray", "series-uhd", "series-dvd", "film-upper-case"],
+)
+def test_the_wiki_s_three_complete_disc_sources_are_still_a_disc(title: str) -> None:
+    """``COMPLETE.Bluray``, ``COMPLETE.UHD.Bluray`` and ``COMPLETE.DVD`` are discs, a series' included."""
+    series = title.startswith("Some.Show")
+    publication = _publication(
+        title, category=CID.TV_SHOWS if series else CID.MOVIES, season=1 if series else None, episode=None
+    )
+
+    assert _publisher().check(publication) == ("category_unknown",)
+
+
 def test_a_clean_sheet_has_no_issue_and_a_check_asks_nothing(http: responses.RequestsMock) -> None:
     """Every rule here is the publisher's own: the site is not read to check a sheet."""
     assert _publisher().check(_publication(torrent=None)) == ()
@@ -491,6 +528,46 @@ def test_no_usable_answer_is_unanswered_and_sent_once(http: responses.RequestsMo
     assert len(_posts(http)) == 1
 
 
+def _never_connected() -> requests.ConnectionError:
+    """Return what ``requests`` raises when the connection to the host timed out before it was made."""
+    reason = ConnectTimeoutError(None, "connection timed out")
+    return requests.ConnectionError(MaxRetryError(None, UPLOAD_URL, reason=reason))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [requests.ConnectTimeout("connect timed out"), _never_connected()],
+    ids=["connect-timeout", "wrapped-connect-timeout"],
+)
+def test_a_connection_never_made_is_not_sent_and_asked_once(http: responses.RequestsMock, failure: Exception) -> None:
+    """DESIGN § 2.6: nothing left, so the gesture may be made again; an unanswered one never is."""
+    http.post(UPLOAD_URL, body=failure)
+
+    with pytest.raises(NotSent):
+        _publisher().send(_publication())
+
+    assert len(_posts(http)) == 1
+
+
+def test_a_refusal_s_words_are_cut_at_300_characters(http: responses.RequestsMock) -> None:
+    """What the site writes is stored and shown: never more than 300 characters of it."""
+    http.post(UPLOAD_URL, status=422, json={"error": "word " * 100})
+
+    with pytest.raises(Refused) as raised:
+        _publisher().send(_publication())
+
+    assert 0 < len(raised.value.words) <= 300
+
+
+def test_an_nfo_in_the_dos_code_page_is_sent_as_it_is(http: responses.RequestsMock) -> None:
+    """Scene banners are drawn in cp437, which is no UTF-8: the NFO's bytes leave untouched."""
+    banner = b"\xdb\xdb\xb2\xb1\xb0 RELEASE \xb0\xb1\xb2\xdb\xdb\n"
+
+    _fields, files = _sent(http, _publication(nfo=banner))
+
+    assert files["nfo"] == ("release.nfo", banner)
+
+
 # -- The question by hash ----------------------------------------------------------
 
 
@@ -520,6 +597,13 @@ def test_a_release_the_site_lists_is_there(
     request = http.calls[0].request
     assert request.headers["X-Api-Key"] == KEY
     assert KEY not in request.url
+
+
+def test_the_hash_given_back_is_the_one_asked_not_the_site_s(http: responses.RequestsMock) -> None:
+    """The site's answer names the sheet; the hash is ours, so another one in the answer changes nothing."""
+    http.get(_hash_url(), json={"id": SQID, "infohash": "cd" * 20, "status": "approved"})
+
+    assert _publisher().ask_by_hash(HASH) == Published(SQID, HASH)
 
 
 def test_a_404_is_the_site_saying_it_has_none(http: responses.RequestsMock) -> None:
@@ -585,6 +669,29 @@ def test_the_site_s_torrent_is_downloaded_with_the_key_in_a_header(http: respons
     request = http.calls[0].request
     assert request.headers["X-Api-Key"] == KEY
     assert KEY not in request.url
+
+
+def test_a_download_is_never_redirected_with_the_key_in_the_headers(http: responses.RequestsMock) -> None:
+    """The passkey is the account's only secret: a 3xx is a failure, and nothing is asked of where it points."""
+    elsewhere = "https://elsewhere.example/torrent"
+    http.get(
+        f"{BASE}/api/torrents/{SQID}/download", status=302, headers={"Location": elsewhere}, body="<html>moved</html>"
+    )
+    http.get(elsewhere, body=TORRENT)
+
+    with pytest.raises(ApiError) as raised:
+        _publisher().fetch(Published(site_id=SQID))
+
+    assert raised.value.http_status == 302
+    assert [call.request.url for call in http.calls] == [f"{BASE}/api/torrents/{SQID}/download"]
+
+
+def test_a_download_over_the_torrent_bound_is_refused(http: responses.RequestsMock) -> None:
+    """A torrent past 10 MB is no torrent of the site's: the stream is cut."""
+    http.get(f"{BASE}/api/torrents/{SQID}/download", body=b"x" * (DRAUPNIRR_RULES.max_torrent_bytes + 1))
+
+    with pytest.raises(ValueError, match="max_bytes"):
+        _publisher().fetch(Published(site_id=SQID))
 
 
 @pytest.mark.parametrize("site_id", ["", "../../x", "a/b", "a?b=c", "9 9", "a" * 65])
