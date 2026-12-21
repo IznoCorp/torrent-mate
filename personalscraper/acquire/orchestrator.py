@@ -788,6 +788,21 @@ class GrabOrchestrator:
         representatives, ranked = chosen_rank
         # The two guards below keep the all_filtered / no_seeders taxonomy bit-for-bit.
         if not representatives:
+            # Said once, with its cause: a search that found releases and kept none
+            # used to leave only « dedup_complete input_count 0 » — the raw hit count
+            # and the stage that emptied the list were nowhere (prod, 2026-12-20).
+            # An empty narrowed list here can only be the movie identity filter (the
+            # episode and season filters state their own verdict above).
+            log.info(
+                "acquire.search.all_filtered",
+                kind=item.kind,
+                raw_hits=chosen.raw_hits,
+                narrowed_hits=len(chosen.results),
+                emptied_by="hard_filters" if chosen.results else "movie_identity",
+                title=title,
+                original_title=original_title,
+                year=year,
+            )
             return _SearchChainResult(exit_path="all_filtered", ranked=[], top=None)
         if not ranked:
             return _SearchChainResult(exit_path="no_seeders", ranked=[], top=None)
