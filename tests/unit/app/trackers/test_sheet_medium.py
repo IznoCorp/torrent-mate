@@ -454,3 +454,20 @@ def test_a_medium_with_no_tmdb_id_does_not_ask_tmdb(
     assert medium is not None
     assert medium.poster_url == _TVDB_POSTER
     assert tmdb.asked == []
+
+
+def test_two_renders_of_the_same_show_ask_tmdb_once(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex
+) -> None:
+    """The poster a render found is kept for the process: a second render of the same show asks nobody."""
+    _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
+    library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
+    tmdb = FakeTmdb()
+    reader = _posters_reader(stores, tunnels, library, tmdb)
+
+    first = reader.medium_of(HASH_A)
+    second = reader.medium_of(HASH_A)
+
+    assert first is not None and second is not None
+    assert second.poster_url == first.poster_url == "https://image.tmdb.org/t/p/w500/fromtmdb.jpg"
+    assert tmdb.asked == [("tv", 1396)]

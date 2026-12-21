@@ -8,6 +8,7 @@ builds again are drawn through this reader, so that their digests are equal.
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from personalscraper.acquire.publication_sheet import SheetMedium, tmdb_poster
@@ -59,7 +60,7 @@ class PosterSource(Protocol):
 
 
 class TmdbPosters:
-    """Reads a medium's poster through the application's TMDB client (its cache, its retries, its key)."""
+    """Reads a medium's poster through the application's TMDB client (its key), memoizing the links it found."""
 
     def __init__(self, providers: ProviderLookup) -> None:
         """Keep where the TMDB client is found; nothing is built or asked yet.
@@ -68,12 +69,15 @@ class TmdbPosters:
             providers: The application's provider lookup.
         """
         self._providers = providers
+        self._found: dict[tuple[_RowKind, int], str] = {}
+        self._lock = threading.Lock()
 
     def poster_of(self, tmdb_id: int, kind: _RowKind) -> str | None:
         """Return the first poster TMDB lists for the medium, at the size a presentation shows.
 
-        A client that is not available, a failed call or a medium with no poster gives ``None``: the sheet is
-        read all the same, with no poster block.
+        A link found is kept for the process, so a sheet rendered again asks TMDB nothing. A client that is
+        not available, a failed call or a medium with no poster gives ``None`` and is asked again at the next
+        render: the sheet is read all the same, with no poster block.
 
         Args:
             tmdb_id: The medium's TMDB id.
@@ -82,6 +86,11 @@ class TmdbPosters:
         Returns:
             The link, ``None`` for none.
         """
+        key = (kind, tmdb_id)
+        with self._lock:
+            found = self._found.get(key)
+        if found is not None:
+            return found
         client = cast("_TmdbDetails | None", self._providers.get("tmdb"))
         if client is None:
             return None
@@ -90,7 +99,11 @@ class TmdbPosters:
         except Exception as exc:  # noqa: BLE001 — a TMDB failure must not stop a sheet from being read
             log.warning("app.trackers.sheet_medium.poster_unread", tmdb_id=tmdb_id, error=type(exc).__name__)
             return None
-        return next((tmdb_poster(item.url, size="w500") for item in details.images if item.type == "poster"), None)
+        link = next((tmdb_poster(item.url, size="w500") for item in details.images if item.type == "poster"), None)
+        if link is not None:
+            with self._lock:
+                self._found[key] = link
+        return link
 
 
 class LibrarySheetMedium:
