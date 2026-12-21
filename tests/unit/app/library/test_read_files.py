@@ -7,6 +7,7 @@ stands: its videos by name and size, and every other file it holds, counted and 
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,18 @@ import pytest
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.library.world import World
+
+
+@pytest.fixture(autouse=True)
+def _first_disk_is_a_mount_point(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the first disk's folder a mount point, as the deletion's own tests do (the system root stays one).
+
+    Args:
+        tmp_path: Pytest's temporary directory.
+        monkeypatch: Pytest's patcher, faking the mount points.
+    """
+    mounts = {(tmp_path / "d1").resolve(), Path("/")}
+    monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) in mounts)
 
 
 def _write(path: Path, size: int) -> None:
@@ -99,3 +112,61 @@ def test_a_medium_no_row_holds_is_not_found(world: World) -> None:
         world.library.read_files(world.actor, MediaRef(tmdb_id=1))
 
     assert refused.value.code is RefusalCode.MEDIA_NOT_FOUND
+
+
+def test_a_symlinked_media_folder_is_unread_as_the_deletion_refuses_it(world: World, tmp_path: Path) -> None:
+    """The deletion never reaches through a link, so the read states no figure for the folder behind it."""
+    root = _disk(world, tmp_path)
+    # The link stays INSIDE the disk: it resolves, and only the deletion's own rule refuses it.
+    real = root / "movies" / "Real"
+    _write(real / "Nosferatu.mkv", 9000)
+    (root / "movies" / "Nosferatu").symlink_to(real, target_is_directory=True)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+
+    files = world.library.read_files(world.actor, MediaRef(tmdb_id=653))
+
+    assert (files.videos, files.side_files, files.unread) == ((), 0, 1)
+
+
+def test_a_symlinked_category_is_unread_as_the_deletion_refuses_it(world: World, tmp_path: Path) -> None:
+    """A category that is a link leads elsewhere: the deletion refuses the folder below it, so does the read."""
+    root = _disk(world, tmp_path)
+    real = root / "real"
+    _write(real / "Nosferatu" / "Nosferatu.mkv", 9000)
+    (root / "movies").symlink_to(real, target_is_directory=True)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+
+    files = world.library.read_files(world.actor, MediaRef(tmdb_id=653))
+
+    assert (files.videos, files.side_files, files.unread) == ((), 0, 1)
+
+
+def test_a_disk_root_on_no_mounted_volume_is_unread(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk that dropped off leaves a plain folder on the system root: the deletion refuses it, so does the read."""
+    root = _disk(world, tmp_path)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+    _write(root / "movies" / "Nosferatu" / "Nosferatu.mkv", 9000)
+    monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) == Path("/"))
+
+    files = world.library.read_files(world.actor, MediaRef(tmdb_id=653))
+
+    assert (files.videos, files.side_files, files.unread) == ((), 0, 1)
+
+
+def test_a_symlink_to_a_directory_is_counted_as_the_link_it_is(tmp_path: Path) -> None:
+    """The deletion removes the link, never what it points to: the read counts the link as a side file."""
+    from personalscraper.app.library.files import measure_folders
+
+    folder = tmp_path / "Nosferatu"
+    _write(folder / "Nosferatu.mkv", 100)
+    (folder / "extras").symlink_to(tmp_path, target_is_directory=True)
+
+    files = measure_folders([folder])
+
+    assert files.side_files == 1
+    assert files.side_bytes == (folder / "extras").lstat().st_size

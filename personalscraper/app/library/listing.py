@@ -9,6 +9,7 @@ here, the one listing still computed in Python.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 from enum import StrEnum
@@ -64,6 +65,50 @@ def resolve_media_folder(mount_path: str, folder: str) -> tuple[Path, Path] | No
     if len(directory.relative_to(root).parts) != MEDIA_FOLDER_DEPTH:
         return None
     return root, directory
+
+
+def deletable_folder(mounted: tuple[str, str]) -> tuple[Path, Path] | None:
+    """Resolve a media folder for deletion: inside a mounted disk, and reached through no symlink.
+
+    Args:
+        mounted: ``(mount path, "<category>/<media folder>")`` as the index names it.
+
+    Returns:
+        ``(mount point, folder)`` resolved, or ``None`` when the folder does not resolve
+        inside its disk, when its own path or its category's is a symlink (deleting through
+        a link would reach whatever it points to), or when the disk's root is on no mounted
+        volume (:func:`on_a_mounted_volume`; the index's ``is_mounted`` flag can lag: an
+        unmounted disk leaves a plain folder behind, never the disk itself).
+    """
+    mount_path, folder = mounted
+    literal = Path(mount_path) / folder
+    if literal.is_symlink() or literal.parent.is_symlink():
+        return None
+    resolved = resolve_media_folder(mount_path, folder)
+    if resolved is None or not on_a_mounted_volume(resolved[0]):
+        return None
+    return resolved
+
+
+def on_a_mounted_volume(root: Path) -> bool:
+    """Whether a disk root the index names sits on a mounted volume, not on the system root.
+
+    The index's root is a folder BELOW the mount point (``/Volumes/Disk1/medias``, mounted
+    at ``/Volumes/Disk1``), so it is never a mount point itself: the walk climbs to the
+    nearest mount point at or above it. A disk that dropped off leaves a plain
+    ``/Volumes/DiskN`` directory on the system root's device, and the walk then reaches
+    ``/``.
+
+    Args:
+        root: The disk root, resolved.
+
+    Returns:
+        ``True`` when the nearest mount point at or above *root* is not ``/``.
+    """
+    for candidate in (root, *root.parents):
+        if os.path.ismount(candidate):
+            return candidate != Path("/")
+    return False
 
 
 def ordered_by_missing(

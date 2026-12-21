@@ -53,7 +53,7 @@ from personalscraper.app.library.deletion import (
     remove_empty_parents,
 )
 from personalscraper.app.library.identity import Provider, ref_key
-from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
+from personalscraper.app.library.listing import deletable_folder, held_of, open_reader
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
@@ -255,52 +255,8 @@ _PLEX_SEVERITY: Final[tuple[PlexOutcome, ...]] = (
 )
 
 
-def _deletable_folder(mounted: tuple[str, str]) -> tuple[Path, Path] | None:
-    """Resolve a media folder for deletion: inside a mounted disk, and reached through no symlink.
-
-    Args:
-        mounted: ``(mount path, "<category>/<media folder>")`` as the index names it.
-
-    Returns:
-        ``(mount point, folder)`` resolved, or ``None`` when the folder does not resolve
-        inside its disk, when its own path or its category's is a symlink (deleting through
-        a link would reach whatever it points to), or when the disk's root is on no mounted
-        volume (:func:`_on_a_mounted_volume`; the index's ``is_mounted`` flag can lag: an
-        unmounted disk leaves a plain folder behind, never the disk itself).
-    """
-    mount_path, folder = mounted
-    literal = Path(mount_path) / folder
-    if literal.is_symlink() or literal.parent.is_symlink():
-        return None
-    resolved = resolve_media_folder(mount_path, folder)
-    if resolved is None or not _on_a_mounted_volume(resolved[0]):
-        return None
-    return resolved
-
-
-def _on_a_mounted_volume(root: Path) -> bool:
-    """Whether a disk root the index names sits on a mounted volume, not on the system root.
-
-    The index's root is a folder BELOW the mount point (``/Volumes/Disk1/medias``, mounted
-    at ``/Volumes/Disk1``), so it is never a mount point itself: the walk climbs to the
-    nearest mount point at or above it. A disk that dropped off leaves a plain
-    ``/Volumes/DiskN`` directory on the system root's device, and the walk then reaches
-    ``/``.
-
-    Args:
-        root: The disk root, resolved.
-
-    Returns:
-        ``True`` when the nearest mount point at or above *root* is not ``/``.
-    """
-    for candidate in (root, *root.parents):
-        if os.path.ismount(candidate):
-            return candidate != Path("/")
-    return False
-
-
 def _copy_folder(copy: IndexCopy) -> tuple[Path, Path] | None:
-    """Resolve a copy's media folder for deletion (:func:`_deletable_folder`), one directory only.
+    """Resolve a copy's media folder for deletion (:func:`deletable_folder`), one directory only.
 
     Args:
         copy: The copy, as the index names it.
@@ -313,7 +269,7 @@ def _copy_folder(copy: IndexCopy) -> tuple[Path, Path] | None:
         return None
     found: dict[tuple[int, int], tuple[Path, Path]] = {}
     for spelling in copy.spellings:
-        resolved = _deletable_folder((copy.mount_path, spelling))
+        resolved = deletable_folder((copy.mount_path, spelling))
         identity = _folder_identity(resolved[1]) if resolved is not None else None
         if resolved is None or identity is None:
             return None
@@ -587,7 +543,7 @@ class LibraryDeletion:
                 spelled: list[Path] = []
                 unresolved = 0
                 for one in mounted:
-                    found = _deletable_folder(one)
+                    found = deletable_folder(one)
                     identity = _folder_identity(found[1]) if found is not None else None
                     if found is None or identity is None:
                         unresolved += 1

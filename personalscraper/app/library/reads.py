@@ -30,11 +30,11 @@ from personalscraper.app.library.files import MediumFiles, measure_folders
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import (
     LibrarySort,
+    deletable_folder,
     held_of,
     open_reader,
     ordered_by_missing,
     page_of,
-    resolve_media_folder,
 )
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.core.identity import MediaRef
@@ -426,7 +426,8 @@ class LibraryReads:
 
         Returns:
             Its videos by name and size and the other files of its folders counted and
-            summed. A folder on a disk that is not mounted, outside its disk, or unreadable is
+            summed. A folder the deletion would not touch (on a disk that is not mounted or on no
+            mounted volume, outside its disk, behind a symlink) or that cannot be read is
             counted ``unread``, never empty. An id held more than once reads every holder's
             folders, each directory once.
 
@@ -452,7 +453,7 @@ class LibraryReads:
             unmounted = max(0, len(folders[row.item_id]) - len(mounted[row.item_id]))
             unresolved += unmounted
             for mount_path, folder in mounted[row.item_id]:
-                resolved = resolve_media_folder(mount_path, folder)
+                resolved = deletable_folder((mount_path, folder))
                 if resolved is None:
                     unresolved += 1
                     continue

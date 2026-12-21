@@ -72,9 +72,12 @@ def _read_folder(directory: Path) -> tuple[list[VideoFile], int, int] | None:
     videos: list[VideoFile] = []
     side_files = side_bytes = 0
     try:
-        for current, _folders, names in os.walk(directory, onerror=failed):
+        for current, folders, names in os.walk(directory, onerror=failed):
             base = Path(current)
-            for name in names:
+            # A symlink to a directory is listed with the directories and never walked: it is a
+            # file of the folder as far as a deletion goes, which removes the link itself.
+            links = [name for name in folders if (base / name).is_symlink()]
+            for name in (*names, *links):
                 path = base / name
                 size = path.lstat().st_size
                 if is_video(path.relative_to(directory).as_posix()):
