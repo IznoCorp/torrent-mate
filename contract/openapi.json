@@ -9727,6 +9727,18 @@
             ],
             "description": "the medium's title, when the server knows it"
           },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "movie",
+              "show",
+              null
+            ],
+            "description": "what kind of medium the row names, when the index knows it: a film's row and a show's are not worded alike"
+          },
           "actor": {
             "type": "string",
             "enum": [
@@ -10808,9 +10820,10 @@
           "error",
           "killed",
           "running",
-          "paused"
+          "paused",
+          "queued"
         ],
-        "description": "How a run ended, or that it has not. `running` is a real answer: a run the history lists while it is still going."
+        "description": "How a run ended, or that it has not. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
       },
       "RunErrorCode": {
         "type": "string",
@@ -13741,6 +13754,7 @@
           "request.key_reused",
           "request.in_progress",
           "route.unknown",
+          "run.not_found",
           "internal",
           "auth.required",
           "auth.refused",

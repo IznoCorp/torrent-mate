@@ -356,6 +356,10 @@ def _run_pipeline(config: Config, settings: Settings, request: RunRequest) -> in
     return execute_run(config, settings, request.options, trigger=trigger, console=None, verbose=False, no_console=True)
 
 
+#: The journal actor each surface's ask signs a rescrape's rows with; any other ask names none (the rescraper's own).
+_REQUEST_ACTORS: Final[dict[RunTrigger, str]] = {RunTrigger.WEB: "web", RunTrigger.CLI: "cli"}
+
+
 def _run_rescrape(config: Config, settings: Settings, request: RunRequest) -> int:
     """Run today's rescrape body for *request*'s item, its row recorded under the request's uid.
 
@@ -383,6 +387,7 @@ def _run_rescrape(config: Config, settings: Settings, request: RunRequest) -> in
         console=Console(),
         run_row=request_run_row(request.uid, trigger=request.trigger),
         step_boundary=per_step_boundary,
+        journal_actor=_REQUEST_ACTORS.get(request.trigger),
     )
 
 

@@ -2754,7 +2754,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.",
         "properties": {
           "actor": {
             "enum": [
@@ -2771,6 +2771,14 @@
           "at": {
             "title": "At",
             "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show",
+              null
+            ],
+            "title": "Kind"
           },
           "op": {
             "enum": [
@@ -5982,6 +5990,7 @@
           "request.key_reused",
           "request.in_progress",
           "route.unknown",
+          "run.not_found",
           "internal",
           "auth.required",
           "auth.refused",
@@ -6789,7 +6798,8 @@
           "error",
           "killed",
           "running",
-          "paused"
+          "paused",
+          "queued"
         ],
         "title": "RunOutcome",
         "type": "string"
@@ -18692,7 +18702,7 @@
     },
     "/pipeline/history/{runUid}": {
       "get": {
-        "description": "One passage: what triggered it, how it ended, its steps and its raw output.\n\nArgs:\n    run_uid: The run.\n    app_services: The application services.\n\nReturns:\n    The run.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.\n    AppNotFound: ``route.unknown`` when no run has that uid.\n    AppUnavailable: ``library.unavailable`` when the history cannot be read.",
+        "description": "One passage: what triggered it, how it ended, its steps and its raw output.\n\nArgs:\n    run_uid: The run.\n    app_services: The application services.\n\nReturns:\n    The run.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.\n    AppNotFound: ``run.not_found`` when no run, nor request waiting to become one, has that uid.\n    AppUnavailable: ``library.unavailable`` when the history cannot be read.",
         "operationId": "readRun",
         "parameters": [
           {

@@ -26,6 +26,7 @@ class RefusalCode(StrEnum):
     REQUEST_KEY_REUSED = "request.key_reused"
     REQUEST_IN_PROGRESS = "request.in_progress"
     ROUTE_UNKNOWN = "route.unknown"
+    RUN_NOT_FOUND = "run.not_found"
     INTERNAL = "internal"
     AUTH_REQUIRED = "auth.required"
     AUTH_REFUSED = "auth.refused"

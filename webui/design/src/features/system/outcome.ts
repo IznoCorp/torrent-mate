@@ -12,6 +12,7 @@ export const OUTCOME_TONE: Record<RunOutcome, "success" | "alert" | "info" | "wa
   killed: "alert",
   running: "info",
   paused: "warning",
+  queued: "neutral",
 };
 
 /**

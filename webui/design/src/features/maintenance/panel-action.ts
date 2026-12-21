@@ -21,6 +21,7 @@ import { actionWords } from "./compose";
 import type { MaintenanceAction } from "./types";
 import { store } from "../../lib/store-access";
 import "./panel-run-for-real";
+import "./panel-outcome";
 
 /**
  * Finds one maintenance command among those the layer answered.
@@ -151,6 +152,10 @@ function maintenancePanel(
       deletes && heldRights().holds("pipeline.control")
         ? { type: "runForReal", action: action.id, title: words.title, unavailable: refused ?? null }
         : null,
+      // WHAT THE LAST ASK BECAME, under the buttons that made it (row 536 D19). IT STANDS LAST, below « Lancer pour de
+      // vrai »: placed above, it pushed that button off a phone's first screen, and reaching it by scrolling redraws
+      // the panel (rule run_for_real, b12: a slept device keeps the button open until it is pressed).
+      { type: "commandOutcome", action: action.id },
     ],
   };
 }

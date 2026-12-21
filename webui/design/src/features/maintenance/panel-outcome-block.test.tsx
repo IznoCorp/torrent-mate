@@ -1,0 +1,52 @@
+// The block's wiring (row 536 D19, correction round 1): a failed read of the launched run is said.
+//
+// WHAT MAKES THIS NON-VACUOUS. The registered renderer is drawn over a query that answers the ask's uid and
+// then FAILS the run's read; the block must say so, never « asked » (which it said forever before).
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
+
+const held = vi.hoisted(() => ({ run: { isError: true, error: undefined as unknown, data: undefined as unknown } }));
+
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQuery: (options: { queryKey: readonly unknown[] }) =>
+    options.queryKey[0] === "maintenance/launched"
+      ? { data: { uid: "run-42", dry: false } }
+      : { data: held.run.data, isError: held.run.isError, error: held.run.error },
+}));
+
+import { rendererFor } from "../../ui/panel/contract";
+import "./panel-outcome";
+
+await i18next.changeLanguage("fr");
+
+const drawn = () =>
+  renderToStaticMarkup(rendererFor("commandOutcome")!({ type: "commandOutcome", action: "library-status" } as never))
+    .replaceAll("&#x27;", "'");
+
+describe("the registered block over a failed read of the launched run", () => {
+  it("says the command could not start when the server answers 404", () => {
+    held.run = { isError: true, error: { status: 404, title: "Not Found", detail: "", code: "run.not_found" }, data: undefined };
+    const html = drawn();
+    // french-ok: the rendered words
+    expect(html).toContain("n'a pas pu démarrer");
+    expect(html).not.toContain("Demande envoyée"); // french-ok: the rendered words
+  });
+
+  it("says the read failed on any other failure", () => {
+    held.run = { isError: true, error: { status: 503, title: "x", detail: "", code: "library.unavailable" }, data: undefined };
+    const html = drawn();
+    // french-ok: the rendered words
+    expect(html).toContain("n'a pas pu être lu");
+    expect(html).not.toContain("Demande envoyée"); // french-ok: the rendered words
+  });
+
+  it("still says asked while the read is not failed, and the run once it is read", () => {
+    held.run = { isError: false, error: undefined, data: undefined };
+    expect(drawn()).toContain("Demande envoyée"); // french-ok: the rendered words
+    held.run = { isError: false, error: undefined, data: { outcome: "success", dryRun: false, outputTail: "ok" } };
+    expect(drawn()).toContain("Terminée"); // french-ok: the rendered words
+  });
+});

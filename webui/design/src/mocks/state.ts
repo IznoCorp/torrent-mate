@@ -216,6 +216,13 @@ export type MockState = {
    * the clause NE-DOIT-PAS-5 names.
    */
   historyDegraded: boolean;
+  /**
+   * Whether a maintenance command's ask is answered with a run the history will never hold.
+   *
+   * The server does this for a request given up or killed before a worker opened its run: the ask named a
+   * uid, and the history read of it is 404 `run.not_found` (row 536 D19).
+   */
+  maintenanceLeavesNoRun: boolean;
   /** The temporary entries a crash left behind, as the sweep found them. */
   tmpOrphans: Schemas["TmpOrphan"][];
   /**
@@ -355,6 +362,7 @@ const seeded = (): MockState => ({
   lockStale: false,
   sweepFinished: true,
   historyDegraded: false,
+  maintenanceLeavesNoRun: false,
   tmpOrphans: copyOf<Schemas["TmpOrphan"][]>(TMP_ORPHANS),
   machineHealthy: false,
   journeyStages: {},
@@ -411,6 +419,7 @@ export type MockDials = {
   setAcquisitionQueueEmpty: (empty: boolean) => void;
   setHistoryEmpty: (empty: boolean) => void;
   setHistoryDegraded: (degraded: boolean) => void;
+  setMaintenanceLeavesNoRun: (leaves: boolean) => void;
   setSweepFinished: (finished: boolean) => void;
   setTmpOrphans: (present: boolean) => void;
   setMachineHealthy: (healthy: boolean) => void;
@@ -467,6 +476,9 @@ export const mockDials: MockDials = {
   },
   setHistoryDegraded: (degraded: boolean) => {
     mockState().historyDegraded = degraded;
+  },
+  setMaintenanceLeavesNoRun: (leaves: boolean) => {
+    mockState().maintenanceLeavesNoRun = leaves;
   },
   setSweepFinished: (finished: boolean) => {
     mockState().sweepFinished = finished;

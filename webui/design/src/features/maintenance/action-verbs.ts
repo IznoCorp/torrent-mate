@@ -25,6 +25,7 @@ import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
 import { refusalWords } from "../../lib/refusal";
+import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
 
 /* THE COMMANDS IN FLIGHT, by identifier. A second press while the first is out
    is the same intention made again — answered with silence, never with a
@@ -49,6 +50,9 @@ const inFlight = new Set<string>();
  *         the switch and the destructive rule are both read, and carried here
  *         rather than recomputed: two readings of one question drift.
  *
+ * Returns:
+ *     The identifier of the run the ask queued, or null when none was named (a blank run held for the network).
+ *
  * Raises:
  *     The refusal, as the server answered it, or the network's own error when no
  *     server answered a real run: where it is said is the caller's.
@@ -57,9 +61,9 @@ export async function sendRun(
   client: QueryClient,
   identifier: string,
   dry: boolean,
-): Promise<void> {
+): Promise<string | null> {
   const say = (key: string) => i18next.t(`verbs.maintenance.${key}`);
-  const answered = await send(
+  const answered = await send<{ uid: string | null }>(
     "POST",
     `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
     { dryRun: dry },
@@ -67,8 +71,11 @@ export async function sendRun(
   );
   if (answered === HELD) {
     toast?.show({ message: say("dryHeld") });
-    return;
+    return null;
   }
+  // THE RUN THE SERVER NAMED IS KEPT under the command, so the panel follows it and says how it ended (row 536 D19).
+  const uid = answered?.uid ?? null;
+  if (uid !== null) client.setQueryData(launchedRunQuery(identifier), { uid, dry } satisfies LaunchedRun);
   toast?.show({ message: say(dry ? "dryQueued" : "queued") });
   // THE PIPELINE IS RE-READ, because that is where a real run becomes
   // visible: Système draws the pipeline's own state, and an answer nobody
@@ -80,6 +87,7 @@ export async function sendRun(
   await client.refetchQueries({ queryKey: ["/api/v1/pipeline/status"] });
   await client.refetchQueries({ queryKey: ["/api/v1/maintenance/locks"] });
   panel?.redraw();
+  return uid;
 }
 
 /**

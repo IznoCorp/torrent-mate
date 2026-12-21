@@ -1046,6 +1046,9 @@
       "watchRunning": "In progress…",
       "watchFigures": "{{detected}} new episodes detected, {{available}} available, {{grabbed}} grabbed.",
       "watchNothing": "Nothing new.",
+      "watchNothingOwned_one": "Nothing new, {{count}} already owned.",
+      "watchNothingOwned_other": "Nothing new, {{count}} already owned.",
+      "watchQueued": "Waiting — the check starts as soon as the machine is free.",
       "watchFailed": "New-release detection could not run.",
       "boundOwed": "not adjustable here yet",
       "noRuns": "No pass recorded.",
@@ -1055,6 +1058,8 @@
       "runBlocked_one": "{{count}} blocked",
       "runBlocked_other": "{{count}} blocked",
       "runNothing": "nothing new",
+      "runNothingOwned_one": "nothing new, {{count}} already owned",
+      "runNothingOwned_other": "nothing new, {{count}} already owned",
       "runSeconds_one": "{{count}} s",
       "runSeconds_other": "{{count}} s",
       "runMinutes_one": "{{count}} min",
@@ -1215,6 +1220,7 @@
         "running": "in progress",
         "killed": "interrupted",
         "paused": "paused",
+        "queued": "waiting",
         "blocked": "blocked"
       },
       "triggeredBy": "trigger: {{trigger}}",
@@ -1254,7 +1260,7 @@
       "unmatched_other": "{{count}} unidentified",
       "counted": "{{name}}: {{count}}",
       "count": {
-        "detected": "detected",
+        "detected": "examined",
         "enqueued": "queued",
         "skipped_owned": "already owned",
         "skipped_dup": "duplicates",
@@ -1808,6 +1814,9 @@
         "delete": "deleted",
         "metadata-refresh": "metadata and artwork regenerated, no episode overwritten",
         "move": "renamed or moved"
+      },
+      "opWithoutEpisodes": {
+        "metadata-refresh": "metadata and artwork regenerated"
       },
       "actor": {
         "dispatch": "by the pipeline",
@@ -2569,6 +2578,20 @@
       "runDry": "Run dry",
       "run": "Run",
       "runForReal": "Run for real",
+      "outcome": {
+        "asked": "Asked: the command is not read in the history yet.",
+        "queued": "Waiting in the queue: another command holds the pipeline.",
+        "running": "Running…",
+        "success": "Done.",
+        "successDry": "Done as a blank run: nothing was modified.",
+        "error": "Failed.",
+        "killed": "Interrupted before the end.",
+        "paused": "Paused.",
+        "wroteNothing": "The command wrote nothing.",
+        "seeRun": "See the run",
+        "neverRan": "The command could not start: it left no run in the history.",
+        "unreadable": "The command's run could not be read: try again in a moment."
+      },
       "runForRealMention": "after the dry run",
       "real": {
         "instance": "This instance forbids deleting from the library, for every account: the command only runs dry here.",
@@ -3220,6 +3243,9 @@
     },
     "route": {
       "unknown": "This action does not exist on this server."
+    },
+    "run": {
+      "not_found": "That pass does not exist: it was never asked, or it is no longer kept."
     },
     "internal": "The server hit an error: try again in a moment.",
     "auth": {

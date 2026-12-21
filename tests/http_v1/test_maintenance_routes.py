@@ -209,7 +209,17 @@ def test_the_journal_is_paged_newest_first(index: Path, journal: Path, reader: T
     assert response.status_code == 200
     assert response.json() == {
         "total": 3,
-        "rows": [{"at": 2.0, "op": "delete", "path": "/media/second", "title": None, "actor": "web", "runUid": None}],
+        "rows": [
+            {
+                "at": 2.0,
+                "op": "delete",
+                "path": "/media/second",
+                "title": None,
+                "kind": None,
+                "actor": "web",
+                "runUid": None,
+            }
+        ],
     }
     assert len(reader.get("/maintenance/destructive-log").json()["rows"]) == 3
 

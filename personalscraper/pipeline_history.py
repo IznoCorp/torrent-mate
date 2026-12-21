@@ -49,6 +49,7 @@ from pathlib import Path
 from personalscraper.core.app_store import AppStoreUnavailable, connect_for_write
 from personalscraper.core.run_history_port import RunErrorCode, RunHistoryUnavailable
 from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.terminal_text import strip_ansi
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
@@ -450,6 +451,9 @@ class PipelineRunWriter:
                 without a code.
         """
         ended_at = time.time()
+        # WHAT A PERSON READS: a child's colours are escapes on a screen that is no terminal (row 536 D19).
+        error = None if error is None else strip_ansi(error)
+        output_tail = None if output_tail is None else strip_ansi(output_tail)
         try:
             conn = self._connect()
             if error_code is None:

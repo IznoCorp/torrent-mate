@@ -20,7 +20,15 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.history.reads import QUIET_COMMANDS
 from personalscraper.app.store.store import build_app_store
-from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.supervisor.model import (
+    AcquisitionJob,
+    JobKind,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+)
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
@@ -387,13 +395,68 @@ class TestReadOneRun:
         assert (body["error"], body["errorCode"], body["errorParams"]) == ("Some line", None, None)
 
     def test_an_unknown_run_is_not_found(self, v1_client: Callable[..., TestClient], library: Path) -> None:
-        """404, with the code of an address nothing answers."""
+        """404 ``run.not_found``: the route exists, it is the run that does not (row 536 D18)."""
         response = v1_client(rights=_VIEW).get("/pipeline/history/no-such-run")
 
         body = response.json()
-        assert (response.status_code, body["code"]) == (404, "route.unknown")
-        # The history's own refusal: a router with no such operation answers the same status and code.
+        assert (response.status_code, body["code"]) == (404, "run.not_found")
         assert body["detail"] == "No run carries that identifier."
+
+    def test_a_queued_run_reads_as_queued(
+        self, v1_client: Callable[..., TestClient], library: Path, test_config: Config
+    ) -> None:
+        """Row 536 D18: the run an ask just named is read before the supervisor admits it, and it is queued.
+
+        It was answered ``route.unknown`` until its ``pipeline_run`` row existed, so the screen that asked for
+        it read a missing route for a run that was only waiting.
+        """
+        request = RunRequest.ask(
+            RunKind.ACQUISITION,
+            RunTrigger.WEB,
+            AcquisitionJob(kind=JobKind.DETECT),
+            AccountId("account-admin"),
+            _START,
+        )
+        with closing(build_app_store(test_config)) as store:
+            store.runs.insert(request)
+
+        response = v1_client(rights=_VIEW).get(f"/pipeline/history/{request.uid}")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["runUid"], body["outcome"], body["endedAt"], body["steps"]) == (request.uid, "queued", None, [])
+        assert (body["kind"], body["command"], body["trigger"]) == ("maintenance", "follow-detect", "web")
+        assert body["startedAt"] == "2026-08-14T05:08:00+00:00"
+
+    def test_a_queued_run_is_not_listed(
+        self, v1_client: Callable[..., TestClient], library: Path, test_config: Config
+    ) -> None:
+        """Only the read of one run knows the queue: a page lists runs, and a waiting ask is not one yet."""
+        request = RunRequest.ask(
+            RunKind.ACQUISITION, RunTrigger.WEB, AcquisitionJob(kind=JobKind.DETECT), AccountId("account-admin"), _START
+        )
+        with closing(build_app_store(test_config)) as store:
+            store.runs.insert(request)
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history").json()
+
+        assert (body["runs"], body["total"]) == ([], 0)
+
+    def test_a_request_that_settled_with_no_row_is_not_found(
+        self, v1_client: Callable[..., TestClient], library: Path, test_config: Config
+    ) -> None:
+        """A request given up before it ran left no run: it is not found, never queued."""
+        request = RunRequest.ask(
+            RunKind.ACQUISITION, RunTrigger.WEB, AcquisitionJob(kind=JobKind.DETECT), AccountId("account-admin"), _START
+        )
+        with closing(build_app_store(test_config)) as store:
+            store.runs.insert(request)
+            request.abandon(_START + 2)
+            store.runs.save(request)
+
+        response = v1_client(rights=_VIEW).get(f"/pipeline/history/{request.uid}")
+
+        assert (response.status_code, response.json()["code"]) == (404, "run.not_found")
 
     def test_a_history_that_cannot_be_read_is_unavailable(
         self, v1_client: Callable[..., TestClient], library: Path

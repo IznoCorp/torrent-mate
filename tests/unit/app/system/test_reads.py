@@ -935,6 +935,29 @@ def test_a_journal_row_carries_the_title_the_index_holds_for_its_folder(
     assert [row.title for row in rows] == ["title-movie-valid-tmdb", None]
 
 
+def test_a_journal_row_says_the_kind_of_the_medium_it_names(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Row 536 D20: a film's row and a show's are not worded alike, so the row carries what the index knows."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    for kind, folder_name in (("movie", "films/A Film (2020)"), ("show", "series/A Show (2021)")):
+        folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, ?)", disk, folder_name)
+        item = _item(config, kind, nfo="valid", provider="tmdb")
+        release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+        _sql(
+            config,
+            "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+            " last_verified_at) VALUES (?, ?, 'f.mkv', 1, 1, 1, 1)",
+            release,
+            folder,
+        )
+    _journal(config, 1002.0, "/vol/d/films/A Film (2020)/A Film.nfo", op="metadata-refresh")
+    _journal(config, 1001.0, "/vol/d/series/A Show (2021)/tvshow.nfo", op="metadata-refresh")
+    _journal(config, 1000.0, "/vol/d/films/Gone Film (1999)/Gone.nfo", op="metadata-refresh")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.kind for row in rows] == ["movie", "show", None]
+
+
 def _file(config: Config, release: int, folder: int, name: str, *, deleted_at: int | None = None) -> None:
     """Insert one ``media_file``.
 

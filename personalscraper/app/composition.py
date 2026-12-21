@@ -709,7 +709,10 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
     Returns:
         The bundle.
     """
-    from personalscraper.app.history.passages import running_passages  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.history.passages import (  # noqa: PLC0415 — the indexer loads on first use
+        running_passages,
+        waiting_request,
+    )
     from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — idem
     from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
@@ -730,7 +733,12 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
     return SystemServices(
         reads=SystemService(reads),
         maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=config.app_db_path),
-        history=RunHistory(config.app_db_path, index_db, running=partial(running_passages, config, app_store)),
+        history=RunHistory(
+            config.app_db_path,
+            index_db,
+            running=partial(running_passages, config, app_store),
+            waiting=partial(waiting_request, app_store),
+        ),
     )
 
 

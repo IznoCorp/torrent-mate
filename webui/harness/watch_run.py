@@ -20,6 +20,9 @@ WHAT IS READ, and the four holds are four different claims:
      read through the layer's record, and the three numbers on screen are
      compared against it. A build printing three plausible numbers passes any
      hold that only counts that three numbers are there.
+  2b. RE-AIMED OUT LOUD (row 536 D17, the orchestrator's agreement 2026-12-21): at rest, the seeded last
+     veille met 808 items and enqueued none (796 already owned); the block says « Rien de nouveau, 796
+     déjà possédés » and never carries 808, which was the defect.
   3. THE ZERO CASE IS SAID, and it is a different drawing from the figures:
      « rien de nouveau » is an answer, and three zeros are not the same sentence.
   4. A DEAD RUN SAYS SO, LOUDLY, AND NOTHING CLAIMS SUCCESS OVER IT.
@@ -53,6 +56,8 @@ IN_SHEET = "sheet/action"
 
 # WHAT THE FIGURES BLOCK SAYS.
 FIGURES_PART = "levers/figures"
+# The seeded detection that met 808 items and enqueued none (796 already owned): held to what is NEW (row 536 D17).
+OWNED_ONLY_DETECTION = "43c48209"
 
 # The words a success wears, for the hold that refuses one over a dead run.
 SUCCESS_WORDS = ("terminé", "réussi", "fait", "détectés")
@@ -178,9 +183,15 @@ async def main():
         last = await page.evaluate(LAST_WATCH)
         said = await page.evaluate(TEXT, FIGURES_PART) or ""
         lead = (SENTENCES.get("watchLast") or "").split("{{")[0]
+        # RE-AIMED OUT LOUD (row 536 D17, the orchestrator's agreement 2026-12-21): the seeded last veille
+        # met 808 items and enqueued none (796 already owned). It was held to carry `detected` (808), which
+        # is the defect itself. The words are written out, not recomputed from the interface's own logic.
+        owned_only = (last is not None and last["runUid"].startswith(OWNED_ONLY_DETECTION))
+        figures_ok = (
+            "Rien de nouveau, 796 déjà possédés" in said and "808" not in said  # french-ok: the rendered words
+            if owned_only else last is not None and str(last["counts"].get("detected")) in said)
         journal.check("at rest, the block says when the history's last veille ran, and its figures",
-                      last is not None and bool(lead) and said.startswith(lead)
-                      and str(last["counts"].get("detected")) in said,
+                      last is not None and bool(lead) and said.startswith(lead) and figures_ok,
                       f"{said!r}, the history's last veille is {last}")
 
         # 1a — FROM THE LEVERS SECTION.
@@ -233,9 +244,11 @@ async def main():
         said = await page.evaluate(TEXT, FIGURES_PART)
         journal.check("the run the veille launched carries counts",
                       isinstance(counts, dict) and bool(counts), f"{counts}")
-        journal.check("and every one of them is DRAWN, as the layer answered it",
+        # RE-AIMED OUT LOUD (row 536 D17): the counts now carry skipped_owned, and a part worth
+        # zero is left unsaid (zero already owned is no news); every figure above zero is drawn.
+        journal.check("and every one of them above zero is DRAWN, as the layer answered it",
                       bool(said) and isinstance(counts, dict)
-                      and all(str(value) in said for value in counts.values()),
+                      and all(str(value) in said for value in counts.values() if value),
                       f"{said!r} against {counts}")
 
         # 3 — THE ZERO CASE IS SAID, and it is another sentence.

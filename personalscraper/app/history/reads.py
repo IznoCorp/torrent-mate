@@ -9,6 +9,9 @@ list (O-5) and stay readable as the last pass of their schedule.
 A list that cannot be read answers ``degraded``, never a short list passing for a whole one; one run
 that cannot be read is refused, never « not found ».
 
+A run asked and not yet taken by a worker has no row either: one run read by its uid is told ``queued``
+(row 536 D18), the list never holds it.
+
 A tunnel request still climbing has no row yet: its running line comes from ``app.db`` and is listed as
 the newest (row 414 D22). A tunnel's passage is dated by its filing and lasts its rungs, never the wait
 between them on a sibling's medium lock (D21).
@@ -33,6 +36,7 @@ from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.core.run_history_port import RunErrorCode as RunErrorCode
 from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.core.terminal_text import strip_ansi
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam as ReasonParam
@@ -63,6 +67,7 @@ class RunOutcome(StrEnum):
     KILLED = "killed"
     RUNNING = "running"
     PAUSED = "paused"
+    QUEUED = "queued"
 
 
 class RunKindFilter(StrEnum):
@@ -355,6 +360,18 @@ def _summary(row: RunRow, titles: Mapping[str, str]) -> RunSummary:
     )
 
 
+def _nothing_waiting(run_uid: str) -> RunRow | None:
+    """No request waiting outside ``library.db``: the source of a history read with no ``app.db``.
+
+    Args:
+        run_uid: The uid asked.
+
+    Returns:
+        None.
+    """
+    return None
+
+
 def _no_running() -> tuple[RunRow, ...]:
     """No run climbing outside ``library.db``: the source of a history read with no ``app.db``.
 
@@ -372,6 +389,7 @@ class RunHistory:
         app_db: Path,
         library_db: Path | None = None,
         running: Callable[[], tuple[RunRow, ...]] = _no_running,
+        waiting: Callable[[str], RunRow | None] = _nothing_waiting,
     ) -> None:
         """Name the stores; nothing is opened yet.
 
@@ -379,10 +397,13 @@ class RunHistory:
             app_db: Path of ``app.db``, which holds ``pipeline_run``.
             library_db: Path of ``library.db``, read for the display titles; ``None`` leaves every subject as recorded.
             running: The runs climbing that ``pipeline_run`` holds no row of yet: the tunnel requests.
+            waiting: The line of one request that no row names yet (queued, or admitted and not yet recorded),
+                by its uid; read for one run only, never listed.
         """
         self._runs = RunHistoryIndex(app_db)
         self._index = None if library_db is None else LibraryIndex(library_db)
         self._running = running
+        self._waiting = waiting
 
     def page(
         self,
@@ -472,7 +493,7 @@ class RunHistory:
 
         Raises:
             AppUnavailable: ``library.unavailable`` when the history cannot be read, ``pipeline_run`` or,
-                for a run it holds no row of, the tunnel requests.
+                for a run it holds no row of, the tunnel requests and the queue.
         """
         try:
             with self._runs.reader() as reader:
@@ -489,6 +510,12 @@ class RunHistory:
                 raise AppUnavailable("The run history cannot be read.", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
             row = next((line for line in climbing if line.run_uid == run_uid), None)
         if row is None:
+            try:
+                row = self._waiting(run_uid)
+            except Exception as exc:  # ``app.db`` unread: the run may be waiting, so never « not found »
+                log.error("app.history.waiting_unreadable", exc_info=True)
+                raise AppUnavailable("The run history cannot be read.", code=RefusalCode.LIBRARY_UNAVAILABLE) from exc
+        if row is None:
             return None
         error_code = error_code_of(row.error_code)
         return RunDetail(
@@ -502,10 +529,10 @@ class RunHistory:
             kind=row.kind,
             command=command_of(row),
             steps=row.steps,
-            error=row.error,
+            error=None if row.error is None else strip_ansi(row.error),
             error_code=error_code,
             error_params=error_params_of(row.error_params) if error_code else None,
             options_json=row.options_json,
-            output_tail=row.output_tail,
+            output_tail=None if row.output_tail is None else strip_ansi(row.output_tail),
             subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),
         )

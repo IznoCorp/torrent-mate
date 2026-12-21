@@ -1046,6 +1046,9 @@
       "watchRunning": "En cours…",
       "watchFigures": "{{detected}} nouveaux épisodes détectés, {{available}} disponibles, {{grabbed}} récupérés.",
       "watchNothing": "Rien de nouveau.",
+      "watchNothingOwned_one": "Rien de nouveau, {{count}} déjà possédé.",
+      "watchNothingOwned_other": "Rien de nouveau, {{count}} déjà possédés.",
+      "watchQueued": "En attente — la vérification démarre dès que la machine est libre.",
       "watchFailed": "La détection des nouveautés n'a pas pu s'exécuter.",
       "boundOwed": "pas encore réglable ici",
       "noRuns": "Aucun passage enregistré.",
@@ -1055,6 +1058,8 @@
       "runBlocked_one": "{{count}} bloqué",
       "runBlocked_other": "{{count}} bloqués",
       "runNothing": "rien de nouveau",
+      "runNothingOwned_one": "rien de nouveau, {{count}} déjà possédé",
+      "runNothingOwned_other": "rien de nouveau, {{count}} déjà possédés",
       "runSeconds_one": "{{count}} s",
       "runSeconds_other": "{{count}} s",
       "runMinutes_one": "{{count}} min",
@@ -1215,6 +1220,7 @@
         "running": "en cours",
         "killed": "interrompu",
         "paused": "en pause",
+        "queued": "en attente",
         "blocked": "bloqué"
       },
       "triggeredBy": "déclenchement : {{trigger}}",
@@ -1254,7 +1260,7 @@
       "unmatched_other": "{{count}} non identifiés",
       "counted": "{{name}} : {{count}}",
       "count": {
-        "detected": "détectés",
+        "detected": "examinés",
         "enqueued": "mis en file",
         "skipped_owned": "déjà possédés",
         "skipped_dup": "doublons",
@@ -1808,6 +1814,9 @@
         "delete": "supprimé",
         "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé",
         "move": "renommé ou déplacé"
+      },
+      "opWithoutEpisodes": {
+        "metadata-refresh": "métadonnées et visuels régénérés"
       },
       "actor": {
         "dispatch": "par le pipeline",
@@ -2569,6 +2578,20 @@
       "runDry": "Lancer à blanc",
       "run": "Lancer",
       "runForReal": "Lancer pour de vrai",
+      "outcome": {
+        "asked": "Demande envoyée : la commande n'est pas encore lue dans l'historique.",
+        "queued": "En attente dans la file : une autre commande tient le pipeline.",
+        "running": "En cours…",
+        "success": "Terminée.",
+        "successDry": "Terminée à blanc : rien n'a été modifié.",
+        "error": "Échouée.",
+        "killed": "Interrompue avant la fin.",
+        "paused": "En pause.",
+        "wroteNothing": "La commande n'a rien écrit.",
+        "seeRun": "Voir le passage",
+        "neverRan": "La commande n'a pas pu démarrer : elle n'a laissé aucun passage dans l'historique.",
+        "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant."
+      },
       "runForRealMention": "après l'essai",
       "real": {
         "instance": "Cette instance interdit de supprimer de la médiathèque, pour tous les comptes : la commande ne s'y lance qu'à blanc.",
@@ -3220,6 +3243,9 @@
     },
     "route": {
       "unknown": "Cette action n'existe pas sur ce serveur."
+    },
+    "run": {
+      "not_found": "Ce passage n'existe pas : il n'a jamais été demandé, ou il n'est plus gardé."
     },
     "internal": "Le serveur a rencontré une erreur : réessayez dans un instant.",
     "auth": {

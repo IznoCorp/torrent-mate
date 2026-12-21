@@ -52,6 +52,11 @@ from personalscraper.logger import get_logger
 
 _log = get_logger("cli.telemetry")
 
+#: The classes of the context typer hands a command. A running command receives the framework's own base
+#: class (``typer._click.core.Context``), which is no ``typer.Context``: both are taken from its MRO, which
+#: stays right whichever click typer vendors.
+_CONTEXT_TYPES: tuple[type, ...] = tuple(klass for klass in typer.Context.__mro__ if klass is not object)
+
 #: Set while a telemetry layer is recording a command's invoke/complete/failed
 #: events. A nested telemetry layer (e.g. ``boundary()`` under the root
 #: ``cli_telemetry``) checks this sentinel and skips its own recording so a
@@ -135,9 +140,10 @@ def run_with_telemetry(
         # double-record; just run the wrapped command.
         return fn(*args, **kwargs)
 
-    # Sanitised event surface: log only kwargs (the positional ``ctx`` framework
-    # object is never in *kwargs*).
-    log_kwargs = dict(kwargs)
+    # Sanitised event surface: the positional ``ctx`` is never in *kwargs*, but typer hands a command its
+    # context BY KEYWORD, and the repr of that object (``<... Context object at 0x10f44cb00>``, new at every
+    # run) landed in the text a maintenance run stores as its output (row 536 D19).
+    log_kwargs = {name: value for name, value in kwargs.items() if not isinstance(value, _CONTEXT_TYPES)}
     token = _telemetry_recording.set(True)
     try:
         # Use string concatenation (not f-string) so the structlog audit rule

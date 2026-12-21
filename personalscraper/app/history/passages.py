@@ -25,8 +25,9 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
+from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.model import Lane, RequestState, RunKind, RunRequest, Settlement
+from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -58,8 +59,14 @@ _KILLED_ERROR: Final = "killed"
 #: The kind a passage's row is, as ``insert_settled`` writes it.
 _PIPELINE_KIND: Final = "pipeline"
 
+#: The kind every other request's row is, as the workers write it.
+_MAINTENANCE_KIND: Final = "maintenance"
+
 #: The status of the rung a running line is on, and the outcome of that line.
 _RUNNING: Final = "running"
+
+#: The outcome of a request no worker has taken yet.
+_QUEUED: Final = "queued"
 
 
 def mark_passage_start(data_dir: Path, uid: RunUid, stays: int) -> None:
@@ -278,6 +285,46 @@ def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
             )
         )
     return tuple(lines)
+
+
+def waiting_request(store: AppStore, run_uid: str) -> RunRow | None:
+    """A request the supervisor holds that no ``pipeline_run`` row names yet, as the line of the run it will be.
+
+    An ask is answered with the uid of its request, and the run's row is written once a worker takes it
+    (row 536 D18): a screen reading that uid in between is told the run waits, never that it does not exist.
+
+    Args:
+        store: The environment's ``app.db``.
+        run_uid: The uid the ask answered.
+
+    Returns:
+        A ``queued`` line for a request still waiting, a ``running`` one for a request admitted whose worker has
+        not written its row; ``None`` for no request, and for one that settled without ever running.
+    """
+    request = store.runs.get(RunUid(run_uid))
+    if request is None or request.state is RequestState.SETTLED:
+        return None
+    queued = request.state is RequestState.QUEUED
+    command: str | None = None
+    dry_run = False
+    if request.kind is RunKind.ACQUISITION:
+        command = PASS_COMMANDS[request.job.kind]
+    elif request.kind in (RunKind.MAINTENANCE, RunKind.JOB):
+        asked = request.asked_job
+        if isinstance(asked, MaintenanceJob):
+            command, dry_run = asked.action, asked.dry_run
+    return RunRow(
+        run_uid=request.uid,
+        trigger=request.trigger.value,
+        dry_run=dry_run,
+        started_at=request.asked_at if queued else request.admitted_at or request.asked_at,
+        ended_at=None,
+        outcome=_QUEUED if queued else _RUNNING,
+        kind=_PIPELINE_KIND if request.kind is RunKind.PIPELINE else _MAINTENANCE_KIND,
+        command=command,
+        options_json=None,
+        steps=(),
+    )
 
 
 def _options(config: Config, tunnel: Tunnel) -> str:

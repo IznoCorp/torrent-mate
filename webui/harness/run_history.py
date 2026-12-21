@@ -13,7 +13,11 @@ WHAT THE LIST IS HELD TO:
   2. THE LINE IS COMPOSED FROM THE COUNTS, not received as a sentence. The
      narrative is the interface's, built from codes and figures; French off the
      wire is what the demand register exists to stop. So the hold reads the
-     layer's own counts and refuses a line they do not produce.
+     layer's own counts and refuses a line they do not produce. RE-AIMED OUT LOUD
+     (row 536 D17, the orchestrator's agreement 2026-12-21): a detection's
+     « détectés » counts what it found NEW, so the seeded detection that met 808
+     items and enqueued none is held to « rien de nouveau, 796 déjà possédés »
+     and never to « 808 détectés », which was the defect.
   2b. A DURATION UNDER AN HOUR IS SAID TO THE SECOND. « 1 min 44 », never the
      « 2 min » a rounding to the minute made of 104 s.
   3. `degraded` IS SAID, above the rows it qualifies. A list that may be short
@@ -128,6 +132,9 @@ ROWS_SAID = """async ()=>{
 }"""
 
 # THE WORDS THE LIST SAYS, from the interface's own resources.
+# The seeded detection that met 808 items and enqueued none (796 already owned): held to what is NEW (row 536 D17).
+OWNED_ONLY_DETECTION = "43c48209"
+
 SENTENCES = json.loads(
     (pathlib.Path(__file__).resolve().parent.parent / "design" / "src" / "i18n" / "fr.json")
     .read_text(encoding="utf-8"))["screens"]["system"]
@@ -338,6 +345,17 @@ async def main():
         journal.check("a detection that counted something is listed", bool(detections),
                       f"{[(row['command'], row['detected']) for row in rows]}")
         for row in detections:
+            if row["runUid"].startswith(OWNED_ONLY_DETECTION):
+                # RE-AIMED OUT LOUD (row 536 D17, the orchestrator's agreement 2026-12-21): this seeded
+                # detection met 808 items and enqueued none (796 already owned). It used to be held to
+                # « 808 détectés », which is the defect itself. The words are written out, not recomputed
+                # from the interface's own composition, so the hold cannot agree with itself.
+                journal.check(f"detection {row['runUid'][:8]}'s line says nothing is new and 796 are owned, "
+                              "never « 808 détectés »",
+                              "rien de nouveau, 796 déjà possédés" in (row["line"] or "")  # french-ok: the rendered words
+                              and "808 détectés" not in (row["line"] or ""),  # french-ok: the rendered words
+                              f"line {row['line']!r}")
+                continue
             phrase = (SENTENCES.get("detectedCount_other") or "").replace(
                 "{{count}}", str(row["detected"]))
             journal.check(f"detection {row['runUid'][:8]}'s line says what it detected, "

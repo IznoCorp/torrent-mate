@@ -133,7 +133,11 @@ describe("a command's ask", () => {
     shell.run("library-clean", { dataset: { dryRun: "true" } });
     shell.run("library-status", { dataset: { dryRun: "false" } });
     await vi.waitFor(() => expect(shell.said).toHaveLength(2));
-    expect(shell.answered).toEqual([{ state: "queued", uid: null }, { state: "queued", uid: null }]);
+    // EACH ASK NAMES ITS RUN, which the panel follows (row 536 D19).
+    expect(shell.answered).toEqual([
+      { state: "queued", uid: expect.stringMatching(/^maintenance-trial-/) },
+      { state: "queued", uid: expect.stringMatching(/^maintenance-run-/) },
+    ]);
     expect(shell.said).toEqual([
       "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».", // french-ok: the rendered toast
       "Commande en file — suivez-la dans « Système ».", // french-ok: the rendered toast

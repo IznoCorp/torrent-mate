@@ -363,6 +363,7 @@ class JournalRow:
         op: What was done, as a code.
         path: To what.
         title: The medium's title, when the index knows it.
+        kind: ``movie`` or ``show`` when the index knows the medium, else ``None``.
         actor: What did it, as a code, without the account that asked.
         run_uid: The run it belongs to.
     """
@@ -371,6 +372,7 @@ class JournalRow:
     op: str
     path: str
     title: str | None
+    kind: str | None
     actor: str
     run_uid: str | None
 
@@ -1036,13 +1038,16 @@ class SystemReads:
             total, entries = read_page(
                 self._config.app_db_path, limit=min(max(limit, 0), _SQLITE_MAX), offset=min(max(offset, 0), _SQLITE_MAX)
             )
-            titles = reader.titles_of_paths({entry.path for entry in entries})
+            paths = {entry.path for entry in entries}
+            titles = reader.titles_of_paths(paths)
+            kinds = reader.kinds_of_paths(paths)
         rows = tuple(
             JournalRow(
                 at=entry.ts,
                 op=entry.op,
                 path=entry.path,
                 title=titles.get(entry.path),
+                kind=kinds.get(entry.path),
                 actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
             )

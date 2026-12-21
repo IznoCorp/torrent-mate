@@ -189,7 +189,10 @@ function endDetection(state: ReturnType<typeof mockState>, run: RunDetail): void
     name: DETECTION_COMMAND,
     status: SUCCEEDED,
     counts: {
+      // THE SERVER'S `detected` IS EVERYTHING CONSIDERED; what was found new is what it enqueued (row 536 D17).
       detected: state.takeable.length + state.inFlight.length,
+      enqueued: state.takeable.length + state.inFlight.length,
+      skipped_owned: 0,
       available: state.takeable.length,
       grabbed: state.inFlight.length,
     },
@@ -352,11 +355,11 @@ export function pipelineRoutes(): MockRoute[] {
     }),
     // AN UNKNOWN RUN IS REFUSED, as the backend refuses it: a 404 is the
     // answer « nobody holds that passage » has, and the run's own screen draws
-    // it with a way back rather than an empty passage.
+    // it with a way back rather than an empty passage. The code is the run's own, never the route's.
     route("readRun", GET, "/pipeline/history/{runUid}", (request) => {
       const state = mockState();
       const run = state.pipelineRuns.find((one) => one.runUid === request.parameters.runUid);
-      if (run === undefined) return refused(404, UNKNOWN_RUN);
+      if (run === undefined) return refused(404, UNKNOWN_RUN, "run.not_found");
       advanceEveryDetection(state);
       return run;
     }),

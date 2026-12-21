@@ -2,7 +2,7 @@
 import DELETION_JOURNAL from "../seeds/deletion-journal.json";
 import MAINTENANCE_ACTIONS from "../seeds/maintenance-actions.json";
 import { GET, POST, field, route } from "./shared";
-import { recordTrial } from "./maintenance-trial";
+import { recordMaintenanceRun } from "./maintenance-trial";
 import { mockState } from "../state";
 import { scenario } from "../scenario";
 import { refused, type MockRoute } from "../router";
@@ -15,6 +15,9 @@ type PipelineState = components["schemas"]["PipelineState"];
 const RUNNING: PipelineState = "running";
 const QUEUED: PipelineState = "queued";
 const IDLE: PipelineState = "idle";
+
+// The uid an ask names when its request settled before any worker opened its run.
+const NEVER_RAN_UID = "maintenance-never-ran";
 
 // The rows the server answers when no limit is asked.
 const JOURNAL_PAGE = 50;
@@ -54,19 +57,20 @@ export function maintenanceRoutes(): MockRoute[] {
         // machine's state: that is the whole of what a blank run means.
         if (field(request.body, "dryRun") === true) {
           // WHAT A DELETING COMMAND'S TRIAL NAMED is recorded: it opens the real run.
-          if (known.risk === "destructive") recordTrial(known.id);
-          return { state: QUEUED, uid: null };
+          return { state: QUEUED, uid: known.risk === "destructive" ? recordMaintenanceRun(known.id, true) : null };
         }
+        // A REQUEST THAT NEVER BECAME A RUN: the ask names a uid the history will never hold (row 536 D19).
+        if (held.maintenanceLeavesNoRun) return { state: QUEUED, uid: NEVER_RAN_UID };
         // THE LOCK IS THE COMMAND'S when it starts at once; queued behind a run, it is not yet.
         if (held.pipelineState === IDLE) {
           held.maintenanceCommand = known.id;
           held.pipelineSince = scenario().now;
         }
         held.pipelineState = held.pipelineState === IDLE ? RUNNING : QUEUED;
-        // NOT the last run's identifier. A run that has just been asked for has
-        // no record yet, and answering the previous one's uid made a maintenance
-        // action claim the pipeline's last run as its own.
-        return { state: QUEUED, uid: null };
+        // THE RUN'S OWN IDENTIFIER, never the last run's: answering the previous one's uid made a
+        // maintenance action claim the pipeline's last run as its own. The mock records the run settled at
+        // once, so the panel has an outcome to say (row 536 D19).
+        return { state: QUEUED, uid: recordMaintenanceRun(known.id, false) };
       },
     ),
     route("readDeletionJournal", GET, "/maintenance/destructive-log", (request) => journalPage(request.query)),
