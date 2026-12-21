@@ -1542,6 +1542,72 @@
         "description": "Refused 404 `media.not_found` when the provider does not know the id, 503 `provider.unavailable` when the provider does not answer. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699)."
       }
     },
+    "/media/{provider}/{providerId}/files": {
+      "get": {
+        "operationId": "readMediaFiles",
+        "x-rights": "library.read",
+        "summary": "The files a deletion of a held medium would remove",
+        "description": "Measured at request time on the medium's media folders, every level of them: the videos by name and size (an episode each for a show) and every other file the folders hold (metadata, artwork, subtitles, trailers, hidden files) counted and summed. A deletion removes the whole media folder, so these are the true figures of its confirmation, and the video's own name is the sheet's « Fichier ». A folder that cannot be measured whole (its disk is not mounted, it does not resolve inside its disk, a directory cannot be listed) is counted in `unread` and left out of the figures: it is never read as empty. Refused 404 `media.not_found` when no library row holding the id has a live file. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500.",
+        "tags": [
+          "media"
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tvdb",
+                "tmdb",
+                "imdb"
+              ]
+            },
+            "description": "the provider the identifier belongs to"
+          },
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the identifier at that provider"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaFiles"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/media/{provider}/{providerId}/poster": {
       "get": {
         "operationId": "readMediaPoster",
@@ -10362,6 +10428,55 @@
           "episodes",
           "number",
           "offCatalogue"
+        ]
+      },
+      "VideoFile": {
+        "type": "object",
+        "description": "one video of a medium, as it is filed on its disk",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the file's own name, with no folder"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "its size, in bytes"
+          }
+        },
+        "required": [
+          "name",
+          "sizeBytes"
+        ]
+      },
+      "MediaFiles": {
+        "type": "object",
+        "description": "what a deletion of a held medium would remove, measured on its media folders (`readMediaFiles`)",
+        "properties": {
+          "videos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoFile"
+            },
+            "description": "its videos, sorted by name — an episode each for a show; a film's one is the name of its file"
+          },
+          "sideFiles": {
+            "type": "integer",
+            "description": "how many other files its media folders hold: metadata, artwork, subtitles, trailers, hidden files"
+          },
+          "sideBytes": {
+            "type": "integer",
+            "description": "their size together, in bytes"
+          },
+          "unread": {
+            "type": "integer",
+            "description": "how many of its media folders could not be measured (a disk that is not mounted, a folder that does not resolve inside its disk, an unreadable directory); the figures leave them out, so a non-zero value makes every figure a lower bound, never a total"
+          }
+        },
+        "required": [
+          "sideBytes",
+          "sideFiles",
+          "unread",
+          "videos"
         ]
       },
       "JourneyStage": {

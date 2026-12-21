@@ -44,6 +44,7 @@ __all__ = [
     "GroupReport",
     "KeptWhole",
     "indexed_videos",
+    "is_video",
     "read_folder",
     "settle",
     "translate",
@@ -308,7 +309,7 @@ def _is_disposable(name: str) -> bool:
     return extension in VIDEO_EXTENSIONS and _is_extra(path)
 
 
-def _is_video(name: str) -> bool:
+def is_video(name: str) -> bool:
     """Whether a path below a media folder is the medium's video: no trailer, sample or hidden file.
 
     Args:
@@ -332,7 +333,7 @@ def indexed_videos(copy: IndexCopy) -> dict[str, int]:
     Returns:
         Each video's path below the folder and its indexed size.
     """
-    return {one.name: one.size_bytes for one in copy.files if _is_video(one.name)}
+    return {one.name: one.size_bytes for one in copy.files if is_video(one.name)}
 
 
 def read_folder(directory: Path) -> FolderContent | None:
@@ -361,7 +362,7 @@ def read_folder(directory: Path) -> FolderContent | None:
             for name in names:
                 path = base / name
                 relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
-                if _is_video(relative):
+                if is_video(relative):
                     if path.is_symlink():
                         return None
                     found = path.stat()

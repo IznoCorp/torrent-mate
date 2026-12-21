@@ -21,6 +21,8 @@ vi.mock("../../lib/query-client", () => ({
   quietWhenCancelled: () => undefined,
   sharedQueryClient: {
     ensureQueryData: async () => undefined,
+    // THE FILES READ is not under test here (`delete-dialog-figures.test.ts` is): it answers nothing.
+    fetchQuery: async () => undefined,
     // The open sheet's own entry, by the kind slot of its key (`[addr, provider, id, kind|null]`).
     getQueryData: (key: unknown[]) =>
       key[0] === "/api/v1/media"

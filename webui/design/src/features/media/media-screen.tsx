@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, completenessHeld, offCatalogueBySeason, seasonsHeld, useFollowCompleteness, useMediaSeasons, useMediaSheet } from "./queries";
+import { carriedSheet, completenessHeld, offCatalogueBySeason, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -115,11 +115,19 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
      actually owned. A hand-written table gave seasons to 10 series only, and
      none of them to the INCOMPLETE ones — the very media the question is
      about. */
-  const seasonsRead = useMediaSeasons(provider, id, kind);
+  //
+  // NEVER ASKED OF A FILM. A film has no seasons, and its address answers 404
+  // `media.not_found` — three of them, and three red lines in the console, on one
+  // opening of a healthy sheet (row 532, D10). The medium is a film when the address
+  // says so (`?kind=movie`) or when the sheet has said so; while neither is known the
+  // read is asked as it always was, so a series' rows can be drawn before its sheet lands.
+  const seasonsWanted = kind !== "movie" && isFilm !== true;
+  const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
   const catalogue = seasonsRead.data;
   // The seasons have no placeholder — nothing the tap knew says what is
-  // aired — so their flight is the plain one.
-  const seasonsInFlight = seasonsRead.isPending;
+  // aired — so their flight is the plain one. A read never asked is not in
+  // flight: a film waits for nothing.
+  const seasonsInFlight = seasonsWanted && seasonsRead.isPending;
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader
@@ -188,6 +196,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // fixture sheet carries the field, which is exactly why nothing here ever
   // showed it.
   const owns = sheet?.owned === true;
+  // THE FILE A FILM IS FILED AS is read from the server, of a film the library holds.
+  const filesRead = useMediaFiles(provider, id, isFilm === true && owns);
   // « Supprimer » offered for a medium nobody has identified is that same
   // assertion wearing a destructive button, so the actions read the same flag.
   const identified = ownershipKnown;
@@ -210,24 +220,12 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
     0,
   );
   const prov = sheet?.ids ?? {};
-  // THE ADDRESS THE READER NAVIGATED WITH IS KNOWN AT FRAME ONE, and a skeleton
-  // stood over it while the sheet was out. The canonical form prefers the
-  // provider the sheet names; until it answers, the route's own address is what
-  // the screen honestly has.
-  const url = prov.tvdb
-    ? `/media/tvdb/${prov.tvdb}`
-    : prov.tmdb
-      ? `/media/tmdb/${prov.tmdb}`
-      : (inFlight || failed) && provider && id
-        ? // WHILE THE SHEET IS OUT, AND AFTER IT FAILS. Once the read has
-          // ANSWERED with nothing, the medium is not identified and printing an
-          // address for it would say the opposite of what the read found. A
-          // failure is not that answer: the address the reader navigated with
-          // is still the address they navigated with, and « média non
-          // identifié » over a 502 sat one block above the title the hero
-          // prints in 30 px.
-          `/media/${provider}/${id}`
-        : null;
+  // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
+  // the route's own plumbing and tells a reader nothing; the title is what the tap carried
+  // at frame one and what the sheet then served. Before either, the bar says nothing rather
+  // than print an address; a failed read says the title is unread (B-508); a read that
+  // ANSWERED with nothing says the medium is not identified.
+  const barName = title || (failed ? t("screens.media.titleUnread") : inFlight ? "" : t("screens.media.unidentified"));
   // THE SERVED SHEET ALONE. The banner prefers the wide visual and falls back
   // to the vertical poster, and draws nothing when the sheet carries neither;
   // the trailer is its `trailerVideo`. While the read is out the placeholder
@@ -251,7 +249,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
           {t("screens.media.back")}
         </button>{" "}
         <span className={screenBarNote()}>
-          {url ?? t("screens.media.unidentified")}
+          {barName}
         </span>
       </div>
       <div className={scrollport()} data-part="viewport">
@@ -302,11 +300,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
           <MediaCast sheet={sheet} isFilm={isFilm} inFlight={inFlight} failed={failed} />
 
           {/* A FILM HAS NO SEASONS, so a failed seasons read is nothing to tell
-              its reader about. The read is issued for every address — the kind
-              arrives with the sheet, after it — and a backend answering 404 on
-              a film's seasons would have raised this surface under every owned
-              film. It is drawn for what is not a film, the unknown kind
-              included: with the kind still out, a failure is worth saying. */}
+              its reader about — and the read is no longer issued for one: it waits for the
+              sheet's kind (D10). The guard stays for a kind that changes under the screen. */}
           {seasonsFailed && isFilm !== true ? (
             <SurfaceError
               subject={t("screens.media.seasonsSubject")}
@@ -336,6 +331,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             title={title}
             seasonsInFlight={seasonsInFlight}
             sheetInFlight={inFlight}
+            files={filesRead}
           />
 
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24

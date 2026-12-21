@@ -2743,7 +2743,7 @@
         "exactly": "Here is exactly what would be deleted:",
         "videoFiles": "Video files",
         "videoFilesValue": "{{files}} · {{size}}",
-        "size": "{{size}} GB",
+        "unread": "not measured",
         "metadata": "Metadata (NFO, posters, fanart)",
         "metadataValue": "{{count}} files",
         "libraryRows": "Library rows",

@@ -3,6 +3,8 @@
 // list beneath.
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { MediaSeasons } from "./queries";
+import type { ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace } from "./variants";
 import { type MediaSheet } from "./types";
@@ -12,7 +14,28 @@ import type { CatalogSeason, MediaSheetFields } from "./sheet-fields";
 import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
 import { STANDING_CHIP, type FollowStanding } from "./follow-of";
-import { baseTitle } from "../../lib/titles";
+import { wholly, type MediaFiles } from "../../lib/media-files";
+
+/**
+ * The names of the video files of a film, or what the read says in their place.
+ *
+ * @param files The files read, absent when it was not asked.
+ * @param t The translator.
+ * @returns The names joined; « non lu » for a read that failed, left a folder unmeasured or
+ *     found no video; null while it is still out.
+ */
+function fileNames(
+  files: { isError: boolean; data: MediaFiles | undefined } | undefined,
+  t: TFunction,
+): ReactNode | null {
+  if (files === undefined) return null;
+  if (files.data !== undefined) {
+    return wholly(files.data) && files.data.videos.length > 0
+      ? files.data.videos.map((video) => video.name).join(", ")
+      : t("screens.media.unread");
+  }
+  return files.isError ? t("screens.media.unread") : null;
+}
 
 export function MediaLibraryFacts({
   sheet,
@@ -36,7 +59,14 @@ export function MediaLibraryFacts({
   seasonsFailed,
   failed,
   sheetInFlight,
+  files,
 }: {
+  /**
+   * The files the library holds of this film, as the server measured them. The « Fichier »
+   * row states their names: a name composed from the title (`Titre.2026.MULTi.1080p.mkv`)
+   * is a name nobody has read.
+   */
+  files?: { isPending: boolean; isError: boolean; data: MediaFiles | undefined };
   sheet: (MediaSheet & MediaSheetFields) | null;
   /** True for a film, false for a series, null while the kind is unknown. */
   isFilm: boolean | null;
@@ -162,7 +192,7 @@ export function MediaLibraryFacts({
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.file")}</span>
               <span className={factKey()}>
-                {`${baseTitle(title)}.${sheet?.year ?? "2026"}.MULTi.1080p.mkv`}
+                {fileNames(files, t) ?? <SkeletonLine width="short" />}
               </span>
             </div>
           </>

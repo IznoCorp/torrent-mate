@@ -16,6 +16,8 @@ import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
 import { completenessHeld, completenessQuery, offCatalogueBySeason, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
+import { mediaFilesQuery } from "../../lib/media-files";
+import type { MediaRef } from "../../lib/membership";
 
 /** One sheet, as the layer composes it. */
 export type MediaSheetPayload = Record<string, unknown>;
@@ -83,15 +85,42 @@ export function useMediaSheet(provider: string, identifier: string, kind?: Media
 /**
  * The season catalogue at one address, and what we hold of it.
  *
+ * NEVER ASKED OF A FILM. A film has no seasons: the server answers its address 404
+ * `media.not_found`, a failure printed in the console of a healthy screen, so the caller
+ * says when the medium is a film (its address or its sheet said so) and the read is not made.
+ *
  * @param provider The provider, as the address names it.
  * @param identifier The identifier at that provider.
  * @param kind What the address says the medium is, when it says.
+ * @param wanted Whether the read is made at all: false for a medium known to be a film.
  * @returns The query.
  */
-export function useMediaSeasons(provider: string, identifier: string, kind?: MediaKind | null) {
+export function useMediaSeasons(
+  provider: string,
+  identifier: string,
+  kind?: MediaKind | null,
+  wanted = true,
+) {
   return useQuery({
     ...seasonsQuery(provider, identifier, kind),
-    enabled: provider !== "" && identifier !== "",
+    enabled: wanted && provider !== "" && identifier !== "",
+  });
+}
+
+/**
+ * The files the library holds of one medium, measured by the server.
+ *
+ * ASKED ONLY OF A MEDIUM THE LIBRARY HOLDS: the server answers any other 404.
+ *
+ * @param provider The provider, as the address names it.
+ * @param identifier The identifier at that provider.
+ * @param wanted Whether the sheet needs it: a film the library holds.
+ * @returns The query.
+ */
+export function useMediaFiles(provider: string, identifier: string, wanted: boolean) {
+  return useQuery({
+    ...mediaFilesQuery({ provider, providerId: identifier } as MediaRef),
+    enabled: wanted && provider !== "" && identifier !== "",
   });
 }
 

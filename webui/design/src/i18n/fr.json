@@ -2743,7 +2743,7 @@
         "exactly": "Voici exactement ce qui serait supprimé :",
         "videoFiles": "Fichiers vidéo",
         "videoFilesValue": "{{files}} · {{size}}",
-        "size": "{{size}} Go",
+        "unread": "non mesuré",
         "metadata": "Métadonnées (NFO, affiches, fanart)",
         "metadataValue": "{{count}} fichiers",
         "libraryRows": "Lignes de la médiathèque",

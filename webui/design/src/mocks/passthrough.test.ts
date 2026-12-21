@@ -63,6 +63,7 @@ describe("the operations v1 serves", () => {
       "readLibraryItems",
       "readLibraryMembership",
       "readLibraryRecent",
+      "readMediaFiles",
       "readMediaPoster",
       "readMediaSeasons",
       "readMediaSheet",
