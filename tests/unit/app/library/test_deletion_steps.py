@@ -97,6 +97,18 @@ class TestRemoveItemRows:
         journal.close()
         index.conn.close()
 
+    def test_without_a_journal_the_rows_go_and_nothing_is_journaled(self, tmp_path: Path) -> None:
+        """A caller whose folders are journaled already passes none: the rows and tombstones go, no line is added."""
+        index = FixtureIndex(tmp_path / "library.db")
+        doomed = index.item("Doomed", tmdb="2")
+
+        assert remove_items(index.path, [doomed], journal=None, actor="web:owner", reason="media_deleted") == 1
+
+        assert index.conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+        assert index.conn.execute("SELECT original_id FROM deleted_item").fetchall() == [(doomed,)]
+        assert not (tmp_path / "app.db").exists()
+        index.conn.close()
+
     def test_a_row_already_gone_is_not_counted(self, tmp_path: Path) -> None:
         """An id no row holds any more removes nothing and journals nothing."""
         index = FixtureIndex(tmp_path / "library.db")

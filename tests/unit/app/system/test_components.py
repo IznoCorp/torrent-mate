@@ -627,6 +627,32 @@ def test_a_failed_look_from_before_a_stop_does_not_count(
     assert [(event.state, event.since) for event in seen] == [(ServiceState.OFFLINE, second)]
 
 
+def test_a_service_seen_again_after_the_watch_was_stopped_is_reachable_since_now(
+    watch: ComponentWatch, store: AppStore, clock: _Clock, seen: list[ServiceStateChanged]
+) -> None:
+    """« Since » is when the service last came up: a look long after the last one starts a new row.
+
+    The machine rebooted and the watch was down for hours: the service answering again is a service
+    that came up, not the one the last look before the stop saw.
+    """
+    watch.saw(ComponentKind.SERVICE, "web", True, every_s=60)
+    first = clock.now
+    clock.now += 60
+    watch.saw(ComponentKind.SERVICE, "web", True, every_s=60)
+
+    row = store.components.get(ComponentKind.SERVICE, "web")
+    assert row is not None
+    assert row.since == first
+
+    clock.now += 10 * 3600
+    watch.saw(ComponentKind.SERVICE, "web", True, every_s=60)
+
+    row = store.components.get(ComponentKind.SERVICE, "web")
+    assert row is not None
+    assert (row.state, row.since, row.checked_at) == (ComponentState.REACHABLE, clock.now, clock.now)
+    assert len(seen) == 1
+
+
 def test_the_supervisors_looks_judge_offline_at_their_own_cadence(
     watch: ComponentWatch, store: AppStore, clock: _Clock
 ) -> None:

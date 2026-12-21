@@ -184,10 +184,8 @@ def test_one_movie_goes_from_the_disk_the_index_and_plex(shelf: Shelf) -> None:
     assert not folder.exists()
     assert other.is_dir()
     assert shelf.rows() == [item + 1]
-    assert shelf.journal() == [
-        ("delete", str(folder), "web:owner"),
-        ("delete", f"index:media_item/{item}", "web:owner"),
-    ]
+    # One line for the one thing deleted, the folder that names it: the index row's removal is not a second.
+    assert shelf.journal() == [("delete", str(folder), "web:owner")]
     assert shelf.plex.calls == [
         ("refresh", str(shelf.root / "films")),
         ("scan_state", "1"),

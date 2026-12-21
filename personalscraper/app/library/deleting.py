@@ -859,7 +859,10 @@ class LibraryDeletion:
                     rows = remove_items(
                         self._index_db,
                         [plan.item_id],
-                        journal=self._journal,
+                        # The folders just deleted are journaled by their own paths, which name the
+                        # medium; a second, untitled « index:media_item/<id> » line would list the
+                        # one deletion twice. Without a folder, the row's removal is the only trace.
+                        journal=None if folders else self._journal,
                         actor=who,
                         reason=TOMBSTONE_REASON,
                     )
