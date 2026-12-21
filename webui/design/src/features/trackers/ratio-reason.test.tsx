@@ -7,6 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import i18next from "i18next";
 import TRACKERS from "../../mocks/seeds/trackers.json";
+import { producerFor, type PanelDescriptor } from "../../ui/panel/contract";
+import "./panel-tracker";
+import { trackersKey } from "./queries";
 import { ratioReasonWords, TrackersTab } from "./trackers-tab";
 import type { Tracker } from "./queries";
 
@@ -81,5 +84,33 @@ describe("a tracker whose ratio is unknown", () => {
     expect(html).toContain('data-reason="keyLacksScope"');
     expect(html).toContain("profile:read");
     expect(row(known)).not.toContain('data-part="trackers/ratio-reason"');
+  });
+});
+
+/** The tracker's panel, built over one tracker the cache holds. */
+function panelOf(tracker: Tracker): PanelDescriptor {
+  const cache = { held: (key: readonly unknown[]) => (key === trackersKey ? ([tracker] as never) : undefined) };
+  const descriptor = producerFor("tracker")!(tracker.name, cache);
+  expect(descriptor).not.toBeNull();
+  return descriptor!;
+}
+
+describe("the panel of a tracker whose ratio is unknown", () => {
+  it("says the reason in a note under the facts, never as a fact's value", () => {
+    const panel = panelOf(unknown("keyLacksScope"));
+    const [facts, note] = panel.blocs ?? [];
+
+    expect(facts).toMatchObject({ type: "faits" });
+    // A sentence has no place in the facts' table: its values are short and flush right.
+    for (const line of (facts as { lignes: { v: string }[] }).lignes) {
+      expect(line.v).not.toContain("profile:read");
+    }
+    expect(note).toEqual({ type: "note", text: ratioReasonWords(unknown("keyLacksScope")) });
+  });
+
+  it("draws no note for a known ratio", () => {
+    const [, note] = panelOf(known).blocs ?? [];
+
+    expect((note as { type: string } | null)?.type).not.toBe("note");
   });
 });

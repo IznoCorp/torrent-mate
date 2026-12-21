@@ -174,6 +174,54 @@ def test_a_known_ratio_has_no_reason(test_config: Config, stores: Stores) -> Non
     assert trackers["c411"].ratio_unknown_reason is None
 
 
+def test_figures_win_over_a_stale_refusal(test_config: Config, stores: Stores) -> None:
+    """A key refused after a ratio was read leaves old figures AND a refusal: the figures are what the card shows."""
+    stores.seeding.tracker_observations.append(_observation("v3x", NOW, 1.5))
+    stores.seeding.tracker_observations.append(_observation("c411", NOW, None, infinite=True))
+    stores.seeding.tracker_health.record_stats_refusal("v3x", NOW, "scope")
+    stores.seeding.tracker_health.record_stats_refusal("c411", NOW, "auth")
+
+    trackers = _read(config_with(test_config), stores)
+
+    assert trackers["v3x"].ratio_unknown_reason is None
+    assert trackers["c411"].ratio_unknown_reason is None
+
+
+@pytest.mark.parametrize("refusal", [None, "scope"])
+def test_a_tracker_that_publishes_no_account_statistics_says_so_even_switched_off(
+    test_config: Config, stores: Stores, refusal: str | None
+) -> None:
+    """Digitalcore reads nothing whatever its state: « not published » is the stable reason, off or refused."""
+    stores.seeding.tracker_health.disable("digitalcore", "identifierRefused", "refused", NOW)
+    if refusal is not None:
+        stores.seeding.tracker_health.record_stats_refusal("digitalcore", NOW, refusal)
+
+    tracker = _read(config_with(test_config), stores)["digitalcore"]
+
+    assert tracker.disabled is not None
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.NOT_PUBLISHED
+
+
+def test_a_tracker_switched_off_without_a_refusal_says_it_is_off(test_config: Config, stores: Stores) -> None:
+    """Off with no recorded outcome is « switched off », not « not read yet »: the switch comes first."""
+    stores.seeding.tracker_health.disable("c411", "identifierRefused", "refused", NOW)
+
+    tracker = _read(config_with(test_config), stores)["c411"]
+
+    assert tracker.disabled is not None
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.SWITCHED_OFF
+
+
+def test_the_operator_switching_a_tracker_off_without_a_refusal_says_it_is_off(
+    test_config: Config, stores: Stores
+) -> None:
+    """The config flag alone (draupnirr is off in the fixture) is the same reason, no refusal needed."""
+    tracker = _read(config_with(test_config), stores)["draupnirr"]
+
+    assert tracker.disabled == Disablement(by="operator", reason=None, since=None)
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.SWITCHED_OFF
+
+
 def test_volumes_without_a_ratio_say_the_tracker_publishes_none(test_config: Config, stores: Stores) -> None:
     """The tracker answered with volumes and no ratio: the card's ratio is unknown, and says why."""
     stores.seeding.tracker_observations.append(_observation("v3x", NOW, None))

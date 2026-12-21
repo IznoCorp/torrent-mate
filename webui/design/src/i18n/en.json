@@ -536,7 +536,6 @@
       "legendOperator": "Disabled by you",
       "panel": {
         "ratio": "Ratio",
-        "ratioReason": "Reason",
         "trend": "Trend",
         "volumes": "Volumes",
         "state": "State",

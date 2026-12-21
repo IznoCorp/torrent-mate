@@ -128,6 +128,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const tracker = cache.held<Tracker[]>(trackersKey)?.find((one) => one.name === name);
   if (tracker === undefined) return null;
   const ratio = ratioOf(tracker);
+  const reason = ratioReasonWords(tracker);
   const catalogue = cache.held<Schemas["SettingsTopic"][]>(CATALOGUE_KEY);
   const settings = (catalogue ?? []).flatMap((topic) => topic.settings);
   const facts: FactLine[] = [
@@ -141,8 +142,6 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
         : say("panel.unreachableSince", { time: momentOf(tracker.unreachableSince) }),
     },
     { c: say("panel.ratio"), v: ratio === null ? say("ratioUnknown") : written(ratio, 2) },
-    // WHY IT IS UNKNOWN, said once: « Ratio inconnu » alone leaves the operator nothing to do (DOIT-2).
-    ...(tracker.ratioUnknownReason === null ? [] : [{ c: say("panel.ratioReason"), v: ratioReasonWords(tracker) ?? "" }]),
     // AN UNKNOWN ACCOUNT HAS NO TREND AND NO VOLUMES (K5-G6): the two lines are not drawn, never zeroed.
     ...(tracker.trend === null ? [] : [{ c: say("panel.trend"), v: say(`trends.${tracker.trend}`) }]),
     ...(tracker.figures === null ? [] : [{
@@ -160,6 +159,10 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
     meta: ratio === null ? say("ratioUnknown") : say("ratio", { ratio: written(ratio, 2) }),
     blocs: [
       { type: "faits", lignes: facts },
+      // WHY THE RATIO IS UNKNOWN, said once, as a sentence under the facts: « Ratio inconnu » alone leaves the
+      // operator nothing to do (DOIT-2). A sentence has no place as a fact's value, which the table keeps short
+      // and flush right.
+      reason === null ? null : { type: "note", text: reason },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.
       { type: "crossSeedSwitch", tracker: tracker.name, summary: tracker.crossSeed, switched: switchedThisVisit.get(tracker.name) ?? null },
       { type: "note", text: policyNote(catalogue, policy.length) },
