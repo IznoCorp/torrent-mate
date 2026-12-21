@@ -2,12 +2,15 @@
 
 What one cycle reads (:func:`_poll`: tracker file, torrent listing, deferrals, rates) and what is
 resolved once at boot (:func:`_resolve_deferral_dirs`, :func:`_restore_last_successful_run`). Nothing
-here decides or triggers: the decision is :class:`~personalscraper.acquire.watcher.WatcherService`'s.
+here decides or triggers: the decision is :class:`~personalscraper.acquire.watcher.WatcherService`'s. The one
+thing it says outward is :func:`_alert_followed_space_deferrals`: a followed download that waits for staging
+space is put on the bus as a disk-full warning, which the push relay delivers to the operator.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,17 +18,20 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.events import DownloadRate
 from personalscraper.acquire.watcher import WatcherInput
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, in_sandbox, scoped, scoped_hashes, triage_skip_reason
-from personalscraper.ingest.deferral import classify_deferrals, deferral_probe_dirs
+from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.ingest.deferral import REASON_INSUFFICIENT_SPACE, classify_deferrals, deferral_probe_dirs
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire.watcher import WatcherState
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger(__name__)
 
@@ -330,6 +336,128 @@ def _poll_deferrals(
         )
         last_deferred = deferred
     return deferred, last_deferred
+
+
+_GIB = 1024**3
+
+
+def _followed_item_label(row: ProvenanceRow) -> str:
+    """Name what a followed journey holds for the operator: ``S03E04``, ``S03``, or ``movie``.
+
+    Args:
+        row: The journey's ``staging_provenance`` row.
+
+    Returns:
+        A short label, empty when the row carries no usable identity.
+    """
+    if row.kind == "episode" and row.season is not None and row.episode is not None:
+        return f"S{row.season:02d}E{row.episode:02d}"
+    if row.kind == "season" and row.season is not None:
+        return f"S{row.season:02d}"
+    return row.kind or ""
+
+
+def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> float | None:
+    """Read a torrent's size in GiB from the client, or ``None`` when it cannot be read.
+
+    Args:
+        torrent_client: The torrent client, or ``None``.
+        info_hash: The torrent's info-hash.
+
+    Returns:
+        The size in GiB, or ``None`` (no client, listing error, torrent gone).
+    """
+    if torrent_client is None:
+        return None
+    try:
+        items = torrent_client.get_by_hashes({info_hash})
+    except Exception:
+        log.warning("watcher_followed_space_size_unavailable", info_hash=info_hash[:12], exc_info=True)
+        return None
+    return items[0].size_bytes / _GIB if items else None
+
+
+def _alert_followed_space_deferrals(
+    deferred: dict[str, str],
+    *,
+    store: AcquireStore | None,
+    event_bus: EventBus,
+    torrent_client: TorrentLister | None,
+    ingest_dir: Path | None,
+    config: Config,
+    alerted: set[str],
+) -> None:
+    """Tell the operator, once per torrent, that a FOLLOWED download waits for staging space.
+
+    A completed torrent that ingest would skip on ``insufficient_space`` waits in the
+    deferral list with no one told: on prod (2026-12-18) the staging SSD sat at 31 GiB
+    free against a 20 GiB minimum and followed episodes waited 5.5 to 10.7 hours, the
+    only trace a ``watcher_deferred_changed`` log line. Only torrents with a
+    ``staging_provenance`` row (a follow-driven grab) are announced: a game or an app
+    parked in the same list is not the operator's follow. NOTHING is deleted or moved
+    here — the alert only reports the figures.
+
+    The operator is told by the push relay on *event_bus*: a
+    :class:`~personalscraper.indexer.events.DiskFullWarning` of the staging disk is pushed as
+    ``system.disk_full`` to the accounts that hold ``system.view``. Its threshold is what ingest
+    needs free (the torrent's size plus the minimum). The followed item, the torrent's size and
+    the free space are in the ``watcher_followed_deferred_space`` log line: the push names only
+    the disk.
+
+    Fail-soft and at most ONE attempt per torrent (*alerted* is the caller's memo): a
+    refusing channel must neither spam nor hold the poll loop cycle after cycle.
+
+    Args:
+        deferred: This cycle's deferral snapshot (info-hash → reason).
+        store: The acquisition store (its ``provenance`` sub-store names the follows), or ``None``.
+        event_bus: The bus the push relay listens on.
+        torrent_client: The torrent client, asked for the torrent's size (the deferral is
+            ``free - size < minimum``, so the size is half of the cause), or ``None``.
+        ingest_dir: The staging ingest dir whose free space is reported, or ``None``.
+        config: The typed configuration (``thresholds.min_free_space_staging_gb`` is reported).
+        alerted: Hashes already announced; mutated in place.
+    """
+    if store is None or ingest_dir is None:
+        return
+    for info_hash, reason in deferred.items():
+        if reason != REASON_INSUFFICIENT_SPACE or info_hash in alerted:
+            continue
+        try:
+            row = store.provenance.by_hash(info_hash)
+        except Exception:  # advisory: a lookup error never breaks the watch
+            log.warning("watcher_followed_space_lookup_failed", info_hash=info_hash[:12], exc_info=True)
+            continue
+        if row is None:
+            continue
+        alerted.add(info_hash)
+        min_free_gb = config.thresholds.min_free_space_staging_gb
+        try:
+            free_bytes: int | None = shutil.disk_usage(ingest_dir).free
+        except OSError:
+            free_bytes = None
+        size_gib = _torrent_size_gib(torrent_client, info_hash)
+        # Ingest defers on ``free - size < minimum``: the floor the free space must reach is the size plus the minimum.
+        needed_gib = min_free_gb + (size_gib or 0.0)
+        name = row.release_name or info_hash[:12]
+        free_gib = None if free_bytes is None else free_bytes / _GIB
+        log.warning(
+            "watcher_followed_deferred_space",
+            info_hash=info_hash[:12],
+            release=name,
+            item=_followed_item_label(row),
+            free_gib=None if free_gib is None else round(free_gib, 1),
+            size_gib=None if size_gib is None else round(size_gib, 1),
+            min_free_gib=min_free_gb,
+            needed_gib=round(needed_gib, 1),
+        )
+        if free_bytes is None:
+            continue
+        try:
+            event_bus.emit(
+                DiskFullWarning(disk_path=ingest_dir, free_bytes=free_bytes, threshold_bytes=int(needed_gib * _GIB))
+            )
+        except Exception:  # advisory: a subscriber's fault never breaks the watch
+            log.warning("watcher_followed_space_alert_failed", info_hash=info_hash[:12], exc_info=True)
 
 
 def _poll(

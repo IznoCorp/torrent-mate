@@ -655,7 +655,7 @@ class TestWatchHelpers:
 
     def test_poll_carries_the_deferral_snapshot_between_cycles(self, test_config: Config) -> None:
         """Each poll hands the previous cycle's deferred snapshot to the watch poll."""
-        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None)
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, event_bus=EventBus())
         snapshots: list[dict[str, str]] = []
 
         def poll(*args: object) -> tuple[None, dict[str, str]]:
@@ -668,6 +668,51 @@ class TestWatchHelpers:
 
         assert snapshots == [{}, {"hash": "ratio"}]
 
+    def test_a_followed_space_deferral_is_alerted_from_the_cycle(self, test_config: Config) -> None:
+        """A polled cycle hands its deferral snapshot, the store and the config to the alert pass."""
+        info_hash = "9a7768ead1e5" + "0" * 28
+        inp = WatcherInput(
+            now=0.0,
+            completed_hashes=frozenset({info_hash}),
+            ingested_hashes=frozenset(),
+            triage_skipped_hashes=frozenset(),
+            sentinel_present=False,
+            pipeline_lock_held=False,
+            deferred_hashes=frozenset({info_hash}),
+        )
+        store, bus, client = MagicMock(), MagicMock(), MagicMock()
+        helpers = supervise_command.WatchHelpers(test_config, client, store, event_bus=bus)
+
+        with (
+            patch(
+                "personalscraper.commands.supervise.watching._poll",
+                return_value=(inp, {info_hash: "insufficient_space"}),
+            ),
+            patch("personalscraper.commands.supervise.watching._alert_followed_space_deferrals") as alert,
+        ):
+            assert helpers.poll() is inp
+
+        alert.assert_called_once()
+        assert alert.call_args.args[0] == {info_hash: "insufficient_space"}
+        assert alert.call_args.kwargs["store"] is store
+        assert alert.call_args.kwargs["event_bus"] is bus
+        assert alert.call_args.kwargs["torrent_client"] is client
+        assert alert.call_args.kwargs["config"] is test_config
+
+    def test_a_skipped_cycle_alerts_nothing(self, test_config: Config) -> None:
+        """A cycle the poll gave up (no input) does not announce a deferral it did not read."""
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), MagicMock(), event_bus=EventBus())
+
+        with (
+            patch(
+                "personalscraper.commands.supervise.watching._poll", return_value=(None, {"h": "insufficient_space"})
+            ),
+            patch("personalscraper.commands.supervise.watching._alert_followed_space_deferrals") as alert,
+        ):
+            assert helpers.poll() is None
+
+        alert.assert_not_called()
+
     def test_a_completion_not_taken_is_asked_again_and_one_taken_is_not(self, test_config: Config) -> None:
         """An ask that fails leaves its hash to the next cycle; a hash asked stays dispatched."""
         asked: list[str] = []
@@ -677,7 +722,7 @@ class TestWatchHelpers:
                 raise RuntimeError("app.db is locked")
             asked.append(info_hash)
 
-        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, ask=ask)
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, event_bus=EventBus(), ask=ask)
         dispatched = frozenset({"bad", "good"})
         out = WatcherOutput(
             decision=WatcherDecision.FIRE_CROSS_SEED, new_state=WatcherState(), cross_seed_hashes=["bad", "good"]
@@ -694,7 +739,7 @@ class TestWatchHelpers:
         def ask(info_hash: str) -> None:
             raise RuntimeError("refused")
 
-        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, ask=ask)
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, event_bus=EventBus(), ask=ask)
         out = WatcherOutput(decision=WatcherDecision.FIRE_CROSS_SEED, new_state=WatcherState(), cross_seed_hashes=["h"])
 
         kept = [
@@ -707,14 +752,14 @@ class TestWatchHelpers:
     def test_the_state_goes_to_the_acquire_store(self, test_config: Config) -> None:
         """The pending run and a success are written to the acquire store; none is a no-op."""
         store = MagicMock()
-        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), store)
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), store, event_bus=EventBus())
         helpers.publish_pending(fires_at=5.0, active_downloads=2, now=3.0)
         helpers.record_success(7.0)
 
         store.watch.set_pending_run.assert_called_once_with(fires_at=5.0, active_downloads=2, now=3.0)
         store.watch.set_last_successful_run_at.assert_called_once_with(7.0)
 
-        bare = supervise_command.WatchHelpers(test_config, MagicMock(), None)
+        bare = supervise_command.WatchHelpers(test_config, MagicMock(), None, event_bus=EventBus())
         bare.publish_pending(fires_at=None, active_downloads=0, now=1.0)
         bare.record_success(1.0)
 
@@ -777,7 +822,7 @@ class TestCompletions:
         """The check's worker never ends; the loop goes on, and each later poll asks nothing."""
         config = test_config.model_copy(update={"watch": test_config.watch.model_copy(update={"enabled": True})})
         helpers = supervise_command.WatchHelpers(
-            config, MagicMock(), None, ask=supervise_command.completion_ask(services)
+            config, MagicMock(), None, event_bus=EventBus(), ask=supervise_command.completion_ask(services)
         )
         launcher = FakeWorkerLauncher()
         supervisor = Supervisor.from_services(services, config, launcher, watcher=_Completed(helpers))
