@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
-    from personalscraper.core.app_context import AppContext
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger(__name__)
 
@@ -368,7 +368,7 @@ def _poll_deferrals(
 _GIB = 1024**3
 
 
-def _build_space_alert_notifier(app_context: AppContext, settings: Settings) -> Notifier | None:
+def _build_space_alert_notifier(event_bus: EventBus, settings: Settings) -> Notifier | None:
     """Build the Telegram notifier the watcher alerts through, or ``None`` without credentials.
 
     The pipeline wires the same notifier for its own alerts; the watcher daemon is a
@@ -376,7 +376,7 @@ def _build_space_alert_notifier(app_context: AppContext, settings: Settings) -> 
     blocker for the daemon.
 
     Args:
-        app_context: The daemon's app context (its event bus carries the transport's call reports).
+        event_bus: The daemon's event bus (the transport reports its calls on it).
         settings: The application settings (Telegram token and chat id).
 
     Returns:
@@ -390,7 +390,7 @@ def _build_space_alert_notifier(app_context: AppContext, settings: Settings) -> 
             return None
         transport = HttpTransport(
             TelegramNotifier.policy(settings.telegram_bot_token),
-            event_bus=app_context.event_bus,
+            event_bus=event_bus,
         )
         return TelegramNotifier(transport, settings.telegram_chat_id)
     except Exception:
@@ -896,7 +896,11 @@ def watch(ctx: typer.Context) -> None:
     # Followed torrents already announced as waiting for staging space (once per torrent,
     # in memory: a daemon restart announces a still-waiting one once more).
     space_alerted: set[str] = set()
-    space_notifier = _build_space_alert_notifier(app_context, settings)
+    space_notifier: Notifier | None = None
+    try:
+        space_notifier = _build_space_alert_notifier(app_context.event_bus, settings)
+    except Exception:  # noqa: BLE001 — the alert channel is never a boot blocker
+        log.warning("watcher_notifier_init_failed", exc_info=True)
 
     try:
         while not _shutdown_requested:
