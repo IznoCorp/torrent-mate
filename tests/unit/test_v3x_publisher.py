@@ -668,5 +668,5 @@ def test_the_supervisor_builds_it_beside_c411s() -> None:
 
     built = publishers_of(EventBus())
 
-    assert set(built) == {"c411", "v3x", "digitalcore"}
+    assert set(built) == {"c411", "v3x", "digitalcore", "draupnirr"}
     assert isinstance(built["v3x"], V3xPublisher)
