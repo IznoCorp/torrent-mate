@@ -5902,6 +5902,7 @@
           "request.key_reused",
           "request.in_progress",
           "route.unknown",
+          "run.not_found",
           "internal",
           "auth.required",
           "auth.refused",
@@ -6709,7 +6710,8 @@
           "error",
           "killed",
           "running",
-          "paused"
+          "paused",
+          "queued"
         ],
         "title": "RunOutcome",
         "type": "string"
@@ -18332,7 +18334,7 @@
     },
     "/pipeline/history/{runUid}": {
       "get": {
-        "description": "One passage: what triggered it, how it ended, its steps and its raw output.\n\nArgs:\n    run_uid: The run.\n    app_services: The application services.\n\nReturns:\n    The run.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.\n    AppNotFound: ``route.unknown`` when no run has that uid.\n    AppUnavailable: ``library.unavailable`` when the history cannot be read.",
+        "description": "One passage: what triggered it, how it ended, its steps and its raw output.\n\nArgs:\n    run_uid: The run.\n    app_services: The application services.\n\nReturns:\n    The run.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.\n    AppNotFound: ``run.not_found`` when no run, nor request waiting to become one, has that uid.\n    AppUnavailable: ``library.unavailable`` when the history cannot be read.",
         "operationId": "readRun",
         "parameters": [
           {

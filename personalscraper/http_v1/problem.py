@@ -32,6 +32,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.REQUEST_KEY_REUSED: "The idempotency key was used for another request.",
     RefusalCode.REQUEST_IN_PROGRESS: "The request with this idempotency key is still running.",
     RefusalCode.ROUTE_UNKNOWN: "No operation answers this method and path.",
+    RefusalCode.RUN_NOT_FOUND: "No run answers this identifier.",
     RefusalCode.INTERNAL: "The server failed.",
     RefusalCode.AUTH_REQUIRED: "A signed-in session is required.",
     RefusalCode.AUTH_REFUSED: "The sign-in was refused.",

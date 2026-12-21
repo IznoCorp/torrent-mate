@@ -299,10 +299,10 @@ def read_run(
 
     Raises:
         AppForbidden: ``right.missing`` (``system.view``), from the perimeter.
-        AppNotFound: ``route.unknown`` when no run has that uid.
+        AppNotFound: ``run.not_found`` when no run, nor request waiting to become one, has that uid.
         AppUnavailable: ``library.unavailable`` when the history cannot be read.
     """
     run = app_services.system.history.run(run_uid)
     if run is None:
-        raise AppNotFound("No run carries that identifier.", code=RefusalCode.ROUTE_UNKNOWN)
+        raise AppNotFound("No run carries that identifier.", code=RefusalCode.RUN_NOT_FOUND)
     return RunDetail.of(run)

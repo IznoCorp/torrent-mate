@@ -10566,9 +10566,10 @@
           "error",
           "killed",
           "running",
-          "paused"
+          "paused",
+          "queued"
         ],
-        "description": "How a run ended, or that it has not. `running` is a real answer: a run the history lists while it is still going."
+        "description": "How a run ended, or that it has not. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
       },
       "RunErrorCode": {
         "type": "string",
@@ -13470,6 +13471,7 @@
           "request.key_reused",
           "request.in_progress",
           "route.unknown",
+          "run.not_found",
           "internal",
           "auth.required",
           "auth.refused",

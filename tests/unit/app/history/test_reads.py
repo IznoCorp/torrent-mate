@@ -455,3 +455,45 @@ def test_a_passage_names_its_medium_by_the_display_title_not_the_folder_it_was_f
     detail = history.run("rookie")
     assert detail is not None
     assert detail.subject == "The Rookie : Le Flic de Los Angeles"
+
+
+def test_a_run_no_row_holds_is_the_queue_s_line_and_an_unread_queue_refuses_it(db_path: Path) -> None:
+    """Row 536 D18: a request waiting is told by its uid; the queue unread is refused, never « not found »."""
+    waiting = RunRow(
+        run_uid="asked",
+        trigger="web",
+        dry_run=False,
+        started_at=1000.0,
+        ended_at=None,
+        outcome="queued",
+        kind="maintenance",
+        command="follow-detect",
+        options_json=None,
+        steps=(),
+    )
+
+    def unreadable(run_uid: str) -> RunRow | None:
+        """An ``app.db`` another process holds.
+
+        Args:
+            run_uid: The uid asked.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+    held = RunHistory(db_path, waiting=lambda run_uid: waiting if run_uid == "asked" else None)
+
+    detail = held.run("asked")
+    assert detail is not None
+    assert (detail.outcome, detail.ended_at, detail.command, detail.started_at) == (
+        "queued",
+        None,
+        "follow-detect",
+        1000.0,
+    )
+    assert held.run("other") is None
+    assert held.page().runs == ()
+    with pytest.raises(AppUnavailable):
+        RunHistory(db_path, waiting=unreadable).run("asked")
