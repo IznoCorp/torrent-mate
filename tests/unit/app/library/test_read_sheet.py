@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -101,6 +102,17 @@ def test_a_held_movie(world: World) -> None:
         "Robert De Niro": "https://image.tmdb.org/t/p/w185/bob.jpg",
     }
     assert world.tmdb.calls == [("movie", "949")]
+
+
+def test_the_librarys_http_poster_is_served_over_https(world: World) -> None:
+    """With no poster from the provider, the sheet shows the NFO's, an ``http://`` one upgraded (no mixed content)."""
+    movie = world.index.item("Heat", tmdb="949", poster_url="http://image.tmdb.org/t/p/w342/heat.jpg")
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = replace(_movie_details(), images=[])
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+
+    assert sheet.poster_url == "https://image.tmdb.org/t/p/w342/heat.jpg"
 
 
 def test_metadata_refreshed_at_is_the_provider_read_date(world: World) -> None:

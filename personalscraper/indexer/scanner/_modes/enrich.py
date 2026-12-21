@@ -60,6 +60,11 @@ _ITEM_ROOT_SKIP_DIRS: frozenset[str] = frozenset(
         "shorts",
         "trailers",
         "other",
+        # Kodi's extra-artwork folders: a show's own folder holds them, and their
+        # files are linked to its release like any sidecar (dev audit D2: a show was
+        # indexed ``missing`` with no artwork because its ``extrafanart/`` was read last).
+        "extrafanart",
+        "extrathumbs",
         # French equivalents commonly used in this project's library.
         # ``Bonus`` / ``Boni`` / ``Inédits`` hold show extras and must
         # not drive the item's NFO/artwork state — the show-level NFO

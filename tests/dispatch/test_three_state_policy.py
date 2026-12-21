@@ -15,12 +15,19 @@ applied at the dispatch deletion sites (``_movie.dispatch_movie`` replace branch
   but no permit consult / ``mark_breach`` (no pre-existing library content).
 """
 
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.acquire.delete_authority import build_delete_authority
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import SeedObligationBreached
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf import ids as CID
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
@@ -535,6 +542,162 @@ class TestTvThreeState:
         merge_mock.assert_not_called()
         recorder.record_dispatch.assert_not_called()
         recorder.mark_breach.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Row 528 — a merge breaches only the obligations of what it supersedes
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def acquire_store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """Yield a real acquire store on a temp ``acquire.db``, closed afterwards.
+
+    Args:
+        tmp_path: Pytest temp directory.
+
+    Yields:
+        A :class:`ConcreteAcquireStore` (opens on first sub-store access).
+    """
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+class TestTvMergeBreachScope:
+    """A TV merge replaces only the episodes it brings: only theirs can be breached.
+
+    Obligations of a show are recorded on the SHOW folder (``record_dispatch`` is handed the
+    folder), so the whole folder is what an unscoped consult matched: merging a new season
+    breached the previous season's still-seeding obligation (dev audit D1). Wired on the real
+    permit and a real store, so the breach and its push are the ones the app makes.
+    """
+
+    def _merge(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        store: ConcreteAcquireStore,
+        staged: dict[str, str],
+    ) -> tuple[str, list[SeedObligationBreached]]:
+        """Merge a staged show into ``Fallout (2024)`` (S01E01 on disk, S01 under an unmet obligation).
+
+        Args:
+            test_config: The synthetic ``Config`` fixture.
+            tmp_path: Pytest temp dir.
+            monkeypatch: Pytest monkeypatch.
+            store: The real acquire store holding S01's obligation.
+            staged: The staged show's files, ``relative path -> content``.
+
+        Returns:
+            The dispatch result's action and the breaches announced on the bus.
+        """
+        folder = "Fallout (2024)"
+        existing_dir = tmp_path / "drive_a" / "cat_tv_shows" / folder
+        (existing_dir / "Season 01").mkdir(parents=True)
+        (existing_dir / "Season 01" / "Fallout S01E01.mkv").write_bytes(b"\x00" * 16)
+        store.seed.add(
+            SeedObligation(
+                info_hash="s01hash",
+                source_tracker="c411",
+                min_seed_time_s=999_999,
+                min_ratio=1.0,
+                added_at=int(time.time()),
+                dispatched_path=str(existing_dir),
+            )
+        )
+        staging_dir = tmp_path / "staging" / folder
+        for rel, content in staged.items():
+            (staging_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+            (staging_dir / rel).write_text(content)
+
+        bus = EventBus()
+        breaches: list[SeedObligationBreached] = []
+        bus.subscribe(SeedObligationBreached, breaches.append)
+        authority = build_delete_authority(store=store, event_bus=bus)
+        d = _make_dispatcher(test_config, tmp_path, permit=authority, recorder=authority)
+        seed_entry(
+            d.index,
+            IndexEntry(name=folder, disk="drive_a", category=CID.TV_SHOWS, path=str(existing_dir), media_type="tvshow"),
+        )
+        monkeypatch.setattr(_tv, "merge", MagicMock(return_value=True))
+        monkeypatch.setattr(_item, "get_disk_status", lambda c: _disk_status(c.id, c.path, CID.TV_SHOWS, 500.0))
+
+        result = d.dispatch_tvshow(staging_dir, CID.TV_SHOWS)
+        return result.action, breaches
+
+    def test_a_new_season_breaches_no_obligation_of_the_seasons_in_place(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """Merging S02 supersedes nothing: S01's unmet obligation stays unbreached, nothing is pushed."""
+        action, breaches = self._merge(
+            test_config, tmp_path, monkeypatch, acquire_store, {"Season 02/Fallout S02E01.mkv": "new"}
+        )
+
+        assert action == "merged"
+        assert breaches == []
+        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+
+    def test_a_merge_that_only_rewrites_sidecars_breaches_nothing(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """A season added together with a refreshed ``tvshow.nfo``: metadata is not seeded payload."""
+        (tmp_path / "drive_a" / "cat_tv_shows" / "Fallout (2024)").mkdir(parents=True)
+        (tmp_path / "drive_a" / "cat_tv_shows" / "Fallout (2024)" / "tvshow.nfo").write_text("old")
+
+        action, breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 02/Fallout S02E01.mkv": "new", "tvshow.nfo": "refreshed"},
+        )
+
+        assert action == "merged"
+        assert breaches == []
+        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+
+    def test_replacing_an_episode_under_an_unmet_obligation_still_breaches_it(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """The staged S01E01 overwrites the one on disk: the obligation is breached and announced once."""
+        action, breaches = self._merge(
+            test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01.mkv": "new"}
+        )
+
+        assert action == "merged"
+        assert [event.info_hash for event in breaches] == ["s01hash"]
+        assert [row.breached_at is not None for row in acquire_store.seed.list_open()] == [True]
+
+    def test_an_episode_renamed_by_a_rescrape_still_breaches_the_obligation(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """Same ``(season, episode)`` under another filename is purged by the merge: that is a supersede."""
+        action, breaches = self._merge(
+            test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01 - Title.mkv": "new"}
+        )
+
+        assert action == "merged"
+        assert [event.info_hash for event in breaches] == ["s01hash"]
 
 
 # ---------------------------------------------------------------------------
