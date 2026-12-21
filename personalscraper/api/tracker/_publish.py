@@ -110,6 +110,9 @@ class Publication:
             read. It goes beside the NFO, which is often the release's own and no technical report.
         poster_url: A direct link to the medium's poster, on a host the trackers' presentations may show; ``None``
             when the library names none. The description already shows it; a tracker's own cover field takes it too.
+        tmdb_id: The medium's TMDB id as the library holds it, ``None`` when it has none; a tracker that asks a link
+            to the medium's page makes it from this.
+        imdb_id: The medium's IMDb id (``tt0133093``), ``None`` when the library has none.
     """
 
     title: str
@@ -126,6 +129,8 @@ class Publication:
     audio: tuple[AudioTrack, ...] = ()
     mediainfo: str = field(default="", repr=False)
     poster_url: str | None = None
+    tmdb_id: int | None = None
+    imdb_id: str | None = None
 
 
 @dataclass(frozen=True)
