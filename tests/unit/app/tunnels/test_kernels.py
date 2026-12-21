@@ -21,8 +21,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
+from personalscraper.app.tunnels.kernels import (
+    EngineKernels,
+    RungBlocked,
+    RungRefused,
+    RungVanished,
+    open_engine_kernels,
+)
 from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
     FiledRelease,
     FilingUnit,
     ReleasePrecedence,
@@ -528,6 +536,76 @@ def test_a_rung_past_the_ingest_is_refused_with_no_medium(config: Config) -> Non
     """A tunnel with no medium in the staging cannot climb past the ingest."""
     with pytest.raises(RungRefused, match="no medium"):
         _kernels(config).clean(_tunnel(), None)
+
+
+#: The rungs past the sort whose kernel runs on the medium in the staging.
+_STAGED_RUNGS = [Rung.CLEAN, Rung.SCRAPE, Rung.CLEANUP, Rung.ENFORCE, Rung.VERIFY, Rung.TRAILERS, Rung.DISPATCH]
+
+
+@pytest.mark.parametrize("rung", _STAGED_RUNGS, ids=lambda rung: rung.value)
+def test_a_medium_whose_folder_is_gone_closes_its_tunnel_files_absent(config: Config, rung: Rung) -> None:
+    """Row 529 (D6): a staging folder that left the disk is a vanished release, not a step error.
+
+    The kernel's own step would fail on the missing folder with an error text (``No such file or
+    directory``) that blocks the tunnel ``step_error`` again at each « Relancer »; the staging's volume
+    being there, nothing will bring the folder back, and the tunnel closes.
+    """
+    gone = config.paths.staging_dir / "002-TVSHOWS" / "Env100 Proof S04"
+
+    with pytest.raises(RungVanished) as vanished:
+        _kernels(config).by_rung()[rung](_tunnel(None), gone)
+
+    assert vanished.value.reason is ClosureReason.FILES_ABSENT
+
+
+def test_a_medium_whose_volume_is_gone_blocks_its_tunnel_content_missing(config: Config) -> None:
+    """Row 529 (D6): a folder missing from a volume that is not mounted waits for the remount, as the ingest's does."""
+    gone = Path("/Volumes/TMScratch-absent/staging/002-TVSHOWS/Env100 Proof S04")
+    kernels = replace(_kernels(config), mounted=lambda volume: False)
+
+    with pytest.raises(RungBlocked) as blocked:
+        kernels.scrape(_tunnel(None), gone)
+
+    assert blocked.value.reason is BlockReason.CONTENT_MISSING
+    assert blocked.value.details == {"path": str(gone), "volume": "/Volumes/TMScratch-absent"}
+
+
+def test_a_relaunched_arrival_whose_folder_is_gone_ends_closed_not_blocked_again(
+    config: Config, store_for_runs: tuple[AppStore, Path]
+) -> None:
+    """Row 529 (D6), through the runner: the second look at a vanished folder closes the tunnel, once."""
+    from personalscraper.app.tunnels.model import TunnelState
+    from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+
+    store, data_dir = store_for_runs
+    gone = config.paths.staging_dir / "002-TVSHOWS" / "Env100 Proof S04"
+    store.tunnels.save(
+        Tunnel(id=TunnelId("tunnel-gone"), created_at=1, updated_at=1, staging_path=str(gone), rung=Rung.SCRAPE)
+    )
+    context = TunnelRunContext(
+        tunnels=store.tunnels,
+        kernels={Rung.SCRAPE: _kernels(config).by_rung()[Rung.SCRAPE]},
+        data_dir=data_dir,
+        event_bus=EventBus(),
+        writer_running=lambda: False,
+    )
+
+    assert run_tunnel(TunnelId("tunnel-gone"), context) is TunnelRunOutcome.CLOSED
+
+    closed = store.tunnels.get(TunnelId("tunnel-gone"))
+    assert closed is not None
+    assert (closed.state, closed.closure_reason) == (TunnelState.CLOSED, ClosureReason.FILES_ABSENT)
+
+
+def test_a_filed_medium_is_not_closed_for_a_missing_folder(config: Config) -> None:
+    """The check is the staging's: a filed tunnel's scrape runs in the library and reads its own decision first."""
+    filed = _tunnel(None)
+    filed.filed_path = str(config.paths.staging_dir / "library" / "Gone (2010)")
+
+    with pytest.raises(RungBlocked) as blocked:
+        _kernels(config).scrape(filed, Path(filed.filed_path))
+
+    assert blocked.value.reason is BlockReason.IDENTITY_PENDING
 
 
 # ---------------------------------------------------------------------------
