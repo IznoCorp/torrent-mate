@@ -12,6 +12,7 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
+import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
 import { read } from "../../lib/query-client";
 import { refusalCode } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -28,13 +29,14 @@ import { mediaCrossSeedKey } from "./queries";
  * @param provider The provider the sheet is addressed by.
  * @param identifier The medium's identifier there.
  * @param enabled Whether the account holds the right to read it.
+ * @param kind What the sheet's address says the medium is, when it says: a film and a show can share one number.
  * @returns The query.
  */
-function useMediaCrossSeed(provider: string, identifier: string, enabled: boolean) {
+function useMediaCrossSeed(provider: string, identifier: string, enabled: boolean, kind?: MediaKind) {
   return useQuery({
-    queryKey: [...mediaCrossSeedKey, provider, identifier],
+    queryKey: [...mediaCrossSeedKey, provider, identifier, ...(kind ? [kind] : [])],
     queryFn: async () => read<Schemas["MediaCrossSeed"]>(
-      `/api/v1/media/${encodeURIComponent(provider)}/${encodeURIComponent(identifier)}/cross-seed`),
+      mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "cross-seed")),
     enabled,
   });
 }
@@ -80,12 +82,15 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
  *
  * @param props.provider The provider the sheet is addressed by.
  * @param props.identifier The medium's identifier there.
+ * @param props.kind What the sheet's address says the medium is, when it says.
  * @returns The block, or null.
  */
-export function MediaCrossSeed({ provider, identifier }: { provider: string; identifier: string }): ReactElement | null {
+export function MediaCrossSeed(
+  { provider, identifier, kind }: { provider: string; identifier: string; kind?: MediaKind },
+): ReactElement | null {
   const { t } = useTranslation();
   const sees = useRights().holds("trackers.view");
-  const { data, error } = useMediaCrossSeed(provider, identifier, sees);
+  const { data, error } = useMediaCrossSeed(provider, identifier, sees, kind);
   // ROWS ALREADY READ STAND: only a sheet with nothing to draw says the client is away.
   const away = data === undefined && refusalCode(error) === "download.client_unavailable";
   if (!sees || (!away && (data === undefined || data.torrents.length === 0))) return null;

@@ -2333,6 +2333,7 @@
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
+        "folder_gone": "Its folder is no longer in the transit folder: this journey is closed.",
         "superseded": "Replaced by a more recent choice: {{winner}} is in place.",
         "reopens": "If it comes back, a new journey will open.",
         "seeding": "Its torrent keeps seeding."
@@ -2878,6 +2879,7 @@
       "requeueQueued": "Requeue requested — queued, pipeline running.",
       "requeueHeld": "Requeue requested — waiting for the network.",
       "requeueRefused": "The requeue did not go through.",
+      "blockedAgain": "“{{title}}” failed again at the same step: running it again did not unblock it.",
       "rescrapeAsked": "Pass rescraped — the pipeline resumes from the scrape.",
       "rescrapeQueued": "Rescrape requested — queued, pipeline running.",
       "rescrapeHeld": "Rescrape requested — waiting for the network.",

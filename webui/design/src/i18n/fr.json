@@ -2333,6 +2333,7 @@
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
+        "folder_gone": "Son dossier n'est plus dans le dossier de transit : ce parcours est clos.",
         "superseded": "Remplacé par un choix plus récent : {{winner}} est en place.",
         "reopens": "S'il revient, un nouveau parcours s'ouvrira.",
         "seeding": "Son torrent continue de semer."
@@ -2878,6 +2879,7 @@
       "requeueQueued": "Remise en file demandée — en file, pipeline en cours.",
       "requeueHeld": "Remise en file demandée — en attente du réseau.",
       "requeueRefused": "La remise en file n'a pas abouti.",
+      "blockedAgain": "« {{title}} » a échoué de nouveau à la même étape : relancer ne l'a pas débloqué.",
       "rescrapeAsked": "Passage re-scrapé — le pipeline reprend depuis le scrape.",
       "rescrapeQueued": "Re-scrape demandé — en file, pipeline en cours.",
       "rescrapeHeld": "Re-scrape demandé — en attente du réseau.",

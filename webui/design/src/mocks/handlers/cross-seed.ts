@@ -292,9 +292,12 @@ function settlePair(infoHash: string, pair: Schemas["CrossSeedPair"], published:
  * @param providerId The medium's identifier there.
  * @returns The medium's origins and their pairs.
  */
-function mediaCrossSeed(provider: string, providerId: string): Schemas["MediaCrossSeed"] {
+function mediaCrossSeed(provider: string, providerId: string, kind: string | null): Schemas["MediaCrossSeed"] {
   const torrents = trackersState().downloads
-    .filter((entry) => entry.provenance === "downloaded" && String(entry.ids?.[provider] ?? "") === providerId)
+    .filter((entry) => entry.provenance === "downloaded" && String(entry.ids?.[provider] ?? "") === providerId
+      // A FILM AND A SHOW CAN SHARE ONE NUMBER: the kind asked keeps the torrents of that one
+      // (a download carries `movie`, `episode` or `season`: the last two are a show's).
+      && (kind === null || (entry.kind === "movie") === (kind === "movie")))
     .flatMap((entry) => {
       const crossSeed = crossSeedOfEntry(entry);
       return crossSeed === null ? [] : [{
@@ -310,7 +313,8 @@ export function crossSeedRoutes(): MockRoute[] {
   return [
     route("readMediaCrossSeed", GET, "/media/{provider}/{providerId}/cross-seed",
           (request) => trackersState().clientAvailable
-            ? mediaCrossSeed(request.parameters.provider, request.parameters.providerId)
+            ? mediaCrossSeed(request.parameters.provider, request.parameters.providerId,
+                request.query.get("kind") === "movie" || request.query.get("kind") === "show" ? request.query.get("kind") : null)
             : refused(503, CLIENT_AWAY, "download.client_unavailable")),
     route("cutCrossSeed", POST, "/torrents/{infoHash}/cross-seed/{tracker}/cut", (request) => {
       const torrent = originFor(request.parameters.infoHash);

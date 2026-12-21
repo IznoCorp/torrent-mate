@@ -15,7 +15,7 @@ import { today } from "../../lib/clock";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
-import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -39,6 +39,8 @@ export type Follow = {
   title: string;
   status?: string;
   ids?: Record<string, number | string> | null;
+  /** What it is — a film and a show can share one provider number, so its reads name it. */
+  kind?: string | null;
   /** Who asked for it (F27) — what decides whether its seasons are the account's to take. */
   requesters?: readonly { id: string }[];
 };
@@ -260,12 +262,12 @@ function SeasonsBlock({
   // read lands, because the list that holds a medium nobody follows can land
   // after the panel opened.
   useServerStateVersion();
-  const address = providerAddress(follow.ids ?? heldIdentity(follow.title)?.ids);
+  const address = providerAddress(follow.ids ?? heldIdentity(follow.title)?.ids, follow.kind);
   // THE READS ARE MOUNTED ONLY WITH AN ADDRESS (B-503). Asked with an empty
   // provider and id, they were disabled but still built: two cache entries
   // keyed on nothing, each observed while the panel was open.
   return address
-    ? <SeasonsAt block={block} provider={address.provider} id={address.id} />
+    ? <SeasonsAt block={block} provider={address.provider} id={address.id} kind={address.kind} />
     : <SeasonsDrawn block={block} served={{ owned: undefined, episodes: undefined, offCatalogue: {} }} owns={false} />;
 }
 
@@ -274,13 +276,15 @@ function SeasonsAt({
   block,
   provider,
   id,
+  kind,
 }: {
   block: { type: "saisons" } & PanelBlockMap["saisons"];
   provider: string;
   id: string;
+  kind?: MediaKind;
 }) {
-  const seasonsRead = useMediaSeasons(provider, id);
-  const sheetRead = useMediaSheet(provider, id);
+  const seasonsRead = useMediaSeasons(provider, id, kind);
+  const sheetRead = useMediaSheet(provider, id, kind);
   // WHETHER WE HOLD IT, read where the sheet reads it — the sheet's own
   // `owned` — so the panel and the sheet state one fact about one season.
   const owns = (sheetRead.data as { owned?: boolean } | null | undefined)?.owned === true;

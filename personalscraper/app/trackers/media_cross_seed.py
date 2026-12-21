@@ -19,6 +19,7 @@ from personalscraper.app.trackers.media import ids_of
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.library.identity import MediaKind
     from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.config import Config
@@ -84,11 +85,14 @@ class MediaCrossSeedRead:
         self._pairs = pairs
         self._switches = switches
 
-    def read(self, ref: MediaRef) -> tuple[MediaCrossSeedOrigin, ...] | None:
+    def read(self, ref: MediaRef, kind: MediaKind | None = None) -> tuple[MediaCrossSeedOrigin, ...] | None:
         """Read the origins of a medium in the client.
 
         Args:
             ref: The medium, by the id it is asked with.
+            kind: ``"movie"`` or ``"show"`` when the caller knows it. A film and a show can share one
+                provider number: a torrent the acquisition knows to carry the other kind is not this
+                medium's; one whose kind nothing says (a tunnel's key names none) still is.
 
         Returns:
             Its origins with their pairs, empty when no torrent carries it; ``None`` when no client
@@ -100,7 +104,7 @@ class MediaCrossSeedRead:
         config = self._switches()
         entry_tracker = EntryTracker(config)
         with closing(self._open_store()) as store:
-            carrying = self._carrying(store, client.entries, ref)
+            carrying = self._carrying(store, client.entries, ref, kind)
             found = self._pairs.read(config, store, carrying)
         return tuple(
             MediaCrossSeedOrigin(
@@ -114,30 +118,34 @@ class MediaCrossSeedRead:
             if (info_hash := item.hash.lower()) in found
         )
 
-    def _carrying(self, store: AcquireStore, entries: Sequence[TorrentItem], ref: MediaRef) -> list[TorrentItem]:
+    def _carrying(
+        self, store: AcquireStore, entries: Sequence[TorrentItem], ref: MediaRef, kind: MediaKind | None
+    ) -> list[TorrentItem]:
         """Keep the entries whose medium bears the id asked.
 
         Args:
             store: The open store.
             entries: This instance's entries.
             ref: The medium asked.
+            kind: The kind asked, when the caller names one.
 
         Returns:
             Those entries, in the client's order.
         """
-        known: dict[str, list[MediaRef]] = {}
+        known: dict[str, list[tuple[MediaRef, MediaKind | None]]] = {}
         for wanted in store.wanted.list_by_grabbed_hashes([item.hash for item in entries]):
             refs = known.setdefault((wanted.grabbed_hash or "").lower(), [])
-            refs.append(wanted.media_ref)
+            refs.append((wanted.media_ref, "movie" if wanted.kind == "movie" else "show"))
             follow = store.follow.get(wanted.followed_id)
             if follow is not None:
-                refs.append(follow.media_ref)
+                refs.append((follow.media_ref, "movie" if follow.kind == "movie" else "show"))
         carrying = []
         for item in entries:
             info_hash = item.hash.lower()
             tunnel = self._tunnels.by_hash(info_hash)
             tunnel_ref = None if tunnel is None else ids_of(tunnel.media_key)
-            if any(_shares_an_id(one, ref) for one in (*known.get(info_hash, []), tunnel_ref) if one is not None):
+            named = [*known.get(info_hash, []), *([] if tunnel_ref is None else [(tunnel_ref, None)])]
+            if any(_shares_an_id(one, ref) and (kind is None or one_kind in (None, kind)) for one, one_kind in named):
                 carrying.append(item)
         return carrying
 

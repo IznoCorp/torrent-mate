@@ -393,11 +393,22 @@
       },
       "ClosureModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.",
+        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.",
         "properties": {
           "at": {
             "title": "At",
             "type": "number"
+          },
+          "folderGone": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foldergone"
           },
           "reason": {
             "enum": [
@@ -16940,7 +16951,7 @@
     },
     "/media/{provider}/{providerId}": {
       "get": {
-        "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readMediaSheet",
         "parameters": [
           {
@@ -16962,6 +16973,28 @@
               "description": "the identifier at that provider",
               "title": "Providerid",
               "type": "string"
+            }
+          },
+          {
+            "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+              "title": "Kind"
             }
           }
         ],
@@ -17052,7 +17085,7 @@
     },
     "/media/{provider}/{providerId}/cross-seed": {
       "get": {
-        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
         "operationId": "readMediaCrossSeed",
         "parameters": [
           {
@@ -17074,6 +17107,28 @@
               "description": "the identifier at that provider",
               "title": "Providerid",
               "type": "string"
+            }
+          },
+          {
+            "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+              "title": "Kind"
             }
           }
         ],
@@ -17154,7 +17209,7 @@
     },
     "/media/{provider}/{providerId}/poster": {
       "get": {
-        "description": "The poster file the medium's library folder holds, resolved on its disk now.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The image, under its media type.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before any disk is read.\n    AppNotFound: ``media.not_found`` when no row holding the id has a live file, or\n        when none of its folders holds a poster that can be read inside it.\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "The poster file the medium's library folder holds, resolved on its disk now.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The image, under its media type.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before any disk is read.\n    AppNotFound: ``media.not_found`` when no row holding the id has a live file, or\n        when none of its folders holds a poster that can be read inside it.\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readMediaPoster",
         "parameters": [
           {
@@ -17176,6 +17231,28 @@
               "description": "the identifier at that provider",
               "title": "Providerid",
               "type": "string"
+            }
+          },
+          {
+            "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+              "title": "Kind"
             }
           }
         ],
@@ -17263,7 +17340,7 @@
     },
     "/media/{provider}/{providerId}/rescrape": {
       "post": {
-        "description": "Ask the providers for one medium's metadata again.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acceptance: running now, or visibly in file.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "Ask the providers for one medium's metadata again.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The acceptance: running now, or visibly in file.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "rescrapeMedia",
         "parameters": [
           {
@@ -17285,6 +17362,28 @@
               "description": "the identifier at that provider",
               "title": "Providerid",
               "type": "string"
+            }
+          },
+          {
+            "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+              "title": "Kind"
             }
           },
           {
@@ -17396,7 +17495,7 @@
     },
     "/media/{provider}/{providerId}/seasons": {
       "get": {
-        "description": "A show's seasons and what the library holds of each.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The seasons, the held episodes and the aired counts.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "A show's seasons and what the library holds of each.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The seasons, the held episodes and the aired counts.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readMediaSeasons",
         "parameters": [
           {
@@ -17418,6 +17517,28 @@
               "description": "the identifier at that provider",
               "title": "Providerid",
               "type": "string"
+            }
+          },
+          {
+            "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "what the medium is. A film and a show can share one provider number, so a caller that knows which it means names it: it is then the only kind asked, and a held medium of the other kind answers 404 `media.not_found`. Absent: the show first, then the film.",
+              "title": "Kind"
             }
           }
         ],

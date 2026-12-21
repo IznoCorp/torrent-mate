@@ -119,6 +119,18 @@ def test_a_direct_add_names_its_requester_and_a_closure_is_carried() -> None:
     assert body["closure"] == {"reason": "superseded", "at": 9.0, "winner": "Dark.S01.2160p"}
 
 
+def test_a_closure_names_the_staging_folder_leaving_only_when_it_did() -> None:
+    """``folderGone`` is served on the closure that is the staging folder leaving, and left out of any other."""
+    gone = _card(closure=Closure(ClosureReason.FILES_ABSENT, 9, None, folder_gone=True))
+    other = _card(closure=Closure(ClosureReason.FILES_ABSENT, 9, None))
+
+    served = QueueCardModel.from_card(gone).model_dump(by_alias=True, exclude_unset=True)["closure"]
+    left_out = QueueCardModel.from_card(other).model_dump(by_alias=True, exclude_unset=True)["closure"]
+
+    assert served == {"reason": "files_absent", "at": 9.0, "winner": None, "folderGone": True}
+    assert left_out == {"reason": "files_absent", "at": 9.0, "winner": None}
+
+
 def test_a_step_error_at_the_plex_rung_names_no_failed_step() -> None:
     """``plex`` is no step the contract's ``failedStep`` names: the field is left out, the card served."""
     body = QueueCardModel.from_card(_card(failed_step=Rung.PLEX)).model_dump(by_alias=True, exclude_unset=True)

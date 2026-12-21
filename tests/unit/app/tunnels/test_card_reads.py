@@ -573,6 +573,41 @@ def test_a_closure_seen_by_the_account_is_absent(
     assert card.closure.winner is None
 
 
+@pytest.mark.parametrize(
+    ("reason", "staging_path", "folder_gone"),
+    [
+        (ClosureReason.FILES_ABSENT, "/staging/001-TV Shows/Silo", True),
+        (ClosureReason.FILES_ABSENT, None, False),
+        (ClosureReason.TORRENT_REMOVED, "/staging/001-TV Shows/Silo", False),
+    ],
+    ids=["staging-folder-left", "client-content-gone", "torrent-removed"],
+)
+def test_a_grabbed_release_closed_files_absent_says_whose_files_went(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    reason: ClosureReason,
+    staging_path: str | None,
+    folder_gone: bool,
+) -> None:
+    """``files_absent`` has two causes: the torrent's content left the client's disk, or the staging folder left.
+
+    The ingest closes the first before any staging folder exists; a rung past it closes the second. The card
+    names which, so the screen never says « disappeared from qBittorrent's disk » of a torrent whose files are
+    intact (row 529, review r1).
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    closed = _tunnel("t-closed", rungs=_passed(Rung.INGEST), rung=Rung.SORT, staging_path=staging_path)
+    closed.state = TunnelState.RUNNING
+    closed.close(reason, None, 300)
+    repository.save(closed)
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert card.closure is not None
+    assert card.closure.folder_gone is folder_gone
+
+
 def test_sorted_is_done_before_identified(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
@@ -1664,6 +1699,91 @@ def test_a_staged_folder_s_kind_comes_from_its_directory(
 
     assert by_title["Dropped"].series and by_title["t-carried"].series
     assert by_title["t-film"].kind is TunnelKind.MOVIE and not by_title["t-film"].series
+
+
+def _gone_arrival(repository: TunnelRepository, tunnel_id: str, staging_path: str, **fields: object) -> None:
+    """Save the open tunnel of a release dropped by hand, whose staging folder has left the disk.
+
+    Args:
+        repository: The tunnels.
+        tunnel_id: Its id.
+        staging_path: The folder it was opened on, absent from the staging now.
+        **fields: The fields that differ.
+    """
+    values: dict[str, object] = {
+        "info_hash": None,
+        "wanted_id": None,
+        "media_key": None,
+        "kind": None,
+        "season": None,
+        "episode": None,
+        "release_name": None,
+        "rung": Rung.SCRAPE,
+        "state": TunnelState.RUNNING,
+        "staging_path": staging_path,
+    }
+    values.update(fields)
+    repository.save(_tunnel(tunnel_id, **values))
+
+
+def _gone_reads(repository: TunnelRepository, acquisitions: FakeAcquisitions) -> CardReads:
+    """The reads of a staging whose show and film directories are named, holding no folder.
+
+    Args:
+        repository: The tunnels.
+        acquisitions: K3's acquisitions.
+
+    Returns:
+        The reads.
+    """
+    return CardReads(
+        repository,
+        acquisitions,
+        FakeDownloads(),
+        FakeFolders(),
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        show_dirs=frozenset({"002-TVSHOWS"}),
+        film_dirs=frozenset({"001-MOVIES"}),
+    )
+
+
+def test_an_arrival_whose_folder_is_gone_is_a_series_by_its_directory(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 529 (D7): the tunnel keeps its directory; a show's says « series » once the folder is gone."""
+    _gone_arrival(repository, "t-show", f"{STAGING_ROOT}/002-TVSHOWS/Env Proof")
+    _gone_arrival(repository, "t-film", f"{STAGING_ROOT}/001-MOVIES/Env Proof", info_hash="f" * 40)
+    _gone_arrival(repository, "t-ingest", f"{STAGING_ROOT}/000-INGEST/Env Proof", info_hash="e" * 40)
+
+    cards = {card.journey_id: card for card in _gone_reads(repository, acquisitions).queue(_actor(OWNER)).arrivals}
+
+    assert cards[TunnelId("t-show")].series is True
+    assert (cards[TunnelId("t-film")].kind, cards[TunnelId("t-film")].series) == (TunnelKind.MOVIE, False)
+    assert (cards[TunnelId("t-ingest")].kind, cards[TunnelId("t-ingest")].series) == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("Env100.Proof.S04.MULTi.VFF.1080p.WEB.x264-FW", TunnelKind.SEASON),
+        ("Env100.Proof.S04E05.MULTi.1080p.WEB.x264-FW", TunnelKind.EPISODE),
+        ("Env100.Proof.Saison.4.MULTi.1080p", TunnelKind.SEASON),
+        ("Env100.Proof.S01-S04.COMPLETE.1080p", TunnelKind.SEASON),
+        ("Pluto.FRENCH.DVDRip.XviD-TMDEV", None),
+        ("S1m0ne.2002.1080p.BluRay", None),
+    ],
+    ids=["season-pack", "episode", "saison-word", "span", "film", "film-with-an-s-name"],
+)
+def test_an_arrival_s_kind_comes_from_the_season_its_release_names(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, name: str, kind: TunnelKind | None
+) -> None:
+    """Row 529 (D7): a release naming a season is a series wherever its folder stands, even gone from the staging."""
+    _gone_arrival(repository, "t-named", f"{STAGING_ROOT}/000-INGEST/{name}", release_name=name)
+
+    card = _only(_gone_reads(repository, acquisitions).queue(_actor(OWNER)).arrivals)
+
+    assert card.kind is kind
 
 
 def _superseded(tunnel_id: str, **fields: object) -> Tunnel:

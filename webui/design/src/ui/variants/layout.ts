@@ -307,8 +307,11 @@ export const sheetViewport = cva(
     "desk:pt-[calc(env(safe-area-inset-top)+var(--spacing-9))]",
 );
 
-/** The sheet's title. */
-export const sheetTitle = cva("sheettitle text-6 font-bold tracking-[-0.01em] mt-0 mx-0 mb-1");
+/**
+ * The sheet's title. A release name holds no space: it breaks at its separators (`Breakable`) and, past
+ * those, inside a token longer than the line, as a card's title does — never out of the panel's edge.
+ */
+export const sheetTitle = cva("sheettitle text-6 font-bold tracking-[-0.01em] mt-0 mx-0 mb-1 [overflow-wrap:anywhere]");
 
 /** The line under it. */
 export const sheetMeta = cva("sheetmeta text-3 text-muted-foreground mb-7");
