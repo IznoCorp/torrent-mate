@@ -2043,7 +2043,7 @@ export interface components {
             /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
             secondaryLine?: string;
             /**
-             * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for (row 106)
+             * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for, whose name names no season or episode (row 106). A release naming a season or an episode, and a medium opened in the show directory, is a show even when its folder has left the staging (row 529)
              * @enum {string|null}
              */
             kind: "movie" | "show" | null;
