@@ -1,0 +1,109 @@
+// « Relancer l'étape », through its verb: a step that blocks again says so (row 529, D6).
+//
+// WHAT MAKES THIS NON-VACUOUS. `journey-reblock.test.ts` proves the watch; this proves the verb starts it. The
+// verb is the one the tap registry holds, driven by the stream's own `TunnelBlocked` through `announce`, with the
+// queue's re-read answering what the test serves: delete the `watchForReblock(...)` call in `journey-verbs.ts`
+// and the first case goes red; a watch that reads the stream for any block and not the card's own date fails the
+// third.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+
+const world = vi.hoisted(() => ({
+  verbs: new Map<string, (subject: string) => void>(),
+  toasts: [] as string[],
+  card: null as { title: string; closure: null; blockedSince: number | null } | null,
+  sendFails: false,
+}));
+
+vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, run: (subject: string) => void) => world.verbs.set(name, run) }));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: { show: ({ message }: { message: string }) => world.toasts.push(message) },
+  panel: { redraw: () => undefined },
+}));
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol("held"),
+  send: async () => {
+    if (world.sendFails) throw new Error("refused");
+    return { queued: false, runUid: null };
+  },
+}));
+vi.mock("../../lib/queue", () => ({
+  journeyIdOf: async () => "j-1",
+  journeyAddress: (id: string, verb: string) => `/journeys/${id}/${verb}`,
+  servedCard: async () => (world.card === null ? undefined : { ...world.card, ladder: [{ rung: "identified", state: "blocked", reason: "step_error", blockedSince: world.card.blockedSince }] }),
+}));
+vi.mock("./todo-order", () => ({ stoppedAt: (card: { ladder: { blockedSince: number | null }[] }) => card.ladder[0].blockedSince }));
+
+import { announce, resetCursor } from "../../lib/relay-events";
+import { installJourneyVerbs } from "./journey-verbs";
+
+const client = { refetchQueries: async () => undefined } as never;
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const again = () => i18next.t("verbs.journey.blockedAgain", { title: "Env100.Proof.S04" });
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
+  resetCursor();
+  world.toasts.length = 0;
+  world.sendFails = false;
+  world.card = { title: "Env100.Proof.S04", closure: null, blockedSince: 1_000 };
+  await i18next.changeLanguage("fr");
+  installJourneyVerbs(client);
+});
+afterEach(async () => {
+  // The watches a case started end by their own two minutes, so none listens in the next.
+  await vi.advanceTimersByTimeAsync(121_000);
+  vi.useRealTimers();
+});
+
+/** Runs « Relancer l'étape » and lets the ask settle. */
+async function requeue(): Promise<void> {
+  world.verbs.get("journey-requeue")?.("Env100.Proof.S04");
+  await settle();
+}
+
+describe("the requeue verb", () => {
+  it("says the step blocked again when the card's block is dated after the ask", async () => {
+    await requeue();
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3 };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts).toContain(again());
+  });
+
+  it("says nothing when the card is blocked with the block it had", async () => {
+    await requeue();
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts).not.toContain(again());
+  });
+
+  it("says nothing of an older block when the card carried no date at the ask", async () => {
+    world.card = { ...world.card!, blockedSince: null };
+    await requeue();
+    world.card = { ...world.card!, blockedSince: 1_000 };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts).not.toContain(again());
+  });
+
+  it("says only the refusal, and watches nothing, when the ask fails", async () => {
+    world.sendFails = true;
+    await requeue();
+    world.sendFails = false;
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3 };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts).toEqual([i18next.t("verbs.journey.requeueRefused")]);
+  });
+
+  it("says it once for two asks of the same journey", async () => {
+    await requeue();
+    await requeue();
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3 };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts.filter((one) => one === again())).toHaveLength(1);
+  });
+});
