@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.tracker.c411_publish import C411Publisher
+from personalscraper.api.tracker.v3x_publish import V3xPublisher
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import CrossSeedAct
 from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory
@@ -99,7 +100,10 @@ def publishers_of(event_bus: EventBus) -> dict[str, TorrentPublisher]:
     Returns:
         The publishers, by tracker name.
     """
-    return {"c411": C411Publisher.from_env(os.environ, event_bus=event_bus)}
+    return {
+        "c411": C411Publisher.from_env(os.environ, event_bus=event_bus),
+        "v3x": V3xPublisher.from_env(os.environ, event_bus=event_bus),
+    }
 
 
 def publications_of(config: Config, store: AppStore, engine: CrossSeedService) -> PublicationService:
