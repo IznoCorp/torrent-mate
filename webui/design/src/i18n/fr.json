@@ -2567,6 +2567,18 @@
       "runDry": "Lancer à blanc",
       "run": "Lancer",
       "runForReal": "Lancer pour de vrai",
+      "outcome": {
+        "asked": "Demande envoyée : la commande n'est pas encore lue dans l'historique.",
+        "queued": "En attente dans la file : une autre commande tient le pipeline.",
+        "running": "En cours…",
+        "success": "Terminée.",
+        "successDry": "Terminée à blanc : rien n'a été modifié.",
+        "error": "Échouée.",
+        "killed": "Interrompue avant la fin.",
+        "paused": "En pause.",
+        "wroteNothing": "La commande n'a rien écrit.",
+        "seeRun": "Voir le passage"
+      },
       "runForRealMention": "après l'essai",
       "real": {
         "instance": "Cette instance interdit de supprimer de la médiathèque, pour tous les comptes : la commande ne s'y lance qu'à blanc.",

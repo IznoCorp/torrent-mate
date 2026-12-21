@@ -18,19 +18,27 @@ const TRIAL_OUTPUT = [
   "3 entries would be removed",
 ].join("\n");
 
+// What a real run of a non-deleting command writes, as text: no escape, no object repr (row 536 D19).
+const RUN_OUTPUT = ["scanning 001-MOVIES", "scanning 002-TVSHOWS", "14 entries read, nothing to repair"].join("\n");
+
 /**
- * Records a command's trial in the history, succeeded and ended now, and says it settled.
+ * Records a command's run in the history, succeeded and ended now, and says it settled.
  *
- * @param command The command tried.
+ * A TRIAL names what a deleting command would touch and opens its real run; any other run writes its own log.
+ *
+ * @param command The command run.
+ * @param dryRun Whether it is the blank run.
+ * @returns The run's identifier, which is what the ask answers.
  */
-export function recordTrial(command: string): void {
+export function recordMaintenanceRun(command: string, dryRun: boolean): string {
   const state = mockState();
-  const runUid = `maintenance-trial-${state.pipelineRuns.length}`;
+  const runUid = `maintenance-${dryRun ? "trial" : "run"}-${state.pipelineRuns.length}`;
   const ended = new Date().toISOString();
   const run: RunDetail = {
-    runUid, trigger: "web", dryRun: true, startedAt: ended, endedAt: ended, outcome: "success", durationS: 0,
-    kind: "maintenance", command, steps: [], error: null, optionsJson: "{}", outputTail: TRIAL_OUTPUT,
+    runUid, trigger: "web", dryRun, startedAt: ended, endedAt: ended, outcome: "success", durationS: 0,
+    kind: "maintenance", command, steps: [], error: null, optionsJson: "{}", outputTail: dryRun ? TRIAL_OUTPUT : RUN_OUTPUT,
   };
   state.pipelineRuns = [run, ...state.pipelineRuns];
   emit("RunSettled", { uid: runUid, kind: "job", settlement: "success" });
+  return runUid;
 }

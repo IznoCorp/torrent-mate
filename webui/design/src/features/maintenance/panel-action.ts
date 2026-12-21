@@ -21,6 +21,7 @@ import { actionWords } from "./compose";
 import type { MaintenanceAction } from "./types";
 import { store } from "../../lib/store-access";
 import "./panel-run-for-real";
+import "./panel-outcome";
 
 /**
  * Finds one maintenance command among those the layer answered.
@@ -146,6 +147,8 @@ function maintenancePanel(
           },
         ],
       },
+      // WHAT THE LAST ASK BECAME, under the buttons that made it (row 536 D19).
+      { type: "commandOutcome", action: action.id },
       // « LANCER POUR DE VRAI » STANDS UNDER WHAT THE TRIAL NAMED, and observes by
       // itself: it opens when a trial settles and closes thirty minutes later.
       deletes && heldRights().holds("pipeline.control")

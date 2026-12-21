@@ -2567,6 +2567,18 @@
       "runDry": "Run dry",
       "run": "Run",
       "runForReal": "Run for real",
+      "outcome": {
+        "asked": "Asked: the command is not read in the history yet.",
+        "queued": "Waiting in the queue: another command holds the pipeline.",
+        "running": "Running…",
+        "success": "Done.",
+        "successDry": "Done as a blank run: nothing was modified.",
+        "error": "Failed.",
+        "killed": "Interrupted before the end.",
+        "paused": "Paused.",
+        "wroteNothing": "The command wrote nothing.",
+        "seeRun": "See the run"
+      },
       "runForRealMention": "after the dry run",
       "real": {
         "instance": "This instance forbids deleting from the library, for every account: the command only runs dry here.",
