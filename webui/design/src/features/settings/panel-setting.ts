@@ -15,9 +15,10 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import { registerVerb } from "../../lib/verbs";
 import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
 import { send, sharedQueryClient } from "../../lib/query-client";
-import { configurationStatusQuery, settingsQuery } from "./queries";
+import { configurationStatusQuery, secretsQuery, settingsQuery } from "./queries";
+import { missingKeyOf } from "./provider-keys";
 import { saveEdits } from "./save-edits";
-import type { Setting, SettingsTopic } from "./types";
+import type { Secret, Setting, SettingsTopic } from "./types";
 import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
@@ -85,6 +86,13 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   const changed = pending.has(identifier);
   const words = (value: unknown): string => settingInWords(setting.type, value, setting.precision);
   const note = settingNote(setting.key);
+  // DOIT-2: an enabled provider that lacks its key says it cannot run, here as on the row.
+  const lacks = missingKeyOf(
+    setting,
+    flattenSettings(cache.held<SettingsTopic[]>(settingsQuery.queryKey) ?? []),
+    cache.held<Secret[]>(secretsQuery.queryKey) ?? [],
+    pending,
+  );
   // THE MASTER AND THE LOCAL OVERRIDE are no file a save writes: no field is offered.
   const byHand = !savedFile(setting.file);
   return {
@@ -95,6 +103,11 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
     blocs: [
       // An edit waiting draws a chip just above: the note then keeps the panel's block gap from it.
       note === undefined ? null : { type: "note", text: note, spacedAbove: changed },
+      lacks === null ? null : {
+        type: "note",
+        text: translate("screens.settings.cannotRun", { secret: translate(`settings.secrets.${lacks}`, { defaultValue: lacks }) }),
+        spacedAbove: changed || note !== undefined,
+      },
       byHand ? { type: "note", text: translate("panels.setting.notSavedHere", { file: fileName(setting.file) }), spacedAbove: true } : null,
       readOnly || byHand ? null : { type: "field", setting },
       {

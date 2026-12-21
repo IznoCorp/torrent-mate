@@ -745,6 +745,36 @@ class TestReadSuggestions:
         assert first["nextCursor"] is not None
         assert (past.status_code, past.json()) == (200, {"suggestions": [], "nextCursor": None})
 
+    def test_a_deck_with_no_source_to_be_refilled_from_says_so_and_why(
+        self,
+        v1_client: Callable[..., TestClient],
+        acquire: ConcreteAcquireStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """D25: no provider lists under ``RecommendationProvider``; the first page names what each lacks.
+
+        The OMDb key is in the environment and Trakt's is not: OMDb is « not configured » (it is not listed),
+        Trakt is « key missing ». The text is the interface's: only codes come out. A page that continues
+        the deck says nothing of it.
+        """
+        monkeypatch.setenv("OMDB_API_KEY", "present")
+        monkeypatch.delenv("TRAKT_CLIENT_ID", raising=False)
+        _deck(acquire, 25)
+        client = v1_client(rights=_REQUEST)
+
+        first = client.get("/acquisition/suggestions").json()
+        second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()
+
+        assert first["unavailable"] == {
+            "reason": "no_source",
+            "sources": [
+                {"provider": "trakt", "secret": "TRAKT_CLIENT_ID", "cause": "key_missing"},
+                {"provider": "omdb", "secret": "OMDB_API_KEY", "cause": "not_configured"},
+            ],
+        }
+        assert "unavailable" not in second
+        assert "present" not in str(first)
+
     def test_a_well_formed_cursor_the_server_never_issued_is_request_invalid(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
@@ -866,6 +896,39 @@ class TestPreviewRanking:
         scored = {row["title"]: row["score"] for row in rows}
         assert scored["Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — draupnirr"] == 7  # 52 GB
         assert scored["Sample.2024.VFF.1080p.WEB-DL.x264 — c411"] == 0  # 4 GB
+
+    def test_a_size_threshold_written_as_a_size_literal_scores_as_the_engine_reads_it(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """``ranking.json5`` allows ``"1GB"`` for ``at`` (the engine's ``ByteSize``): the preview takes it."""
+        ranking = _ranking(
+            criteria=[
+                {
+                    "field": "sizeBytes",
+                    "weight": 1,
+                    "thresholds": [{"at": 0, "score": 1}, {"at": "1GB", "score": 4}, {"at": "50GB", "score": 7}],
+                    "prefer": "higher",
+                }
+            ],
+            minSeeders=0,
+        )
+
+        response = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking)
+
+        assert response.status_code == 200
+        scored = {row["title"]: row["score"] for row in response.json()["ranked"]}
+        assert scored["Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — draupnirr"] == 7  # 52 GB
+        assert scored["Sample.2024.VFF.1080p.WEB-DL.x264 — c411"] == 4  # 4 GB
+
+    def test_a_size_threshold_that_is_no_size_is_request_invalid(self, v1_client: Callable[..., TestClient]) -> None:
+        """A string that does not read as a size is the caller's error: 400, not a 500."""
+        ranking = _ranking(
+            criteria=[{"field": "sizeBytes", "weight": 1, "thresholds": [{"at": "a lot", "score": 1}]}], minSeeders=0
+        )
+
+        response = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking)
+
+        assert response.status_code == 400
 
     def test_a_malformed_ranking_is_request_invalid(self, v1_client: Callable[..., TestClient]) -> None:
         """A body missing a required property, or carrying an unknown one: 400."""

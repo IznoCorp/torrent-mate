@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Chip } from "../../ui/chip";
 import { SurfaceError } from "../../ui/state-surfaces";
+import { previewName } from "./variants";
 import { readByPost } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import {
@@ -71,7 +72,7 @@ export function RankingPreview({ block }: { block: RankingFileBlock }): ReactEle
           <li key={release.title} className={factRow()} data-part="ranking/preview-row" data-title={release.title}
             data-excluded={String(release.excluded)}>
             <span className={factRowBody()}>
-              <span className={factName()}>{release.title}</span>
+              <span className={`${factName()} ${previewName()}`}>{release.title}</span>
               <span className={factValue()} data-part="ranking/preview-score">
                 {t("screens.ranking.previewScore", { score: release.score })}
               </span>

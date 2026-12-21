@@ -23,6 +23,25 @@ const FLOOR_SUFFIX = ".economy.min_ratio";
 const TARGET_SUFFIX = ".economy.target_ratio";
 // A threshold where lower is better.
 const LOWER = "lower";
+// A size literal as `ranking.json5` allows it — « 1GB », « 500MiB » — read as the engine's `ByteSize` reads it.
+const SIZE_LITERAL = /^\s*([\d.]+)\s*([KMGTP]i?B|B)?\s*$/i;
+const DECIMAL_UNITS: Record<string, number> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, PB: 1e15 };
+const BINARY_UNITS: Record<string, number> = { B: 1, KIB: 2 ** 10, MIB: 2 ** 20, GIB: 2 ** 30, TIB: 2 ** 40, PIB: 2 ** 50 };
+
+/**
+ * A threshold as a number: bytes or a count as written, a size literal as bytes.
+ *
+ * @param at The threshold, as the ranking carries it.
+ * @returns The number it stands for; NaN for text that is no size, which no sample meets.
+ */
+function thresholdOf(at: number | string): number {
+  if (typeof at === "number") return at;
+  const match = SIZE_LITERAL.exec(at);
+  if (match === null) return Number.NaN;
+  const unit = (match[2] ?? "B").toUpperCase();
+  const table = unit.includes("I") ? BINARY_UNITS : DECIMAL_UNITS;
+  return Math.trunc(Number(match[1]) * table[unit]);
+}
 
 /**
  * A tracker's economy setting, when the settings hold a number for it.
@@ -68,7 +87,7 @@ function pointsOf(criterion: Criterion, value: string | number): number {
   }
   const numeric = Number(value);
   const met = (criterion.thresholds ?? []).filter((threshold) =>
-    criterion.prefer === LOWER ? numeric <= threshold.at : numeric >= threshold.at);
+    criterion.prefer === LOWER ? numeric <= thresholdOf(threshold.at) : numeric >= thresholdOf(threshold.at));
   return met.reduce((best, threshold) => Math.max(best, threshold.score), 0);
 }
 

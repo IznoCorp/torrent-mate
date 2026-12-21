@@ -191,7 +191,7 @@ commands are the manual door.
 | `reprise` | Carries the data folder of the previous version into this one: says what it would carry, writes the stores with `--apply`, or goes `--back` (adds to the old ingest tracker what this version ingested since `--since`). Options `--from PATH`, `--apply`, `--back`, `--since`. |
 | `accounts create-owner EMAIL` | Seeds the Plex server's owner as an Admin account with a fallback password (typed twice, hidden); refused under prod. `--name`, `--plex-id`, `--plex-uuid`, `--plex-username`. |
 | `accounts set-password EMAIL` | Sets an account's password at a hidden prompt. |
-| `accounts open-session --owner` | Opens an owner session without a password and prints its token; `dev` only, every other environment is refused. |
+| `accounts open-session --owner` | Opens an owner session without a password and prints its token; the session lives 15 minutes and the owner's device list names it « TorrentMate CLI »; `dev` only, every other environment is refused. |
 | `accounts token forget EMAIL` / `--all` | Forgets a kept Plex token, or every one. |
 | `accounts token purge-undecryptable` | Clears every kept Plex token that no key of `PLEX_TOKEN_KEYS` opens (`--force`). |
 | `accounts token-key rotate` | Re-seals every kept Plex token under the first key of `PLEX_TOKEN_KEYS`. |

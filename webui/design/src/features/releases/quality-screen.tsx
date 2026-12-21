@@ -24,6 +24,10 @@ import { useRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { setOwnQuality, useFollowOf } from "../../lib/own-quality";
 
+// The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
+// address, not a name — the header says « profil par défaut », in the operator's words.
+const GLOBAL_PROFILE = "global";
+
 // The resolution floors a follow may set, lowest first.
 const RESOLUTIONS: Resolution[] = ["720p", "1080p", "2160p"];
 
@@ -69,7 +73,9 @@ export function QualityScreen() {
   const { name: raw } = useParams({ from: "/quality/$name" });
   // Defensive: `__screens.profil` already normalises on write, but an entry
   // reached by a typed/bookmarked URL did not necessarily go through it.
-  const title = raw.normalize("NFC");
+  const id = raw.normalize("NFC");
+  // THE GLOBAL PROFILE IS NO TITLE: it has no releases of its own, no follow, and its scope is every follow.
+  const title = id === GLOBAL_PROFILE ? "" : id;
   const state = useUiState();
   const profile = state.profile as QualityProfile;
   const { icons } = useEngineDrawing();
@@ -112,8 +118,8 @@ export function QualityScreen() {
       className={screen({ open: true })}
       data-part="screen"
       data-open=""
-      data-key={`profile:${title}`}
-      aria-label={title}
+      data-key={`profile:${id}`}
+      aria-label={title || t("screens.profile.defaultProfile")}
     >
       <div className={screenBar()} data-part="screen/bar">
         <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>

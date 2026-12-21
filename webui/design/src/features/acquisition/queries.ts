@@ -71,6 +71,16 @@ export function isReserveRead(): boolean {
   return suggestionsCache?.getQueryData(suggestionsQuery.queryKey) !== undefined;
 }
 
+/**
+ * Why the deck cannot be refilled, when the layer said so on its first page (dev audit D25).
+ *
+ * Returns:
+ *     The reason with each source and what it lacks, or undefined when the layer said nothing of it.
+ */
+export function reserveUnavailable(): Schemas["SuggestionsUnavailable"] | undefined {
+  return suggestionsCache?.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.unavailable ?? undefined;
+}
+
 /** Whether the last load of suggestions answered nothing. */
 export function isReserveExhausted(): boolean {
   return reserveExhausted;
@@ -106,6 +116,8 @@ export async function loadMoreSuggestions(): Promise<number> {
   suggestionsCache.setQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey, {
     suggestions: [...(held?.suggestions ?? []), ...page.suggestions],
     nextCursor: page.nextCursor,
+    // WHAT THE DECK'S FIRST PAGE SAID OF ITSELF stays said: only that page carries it, and an append must not drop it.
+    ...(held?.unavailable ? { unavailable: held.unavailable } : {}),
   });
   return page.suggestions.length;
 }

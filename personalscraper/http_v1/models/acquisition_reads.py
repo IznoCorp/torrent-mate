@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, WithJsonSchema
+from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
 
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.releases import ReleaseOffer
@@ -21,6 +21,7 @@ from personalscraper.app.acquisition.search import SearchedMedium, SearchPage
 from personalscraper.app.acquisition.suggestions import SuggestedMedium, SuggestionPage
 from personalscraper.conf.models._ranking import RankingBonuses, RankingConfig, RankingCriterion, ThresholdEntry
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 
@@ -296,16 +297,60 @@ class SuggestionModel(ContractModel):
         )
 
 
+class MissingSourceModel(ContractModel):
+    """The contract's ``MissingSource``: one provider that could recommend and does not.
+
+    Attributes:
+        provider: The provider's name.
+        secret: The key of the secret it needs.
+        cause: ``key_missing`` (the secret is not set) or ``not_configured`` (it is set, the provider is not listed).
+    """
+
+    provider: str
+    secret: str
+    cause: Literal["key_missing", "not_configured"]
+
+
+class SuggestionsUnavailableModel(ContractModel):
+    """The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.
+
+    Attributes:
+        reason: ``no_source``: no provider that recommends is able to run.
+        sources: The recommenders, each with why it is no source.
+    """
+
+    reason: Literal["no_source"]
+    sources: list[MissingSourceModel]
+
+
 class SuggestionPageModel(ContractModel):
     """The contract's ``SuggestionPage``: one page of the suggestions deck.
 
     Attributes:
         suggestions: The page's cards, in deck order.
         next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.
+        unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.
     """
 
     suggestions: list[SuggestionModel]
     next_cursor: str | None
+    unavailable: SuggestionsUnavailableModel | None = None
+
+    @model_serializer(mode="wrap")
+    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
+    def _omit_absent_reason(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """Leave ``unavailable`` out of the body when the page has nothing to say of it.
+
+        Args:
+            handler: Pydantic's own serialisation of the model.
+
+        Returns:
+            The body, without ``unavailable`` when it is ``None``.
+        """
+        body = handler(self)
+        if body.get("unavailable") is None:
+            body.pop("unavailable", None)
+        return body
 
     @classmethod
     def from_page(cls, page: SuggestionPage) -> SuggestionPageModel:
@@ -320,6 +365,17 @@ class SuggestionPageModel(ContractModel):
         return cls(
             suggestions=[SuggestionModel.from_card(card) for card in page.items],
             next_cursor=page.after,
+            unavailable=(
+                SuggestionsUnavailableModel(
+                    reason="no_source",
+                    sources=[
+                        MissingSourceModel(provider=one.provider, secret=one.secret, cause=one.cause)
+                        for one in page.no_source
+                    ],
+                )
+                if page.no_source
+                else None
+            ),
         )
 
 
@@ -327,12 +383,32 @@ class RankingThresholdBody(ContractModel):
     """The contract's ``RankingThreshold``.
 
     Attributes:
-        at: The threshold: bytes for a size, a count for seeders.
+        at: The threshold: bytes for a size, a count for seeders. A size may be written as the file allows,
+            a literal such as ``"1GB"``; it reads as bytes, as the engine's ``ThresholdEntry`` reads it.
         score: The score awarded when the field meets it.
     """
 
-    at: float
+    at: float | str
     score: int
+
+    @field_validator("at", mode="after")
+    @classmethod
+    def _read_size_literal(cls, value: float | str) -> float:
+        """Read a size literal as bytes, the way the engine reads the same file.
+
+        ``ranking.json5`` lets a size threshold be written ``"1GB"``; the engine converts it with ``ByteSize``.
+        The preview reads the file the engine ranks with, so it converts the same way instead of refusing it.
+
+        Args:
+            value: The threshold as sent: a number, or a size literal.
+
+        Returns:
+            The threshold as a number.
+
+        Raises:
+            ValueError: The text is no size literal (becomes ``request.invalid``).
+        """
+        return float(ByteSize.parse(value).bytes) if isinstance(value, str) else value
 
 
 class RankingCriterionBody(ContractModel):

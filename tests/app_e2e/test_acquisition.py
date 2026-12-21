@@ -52,6 +52,7 @@ def test_the_releases_count_dates_no_search(app_server: AppServer, signed_in_pag
     assert "None of them fits?" not in note.inner_text()
 
 
+@pytest.mark.usefixtures("a_recommender")
 def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, signed_in_page: Page) -> None:
     """Behind v1 the reserve is the server's: no sentence says a mockup loaded it."""
     page = signed_in_page
@@ -65,6 +66,26 @@ def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, s
     # An empty reserve: nothing was seen, and nothing waits to be loaded.
     assert note.inner_text().strip() == "No suggestion for the moment."
     assert page.locator("[data-sugmore]").count() == 0
+
+
+def test_an_empty_deck_with_no_source_says_so_and_names_what_each_lacks(
+    app_server: AppServer, signed_in_page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D25: nothing recommends, so no refresh will fill the deck: the note says it, not « for the moment »."""
+    monkeypatch.delenv("TRAKT_CLIENT_ID", raising=False)
+    monkeypatch.delenv("OMDB_API_KEY", raising=False)
+    page = signed_in_page
+    with page.expect_response(lambda response: "/api/v1/acquisition/suggestions" in response.url) as suggestions:
+        page.goto(app_server.origin + "/discover")
+    assert suggestions.value.status == 200
+    note = page.locator('[data-part="empty-state"]')
+    note.wait_for()
+
+    text = note.inner_text()
+    assert "No suggestion can come." in text
+    assert 'Trakt: "Trakt client ID" is missing' in text
+    assert 'OMDb: "OMDb API key" is missing' in text
+    assert "for the moment" not in text
 
 
 def test_suggestions_still_being_read_are_not_called_empty(app_server: AppServer, signed_in_page: Page) -> None:

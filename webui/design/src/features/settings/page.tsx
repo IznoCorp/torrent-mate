@@ -41,7 +41,8 @@ import { settingLabel } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
-import { settingsRow } from "./variants";
+import { missingKeyOf } from "./provider-keys";
+import { cannotRunNote, settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Breakable } from "../../ui/breakable";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
@@ -57,10 +58,14 @@ const VALUE_BREAKS = /(?<=[+/_=])|(?=\[)/;
 function SettingRow({
   setting,
   withFile,
+  lacks,
 }: {
   setting: Setting;
   withFile?: boolean;
+  /** The key of a secret the setting's provider needs and does not have, when it does not. */
+  lacks?: string | null;
 }): ReactElement {
+  const { t } = useTranslation();
   const identity = settingIdentifier(setting);
   const edited = SETTINGS_STATE.modifs.has(identity);
   // B-090. The row said the value the CONTRACT carried — the engine's own
@@ -84,6 +89,12 @@ function SettingRow({
           {withFile ? `${fileName(setting.file)} · ` : null}
           <Breakable text={setting.key} at={KEY_BREAKS} />
         </span>
+        {/* DOIT-2: a provider shown enabled that cannot run says so, and why. */}
+        {lacks ? (
+          <span className={cannotRunNote()} data-part="setting/cannot-run">
+            {t("screens.settings.cannotRun", { secret: t(`settings.secrets.${lacks}`, { defaultValue: lacks }) })}
+          </span>
+        ) : null}
       </span>
       <span className="rv" data-part="setting/value"><Breakable text={said} at={VALUE_BREAKS} /></span>
     </button>
@@ -136,9 +147,22 @@ function SearchField(): ReactElement {
   );
 }
 
+/**
+ * What answers, for a setting, which secret its provider lacks — from the settings and secrets the layer read.
+ *
+ * @returns A function from a setting to the absent key its row must name, or null.
+ */
+function useMissingKeys(): (setting: Setting) => string | null {
+  const { data: topics = [] } = useSettings();
+  const { data: secrets = [] } = useSecrets();
+  const every = flattenSettings(topics);
+  return (setting) => missingKeyOf(setting, every, secrets, SETTINGS_STATE.modifs);
+}
+
 function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
+  const lacks = useMissingKeys();
   const byFile = new Map<string, Setting[]>();
   for (const setting of topic.settings) {
     if (!byFile.has(setting.file)) byFile.set(setting.file, []);
@@ -169,7 +193,7 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
           </h2>
           <div className={factsPanel()} data-part="panel">
             {settings.map((setting) => (
-              <SettingRow key={setting.key} setting={setting} />
+              <SettingRow key={setting.key} setting={setting} lacks={lacks(setting)} />
             ))}
           </div>
         </Fragment>
@@ -192,6 +216,7 @@ export function SettingsPage(): ReactElement | null {
   // FROM THE CACHE (invariant 4). A secret's VALUE is never read back — the
   // layer answers which keys exist and whether each is defined.
   const { data: SECRETS = [] } = useSecrets();
+  const lacks = useMissingKeys();
   if (SETTINGS_STATE.topic === "secrets") {
     return (
       <>
@@ -291,6 +316,7 @@ export function SettingsPage(): ReactElement | null {
                   key={`${setting.file}:${setting.key}`}
                   setting={setting}
                   withFile
+                  lacks={lacks(setting)}
                 />
               ))}
             </div>

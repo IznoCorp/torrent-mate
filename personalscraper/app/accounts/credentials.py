@@ -182,7 +182,9 @@ class CredentialService:
             raise AppUnauthenticated("The sign-in was refused.", code=RefusalCode.AUTH_REFUSED)
         return self.open_proven_session(account.id, user_agent=user_agent)
 
-    def open_proven_session(self, account_id: AccountId, *, user_agent: str | None) -> SignInResult:
+    def open_proven_session(
+        self, account_id: AccountId, *, user_agent: str | None, lifetime_s: float | None = None
+    ) -> SignInResult:
         """Open a session for an account whose identity is proven, unless an Admin cut its access.
 
         Every sign-in door ends here once the credentials are proven, so the cut account's
@@ -195,6 +197,7 @@ class CredentialService:
         Args:
             account_id: The account signed in.
             user_agent: The browser's user agent, kept on the session.
+            lifetime_s: How long the session lives (seconds); the idle lifetime when ``None``.
 
         Returns:
             The signed-in account and its new session's value.
@@ -212,7 +215,7 @@ class CredentialService:
             if not account.sign_in_allowed:
                 log.info("v1_sign_in_access_disabled", account_id=account_id)
                 raise AppForbidden("This account's access is cut.", code=RefusalCode.AUTH_ACCESS_DISABLED)
-            token = self._sessions.open(account_id, user_agent=user_agent)
+            token = self._sessions.open(account_id, user_agent=user_agent, lifetime_s=lifetime_s)
         actor = self._sessions.resolve(token)
         if actor is None:
             raise AppUnauthenticated("The session's account no longer exists.", code=RefusalCode.AUTH_REQUIRED)

@@ -4090,6 +4090,35 @@
         "title": "MediaStatus",
         "type": "string"
       },
+      "MissingSourceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``MissingSource``: one provider that could recommend and does not.\n\nAttributes:\n    provider: The provider's name.\n    secret: The key of the secret it needs.\n    cause: ``key_missing`` (the secret is not set) or ``not_configured`` (it is set, the provider is not listed).",
+        "properties": {
+          "cause": {
+            "enum": [
+              "key_missing",
+              "not_configured"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "secret",
+          "cause"
+        ],
+        "title": "MissingSourceModel",
+        "type": "object"
+      },
       "NoticeModel": {
         "additionalProperties": false,
         "description": "The contract's ``Notice``: one in-app notice of the signed-in account.\n\nAttributes:\n    id: Its key.\n    code: What it tells, as a code the interface words (``NoticeCode``).\n    params: The code's parameters \u2014 facts, never words.\n    created_at: When it was raised (epoch seconds).\n    read_at: When the account marked it read (epoch seconds); absent while unread.",
@@ -5846,11 +5875,18 @@
       },
       "RankingThresholdBody": {
         "additionalProperties": false,
-        "description": "The contract's ``RankingThreshold``.\n\nAttributes:\n    at: The threshold: bytes for a size, a count for seeders.\n    score: The score awarded when the field meets it.",
+        "description": "The contract's ``RankingThreshold``.\n\nAttributes:\n    at: The threshold: bytes for a size, a count for seeders. A size may be written as the file allows,\n        a literal such as ``\"1GB\"``; it reads as bytes, as the engine's ``ThresholdEntry`` reads it.\n    score: The score awarded when the field meets it.",
         "properties": {
           "at": {
-            "title": "At",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "At"
           },
           "score": {
             "title": "Score",
@@ -8387,7 +8423,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -8406,6 +8442,16 @@
             },
             "title": "Suggestions",
             "type": "array"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionsUnavailableModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8452,6 +8498,30 @@
           "count"
         ],
         "title": "SuggestionReasonModel",
+        "type": "object"
+      },
+      "SuggestionsUnavailableModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.\n\nAttributes:\n    reason: ``no_source``: no provider that recommends is able to run.\n    sources: The recommenders, each with why it is no source.",
+        "properties": {
+          "reason": {
+            "const": "no_source",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/MissingSourceModel"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reason",
+          "sources"
+        ],
+        "title": "SuggestionsUnavailableModel",
         "type": "object"
       },
       "SweepStatus": {

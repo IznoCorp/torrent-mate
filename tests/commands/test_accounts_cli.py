@@ -20,7 +20,7 @@ from typer.testing import CliRunner
 
 from personalscraper.app.accounts.model import Account, PlexLink
 from personalscraper.app.accounts.passwords import verify_password
-from personalscraper.app.accounts.sessions import SessionService
+from personalscraper.app.accounts.sessions import SESSION_RENEWAL_INTERVAL_S, SessionService
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.cli import app as cli_app
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
@@ -481,6 +481,22 @@ def _session_user_agents(db: Path) -> list[str]:
         connection.close()
 
 
+def _session_lifetimes(db: Path) -> list[float]:
+    """How long each session row a store file holds lives, from its opening to its expiry.
+
+    Args:
+        db: The store file.
+
+    Returns:
+        One lifetime in seconds per session row, in creation order.
+    """
+    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return [row[0] for row in connection.execute("SELECT expires_at - created_at FROM session ORDER BY id")]
+    finally:
+        connection.close()
+
+
 _OPEN_SESSION_ARGS = ["accounts", "open-session", "--owner"]
 
 
@@ -569,6 +585,25 @@ class TestOpenSession:
         opened = [event for event in events if event["event"] == "v1_session_opened_by_cli"]
         assert opened == [{"event": "v1_session_opened_by_cli", "account_id": owner_id, "log_level": "info"}]
         assert all(token not in repr(event) for event in events)
+
+    def test_the_session_lives_minutes_and_is_never_renewed_into_days(
+        self, cli_runner: CliRunner, test_config: Config, dev_data_dir: Path
+    ) -> None:
+        """A session the command line opens is a smoke check's, not a sign-in: it dies before it could be renewed.
+
+        Opened for the web's idle lifetime it sat 30 days in the owner's device list, one per call (dev audit D24).
+        Renewal needs the session still live an hour after it was last seen, so a lifetime under that hour is
+        a session that never renews.
+        """
+        store_file = dev_data_dir / "app-dev.db"
+        _seed_owner(store_file)
+
+        result = _invoke(cli_runner, test_config, _OPEN_SESSION_ARGS)
+
+        assert result.exit_code == 0, result.output
+        (lifetime,) = _session_lifetimes(store_file)
+        assert 60 <= lifetime <= 30 * 60
+        assert lifetime < SESSION_RENEWAL_INTERVAL_S
 
     @pytest.mark.usefixtures("kept_log_capture")
     def test_the_token_is_never_in_the_log(
