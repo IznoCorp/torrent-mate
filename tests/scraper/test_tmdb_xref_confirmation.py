@@ -289,3 +289,38 @@ def test_the_tv_write_never_stores_a_blank_id_for_a_dropped_one() -> None:
     _service(TvServiceWriteMixin, _client())._apply_external_ids(show_data, match, _YEAR)
 
     assert show_data["id"] is None
+
+
+# ---------------------------------------------------------------------------
+# The assembled Scraper runs the TV pass for a show, not the movie one.
+# ---------------------------------------------------------------------------
+
+
+def test_the_scraper_validates_the_tmdb_id_of_a_tvdb_canonical_show() -> None:
+    """Through the real ``Scraper`` the TV write confirms TMDB's id with TMDB before the NFO carries it.
+
+    ``MovieServiceMixin`` and ``TvServiceWriteMixin`` both define ``_apply_external_ids``, and
+    ``Scraper`` lists the movie mixin first: the TV write ran the movie pass (TMDB hard-wired
+    canonical, no TVDB id), so a TVDB-canonical show's TMDB id was never asked of TMDB and a
+    retired or wrong id went straight into ``tvshow.nfo``. The tests above drive the TV mixin
+    alone, which hid it.
+    """
+    from personalscraper.scraper._match_score import MatchResult
+    from personalscraper.scraper.orchestrator import Scraper
+
+    tmdb = _client()
+    show_data: dict[str, Any] = {"id": 424242, "external_ids": {"tvdb_id": 81189}}
+    match = MatchResult(api_id=81189, api_title=_TITLE, api_year=_YEAR, confidence=1.0, source="tvdb")
+
+    class _AssembledScraper(Scraper):
+        _registry = _registry(tmdb)
+        _imdb = None
+        _rotten_tomatoes = None
+
+        def __init__(self) -> None:
+            """Skip the provider boot: only the attributes ``_apply_external_ids`` reads are set."""
+
+    _AssembledScraper()._apply_external_ids(show_data, match, _YEAR)
+
+    assert show_data["id"] is None
+    assert show_data["external_ids"]["tvdb_id"] == "81189"
