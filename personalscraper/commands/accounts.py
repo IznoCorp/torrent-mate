@@ -5,7 +5,8 @@ The server's own hand on this environment's ``app.db``: what no web operation ma
 password is set here and nowhere else. A password is typed at a hidden prompt, twice, and
 is never an argument (a shell's history and ``ps`` would keep it). ``open-session --owner``
 opens the server owner's session with no password, outside production only, for the design
-host's smoke check: the token is printed alone on stdout and never logged. ``token-key rotate``,
+host's smoke check: the token is printed alone on stdout and never logged, and the session lives
+fifteen minutes, listed as « TorrentMate CLI » in the owner's devices. ``token-key rotate``,
 ``token forget`` and ``token purge-undecryptable`` manage the Plex tokens a sign-in keeps,
 under the keys of ``PLEX_TOKEN_KEYS`` — read from the environment only, never from an
 argument. Every line goes through the translation layer; a refusal of the account service
@@ -20,6 +21,8 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import typer
 
 from personalscraper.app.accounts.credentials import AmbiguousOwner, OwnerAlreadySeeded, OwnerPlexIdentity
+from personalscraper.app.accounts.device import COMMAND_LINE_USER_AGENT
+from personalscraper.app.accounts.sessions import COMMAND_LINE_SESSION_LIFETIME_S
 from personalscraper.app.accounts.token_vault import (
     MalformedTokenKey,
     NoKeptTokenOpens,
@@ -42,8 +45,9 @@ if TYPE_CHECKING:
 
 log = get_logger("commands.accounts")
 
-#: The user agent kept on a session this command opens, naming its one caller.
-_SMOKE_USER_AGENT = "design-host-smoke"
+#: The user agent kept on a session this command opens, naming its one caller: the owner's device list reads it
+#: as a command-line session (``device_label``).
+_SMOKE_USER_AGENT = COMMAND_LINE_USER_AGENT
 
 accounts_app = typer.Typer(name="accounts", help=t("cli_accounts.help"), no_args_is_help=True)
 token_key_app = typer.Typer(name="token-key", help=t("cli_accounts.token_key.help"), no_args_is_help=True)
@@ -187,7 +191,9 @@ def open_session(
         if owner_id is None:
             typer.echo(t("cli_accounts.open_session.no_owner"), err=True)
             raise typer.Exit(code=1)
-        result = services.credentials.open_proven_session(owner_id, user_agent=_SMOKE_USER_AGENT)
+        result = services.credentials.open_proven_session(
+            owner_id, user_agent=_SMOKE_USER_AGENT, lifetime_s=COMMAND_LINE_SESSION_LIFETIME_S
+        )
     except AmbiguousOwner:
         typer.echo(t("cli_accounts.open_session.ambiguous_owner"), err=True)
         raise typer.Exit(code=1) from None

@@ -155,6 +155,19 @@ class TestReadOwnSessions:
 
         assert listed[_session_id(client, bare)]["device"] is None
 
+    def test_a_command_line_session_is_named_as_one(self, v1_client: Callable[..., TestClient]) -> None:
+        """The session ``accounts open-session`` opens answers ``device: "TorrentMate CLI"``, not ``null``.
+
+        The screen read ``null`` as « Appareil inconnu » over thirty sessions nobody could tell from a stranger's
+        (dev audit D24). The label is the one user agent the command keeps, which the browsers' table never names.
+        """
+        client = v1_client(role="household")
+        opened = _services(client).sessions.open(_caller_id(client), user_agent="design-host-smoke")
+
+        listed = {row["id"]: row for row in client.get("/auth/sessions").json()["sessions"]}
+
+        assert listed[_session_id(client, opened)]["device"] == "TorrentMate CLI"
+
     def test_without_a_session_is_auth_required(self, v1_client: Callable[..., TestClient]) -> None:
         """401 ``auth.required``."""
         response = v1_client(role=None).get("/auth/sessions")

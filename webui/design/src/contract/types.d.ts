@@ -3042,8 +3042,8 @@ export interface components {
         };
         /** @description a size-or-count threshold and the score it awards */
         RankingThreshold: {
-            /** @description the threshold — bytes for a size, a count for seeders */
-            at: number;
+            /** @description the threshold — bytes for a size, a count for seeders; a size may be a literal the file allows ("1GB"), read as bytes */
+            at: number | string;
             /** @description the score awarded when the field meets it */
             score: number;
         };

@@ -32,6 +32,12 @@ _SYSTEMS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
 #: Between the browser and the system: a sign, not a word.
 _SEPARATOR: Final = " · "
 
+#: The user agent a session opened from the command line (``accounts open-session``) keeps: no browser sends it.
+COMMAND_LINE_USER_AGENT: Final = "design-host-smoke"
+
+#: What the owner reads for such a session: the tool's name and its kind, a proper name like a browser's.
+_COMMAND_LINE_LABEL: Final = "TorrentMate CLI"
+
 
 def _first(user_agent: str, table: tuple[tuple[str, re.Pattern[str]], ...]) -> str | None:
     """The first name of a table whose pattern the user agent matches.
@@ -47,7 +53,7 @@ def _first(user_agent: str, table: tuple[tuple[str, re.Pattern[str]], ...]) -> s
 
 
 def device_label(user_agent: str | None) -> str | None:
-    """The device a user agent names: « Firefox · macOS », or either half alone.
+    """The device a user agent names: « Firefox · macOS », or either half alone, or the command line.
 
     Args:
         user_agent: The browser's user agent, as the session kept it.
@@ -57,5 +63,7 @@ def device_label(user_agent: str | None) -> str | None:
     """
     if not user_agent:
         return None
+    if user_agent == COMMAND_LINE_USER_AGENT:
+        return _COMMAND_LINE_LABEL
     found = [name for name in (_first(user_agent, _BROWSERS), _first(user_agent, _SYSTEMS)) if name]
     return _SEPARATOR.join(found) or None

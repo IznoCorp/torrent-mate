@@ -11896,8 +11896,15 @@
         "description": "a size-or-count threshold and the score it awards",
         "properties": {
           "at": {
-            "type": "number",
-            "description": "the threshold — bytes for a size, a count for seeders"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "the threshold — bytes for a size, a count for seeders; a size may be a literal the file allows (\"1GB\"), read as bytes"
           },
           "score": {
             "type": "integer",

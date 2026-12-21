@@ -164,3 +164,20 @@ export const rankingCriterion = cva(
 
 /** « Relire le classement »: the conflict's way out, at a finger's height. */
 export const readAgainAction = cva("min-h-[44px]");
+
+/**
+ * The line under a setting that cannot run: a provider enabled whose key is absent.
+ *
+ * Warning-toned and plain text, never mono: it is a sentence about the setting, not its key.
+ */
+export const cannotRunNote = cva(
+  "block mt-1 text-2 font-normal text-warning-text [overflow-wrap:anywhere]",
+);
+
+/**
+ * A release name in the ranking preview.
+ *
+ * A name is a dotted string with no space, wider than a phone's cell: it breaks anywhere instead of running
+ * out of the cell and under the score beside it.
+ */
+export const previewName = cva("[overflow-wrap:anywhere]");

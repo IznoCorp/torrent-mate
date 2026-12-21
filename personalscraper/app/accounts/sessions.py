@@ -47,6 +47,10 @@ SESSION_RENEWAL_INTERVAL_S: Final = 3600.0
 #: slow request; past it, a copied old value is worthless.
 SESSION_ROTATION_GRACE_S: Final = 60.0
 
+#: How long a session opened from the command line lives (seconds): a smoke check's, not a sign-in. Under
+#: :data:`SESSION_RENEWAL_INTERVAL_S` on purpose, so it expires before any use could renew it into days.
+COMMAND_LINE_SESSION_LIFETIME_S: Final = 900.0
+
 #: Bytes of randomness in a cookie value (``secrets.token_urlsafe``: 43 characters).
 _TOKEN_BYTES: Final = 32
 _SECONDS_PER_DAY: Final = 86_400
@@ -152,12 +156,13 @@ class SessionService:
         """
         return self._ceiling() if self._ceiling is not None else instance_ceiling.current_ceiling()
 
-    def open(self, account_id: AccountId, *, user_agent: str | None) -> str:
+    def open(self, account_id: AccountId, *, user_agent: str | None, lifetime_s: float | None = None) -> str:
         """Open a session for an account.
 
         Args:
             account_id: The account signed in.
             user_agent: The browser's user agent, kept for the account's own reading.
+            lifetime_s: How long the session lives (seconds); the idle lifetime when ``None``.
 
         Returns:
             The cookie value — returned once, never stored, never logged.
@@ -173,7 +178,7 @@ class SessionService:
                 account_id=account_id,
                 token_hash=_token_hash(token),
                 created_at=now,
-                expires_at=now + self._idle_s,
+                expires_at=now + (self._idle_s if lifetime_s is None else lifetime_s),
                 last_seen_at=now,
                 revoked_at=None,
                 user_agent=user_agent,

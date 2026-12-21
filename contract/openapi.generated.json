@@ -5802,11 +5802,18 @@
       },
       "RankingThresholdBody": {
         "additionalProperties": false,
-        "description": "The contract's ``RankingThreshold``.\n\nAttributes:\n    at: The threshold: bytes for a size, a count for seeders.\n    score: The score awarded when the field meets it.",
+        "description": "The contract's ``RankingThreshold``.\n\nAttributes:\n    at: The threshold: bytes for a size, a count for seeders. A size may be written as the file allows,\n        a literal such as ``\"1GB\"``; it reads as bytes, as the engine's ``ThresholdEntry`` reads it.\n    score: The score awarded when the field meets it.",
         "properties": {
           "at": {
-            "title": "At",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "At"
           },
           "score": {
             "title": "Score",

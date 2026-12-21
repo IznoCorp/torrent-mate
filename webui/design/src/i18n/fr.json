@@ -1965,6 +1965,7 @@
       "secretsHint": "On voit qu'une clé est posée, jamais ce qu'elle vaut.",
       "secretSet": "définie",
       "secretUnset": "absente",
+      "cannotRun": "Ne peut pas tourner : il manque « {{secret}} » (voir Secrets et accès).",
       "secretsNoteLead": "Écrire seulement ce qu'on a tapé.",
       "secretsNoteRest": " Un champ laissé vide n'efface rien : seule une clé réellement saisie part vers le serveur, sinon ouvrir cet écran et l'enregistrer suffirait à tout effacer.",
       "rankingTitle": "Classement des releases",

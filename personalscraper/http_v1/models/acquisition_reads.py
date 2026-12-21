@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, WithJsonSchema
+from pydantic import Field, WithJsonSchema, field_validator
 
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.releases import ReleaseOffer
@@ -21,6 +21,7 @@ from personalscraper.app.acquisition.search import SearchedMedium, SearchPage
 from personalscraper.app.acquisition.suggestions import SuggestedMedium, SuggestionPage
 from personalscraper.conf.models._ranking import RankingBonuses, RankingConfig, RankingCriterion, ThresholdEntry
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 
@@ -327,12 +328,32 @@ class RankingThresholdBody(ContractModel):
     """The contract's ``RankingThreshold``.
 
     Attributes:
-        at: The threshold: bytes for a size, a count for seeders.
+        at: The threshold: bytes for a size, a count for seeders. A size may be written as the file allows,
+            a literal such as ``"1GB"``; it reads as bytes, as the engine's ``ThresholdEntry`` reads it.
         score: The score awarded when the field meets it.
     """
 
-    at: float
+    at: float | str
     score: int
+
+    @field_validator("at", mode="after")
+    @classmethod
+    def _read_size_literal(cls, value: float | str) -> float:
+        """Read a size literal as bytes, the way the engine reads the same file.
+
+        ``ranking.json5`` lets a size threshold be written ``"1GB"``; the engine converts it with ``ByteSize``.
+        The preview reads the file the engine ranks with, so it converts the same way instead of refusing it.
+
+        Args:
+            value: The threshold as sent: a number, or a size literal.
+
+        Returns:
+            The threshold as a number.
+
+        Raises:
+            ValueError: The text is no size literal (becomes ``request.invalid``).
+        """
+        return float(ByteSize.parse(value).bytes) if isinstance(value, str) else value
 
 
 class RankingCriterionBody(ContractModel):

@@ -1965,6 +1965,7 @@
       "secretsHint": "You can see that a key is set, never what it is worth.",
       "secretSet": "set",
       "secretUnset": "absent",
+      "cannotRun": "Cannot run: \"{{secret}}\" is missing (see Secrets and access).",
       "secretsNoteLead": "Write only what was typed.",
       "secretsNoteRest": " A field left empty erases nothing: only a key actually entered goes to the server, otherwise opening this screen and saving would be enough to erase everything.",
       "rankingTitle": "Release ranking",

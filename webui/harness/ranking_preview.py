@@ -13,12 +13,17 @@ since a live preview that silently drops a row hides what the ranking discards.
 3. with a minimum of seeders the samples do not all meet, every sample is still
    a row, the excluded ones last, each flagged;
 4. a file that sets no `min_seeders` is previewed under the ENGINE's own
-   default, 1 (`personalscraper/conf/models/_ranking.py`) — never 0.
+   default, 1 (`personalscraper/conf/models/_ranking.py`) — never 0;
+5. at a phone's width no release name runs out of its cell and under its score: a name is a
+   dotted string with no space, so it breaks anywhere rather than overflow.
 
 THE MINIMUM IS POSED, a derivation the real file does not hold: the operator's
 `ranking.json5` sets `min_seeders` at 1 and every sample has more. The hold
 raises it through the file's own write — the operation the editor saves by,
 under the digest the read answered — then the screen reads the file again.
+
+Hold 5 came with row 537: the preview was never drawn on the dev configuration (a size written « 1GB » was
+refused), and once drawn a release name with no space ran under its score.
 
 Hold 4 came with correction round C16, red while the preview defaulted to 0.
 The key is REMOVED through the same write, under the digest the read answered.
@@ -55,6 +60,9 @@ ASKED_MINIMUM = """() => {
   return last ? last.queryKey[1]?.minSeeders ?? null : null;
 }"""
 
+# A NAME THAT OVERFLOWS ITS CELL: its text is wider than the box the grid gave it.
+OVERFLOWING_NAMES = """() => [...document.querySelectorAll('[data-part="ranking/preview-row"] .fn')]
+  .filter((name) => name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent)"""
 ROWS = """() => [...document.querySelectorAll('[data-part="ranking/preview"] [data-part="ranking/preview-row"]')]
   .map(row => ({title: row.dataset.title, score: row.querySelector('[data-part="ranking/preview-score"]')
     ?.textContent.trim() ?? '', excluded: row.dataset.excluded === 'true', text: row.textContent}))"""
@@ -160,6 +168,14 @@ async def main():
         journal.check(f"a file setting no min_seeders is previewed under the engine's default {ENGINE_DEFAULT_MINIMUM}, never 0",
                       dropped.get("conflict") is False and asked == ENGINE_DEFAULT_MINIMUM,
                       f"write {dropped} · asked minSeeders {asked!r}")
+
+        # ── a long release name stays in its cell ─────────────────────────
+        await page.evaluate("()=>{window.__go('ranking-editor')}")
+        await ready(page)
+        overflowing = await page.evaluate(OVERFLOWING_NAMES)
+        journal.check("no release name runs out of its cell and under its score",
+                      len(await page.evaluate(ROWS)) == len(SAMPLES) and not overflowing,
+                      f"overflowing {[name[:40] for name in overflowing]}")
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()
