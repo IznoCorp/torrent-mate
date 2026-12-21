@@ -779,6 +779,10 @@ class HttpTransport:
                     status=resp.status_code,
                     body_preview=resp.text[:200],
                 )
+            if not isinstance(err, dict):
+                # A bare JSON string is digitalcore's answer to a wrong key: its words are the message, and
+                # anything else that is not an object (a list, a number) says nothing more than the status.
+                err = {"message": err} if isinstance(err, str) else {}
             # Only a status we would retry carries a delay: it is what the wait sleeps.
             retryable = resp.status_code in self._policy.retry.retryable_statuses
             raise ApiError(
