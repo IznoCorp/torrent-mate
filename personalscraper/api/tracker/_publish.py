@@ -17,7 +17,8 @@ methods, and nothing asks them. Its two writes go through
 A tracker that can say whether it lists a torrent offers :class:`HashAsker`, apart too: an unanswered
 sending is asked of it by hash.
 
-C411's is :mod:`~personalscraper.api.tracker.c411_publish`, v3x's :mod:`~personalscraper.api.tracker.v3x_publish`.
+C411's is :mod:`~personalscraper.api.tracker.c411_publish`, v3x's :mod:`~personalscraper.api.tracker.v3x_publish`,
+digitalcore's :mod:`~personalscraper.api.tracker.digitalcore_publish`.
 """
 
 from __future__ import annotations

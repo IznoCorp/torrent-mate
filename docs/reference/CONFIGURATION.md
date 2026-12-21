@@ -60,7 +60,7 @@ secret never deactivates anything.
 | `V3X_PASSKEY` | v3x | Optional: the announce passkey, which the announce URL of a torrent made to be uploaded carries. It authenticates no API call. |
 | `V3X_UPLOAD_API_KEY` | v3x | Optional: the separate key that publishes a torrent (scope `upload`), sent as `Authorization: Bearer`. Absent: nothing is published, the search works. |
 | `DIGITALCORE_API_KEY` | digitalcore | Gating: sent as the `X-API-KEY` header, in no URL. |
-| `DIGITALCORE_PASSKEY` | digitalcore | Optional: the announce passkey. |
+| `DIGITALCORE_PASSKEY` | digitalcore | Optional: the announce passkey, which the announce URL of a torrent made to be uploaded carries. The publisher sends with `DIGITALCORE_API_KEY` (the site has no scope) and publishes nothing without this one. |
 | `PLEX_URL` | Plex | The server root; `http://localhost:32400` when unset. |
 | `PLEX_TOKEN` | Plex | Gating for the post-dispatch refresh: with it empty the refresh subscriber is not wired and no request is made. Sent as the `X-Plex-Token` header, never logged. |
 | `PLEX_TOKEN_KEYS` | the interface's sign-in | Comma-separated Fernet keys that seal the Plex tokens a sign-in keeps (`app.db`). The first encrypts, every one decrypts; to rotate, put the new key first, run `accounts token-key rotate`, then drop the old key. Empty: tokens are not kept. |

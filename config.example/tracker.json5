@@ -13,7 +13,9 @@
   // PROVIDER_OPTIONAL_SECRETS (non-gating, RP2): c411 → C411_PASSKEY, C411_UPLOAD_API_KEY;
   //   v3x → V3X_PASSKEY, V3X_UPLOAD_API_KEY (the upload key, scope `upload`, apart from the
   //   search key);
-  //   digitalcore → DIGITALCORE_PASSKEY (announce / RSS; authenticates nothing here)
+  //   digitalcore → DIGITALCORE_PASSKEY (announce / RSS; authenticates nothing here, and the
+  //   publisher's torrents announce with it; it sends with DIGITALCORE_API_KEY, the site has
+  //   no scope)
   // A missing passkey never deactivates a tracker (DESIGN §Non-Goals, D3).
   tracker: {
     providers: {
@@ -54,6 +56,7 @@
       digitalcore: {
         enabled: false,
         cross_seed: false,
+        accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {                  // fill from the site's rules, signed in
         //   target_ratio: 1.0,        // the ratio target stays yours
         //   min_ratio: 0.5,           // rules: required ratio 0.5, then a 5-day watch before leeching is revoked

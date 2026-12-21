@@ -8,6 +8,8 @@ shared `HttpTransport`, since the tracker does not speak Torznab (phase 4 of
 `config.example/tracker.json5`, and no activation without `DIGITALCORE_API_KEY`. Its tests read the captures below
 (`tests/unit/test_digitalcore_client.py`); no tracker was called to build it. It does not claim
 `AccountStatsReadable` (§ Blocked).
+The publisher (`personalscraper/api/tracker/digitalcore_publish.py`, K7 P16) ships just as inert: `accepts_uploads:
+false`, and nothing is sent without the account's key and passkey (§ Upload).
 Source: the tracker's rules and FAQ, read 2026-10-04 (sections « Ratio Rules », « Hit and Run », « Api », « VPNs »,
 « IRC »), plus the four redacted captures of `docs/reference/_samples/digitalcore/` recorded the same day. Facts are
 paraphrased. Where the FAQ and a capture disagree, the capture wins; where only the FAQ speaks, the fact is marked
@@ -27,8 +29,9 @@ The pipeline consumes the **JSON search** and the **`.torrent` download** only.
 | Search     | `GET /api/v1/torrents`                    | `DigitalCoreClient.search()` → `list[TrackerResult]`      |
 | Download   | `GET /api/v1/torrents/download/{id}`      | `resolve_source()` for the grab and the cross-seed check  |
 | Categories | none — a static table (§ Categories)      | `DigitalCoreClient.get_categories()`                      |
+| Upload     | `POST /api/v1/torrents/upload`            | `DigitalCorePublisher` (§ Upload), K7                     |
 
-Everything else is **documented, not wired** (§ Endpoints). There is **no account-statistics endpoint** for a normal
+Everything else is **documented, not wired** (§ Endpoints), but the film-data lookup the publisher makes. There is **no account-statistics endpoint** for a normal
 key (§ Blocked), so the client does not claim `AccountStatsReadable` and the ratio is UNKNOWN in TorrentMate.
 
 ---
@@ -61,9 +64,10 @@ A wrong or missing key answers **HTTP 401** with a JSON string body (`error-auth
 No valid API Key, Passkey, or Login Cookie found. » — a bare string, not an object, and the same message whichever
 secret is missing.
 
-**The announce host is NOT known yet.** The pages read do not print it, and the tracker rewrites `announce`, `source`
-and `private` server-side on upload. `DIGITALCORE_ANNOUNCE_URL` stays empty in the operator's `.env` until a
-downloaded `.torrent` shows the host. This document quotes no announce URL.
+**The announce host.** The tracker rewrites `announce`, `source` and `private` server-side on upload, so a downloaded
+`.torrent` never carries ours. The site's own profile page builds the announce URL as `<trackerUrl>/announce/<passkey>`,
+and the public configuration its front-end ships names that `trackerUrl` (§ Upload, « The announce route »). No captured
+`.torrent` confirms it. `DIGITALCORE_ANNOUNCE_URL` is read by no code. This document quotes no passkey.
 
 ---
 
@@ -73,8 +77,8 @@ downloaded `.torrent` shows the host. This document quotes no announce URL.
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
 | `GET /api/v1/torrents`                          | Listing and search (parameters below)                                                    | **used**, captured      |
 | `GET /api/v1/torrents/download/{id}`            | The personalised `.torrent`, by the numeric `id` of a search row                          | **used** (relative path, header key), not captured |
-| `POST /api/v1/torrents/upload`                  | Multipart upload: `file`, category id, `anonymousUpload`, `nfo`; optional `imdbId`, `mediainfo`, `othergenre`, `firstpic`, `reqid`, `p2p`, `unrar`, `language`, `section` (`new` \| `archive`). A duplicate answers **409** `{error: "Duplicate", torrent_id, …}` | documented, not wired (K7) |
-| `GET /api/v1/moviedata/imdb/{tt}`               | Film data by IMDb id                                                                     | documented, not wired   |
+| `POST /api/v1/torrents/upload`                  | Multipart upload, the fields of § Upload. A duplicate answers **409** `{error: "Duplicate", torrent_id, torrent_name}` | **used** by the publisher, not captured (K7) |
+| `GET /api/v1/moviedata/imdb/{tt}`               | Film data by IMDb id: the site's film id, which the upload carries                       | **used** by the publisher, not captured |
 | `GET /api/v1/moviedata/guess?name=`             | Film data guessed from a release name                                                    | documented, not wired   |
 | `GET /api/v1/moviedata/search?search=`          | Film data by text                                                                        | documented, not wired   |
 | `GET /api/v1/moviedata/{id}`                    | Film data by site id                                                                     | documented, not wired   |
@@ -160,6 +164,111 @@ by a capture, and stays the operator's manual E2E.
 
 ---
 
+## Upload
+
+`POST /api/v1/torrents/upload`, multipart, the key in the `X-API-KEY` header (the profile page shows one key at a time,
+« No API key active » or its id, and no scope). Written by K7 P16 (R8, R10); **no upload was ever
+made or captured**, so everything below is read, not observed.
+
+### What was read, and what could not be
+
+| Source                                                                                                 | Read on    |
+| ------------------------------------------------------------------------------------------------------ | ---------- |
+| The FAQ's « Api » section (signed in, by the operator): the endpoint and its field names                | 2026-10-04 |
+| The site's own front-end code, public static files with no account: the upload page, the profile page, the public configuration. The upload page names every field it sends and what it does with the answer | 2026-12-21 |
+
+**Unread — the rules, the FAQ and the upload policy are served only to a signed-in account** (`GET /api/v1/rules`,
+`/faq` and `/upload-policy` answer 401 without a key; the site's « uploading for beginners » guide is a forum topic).
+So this document does **not** say, and the publisher guesses none of them: the lowest rank that may upload and the rank
+from which an upload skips moderation (the page reads both from the policy), a daily or hourly upload limit, the
+largest `.torrent`, the piece sizes, the bound of the NFO, the naming rules of a release, banned groups and sources, what
+a moderator checks and how the answer tells it, and the exact value the site gives its rewritten `source`.
+
+### What an upload carries
+
+The upload page's form, as its code builds it. A field marked *always* is sent whatever the form holds.
+
+| Field | Value | Used by the publisher |
+| --- | --- | --- |
+| `file` | the `.torrent` | yes |
+| `category` | the id of § Categories; the page refuses an upload without one | yes |
+| `anonymousUpload` | `true` or `false`, *always* | yes, **`false`** (the account's own name, as every other tracker) |
+| `nfo` | one text box, « NFO, release notes, screenshots, and BBCode »: the description, in BBCode (`[b] [i] [u] [c] [color] [url] [img] [video] [nfo] [spoiler] [hr] [*]`, a table too), *always* | yes: the description, then the release's NFO in `[nfo]` |
+| `imdbId` | the **site's film id** the page reads from `GET /api/v1/moviedata/imdb/{tt}` (`id`, else `internalId`, else the `tt…` itself), `0` when none; asked for categories 1–14 and 38 | yes |
+| `mediainfo` | a MediaInfo or BDInfo text report | yes, when the report was read |
+| `firstpic` | a direct preview image URL | yes, the poster, when the library has one |
+| `language` | free-text tags (« e.g. english ») | **no**: the tags are the site's words and none is documented for a French library's tags |
+| `othergenre` | tags and genres, for games, xxx and music | no |
+| `reqid`, `p2p`, `unrar` | the request answered; flags | no (optional) |
+| `section`, `frileech` | `new` or `archive`; freeleech: shown to the highest ranks only (class 75 and above) | no |
+| `requestModQueue`, `modQueueMessage` | ask for the moderation queue, shown to the ranks that skip it | no |
+| `gameId`, `gameUrl` | games | no |
+
+The page sends **no title**: the sheet is named from the `.torrent` (its answer returns `name`). The site rewrites the
+torrent it was given (`announce`, `source`, `private`), so the hash it serves is never ours and the cross-seed's step
+12 (take the site's own torrent) always runs.
+
+Step 12 needs the `id` of the answer to download the site's torrent. When the answer gives no usable id (a 2xx the code
+cannot read, § The answer), there is nothing to download: the publisher's `fetch` raises `NotImplementedError`, the
+engine keeps our entry, and the entry's hash is **ours, not the site's**. The pair ends `active` with no site id and the
+publication is `sent` (DESIGN § 2.6 row 2). The site's rewritten torrent is then not taken, so that entry is not the one
+the site lists.
+
+What the page tells the uploader to include (its own text): MediaInfo of at least one file for a multi-file release,
+screenshots of at least one file for movies, TV, games and xxx, the IMDb link for movies and TV, an NFO for a scene
+release, the correct category, tags for games, xxx and music, a preview image; « Torrents missing required
+information may be removed ». The publisher **cannot add screenshots**: the page uploads them to the site's image host
+with a token of its own, which this repository does not use.
+
+### The answer
+
+- **Taken**: a 2xx whose body is a JSON **object**; the page then opens `/torrent/{id}/{name}`, so the object holds `id` and
+  `name`. No info hash is read in the code, and none is assumed: the hash comes from the site's own `.torrent`, which
+  `GET /api/v1/torrents/download/{id}` serves to the uploader.
+- **Refused**: the page shows, for an answer that is not that object: a 409 `{error: "Duplicate", torrent_id,
+  torrent_name}` as « The release '…' already exists on the site. Please check torrent ID: … »; otherwise the body when it
+  is a string, else `data.message`, `data`, `message`. A 401 is a bare JSON string (§ Auth).
+- A body that is the site's page (HTML) where JSON was expected is a routing fault of the site, which the page names.
+- **Not settled**: the page also counts a 2xx whose body is a string as a failure and shows it. Its status code is not
+  known. The publisher follows the design (K7 § 2.6): a 2xx that is not the object is *accepted, not understood*, never a
+  refusal and never sent again.
+- The page's wait is unbounded; the publisher's are 10 s to connect and 120 s to answer, with no retry.
+
+### Categories chosen
+
+The ids are the FAQ's (§ Categories). The publisher chooses by the release's own tags, which is how every release of the two
+captures sits: a 2160p, 1080p, 720p or SD rip in the class of its line count (movies 4, 6, 5, 2; TV 13, 9, 8, 10), and a
+whole season — `S06` with no episode, which is what the 41 rows of class 12 « PACKS » of the TV capture are — in 12.
+**Left out**: the discs and remuxes, whose class the movie capture shows both ways (a UHD remux sits in 4 and in 38, a
+COMPLETE UHD BLURAY in 38), and sports (15): a name with `COMPLETE`, `REMUX`, `BDMV` or `ISO` is `category_unknown`, and the
+library has no sports category. Every film kind goes to the movie classes, every series kind to the TV classes (no anime,
+documentary or stand-up class exists).
+
+### The announce route
+
+The profile page builds `<trackerUrl>/announce/<passkey>`; the public configuration of the front-end gives the
+`trackerUrl` (the tracker's own host, under the site's domain). The torrent TorrentMate builds announces there and carries a
+`source` of its own, only so that its hash differs from its origin's: the site rewrites both when it takes it.
+
+### Who may upload, and what the key may do
+
+Not read (above). A refusal says it (4xx, its words are kept), and a 401 or a 403 does not switch the tracker off.
+The same key is the search's: no scope separates reading from writing, so the only guard is `accepts_uploads`, off in
+`config.example/tracker.json5`.
+
+### Drafts
+
+None. The upload page keeps its draft in the browser's own storage (`upload-draft:v1:<account>`), with no call to the
+site: the tracker documents no draft, so the publisher **publishes only**.
+
+### Asking by hash
+
+The site answers no question by hash: a search row carries none (§ Search response) and the torrent is rewritten, so an
+unanswered sending cannot be asked of the site. It stays the operator's eyes (K7 O-2), as C411's does: the entry stays
+and shares.
+
+---
+
 ## Blocked for normal keys
 
 The FAQ is explicit: a normal API key **cannot** reach torrent detail, comments, peers, the snatch log, **profile
@@ -228,7 +337,7 @@ of this tracker for a French library is its VO and MULTI releases and its cross-
 | ------------------------------------ | ------------------------------------------------------------------------------------ |
 | `401`, « Authentication Required: … » | No valid key sent, or a wrong one. The JSON body is a bare string.                  |
 | Connection refused / times out       | The site is hosted in Russia and blocks many VPN addresses; use the official proxy.  |
-| `409` `{error: "Duplicate", …}`      | Upload only: the torrent already exists (`torrent_id` names it).                     |
+| `409` `{error: "Duplicate", …}`      | Upload only: the torrent already exists (`torrent_id` and `torrent_name` name it).   |
 | Downloads refused / leeching revoked | Ratio under 0.5 after the 5-day watch, or a download ban from HIT AND RUN marks.     |
 
 ---
@@ -240,5 +349,5 @@ of this tracker for a French library is its VO and MULTI releases and its cross-
   `index.json` listing request, status and auth of each; recorded 2026-10-04 by
   `scripts/capture-tracker-sample.py digitalcore` with the key as header `X-API-KEY` (the key never appears in a
   URL, so nothing needed redacting there). They are the fixtures `tests/unit/test_digitalcore_client.py` parses.
-- **Not captured**: the download endpoint (a `.torrent`, so the announce host stays unknown), the empty answer, and
-  every endpoint other than the search.
+- **Not captured**: the download endpoint (a `.torrent`), the empty answer, the upload and the film-data lookup it
+  makes (§ Upload), and every other endpoint but the search.
