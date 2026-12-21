@@ -57,8 +57,9 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
 /**
  * What was done, in the words that fit what it was done to (row 536 D20).
  *
- * A SERIES' SENTENCE IS NOT A FILM'S: « aucun épisode écrasé » under a film claims episodes it never had. Only a
- * medium the index says is a show, or a row from a server that predates the kind (none given), keeps it.
+ * A SERIES' SENTENCE IS NOT A FILM'S: « aucun épisode écrasé » under a film claims episodes it never had. A film,
+ * and a medium the index does not know (`kind` null), are worded without an episode; only a show, or a row from a
+ * server that predates the field (`kind` absent), keeps the series' sentence.
  *
  * @param row The entry.
  * @returns The sentence.
