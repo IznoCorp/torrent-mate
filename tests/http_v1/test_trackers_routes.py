@@ -162,6 +162,17 @@ class TestReadTrackers:
             "lastInjectedAt": None,
         }
 
+    def test_an_unknown_ratio_is_served_with_its_reason(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
+    ) -> None:
+        """Row 535: c411's refused profile read and digitalcore's missing endpoint are each said by code."""
+        store.tracker_health.record_stats_refusal("c411", NOW, "scope")
+        client = v1_client(rights=VIEW)
+
+        assert _tracker(client, "c411")["ratioUnknownReason"] == "keyLacksScope"
+        assert _tracker(client, "digitalcore")["ratioUnknownReason"] == "notPublished"
+        assert _tracker(client, "v3x")["ratioUnknownReason"] == "notReadYet"
+
     def test_a_reading_is_the_trackers_own(
         self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
     ) -> None:
@@ -313,6 +324,7 @@ class TestEveryServedField:
             },
             "reachable": True,
             "unreachableSince": None,
+            "ratioUnknownReason": None,
         }
         assert digitalcore == {
             "name": "digitalcore",
@@ -338,6 +350,7 @@ class TestEveryServedField:
             },
             "reachable": False,
             "unreachableSince": NOW - 30,
+            "ratioUnknownReason": None,
         }
         assert v3x == {
             "name": "v3x",
@@ -363,6 +376,7 @@ class TestEveryServedField:
             },
             "reachable": True,
             "unreachableSince": None,
+            "ratioUnknownReason": None,
         }
 
 

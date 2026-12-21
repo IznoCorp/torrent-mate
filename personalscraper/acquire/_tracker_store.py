@@ -26,7 +26,8 @@ _OBSERVATION_COLUMNS = "tracker, observed_at, uploaded_bytes, downloaded_bytes, 
 
 _HEALTH_COLUMNS = (
     "tracker, reachable, unreachable_since, last_ok_at, last_failure_at, failure_kind, auth_failures, "
-    "first_auth_failure_at, disabled_reason, disabled_message, disabled_since, ratio_alerted_at, updated_at"
+    "first_auth_failure_at, disabled_reason, disabled_message, disabled_since, ratio_alerted_at, updated_at, "
+    "stats_refusal"
 )
 
 
@@ -74,6 +75,7 @@ def _row_to_health(row: sqlite3.Row | tuple[object, ...]) -> TrackerHealthRow:
         disabled_since=cast("int | None", row[10]),
         ratio_alerted_at=cast("int | None", row[11]),
         updated_at=cast(int, row[12]),
+        stats_refusal=cast("str | None", row[13]),
     )
 
 
@@ -274,6 +276,31 @@ class _TrackerHealthSubStore:
                     at if is_auth else None,
                     at,
                 ),
+            )
+
+    def record_stats_refusal(self, tracker: str, at: int, kind: str | None) -> None:
+        """Record what the last account read came to: the kind it failed with, ``None`` when it gave figures.
+
+        Only the account read's own outcome: reachability, the run of refusals and the last failure are other
+        calls' (:meth:`record_ok`, :meth:`record_failure`), which a refused read leaves to the call that judges
+        the key.
+
+        Args:
+            tracker: The tracker's name.
+            at: Unix epoch seconds of the read.
+            kind: ``"scope"`` (the key lacks the right to the statistics), ``"auth"``, ``"api"``, ``"circuit"``,
+                ``"timeout"``…; ``None`` when the read gave figures.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                """
+                INSERT INTO tracker_health (tracker, stats_refusal, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(tracker) DO UPDATE SET
+                  stats_refusal = excluded.stats_refusal,
+                  updated_at = excluded.updated_at
+                """,
+                (tracker, kind, at),
             )
 
     def disable(self, tracker: str, reason: TrackerDisabledReason, message: str, at: int) -> bool:

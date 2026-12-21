@@ -20,7 +20,7 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackersKey, type Setting, type Tracker } from "./queries";
-import { failureSentence } from "./trackers-tab";
+import { failureSentence, ratioReasonWords } from "./trackers-tab";
 import { switchedThisVisit } from "./cross-seed-verbs";
 import "./panel-cross-seed";
 
@@ -141,6 +141,8 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
         : say("panel.unreachableSince", { time: momentOf(tracker.unreachableSince) }),
     },
     { c: say("panel.ratio"), v: ratio === null ? say("ratioUnknown") : written(ratio, 2) },
+    // WHY IT IS UNKNOWN, said once: « Ratio inconnu » alone leaves the operator nothing to do (DOIT-2).
+    ...(tracker.ratioUnknownReason === null ? [] : [{ c: say("panel.ratioReason"), v: ratioReasonWords(tracker) ?? "" }]),
     // AN UNKNOWN ACCOUNT HAS NO TREND AND NO VOLUMES (K5-G6): the two lines are not drawn, never zeroed.
     ...(tracker.trend === null ? [] : [{ c: say("panel.trend"), v: say(`trends.${tracker.trend}`) }]),
     ...(tracker.figures === null ? [] : [{

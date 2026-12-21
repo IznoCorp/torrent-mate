@@ -186,6 +186,20 @@ class TrackerHealth:
             self.lift_if_answering(tracker)
         self.disable_if_persistent(tracker)
 
+    def record_stats_refusal(self, tracker: str, kind: str | None) -> None:
+        """Record what the account read came to: the kind it failed with, ``None`` when it gave figures.
+
+        Judges nothing and counts nothing: the account read's refusal is the reason the card gives for an
+        unknown ratio, while reachability and T2 follow the calls that record a real outcome.
+
+        Args:
+            tracker: The tracker's name.
+            kind: :data:`~personalscraper.acquire.domain.TRACKER_STATS_REFUSAL_SCOPE` for a key without the right
+                to the statistics, else the failure's kind (see :meth:`record_failure`); ``None`` when it gave
+                figures.
+        """
+        self._store.record_stats_refusal(tracker, self._now(), kind)
+
     def on_search_outcome(self, tracker: str, kind: str | None) -> None:
         """Record one search's outcome: the callback the tracker registry calls per tracker (its seam).
 

@@ -14,8 +14,10 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from personalscraper.acquire.domain import TRACKER_FAILURE_AUTH, TRACKER_STATS_REFUSAL_SCOPE
+from personalscraper.api.tracker._factory import publishes_account_stats
 from personalscraper.app.trackers.entries import ClientEntries, ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
@@ -25,6 +27,7 @@ from personalscraper.app.trackers.model import (
     BrokenObligation,
     CrossSeedSummary,
     Disablement,
+    RatioUnknownReason,
     Tracker,
     Trend,
 )
@@ -194,7 +197,44 @@ class TrackerRoster:
             ),
             reachable=health is None or health.reachable,
             unreachable_since=None if health is None else health.unreachable_since,
+            ratio_unknown_reason=_ratio_unknown_reason(
+                name, figures, disabled is not None, None if health is None else health.stats_refusal
+            ),
         )
+
+
+#: What the account read's recorded failure kind says (``tracker_health.stats_refusal``); a kind not listed is a
+#: tracker that did not answer.
+_REFUSAL_REASONS: Final = {
+    TRACKER_STATS_REFUSAL_SCOPE: RatioUnknownReason.KEY_LACKS_SCOPE,
+    TRACKER_FAILURE_AUTH: RatioUnknownReason.KEY_REFUSED,
+    "api": RatioUnknownReason.ERROR,
+}
+
+
+def _ratio_unknown_reason(
+    name: str, figures: AccountFigures | None, switched_off: bool, stats_refusal: str | None
+) -> RatioUnknownReason | None:
+    """Say why a tracker's ratio is unknown, from what the engine recorded; no tracker call is made.
+
+    Args:
+        name: The tracker's configured name.
+        figures: Its latest reading, ``None`` when it has none.
+        switched_off: Whether the tracker is off (the operator's setting or the engine's switch-off).
+        stats_refusal: The kind its last account read failed with, ``None`` when none failed.
+
+    Returns:
+        ``None`` when the ratio is known (a finite one, or one the tracker says is infinite); else the reason.
+    """
+    if figures is not None:
+        return None if figures.ratio is not None or figures.ratio_infinite else RatioUnknownReason.NOT_PUBLISHED
+    if not publishes_account_stats(name):
+        return RatioUnknownReason.NOT_PUBLISHED
+    if switched_off:
+        return RatioUnknownReason.SWITCHED_OFF
+    if stats_refusal is None:
+        return RatioUnknownReason.NOT_READ_YET
+    return _REFUSAL_REASONS.get(stats_refusal, RatioUnknownReason.UNREACHABLE)
 
 
 def _last_injection(store: AcquireStore, tracker: str) -> float | None:

@@ -444,3 +444,47 @@ def test_a_scope_less_pass_records_what_caps_answered(store: ConcreteAcquireStor
     assert row is not None
     assert row.failure_kind == kind
     assert report.failed == 1
+
+
+def test_a_scope_less_key_is_recorded_as_the_account_reads_refusal(store: ConcreteAcquireStore) -> None:
+    """Row 535: the 403 « the key lacks the profile scope » is kept, though ``t=caps`` then answers fine.
+
+    Only ``t=caps``'s outcome reached the health, so c411's card said « Ratio inconnu » with no reason.
+    """
+    _poll({"c411": _c411_scope_less({"caps": {}})}, store)
+
+    row = store.tracker_health.get("c411")
+    assert row is not None
+    assert row.stats_refusal == "scope"
+    assert row.reachable is True
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (TrackerAuthError(provider="v3x", http_status=401, message="no"), "auth"),
+        (CircuitOpenError("v3x", 30.0), "circuit"),
+        (ApiError(provider="v3x", http_status=503, message="down"), "timeout"),
+        (ApiError(provider="v3x", http_status=0, message="drift"), "api"),
+    ],
+)
+def test_a_failed_account_read_is_recorded_with_its_kind(
+    store: ConcreteAcquireStore, error: BaseException, kind: str
+) -> None:
+    """Whatever refused the read, the health row says it, for the card's reason."""
+    _poll({"v3x": _Claiming(error)}, store)
+
+    row = store.tracker_health.get("v3x")
+    assert row is not None
+    assert row.stats_refusal == kind
+
+
+def test_a_read_that_gives_figures_clears_the_refusal(store: ConcreteAcquireStore) -> None:
+    """The key was re-issued: the next pass reads the account and the refusal is gone."""
+    _poll({"c411": _c411_scope_less({"caps": {}})}, store)
+
+    _poll({"c411": _Claiming(_stats("c411"))}, store, now=_NOW + 3600)
+
+    row = store.tracker_health.get("c411")
+    assert row is not None
+    assert row.stats_refusal is None

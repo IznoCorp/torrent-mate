@@ -23,6 +23,7 @@ __all__ = [
     "BrokenObligation",
     "CrossSeedSummary",
     "Disablement",
+    "RatioUnknownReason",
     "Tracker",
     "Trend",
 ]
@@ -68,6 +69,30 @@ class Trend(StrEnum):
         if abs(difference) <= _STABLE_BAND:
             return cls.STABLE
         return cls.UP if difference > 0 else cls.DOWN
+
+
+class RatioUnknownReason(StrEnum):
+    """Why a tracker's ratio is unknown, as a code the interface words (DOIT-2: every « nothing » has its reason).
+
+    The values are the contract's ``Tracker.ratioUnknownReason`` words.
+    """
+
+    #: The tracker publishes no ratio: its client reads no account (digitalcore has no endpoint for a normal key)
+    #: or the account answered volumes only.
+    NOT_PUBLISHED = "notPublished"
+    #: The tracker refused the account read for want of a right while the key itself is good (c411's key
+    #: without ``profile:read``): the operator issues a key with that scope.
+    KEY_LACKS_SCOPE = "keyLacksScope"
+    #: The tracker refused the key (HTTP 401).
+    KEY_REFUSED = "keyRefused"
+    #: The tracker did not answer the account read (circuit open, timeout, connection).
+    UNREACHABLE = "unreachable"
+    #: The tracker answered the account read with an error, or one the client could not read.
+    ERROR = "error"
+    #: The tracker is switched off, so no account is read.
+    SWITCHED_OFF = "switchedOff"
+    #: The tracker is read and nothing failed, but no reading has landed yet (a fresh tracker, a fresh store).
+    NOT_READ_YET = "notReadYet"
 
 
 @dataclass(frozen=True)
@@ -158,6 +183,7 @@ class Tracker:
         cross_seed: Its cross-seed at rest.
         reachable: Whether it answers.
         unreachable_since: Since when it does not, ``None`` while it answers.
+        ratio_unknown_reason: Why its ratio is unknown; ``None`` when the ratio is known (finite or infinite).
     """
 
     name: str
@@ -170,3 +196,4 @@ class Tracker:
     cross_seed: CrossSeedSummary
     reachable: bool
     unreachable_since: int | None
+    ratio_unknown_reason: RatioUnknownReason | None

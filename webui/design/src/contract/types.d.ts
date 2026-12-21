@@ -3026,6 +3026,11 @@ export interface components {
             reachable: boolean;
             /** @description since when the tracker does not answer, epoch seconds; null while it answers. A DEMAND (BK6) */
             unreachableSince: number | null;
+            /**
+             * @description why the ratio reads « Ratio inconnu », a code the interface words (DOIT-2, « chaque rien a sa raison affichée »); null exactly when the ratio is known (a finite one, or one the tracker says is infinite). `notPublished`: the tracker publishes no ratio (its client reads no account — digitalcore has no statistics endpoint for a normal key — or the account answered volumes only); `keyLacksScope`: the tracker refused the account read for want of a right while the key itself is good (c411's key without `profile:read`: the operator issues a key with that scope); `keyRefused`: the tracker refused the key (401); `unreachable`: the account read went unanswered; `error`: the tracker answered it with an error; `switchedOff`: the tracker is off, so no account is read; `notReadYet`: nothing failed but no reading has landed. Never a figure, never derived from the client's torrents
+             * @enum {string|null}
+             */
+            ratioUnknownReason: "notPublished" | "keyLacksScope" | "keyRefused" | "unreachable" | "error" | "switchedOff" | "notReadYet" | null;
         };
         /** @description ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6; C411 publishes no ratio, the engine applies its site's formula to its totals) — never derived from the client's torrents (NE-DOIT-PAS-1) */
         TrackerFigures: {

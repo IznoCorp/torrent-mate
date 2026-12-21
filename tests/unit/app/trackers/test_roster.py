@@ -13,6 +13,7 @@ from personalscraper.app.trackers.model import (
     BrokenObligation,
     CrossSeedSummary,
     Disablement,
+    RatioUnknownReason,
     Tracker,
     Trend,
 )
@@ -119,6 +120,68 @@ def test_an_unknown_account_carries_no_figure_and_no_trend(test_config: Config, 
 
     assert tracker.figures is None
     assert tracker.trend is None
+
+
+def test_a_tracker_that_publishes_no_account_statistics_says_so(test_config: Config, stores: Stores) -> None:
+    """Row 535: digitalcore has no statistics endpoint for a normal key; its « Ratio inconnu » says why."""
+    tracker = _read(config_with(test_config), stores)["digitalcore"]
+
+    assert tracker.figures is None
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.NOT_PUBLISHED
+
+
+def test_a_tracker_not_yet_polled_says_it_was_not_read_yet(test_config: Config, stores: Stores) -> None:
+    """A claiming tracker with no reading and no recorded refusal: nothing failed, nothing was read yet."""
+    tracker = _read(config_with(test_config), stores)["c411"]
+
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.NOT_READ_YET
+
+
+@pytest.mark.parametrize(
+    ("kind", "reason"),
+    [
+        ("scope", RatioUnknownReason.KEY_LACKS_SCOPE),
+        ("auth", RatioUnknownReason.KEY_REFUSED),
+        ("circuit", RatioUnknownReason.UNREACHABLE),
+        ("timeout", RatioUnknownReason.UNREACHABLE),
+        ("api", RatioUnknownReason.ERROR),
+    ],
+)
+def test_a_refused_account_read_gives_the_reason_the_card_says(
+    test_config: Config, stores: Stores, kind: str, reason: RatioUnknownReason
+) -> None:
+    """Row 535: c411's key without ``profile:read`` is told, not left as a bare « Ratio inconnu »."""
+    stores.seeding.tracker_health.record_stats_refusal("c411", NOW, kind)
+
+    assert _read(config_with(test_config), stores)["c411"].ratio_unknown_reason is reason
+
+
+def test_a_tracker_switched_off_says_it_is_off(test_config: Config, stores: Stores) -> None:
+    """No account read is made of a tracker that is off: its recorded outcome is stale, the switch is the reason."""
+    stores.seeding.tracker_health.record_stats_refusal("draupnirr", NOW, "scope")
+
+    assert _read(config_with(test_config), stores)["draupnirr"].ratio_unknown_reason is RatioUnknownReason.SWITCHED_OFF
+
+
+def test_a_known_ratio_has_no_reason(test_config: Config, stores: Stores) -> None:
+    """Figures with a ratio, an infinite one included, leave nothing to explain."""
+    stores.seeding.tracker_observations.append(_observation("v3x", NOW, 1.5))
+    stores.seeding.tracker_observations.append(_observation("c411", NOW, None, infinite=True))
+
+    trackers = _read(config_with(test_config), stores)
+
+    assert trackers["v3x"].ratio_unknown_reason is None
+    assert trackers["c411"].ratio_unknown_reason is None
+
+
+def test_volumes_without_a_ratio_say_the_tracker_publishes_none(test_config: Config, stores: Stores) -> None:
+    """The tracker answered with volumes and no ratio: the card's ratio is unknown, and says why."""
+    stores.seeding.tracker_observations.append(_observation("v3x", NOW, None))
+
+    tracker = _read(config_with(test_config), stores)["v3x"]
+
+    assert tracker.figures is not None
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.NOT_PUBLISHED
 
 
 def test_the_figures_are_the_latest_reading_and_the_trend_follows(test_config: Config, stores: Stores) -> None:

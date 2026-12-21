@@ -490,6 +490,15 @@
       "errorSubject": "the trackers",
       "ratio": "Ratio {{ratio}}",
       "ratioUnknown": "Ratio unknown",
+      "ratioUnknownReasons": {
+        "notPublished": "This tracker does not publish the account's ratio.",
+        "keyLacksScope": "The API key lacks the \"profile:read\" scope: create one with that scope on the tracker.",
+        "keyRefused": "The tracker refuses the API key: replace it.",
+        "unreachable": "The tracker does not answer the account read.",
+        "error": "The tracker answers the account read with an error.",
+        "switchedOff": "The tracker is switched off: its account is not read.",
+        "notReadYet": "The account has not been read yet."
+      },
       "trend": "Trend: {{trend}}",
       "trends": {
         "up": "rising",
@@ -527,6 +536,7 @@
       "legendOperator": "Disabled by you",
       "panel": {
         "ratio": "Ratio",
+        "ratioReason": "Why the ratio is unknown",
         "trend": "Trend",
         "volumes": "Volumes",
         "state": "State",
