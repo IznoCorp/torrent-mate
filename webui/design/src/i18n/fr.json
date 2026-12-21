@@ -536,7 +536,7 @@
       "legendOperator": "Désactivé par vous",
       "panel": {
         "ratio": "Ratio",
-        "ratioReason": "Raison du ratio inconnu",
+        "ratioReason": "Raison",
         "trend": "Tendance",
         "volumes": "Volumes",
         "state": "État",

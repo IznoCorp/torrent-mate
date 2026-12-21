@@ -65,7 +65,7 @@ describe("the words of a ratio's unknown reason", () => {
   it("tells c411's key without the profile scope what to do on the tracker", () => {
     const words = ratioReasonWords(unknown("keyLacksScope"));
     expect(words).toContain("profile:read");
-    expect(words).toContain("clé");
+    expect(words).toBe(i18next.t("screens.trackers.ratioUnknownReasons.keyLacksScope"));
   });
 
   it("is nothing for a known ratio", () => {
