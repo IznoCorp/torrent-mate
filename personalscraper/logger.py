@@ -334,6 +334,10 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                 # cookie included, as free text redact_secrets cannot see: it
                 # stays at WARNING even under --verbose.
                 "websockets": {"level": "WARNING"},
+                # uvicorn hands websockets its own ``uvicorn.error`` logger, so the same
+                # handshake trace arrives there at DEBUG; uvicorn's startup and error lines
+                # are INFO and above, and stay.
+                "uvicorn.error": {"level": "INFO"},
                 # enzyme mislabels a benign condition (an unrecognised/vendor
                 # EBML element id while parsing an MKV — parsing continues
                 # normally) as logger.error(), its only call above WARNING.
