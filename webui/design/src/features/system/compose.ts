@@ -291,7 +291,8 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
       count: errors.total,
       total: errors.total,
       over: errors.outOf,
-      last: momentOf(latest.at),
+      // THE LATEST ERROR IS DATED BY ITS RUN'S START, and says so, as the history's rows do.
+      last: i18next.t("screens.system.runStart", { when: momentOf(latest.at) }),
       what,
     }),
   }];

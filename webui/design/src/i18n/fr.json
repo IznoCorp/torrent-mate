@@ -1190,8 +1190,8 @@
         "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed"
       },
-      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière : {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière : {{last}} — {{what}}",
       "command": {
         "prime": "Amorce d'un suivi",
         "dispatch": "Rangement sur les disques",

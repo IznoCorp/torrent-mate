@@ -131,7 +131,7 @@ describe("the errors", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ value: "des erreurs", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
-      `14 exécutions sur 425 · la dernière ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
+      `14 exécutions sur 425 · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
       + "étape « Récupération », une étape a planté"); // french-ok: the rendered line
   });
 
