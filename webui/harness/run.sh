@@ -28,6 +28,8 @@ SERVED="$(python3 "$HERE/served_copy.py" --root)"
 SCRATCH="$(python3 "$HERE/served_copy.py" --scratch)"
 if [ -n "$SCRATCH" ]; then
   mkdir -p "$SCRATCH/tmp" "$SCRATCH/logs"
+  # Folders of checkouts gone for days: nothing else removes them (row 556).
+  python3 "$HERE/served_copy.py" --prune || true
   export TMPDIR="$SCRATCH/tmp"
 fi
 
@@ -118,6 +120,7 @@ fi
 
 cleanup() {
   python3 "$HERE/served_copy.py" --release "$$"
+  python3 "$HERE/served_copy.py" --empty-tmp || true
   [ -n "${LOGS:-}" ] && [ "$KEEP_LOGS" -eq 0 ] && rm -rf "$LOGS"
   return 0
 }

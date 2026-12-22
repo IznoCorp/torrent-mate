@@ -113,6 +113,74 @@ def worktree_scratch() -> Path | None:
     return volume / Path(__file__).resolve().parents[2].name
 
 
+# A checkout's scratch folder idle this long belongs to a checkout that is gone: no run
+# lasts a day, and the next run of a live checkout recreates its folder.
+SCRATCH_IDLE_DAYS = 3
+
+
+def _newest_write(folder: Path) -> float:
+    """Returns when a checkout's scratch folder was last written, in epoch seconds.
+
+    Args:
+        folder: The checkout's scratch folder.
+
+    Returns:
+        The newest modification time among the folder, its `tmp/` and its `logs/`:
+        a run adds or removes a profile or a log directory directly in them.
+    """
+    newest = 0.0
+    for path in (folder, folder / "tmp", folder / "logs"):
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def prune_idle_scratch() -> list[Path]:
+    """Removes the scratch folders of the checkouts that stopped running here.
+
+    ROW 556. A folder is made per checkout and nothing removed it when its
+    worktree went: 357 of them, 1 GiB, were counted on 2026-12-22. Never removed:
+    the served copy, this checkout's own folder, a folder written within
+    `SCRATCH_IDLE_DAYS`, and anything that is not a folder holding only `tmp/` and
+    `logs/` — the volume is the operator's, and a stranger's data there is not ours.
+
+    Returns:
+        The folders removed; empty without the volume.
+    """
+    volume = scratch_volume()
+    if volume is None:
+        return []
+    keep = {SERVED_NAME, Path(__file__).resolve().parents[2].name}
+    limit = time.time() - SCRATCH_IDLE_DAYS * 86400
+    removed = []
+    for folder in sorted(volume.iterdir()):
+        if folder.name in keep or folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir():
+            continue
+        if {child.name for child in folder.iterdir()} - {"tmp", "logs"}:
+            continue
+        if _newest_write(folder) < limit:
+            shutil.rmtree(folder, ignore_errors=True)
+            removed.append(folder)
+    return removed
+
+
+def empty_own_tmp() -> None:
+    """Empties this checkout's `tmp/`: the Chrome profiles of the run that just ended.
+
+    `tmp/` itself stays, `TMPDIR` points at it. Nothing happens without the volume.
+    """
+    scratch = worktree_scratch()
+    if scratch is None or not (scratch / "tmp").is_dir():
+        return
+    for child in (scratch / "tmp").iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
+
+
 def redirect_tmpdir() -> Path | None:
     """Points this process's temporary directory, and its children's, at the volume.
 
@@ -696,6 +764,11 @@ def main() -> int:
         print(SERVED)
     elif what == "--scratch":
         print(worktree_scratch() or "")
+    elif what == "--prune":
+        for folder in prune_idle_scratch():
+            print(f"Pruned the idle scratch folder {folder}.")
+    elif what == "--empty-tmp":
+        empty_own_tmp()
     else:
         print("─" * 62)
         print("served_copy.py — the copy is held while it is rebuilt, "
