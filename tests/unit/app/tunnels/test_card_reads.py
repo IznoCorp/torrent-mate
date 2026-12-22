@@ -1110,6 +1110,46 @@ def test_a_season_fallen_back_to_episodes_is_in_flight_while_the_client_holds_it
     assert _rung(held.ladder, LadderRung.DOWNLOADING).state is StageState.DONE
 
 
+def test_a_season_fallen_back_to_episodes_is_in_flight_only_while_no_tunnel_holds_its_torrent(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Row 627: the lift is keyed on the torrent: a tunnel of its current hash, in any state, ends it.
+
+    A done tunnel filed the pack (wanted 219's shape, Chernobyl S01, still seeding); a closed one abandoned it.
+    A regrab is a new torrent: lifted again until its own tunnel opens. A row no tunnel ever carried (as v0's,
+    carried by the reprise without tunnels) whose provenance says the pack was dispatched is filed too. What
+    the lift is still for: a season the cutoff fell back to its episodes while its pack is still coming.
+    """
+    season = {"kind": TunnelKind.SEASON, "status": "fallback_episodes", "season": 1, "episode": None}
+    acquisitions.add(_acquisition(219, ALICE, grabbed_hash="1" * 40, **season))  # done tunnel of its torrent
+    acquisitions.add(_acquisition(220, ALICE, grabbed_hash="2" * 40, **season))  # closed tunnel, torrent held
+    acquisitions.add(_acquisition(221, ALICE, grabbed_hash="3" * 40, **season))  # regrab after a done tunnel
+    acquisitions.add(_acquisition(222, ALICE, grabbed_hash="4" * 40, dispatched=True, **season))  # no tunnel, filed
+    acquisitions.add(_acquisition(223, ALICE, grabbed_hash="5" * 40, **season))  # no tunnel, pack still coming
+    tunnel = {"kind": TunnelKind.SEASON, "season": 1, "episode": None}
+    repository.save(
+        _tunnel("t-filed", info_hash="1" * 40, wanted_id=219, rungs=_passed(*Rung), state=TunnelState.DONE, **tunnel)
+    )
+    repository.save(
+        _tunnel(
+            "t-closed",
+            info_hash="2" * 40,
+            wanted_id=220,
+            state=TunnelState.CLOSED,
+            closure_reason=ClosureReason.FILES_ABSENT,
+            closed_at=150,
+            **tunnel,
+        )
+    )
+    repository.save(
+        _tunnel("t-first", info_hash="9" * 40, wanted_id=221, rungs=_passed(*Rung), state=TunnelState.DONE, **tunnel)
+    )
+    for info_hash in ("1" * 40, "2" * 40, "3" * 40, "4" * 40, "5" * 40):
+        downloads.torrents[info_hash] = Download(progress=1.0)
+
+    assert [card.wanted_id for card in reads.queue(_actor(ALICE)).in_flight] == [221, 223]
+
+
 def test_an_acquisition_with_a_tunnel_is_carried_by_its_tunnels_card(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

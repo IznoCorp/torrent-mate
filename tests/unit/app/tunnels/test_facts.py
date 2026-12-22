@@ -236,6 +236,79 @@ class TestAcquisition:
         assert acquisition.requesters == (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW),)
         assert (acquisition.grabbed_at, acquisition.release_name) == (None, None)
 
+    def test_a_removed_row_says_it_was_removed_whatever_requesters_remain(self, test_config: Config) -> None:
+        """Row 627: a removed follow reads « suivi retiré », a removed request « demande retirée », never « suivi par ».
+
+        The leave (``Follow.without_requester``) deletes every requester row: the owner holds the row. The
+        removal of an acquired film (``FollowStore.delete``) keeps them: each stays, but as removed.
+        """
+        with _store(test_config) as store:
+            ids = {}
+            for name, tvdb, scope, kept in (
+                ("left", 1, "follow", None),
+                ("acquired", 2, "follow", "follow"),
+                ("request", 3, "request", "request"),
+            ):
+                followed = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=tvdb), title=name, added_at=10))
+                # The follow store's ``add`` writes a standing follow: the scope is set as the request tests set it.
+                store._ensure_open().execute(  # noqa: SLF001
+                    "UPDATE followed_series SET scope = ? WHERE id = ?", (scope, followed)
+                )
+                if kept is not None:
+                    store.requesters.upsert(
+                        FollowRequester(
+                            followed_id=followed, account_id="account-a", via=kept, floor=None, paused=False, since=11
+                        )
+                    )
+                ids[name] = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=tvdb),
+                        kind="season",
+                        status="grabbed",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                    )
+                )
+                store.follow.delete(followed)
+
+        facts = _facts(test_config)
+
+        served = {name: facts.acquisition(wanted).requesters for name, wanted in ids.items()}  # type: ignore[union-attr]
+        alice = AccountId("account-a")
+        assert served == {
+            "left": (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW_REMOVED),),
+            "acquired": (CardRequester(alice, "name of account-a", RequesterVia.FOLLOW_REMOVED),),
+            "request": (CardRequester(alice, "name of account-a", RequesterVia.REQUEST_REMOVED),),
+        }
+
+    def test_a_grab_whose_provenance_was_dispatched_says_it_was_filed(self, test_config: Config) -> None:
+        """Row 627: the provenance's dispatch is what tells a filed pack from one still on its way."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = []
+            for season, info_hash in ((1, "1" * 40), (2, "2" * 40)):
+                wanted = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="season",
+                        status="grabbed",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=season,
+                    )
+                )
+                store.wanted.mark_grabbed(wanted, info_hash)
+                store.provenance.upsert_grab(
+                    info_hash, followed_id=followed, media_ref=MediaRef(tvdb_id=81189), kind="season", grabbed_at=30
+                )
+                ids.append(wanted)
+            store.provenance.set_dispatch("1" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
+
+        facts = _facts(test_config)
+
+        assert [facts.acquisition(wanted).dispatched for wanted in ids] == [True, False]  # type: ignore[union-attr]
+
     def test_an_absent_row_is_none(self, test_config: Config) -> None:
         """No such wanted row: ``None``."""
         assert _facts(test_config).acquisition(999) is None

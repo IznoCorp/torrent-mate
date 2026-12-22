@@ -348,8 +348,10 @@
               {
                 "enum": [
                   "follow",
+                  "followRemoved",
                   "qbittorrent",
-                  "request"
+                  "request",
+                  "requestRemoved"
                 ],
                 "type": "string"
               },
@@ -6326,8 +6328,10 @@
           "via": {
             "enum": [
               "follow",
+              "followRemoved",
               "qbittorrent",
-              "request"
+              "request",
+              "requestRemoved"
             ],
             "title": "Via",
             "type": "string"

@@ -144,6 +144,10 @@ class RequesterVia(StrEnum):
     FOLLOW = "follow"
     REQUEST = "request"
     QBITTORRENT = "qbittorrent"
+    #: A follow removed, whoever still holds its row: never worded as followed (row 627).
+    FOLLOW_REMOVED = "followRemoved"
+    #: A one-off request removed, whoever still holds its row: never worded as asked now (row 627).
+    REQUEST_REMOVED = "requestRemoved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +191,7 @@ class Acquisition:
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
         poster: Its follow's poster, ``None`` when none is known.
+        dispatched: Whether the provenance of its grabbed torrent says the release was filed (row 627).
     """
 
     wanted_id: int
@@ -208,6 +213,7 @@ class Acquisition:
     trigger: str | None = None
     absorbed_by: int | None = None
     poster: str | None = None
+    dispatched: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1207,13 +1213,16 @@ class CardReads:
                 arrivals.append(card)
                 stopped.update(_outage_of(tunnel))
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
+        # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
+        tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
         buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
         held: Counter[str] = Counter()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
             bucket = _bucket_of(acquisition)
-            if bucket is None and self._holds_a_live_fallback(acquisition):
+            if bucket is None and self._holds_a_live_fallback(acquisition, tunneled):
                 bucket = _Bucket.IN_FLIGHT
             if acquisition.wanted_id in carried or bucket is None:
                 continue
@@ -1237,21 +1246,30 @@ class CardReads:
             ),
         )
 
-    def _holds_a_live_fallback(self, acquisition: Acquisition) -> bool:
+    def _holds_a_live_fallback(self, acquisition: Acquisition, tunneled: set[str]) -> bool:
         """Say whether a season fallen back to its episodes still holds a torrent the client has (row 588).
 
         The row is at its end, its torrent is not: until the client lets it go, the acquisition is
-        still on its way and « En cours » lists it, where no screen did.
+        still on its way and « En cours » lists it, where no screen did. That is a season the cutoff
+        fell back to its episodes while its pack is still coming, no tunnel opened on it yet. Keyed on
+        the torrent (row 627): once a tunnel holds its current hash, whatever its state, the pack is
+        that tunnel's; a regrab is a new hash, lifted again until its own tunnel opens. A row no tunnel
+        ever carried (v0's, carried by the reprise without tunnels) whose provenance says the pack was
+        dispatched only seeds a filed release.
 
         Args:
             acquisition: The acquisition.
+            tunneled: The hashes, lowercase, some tunnel holds.
 
         Returns:
-            Whether it is a ``fallback_episodes`` row whose grabbed torrent the client holds.
+            Whether it is a ``fallback_episodes`` row whose grabbed torrent no tunnel holds, its pack not
+            dispatched, and the client holds.
         """
         return (
             acquisition.status == _FALLBACK
+            and not acquisition.dispatched
             and acquisition.grabbed_hash is not None
+            and acquisition.grabbed_hash.lower() not in tunneled
             and self._downloads.download(acquisition.grabbed_hash) is not None
         )
 

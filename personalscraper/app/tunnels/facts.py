@@ -191,6 +191,7 @@ class AcquireFacts:
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
             poster=card.poster_url if card is not None else None,
+            dispatched=provenance is not None and provenance.dispatched_at is not None,
         )
 
     def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None) -> int | None:
@@ -217,21 +218,29 @@ class AcquireFacts:
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.
 
+        A removed follow or request reads as removed, whatever requester rows remain (row 627): the leave
+        (``Follow.without_requester``) deletes them all and the owner holds the row; the removal of a follow
+        whose rows reached the client (``FollowStore.delete``, an acquired film) keeps them. Never « suivi
+        par » nor « demandé par » on a removal.
+
         Args:
             store: The open store.
             follow: The follow, if the row has one.
 
         Returns:
-            Its requesters, each named, asking as they asked; the owner alone, asking as the
-            follow's scope does, when it has none (``requesters_or_owner``'s rule).
+            Its requesters, each named, asking as they asked, or the owner alone when it has none, asking as
+            the follow's scope does (``requesters_or_owner``'s rule); a removed one's, each as removed.
         """
         asked = store.requesters.list_for(follow.id) if follow is not None and follow.id is not None else []
         if asked:
             accounts = [(AccountId(one.account_id), RequesterVia(one.via)) for one in asked]
-            return tuple(CardRequester(account, self._name_of(account), via) for account, via in accounts)
-        owner = self._owner()
-        via = RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST
-        return (CardRequester(owner, self._name_of(owner), via),)
+        else:
+            owner = self._owner()
+            accounts = [(owner, RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST)]
+        if follow is not None and follow.removed_at is not None:
+            removed = RequesterVia.REQUEST_REMOVED if follow.scope == "request" else RequesterVia.FOLLOW_REMOVED
+            accounts = [(account, removed) for account, _ in accounts]
+        return tuple(CardRequester(account, self._name_of(account), via) for account, via in accounts)
 
 
 class AcquireTrackers:
