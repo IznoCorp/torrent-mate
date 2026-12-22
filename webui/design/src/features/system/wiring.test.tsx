@@ -50,7 +50,7 @@ describe("the words, where each surface draws them", () => {
       outcome: "success", durationS: 4, kind: "maintenance", command: "library-clean", steps: [], log: [],
     };
     expect(await textOf(createElement(RunBody, { run: run as never })))
-      .toContain("Nettoyer les disques"); // french-ok: the rendered words
+      .toContain("Supprimer les restes des disques"); // french-ok: the rendered words
   });
 
   it("says what a temporary entry is left of on its row", async () => {

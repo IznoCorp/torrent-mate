@@ -31,13 +31,15 @@ import {
  * row's `data-*` attributes, which is what turns the row into the control;
  * `part` names the row itself when a rule reads one fact by its own name, so
  * the row needs no wrapper between it and its list; `valuePart` does the same
- * for a plain value.
+ * for a plain value; `fact` is the code name a rule finds the row by, kept as a
+ * `data-fact` attribute and never printed (`k` is the one printed mono key).
  */
 export type FactRow = {
   label: string;
   value?: string;
   secondaryLine?: string;
   k?: string;
+  fact?: string;
   tone?: string;
   state?: string;
   target?: Record<string, string>;
@@ -102,6 +104,7 @@ export function FactRows({ rows }: { rows: FactRow[] }): ReactElement {
             {...(row.part === undefined ? {} : { "data-part": row.part })}
             data-empty={empty ? "" : undefined}
             data-blocked={blocked ? "" : undefined}
+            data-fact={row.fact}
           >
             <Body className={factRowBody({ withTarget })} data-part="flux/row-body" {...attributes}>
               <span className={factName({ empty })} data-part="flux/name">{hoursUnbroken(row.label)}</span>
