@@ -207,15 +207,13 @@ A deploy that fails a check says `Deployed (prod): <sha> — but ...` and exits 
 
 ## The switchover's index step
 
-Production's index was linked by the previous version, whose episode marker read a season of one or two digits: the shows
-numbered by year (« Saison 1934/S1934E06 », Looney Tunes, Tom et Jerry, the Disney animated shorts) hold their files on the
-show's release, and the Incomplets list reads them at 0. The day's catch-up scan (step D7, `library-index --mode full`) keeps
-those links, so its relink, once v1 runs on production and before the supervisor starts (step D12), goes in three gestures:
+`library-relink`'s third pass rebinds the files of year-numbered seasons (« Saison 1934/S1934E06 », Looney Tunes, Tom et Jerry,
+the Disney animated shorts) held on the show's item-level release to their episodes. `--dry-run` lists, per show, the files it
+would rebind and the episodes it would create (`<title>: files=<n>, episodes_created=<n>`) and writes nothing. It is idempotent:
+a second `--apply` reports `rebound=0`.
 
-1. `PERSONALSCRAPER_ENV=prod personalscraper library-relink --dry-run` from v1's clone: one line per show it would rebind,
-   `<title>: files=<n>, episodes_created=<n>`, then the totals with `rebound=<n>`. Nothing is written.
-2. The operator reads that list: only the shows numbered by year are expected on it.
-3. `PERSONALSCRAPER_ENV=prod personalscraper library-relink --apply`. A second `--apply` reports `rebound=0`.
+It is needed once, on production, after v1 runs there: the previous version's index linked those shows at the show level, and a
+scan keeps a file's link. The order of the day is the switchover's day table, step D7.
 
 ## The way back
 
