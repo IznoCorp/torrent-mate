@@ -189,6 +189,7 @@ class TestReconcileSubscriberOutlivesThePostDispatchScan:
             event_bus=EventBus(),
             acquire=None,
             destruction=None,
+            provider_registry=MagicMock(name="provider_registry"),
         )
         ctx = StepContext(
             app=app,  # type: ignore[arg-type]
@@ -246,7 +247,9 @@ class TestReconcileSubscriberOutlivesThePostDispatchScan:
             def close(self) -> None:
                 order.append("close")
 
-        app = SimpleNamespace(event_bus=EventBus(), acquire=None, destruction=None)
+        app = SimpleNamespace(
+            event_bus=EventBus(), acquire=None, destruction=None, provider_registry=MagicMock(name="provider_registry")
+        )
         ctx = SimpleNamespace(obj=SimpleNamespace(config=MagicMock(name="config")))
         bundle = SimpleNamespace(app_context=app, settings=MagicMock(name="settings"))
 

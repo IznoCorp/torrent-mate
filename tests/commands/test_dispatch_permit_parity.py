@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -25,6 +26,7 @@ from typer.testing import CliRunner
 from personalscraper.cli import app
 from personalscraper.core.delete_permit import AllowAllPermit
 from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch._types import DispatchResult
 from personalscraper.models import StepReport
 from tests._doubles.write_hold import free_hold
 
@@ -57,6 +59,7 @@ class _FakeAppContext:
         self.event_bus = EventBus()
         self.acquire = _FakeAcquire(authority)
         self.destruction = None
+        self.provider_registry = MagicMock(name="provider_registry")
 
 
 def _patch_boundary(authority: Any):
@@ -153,3 +156,54 @@ class TestStandaloneDispatchResolvesPermit:
         kwargs = mock_dispatch.call_args.kwargs
         assert "permit" not in kwargs
         assert "recorder" not in kwargs
+
+
+class TestStandaloneDispatchFillsTheCatalogue:
+    """A show the standalone ``dispatch`` command files has its catalogue filled at once."""
+
+    @staticmethod
+    def _invoke(args: list[str]) -> tuple[MagicMock, MagicMock, list[Any]]:
+        """Invoke ``dispatch`` over one filed result, the catalogue fill replaced by a mock.
+
+        Args:
+            args: The command's arguments.
+
+        Returns:
+            The fill mock, the ``run_dispatch`` mock and the app contexts the boundary yielded.
+        """
+        filed = DispatchResult(source=Path("/staging/Show"), destination=Path("/d1/Show"), disk="d1", action="moved")
+        contexts: list[Any] = []
+
+        @contextmanager
+        def _boundary(*_args: Any, **_kwargs: Any):
+            contexts.append(_FakeAppContext(None))
+            yield contexts[-1]
+
+        fill = MagicMock(name="fill_after_dispatch")
+        run = MagicMock(return_value=(StepReport(name="dispatch"), [filed]))
+        with (
+            patch.object(_BOUNDARY_MOD, "per_step_boundary", _boundary),
+            patch("personalscraper.dispatch.run.run_dispatch", run),
+            patch("personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance"),
+            patch("personalscraper.app.jobs.catalogue.fill_after_dispatch", fill),
+            patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold),
+        ):
+            result = runner.invoke(app, args)
+        assert result.exit_code == 0, result.output
+        return fill, run, contexts
+
+    def test_the_command_fills_the_catalogue_with_what_it_filed(self) -> None:
+        """The fill gets the process registry and the dispatch's results, not a preview."""
+        fill, run, contexts = self._invoke(["dispatch"])
+
+        assert fill.call_count == 1
+        args, kwargs = fill.call_args
+        assert args[1] is contexts[0].provider_registry
+        assert args[2] == run.return_value[1]
+        assert kwargs == {"dry_run": False}
+
+    def test_a_dry_run_is_handed_on_as_a_preview(self) -> None:
+        """``--dry-run`` reaches the fill, which then writes nothing."""
+        fill, _, _ = self._invoke(["dispatch", "--dry-run"])
+
+        assert fill.call_args.kwargs == {"dry_run": True}

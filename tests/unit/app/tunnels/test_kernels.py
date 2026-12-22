@@ -884,6 +884,28 @@ def test_a_filed_medium_passes_the_dispatch_when_its_maintenance_raises(
     assert seen.disk_lock == [True]
 
 
+def test_a_filed_medium_has_its_catalogue_filled_after_its_maintenance(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tunnel's dispatch asks for the filed show's catalogue, with what it filed, once maintained."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium)
+    filled: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+    def _fill(*args: object, **kwargs: object) -> None:
+        filled.append((args, kwargs))
+
+    monkeypatch.setattr("personalscraper.app.jobs.catalogue.fill_after_dispatch", _fill)
+    kernels = _kernels(config)
+
+    assert kernels.dispatch(_tunnel(), medium) is None
+    assert len(filled) == 1
+    args, kwargs = filled[0]
+    assert args[:2] == (config, kernels.registry)
+    assert args[2] == seen.maintained[0]
+    assert kwargs == {"dry_run": False}
+
+
 class _Filings:
     """The records of what is in place, in memory: read by the precedence, written per filed unit."""
 

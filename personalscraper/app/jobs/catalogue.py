@@ -1,10 +1,10 @@
-"""The ``library-catalogue-refresh`` job: fill the aired catalogue of the shows that are due."""
+"""The catalogue jobs: the daily refresh of the shows that are due, and the fill of the shows a filing brings."""
 
 from __future__ import annotations
 
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -13,19 +13,28 @@ from personalscraper.acquire.catalogue import (
     CatalogueStore,
     ProviderClients,
     TvCatalogueClient,
+    fill_missing_catalogue,
     refresh_catalogue,
 )
 from personalscraper.api.metadata.registry import ProviderRegistry, UnknownProviderError
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import apply_pragmas
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.app.supervisor.execution import RunRecorder
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.dispatch._types import DispatchResult
+
+log = get_logger("app.jobs.catalogue")
 
 DEFAULT_MAX_SHOWS = 50
+
+# A filing waits on the providers (one ``get_tv`` and one ``get_episodes`` per season, per show): it takes
+# the few shows it just brought, the daily refresh takes the rest.
+FILING_MAX_SHOWS = 5
 
 
 def _client_of(registry: ProviderRegistry, name: str) -> TvCatalogueClient | None:
@@ -44,6 +53,76 @@ def _client_of(registry: ProviderRegistry, name: str) -> TvCatalogueClient | Non
         return cast(TvCatalogueClient, registry.get(name))
     except UnknownProviderError:
         return None
+
+
+def fill_after_dispatch(
+    config: Config,
+    registry: ProviderRegistry,
+    results: Sequence[DispatchResult],
+    *,
+    dry_run: bool,
+    max_shows: int = FILING_MAX_SHOWS,
+    fill: Callable[..., CatalogueRefreshReport] = fill_missing_catalogue,
+) -> CatalogueRefreshReport | None:
+    """Give the library shows that have no catalogue yet theirs, once a dispatch has filed something.
+
+    A show filed after the day's ``library-catalogue-refresh`` has no ``catalogue_show`` row, so its
+    sheet would read « unknown » until the next run. Called after the post-dispatch maintenance, whose
+    scan put the show in ``library.db``. Fail-soft: any error is logged and nothing is raised, a provider
+    failure leaves the show to the daily refresh, and the filing is never failed by it.
+
+    Args:
+        config: Loaded configuration.
+        registry: The process's metadata provider registry.
+        results: The dispatch's per-item results; nothing is done unless one filed on a disk.
+        dry_run: A preview writes nothing.
+        max_shows: The most shows attempted.
+        fill: The catalogue fill.
+
+    Returns:
+        The fill's report, or ``None`` when nothing was filed, the databases are not configured, or it failed.
+    """
+    from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415 — the dispatch tree loads only when a filing asks
+        collect_touched_destinations,
+    )
+
+    filed = sorted(str(path) for paths in collect_touched_destinations(list(results)).values() for path in paths)
+    if dry_run or not filed:
+        return None
+    if config.acquire.db_path is None or config.indexer.db_path is None:
+        return None
+    store: CatalogueStore | None = None
+    index: sqlite3.Connection | None = None
+    try:
+        store = CatalogueStore(Path(config.acquire.db_path))
+        clients = ProviderClients(tvdb=_client_of(registry, "tvdb"), tmdb=_client_of(registry, "tmdb"))
+        index = _open_index(config)
+        return fill(store, index, clients, now=time.time(), max_shows=max_shows, filed=filed)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: the catalogue never fails a filing
+        log.warning("app.jobs.catalogue.fill_after_dispatch_failed", error=str(exc))
+        return None
+    finally:
+        if index is not None:
+            index.close()
+        if store is not None:
+            store.close()
+
+
+def _open_index(config: Config) -> sqlite3.Connection:
+    """Open ``library.db`` read-only.
+
+    Args:
+        config: Loaded configuration, ``indexer.db_path`` set.
+
+    Returns:
+        The read-only connection.
+    """
+    index = sqlite3.connect(f"file:{config.indexer.db_path}?mode=ro", uri=True)
+    try:
+        apply_pragmas(index)
+    except sqlite3.Error:
+        pass  # Read-only connection — pragmas that require writes are harmless to skip.
+    return index
 
 
 def run(
@@ -80,11 +159,7 @@ def run(
         registry = app_context.provider_registry
         clients = ProviderClients(tvdb=_client_of(registry, "tvdb"), tmdb=_client_of(registry, "tmdb"))
         store = CatalogueStore(Path(config.acquire.db_path))
-        index = sqlite3.connect(f"file:{config.indexer.db_path}?mode=ro", uri=True)
-        try:
-            apply_pragmas(index)
-        except sqlite3.Error:
-            pass  # Read-only connection — pragmas that require writes are harmless to skip.
+        index = _open_index(config)
         try:
             report = refresh(store, index, clients, now=time.time(), max_shows=max_shows)
         finally:

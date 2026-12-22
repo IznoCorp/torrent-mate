@@ -59,7 +59,7 @@ def test_default_steps_names_match_keys() -> None:
 def _dispatch_ctx(acquire: object) -> StepContext:
     """Build a minimal StepContext whose ``ctx.app.acquire`` is *acquire*.
 
-    DispatchStep only reads ``ctx.app.{settings,config,event_bus,acquire,destruction}`` and
+    DispatchStep only reads ``ctx.app.{settings,config,event_bus,acquire,destruction,provider_registry}`` and
     ``ctx.dry_run`` / ``ctx.extras``, so a lightweight namespace stands in for
     the full AppContext (avoids building the heavy ProviderRegistry).
 
@@ -75,6 +75,7 @@ def _dispatch_ctx(acquire: object) -> StepContext:
         event_bus=MagicMock(name="event_bus"),
         acquire=acquire,
         destruction=MagicMock(name="destruction"),
+        provider_registry=MagicMock(name="provider_registry"),
     )
     return StepContext(
         app=app,  # type: ignore[arg-type]

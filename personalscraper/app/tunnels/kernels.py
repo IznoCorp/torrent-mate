@@ -849,6 +849,7 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
+        from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
@@ -892,6 +893,8 @@ class EngineKernels:
             announce_filed()
             try:
                 maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
+                # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
+                fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
                 if reconcile is not None:
                     reconcile.settle()
             except Exception:  # the batch's next maintenance and reconcile catch up

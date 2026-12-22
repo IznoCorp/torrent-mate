@@ -571,6 +571,7 @@ def test_both_paths_route_through_single_owner_identically(test_config) -> None:
         event_bus=MagicMock(name="event_bus"),
         acquire=None,
         destruction=None,
+        provider_registry=MagicMock(name="provider_registry"),
     )
     ctx = StepContext(
         app=app,  # type: ignore[arg-type]
@@ -606,7 +607,9 @@ def test_both_paths_route_through_single_owner_identically(test_config) -> None:
 
     @contextmanager
     def _boundary(*_a: object, **_k: object):
-        yield SimpleNamespace(event_bus=EventBus(), acquire=None, destruction=None)
+        yield SimpleNamespace(
+            event_bus=EventBus(), acquire=None, destruction=None, provider_registry=MagicMock(name="provider_registry")
+        )
 
     with (
         # The Typer callback eagerly loads config; patch the loader so the CLI
