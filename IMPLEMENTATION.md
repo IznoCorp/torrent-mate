@@ -29,10 +29,11 @@ Production specifics until the switchover:
 
 ## 2. What `develop` holds beyond production
 
-`develop` = `main` = `staging` since the promotion of 2026-12-22, and it is 630 commits ahead of `prod` (counted at `b91d9a42f`). The promotion of 2026-12-22 carried seven commits beyond the previous `main` (`bf159e854`):
-the deploy check reads v1's health route (`#1346`), the deploy ends red when a declared app is down
-(`#1349`), the harness scratch prune (`#1350`, `#1352`), five dev interface defects of the proof pass
-(`#1351`), and the docs rewrites (`#1347`, `#1348`, and this page's own). v0 is deleted from `develop`; the v1 frontend and
+`develop` = `main` = `staging` since the promotion of 2026-12-22, ahead of `prod` by the whole of v1 (`git log --oneline prod..main`
+lists it). The promotion of 2026-12-22 carried, beyond the previous `main` (`bf159e854`), the deploy fixes (the check
+reads v1's health route, and a declared app that is down ends the deploy red), the harness scratch prune, the
+dev interface fixes of the proof pass, and the docs rewrites, this page's own included; `git log --oneline
+bf159e854..main` lists them. v0 is deleted from `develop`; the v1 frontend and
 the v1 backend are all that is left. `prod`'s five hotfix commits beyond `develop` (`torrent-mate#1306`,
 `#1314`, `#1318`, `#1319`, `#1320`) are all backported by hand into `develop` (`torrent-mate#1307`, `#1315`,
 `#1321`, `#1323`): nothing is owed.
@@ -100,17 +101,17 @@ Carried, not started:
 
 ## 5. Known defects
 
-`BUGS.md` holds each open defect with its reporter's words and its dispatch row: 37 rows at this head
-(the record's 32 open defect rows, one of them split in two, 3 closed rows waiting for their
-reporter's confirmation, 1 investigation row). The ones a reader of this page needs:
+`BUGS.md` holds each open defect with its reporter's words and its dispatch row: 38 rows at this head
+(the record's 34 open defect rows, one of them split in two, and 3 closed rows waiting for their
+reporter's confirmation). The ones a reader of this page needs:
 
 - **Not fixed**: R-578 (the reprise does not ensure v0 is stopped: fixed before the day), R-573 (a false
   « identifié » confirmation), R-574 (a removed film follow comes back live, six 404 reads in a followed
   film's panel, a disabled button with a pointer cursor), R-575 (a requested pipeline run says nothing
   when it opens nothing; an empty `Trailers` folder left before #1356, or by a killed download, still blocks
   dispatch until the standalone `verify` runs), R-576 (the sheet title over the
-  poster's own text, the operator's choice), R-580 (an aired total reads « inconnu » on a show with no
-  active follow: by design or defect, to settle), R-370, R-212, B-154 (query cache `staleTime: Infinity`,
+  poster's own text, the operator's choice), R-581 and R-582 (an aired total reads « inconnu » on a show
+  filed after the daily refresh, and its two derivations), R-370, R-212, B-154 (query cache `staleTime: Infinity`,
   after the switchover), B-319 (the invalidation map's key coverage, the operator's call after P21).
 - **Fixed, proof owed** (`fixing`): the fix is merged and the real-use proof waits on the promotion, the next
   prod pass, a midnight, a week of the scratch volume, or the switchover.
