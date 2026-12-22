@@ -7,7 +7,7 @@
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
-import { dateLabel } from "../../lib/clock";
+import { dateLabel, dayOf } from "../../lib/clock";
 import { heldOverTotal } from "../../lib/season-rows";
 import type { Follow, FollowSubject } from "./types";
 
@@ -241,4 +241,62 @@ export function nextSearchClock(instant: string): string {
 export function ownNextSearchAfter(follow: Pick<Follow, "nextSearchAt">, fire: string): number | null {
   const own = follow.nextSearchAt;
   return own != null && own * 1000 > new Date(fire).getTime() ? own : null;
+}
+
+/** The outcomes a follow's asks are counted under, in the order the line says them, with the word of each. */
+const ASK_OUTCOMES = [
+  ["foundNothing", "surfaces.ladder.foundNothing"],
+  ["allFiltered", "surfaces.ladder.allFiltered"],
+  ["inconclusive", "screens.acquisition.askInconclusive"],
+  ["notSearched", "screens.acquisition.askNotSearched"],
+] as const;
+
+/**
+ * What a follow's waiting wanted rows say, counted per outcome: « 18 demandes · rien trouvé ».
+ *
+ * A FACT ABOUT THE ASKS, never about the catalogue (row 633): a follow with no catalogue still says what its rows
+ * found, beside « Non vérifié ». One outcome is named once; several are counted apart.
+ *
+ * @param counts The server's `askCounts` of the follow.
+ * @returns The line, or null where no ask is counted.
+ */
+export function askLine(counts: NonNullable<Follow["askCounts"]>): string | null {
+  const present = ASK_OUTCOMES.map(([name, key]) => ({ count: counts[name], word: i18next.t(key, { count: counts[name] }) }))
+    .filter((outcome) => outcome.count > 0);
+  if (present.length === 0) return null;
+  const total = present.reduce((sum, outcome) => sum + outcome.count, 0);
+  const detail = present.length === 1
+    ? present[0].word
+    : present.map((outcome) => i18next.t("screens.acquisition.askCount", { count: outcome.count, outcome: outcome.word })).join(", ");
+  return `${i18next.t("screens.acquisition.asks", { count: total })} · ${detail}`;
+}
+
+/**
+ * When the follow is searched next, in a sentence: its own date where the pass that fires next skips it, the slot of
+ * that fire otherwise, or that none is scheduled.
+ *
+ * @param follow The follow, with the date the engine serves for its waiting rows.
+ * @param fire The scheduler's next fire as `nextSearch` carries it: null when none is scheduled, undefined while unread.
+ * @returns The sentence, or null while the schedule is unread.
+ */
+export function nextSearchSentence(follow: Pick<Follow, "nextSearchAt">, fire: string | null | undefined): string | null {
+  if (fire === undefined) return null;
+  if (!fire) return i18next.t("screens.acquisition.nextSearchNone");
+  const own = ownNextSearchAfter(follow, fire);
+  return own === null
+    ? i18next.t("screens.acquisition.nextSearch", { at: nextSearchClock(fire) })
+    : i18next.t("screens.acquisition.nextSearchOn", { day: dayOf(own) });
+}
+
+/**
+ * What a follow's asks say, with the next search when one is scheduled: « 18 demandes · rien trouvé. Prochaine recherche à 15 h 40. »
+ *
+ * @param follow The follow.
+ * @param fire The scheduler's next fire, as `nextSearchSentence` reads it.
+ * @returns The sentence, or null where the server counts no ask for the follow.
+ */
+export function askSentence(follow: Pick<Follow, "askCounts" | "nextSearchAt">, fire: string | null | undefined): string | null {
+  const line = follow.askCounts === undefined ? null : askLine(follow.askCounts);
+  if (line === null) return null;
+  return [`${line}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
 }

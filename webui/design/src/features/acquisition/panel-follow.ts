@@ -35,7 +35,7 @@ import { pauseOffer } from "./acquisition-settings";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
+import { STATUS_TONE, askSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 
@@ -205,6 +205,7 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   // server's next search, read as the follows' line reads it: none scheduled
   // when it is null, never derived from the cadence.
   const nextSearchAt = cache.held<AcquisitionStatus>(acquisitionStatusQuery.queryKey)?.nextSearch;
+  const asks = askSentence(follow, nextSearchAt);
   const taken = facts.toTake
     ? nextSearchAt
       ? translate("panels.follow.foundNextPassAt", { at: nextSearchClock(nextSearchAt) })
@@ -246,6 +247,8 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,
       facts.isFollowed && pause.note ? { type: "note", text: pause.note } : null,
       taken ? { type: "note", text: taken } : null,
+      // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, as its card says it (row 633).
+      facts.isFollowed && asks ? { type: "note", text: asks } : null,
       facts.origin ? { type: "note", text: facts.origin } : null,
       // A FILM'S VARIANT draws no seasons and no episodes, not even a note
       // saying it has none (operator, 09-29): it is acquired or it is not.

@@ -7,6 +7,7 @@
 // sooner of its waiting rows' own cadence dates (`app/acquisition/follows.py`).
 import { keyTitle } from "../../lib/arrival-slots";
 import { mockState } from "../state";
+import { askedFollows } from "./posed-asks";
 
 // One day, in epoch seconds.
 const DAY = 24 * 3600;
@@ -56,10 +57,10 @@ export function followNextSearchAt(title: string): number | undefined {
  * The layer schedules no search at rest (`nextSearch: null`); a posed row needs a fire to be skipped by, as the
  * staging's one is (row 611).
  *
- * @returns The ISO 8601 instant of the fire, or null when no search is posed.
+ * @returns The ISO 8601 instant of the fire, or null when no search is posed (nor a follow's rows counted, row 633).
  */
 export function servedNextFire(): string | null {
-  if ((posed.get(mockState())?.size ?? 0) === 0) return null;
+  if ((posed.get(mockState())?.size ?? 0) === 0 && askedFollows().length === 0) return null;
   const fire = new Date();
   fire.setDate(fire.getDate() + 1);
   fire.setHours(3, 40, 0, 0);

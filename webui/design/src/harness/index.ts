@@ -30,6 +30,7 @@ import { searchedNothingStates } from "./states/searched-nothing";
 import { searchFilteredStates } from "./states/search-filtered";
 import { triggerWaitStates } from "./states/trigger-wait";
 import { devLotsStates } from "./states/dev-lots";
+import { followAsksStates } from "./states/follow-asks";
 
 /**
  * Every named state, in the order `__states()` has always listed them.
@@ -69,6 +70,7 @@ function namedStates(): NamedState[] {
     ...signInStates(),
     ...creationStates(),
     ...devLotsStates(),
+    ...followAsksStates(),
   ];
 }
 

@@ -28,8 +28,8 @@ import {
   followYear,
   followStatusLabel,
   gridBadge,
-  nextSearchClock,
-  ownNextSearchAfter,
+  nextSearchSentence,
+  askSentence,
 } from "./follow-vocabulary";
 
 // The swipe action a follow that can be searched again reveals. It is a
@@ -91,19 +91,6 @@ export function FollowsTab(): ReactElement {
   const visible = orderFollows(followsInView(follows, String(state.filter ?? "")), followFilterInForce(state),
     followSortInForce(state));
 
-  // Read ONCE for the whole list: the scheduler's next slot, or none scheduled — a card whose own rows are not due
-  // by then says its own date instead (below).
-  const next = nextSearchAt ? nextSearchClock(nextSearchAt) : null;
-  const noNextSearch = nextSearchAt === null;
-  // The follow's own date where the pass that fires next skips it, the slot of the fire otherwise.
-  const nextSearchLine = (follow: Follow): string | null => {
-    if (!next || !nextSearchAt) return null;
-    const own = ownNextSearchAfter(follow, nextSearchAt);
-    return own === null
-      ? t("screens.acquisition.nextSearch", { at: next })
-      : t("screens.acquisition.nextSearchOn", { day: dayOf(own) });
-  };
-
   // THE HEADER PROMISES WHAT THE CARDS DO NOT DENY: the hours are the job's, served even where the schedules are
   // off, so the sentence follows the scheduler's next fire — none, and the search is stopped (row 615, finding 3).
   const cadenceLine = cadenceExpression === undefined || nextSearchAt === undefined ? null
@@ -134,17 +121,19 @@ export function FollowsTab(): ReactElement {
     ]
       .filter(Boolean)
       .join(" · "),
+    // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, whatever its status (row 633): a follow with no catalogue reads
+    // « Non vérifié » and still says what its rows found. A server that counts none leaves the older sentence.
     reason:
-      follow.status === "pending"
+      askSentence(follow, nextSearchAt)
+      ?? (follow.status === "pending"
         ? [
             outcomeSentence(follow, t),
             // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
-            nextSearchLine(follow),
-            noNextSearch ? t("screens.acquisition.nextSearchNone") : null,
+            nextSearchSentence(follow, nextSearchAt),
           ]
             .filter(Boolean)
             .join(" ")
-        : undefined,
+        : undefined),
     f: followFraction(follow) ?? undefined,
     // « NOUVEAU », the tag the card draws for a follow just made: the record
     // carried it and the row dropped it on the way (B-039), so nothing said
