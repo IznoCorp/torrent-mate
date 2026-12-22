@@ -2899,10 +2899,10 @@ export interface components {
             /** @description the account's name */
             name: string;
             /**
-             * @description `follow` when a follow of that account asked for it, `qbittorrent` when it was added directly in the download client `request`: asked once in the application, for one season of a series nobody follows — a one-off acquisition, never a follow.
+             * @description `follow` when a follow of that account asked for it, `qbittorrent` when it was added directly in the download client `request`: asked once in the application, for one season of a series nobody follows — a one-off acquisition, never a follow. `followRemoved`: the follow that asked for it was removed by its last requester, whose ask went with it — the name is then the owner's, who holds the row, not who asked; the interface says the follow was removed, never « suivi par ».
              * @enum {string}
              */
-            via: "follow" | "qbittorrent" | "request";
+            via: "follow" | "followRemoved" | "qbittorrent" | "request";
         };
         /** @description a staging directory the sort files a NON-MEDIA folder into, as the configuration declares it */
         StagingDestination: {
@@ -3331,10 +3331,10 @@ export interface components {
             id: string;
             name: string;
             /**
-             * @description where this account asked: `follow` (it follows the medium), `qbittorrent` (added directly in the download client) or `request` (asked once, for one season)
+             * @description where this account asked: `follow` (it follows the medium), `qbittorrent` (added directly in the download client), `request` (asked once, for one season) or `followRemoved` (the follow that asked was removed by its last requester: the account is the owner, who holds the row, not who asked)
              * @enum {string}
              */
-            via?: "follow" | "qbittorrent" | "request";
+            via?: "follow" | "followRemoved" | "qbittorrent" | "request";
         };
         /** @description ONE ACCOUNT OF THE ROSTER, as « Comptes » and the reassign chooser read it: its name, its mandatory e-mail, its ONE role (ruling 20), how it signs in, whether it may sign in at all, and — after its link demoted it — the role it held before. */
         AccountSummary: {

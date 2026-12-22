@@ -2349,6 +2349,7 @@
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
         "follow": "suivi par {{name}}",
+        "followRemoved": "suivi retiré",
         "asked": "demandé par {{name}}",
         "request": "demandé par {{name}}, pour cette saison",
         "requestOfSeason": "demandé par {{name}}, pour la saison {{season}}",

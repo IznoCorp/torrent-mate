@@ -144,6 +144,8 @@ class RequesterVia(StrEnum):
     FOLLOW = "follow"
     REQUEST = "request"
     QBITTORRENT = "qbittorrent"
+    #: A follow its last requester left: who asked is gone with it, the owner only holds the row (row 627).
+    FOLLOW_REMOVED = "followRemoved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +189,7 @@ class Acquisition:
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
         poster: Its follow's poster, ``None`` when none is known.
+        dispatched: Whether the provenance of its grabbed torrent says the release was filed (row 627).
     """
 
     wanted_id: int
@@ -208,6 +211,7 @@ class Acquisition:
     trigger: str | None = None
     absorbed_by: int | None = None
     poster: str | None = None
+    dispatched: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1207,13 +1211,14 @@ class CardReads:
                 arrivals.append(card)
                 stopped.update(_outage_of(tunnel))
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        filed = {tunnel.wanted_id for tunnel in tunnels if tunnel.state is TunnelState.DONE}
         buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
         held: Counter[str] = Counter()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
             bucket = _bucket_of(acquisition)
-            if bucket is None and self._holds_a_live_fallback(acquisition):
+            if bucket is None and acquisition.wanted_id not in filed and self._holds_a_live_fallback(acquisition):
                 bucket = _Bucket.IN_FLIGHT
             if acquisition.wanted_id in carried or bucket is None:
                 continue
@@ -1241,16 +1246,20 @@ class CardReads:
         """Say whether a season fallen back to its episodes still holds a torrent the client has (row 588).
 
         The row is at its end, its torrent is not: until the client lets it go, the acquisition is
-        still on its way and « En cours » lists it, where no screen did.
+        still on its way and « En cours » lists it, where no screen did. That is a season the cutoff
+        fell back to its episodes while its pack was still coming: a pack already filed (its
+        provenance dispatched, or a tunnel of the row at ``done``, which the caller rules out) only
+        seeds, and is not on its way (row 627).
 
         Args:
             acquisition: The acquisition.
 
         Returns:
-            Whether it is a ``fallback_episodes`` row whose grabbed torrent the client holds.
+            Whether it is a ``fallback_episodes`` row, its pack not filed, whose grabbed torrent the client holds.
         """
         return (
             acquisition.status == _FALLBACK
+            and not acquisition.dispatched
             and acquisition.grabbed_hash is not None
             and self._downloads.download(acquisition.grabbed_hash) is not None
         )

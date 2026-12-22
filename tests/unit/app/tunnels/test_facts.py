@@ -236,6 +236,54 @@ class TestAcquisition:
         assert acquisition.requesters == (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW),)
         assert (acquisition.grabbed_at, acquisition.release_name) == (None, None)
 
+    def test_a_removed_follow_left_by_its_last_requester_is_not_the_owner_s_follow(self, test_config: Config) -> None:
+        """Row 627: the leave deleted every requester row; the card says the follow was removed, not « suivi par »."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="season",
+                    status="fallback_episodes",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=1,
+                )
+            )
+            store.follow.mark_removed(followed, now=30)
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.requesters == (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW_REMOVED),)
+
+    def test_a_grab_whose_provenance_was_dispatched_says_it_was_filed(self, test_config: Config) -> None:
+        """Row 627: the provenance's dispatch is what tells a filed pack from one still on its way."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = []
+            for season, info_hash in ((1, "1" * 40), (2, "2" * 40)):
+                wanted = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="season",
+                        status="grabbed",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=season,
+                    )
+                )
+                store.wanted.mark_grabbed(wanted, info_hash)
+                store.provenance.upsert_grab(
+                    info_hash, followed_id=followed, media_ref=MediaRef(tvdb_id=81189), kind="season", grabbed_at=30
+                )
+                ids.append(wanted)
+            store.provenance.set_dispatch("1" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
+
+        facts = _facts(test_config)
+
+        assert [facts.acquisition(wanted).dispatched for wanted in ids] == [True, False]  # type: ignore[union-attr]
+
     def test_an_absent_row_is_none(self, test_config: Config) -> None:
         """No such wanted row: ``None``."""
         assert _facts(test_config).acquisition(999) is None

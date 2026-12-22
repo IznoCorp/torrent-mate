@@ -305,7 +305,7 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
 const ASKED = "asked";
 
 // What the answer's own `via` on each requester is read against.
-const KNOWN_VIA = new Set(["follow", "qbittorrent", "request"]);
+const KNOWN_VIA = new Set(["follow", "followRemoved", "qbittorrent", "request"]);
 
 /**
  * The line saying where an acquisition came from — ONE composition, read by its

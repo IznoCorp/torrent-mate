@@ -1110,6 +1110,38 @@ def test_a_season_fallen_back_to_episodes_is_in_flight_while_the_client_holds_it
     assert _rung(held.ladder, LadderRung.DOWNLOADING).state is StageState.DONE
 
 
+def test_a_season_fallen_back_to_episodes_is_not_in_flight_once_its_pack_was_filed(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Row 627: a filed season whose torrent still seeds is not « En vol » (wanted 219's shape, Chernobyl S01).
+
+    Row 588's lift is for a season the cutoff fell back to its episodes while its pack is still in the
+    client, nothing filed of it: that row stays in flight. One whose tunnel reached ``done``, or whose
+    provenance says the pack was dispatched (a row no tunnel ever carried), is in the library: its
+    seeding torrent is not an acquisition on its way.
+    """
+    season = {"kind": TunnelKind.SEASON, "status": "fallback_episodes", "season": 1, "episode": None}
+    acquisitions.add(_acquisition(219, ALICE, grabbed_hash="1" * 40, **season))
+    acquisitions.add(_acquisition(220, ALICE, grabbed_hash="2" * 40, dispatched=True, **season))
+    acquisitions.add(_acquisition(221, ALICE, grabbed_hash="3" * 40, **season))
+    repository.save(
+        _tunnel(
+            "t-filed",
+            info_hash="1" * 40,
+            wanted_id=219,
+            kind=TunnelKind.SEASON,
+            season=1,
+            episode=None,
+            rungs=_passed(*Rung),
+            state=TunnelState.DONE,
+        )
+    )
+    for info_hash in ("1" * 40, "2" * 40, "3" * 40):
+        downloads.torrents[info_hash] = Download(progress=1.0)
+
+    assert [card.wanted_id for card in reads.queue(_actor(ALICE)).in_flight] == [221]
+
+
 def test_an_acquisition_with_a_tunnel_is_carried_by_its_tunnels_card(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

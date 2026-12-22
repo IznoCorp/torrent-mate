@@ -30,6 +30,13 @@ describe("originLine", () => {
     })).toBe("suivi par Iznogoud");
   });
 
+  it("says a follow its last requester removed was removed, never followed by the owner who holds it (row 627)", () => {
+    expect(originLine({
+      requester: { name: "Iznogoud", via: "followRemoved" },
+      requesters: [{ id: "o", name: "Iznogoud", via: "followRemoved" }],
+    })).toBe("suivi retiré"); // french-ok: the rendered line the test asserts, from fr.json's words
+  });
+
   it("groups the names that share a via", () => {
     expect(originLine({
       requesters: [
