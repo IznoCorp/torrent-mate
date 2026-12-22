@@ -25,7 +25,7 @@
 import { asMediaKind, heldIdentity, mediaReadPath, providerAddress } from "../../lib/held-identity";
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
-import { HELD, send } from "../../lib/query-client";
+import { HELD, read, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, screens, toast } from "../../lib/shell-doors";
 import { popover } from "../../app/popover-host";
@@ -46,11 +46,37 @@ type MediaRescrape = {
    again, and it is answered with silence rather than with a refusal. */
 const inFlight = new Set<string>();
 
+/** The state the pipeline is in when nothing runs: an ask is then taken at once. */
+const IDLE = "idle";
+
+/**
+ * Whether a pipeline works at this moment, read BEFORE the ask.
+ *
+ * THE SERVER'S `queued` CANNOT SAY IT. A fresh ask is always « queued » for the
+ * instant before the supervisor admits it, idle machine or not, so the sentence
+ * « en file — pipeline en cours » was drawn over a re-scrape that started at
+ * once and ended two seconds later. Read AFTER the ask, the state is the ask's
+ * own (its request is queued, then running), so only the state before it is the
+ * machine's.
+ *
+ * Returns:
+ *     `true` when something runs, `false` when the pipeline is idle, `null` when
+ *     the state cannot be read — which asserts nothing and keeps the answer's word.
+ */
+async function pipelineWorks(): Promise<boolean | null> {
+  try {
+    const status = await read<{ state?: string }>("/api/v1/pipeline/status");
+    return typeof status.state === "string" ? status.state !== IDLE : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Asks the providers for one medium's metadata again.
  *
  * WHAT IT SAYS COMES FROM WHAT CAME BACK, never from what was hoped for. An ask
- * that arrives while the machine is working is QUEUED — DOIT-4's own words, « en
+ * that arrives while a pipeline works is QUEUED — DOIT-4's own words, « en
  * file — pipeline en cours », never « occupé » — and an ask that starts now says
  * so. Offline is neither: `send` answers `HELD` when the mutation waits for a
  * network that is not there, and the interface says it is held.
@@ -81,14 +107,18 @@ async function rescrapeMedia(client: QueryClient, title: string): Promise<void> 
   if (inFlight.has(address)) return;
   inFlight.add(address);
   try {
+    const working = await pipelineWorks();
     const answered = await send<MediaRescrape>("POST", address);
     if (answered === HELD) {
       toast?.show({ message: say("rescrapeHeld", { title }) });
       return;
     }
     const outcome = answered as MediaRescrape | undefined;
+    // « EN FILE » ONLY BEHIND A PIPELINE THAT REALLY RUNS: DOIT-4's sentence is
+    // about waiting on the machine. An idle machine takes the ask at once.
+    const waiting = outcome?.queued === true && working !== false;
     toast?.show({
-      message: say(outcome?.queued ? "rescrapeQueued" : "rescrapeAsked", { title }),
+      message: say(waiting ? "rescrapeQueued" : "rescrapeAsked", { title }),
     });
     // THE SHEET, AND THE SHEET ALONE. The seasons read at the same address is a
     // different key and the act moves nothing in it; refetching it would be a
