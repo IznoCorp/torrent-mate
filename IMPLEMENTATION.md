@@ -14,8 +14,9 @@ switchover (K9 P21).
 ## 2. What `develop` holds beyond production
 
 `develop` (`bf159e854`, version `0.98.224`) = `main` = `staging` (the preprod serves it): v0 deleted, the
-v1 frontend (`webui/design/`) and the v1 backend, 623 commits ahead of `prod`, 5 of `prod`'s not yet on
-`develop`. The computed register (`docs/reference/frontend-backend-demands-v1.md`, checked in CI):
+v1 frontend (`webui/design/`) and the v1 backend, 623 commits ahead of `prod`. `prod`'s five hotfix
+commits beyond `develop` (`torrent-mate#1306`, `#1314`, `#1318`, `#1319`, `#1320`) are all backported by hand
+into `develop` (`torrent-mate#1307`, `#1315`, `#1321`, `#1323`): nothing is owed. The computed register (`docs/reference/frontend-backend-demands-v1.md`, checked in CI):
 **120 operations required, 120 served, 0 missing**; 3 served values still empty (§ 4 below).
 
 ## 3. The lots
