@@ -534,6 +534,7 @@ _CAUSE_NOT_FOUND: Final = "not_found"
 
 #: The wanted statuses with no card: the row is at its end, or its season's episodes carry it.
 _ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
+_FALLBACK: Final = "fallback_episodes"
 _SEARCHING: Final = "searching"
 _GRABBED: Final = "grabbed"
 _ABSORBED: Final = "absorbed"
@@ -1175,6 +1176,8 @@ class CardReads:
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
             bucket = _bucket_of(acquisition)
+            if bucket is None and self._holds_a_live_fallback(acquisition):
+                bucket = _Bucket.IN_FLIGHT
             if acquisition.wanted_id in carried or bucket is None:
                 continue
             card = self._acquisition_card(acquisition, tunnels, down)
@@ -1195,6 +1198,24 @@ class CardReads:
                 for one in down
                 if held[one.tracker] or stopped[one.tracker] or seen_all
             ),
+        )
+
+    def _holds_a_live_fallback(self, acquisition: Acquisition) -> bool:
+        """Say whether a season fallen back to its episodes still holds a torrent the client has (row 588).
+
+        The row is at its end, its torrent is not: until the client lets it go, the acquisition is
+        still on its way and « En cours » lists it, where no screen did.
+
+        Args:
+            acquisition: The acquisition.
+
+        Returns:
+            Whether it is a ``fallback_episodes`` row whose grabbed torrent the client holds.
+        """
+        return (
+            acquisition.status == _FALLBACK
+            and acquisition.grabbed_hash is not None
+            and self._downloads.download(acquisition.grabbed_hash) is not None
         )
 
     @requires("readJourney")
@@ -1727,7 +1748,7 @@ class CardReads:
         Returns:
             The ladder, « arrivé » and after not reached.
         """
-        grabbed = acquisition.status == _GRABBED
+        grabbed = acquisition.status in (_GRABBED, _FALLBACK)  # a fallen-back season still holds its pack
         holding = _held_by(acquisition, down)
         if acquisition.status == _SEARCHING:
             searched = Stage(LadderRung.SEARCHED, StageState.NOW)

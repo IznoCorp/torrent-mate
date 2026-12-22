@@ -31,6 +31,10 @@ when the tunnel still holds the very block that was probed (``TunnelService.lift
 that fails keeps its blocks; a block whose details name nothing to probe is kept, never resumed
 blind. A block waiting on a judgement (``resumes`` hand) is never probed.
 
+A block waiting on a judgement about a folder (a decision on the staged folder, a Plex match on the filed one)
+is never run again by itself: when the folder left a mounted volume (a staging purged, a medium deleted from the
+library) nothing is left to judge, and the watch closes the tunnel ``files_absent`` (``gone``).
+
 Each cycle also asks the run of the tunnels waiting inside their Plex check (DESIGN § 2.11), through
 ``TunnelService.recheck``, which asks nothing while a request of the tunnel is open.
 """
@@ -43,7 +47,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Final, Protocol
 
-from personalscraper.app.tunnels.closures import carries_its_medium
+from personalscraper.app.tunnels.closures import carries_its_medium, held_folder
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Tunnel, TunnelId
 from personalscraper.logger import get_logger
 
@@ -195,6 +199,7 @@ class LiftWatch:
         resume: Callable[[Tunnel], object | None],
         recheck: Callable[[Tunnel], object | None] | None = None,
         vanish: Callable[[Tunnel], object] | None = None,
+        gone: Callable[[Tunnel], object] | None = None,
     ) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
@@ -207,11 +212,14 @@ class LiftWatch:
             vanish: Ends one tunnel blocked by hand whose torrent left the client:
                 ``VanishedTunnels.torrent_removed`` with the library's ownership; ``None`` reads no
                 such torrent.
+            gone: Closes one tunnel blocked by hand whose folder left a mounted volume
+                (``VanishedTunnels.folder_gone``); ``None`` reads no such folder.
         """
         self._tunnels = tunnels
         self._resume = resume
         self._recheck = recheck
         self._vanish = vanish
+        self._gone = gone
 
     def tick(self, probes: LiftProbes, now: int) -> list[TunnelId]:
         """Probe each cause once and resume every tunnel a lifted cause held.
@@ -242,6 +250,7 @@ class LiftWatch:
             if self._resumed(tunnel, now):
                 resumed.append(tunnel.id)
         self._end_vanished(probes)
+        self._end_gone()
         self._recheck_waiting()
         return resumed
 
@@ -273,6 +282,18 @@ class LiftWatch:
                 self._vanish(tunnel)
             except Exception:  # one tunnel moved meanwhile: the others gone are still ended
                 log.warning("tunnel.vanish_failed", tunnel_id=tunnel.id, exc_info=True)
+
+    def _end_gone(self) -> None:
+        """Close each tunnel blocked by hand on a folder that is gone; a refusal is logged, the others go on."""
+        if self._gone is None:
+            return
+        for tunnel in self._tunnels.blocked_by_hand():
+            if held_folder(tunnel) is None:
+                continue
+            try:
+                self._gone(tunnel)
+            except Exception:  # one tunnel moved meanwhile: the others gone are still closed
+                log.warning("tunnel.folder_gone_failed", tunnel_id=tunnel.id, exc_info=True)
 
     def _recheck_waiting(self) -> None:
         """Ask the run of each tunnel waiting inside its Plex check; a refusal is logged, the others go on."""

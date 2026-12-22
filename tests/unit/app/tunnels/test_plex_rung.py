@@ -9,6 +9,7 @@ operator confirms the match, or corrects it with the identity held.
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,10 +25,12 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RequestState, Settlement, TunnelAction
+from personalscraper.app.tunnels.blocks import RungBlocked
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelDone, TunnelProgressed, TunnelResumed
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.model import (
     BlockReason,
+    ClosureReason,
     IllegalMove,
     MediumFiled,
     Resumes,
@@ -425,6 +428,34 @@ def test_a_tunnel_that_does_not_know_its_filed_folder_is_a_step_error(world: _Wo
 
     with pytest.raises(Exception, match="filed folder"):
         rung(tunnel, None)
+
+
+def test_a_filed_folder_deleted_since_closes_the_tunnel(world: _World) -> None:
+    """Row 588 (I-10): the filed medium left the library before its check: closed ``files_absent``, no block."""
+    shutil.rmtree(world.folder)
+
+    assert world.run() is TunnelRunOutcome.CLOSED
+
+    tunnel = world.tunnel()
+    assert (tunnel.state, tunnel.closure_reason, tunnel.block_reason) == (
+        TunnelState.CLOSED,
+        ClosureReason.FILES_ABSENT,
+        None,
+    )
+    assert world.plex.refreshed == []
+
+
+def test_a_filed_folder_on_an_unmounted_volume_waits_for_the_remount(world: _World) -> None:
+    """The volume gone, the folder is not deleted: ``content_missing``, lifted on its own at the remount."""
+    shutil.rmtree(world.folder)
+    world.folder = Path("/Volumes/Gone/films") / world.folder.name
+    rung = PlexMatchRung(world.plex, clock=world.clock, mounted=lambda volume: False)
+    tunnel = Tunnel(id=_ID, created_at=900, updated_at=900, filed_path=str(world.folder))
+
+    with pytest.raises(RungBlocked) as blocked:
+        rung(tunnel, None)
+
+    assert blocked.value.reason is BlockReason.CONTENT_MISSING
 
 
 def test_plex_unreachable_blocks_on_a_cause_that_lifts(world: _World) -> None:

@@ -977,6 +977,32 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     assert _rung(never_searched.ladder, LadderRung.SEARCHED).state is StageState.PENDING
 
 
+def test_a_season_fallen_back_to_episodes_is_in_flight_while_the_client_holds_its_torrent(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Row 588: a ``fallback_episodes`` row whose torrent the client still holds is on no screen no more.
+
+    The row is at its end, but its torrent is not: « En cours » lists it while it lives, and no
+    longer once the client lets it go.
+    """
+    acquisitions.add(
+        _acquisition(1, ALICE, kind=TunnelKind.SEASON, status="fallback_episodes", episode=None, grabbed_hash="e" * 40)
+    )
+    acquisitions.add(
+        _acquisition(2, ALICE, kind=TunnelKind.SEASON, status="fallback_episodes", episode=None, grabbed_hash="f" * 40)
+    )
+    acquisitions.add(_acquisition(3, ALICE, status="fallback_episodes", grabbed_hash=None, grabbed_at=None))
+    downloads.torrents["e" * 40] = Download(progress=1.0)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert [card.wanted_id for card in queue.in_flight] == [1]
+    assert (queue.takeable, queue.blocked) == ((), ())
+    held = _only(queue.in_flight)
+    assert _rung(held.ladder, LadderRung.GRABBED).state is StageState.DONE
+    assert _rung(held.ladder, LadderRung.DOWNLOADING).state is StageState.DONE
+
+
 def test_an_acquisition_with_a_tunnel_is_carried_by_its_tunnels_card(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

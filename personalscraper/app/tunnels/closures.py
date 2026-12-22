@@ -38,9 +38,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone, identity_of
-from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelState
 from personalscraper.app.tunnels.steps import TunnelStore, tunnel_lock_key
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
@@ -49,9 +51,12 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["TunnelsByHash", "VanishedTunnels", "carries_its_medium", "library_owns"]
+__all__ = ["TunnelsByHash", "VanishedTunnels", "carries_its_medium", "held_folder", "library_owns"]
 
 log = get_logger("app.tunnels.closures")
+
+#: The blocks at the Plex rung that wait on a person: the filed folder they judge may be deleted meanwhile.
+_PLEX_JUDGEMENTS = frozenset({BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR})
 
 
 class TunnelsByHash(TunnelStore, Protocol):
@@ -79,6 +84,27 @@ def carries_its_medium(tunnel: Tunnel) -> bool:
         Whether its ingest brought the medium into the staging.
     """
     return tunnel.staging_path is not None or tunnel.filed
+
+
+def held_folder(tunnel: Tunnel) -> str | None:
+    """The folder a tunnel blocked by hand waits on a person to judge, when its block is about one.
+
+    A tunnel waiting on a decision (``identity_pending``) holds the folder it scrapes: its filed one once
+    filed, else its staged one. One blocked at its Plex check holds the folder it filed.
+
+    Args:
+        tunnel: A tunnel.
+
+    Returns:
+        The folder; ``None`` for a tunnel not blocked, or blocked on a judgement not about a folder.
+    """
+    if tunnel.state is not TunnelState.BLOCKED:
+        return None
+    if tunnel.block_reason is BlockReason.IDENTITY_PENDING:
+        return tunnel.filed_path if tunnel.filed else tunnel.staging_path
+    if tunnel.rung is Rung.PLEX and tunnel.block_reason in _PLEX_JUDGEMENTS:
+        return tunnel.filed_path
+    return None
 
 
 def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool:
@@ -120,6 +146,7 @@ class VanishedTunnels:
         event_bus: EventBus,
         writer_running: Callable[[], bool],
         clock: Callable[[], float] = time.time,
+        mounted: Callable[[str], bool] = is_mounted,
     ) -> None:
         """Hold what a closure needs.
 
@@ -131,12 +158,14 @@ class VanishedTunnels:
                 closed while one is. Required: a port built without one would read « no writer ».
                 :meth:`for_environment` reads the environment's.
             clock: The epoch clock.
+            mounted: Whether a volume is mounted: a folder missing from one that is not is out of sight.
         """
         self._tunnels = tunnels
         self._data_dir = data_dir
         self._writer_running = writer_running
         self._bus = event_bus
         self._clock = clock
+        self._mounted = mounted
 
     @classmethod
     @contextmanager
@@ -212,6 +241,55 @@ class VanishedTunnels:
             return False
         finally:
             release_tunnel_lock(lock)
+
+    def folder_gone(self, tunnel: Tunnel) -> bool:
+        """Close a tunnel blocked by hand on a folder that left a volume still mounted (``files_absent``).
+
+        Nothing is left to judge: a decision superseded with its staged folder has nothing to answer, a
+        Plex check of a medium deleted from the library has nothing to verify. A tunnel whose execution
+        runs, whose block moved meanwhile, whose folder is back or whose volume is not mounted is left
+        as it is.
+
+        Args:
+            tunnel: The tunnel, as read blocked.
+
+        Returns:
+            Whether it was closed.
+        """
+        if not self._gone(tunnel):
+            return False
+        locks_dir = tunnel_locks_dir_for(self._data_dir)
+        lock = acquire_tunnel_lock(tunnel_lock_key(tunnel.id), self._writer_running, locks_dir)
+        if lock is None:
+            log.info("tunnel.folder_gone_while_running", tunnel_id=tunnel.id)
+            return False
+        try:
+            # Read again under the lock: an execution that ended meanwhile may have moved it.
+            current = self._tunnels.get(tunnel.id)
+            if current is None or not self._gone(current):
+                return False
+            current.close(ClosureReason.FILES_ABSENT, None, int(self._clock()))
+            self._tunnels.save(current)
+            log.info("tunnel.folder_gone", tunnel_id=current.id, folder=held_folder(tunnel))
+            self._bus.emit(TunnelClosed(**identity_of(current), reason=ClosureReason.FILES_ABSENT))
+            return True
+        finally:
+            release_tunnel_lock(lock)
+
+    def _gone(self, tunnel: Tunnel) -> bool:
+        """Say whether the folder a blocked tunnel holds is gone from a volume that is mounted.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Whether it is.
+        """
+        folder = held_folder(tunnel)
+        if folder is None or not Path(folder).is_absolute() or Path(folder).exists():
+            return False  # a relative path names nothing this process can look for
+        volume = volume_of(folder)
+        return volume is None or self._mounted(volume)
 
     def files_absent(self, info_hash: str) -> bool:
         """Say whether a torrent the client still holds lost its files: its tunnel closed ``files_absent``.

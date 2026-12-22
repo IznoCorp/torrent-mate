@@ -12,7 +12,11 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - Plex does not know the folder yet: the tunnel waits on the rung
   (:class:`~personalscraper.app.tunnels.steps.RungWaiting`), asked again by the lift watch, for
   :data:`PLEX_WAIT_S` from its entry; then ``plex_match``;
-- Plex does not answer: ``plex_unreachable``, which lifts on its own.
+- Plex does not answer: ``plex_unreachable``, which lifts on its own;
+- the filed folder is gone (the medium was deleted from the library before the check): the tunnel
+  closes ``files_absent`` — nothing is left to verify, and a refusal there would leave a card asking
+  the operator to resolve a medium no longer held; the folder's volume unmounted is the
+  ``content_missing`` block instead, which lifts at the remount.
 
 Plex applies a match late: after a ``plex_match`` block was lifted (a correction, or a relaunch by
 hand), a disagreement waits the same bound before it blocks again, whatever ``plex_unreachable``
@@ -31,9 +35,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
-from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused
-from personalscraper.app.tunnels.model import BlockDetails, BlockReason, Tunnel
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
+from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
 from personalscraper.app.tunnels.steps import RungWaiting
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
 from personalscraper.maintenance.plex_guard import (
@@ -186,15 +191,23 @@ def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]
 class PlexMatchRung:
     """The kernel of the Plex rung: the filed folder scanned, then Plex's match compared."""
 
-    def __init__(self, client: PlexClient, *, clock: Callable[[], float] = time.time) -> None:
-        """Hold the Plex client and the clock the wait is read on.
+    def __init__(
+        self,
+        client: PlexClient,
+        *,
+        clock: Callable[[], float] = time.time,
+        mounted: Callable[[str], bool] = is_mounted,
+    ) -> None:
+        """Hold the Plex client, the clock the wait is read on and the volumes' mount check.
 
         Args:
             client: The Plex client; a fresh one, whose section listing is not stale.
             clock: The epoch clock, the rung runner's.
+            mounted: Whether a volume is mounted: a folder missing from one that is not is waited for.
         """
         self._client = client
         self._clock = clock
+        self._mounted = mounted
 
     def __call__(self, tunnel: Tunnel, medium: Path | None) -> None:
         """Compare Plex's match on the tunnel's filed folder with the identity its NFO names.
@@ -211,11 +224,22 @@ class PlexMatchRung:
                 within the bound.
             RungBlocked: ``plex_match`` — a disagreement, or the folder unknown past the bound —
                 or ``plex_unreachable``.
+            RungBlocked: ``content_missing`` when the filed folder's volume is not mounted.
+            RungVanished: ``files_absent`` when the filed folder is gone from a volume that is there.
             RungRefused: No filed folder recorded, or its NFO names no id to compare.
         """
         if tunnel.filed_path is None:
             raise RungRefused("the tunnel has no filed folder to check in Plex")
         folder = Path(tunnel.filed_path)
+        if not folder.exists():
+            volume = volume_of(str(folder))
+            if volume is not None and not self._mounted(volume):
+                raise RungBlocked(
+                    BlockReason.CONTENT_MISSING,
+                    {"path": str(folder), "volume": volume},
+                    f"the filed folder's volume is not mounted: {volume}",
+                )
+            raise RungVanished(ClosureReason.FILES_ABSENT, f"the filed folder is gone: {folder}")
         held = _held(folder)
         self._client.refresh(folder)  # fail-soft: a Plex that does not answer shows in the comparison
         finding = _compare(self._client, folder, held)

@@ -194,6 +194,30 @@ class TestAcquisition:
 
         assert listed == sorted([ids["pending"], ids["available"]])
 
+    def test_a_season_fallen_back_to_episodes_is_open_while_it_holds_a_torrent(self, test_config: Config) -> None:
+        """Row 588: a ``fallback_episodes`` row is at its end, save the torrent it still holds."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = {
+                name: store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="season",
+                        status="fallback_episodes",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=number,
+                    )
+                )
+                for number, name in enumerate(("holding", "empty"), start=1)
+            }
+            store.wanted.mark_grabbed(ids["holding"], _HASH)
+            store.wanted.set_status(ids["holding"], "fallback_episodes")
+
+        listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
+
+        assert listed == [ids["holding"]]
+
     def test_a_removed_follow_s_rows_are_left_out_save_the_one_holding_a_torrent(self, test_config: Config) -> None:
         """The pause gate never takes a removed follow's rows again; a torrent already taken is still on its way."""
         with _store(test_config) as store:

@@ -892,3 +892,88 @@ def test_a_failing_read_of_the_client_closes_no_hand_block(store: AppStore, tmp_
 
     assert probes.count("held") == 1
     assert _state(store, "orphan") is TunnelState.BLOCKED
+
+
+def _gone_watch(store: AppStore, data_dir: Path, *, mounted: bool = True) -> LiftWatch:
+    """The lift watch with the closure of a tunnel whose folder is gone: the supervisor's wiring.
+
+    Args:
+        store: The store.
+        data_dir: The pipeline data directory (the tunnel locks under it).
+        mounted: Whether every volume is mounted.
+
+    Returns:
+        The watch.
+    """
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
+    vanished = VanishedTunnels(
+        tunnels=store.tunnels,
+        data_dir=data_dir,
+        event_bus=EventBus(),
+        clock=lambda: float(_NOW),
+        writer_running=lambda: False,
+        mounted=lambda volume: mounted,
+    )
+    return LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel), gone=vanished.folder_gone)
+
+
+def _identity_pending(store: AppStore, tunnel_id: str, folder: Path | str) -> None:
+    """Store a tunnel waiting on a decision for the folder it holds in the staging.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+        folder: Its staged folder.
+    """
+    tunnel = _blocked(store, tunnel_id, BlockReason.IDENTITY_PENDING, rung=Rung.SCRAPE)
+    tunnel.staging_path = str(folder)
+    store.tunnels.save(tunnel)
+
+
+def test_an_identity_pending_tunnel_whose_folder_is_gone_closes_files_absent(store: AppStore, tmp_path: Path) -> None:
+    """Row 588 (I-15): the decision was superseded with its folder; nobody can answer it, the tunnel closes.
+
+    The folder still there keeps its block, for the person to decide.
+    """
+    (tmp_path / "kept").mkdir()
+    _identity_pending(store, "gone", tmp_path / "left")
+    _identity_pending(store, "kept", tmp_path / "kept")
+
+    assert _gone_watch(store, tmp_path).tick(_Probes(), _NOW) == []
+
+    assert _state(store, "gone") is TunnelState.CLOSED
+    assert _closure(store, "gone") is ClosureReason.FILES_ABSENT
+    assert _state(store, "kept") is TunnelState.BLOCKED
+
+
+@pytest.mark.parametrize("reason", [BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR])
+def test_a_tunnel_blocked_at_plex_whose_filed_folder_is_gone_closes_files_absent(
+    store: AppStore, tmp_path: Path, reason: BlockReason
+) -> None:
+    """Row 588 (I-10): a medium deleted from the library after its tunnel blocked at Plex: closed, never re-run."""
+    tunnel = _blocked(store, "filed", reason, rung=Rung.PLEX)
+    tunnel.filed_path = str(tmp_path / "deleted")
+    store.tunnels.save(tunnel)
+
+    _gone_watch(store, tmp_path).tick(_Probes(), _NOW)
+
+    assert _state(store, "filed") is TunnelState.CLOSED
+    assert _closure(store, "filed") is ClosureReason.FILES_ABSENT
+
+
+def test_a_folder_on_an_unmounted_volume_is_not_gone(store: AppStore, tmp_path: Path) -> None:
+    """The volume absent, the folder is only out of sight: the block stays."""
+    _identity_pending(store, "away", "/Volumes/Away/staging/Film (2001)")
+
+    _gone_watch(store, tmp_path, mounted=False).tick(_Probes(), _NOW)
+
+    assert _state(store, "away") is TunnelState.BLOCKED
+
+
+def test_a_folder_named_by_a_relative_path_is_never_read_gone(store: AppStore, tmp_path: Path) -> None:
+    """A relative path is looked for from nowhere in particular: the block stays."""
+    _identity_pending(store, "relative", "complete/Staged.Release")
+
+    _gone_watch(store, tmp_path).tick(_Probes(), _NOW)
+
+    assert _state(store, "relative") is TunnelState.BLOCKED

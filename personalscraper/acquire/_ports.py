@@ -193,6 +193,10 @@ class WantedSubStore(Protocol):
         """Return all ``wanted`` rows with ``status='grabbed'`` (downloads read-model)."""
         ...
 
+    def list_fallback_episodes(self) -> list[WantedItem]:
+        """Return all ``wanted`` rows with ``status='fallback_episodes'``, ordered by id."""
+        ...
+
     def list_searching(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='searching'`` — NO age threshold.
 
