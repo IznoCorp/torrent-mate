@@ -200,6 +200,7 @@ class LiftWatch:
         recheck: Callable[[Tunnel], object | None] | None = None,
         vanish: Callable[[Tunnel], object] | None = None,
         gone: Callable[[Tunnel], object] | None = None,
+        sweep: Callable[[], object] | None = None,
     ) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
@@ -214,12 +215,15 @@ class LiftWatch:
                 such torrent.
             gone: Closes one tunnel blocked by hand whose folder left a mounted volume
                 (``VanishedTunnels.folder_gone``); ``None`` reads no such folder.
+            sweep: Supersedes the decisions pending on a folder that is gone
+                (``DecisionWriter.mark_superseded_orphans``); ``None`` sweeps none.
         """
         self._tunnels = tunnels
         self._resume = resume
         self._recheck = recheck
         self._vanish = vanish
         self._gone = gone
+        self._sweep = sweep
 
     def tick(self, probes: LiftProbes, now: int) -> list[TunnelId]:
         """Probe each cause once and resume every tunnel a lifted cause held.
@@ -251,6 +255,7 @@ class LiftWatch:
                 resumed.append(tunnel.id)
         self._end_vanished(probes)
         self._end_gone()
+        self._sweep_decisions()
         self._recheck_waiting()
         return resumed
 
@@ -294,6 +299,18 @@ class LiftWatch:
                 self._gone(tunnel)
             except Exception:  # one tunnel moved meanwhile: the others gone are still closed
                 log.warning("tunnel.folder_gone_failed", tunnel_id=tunnel.id, exc_info=True)
+
+    def _sweep_decisions(self) -> None:
+        """Supersede the decisions pending on a folder gone, which only a scrape swept: none is run for a folder gone.
+
+        A failure is logged and leaves the cycle whole.
+        """
+        if self._sweep is None:
+            return
+        try:
+            self._sweep()
+        except Exception:  # the queue is the scraper's: a locked one is swept at the next cycle
+            log.warning("tunnel.decision_sweep_failed", exc_info=True)
 
     def _recheck_waiting(self) -> None:
         """Ask the run of each tunnel waiting inside its Plex check; a refusal is logged, the others go on."""

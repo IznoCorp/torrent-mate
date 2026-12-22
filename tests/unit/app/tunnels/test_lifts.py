@@ -977,3 +977,21 @@ def test_a_folder_named_by_a_relative_path_is_never_read_gone(store: AppStore, t
     _gone_watch(store, tmp_path).tick(_Probes(), _NOW)
 
     assert _state(store, "relative") is TunnelState.BLOCKED
+
+
+def test_the_tick_sweeps_the_decisions_whose_folder_is_gone(store: AppStore) -> None:
+    """Row 588: a decision pending on a folder that left staging is superseded by the watch, not only by a scrape.
+
+    A failing sweep is logged and leaves the cycle whole.
+    """
+    swept: list[int] = []
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
+    watch = LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel), sweep=lambda: swept.append(1))
+
+    assert watch.tick(_Probes(), _NOW) == []
+    assert swept == [1]
+
+    def failing() -> None:
+        raise RuntimeError("the queue is locked")
+
+    LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel), sweep=failing).tick(_Probes(), _NOW)
