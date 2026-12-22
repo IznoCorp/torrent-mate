@@ -22,7 +22,7 @@ from personalscraper.app.composition import build_app_services
 from personalscraper.app.store.component_repository import ComponentKind, ComponentState
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.supervisor import Supervisor
-from personalscraper.app.system.components import ComponentWatch, LeaseWatch, SupervisorLooks, service_apps
+from personalscraper.app.system.components import ComponentWatch, LeaseWatch, Pm2App, SupervisorLooks, service_apps
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.models.config import Config
@@ -110,7 +110,7 @@ def test_each_process_watches_the_other_and_one_outage_is_one_push(
         ComponentWatch(engine.app_store, engine.event_bus),
         services=apps,
         dependencies={"plex": lambda: False, "redis": lambda: True},
-        pm2=lambda: {app: listings[0] or component != "web" for component, app in apps.items()},
+        pm2=lambda: {app: Pm2App(listings[0] or component != "web") for component, app in apps.items()},
     )
     now = [time.time()]
     supervisor = Supervisor(
