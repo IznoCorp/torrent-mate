@@ -11,9 +11,9 @@ describe("the ring on a layer's arrival", () => {
     expect(arrivalFocusRings("pointer")).toBe(false);
   });
 
-  it("is drawn after the keyboard, and when nothing was pressed yet", () => {
+  it("is drawn after the keyboard only, not while nothing was pressed yet", () => {
     expect(arrivalFocusRings("keyboard")).toBe(true);
-    expect(arrivalFocusRings(null)).toBe(true);
+    expect(arrivalFocusRings(null)).toBe(false);
   });
 });
 

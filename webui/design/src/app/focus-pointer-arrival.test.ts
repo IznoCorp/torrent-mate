@@ -123,11 +123,11 @@ describe("the entry control of a layer that opens", () => {
     expect(stage.entry.hasAttribute("data-pointer-arrival")).toBe(false);
   });
 
-  it("wears no mark when nothing was pressed yet (an address typed in)", () => {
+  it("wears the mark when nothing was pressed yet (a cold load), the focus still moving", () => {
     openLayer();
 
     expect(stage.entry.focused).toBe(true);
-    expect(stage.entry.hasAttribute("data-pointer-arrival")).toBe(false);
+    expect(stage.entry.hasAttribute("data-pointer-arrival")).toBe(true);
   });
 
   it("follows the LAST input: a pointer, then a key, gets the ring", () => {

@@ -958,6 +958,27 @@ def test_a_journal_row_says_the_kind_of_the_medium_it_names(config: Config, stor
     assert [row.kind for row in rows] == ["movie", "show", None]
 
 
+def test_an_index_row_of_the_journal_is_titled_by_the_tombstone_of_its_medium(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """D-12: « index:media_item/<id> » names a row that is gone; the last tombstone before the line names it."""
+    for deleted_at, title in ((900, "Reused Id"), (990, "Metropolis")):
+        snapshot = json.dumps({"kind": "item", "snapshot": {"title": title, "kind": "movie"}})
+        _sql(
+            config,
+            "INSERT INTO deleted_item (kind, original_id, deleted_at, reason, payload_json)"
+            " VALUES ('item', 8, ?, 'r', ?)",
+            deleted_at,
+            snapshot,
+        )
+    _journal(config, 1000.0, "index:media_item/8", actor="web:account-1")
+    _journal(config, 999.0, "index:media_item/9")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [(row.title, row.kind) for row in rows] == [("Metropolis", "movie"), (None, None)]
+
+
 def _file(config: Config, release: int, folder: int, name: str, *, deleted_at: int | None = None) -> None:
     """Insert one ``media_file``.
 

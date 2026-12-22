@@ -1041,13 +1041,14 @@ class SystemReads:
             paths = {entry.path for entry in entries}
             titles = reader.titles_of_paths(paths)
             kinds = reader.kinds_of_paths(paths)
+            gone = reader.tombstoned_media((entry.path, entry.ts) for entry in entries)
         rows = tuple(
             JournalRow(
                 at=entry.ts,
                 op=entry.op,
                 path=entry.path,
-                title=titles.get(entry.path),
-                kind=kinds.get(entry.path),
+                title=titles.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[0],
+                kind=kinds.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[1],
                 actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
             )
