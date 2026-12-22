@@ -85,6 +85,13 @@ describe("the delete confirmation's figures", () => {
     expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 5 }));
   });
 
+  it("states one side file in the singular", async () => {
+    answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 100 }], sideFiles: 1, sideBytes: 1, unread: 0 };
+    await openDeleteDialog([NOSFERATU]);
+    expect(valueOf(say("metadata"))).toMatch(/^1 \S+$/);
+    expect(valueOf(say("metadata"))).not.toMatch(/s$/);
+  });
+
   it("adds the media of a selection together", async () => {
     answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 9_000_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
     answers["tmdb:53565"] = { videos: [{ name: "W.mkv", sizeBytes: 336_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };

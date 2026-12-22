@@ -51,6 +51,12 @@ describe("a setting's words, in the interface's language", () => {
     expect(settingNote("web.port")).toBeUndefined();
   });
 
+  it("labels the trailer search query as YouTube's, never the tracker's", () => {
+    const label = settingLabels.label({ file: "trailers", key: "trailers.search_query_format", type: "text", raw: "" });
+    expect(label).toContain("YouTube");
+    expect(label).not.toMatch(/tracker/i);
+  });
+
   it("names a scheduled job's cadence after the job", () => {
     expect(settingLabels.label({ file: "schedules", key: "schedules.jobs.grab.cron", type: "schedule", raw: "0 3 * * *" }))
       .toBe("Récupération des releases — Horaire"); // french-ok: the rendered words

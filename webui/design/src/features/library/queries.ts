@@ -11,7 +11,7 @@
 // cursor, `libLoading` and `libErr` were query state, and `libFailedOnce`
 // remembered whether the simulated failure had already fired. All four lived in
 // the interface's own store; the cache owns every one of them now.
-import { useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type Query, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { toast } from "../../lib/shell-doors";
@@ -190,6 +190,29 @@ export type LibraryDeletion = Schemas["LibraryDeletion"];
 export type DeleteAnswer = LibraryDeletion[] | typeof HELD | null;
 
 /**
+ * Whether a cached query is the files read of a medium the deletion removed.
+ *
+ * The read is keyed by the sheet's address (`[addr, provider, id, "files"]`); the address may
+ * name the medium under another provider than the one the library deleted it by, so the
+ * sheet's own `ids` at that address are read too.
+ *
+ * @param queryClient The cache the surfaces read.
+ * @param query The cached query.
+ * @param gone The identities the deletion removed.
+ * @returns True for the files read of a removed medium.
+ */
+function isFilesOf(queryClient: QueryClient, query: Query, gone: MediaRef[]): boolean {
+  const [address, provider, id, slot] = query.queryKey as unknown[];
+  if (address !== "/api/v1/media" || slot !== "files") return false;
+  const named = (ref: MediaRef) => ref.provider === provider && ref.providerId === id;
+  if (gone.some(named)) return true;
+  return queryClient.getQueryCache().findAll({ queryKey: [address, provider, id] }).some((sheet) => {
+    const ids = (sheet.state.data as { ids?: Record<string, string | number> | null } | null | undefined)?.ids;
+    return gone.some((ref) => String(ids?.[ref.provider] ?? "") === ref.providerId);
+  });
+}
+
+/**
  * Installs the library's delete, for the dying engine's delegation to call.
  *
  * WHY IT HAD TO MOVE. `actionDelete` filtered `world.lib`, and the world stopped
@@ -253,7 +276,16 @@ export function installLibraryDelete(queryClient: QueryClient): void {
     // says it is done. Every media read is invalidated rather than the
     // deleted ones alone — the sheet's key is the provider's identifier,
     // and nothing here maps a title to it.
-    void queryClient.invalidateQueries({ queryKey: ["/api/v1/media"] });
+    //
+    // BUT NOT THE FILES READ OF WHAT WENT: the sheet that shows the deleted medium is still
+    // mounted at this instant (it leaves a tick later), and refetching its files read asks
+    // the server for a folder that is gone — a 404 `media.not_found` in the console of a
+    // healthy deletion. That read is left as it is: the sheet is about to leave, and a read
+    // of the address opened afresh asks again.
+    void queryClient.invalidateQueries({
+      queryKey: ["/api/v1/media"],
+      predicate: (query) => !isFilesOf(queryClient, query, gone),
+    });
     // AND WHAT THE LIBRARY SAYS IT HOLDS is REMOVED, not merely marked
     // stale: a producer reads the cache synchronously and would still see
     // the answer from before, so every panel opened about a removed title
