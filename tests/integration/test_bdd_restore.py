@@ -416,3 +416,16 @@ class TestRestoreIdentity:
         outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", None)
 
         assert isinstance(outcome, NoMatch)
+
+    @pytest.mark.parametrize("placeholder", ["0", "None"])
+    def test_placeholder_provider_id_is_no_identity(self, tmp_path: Path, placeholder: str) -> None:
+        """A leaked placeholder id in the staged NFO restores no film: the lookup falls to title AND year."""
+        db_path, _ = self._filed(tmp_path, 2019, placeholder)
+        staging_dir = tmp_path / "staging" / "Zulu (2024)"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "Zulu (2024).nfo").write_text(f'<movie><uniqueid type="tmdb">{placeholder}</uniqueid></movie>')
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Zulu", 2024)
+
+        assert isinstance(outcome, NoMatch)
+        assert not (staging_dir / "poster.jpg").exists()

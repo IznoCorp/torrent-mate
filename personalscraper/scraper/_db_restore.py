@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -120,6 +121,7 @@ def _staged_provider_ids(movie_dir: Path) -> dict[str, str]:
     """Read the provider ids a staged movie folder already carries in its NFO files.
 
     A drifted or incomplete NFO may still name the film, so completeness is not required.
+    A placeholder id (``0``, ``None``, blank) is dropped: it names no film.
 
     Args:
         movie_dir: The staging movie folder (may not exist).
@@ -138,9 +140,13 @@ def _staged_provider_ids(movie_dir: Path) -> dict[str, str]:
     for nfo in nfo_files:
         meta = extract_nfo_metadata(nfo)
         for provider in _ID_PROVIDERS:
-            value = meta.get(f"{provider}_id")
-            if value and provider not in ids:
-                ids[provider] = str(value)
+            value = str(meta.get(f"{provider}_id") or "").strip()
+            # A leaked placeholder ("0", "None") is no identity: it would join every unrelated
+            # film holding the same leaked value (the library never looks one up either).
+            if value.lower() in _PLACEHOLDER_PROVIDER_IDS:
+                continue
+            if provider not in ids:
+                ids[provider] = value
     return ids
 
 
