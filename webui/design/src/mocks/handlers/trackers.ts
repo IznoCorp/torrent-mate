@@ -135,6 +135,7 @@ export function trackerRoutes(): MockRoute[] {
           (request) => previewOf(request.body as Schemas["RankingConfig"])),
     route("readDownloads", GET, "/acquisition/downloads", (): Schemas["Downloads"] => ({
       clientAvailable: trackersState().clientAvailable,
+      clientOff: trackersState().clientOff,
       // THE MARK'S PAIRS FOLDED INTO THE SAME ANSWER (R-L17-k): no second read for them.
       // A CLIENT THAT DOES NOT ANSWER serves no entry, as the server does.
       downloads: trackersState().clientAvailable

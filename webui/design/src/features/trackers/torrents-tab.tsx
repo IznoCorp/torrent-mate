@@ -51,12 +51,11 @@ export function TorrentsTab(): ReactElement {
   // A CLIENT THAT DOES NOT ANSWER IS SAID (NE-DOIT-PAS-5): its empty list is not
   // « nothing in progress », and no breach can be placed on an entry nobody read.
   if (!downloads.clientAvailable) {
-    return (
-      <Markup
-        className={emptyNote()} data-part="client-unavailable"
-        html={emptyNoteMarkup(t("screens.torrents.clientUnavailable"), t("screens.torrents.clientUnavailableBody"))}
-      />
-    );
+    // A CLIENT SWITCHED OFF IS NOT AN OUTAGE: nobody asked it to answer, so it is not said to fail.
+    const [title, body] = downloads.clientOff
+      ? [t("screens.torrents.clientOff"), t("screens.torrents.clientOffBody")]
+      : [t("screens.torrents.clientUnavailable"), t("screens.torrents.clientUnavailableBody")];
+    return <Markup className={emptyNote()} data-part="client-unavailable" html={emptyNoteMarkup(title, body)} />;
   }
   const alert = alertOf(trackers ?? [], downloads.downloads, obligations.items);
   const tracker = typeof state.trackersFilter === "string" ? state.trackersFilter : "";

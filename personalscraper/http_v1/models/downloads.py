@@ -332,11 +332,14 @@ class DownloadsModel(ContractModel):
 
     Attributes:
         client_available: Whether the client answered.
+        client_off: Whether nobody asked it to answer: the active client is switched off or none is
+            active. False for an outage and while it answers.
         downloads: One per entry.
         cross_seed_quota: The search bounds.
     """
 
     client_available: bool
+    client_off: bool
     downloads: list[DownloadModel]
     cross_seed_quota: CrossSeedQuotaModel
 
@@ -352,6 +355,7 @@ class DownloadsModel(ContractModel):
         """
         return cls(
             client_available=downloads.client_available,
+            client_off=downloads.client_off,
             downloads=[DownloadModel.from_download(one) for one in downloads.downloads],
             cross_seed_quota=CrossSeedQuotaModel.from_quota(downloads.cross_seed_quota),
         )

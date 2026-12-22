@@ -572,6 +572,8 @@
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
       "clientUnavailable": "qBittorrent ne répond pas.",
       "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
+      "clientOff": "Le client de torrents est désactivé.",
+      "clientOffBody": "Aucun torrent n'est lu tant que la configuration le laisse éteint ; ils reviennent dès qu'il est activé.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",

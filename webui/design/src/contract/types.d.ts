@@ -3058,6 +3058,8 @@ export interface components {
         Downloads: {
             /** @description whether the client answered */
             clientAvailable: boolean;
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is active, which is not an outage; false while it answers */
+            clientOff: boolean;
             /** @description one per entry, never folded */
             downloads: components["schemas"]["Download"][];
             crossSeedQuota: components["schemas"]["CrossSeedQuota"];

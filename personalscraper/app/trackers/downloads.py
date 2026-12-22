@@ -198,11 +198,14 @@ class Downloads:
         client_available: Whether the client answered.
         downloads: One per entry, none folded.
         cross_seed_quota: The search bounds.
+        client_off: Whether nobody asked it to answer: the active client is switched off or none is
+            active, which is not an outage. Never true while the client answered.
     """
 
     client_available: bool
     downloads: tuple[Download, ...]
     cross_seed_quota: CrossSeedQuota
+    client_off: bool = False
 
 
 class _TunnelsByHash(Protocol):
@@ -274,14 +277,16 @@ class DownloadsRead:
         """Read every entry of the client.
 
         Returns:
-            The entries, ``client_available`` false and none when no client answers; the quota
-            is served either way.
+            The entries, ``client_available`` false and none when no client answers (``client_off``
+            true when none was to); the quota is served either way.
         """
         client = read_client(self._config.torrent, self._session)
         with closing(self._open_store()) as store:
             quota = self._quota(store)
             if client is None:
-                return Downloads(client_available=False, downloads=(), cross_seed_quota=quota)
+                torrent = self._config.torrent
+                client_off = not torrent.active or torrent.active_client_disabled()
+                return Downloads(client_available=False, downloads=(), cross_seed_quota=quota, client_off=client_off)
             deferrals = self._deferrals(client.entries)
             wanted = wanted_by_hash(store, [item.hash for item in client.entries])
             held = {item.hash.lower(): item for item in client.entries}

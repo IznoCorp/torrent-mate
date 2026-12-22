@@ -23,7 +23,13 @@ from personalscraper.app.trackers.downloads import (
 from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead, TorrentCrossSeed
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import (
+    TorrentClientEntry,
+    TorrentConfig,
+    TrackerConfig,
+    TrackerEconomyConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.conf.staging import find_ingest_dir, staging_path
@@ -500,6 +506,22 @@ def test_an_unreachable_client_is_said_and_the_quota_still_served(
     assert (read.client_available, read.downloads) == (False, ())
     assert (none.client_available, none.downloads) == (False, ())
     assert read.cross_seed_quota.per_day == config.cross_seed.max_searches_per_day
+
+
+def test_a_client_switched_off_is_told_apart_from_one_that_does_not_answer(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """``clientOff`` is true for a disabled or absent active client, false for an outage or an answering client."""
+    switched_off = TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=False)})
+    absent = TorrentConfig(active="", clients={})
+
+    off = _read(config_with(config, switched_off), stores, tunnels, None)
+    none = _read(config_with(config, absent), stores, tunnels, None)
+    outage = _read(config, stores, tunnels, UnreachableClient([]))
+    answering = _read(config, stores, tunnels, FakeClient([entry(HASH_A)]))
+
+    assert [read.client_off for read in (off, none, outage, answering)] == [True, True, False, False]
+    assert [read.client_available for read in (off, none, outage, answering)] == [False, False, False, True]
 
 
 def test_the_quota_is_the_days_count_against_the_configured_bound(

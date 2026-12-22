@@ -73,12 +73,14 @@ export const mediaCrossSeedKey = ["/api/v1/media/cross-seed"];
 /**
  * Every entry the download client holds, one per tracker it runs on.
  *
+ * @param enabled Whether to read at all; a block that only needs to know why the client is away reads then.
  * @returns The query, its answer in the contract's names.
  */
-export function useDownloads() {
+export function useDownloads(enabled = true) {
   return useQuery({
     queryKey: downloadsKey,
     queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]),
+    enabled,
   });
 }
 

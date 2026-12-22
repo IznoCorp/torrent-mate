@@ -2019,10 +2019,14 @@
       },
       "DownloadsModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Downloads``: every entry the download client holds.\n\nAttributes:\n    client_available: Whether the client answered.\n    downloads: One per entry.\n    cross_seed_quota: The search bounds.",
+        "description": "The contract's ``Downloads``: every entry the download client holds.\n\nAttributes:\n    client_available: Whether the client answered.\n    client_off: Whether nobody asked it to answer: the active client is switched off or none is\n        active. False for an outage and while it answers.\n    downloads: One per entry.\n    cross_seed_quota: The search bounds.",
         "properties": {
           "clientAvailable": {
             "title": "Clientavailable",
+            "type": "boolean"
+          },
+          "clientOff": {
+            "title": "Clientoff",
             "type": "boolean"
           },
           "crossSeedQuota": {
@@ -2038,6 +2042,7 @@
         },
         "required": [
           "clientAvailable",
+          "clientOff",
           "downloads",
           "crossSeedQuota"
         ],

@@ -31,6 +31,8 @@ export type TrackersHeld = {
   removals: { infoHash: string; deleteFiles: boolean }[];
   /** Whether the download client answers: `false` serves no entry and says so. */
   clientAvailable: boolean;
+  /** Whether the client is switched off rather than in outage: `clientAvailable` is then false too. */
+  clientOff: boolean;
   /** The reasons a removal that keeps files answers, when a state poses them; else the library guard's. */
   keptBecause: KeptBecause[] | null;
   /** The reason a state POSED for a tracker's unknown ratio, by tracker; the read derives the others. */
@@ -63,6 +65,7 @@ export function trackersState(): TrackersHeld {
       obligations: structuredClone([...OBLIGATIONS, ...CROSS_SEED_OBLIGATIONS]) as HeldObligation[],
       removals: [],
       clientAvailable: true,
+      clientOff: false,
       keptBecause: null,
       ratioReasons: {},
     };
@@ -76,6 +79,7 @@ export type TrackerDials = {
   setTrackersEmpty: (empty: boolean) => void;
   setDownloadsEmpty: (empty: boolean) => void;
   setClientUnavailable: (unavailable: boolean) => void;
+  setClientOff: (off: boolean) => void;
   poseKeptBecause: (reasons: KeptBecause[]) => void;
   setTrackerIdle: (tracker: string) => void;
   setObligationSatisfied: (infoHash: string) => void;
@@ -175,6 +179,12 @@ export const trackerDials: TrackerDials = {
   setClientUnavailable: (unavailable: boolean) => {
     // THE DOWNLOAD CLIENT DOES NOT ANSWER: the server says so, and serves no entry.
     trackersState().clientAvailable = !unavailable;
+    trackersState().clientOff = false;
+  },
+  setClientOff: (off: boolean) => {
+    // THE DOWNLOAD CLIENT IS SWITCHED OFF, NOT IN OUTAGE: no entry either, and the server says it is off.
+    trackersState().clientAvailable = !off;
+    trackersState().clientOff = off;
   },
   poseKeptBecause: (reasons: KeptBecause[]) => {
     // A DERIVATION, SHOWN AS ONE: the reasons the next removal keeping files answers — a shared entry
