@@ -57,7 +57,7 @@ def _client_of(registry: ProviderRegistry, name: str) -> TvCatalogueClient | Non
 
 def fill_after_dispatch(
     config: Config,
-    registry: ProviderRegistry | None,
+    registry: ProviderRegistry,
     results: Sequence[DispatchResult],
     *,
     dry_run: bool,
@@ -73,7 +73,7 @@ def fill_after_dispatch(
 
     Args:
         config: Loaded configuration.
-        registry: The process's metadata provider registry; ``None`` when the caller holds none.
+        registry: The process's metadata provider registry.
         results: The dispatch's per-item results; nothing is done unless one filed on a disk.
         dry_run: A preview writes nothing.
         max_shows: The most shows attempted.
@@ -82,25 +82,30 @@ def fill_after_dispatch(
     Returns:
         The fill's report, or ``None`` when nothing was filed, the databases are not configured, or it failed.
     """
-    from personalscraper.dispatch.post_maintenance import collect_touched_disks  # noqa: PLC0415 — the dispatch tree loads only when a filing asks
+    from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415 — the dispatch tree loads only when a filing asks
+        collect_touched_destinations,
+    )
 
-    if dry_run or not collect_touched_disks(list(results)):
+    filed = sorted(str(path) for paths in collect_touched_destinations(list(results)).values() for path in paths)
+    if dry_run or not filed:
         return None
-    if registry is None or config.acquire.db_path is None or config.indexer.db_path is None:
+    if config.acquire.db_path is None or config.indexer.db_path is None:
         return None
-    store = CatalogueStore(Path(config.acquire.db_path))
+    store: CatalogueStore | None = None
     index: sqlite3.Connection | None = None
     try:
+        store = CatalogueStore(Path(config.acquire.db_path))
         clients = ProviderClients(tvdb=_client_of(registry, "tvdb"), tmdb=_client_of(registry, "tmdb"))
         index = _open_index(config)
-        return fill(store, index, clients, now=time.time(), max_shows=max_shows)
+        return fill(store, index, clients, now=time.time(), max_shows=max_shows, filed=filed)
     except Exception as exc:  # noqa: BLE001 — fail-soft: the catalogue never fails a filing
         log.warning("app.jobs.catalogue.fill_after_dispatch_failed", error=str(exc))
         return None
     finally:
         if index is not None:
             index.close()
-        store.close()
+        if store is not None:
+            store.close()
 
 
 def _open_index(config: Config) -> sqlite3.Connection:

@@ -57,6 +57,7 @@ class _FakeAppContext:
         self.event_bus = EventBus()
         self.acquire = _FakeAcquire(authority)
         self.destruction = None
+        self.provider_registry = MagicMock(name="provider_registry")
 
 
 def _patch_boundary(authority: Any):

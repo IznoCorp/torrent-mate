@@ -393,9 +393,7 @@ class DispatchStep:
             # above having put it in the library (fail-soft, as the tunnel and the standalone command).
             from personalscraper.app.jobs.catalogue import fill_after_dispatch
 
-            fill_after_dispatch(
-                ctx.app.config, getattr(ctx.app, "provider_registry", None), results, dry_run=ctx.dry_run
-            )
+            fill_after_dispatch(ctx.app.config, ctx.app.provider_registry, results, dry_run=ctx.dry_run)
 
             # §14.3 — « la fermeture suit la médiathèque, pas une horloge ». Le balayage
             # déclenché par LibraryScanCompleted part du ``finally`` du scan lui-même : il
