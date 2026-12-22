@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-from personalscraper.acquire.catalogue import CatalogueStore
+import pytest
+
+from personalscraper.acquire.catalogue import CatalogueStore, ProviderClients, fill_missing_catalogue
+from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonInfo
 from personalscraper.api.metadata.registry import UnknownProviderError
+from personalscraper.app.jobs.catalogue import FILING_MAX_SHOWS, fill_after_dispatch
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.models import StepReport
@@ -138,3 +143,225 @@ def test_the_show_just_filed_is_filled_first_among_more_never_seen_shows_than_th
     finally:
         catalogue.close()
     assert episodes is not None, "the show just filed was left behind five other never-seen shows"
+
+
+NOW = 1_800_000_000.0
+DAY = 86400.0
+
+
+class _Counting(_Tvdb):
+    """A TVDB client that records the shows it is asked for, and fails for those in ``fail``."""
+
+    def __init__(self, fail: frozenset[str] = frozenset(), fail_season: frozenset[str] = frozenset()) -> None:
+        """Script the failures.
+
+        Args:
+            fail: Ids whose ``get_tv`` raises.
+            fail_season: Ids whose ``get_episodes`` raises.
+        """
+        self.asked: list[str] = []
+        self.fail = fail
+        self.fail_season = fail_season
+
+    def get_tv(self, provider_id: int | str) -> MediaDetails:
+        """Record the ask, then answer or fail."""
+        self.asked.append(str(provider_id))
+        if str(provider_id) in self.fail:
+            raise ApiError("TVDB", 500, message="boom")
+        return super().get_tv(provider_id)
+
+    def get_episodes(self, series_id: str | int, season: int) -> list[EpisodeInfo]:
+        """Answer the season, or fail."""
+        if str(series_id) in self.fail_season:
+            raise ApiError("TVDB", 500, message="boom")
+        return super().get_episodes(series_id, season)
+
+
+def _library(path: Path, folders: list[str]) -> sqlite3.Connection:
+    """An index of one show per folder: show ``i`` has TVDB id ``str(i + 1)`` and the folder as ``dispatch_path``.
+
+    Args:
+        path: Where the index is written.
+        folders: The folder each show is stored under, as the indexer spells it.
+
+    Returns:
+        An open connection to it.
+    """
+    conn = sqlite3.connect(str(path))
+    conn.execute(
+        "CREATE TABLE media_item (id INTEGER PRIMARY KEY, kind TEXT, canonical_provider TEXT, external_ids_json TEXT)"
+    )
+    conn.execute("CREATE TABLE item_attribute (item_id INTEGER, key TEXT, value TEXT)")
+    for n, folder in enumerate(folders, start=1):
+        conn.execute(
+            "INSERT INTO media_item (kind, canonical_provider, external_ids_json) VALUES ('show', 'tvdb', ?)",
+            (json.dumps({"tvdb": {"series_id": str(n), "episode_id": None}}),),
+        )
+        conn.execute("INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)", (n, folder))
+    conn.commit()
+    return conn
+
+
+def _filed(destination: str) -> DispatchResult:
+    """A result that filed ``destination`` on a disk."""
+    return DispatchResult(source=Path("/staging/x"), destination=Path(destination), disk="disk_1", action="moved")
+
+
+class TestTheFillIsBoundedAndSoft:
+    """What the fill takes, and what it leaves to the daily refresh."""
+
+    def test_a_filing_fills_at_most_five_never_seen_shows(self, tmp_path: Path, test_config) -> None:
+        """Seven never-seen shows, one filed: five providers calls, the filed one among them, the rest remain."""
+        test_config.acquire.db_path = tmp_path / "acquire.db"
+        test_config.indexer.db_path = tmp_path / "library.db"
+        _library(tmp_path / "library.db", [f"/d1/Show {n}" for n in range(1, 8)]).close()
+        tvdb = _Counting()
+        registry = MagicMock()
+        registry.get.side_effect = lambda name: (
+            tvdb if name == "tvdb" else (_ for _ in ()).throw(UnknownProviderError(name))
+        )
+
+        report = fill_after_dispatch(test_config, registry, [_filed("/d1/Show 7")], dry_run=False)
+
+        assert FILING_MAX_SHOWS == 5
+        assert report is not None and (report.refreshed, report.remaining) == (5, 2)
+        assert len(tvdb.asked) == 5 and tvdb.asked[0] == "7"
+
+    def test_only_the_never_seen_shows_are_taken_not_the_stale_nor_the_failed(self, tmp_path: Path) -> None:
+        """A stale continuing show and a show whose attempt failed are left to the daily refresh."""
+        store = CatalogueStore(tmp_path / "acquire.db")
+        store.replace_show("tvdb", "1", "Continuing", [], NOW - 30 * DAY)  # stale: due to the daily refresh
+        store.record_failure("tvdb", "2", NOW - 30 * DAY)  # failed long ago: due to the daily refresh
+        index = _library(tmp_path / "library.db", [f"/d1/Show {n}" for n in (1, 2, 3)])
+        tvdb = _Counting()
+        try:
+            report = fill_missing_catalogue(
+                store, index, ProviderClients(tvdb=tvdb, tmdb=None), now=NOW, max_shows=5, filed=["/d1/Show 1"]
+            )
+            stale_rows = store.episodes("tvdb", "1")
+            failed_rows = store.episodes("tvdb", "2")
+        finally:
+            index.close()
+            store.close()
+        assert tvdb.asked == ["3"]
+        assert (report.refreshed, report.failed, report.remaining) == (1, 0, 0)
+        assert stale_rows == [] and failed_rows is None
+
+    def test_a_provider_failure_writes_nothing_and_the_next_show_is_still_filled(self, tmp_path: Path) -> None:
+        """Failing at the show, or at a later season, leaves it never seen: no row, no recorded failure."""
+        store = CatalogueStore(tmp_path / "acquire.db")
+        index = _library(tmp_path / "library.db", [f"/d1/Show {n}" for n in (1, 2, 3)])
+        tvdb = _Counting(fail=frozenset({"1"}), fail_season=frozenset({"2"}))
+        try:
+            report = fill_missing_catalogue(store, index, ProviderClients(tvdb=tvdb, tmdb=None), now=NOW, max_shows=5)
+            still_missing = store.due(NOW + 60, known=[("tvdb", "1"), ("tvdb", "2")], missing_only=True)
+            filled = store.episodes("tvdb", "3")
+        finally:
+            index.close()
+            store.close()
+        assert (report.refreshed, report.failed) == (1, 2)
+        assert still_missing == [("tvdb", "1"), ("tvdb", "2")], (
+            "a failure was recorded: the daily refresh would wait a week"
+        )
+        assert filled is not None
+
+    @staticmethod
+    def _wired(tmp_path: Path, test_config) -> None:
+        """Point the configuration at a stored acquire.db and a library.db that holds one show."""
+        test_config.acquire.db_path = tmp_path / "acquire.db"
+        test_config.indexer.db_path = tmp_path / "library.db"
+        _library(tmp_path / "library.db", ["/d1/Show 1"]).close()
+
+    def test_a_dry_run_asks_nothing_and_opens_nothing(self, tmp_path: Path, test_config) -> None:
+        """A preview returns before any store, index or provider is touched."""
+        self._wired(tmp_path, test_config)
+        fill = MagicMock(name="fill")
+
+        assert fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=True, fill=fill) is None
+        fill.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "results",
+        [[], [DispatchResult(source=Path("/staging/x"), action="skipped", reason="no disk")]],
+        ids=["no result", "nothing filed"],
+    )
+    def test_nothing_is_filled_when_the_dispatch_filed_nothing(self, tmp_path: Path, test_config, results) -> None:
+        """A dispatch without a filed destination does not wake the providers."""
+        self._wired(tmp_path, test_config)
+        fill = MagicMock(name="fill")
+
+        assert fill_after_dispatch(test_config, MagicMock(), results, dry_run=False, fill=fill) is None
+        fill.assert_not_called()
+
+    @pytest.mark.parametrize("unset", ["acquire", "indexer"])
+    def test_nothing_is_filled_without_its_databases(self, tmp_path: Path, test_config, unset: str) -> None:
+        """A configuration with no ``acquire.db`` or no ``library.db`` path returns quietly, as a no-op.
+
+        The refusal is the guard's, not the fail-soft catch's: nothing is logged as a failure.
+        """
+        self._wired(tmp_path, test_config)
+        getattr(test_config, unset).db_path = None
+        fill = MagicMock(name="fill")
+
+        with patch("personalscraper.app.jobs.catalogue.log") as log:
+            assert (
+                fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill) is None
+            )
+        fill.assert_not_called()
+        log.warning.assert_not_called()
+
+    def test_a_failing_fill_never_fails_the_filing(self, tmp_path: Path, test_config) -> None:
+        """Whatever the fill raises is logged and swallowed; the result is ``None``."""
+        self._wired(tmp_path, test_config)
+        fill = MagicMock(name="fill", side_effect=RuntimeError("the providers are down"))
+
+        with patch("personalscraper.app.jobs.catalogue.log") as log:
+            assert (
+                fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill) is None
+            )
+        fill.assert_called_once()
+        log.warning.assert_called_once()
+
+    def test_an_unreachable_index_never_fails_the_filing(self, tmp_path: Path, test_config) -> None:
+        """A ``library.db`` that cannot be opened is logged and swallowed as well: the fill is never reached."""
+        self._wired(tmp_path, test_config)
+        test_config.indexer.db_path = tmp_path / "absent" / "library.db"
+        fill = MagicMock(name="fill")
+
+        with patch("personalscraper.app.jobs.catalogue.log") as log:
+            assert (
+                fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill) is None
+            )
+        fill.assert_not_called()
+        log.warning.assert_called_once()
+
+
+class TestTheFiledShowIsFoundInEveryStoredSpelling:
+    """macFUSE stores a folder NFD, the dispatch names it NFC: the filed show is still the first filled."""
+
+    @pytest.mark.parametrize(
+        ("stored", "named"),
+        [("NFD", "NFC"), ("NFC", "NFD")],
+        ids=["indexed NFD, filed NFC", "indexed NFC, filed NFD"],
+    )
+    def test_the_filed_show_comes_first_whatever_the_normalisation(
+        self, tmp_path: Path, stored: str, named: str
+    ) -> None:
+        """Six never-seen shows with an accent in their folder, one filed and the last: it takes the single slot."""
+        store = CatalogueStore(tmp_path / "acquire.db")
+        folders = [f"/d1/Les Misérables {n}" for n in range(1, 7)]
+        index = _library(tmp_path / "library.db", [unicodedata.normalize(stored, f) for f in folders])
+        tvdb = _Counting()
+        try:
+            fill_missing_catalogue(
+                store,
+                index,
+                ProviderClients(tvdb=tvdb, tmdb=None),
+                now=NOW,
+                max_shows=1,
+                filed=[unicodedata.normalize(named, folders[-1])],
+            )
+        finally:
+            index.close()
+            store.close()
+        assert tvdb.asked == ["6"]
