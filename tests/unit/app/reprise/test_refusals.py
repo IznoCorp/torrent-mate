@@ -60,33 +60,53 @@ def test_a_process_holds_v0s_pipeline_lock(ready: World) -> None:
     assert lock.read_text(encoding="utf-8") == "999999999"
 
 
-def _pm2(*apps: tuple[str, str]) -> str:
+def _pm2(*apps: tuple[str, str] | tuple[str, str, str]) -> str:
     """What ``pm2 jlist`` prints of some apps.
 
     Args:
-        *apps: Each app's name and PM2 state.
+        *apps: Each app's name and PM2 state, and its ``cron_restart`` when it has one.
 
     Returns:
         The JSON.
     """
-    return json.dumps([{"name": name, "pm2_env": {"status": status}} for name, status in apps])
+    return json.dumps(
+        [
+            {"name": name, "pm2_env": {"status": status, "cron_restart": cron[0] if cron else None}}
+            for name, status, *cron in apps
+        ]
+    )
 
 
 @pytest.mark.parametrize(
     ("listing", "refusal"),
     [
-        (_pm2((V0_PM2_APPS[0], "online")), Refusal.V0_ONLINE),
-        (_pm2((V0_PM2_APPS[1], "online")), Refusal.V0_ONLINE),
-        (_pm2((V0_PM2_APPS[0], "waiting restart")), Refusal.V0_ONLINE),
+        (_pm2(("torrentmate-web", "online")), Refusal.V0_ONLINE),
+        (_pm2(("personalscraper-watch", "online")), Refusal.V0_ONLINE),
+        (_pm2(("torrentmate-web", "waiting restart")), Refusal.V0_ONLINE),
+        (_pm2(("personalscraper-grab", "stopped", "20 3,15 * * *")), Refusal.V0_ONLINE),
+        (_pm2(("personalscraper-health-check", "stopped", "15 * * * *")), Refusal.V0_ONLINE),
         ("", Refusal.PM2_UNREADABLE),
-        (_pm2((V0_PM2_APPS[0], "stopped"), (V0_PM2_APPS[1], "stopped"), ("torrentmate-app", "online")), None),
+        (_pm2(("personalscraper-grab", "stopped"), ("personalscraper-seed-sweep", "stopped", "")), None),
+        (_pm2(("torrentmate-app", "online"), ("torrentmate-supervisor", "online", "0 * * * *")), None),
+        ("[]", None),
     ],
-    ids=["web online", "watch online", "web restarting", "pm2 unreadable", "v0 stopped, v1 online"],
+    ids=[
+        "web online",
+        "watch online",
+        "web restarting",
+        "grab stopped with a cron",
+        "health-check stopped with a cron",
+        "pm2 unreadable",
+        "v0 stopped with no cron",
+        "v1's apps, cron or not",
+        "v0 absent",
+    ],
 )
-def test_v0s_web_or_watcher_runs_in_pm2(
+def test_v0s_apps_held_by_pm2(
     ready: World, monkeypatch: pytest.MonkeyPatch, listing: str, refusal: Refusal | None
 ) -> None:
-    """They write v0's stores outside ``pipeline.lock``: running or unseen, v0 is not taken as stopped."""
+    """They write v0's stores outside ``pipeline.lock``: running, or stopped but due to start, v0 is not stopped."""
+    assert set(V0_PM2_APPS) >= {"torrentmate-web", "personalscraper-grab", "personalscraper-health-check"}
     monkeypatch.setattr("personalscraper.app.reprise.plan._pm2_listing", lambda: listing)
     if refusal is None:
         plan_reprise(ready.config, ready.v0.root)

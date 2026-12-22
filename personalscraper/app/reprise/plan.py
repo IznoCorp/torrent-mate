@@ -55,9 +55,24 @@ log = get_logger("app.reprise")
 #: file owns nothing, so the library would read as not holding what it holds.
 _LINKED_PERCENT: Final = 99
 
-#: v0's long-lived PM2 apps (``~/deploy/torrentmate``): its web and its watcher write ``acquire.db``
-#: with no run and outside ``pipeline.lock``, so that lock alone does not say v0 is stopped.
-V0_PM2_APPS: Final = ("torrentmate-web", "personalscraper-watch")
+#: v0's PM2 apps (``~/deploy/torrentmate``). Its web and watcher write ``acquire.db`` with no run and
+#: outside ``pipeline.lock``, which alone does not say v0 is stopped. Its scheduled jobs sit ``stopped``
+#: between two ticks and PM2 starts them again by their ``cron_restart``: the first eight write a
+#: store (``health-check`` reaps the library's stale runs), and ``autodeploy`` restarts the web when
+#: ``prod`` moves.
+V0_PM2_APPS: Final = (
+    "torrentmate-web",
+    "personalscraper-watch",
+    "personalscraper-seed-sweep",
+    "personalscraper-grab",
+    "personalscraper-search",
+    "personalscraper-follow-detect",
+    "personalscraper-index-full",
+    "personalscraper-index-enrich",
+    "personalscraper-backfill-ids",
+    "personalscraper-health-check",
+    "torrentmate-autodeploy",
+)
 
 #: The PM2 states of an app PM2 keeps running: up, starting, or between two of its own restarts.
 _PM2_RUNNING: Final = frozenset({"online", "launching", "waiting restart"})
@@ -761,11 +776,11 @@ def _pm2_listing() -> str:
     return done.stdout
 
 
-def _v0_apps_running() -> list[str]:
-    """Name the apps of v0 that PM2 keeps running.
+def _v0_apps_held() -> list[str]:
+    """Name the apps of v0 that PM2 runs or will run: a ``stopped`` app with a ``cron_restart`` is not stopped.
 
     Returns:
-        Their names, empty when none is.
+        Their names, empty when PM2 holds none.
 
     Raises:
         RepriseRefused: PM2 cannot be read: a v0 that cannot be seen is not taken as stopped.
@@ -775,7 +790,11 @@ def _v0_apps_running() -> list[str]:
         return [
             str(entry["name"])
             for entry in held
-            if entry.get("name") in V0_PM2_APPS and (entry.get("pm2_env") or {}).get("status") in _PM2_RUNNING
+            if entry.get("name") in V0_PM2_APPS
+            and (
+                (entry.get("pm2_env") or {}).get("status") in _PM2_RUNNING
+                or (entry.get("pm2_env") or {}).get("cron_restart")
+            )
         ]
     except (ValueError, TypeError, AttributeError, KeyError) as exc:
         raise RepriseRefused(Refusal.PM2_UNREADABLE) from exc
@@ -788,13 +807,14 @@ def check_pipeline_stopped(source_dir: Path) -> None:
         source_dir: v0's data folder.
 
     Raises:
-        RepriseRefused: A live process holds v0's ``pipeline.lock``, or v0's web or watcher is
-            running in PM2 (they write its stores outside that lock), or PM2 cannot be read.
+        RepriseRefused: A live process holds v0's ``pipeline.lock``, or PM2 holds an app of v0
+            running or with a ``cron_restart`` (they write its stores outside that lock), or PM2
+            cannot be read.
     """
     if is_lock_held(source_dir / "pipeline.lock"):
         raise RepriseRefused(Refusal.PIPELINE_RUNNING, path=str(source_dir / "pipeline.lock"))
-    if running := _v0_apps_running():
-        raise RepriseRefused(Refusal.V0_ONLINE, apps=", ".join(running))
+    if held := _v0_apps_held():
+        raise RepriseRefused(Refusal.V0_ONLINE, apps=", ".join(held))
 
 
 def check_supervisor_stopped(target: V1Stores, now: float) -> None:
