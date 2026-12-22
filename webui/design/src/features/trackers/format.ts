@@ -9,12 +9,14 @@ import { written } from "../../lib/byte-size";
 
 export { dayOf } from "../../lib/clock";
 
-// THE TRACKERS COUNT IN 1024s: an account's volumes read here as on the tracker's own site.
+// THE TRACKERS COUNT IN 1024s: an account's volumes read here as on the tracker's own site, and
+// the unit says so — « Gio » and « Tio », not the decimal « Go » and « To » every other screen
+// writes (product-intent § 18: the figure the tracker itself recognises).
 const STEP = 1024;
 const GIGABYTE = STEP ** 3;
 
 /**
- * An account volume, as the tracker's site writes it: « 512 Go », « 1,500 To ».
+ * An account volume, as the tracker's site writes it: « 512 Gio », « 1,500 Tio ».
  *
  * @param bytes The volume in bytes.
  * @returns In « Go » with at most one decimal; from 1024 Go on, in « To » with three.
@@ -27,6 +29,6 @@ export function volumeOf(bytes: number): string {
     value: inTerabytes
       ? written(bytes / GIGABYTE / STEP, 3)
       : written(gigabytes, Number.isInteger(gigabytes) ? 0 : 1),
-    unit: i18next.t(`screens.torrents.units.${inTerabytes ? "tb" : "gb"}`),
+    unit: i18next.t(`screens.torrents.units.${inTerabytes ? "tib" : "gib"}`),
   });
 }
