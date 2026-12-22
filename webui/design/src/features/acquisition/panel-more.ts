@@ -9,47 +9,62 @@
 // (§ 18). A global figure here would be a second answer to a question that
 // page already answers — and a ratio averaged across trackers, which § 18 refuses.
 //
-// ITS TWO FACTS ARE A FIXTURE, and this producer does not pretend otherwise:
-// the values stay declared, in one place, with the operation that will replace
-// them named beside each.
+// ITS TWO FACTS ARE READ, never declared: the detection job's last and next pass, off the
+// scheduler read Système draws (`GET /maintenance/schedulers`, job `follow-detect`). They were two
+// constants once, « il y a 22 min » and « dans 38 min », printed whatever the detection did
+// (§ 13: a displayed constant). A pass the read does not hold is said as none, never invented.
 //
 // « Vérifier maintenant » is the trigger DOIT-6 names, and it is
 // unchanged: a producer here offers exactly what it offered.
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
-import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
+import { momentOf } from "../../lib/clock";
+import type { Schemas } from "../../lib/contract-schemas";
+import { registerProducer, type FactLine, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { schedulersQuery } from "./queries";
 
 
-// WHAT THE LAYER WILL ANSWER, and does not yet. Each value carries the
-// operation that replaces it, so that lot has a list rather than a search.
-// They are VALUES the interface displays — a duration, a figure, a count —
-// which is what separates them from the labels beside them in `fr.json`.
-const WATCH_FACTS = {
-  // → GET /api/v1/pipeline/history — when the watch last ran and when it runs next
-  lastPass: "il y a 22 min", // french-ok: a rendered duration, the layer's value to answer
-  nextPass: "dans 38 min", // french-ok: a rendered duration, the layer's value to answer
-} as const;
+/** The scheduled job that runs the detection, as the contract names it. */
+const DETECTION_JOB = "follow-detect";
+
+/**
+ * The detection's two fact lines, from the scheduler read.
+ *
+ * Args:
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The last and next pass, or none while the read has not landed (or holds no such job): the sheet
+ *     then offers its button without a figure it cannot back.
+ */
+function passes(cache: PanelCache): FactLine[] {
+  const job = cache.held<Schemas["SchedulerFact"][]>(schedulersQuery.queryKey)?.find((one) => one.id === DETECTION_JOB);
+  if (job === undefined) return [];
+  const translate = i18next.t.bind(i18next);
+  return [
+    { c: translate("panels.standby.lastPass"), v: job.lastAt === null ? translate("panels.standby.neverRan") : momentOf(job.lastAt) },
+    { c: translate("panels.standby.nextPass"), v: job.nextAt === null ? translate("panels.standby.noNext") : momentOf(job.nextAt) },
+  ];
+}
 
 /**
  * Builds the « ⋮ » sheet's descriptor.
  *
+ * Args:
+ *     _subject: Unused: the sheet has one subject.
+ *     cache: What the query cache holds.
+ *
  * Returns:
- *     The descriptor. It never answers null: nothing here is read from the
- *     cache yet, which is the state this file's header records.
+ *     The descriptor. It never answers null: without the scheduler read the sheet keeps its button.
  */
-function standbyPanel(): PanelDescriptor {
+function standbyPanel(_subject: string, cache: PanelCache): PanelDescriptor {
   const translate = i18next.t.bind(i18next);
+  const lines = passes(cache);
   return {
     title: translate("panels.standby.title"),
     meta: translate("panels.standby.meta"),
     blocs: [
-      {
-        type: "faits",
-        lignes: [
-          { c: translate("panels.standby.lastPass"), v: WATCH_FACTS.lastPass },
-          { c: translate("panels.standby.nextPass"), v: WATCH_FACTS.nextPass },
-        ],
-      },
+      lines.length === 0 ? null : { type: "faits", lignes: lines },
       {
         type: "actions",
         actions: [
@@ -69,4 +84,4 @@ function standbyPanel(): PanelDescriptor {
   };
 }
 
-registerProducer("more", { produce: standbyPanel });
+registerProducer("more", { produce: standbyPanel, needs: [schedulersQuery] });

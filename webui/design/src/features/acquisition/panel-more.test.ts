@@ -26,9 +26,14 @@ function strings(node: unknown, path: string): [string, string][] {
   return Object.entries(node).flatMap(([key, child]) => strings(child, path ? `${path}.${key}` : key));
 }
 
+/** The cache the sheet reads its two facts from: the detection job, as the scheduler read answers it. */
+const SCHEDULERS = {
+  held: () => [{ id: "follow-detect", enabled: true, cron: "30 3 * * *", lastAt: 1_786_323_600, lastOutcome: "success", lastRunUid: null, nextAt: 1_786_410_000, state: "on_time" }],
+} as never;
+
 /** The sheet's descriptor, asked the way the panel engine asks for it. */
 function sheet() {
-  const descriptor = producerFor("more")?.("", {} as never);
+  const descriptor = producerFor("more")?.("", SCHEDULERS);
   if (!descriptor) throw new Error("the « more » sheet has no descriptor");
   return descriptor;
 }

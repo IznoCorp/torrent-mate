@@ -207,6 +207,18 @@ export const incompleteShowsQuery = {
     read<Schemas["IncompleteShow"][]>("/api/v1/library/incomplete"),
 };
 
+/**
+ * The scheduled jobs and when each last and next runs, as Système reads them.
+ *
+ * WRITTEN HERE RATHER THAN IMPORTED (invariant 7): the « ⋮ » sheet reads the detection job's last and next
+ * pass off it. The key is Système's own, so one cached answer serves both and the schedulers' live rule
+ * refreshes it.
+ */
+export const schedulersQuery = {
+  queryKey: ["/api/v1/maintenance/schedulers"],
+  queryFn: async () => read<Schemas["SchedulerFact"][]>("/api/v1/maintenance/schedulers"),
+};
+
 /** What the scheduler answers about the acquisition engine: its cadence, and where an asked run stands. */
 export type AcquisitionStatus = {
   cadence: string;
