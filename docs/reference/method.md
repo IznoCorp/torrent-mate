@@ -21,8 +21,11 @@ chercher l'efficacité. »
 
 ## Lots here
 
-- Order and done-when: `docs/reference/frontend-architecture.md` § 4; where it stands:
-  `IMPLEMENTATION.md`. A phase is one surface. `CLAUDE.md` names the two gates the skills run.
+- Order and done-when: the frontend's in `docs/reference/frontend-architecture.md` § 4, the backend's
+  (K0–K9) in `docs/reference/backend-brief.md` § 6. Where it stands, front AND back: `IMPLEMENTATION.md`,
+  rewritten by the orchestrator at each promotion to `main`, not at each PR (a file every PR touched
+  would conflict them all); no CI check holds it. A phase is one surface. `CLAUDE.md` names the two
+  gates the skills run.
 - Push at every commit: tm-design shows him the work in flight (`develop` plus the lot), and he
   accepts its false bugs.
 - A lot's PRs target `develop` and merge as soon as their CI is green — that is what puts them on

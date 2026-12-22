@@ -1,8 +1,7 @@
 # Frontend architecture — the target the maquette is built towards
 
 **This file says what the maquette must BECOME, and in what order. It never says where the work
-stands** — that is `IMPLEMENTATION.md` § « Where the frontend work stands », and it is the only
-file that says it.
+stands** — that is `IMPLEMENTATION.md`, and it is the only file that says it.
 
 The maquette is the v1 frontend, developed together with its backend, and it REPLACES the shipped
 one: at v1's production release every v0 file goes at once and `webui/` takes its place
@@ -14,9 +13,10 @@ is the plan for it.
 
 ## 0. Picking up work
 
-Read `IMPLEMENTATION.md` for what landed, then take the first lot of § 4 that has not landed and whose
-dependencies all have (a blocked lot is skipped, and the plan says why); its **Done when** is the contract.
-Lots run one at a time — one lot, one branch, one squash merge (operator, 2026-08-22). One kind of change
+Every lot of § 4 (L01–L24) has landed and the freeze is reached: `IMPLEMENTATION.md` says where the
+product stands, and this file is now the record of the order and the **Done when** each lot answered to.
+Had a lot not landed, the rule was to take the first one whose dependencies all had (a blocked lot
+skipped, the plan saying why). Lots ran one at a time — one lot, one branch, one squash merge (operator, 2026-08-22). One kind of change
 per phase: a conversion proves the rendering did not change, a behaviour change proves the behaviour did.
 The method is `docs/reference/method.md`.
 
@@ -28,13 +28,12 @@ The method is `docs/reference/method.md`.
 | --- | --- |
 | `docs/reference/product-intent.md` | what the product must BE (constitution, binding, dictated by the operator) |
 | **this file** | what the frontend must BECOME technically, and in what order |
-| `IMPLEMENTATION.md` | where the work stands — the only state, with its commands |
+| `IMPLEMENTATION.md` | where the product stands, front and back — the only state |
 | `docs/features/<codename>/DESIGN.md` · `plan/` | the scope and the steps of ONE wave — deleted at merge, cited by commit |
 | `webui/README.md` | how the prototype runs, its named states, the traps already paid for |
 
-This file covers items 2, 3 and 4 of `IMPLEMENTATION.md` § THE OBJECTIVE → REMAINS — the visual
-language, the application itself, and the legacy engine — plus the safety net they all need and
-the method they all follow.
+This file covers the visual language, the application itself, and the legacy engine — plus the
+safety net they all need and the method they all follow.
 
 **L10-ter — the application template** (operator, 2026-08-28, ran 2026-08-29). A design phase, not
 a lot — it writes no code, nothing schedules it, § 0's selection rule must not reach it, and it may
@@ -315,7 +314,7 @@ substitutions and focus rings are visible, and those are handled as such.
 
 **Decision.** The maquette declares the contract its interface REQUIRES, as its own artefact
 inside `webui/`. It starts from the contract that already exists
-(`frontend/openapi.json`, generated FROM the backend) and diverges deliberately where the new
+(`frontend/openapi.json`, generated FROM the v0 backend, deleted with v0) and diverges deliberately where the new
 experience needs more. **Every divergence is recorded as a demand on the backend.**
 
 **Front and back are developed together against it.** An operation exists when the contract
@@ -531,9 +530,10 @@ switches follow in Réglages.
 ## 4. The lots
 
 **No lot below carries a status**, since 2026-08-28. What a lot carries here is its ORDER — its
-position in this file — and its DEPENDENCIES. Whether it has landed is `IMPLEMENTATION.md`'s
-« Landed, in order » row and nowhere else, along with everything richer: which pull request, which
-measurement, which proof. **A fact that exists once cannot go stale**, and this one had: `L09` read
+position in this file — and its DEPENDENCIES. Whether it landed is `git log` (a lot's pull request
+carries its codename as scope) and, for the product as a whole, `IMPLEMENTATION.md`; the richer facts —
+which pull request, which measurement, which proof — are the pull request's. **A fact that exists
+once cannot go stale**, and this one had: `L09` read
 `NOT STARTED` here for a full wave after it merged, which elected the lot that had just landed and
 left four size promises green that nobody owed any more (B-148, B-150).
 
@@ -578,16 +578,16 @@ separate waves since.
 
 ### Phase 3 — The application
 
-This phase is the bulk of the remaining work. The pages are finished; the application is not.
-Measured when the phase opened: 11 API modules against 0, 65 network calls against 1, 24 WebSocket
-files against 0, a service worker against none. **L08 moves the second of those** — the maquette
-declares 53 operations of its own and answers every one of them from a mock layer — and moves
-none of the others: no surface is wired to any of it, which is L09's.
-<sub>commands in `IMPLEMENTATION.md` § THE OBJECTIVE</sub>
+This phase was the bulk of the work when the file was written: the pages were finished, the
+application was not. Measured when the phase opened: 11 API modules against 0, 65 network calls
+against 1, 24 WebSocket files against 0, a service worker against none (figures of that day, not
+today's). **L08 moved the second of those** — the maquette declared 53 operations of its own and
+answered every one of them from a mock layer — and moved none of the others: no surface was wired to
+any of it, which was L09's. The contract has grown to 120 operations since, all served by v1.
 
 #### L08 — The data contract and the mocks · *depended on L04*
 
-**Landed** — PR #503, squash `ce1d7b5a4`. The contract (`frontend/maquette/contract/openapi.json`: 49 paths, 53 operations) and its 46 fixture-seeded mocks exist; the oracle reads 0 divergence over 2 739 measurements with the layer live. Body: `docs/reference/frontend-architecture.md@6a47304a4` § L08.
+**Landed** — PR #503, squash `ce1d7b5a4`. The contract (`frontend/maquette/contract/openapi.json@ce1d7b5a4`: 49 paths, 53 operations; now `contract/openapi.json`) and its 46 fixture-seeded mocks exist; the oracle reads 0 divergence over 2 739 measurements with the layer live. Body: `docs/reference/frontend-architecture.md@6a47304a4` § L08.
 
 #### L09 — The data layer, surface by surface · *depended on L01, L05, L08*
 
