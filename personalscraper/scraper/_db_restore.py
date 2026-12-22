@@ -23,12 +23,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger("scraper")
+
+#: Provider families read from a staged NFO and compared with ``media_item.external_ids_json``.
+_ID_PROVIDERS = ("tmdb", "imdb", "tvdb")
 
 
 @dataclass(frozen=True)
@@ -55,7 +59,7 @@ class NoDb(RestoreOutcome):
 
 @dataclass(frozen=True)
 class NoMatch(RestoreOutcome):
-    """No ``media_item`` row matches the staging title."""
+    """No ``media_item`` row is provably the staged film (provider id, else title AND year)."""
 
     title: str
 
@@ -113,6 +117,84 @@ def _open_readonly_conn(db_file: Path) -> sqlite3.Connection:
     return conn
 
 
+def _staged_provider_ids(movie_dir: Path) -> dict[str, str]:
+    """Read the provider ids a staged movie folder already carries in its NFO files.
+
+    A drifted or incomplete NFO may still name the film, so completeness is not required.
+    A placeholder id (``0``, ``None``, blank) is dropped: it names no film.
+
+    Args:
+        movie_dir: The staging movie folder (may not exist).
+
+    Returns:
+        ``{"tmdb": "603", ...}`` for each provider with a non-blank id, empty when the
+        folder holds no NFO or none carries an id.
+    """
+    from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates  # noqa: PLC0415
+
+    ids: dict[str, str] = {}
+    try:
+        nfo_files = glob_nfo_candidates(movie_dir)
+    except OSError:
+        return ids
+    for nfo in nfo_files:
+        meta = extract_nfo_metadata(nfo)
+        for provider in _ID_PROVIDERS:
+            value = str(meta.get(f"{provider}_id") or "").strip()
+            # A leaked placeholder ("0", "None") is no identity: it would join every unrelated
+            # film holding the same leaked value (the library never looks one up either).
+            if value.lower() in _PLACEHOLDER_PROVIDER_IDS:
+                continue
+            if provider not in ids:
+                ids[provider] = value
+    return ids
+
+
+def _find_restore_row(
+    conn: sqlite3.Connection,
+    movie_dir: Path,
+    title: str,
+    year: int | None,
+) -> sqlite3.Row | None:
+    """Find the filed movie a staged one provably is, or ``None``.
+
+    The staged folder carrying a provider id is matched on that id alone (a different id is
+    a different film, whatever the title); with no id it is matched on title AND year; with
+    neither an id nor a year nothing is matched.
+
+    Args:
+        conn: Read-only ``library.db`` connection.
+        movie_dir: The staging movie folder, whose NFO files may carry provider ids.
+        title: Parsed movie title.
+        year: Parsed release year, ``None`` when the folder name has none.
+
+    Returns:
+        The most recently modified matching ``media_item`` row (``id``, ``media_year``,
+        ``dispatch_path``), or ``None``.
+    """
+    select = (
+        "SELECT mi.id, mi.year AS media_year, ia.value AS dispatch_path "
+        "FROM media_item mi "
+        "LEFT JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path' "
+        "WHERE mi.kind = 'movie' AND mi.nfo_status = 'valid' AND "
+    )
+    order = " ORDER BY mi.date_modified DESC LIMIT 1"
+    staged_ids = _staged_provider_ids(movie_dir)
+    if staged_ids:
+        # Provider names come from the fixed ``_ID_PROVIDERS`` tuple, never from input.
+        clauses = [f"CAST(json_extract(mi.external_ids_json, '$.{p}.series_id') AS TEXT) = ?" for p in staged_ids]
+        by_id: sqlite3.Row | None = conn.execute(
+            select + "(" + " OR ".join(clauses) + ")" + order, tuple(staged_ids.values())
+        ).fetchone()
+        return by_id
+    if year is None:
+        return None
+    by_title_year: sqlite3.Row | None = conn.execute(
+        select + "mi.title = ? AND mi.year = ?" + order, (title, year)
+    ).fetchone()
+    return by_title_year
+
+
 def _restore_from_db(
     config: Config | None,
     dry_run: bool,
@@ -135,7 +217,8 @@ def _restore_from_db(
         dry_run: If True, log what would be copied without copying.
         movie_dir: Path to the staging movie directory.
         title: Parsed movie title for the DB lookup.
-        year: Optional release year (informational for logging).
+        year: Release year parsed from the staging folder name; with no provider id in the
+            folder's NFO files, the lookup needs it (title AND year).
 
     Returns:
         A ``RestoreOutcome`` variant (``Restored`` on success, or a
@@ -172,15 +255,11 @@ def _restore_from_db(
 
     copied_files: list[Path] = []
     try:
-        # 3. Look up a valid BDD entry by title
-        row = conn.execute(
-            "SELECT mi.id, mi.year AS media_year, ia.value AS dispatch_path "
-            "FROM media_item mi "
-            "LEFT JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path' "
-            "WHERE mi.kind = 'movie' AND mi.title = ? AND mi.nfo_status = 'valid' "
-            "ORDER BY mi.date_modified DESC LIMIT 1",
-            (title,),
-        ).fetchone()
+        # 3. Look up a valid BDD entry by IDENTITY, never by the title alone: a namesake
+        # (another film of the same title) would hand its filed NFO and artwork — and so its
+        # provider ids — to this staged film, and the dispatch identity guard, comparing equal
+        # ids, would then let it REPLACE the filed film.
+        row = _find_restore_row(conn, movie_dir, title, year)
 
         if row is None:
             log.info("movie_db_restore_skipped_no_match", title=title, year=year)
