@@ -288,7 +288,7 @@ def test_staging_fast_forwards_to_main(flow: Flow) -> None:
     done = flow.promote("staging")
     assert done.returncode == 0, _out(done)
     assert flow.tip("staging") == tip
-    assert "/api/version" in done.stdout
+    assert "/api/v1/health" in done.stdout
 
 
 def test_prod_fast_forwards_to_staging_and_tags_the_version(flow: Flow) -> None:
