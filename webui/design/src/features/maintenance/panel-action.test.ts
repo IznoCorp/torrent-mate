@@ -64,3 +64,33 @@ describe("a command's id", () => {
     expect(html).toContain(`<code class="${factKey()}" data-part="sheet/identifier">library-gc</code>`);
   });
 });
+
+// E1 (dev audit 2): a writing command that offers a dry run could never run for real — the
+// page's switch was true and written nowhere, and only the deleting commands got a real run.
+describe("a writing command that offers a dry run", () => {
+  /** The panel's run buttons, as `{ text, dryRun }`, over one command. */
+  function buttonsOf(risk: string, dryRun: boolean) {
+    const action = { id: "library-index", group: "index", risk, long: true, dryRun, unavailable: null };
+    const panel = producerFor("action")!("library-index", { held: () => [action] } as never)!;
+    const actions = (panel.blocs as (Block | null)[]).find((block) => block?.type === "actions")!.actions!;
+    return actions.map((button) => ({
+      text: (button as unknown as { text: string }).text,
+      dryRun: (button!.target as Record<string, string>)["dry-run"],
+    }));
+  }
+
+  it("offers the dry run and the real run, each asking what its label says", () => {
+    expect(buttonsOf("write", true)).toEqual([
+      { text: i18next.t("panels.maintenance.runDry"), dryRun: "true" },
+      { text: i18next.t("panels.maintenance.run"), dryRun: "false" },
+    ]);
+  });
+
+  it("offers the real run alone when the command has no dry run", () => {
+    expect(buttonsOf("write", false)).toEqual([{ text: i18next.t("panels.maintenance.run"), dryRun: "false" }]);
+  });
+
+  it("keeps a deleting command's real run behind its trial", () => {
+    expect(buttonsOf("destructive", true)).toEqual([{ text: i18next.t("panels.maintenance.runDry"), dryRun: "true" }]);
+  });
+});

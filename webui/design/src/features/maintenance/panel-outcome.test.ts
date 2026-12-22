@@ -177,3 +177,21 @@ describe("the ask keeps the run it named", () => {
     expect(stored).toEqual([]);
   });
 });
+
+// D19 left (dev audit 2): the panel printed the CLI's raw log, timestamped `[info]` lines included.
+describe("what the panel prints of a run's output", () => {
+  const LOG = "2026-12-22T08:12:26.973186 [info     ] cli.invoke.library_status      config=None";
+  const WARNING = "2026-12-22T08:12:27.000000 [warning  ] indexer.cli.status        root_missing=medias2";
+
+  it("leaves the command's own lines and the log's warnings, and drops its timestamped info lines", () => {
+    const html = drawn(run({ outcome: "success", outputTail: `${LOG}\nrepair queue: depth=0\n${WARNING}` }));
+    expect(html).toContain("repair queue: depth=0");
+    expect(html).toContain("root_missing=medias2");
+    expect(html).not.toContain("[info");
+    expect(html).not.toContain("cli.invoke.library_status");
+  });
+
+  it("says the command wrote nothing when only info lines were left", () => {
+    expect(drawn(run({ outcome: "success", outputTail: LOG }))).toContain(i18next.t("panels.maintenance.outcome.wroteNothing"));
+  });
+});
