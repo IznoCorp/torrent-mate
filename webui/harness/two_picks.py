@@ -108,8 +108,16 @@ LISTS = """()=>({
   blocked: (window.__queue?.().blocked || []).map((card) => card.title),
   stuck: (window.__queue?.().stuck || []).map((card) => card.title)})"""
 
-# EVERY RESOLVE THE LAYER ANSWERED, by the folder it names: the decision's resolve where one waits on the
-# folder, the staged medium's continue where none does.
+# EVERY RESOLVE THE LAYER ANSWERED, by the folder it names, in two reads that MUST NOT BE MERGED: a finger's
+# pick carries the candidate's identity and a decision waits on its folder, so it is `resolveDecision`
+# (the choice written, the tunnel resumed); `continueStagedMedia` applies nothing and is only the send of a
+# pick that carries no identity (the seam's `actions.pick(title, title)`). The mock names a decision by its
+# folder, which is why a path ending `/{folder}/resolve` read alike — the rule reads the operation.
+SENDS_OF = """(operation) => (window.__mocks?.answered() || [])
+  .filter((call) => call.operationId === operation)
+  .map((call) => decodeURIComponent(call.path).split('/').at(-2))"""
+
+# EVERY SEND OF EITHER, for the holds that read only whether something left.
 SENDS = """()=>(window.__mocks?.answered() || [])
   .filter((call) => ['continueStagedMedia', 'resolveDecision'].includes(call.operationId))
   .map((call) => decodeURIComponent(call.path).split('/').at(-2))"""
@@ -287,11 +295,12 @@ async def two_picks(page, journal):
 
     # ── t5 ──────────────────────────────────────────────────────────────────
     await page.wait_for_timeout(WINDOW_CLOSED)
-    sends_later = await page.evaluate(SENDS)
+    resolved_later = await page.evaluate(SENDS_OF, "resolveDecision")
+    continued_later = await page.evaluate(SENDS_OF, "continueStagedMedia")
     journal.check(
-        "and the first pick's send is the one that leaves",
-        sends_later == [first_folder],
-        f"{sends_later} — the undo cancels its own send and no other",
+        "and the first pick's send is the one that leaves, as the decision's resolve",
+        resolved_later == [first_folder] and continued_later == [],
+        f"resolve {resolved_later}, continue {continued_later} — the undo cancels its own send and no other",
     )
 
 

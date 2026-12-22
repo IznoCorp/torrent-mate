@@ -485,35 +485,65 @@ const DECISIONS_KEY = ["/api/v1/decisions/"];
 /** The one send that applies a choice: the decision's resolve, and what it carries. */
 type Resolution = { address: string; body: Identity };
 
+/** What the decisions read answers with, as the interface's own query shapes it. */
+type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["SettledDecision"][] };
+
+/** What a resolve act came to: identified, only continued (no decision waited), or refused. */
+export type ResolveOutcome = "identified" | "continued" | "refused";
+
 /**
- * What applies the choice of a staged medium, when a decision waits on it and an identity is known.
+ * The pending decision that waits on a staged medium.
  *
- * THE IDENTITY IS THE CALLER'S where it has one (a search result's ids); else the pending decision's
- * own candidate the title names. Read BEFORE the optimistic write and before a pick's undo window, so
- * the send is the one decided when the finger landed.
+ * THE CACHE IS ASKED FIRST, THEN THE SERVER: the decisions read is cached for good and refreshed by
+ * events, so a cache that is empty, not loaded yet or behind holds no proof that none waits. Only the
+ * server's answer says so; one that fails says nothing, and the folder is then only continued.
+ *
+ * @param queryClient The cache.
+ * @param mediaId The staged medium.
+ * @returns The decision, or undefined where none waits on the medium.
+ */
+async function decisionWaitingOn(
+  queryClient: QueryClient,
+  mediaId: string,
+): Promise<Schemas["PendingDecision"] | undefined> {
+  const waiting = (answer: Partial<DecisionsRead> | undefined) =>
+    answer?.pending?.find((decision) => decision.mediaId === mediaId);
+  const known = waiting(queryClient.getQueryData<DecisionsRead>(DECISIONS_KEY));
+  if (known !== undefined) return known;
+  try {
+    return waiting(
+      await queryClient.fetchQuery({
+        queryKey: DECISIONS_KEY,
+        queryFn: () => read<DecisionsRead>("/api/v1/decisions/"),
+        staleTime: 0,
+      }),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What applies the choice of a staged medium, when a decision waits on it and its identity is known.
+ *
+ * THE IDENTITY IS WHAT THE TAP CARRIED — a search result's ids, a candidate's provider and id — and
+ * never a title looked up in the decision: two candidates can share a title.
  *
  * @param queryClient The cache.
  * @param mediaId The staged medium, or null where the card names none.
- * @param choice The title picked.
- * @param identity The identity the caller knows, if any.
- * @returns The resolve to send; undefined where no decision waits or no identity is known, and the
+ * @param identity The identity the tap carried, if any.
+ * @returns The resolve to send; undefined where no identity was carried or no decision waits, and the
  *   folder is then only continued.
  */
-function resolutionOf(
+async function resolutionOf(
   queryClient: QueryClient,
   mediaId: string | null,
-  choice: string | undefined,
   identity: Identity | undefined,
-): Resolution | undefined {
-  if (mediaId === null) return undefined;
-  const decisions = queryClient.getQueryData<{ pending: Schemas["PendingDecision"][] }>(DECISIONS_KEY);
-  const waiting = decisions?.pending.find((decision) => decision.mediaId === mediaId);
+): Promise<Resolution | undefined> {
+  if (mediaId === null || identity === undefined) return undefined;
+  const waiting = await decisionWaitingOn(queryClient, mediaId);
   if (waiting === undefined) return undefined;
-  const offered = waiting.candidates.find((candidate) => candidate.title === choice);
-  const chosen: Identity | undefined =
-    identity ?? (offered && { provider: offered.provider, providerId: offered.id, via: "pick" });
-  if (chosen === undefined) return undefined;
-  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: chosen };
+  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: identity };
 }
 
 // THE TWO ADDRESSES THIS MODULE'S OPTIMISTIC WRITE SPANS.
@@ -623,16 +653,18 @@ export function installQueueActions(queryClient: QueryClient): void {
     outcome: string,
     restore: () => void,
     choice?: string,
-    resolution?: Resolution,
-  ) => {
+    identity?: Identity,
+  ): Promise<"resolved" | "continued"> => {
     let answer: unknown;
+    let resolution: Resolution | undefined;
     try {
       // ADDRESSED BY THE STAGED MEDIUM its card served (row 106): a card no staged folder backs
       // has nothing to continue, and is put back as a refusal is.
       if (mediaId === null) throw new Error("no staged medium answers to that card");
       // A TITLE APPLIES NOTHING: `continue` resumes the tunnel and logs the choice `choice_not_applied`,
-      // so the scrape asked again. Where a decision waits and the identity is known, THE DECISION IS
-      // RESOLVED instead — the choice is written and the tunnel resumed from its scrape, in one verb.
+      // so the scrape asked again. Where a decision waits and the tap carried the identity, THE DECISION
+      // IS RESOLVED instead — the choice is written and the tunnel resumed from its scrape, in one verb.
+      resolution = outcome === "resolved" ? await resolutionOf(queryClient, mediaId, identity) : undefined;
       answer =
         resolution === undefined
           ? await send("POST", stagedMediaAddress(mediaId, "continue"), {
@@ -646,15 +678,17 @@ export function installQueueActions(queryClient: QueryClient): void {
       void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
       throw refusal;
     }
+    const applied = resolution === undefined ? "continued" : "resolved";
     // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
     // take the mutation: the optimistic write is the truth the operator is
     // looking at, and refreshing over it replaces it with server state that
     // does not contain the mutation — the action snapping back with no
     // explanation, minutes before it actually applies.
-    if (answer === HELD) return;
+    if (answer === HELD) return applied;
     void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
     void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
     if (resolution !== undefined) void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
+    return applied;
   };
 
   // THE CARD'S OWN MEDIUM, or the waiting decision's, when the act carried it; else the one the
@@ -673,15 +707,14 @@ export function installQueueActions(queryClient: QueryClient): void {
   ) => {
     const scenario = scenarioNow();
     const mediaId = mediumOf(scenario, title, carried);
-    const resolution = resolutionOf(queryClient, mediaId, choice, identity);
     const held = takeOutOfQueue(queryClient, scenario, title);
-    await deliver(
+    return deliver(
       scenario,
       mediaId,
       outcome,
       () => putBack(queryClient, scenario, held),
       choice,
-      resolution,
+      identity,
     );
   };
 
@@ -706,27 +739,26 @@ export function installQueueActions(queryClient: QueryClient): void {
   });
 
   queueActions = {
-    // IT ANSWERS WHETHER THE LAYER STOOD, so the caller says « identifié » only once it did: a refusal
-    // has put the folder back, and the caller's sentence is then its own.
+    // IT ANSWERS WHAT THE ACT CAME TO, so the caller says « identifié » only where a decision was
+    // resolved: a refusal has put the folder back, and a folder no decision waited on was only continued.
     resolve: (title, choice, carried, identity) =>
       settle(title, "resolved", choice, carried, identity).then(
-        () => true,
-        () => false,
+        (applied): ResolveOutcome => (applied === "resolved" ? "identified" : "continued"),
+        (): ResolveOutcome => "refused",
       ),
     // A PICK ON THE CANDIDATE CARD, whose send WAITS: a gesture can be wrong and
     // the contract cannot put a resolve back, so the folder leaves both lists at
     // once and its send leaves when the undo window closes. Its undo puts back
     // THIS card, never the snapshot, which would bring back a later pick too.
-    pick: (title, choice, carried) => {
+    pick: (title, choice, carried, identity) => {
       const scenario = scenarioNow();
       const mediaId = mediumOf(scenario, title, carried);
-      const resolution = resolutionOf(queryClient, mediaId, choice, undefined);
       const held = takeOutOfQueue(queryClient, scenario, title);
       const restore = () => putOneBack(queryClient, scenario, held, title);
       return heldActions.hold({
         key: title,
         scope: scenario,
-        send: () => void deliver(scenario, mediaId, "resolved", restore, choice, resolution),
+        send: () => void deliver(scenario, mediaId, "resolved", restore, choice, identity),
         putBack: () => {
           restore();
           store.touch();
@@ -838,9 +870,9 @@ declare global {
         choice?: string,
         carried?: string | null,
         identity?: Identity,
-      ) => Promise<boolean>;
+      ) => Promise<ResolveOutcome>;
       /** Picks a candidate at once and sends it when the undo window closes. */
-      pick: (title: string, choice?: string, carried?: string | null) => () => void;
+      pick: (title: string, choice?: string, carried?: string | null, identity?: Identity) => () => void;
       leave: (title: string, carried?: string | null) => boolean;
       take: (title: string, releaseId?: string) => void;
     };

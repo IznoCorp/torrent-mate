@@ -57,13 +57,14 @@ function identify(result: SearchResult): void {
   const identity = identityOf(result);
   const answered = queueActions?.resolve(target, title, resolveMedium(), ...(identity ? [identity] : []));
   redraw();
-  // « IDENTIFIÉ » IS SAID ONCE THE LAYER ANSWERED, never before: a refusal has put the folder back.
-  void Promise.resolve(answered).then((stood) => {
-    if (stood === false) return void toast?.show({ message: i18next.t("verbs.acquisition.identifyRefused", { target: baseTitle(target) }) });
-    toast?.show({ message: i18next.t("verbs.acquisition.resolved", { choice: title }) });
-    toast?.show({
-      message: i18next.t("verbs.acquisition.identified", { target: baseTitle(target), title }),
-    });
+  // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put
+  // the folder back, and a folder no decision waited on was only continued — its own sentence says so.
+  void Promise.resolve(answered).then((outcome) => {
+    const say = (key: string, options: Record<string, string>) => toast?.show({ message: i18next.t(key, options) });
+    if (outcome === "refused") return say("verbs.acquisition.identifyRefused", { target: baseTitle(target) });
+    if (outcome === "continued") return say("verbs.acquisition.continuedNotIdentified", { target: baseTitle(target), title });
+    say("verbs.acquisition.resolved", { choice: title });
+    say("verbs.acquisition.identified", { target: baseTitle(target), title });
   });
 }
 

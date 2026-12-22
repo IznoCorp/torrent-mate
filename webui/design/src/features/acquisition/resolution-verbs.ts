@@ -22,7 +22,7 @@
 // name, and a name two features claimed could never have had one.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { queueNow, queueActions, stagedMediumOf } from "../../lib/queue";
+import { queueNow, queueActions, stagedMediumOf, type Identity } from "../../lib/queue";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
@@ -87,7 +87,7 @@ export function resolveMedium(): string | null | undefined {
 // A candidate picked: the folder becomes it, and the pick waits out its undo.
 // ON A PLEX MATCH, the pick IS the correction: it is sent now, carrying the
 // identity picked — the one held when it is the one picked.
-registerVerb("resolve", (choice) => {
+registerVerb("resolve", (choice, element) => {
   const target = store.read().state.resolveTarget as string;
   bridge.back();
   const held = heldMatch(target);
@@ -95,7 +95,13 @@ registerVerb("resolve", (choice) => {
     void answerMatch("correct", target, held.title === choice ? held : { title: choice });
     return;
   }
-  const undo = queueActions?.pick(target, choice, resolveMedium());
+  // THE CANDIDATE TAPPED IS NAMED BY ITS PROVIDER AND ID, which its card carries: never by its title, which
+  // two candidates can share. A tap that carries none only continues the folder.
+  const providerId = Number(element?.dataset.providerId);
+  const provider = element?.dataset.provider;
+  const identity: Identity | undefined =
+    provider && Number.isInteger(providerId) ? { provider, providerId, via: "pick" } : undefined;
+  const undo = queueActions?.pick(target, choice, resolveMedium(), ...(identity ? [identity] : []));
   store.touch();
   const message = i18next.t("verbs.acquisition.resolved", { choice: choice || target });
   toast?.show(typeof undo === "function" ? { message, undo } : { message });

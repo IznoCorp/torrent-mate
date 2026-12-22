@@ -13,18 +13,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLElement) => void>());
 const sent = vi.hoisted(() => [] as { method: string; address: string; body: unknown }[]);
 const answer = vi.hoisted(() => ({ refuse: false }));
+// What the SERVER answers the decisions read with.
+const server = vi.hoisted(() => ({ pending: [] as unknown[] }));
 const said = vi.hoisted(() => [] as string[]);
 const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 // THE SENTENCE IS ITS KEY: what is asserted is which sentence is said, not how fr.json words it.
 vi.mock("i18next", () => ({ default: { t: (key: string) => key, exists: () => false } }));
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, act: (value: string) => void) => void verbs.set(name, act),
+  registerVerb: (name: string, act: (value: string, element?: HTMLElement) => void) => void verbs.set(name, act),
 }));
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   isRequestFailure: () => false,
-  read: async () => [],
+  read: async () => ({ pending: server.pending, settled: [] }),
   send: async (method: string, address: string, body: unknown) => {
     sent.push({ method, address, body });
     if (answer.refuse) throw new Error("refused");
@@ -58,6 +60,7 @@ doors.fillBridgeDoor({ back: () => undefined, rewind: () => undefined } as unkno
 >[0]);
 const { installQueueActions, queueKey, stagingKey } = await import("../../lib/queue");
 await import("./add-verbs");
+await import("./resolution-verbs");
 
 const FOLDER = "Chernobyl.2019.S01.1080p";
 const MEDIUM = "0123456789abcdef";
@@ -67,22 +70,32 @@ const CARD = { title: FOLDER, mediaId: MEDIUM };
 /** Lets the sends and the sentences that follow them settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+// A DECISION OFFERING TWO CANDIDATES OF ONE TITLE: two series with the same name, told apart by their ids.
+const WAITING = {
+  id: DECISION,
+  folder: FOLDER,
+  mediaId: MEDIUM,
+  candidates: [
+    { title: "Chernobyl", provider: "tvdb", id: 360893 },
+    { title: "Chernobyl", provider: "tmdb", id: 87108 },
+  ],
+};
+
 /**
- * The queue's cache with the stuck folder and its pending decision.
+ * The queue's cache with the stuck folder, and where the decisions stand.
  *
- * @param withDecision Whether a decision waits on the folder.
+ * @param decisions `cached`: the decision is in the cache; `unloaded`: the cache never read the decisions and
+ *   the server holds it; `none`: no decision waits, in the cache or on the server.
  * @returns The cache.
  */
-function arrange(withDecision: boolean): QueryClient {
+function arrange(decisions: "cached" | "unloaded" | "none"): QueryClient {
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { arrivals: [], inFlight: [], blocked: [], takeable: [] });
   client.setQueryData(stagingKey(""), { stuck: [CARD], moving: [], settled: [] });
-  client.setQueryData(["/api/v1/decisions/"], {
-    pending: withDecision
-      ? [{ id: DECISION, folder: FOLDER, mediaId: MEDIUM, candidates: [{ title: "Chernobyl", provider: "tvdb", id: 360893 }] }]
-      : [],
-    settled: [],
-  });
+  server.pending = decisions === "none" ? [] : [WAITING];
+  if (decisions !== "unloaded") {
+    client.setQueryData(["/api/v1/decisions/"], { pending: server.pending, settled: [] });
+  }
   installQueueActions(client);
   return client;
 }
@@ -96,7 +109,7 @@ beforeEach(() => {
 
 describe("an identification from the add screen", () => {
   it("resolves the pending decision with the result's ids, and says « identifié » once it answered", async () => {
-    arrange(true);
+    arrange("cached");
 
     verbs.get("add")?.("0");
     await settled();
@@ -112,7 +125,7 @@ describe("an identification from the add screen", () => {
   });
 
   it("says the refusal, not « identifié », when the layer refuses, and puts the folder back", async () => {
-    const client = arrange(true);
+    const client = arrange("cached");
     answer.refuse = true;
 
     verbs.get("add")?.("0");
@@ -124,34 +137,80 @@ describe("an identification from the add screen", () => {
   });
 
   it("only continues the folder where no decision waits on it", async () => {
-    arrange(false);
+    arrange("none");
 
     verbs.get("add")?.("0");
     await settled();
 
     expect(sent.map(({ address }) => address)).toEqual([`/api/v1/staging/media/${MEDIUM}/continue`]);
   });
+
+  it("says it only continued, never « identifié », where no decision waits on the folder", async () => {
+    arrange("none");
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(said.some((message) => message.endsWith("acquisition.identified"))).toBe(false);
+    expect(said.some((message) => message.endsWith("acquisition.continuedNotIdentified"))).toBe(true);
+  });
+
+  it("asks the server for the decisions when the cache never read them, and resolves what waits", async () => {
+    arrange("unloaded");
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent.map(({ address }) => address)).toEqual([`/api/v1/decisions/${DECISION}/resolve`]);
+    expect(said.some((message) => message.endsWith("acquisition.identified"))).toBe(true);
+  });
 });
 
 describe("a candidate picked on the arbitration", () => {
-  it("resolves the decision with the candidate the title names, reached by a pick", async () => {
-    arrange(true);
+  /**
+   * Taps a candidate's « Choisir » as the card draws it: its title in the value, its provider and id on the element.
+   *
+   * @param provider The candidate's provider.
+   * @param providerId The candidate's id.
+   */
+  async function pickCandidate(provider: string, providerId: string): Promise<void> {
     vi.stubGlobal("window", globalThis);
     vi.useFakeTimers();
     try {
-      (await import("../../lib/queue")).queueActions?.pick(FOLDER, "Chernobyl", MEDIUM);
+      verbs.get("resolve")?.("Chernobyl", { dataset: { provider, providerId } } as unknown as HTMLElement);
+      await vi.advanceTimersByTimeAsync(7_100);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("resolves with the candidate TAPPED when two candidates share a title, reached by a pick", async () => {
+    arrange("cached");
+
+    await pickCandidate("tmdb", "87108");
+
+    expect(sent).toEqual([
+      {
+        method: "POST",
+        address: `/api/v1/decisions/${DECISION}/resolve`,
+        body: { provider: "tmdb", providerId: 87108, via: "pick" },
+      },
+    ]);
+  });
+
+  it("only continues the folder when the tap carries no identity, never guessing one from the title", async () => {
+    arrange("cached");
+    vi.stubGlobal("window", globalThis);
+    vi.useFakeTimers();
+    try {
+      verbs.get("resolve")?.("Chernobyl", { dataset: {} } as unknown as HTMLElement);
       await vi.advanceTimersByTimeAsync(7_100);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }
 
-    expect(sent).toEqual([
-      {
-        method: "POST",
-        address: `/api/v1/decisions/${DECISION}/resolve`,
-        body: { provider: "tvdb", providerId: 360893, via: "pick" },
-      },
-    ]);
+    expect(sent.map(({ address }) => address)).toEqual([`/api/v1/staging/media/${MEDIUM}/continue`]);
   });
 });
