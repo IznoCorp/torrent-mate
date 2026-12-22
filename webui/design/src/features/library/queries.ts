@@ -16,6 +16,7 @@ import { HELD, isRequestFailure, read, send } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { toast } from "../../lib/shell-doors";
 import type { MediaRef } from "../../lib/membership";
+import { holdFilesRead, releaseFilesRead } from "../../lib/media-files";
 import type { IncompleteShow, LibraryCategory, LibraryRow } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { SORT_KEYS } from "./sorting";
@@ -234,6 +235,20 @@ function isFilesOf(queryClient: QueryClient, query: Query, gone: MediaRef[]): bo
  */
 export function installLibraryDelete(queryClient: QueryClient): void {
   deleteLibraryItems = async (doomed) => {
+    // THE FILES READS OF WHAT IS BEING DELETED stop being asked from now: the server's
+    // `LibraryItemsDeleted` event can reach the open sheet before the answer does, and
+    // refetching the files of a folder that is gone is a 404 in the console (E6).
+    const held = queryClient.getQueryCache().findAll({ queryKey: ["/api/v1/media"] })
+      .filter((query) => isFilesOf(queryClient, query, doomed.map((one) => one.ref)));
+    for (const query of held) holdFilesRead(query.queryKey);
+    // WHAT STAYED is asked again as before: nothing was deleted, or the event that was held back
+    // had nothing to say about it.
+    const letGo = (reads: Query[]): void => {
+      for (const query of reads) {
+        releaseFilesRead(query.queryKey);
+        void queryClient.invalidateQueries({ queryKey: query.queryKey });
+      }
+    };
     let answer: { media: LibraryDeletion[] } | undefined | typeof HELD;
     try {
       answer = await send<{ media: LibraryDeletion[] }>("DELETE", "/api/v1/library/items", {
@@ -246,13 +261,18 @@ export function installLibraryDelete(queryClient: QueryClient): void {
         message: refusalWords(isRequestFailure(refusal) ? refusal : null, "verbs.library.deleteRefused"),
       });
       void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
+      letGo(held);
       return null;
     }
     // HELD: the request has not left. Nothing is known to have gone, so nothing
     // leaves the screen, and refreshing would only redraw the same rows.
-    if (answer === HELD) return HELD;
+    if (answer === HELD) {
+      letGo(held);
+      return HELD;
+    }
     const media = answer?.media ?? [];
     const gone = media.filter((one) => one.outcome === "deleted").map((one) => one.ref);
+    letGo(held.filter((query) => !isFilesOf(queryClient, query, gone)));
     // THE ROWS THAT GO ARE THE ONES CARRYING AN IDENTITY THE ANSWER SAYS WENT —
     // every row of it, which is one row: a duplicate never reaches here (O-5 B).
     const carries = (row: LibraryRow, ref: MediaRef) =>

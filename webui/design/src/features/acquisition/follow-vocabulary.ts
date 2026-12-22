@@ -97,6 +97,9 @@ export function followYear(follow: Pick<FollowSubject, "year">): string {
   return follow.year == null ? "" : String(follow.year);
 }
 
+/** What the fraction says of a series whose catalogue is unknown. */
+export const UNKNOWN_FRACTION = "—";
+
 /**
  * A series' « held/aired » fraction. A film has none; a series whose catalogue
  * is unknown says « — » rather than a figure it does not have.
@@ -106,7 +109,7 @@ export function followYear(follow: Pick<FollowSubject, "year">): string {
  */
 export function followFraction(follow: FollowSubject): string | null {
   if (follow.kind === "movie") return null;
-  if (follow.aired == null) return "—";
+  if (follow.aired == null) return UNKNOWN_FRACTION;
   return `${follow.owned ?? 0}/${follow.aired}`;
 }
 

@@ -129,6 +129,12 @@ export const sheetPoster = cva(
     "[&_img]:[-webkit-user-drag:none] [&_img]:[-webkit-touch-callout:none]",
 );
 
+/** What stands in a panel head's poster for a folder nobody identified: the card's own folder. */
+export const sheetPosterFolder = cva(
+  "w-full h-full grid place-content-center gap-2 border border-dashed border-border bg-muted " +
+    "text-muted-foreground [&_svg]:w-[22px] [&_svg]:h-[22px] [&_svg]:mx-auto [&_svg]:my-0",
+);
+
 /** An empty surface: it says WHY, and offers a way out. */
 export const emptyNote = cva(
   "empty border border-dashed border-border rounded-3 py-8 px-7 text-center " +

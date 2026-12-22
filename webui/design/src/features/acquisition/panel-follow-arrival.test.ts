@@ -40,6 +40,7 @@ vi.mock("../../lib/store-access", () => ({
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-follow");
 const { queueKey } = await import("../../lib/queue");
+const cardModule = await import("./card-markup");
 
 const SUBJECT = "Env100.Proof.S04.MULTi.VFF.1080p.WEB.x264-FW";
 
@@ -123,5 +124,60 @@ describe("the panel left open while its journey closes", () => {
     words();
     (held.client as QueryClient).setQueryData(queueKey(""), { arrivals: [], inFlight: [], blocked: [], takeable: [] });
     expect(held.redraw).not.toHaveBeenCalled();
+  });
+});
+
+describe("the head of the panel of a folder nobody identified (dev pass 2026-12-22, N3)", () => {
+  /** The descriptor the panel draws. */
+  function drawn() {
+    const descriptor = producerFor("follow")?.(SUBJECT, cache);
+    if (!descriptor) throw new Error("the follow panel has no descriptor");
+    return descriptor;
+  }
+
+  it("wears the folder its card wears, and prints no episode count it does not have", () => {
+    held.facts = unidentified();
+    const { poster, meta } = drawn();
+    expect(poster?.folder).toBe(i18next.t("surfaces.card.folder"));
+    expect(JSON.stringify(meta)).not.toContain("—");
+    expect(JSON.stringify(meta)).not.toContain(i18next.t("panels.follow.episodesSuffix").trim());
+  });
+
+  it("keeps the picture of an identified series, with its count", () => {
+    held.facts = { ...unidentified(), kindKnown: true, hasSheet: true, fraction: "6/8" };
+    const { poster, meta } = drawn();
+    expect(poster?.folder).toBeUndefined();
+    expect(JSON.stringify(meta)).toContain("6/8");
+  });
+});
+
+describe("the head of the panel and the card of the same medium agree on the folder (N3)", () => {
+  const { mediumCardMarkup } = cardModule;
+  const WITH_IDS = { tvdb: 350665 };
+
+  // The card's own rule is « no provider ids → folder tile » (`data-nonmedia="dossier"`); the
+  // panel reads the same fact as `hasSheet`. Each case is a medium as a list could hold it.
+  const CASES: [string, Partial<FollowFacts>, Record<string, number> | null][] = [
+    ["an arrival nobody identified", {}, null],
+    ["a followed medium with no provider id", { isFollowed: true }, null],
+    ["a library series with no provider id", { inLibrary: true, kindKnown: true }, null],
+    ["an identified series", { hasSheet: true, kindKnown: true }, WITH_IDS],
+    ["a followed, identified series", { hasSheet: true, isFollowed: true, kindKnown: true }, WITH_IDS],
+    ["a library, identified series", { hasSheet: true, inLibrary: true, kindKnown: true }, WITH_IDS],
+  ];
+
+  it.each(CASES)("%s", (_name, facts, ids) => {
+    held.facts = { ...unidentified(), ...facts };
+    const panelWearsFolder = producerFor("follow")?.(SUBJECT, cache)?.poster?.folder !== undefined;
+    const cardWearsFolder = mediumCardMarkup({
+      title: SUBJECT,
+      kind: "show",
+      ids,
+      poster: null,
+      withoutPoster: true,
+    } as never).includes('data-nonmedia="dossier"');
+
+    expect(panelWearsFolder).toBe(cardWearsFolder);
+    expect(panelWearsFolder).toBe(ids === null);
   });
 });

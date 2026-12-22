@@ -25,6 +25,7 @@
 // Marking `document.body` inert would mark the layer too.
 import { setLayerOpen } from "./layer-presence";
 import { closeLayers } from "./layers";
+import { arrivalFocusRings, installModality, lastModality, POINTER_ARRIVAL } from "./input-modality";
 import { isDesktop } from "./rail";
 import { bridge } from "../lib/shell-doors";
 
@@ -190,6 +191,11 @@ function focusInto(layer: Element): void {
   // and a sheet not at its top disarms its drag band — the swipe that closes
   // it scrolled instead (gestures.py, once L24's decision block grew the sheet).
   if (target) {
+    // AFTER A TAP THE RING STAYS OFF (N4): the mark is taken off when the control lets go.
+    if (!arrivalFocusRings(lastModality())) {
+      target.setAttribute(POINTER_ARRIVAL, "");
+      target.addEventListener("blur", () => target.removeAttribute(POINTER_ARRIVAL), { once: true });
+    }
     target.focus({ preventScroll: true });
     return;
   }
@@ -273,6 +279,7 @@ function reconcile(): void {
  */
 export function installFocusManager(): void {
   if (observer) return;
+  installModality();
   observer = new MutationObserver(reconcile);
   observer.observe(document.body, {
     subtree: true,

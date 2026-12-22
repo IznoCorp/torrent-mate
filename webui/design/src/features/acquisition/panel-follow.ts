@@ -35,7 +35,7 @@ import { pauseOffer } from "./acquisition-settings";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
+import { STATUS_TONE, UNKNOWN_FRACTION, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 
@@ -193,6 +193,8 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   if (facts.closure === null) redrawOnClosure(subject);
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
+  // IDENTIFIED is the library's, a follow's or a sheet's identity (see the season note below).
+  const identified = facts.hasSheet || facts.inLibrary || facts.isFollowed;
   // A RELEASE NOTHING TYPES says neither: « Film » for a season pack was a claim nothing made (row 529).
   const kind = facts.kindKnown ? translate(isFilm ? "panels.follow.film" : "panels.follow.series") : null;
   // A RELEASE FOUND AND NOT TAKEN is taken at the scheduler's next pass anyway;
@@ -215,10 +217,21 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   return {
     address: "follow:" + subject,
     title: follow.title,
-    poster: { t: follow.title, k: follow.kind, source: follow.poster ?? heldIdentity(title)?.poster },
+    // A FOLDER WITH NO SHEET wears the folder its card wears — « Dossier » — not initials over a
+    // kind's icon the card never showed (dev pass 2026-12-22, N3). The card's own test is « no
+    // provider ids » (`mediumCardMarkup`: `medium.ids == null`), which is `hasSheet` here: a
+    // followed or library medium with no id wears the folder on its card, so on its panel too.
+    poster: {
+      t: follow.title,
+      k: follow.kind,
+      source: follow.poster ?? heldIdentity(title)?.poster,
+      ...(facts.hasSheet ? {} : { folder: translate("surfaces.card.folder") }),
+    },
+    // AN EPISODE COUNT NOBODY HAS is not printed: « Série · — épisodes » said a figure was missing
+    // in the place of a sentence. The card's fraction keeps its dash; this line says nothing.
     meta:
       [follow.year ? String(follow.year) : null, kind].filter((part) => part !== null).join(" · ") +
-      `${fraction ? " · " + fraction + translate("panels.follow.episodesSuffix") : ""}`,
+      `${fraction && fraction !== UNKNOWN_FRACTION ? " · " + fraction + translate("panels.follow.episodesSuffix") : ""}`,
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
@@ -241,7 +254,7 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
           // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
           // can be held with no provider id the facts read, and it still has a catalogue to read.
-          : facts.hasSheet || facts.inLibrary || facts.isFollowed
+          : identified
             ? { type: "note", text: translate("panels.follow.noSeasonData") }
             : null,
       {
