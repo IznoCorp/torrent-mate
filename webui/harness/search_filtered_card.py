@@ -88,6 +88,14 @@ async def open_door(page, journal, width):
                   SCREENS["releases"]["back"] in text, text[:200])
     journal.check(f"{width}: and not the identification — « {SCREENS['resolution']['noMediaIdentified']} » is absent",
                   SCREENS["resolution"]["noMediaIdentified"] not in text, text[:200])
+    # The server stores no candidate for an `all_filtered` search: the list is empty, and says no release passes the profile.
+    retained = await page.evaluate("()=>document.querySelector('#view [data-part=\"result/count\"], [data-part=\"result/count\"]')?.textContent.trim() ?? null")
+    journal.check(f"{width}: the releases screen lists no retained candidate — « 0 »",
+                  retained is not None and retained.startswith("0"), str(retained))
+    journal.check(f"{width}: and none to take — « {SCREENS['releases']['pickCurrent']} » is absent",
+                  SCREENS["releases"]["pickCurrent"] not in text, text[:200])
+    journal.check(f"{width}: it says no release passes the profile — « {SCREENS['acquisition']['noConformRelease']} »",
+                  SCREENS["acquisition"]["noConformRelease"] in text, text[:200])
 
 
 async def read_follows(page, journal, width):
