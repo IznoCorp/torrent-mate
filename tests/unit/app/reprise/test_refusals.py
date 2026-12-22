@@ -6,15 +6,18 @@ import json
 import os
 import socket
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
+from personalscraper.app.reprise.back import carry_back
 from personalscraper.app.reprise.plan import V0_PM2_APPS, End, Table, plan_reprise
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.cli import app as cli_app
+from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.indexer.merkle import DiskMountStatus
 from tests.conftest import make_cli_runner
@@ -112,6 +115,35 @@ def test_v0s_apps_held_by_pm2(
         plan_reprise(ready.config, ready.v0.root)
     else:
         assert _refusal(ready.config, ready.v0.root) is refusal
+
+
+@pytest.fixture
+def sandbox(ready: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    """The world as the preprod sees it: staging's marked folder, and v0 online in PM2.
+
+    Args:
+        ready: The world, marked for prod.
+        monkeypatch: The test's patcher.
+
+    Returns:
+        The same world, re-marked for staging.
+    """
+    mark_environment(ready.config, "staging")
+    monkeypatch.setattr("personalscraper.app.reprise.plan.current_environment", lambda: Environment.STAGING)
+    monkeypatch.setattr("personalscraper.app.reprise.plan._pm2_listing", lambda: _pm2(("torrentmate-web", "online")))
+    return ready
+
+
+def test_a_sandbox_reads_v0_while_it_runs(sandbox: World) -> None:
+    """A sandbox reads v0 through a private copy and writes its own stores: v0 online refuses nothing."""
+    assert plan_reprise(sandbox.config, sandbox.v0.root).lines == ()
+
+
+def test_a_sandbox_does_not_carry_back_while_v0_runs(sandbox: World) -> None:
+    """``--back`` writes v0's tracker: v0 online refuses it in every environment."""
+    with pytest.raises(RepriseRefused) as caught:
+        carry_back(sandbox.config, sandbox.v0.root, since=datetime(2024, 3, 1), now=datetime(2024, 3, 3))
+    assert caught.value.code is Refusal.V0_ONLINE
 
 
 def test_v1s_supervisor_holds_its_lease(ready: World) -> None:

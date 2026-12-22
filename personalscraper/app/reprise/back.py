@@ -105,7 +105,7 @@ def carry_back(config: Config, source_dir: Path, *, since: datetime, now: dateti
         OSError: The copy or v0's file cannot be written.
     """
     check_environment(config)
-    check_pipeline_stopped(source_dir)
+    check_pipeline_stopped(source_dir, writes_source=True)
     with open_target(StorePaths.of(config)) as target:
         check_supervisor_stopped(target, time.time())
         check_workers_stopped(config.paths.data_dir, target, time.time())
