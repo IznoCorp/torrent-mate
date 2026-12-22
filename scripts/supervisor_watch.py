@@ -8,12 +8,19 @@ Usage, with the deployed venv's interpreter:
                                                 clone, else why not
     supervisor_watch.py back <app> --timeout <s> [--old-pid <pid>]
                                                 until a new process of the app holds the lease
+    supervisor_watch.py online <environment> <clone>
+                                                every app the clone's ecosystem.config.js declares for
+                                                the environment is online from the clone, else which is not
 
 ``idle`` and ``back`` read the environment's ``app.db``, read-only, through ``PERSONALSCRAPER_ENV``
 and ``PERSONALSCRAPER_CONFIG``. A deploy restarts the supervisor between two works: ``idle`` waits
 for that moment, bounded — past it the restart still leaves the work running (``treekill: false``)
 and the next supervisor adopts it. A work started in the instant between ``idle`` and the restart
 is kept the same way.
+
+``online`` is the deploy's last word: the supervisor first, then every other long-lived app the
+ecosystem file declares for the environment (``PERSONALSCRAPER_ENV``) must be ``online`` in PM2 with
+the clone as its working folder. It prints one line per app that is not, on stderr.
 
 Exit status: 0 when what was waited for holds, 1 when it does not in time.
 """
@@ -182,6 +189,100 @@ def standing(listing: str, app: str, clone: Path) -> str | None:
     return "not held"
 
 
+def declared_apps(ecosystem: str, environment: str) -> list[str]:
+    """List the apps an ecosystem file declares for an environment, the supervisor first.
+
+    Args:
+        ecosystem: The file's ``module.exports`` as JSON.
+        environment: The ``PERSONALSCRAPER_ENV`` the apps name.
+
+    Returns:
+        The app names: the ones that run ``supervise`` first, the others in the file's order.
+
+    Raises:
+        ValueError: When the JSON does not hold an ``apps`` list.
+    """
+    apps = json.loads(ecosystem)["apps"]
+    mine = [app for app in apps if (app.get("env") or {}).get("PERSONALSCRAPER_ENV") == environment]
+    mine.sort(key=lambda app: app.get("args") != "supervise")
+    return [str(app["name"]) for app in mine]
+
+
+def not_online(listing: str, apps: Sequence[str], clone: Path) -> list[str]:
+    """Say which apps PM2 does not keep online from a clone, from what ``pm2 jlist`` printed.
+
+    Args:
+        listing: PM2's JSON.
+        apps: The apps that must be online.
+        clone: The folder they must run from.
+
+    Returns:
+        One ``<app>: <why>`` line per app that is not; empty when every one is.
+
+    Raises:
+        ValueError: When the listing cannot be read.
+    """
+    held = {str(entry["name"]): entry.get("pm2_env") or {} for entry in json.loads(listing)}
+    lines = []
+    for app in apps:
+        if app not in held:
+            lines.append(f"{app}: not held by PM2")
+            continue
+        status, cwd = str(held[app].get("status")), str(held[app].get("pm_cwd") or "")
+        if status != "online":
+            lines.append(f"{app}: PM2 state is {status}, not online")
+        elif not (cwd and Path(cwd).is_dir() and Path(cwd).samefile(clone)):
+            lines.append(f"{app}: runs from {cwd or 'an unknown folder'}, not from {clone}")
+    return lines
+
+
+def _ecosystem(clone: Path) -> str:
+    """Read the clone's ecosystem file, which is JavaScript, as JSON.
+
+    Args:
+        clone: The clone holding ``ecosystem.config.js``.
+
+    Returns:
+        The file's ``module.exports`` as JSON.
+
+    Raises:
+        OSError: When node cannot run.
+        subprocess.SubprocessError: When node fails on the file.
+    """
+    done = subprocess.run(
+        ["node", "-e", "process.stdout.write(JSON.stringify(require('./ecosystem.config.js')))"],
+        cwd=clone, capture_output=True, text=True, timeout=30, check=True,
+    )  # fmt: skip
+    return done.stdout
+
+
+def _online(environment: str, clone: Path) -> int:
+    """Check that every app declared for an environment is online from a clone.
+
+    Args:
+        environment: The ``PERSONALSCRAPER_ENV``.
+        clone: The deployed clone.
+
+    Returns:
+        0 when every app is online from the clone, 1 otherwise, the reason printed on stderr.
+    """
+    try:
+        apps = declared_apps(_ecosystem(clone), environment)
+        late = not_online(_pm2_listing(), apps, clone)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f"the apps of {environment} cannot be checked: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    if not apps:
+        print(f"ecosystem.config.js declares no app for {environment}: nothing to check", file=sys.stderr)
+        return 1
+    for line in late:
+        print(f"not online from {clone}: {line}", file=sys.stderr)
+    if late:
+        return 1
+    print(f"online from {clone}: {', '.join(apps)}")
+    return 0
+
+
 def _pm2_listing() -> str:
     """Ask PM2 for what it holds.
 
@@ -235,6 +336,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     held = commands.add_parser("standing")
     held.add_argument("app")
     held.add_argument("clone", type=Path)
+    online = commands.add_parser("online")
+    online.add_argument("environment")
+    online.add_argument("clone", type=Path)
     back = commands.add_parser("back")
     back.add_argument("app")
     back.add_argument("--timeout", type=float, required=True)
@@ -253,6 +357,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         print(state)
         return 0
+    if args.command == "online":
+        return _online(args.environment, args.clone)
     if args.command == "idle":
         return 0 if wait_idle(_app_db(), args.timeout) else 1
     old = int(args.old_pid) if args.old_pid else None
