@@ -23,8 +23,8 @@ uv sync --locked --extra dev   # .venv from uv.lock; activate it, or prefix comm
 
 One page: `docs/reference/method.md`. The generic lifecycle lives in the skills — `implement:*`
 (feature → phase → check → close), `orchestrator:*` (dispatching agents),
-`pr-review-toolkit:review-pr` (the lot's reading), `github:*`. Where the frontend work stands:
-`IMPLEMENTATION.md`. The operator's principles and rulings, verbatim:
+`pr-review-toolkit:review-pr` (the lot's reading), `github:*`. Where the product stands, front and
+back: `IMPLEMENTATION.md`. The operator's principles and rulings, verbatim:
 `docs/reference/operator-method.md` (§ 1 and § 3 are amended by him alone).
 
 ## Gates
@@ -49,16 +49,17 @@ pull request touching the maquette), not on this machine. `make harness` runs th
   `design/src/ui/` and of each surface.
 - **One development, front and back together**, the client-server separation kept:
   - **tm-design is the development environment.** It serves `develop`: the interface, with the real
-    v1 server behind it for every operation v1 already serves, and the mocks for the rest until v1
-    serves them. `staging` (preprod) and `prod` move by hand.
+    v1 server behind it for every operation v1 serves (the whole contract today) and the mocks for
+    any it does not yet. `staging` (preprod) and `prod` move by hand.
   - **The harness is the frontend's quality control**: its named states and rules check the
     interface; they freeze nothing.
   - **The contract (`contract/openapi.json`) is the reference between front and
     back**: an operation exists when the contract describes it, and the mock simulates it until the
     server serves it.
-  - **v0 is untouched** (`frontend/src`, `personalscraper/web/` and their tests): v1 never works in
-    its folders and duplicates what it needs; the only work on v0 is the inventory of what will go.
-    Every v0 file goes at once at v1's production release.
+  - **v0 is gone from `develop`** (`frontend/src`, v0's `personalscraper/web/` routes and models, and
+    their tests were deleted whole, K9 P16). Production still runs it (`prod` is v0 until the
+    switchover, `IMPLEMENTATION.md` § 1): a production fix is a hotfix cut from `prod` (git flow below),
+    never a change on `develop`.
 - **Every screen is redrawn.** No surface is out of scope — a production screen with no maquette page
   is a page still to draw; `/control` and `/pipeline` are owed. What the maquette already holds is
   VALIDATED; do not relitigate it. An interface change shows on tm-design before it goes to
@@ -160,21 +161,22 @@ document; French inside an English one only quotes UI copy, media titles or the 
   qBittorrent instance (its own category), Plex server (its own sections, never the server-wide bundle clean)
   and tracker accounts. Topology, deploy and the way back: `docs/reference/operations.md`.
 - **Web invariants (tests enforce)** — every mutating endpoint is typed (Pydantic `response_model`; a route
-  change ⇒ `make openapi` and commit the generated `frontend/openapi.json` and `contract/openapi.generated.json`;
-  v0's `require_not_staging` stays, inert: no app sets `PERSONALSCRAPER_WEB_ROLE`); the
-  auth perimeter is the single `guarded_api` dependency (never a per-route `Depends(require_session)`);
+  change ⇒ `make openapi` and commit the generated `contract/openapi.generated.json`); the
+  auth perimeter is the single `v1_perimeter` dependency (`http_v1/perimeter.py`, which reads the route's
+  `operation_id` against `OPERATION_RIGHTS`; never a per-route guard);
   a run and a v1 rescrape start only under the supervisor's lease; a writer (a pipeline-lane request, or a hand
   command holding the lease) excludes every other, by its admission, and a maintenance request stays running
   while its command lives; a typed write asks the queue while a supervisor runs, and a deletion takes its library
   folders' locks and refuses while a writer runs; no code names `pipeline.lock` but v0's readers in
   `app/reprise/` and `scripts/release_preflight.py`; `pipeline_run` timestamps are epoch `time.time()`;
-  `GET /api/version` serves the boot-cached BUILD_COMMIT.
+  `GET /api/v1/health` (public) serves the boot-cached BUILD_COMMIT, `GET /api/v1/version` (signed in)
+  the package version and the same commit.
 
 ## Reference index (lazy-load)
 
-`docs/reference/` describes the version in production and the next one. History is
-git: a path cited `path@sha` is read with `git show sha:path`; the v0 documents that `docs/production/`
-held are read at `a50cf558d` (`git show a50cf558d:docs/production/<file>`).
+`docs/reference/` describes the version `develop` holds. History is git: a path cited `path@sha` is
+read with `git show sha:path`; the v0 documents of the folder `docs/production/` (deleted) are read at
+`a50cf558d` (`git show a50cf558d:docs/production/<file>`).
 
 | Topic | Read |
 | --- | --- |
@@ -202,4 +204,4 @@ held are read at `a50cf558d` (`git show a50cf558d:docs/production/<file>`).
 | Maquette (prototype reference) | `webui/README.md` |
 | Frontend target and lots | `docs/reference/frontend-architecture.md` |
 | Frame model and survey | `docs/reference/frame-model.md`, `docs/reference/frame-survey.md` |
-| Backend demands, and the backend brief (draft) | `docs/reference/backend-demands-architecture.md`, `docs/reference/frontend-backend-demands.md`, `docs/reference/backend-brief.md` |
+| Backend demands (computed register, stream, architecture) and the backend brief | `docs/reference/frontend-backend-demands-v1.md`, `docs/reference/frontend-backend-demands-stream.md`, `docs/reference/backend-demands-architecture.md`, `docs/reference/backend-brief.md` |

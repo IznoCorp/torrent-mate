@@ -3,7 +3,7 @@
 **What this file is.** The maquette replaces the shipped frontend, and **the backend follows the
 interface** (`product-intent.md` §15): the engine is adapted to what the frozen interface needs,
 after the interface is frozen and validated. Two registers already carry the OPERATION-level
-demands — `frontend-backend-demands.md` (computed from the two OpenAPI contracts) and
+demands — `frontend-backend-demands.md@8b92126a1` (computed from the two OpenAPI contracts) and
 `frontend-backend-demands-stream.md` (the event stream, by hand). Neither can carry a decision of
 ARCHITECTURE: a computed register knows paths and schemas, not « the pipeline becomes a tunnel per
 media ». This file does.
@@ -227,7 +227,7 @@ and why nothing will warn tomorrow.
 
 ## 8. What the existing operation-level registers already ask, and this file does not repeat
 
-`frontend-backend-demands.md` § 1–3 (operations the interface requires and the backend lacks,
+`frontend-backend-demands.md@8b92126a1` § 1–3 (operations the interface requires and the backend lacks,
 renamed properties, pre-formatted fields) and `frontend-backend-demands-stream.md` § 1–7 (the
 event's subject, a progress channel, the §18/§19 events, a service that stopped answering, the
 ownership index, a richer hello). This file adds the decisions those registers cannot express.
@@ -330,5 +330,5 @@ L20-8).
   Système fact renders through the SAME i18n path every other engine-sent code already does.
 - This is a decision, not yet a served demand: no route Système reads today separates a fact's CODE
   from its rendered word. The operation-level shape belongs in the fitting register
-  (`frontend-backend-demands.md` or its stream counterpart, § 8 above) once one is drafted; this
+  (`frontend-backend-demands.md@8b92126a1` or its stream counterpart, § 8 above) once one is drafted; this
   file states the decision the drafting is held to.

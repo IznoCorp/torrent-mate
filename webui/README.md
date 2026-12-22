@@ -211,8 +211,11 @@ when the copy should catch up, as data, in a commit of its own.
 
 ## The mock layer — what it is, and how to drive it
 
-**The prototype is NOT connected to a backend.** A mock layer is not a connection: it answers the
-maquette's own contract, in process. The wiring belongs to the switchover.
+**The harness's prototype is NOT connected to a backend.** A mock layer is not a connection: it
+answers the maquette's own contract, in process. The one build that is connected is the design host
+(tm-design, `__DESIGN_HOST__`): `design/src/mocks/passthrough.ts` sends every operation that
+`contract/openapi.generated.json` declares to the real v1 server (all 120 of the contract's today) and
+leaves to the mocks only what v1 does not serve. Production's wiring belongs to the switchover.
 
 **What it is.** `design/src/mocks/` — one module replaces `fetch` with a table of routes, one per
 operation `contract/openapi.json` declares, counted by
@@ -238,8 +241,9 @@ by hand in the same commit.
 | `.reset()` | the seeded state and the empty scenario, both back |
 
 **A request no route claims FAILS and names itself** — 404 with the method and the path. Never a
-pass-through, never a silent empty object: a mock that answers something to everything is a mock
-that hides a missing handler.
+silent empty object: a mock that answers something to everything is a mock that hides a missing
+handler. (The design host's passthrough is not that: it takes only an operation the contract names
+and v1 serves, before the table is read.)
 
 **What holds it**: `harness/mocks.py` (R85) and `scripts/compare-contracts.py --check`.
 

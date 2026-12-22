@@ -21,8 +21,11 @@ chercher l'efficacité. »
 
 ## Lots here
 
-- Order and done-when: `docs/reference/frontend-architecture.md` § 4; where it stands:
-  `IMPLEMENTATION.md`. A phase is one surface. `CLAUDE.md` names the two gates the skills run.
+- Order and done-when: the frontend's in `docs/reference/frontend-architecture.md` § 4, the backend's
+  (K0–K9) in `docs/reference/backend-brief.md` § 6. Where it stands, front AND back: `IMPLEMENTATION.md`,
+  rewritten by the orchestrator at each promotion to `main`, not at each PR (a file every PR touched
+  would conflict them all); no CI check holds it. A phase is one surface. `CLAUDE.md` names the two
+  gates the skills run.
 - Push at every commit: tm-design shows him the work in flight (`develop` plus the lot), and he
   accepts its false bugs.
 - A lot's PRs target `develop` and merge as soon as their CI is green — that is what puts them on
@@ -43,7 +46,7 @@ forces.
 | Step | Invocation | Who, when |
 | --- | --- | --- |
 | Promote a validated lot | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each promotion; an entry is added by a PR) | the orchestrator, when the lot's reading passed |
-| Deploy the preprod | `scripts/promote.sh staging [<sha>]` — `main` → `staging`; the poller deploys it within 60 s (`tm-staging`'s `/api/version` → `staging @ <sha>`) | any session, on his word only (« passe en staging ») |
+| Deploy the preprod | `scripts/promote.sh staging [<sha>]` — `main` → `staging`; the poller deploys it within 60 s (`tm-staging`'s public `/api/v1/health` → `staging @ <sha>`) | any session, on his word only (« passe en staging ») |
 | Deploy production | `scripts/promote.sh prod [<sha>]` — `staging` → `prod`, then the tag `v<__version__>`; refused if that tag exists | any session, on his word only (« mets en prod ») |
 | Raise the version | `scripts/promote.sh release` — when `develop`'s version is already tagged, opens the one PR into `develop` that raises it a patch (armed); otherwise says there is nothing to raise | before `promote.sh prod`, when it refuses a version already released |
 | Tag a hotfix | `scripts/promote.sh tag` — tags `prod`'s tip after a hotfix PR merged into `prod` | whoever merged the hotfix |

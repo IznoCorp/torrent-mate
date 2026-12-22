@@ -77,7 +77,7 @@ not.
   rule cannot be green over something it does not read — B-085's count is 98 for that reason, and
   a row here is exactly as good as the instrument it names. Three of the proofs (R66, R63) read the
   operator's live databases and hold on that machine only.
-- The `frontend-backend-demands.md` § 4 list (24 operations the backend has and the interface
+- The `frontend-backend-demands.md@8b92126a1` § 4 list (24 operations the backend has and the interface
   does not use — COMPUTED by `compare-contracts.py`, so the verdicts live here and not there) has a
   verdict for each operation a clause names: `stalled-grabs`, `obligations`, `downloads` → L16 ·
   `watcher`, `history/{run_uid}` → L20, with `acquisition/detect` (DOIT-6's figures — the veille, not the

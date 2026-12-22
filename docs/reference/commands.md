@@ -230,7 +230,7 @@ The development entry points (`make help` lists them):
 | `make lint` | `ruff check`, `ruff format --check` and `mypy` — the gate before a commit. |
 | `make check` | The lot-close gate: lint, the guards, the OpenAPI drift check and the frontend checks. |
 | `make format` | Formats with ruff. |
-| `make openapi` | Exports the OpenAPI schemas (`contract/openapi.generated.json`, `frontend/openapi.json`). |
+| `make openapi` | Exports the OpenAPI schemas (`contract/openapi.generated.json`). |
 | `make harness` | Runs every maquette rule by hand (CI runs them on a pull request that touches the maquette). |
 | `make update-ytdlp`, `perf-rebaseline`, `fixture`, `version`, `clean` | Maintenance of the tooling. |
 
