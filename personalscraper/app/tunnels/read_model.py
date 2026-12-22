@@ -821,10 +821,14 @@ def _laid(
     lifted = tuple(block for block in tunnel.blocks if block.rung in rungs)
     if tunnel.state is TunnelState.DONE:
         left = _left(tunnel, finished)
-        if left is not None or (tunnel.filed_path is not None and finished <= _FILING):
+        if tunnel.filed_path is not None and finished <= _FILING:
             return Stage(token, StageState.DONE, at=left, blocks=lifted)
-        if tunnel.rung in rungs:
+        # Ended standing on a rung of this element, its stay not left done: the element is not passed,
+        # whichever of its other rungs passed before (« trié » stands on sort, clean, cleanup, enforce).
+        if tunnel.rung in rungs and not (tunnel.rungs and tunnel.rungs[-1].state is RungState.DONE):
             return Stage(token, StageState.ASIDE, at=tunnel.updated_at, blocks=lifted)
+        if left is not None:
+            return Stage(token, StageState.DONE, at=left, blocks=lifted)
         return Stage(token, StageState.PENDING, blocks=lifted)
     if tunnel.rung in rungs:
         if tunnel.state is TunnelState.RUNNING:

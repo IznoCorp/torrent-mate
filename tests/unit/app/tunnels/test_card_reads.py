@@ -962,6 +962,86 @@ def test_a_tunnel_abandoned_while_blocked_at_identification_reads_no_rung_after_
     assert by_token[LadderRung.VERIFIED].state is StageState.PENDING
 
 
+def _ended_journey(reads: CardReads, tunnel: Tunnel) -> dict[LadderRung, Stage]:
+    """Read a saved tunnel's journey, flattened by token (the steps of « rangé » and « enrichi » included).
+
+    Args:
+        reads: The card reads.
+        tunnel: The tunnel, saved before.
+
+    Returns:
+        Every rung and step of its ladder, by token.
+    """
+    ladder = reads.journey(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS), tunnel.id)
+    assert ladder is not None
+    found: dict[LadderRung, Stage] = {}
+
+    def collect(stages: Sequence[Stage]) -> None:
+        for stage in stages:
+            found[stage.rung] = stage
+            collect(stage.steps)
+
+    collect(ladder)
+    return found
+
+
+def test_a_tunnel_ended_standing_on_clean_does_not_read_sorted_done(
+    reads: CardReads, repository: TunnelRepository
+) -> None:
+    """« trié » spans four rungs: the sort passing is not enough when the tunnel ended on the clean (row 603)."""
+    tunnel = _tunnel("t-clean", rungs=[])
+    for step, now in ((Rung.INGEST, 100), (Rung.SORT, 110), (Rung.CLEAN, 120)):
+        tunnel.advance(step, now)
+    tunnel.block(BlockReason.STEP_ERROR, {}, 130)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    found = _ended_journey(reads, tunnel)
+
+    assert found[LadderRung.SORTED].state is StageState.ASIDE
+    assert found[LadderRung.SORTED].at == 150
+    assert found[LadderRung.IDENTIFIED].state is StageState.PENDING
+
+
+def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
+    reads: CardReads, repository: TunnelRepository
+) -> None:
+    """A correction tunnel (medium filed, standing on the scrape alone) reads the filing's rungs done (row 603)."""
+    tunnel = _tunnel("t-correction", rungs=[])
+    tunnel.filed_path = "/library/Silo"
+    tunnel.advance(Rung.SCRAPE, 100)
+    tunnel.block(BlockReason.IDENTITY_PENDING, {}, 110)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    found = _ended_journey(reads, tunnel)
+
+    for token in (LadderRung.SORTED, LadderRung.TRAILER, LadderRung.SHELVED, LadderRung.METADATA, LadderRung.POSTERS):
+        assert found[token].state is StageState.DONE, token
+        assert found[token].at is None, token
+    assert found[LadderRung.IDENTIFIED].state is StageState.ASIDE
+    assert found[LadderRung.VERIFIED].state is StageState.PENDING
+
+
+def test_a_filed_tunnel_ended_queued_on_plex_reads_verified_aside(
+    reads: CardReads, repository: TunnelRepository
+) -> None:
+    """The Plex check not passed reads set aside, though the filing is done (row 603)."""
+    tunnel = _tunnel("t-plex", rungs=[])
+    for step, now in ((Rung.INGEST, 100), (Rung.SORT, 110), (Rung.SCRAPE, 120), (Rung.DISPATCH, 130), (Rung.PLEX, 140)):
+        tunnel.advance(step, now)
+    tunnel.filed_path = "/library/Silo"
+    tunnel.wait(145)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    found = _ended_journey(reads, tunnel)
+
+    assert found[LadderRung.SHELVED].state is StageState.DONE
+    assert found[LadderRung.VERIFIED].state is StageState.ASIDE
+    assert found[LadderRung.VERIFIED].at == 150
+
+
 def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
 ) -> None:
