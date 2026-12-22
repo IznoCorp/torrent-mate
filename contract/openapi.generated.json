@@ -20078,7 +20078,7 @@
     },
     "/staging/media/{mediaId}/continue": {
       "post": {
-        "description": "Resume the tunnel carrying a staged medium (\u00ab Continuer \u00bb).\n\nEvery outcome resumes: ``left`` (or none) keeps the automatic result, ``resolved`` agrees with a\ncandidate. No verb applies a picked title to a staged medium yet: ``choice`` is logged, not applied.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The outcome agreed with, and the title picked.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_in_tunnel``, or ``library.locked``.",
+        "description": "Resume the tunnel carrying a staged medium (\u00ab Continuer \u00bb).\n\nEvery outcome resumes: ``left`` (or none) keeps the automatic result, ``resolved`` agrees with a\ncandidate. A title is no identity: ``choice`` is logged, not applied, and a pick is applied by\n``resolveDecision``, which the interface calls where a decision waits.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The outcome agreed with, and the title picked.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_in_tunnel``, or ``library.locked``.",
         "operationId": "continueStagedMedia",
         "parameters": [
           {

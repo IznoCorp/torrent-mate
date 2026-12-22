@@ -386,7 +386,8 @@ V1_VALUE_GAPS = (
     ("POST /staging/media/{mediaId}/continue", "continueStagedMedia", "request `choice`",
      "every outcome resumes the tunnel; a picked title is logged "
      "`http_v1.staging.choice_not_applied`, not applied",
-     "no verb applies a picked title to a staged medium yet"),
+     "a title is no identity: the interface applies a pick through `resolveDecision`, and "
+     "sends `choice` only where no decision waits"),
 )
 
 

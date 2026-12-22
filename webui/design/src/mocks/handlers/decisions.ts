@@ -2,6 +2,8 @@
 import { GET, POST, field, route, text } from "./shared";
 import { mockState } from "../state";
 import { refused, type MockRoute } from "../router";
+import { continueMedia } from "./continued";
+import { forgetLadder } from "./ladder";
 import { scenario } from "../scenario";
 import type { components } from "../../contract/types";
 import { onTheWire, type HeldCard, type HeldPendingDecision, type HeldSettledDecision } from "../held-card";
@@ -374,11 +376,23 @@ export function decisionRoutes(): MockRoute[] {
       // THE ROUTE THE CANDIDATE WAS REACHED BY (row 141): absent, a pick among those offered.
       const via = text(request.body, "via") || PICKED;
       if (!ROUTES.has(via)) return refused(INVALID, "via is one of pick, search_override", "request.invalid");
-      return settle(
+      const settled = settle(
         found,
         RESOLVED,
         provider === "" ? undefined : { provider, providerId, via: via as DecisionRoute },
       );
+      // THE SERVER'S RESOLVE RESUMES THE FOLDER'S TUNNEL FROM ITS SCRAPE: the card leaves « À traiter » and
+      // goes back through the pipeline, as the `continue` of a candidate did. Its title is the candidate's
+      // where the decision offered it, the folder's own where a search found it.
+      const medium = mediumOfFolder(found.folder);
+      if (medium !== null) {
+        const offered = found.candidates.find((one) => one.provider === provider && one.id === providerId);
+        // A MEDIUM A SEARCH FOUND IS NOT RETITLED (the layer knows ids, not the search's titles): its ladder
+        // is laid again where its card now stands, as the retitled card's fresh one is.
+        if (offered === undefined) forgetLadder(medium);
+        continueMedia(medium, offered?.title ?? "");
+      }
+      return settled;
     }),
     route("dismissDecision", POST, "/decisions/{decisionId}/dismiss", (request) => {
       const found = pendingOf(request.parameters.decisionId);

@@ -213,7 +213,8 @@ def continue_staged_media(
     """Resume the tunnel carrying a staged medium (« Continuer »).
 
     Every outcome resumes: ``left`` (or none) keeps the automatic result, ``resolved`` agrees with a
-    candidate. No verb applies a picked title to a staged medium yet: ``choice`` is logged, not applied.
+    candidate. A title is no identity: ``choice`` is logged, not applied, and a pick is applied by
+    ``resolveDecision``, which the interface calls where a decision waits.
 
     Args:
         media_id: The staged medium.

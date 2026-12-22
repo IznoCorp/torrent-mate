@@ -2814,6 +2814,8 @@
       "completionStarted": "“{{title}}”: search for the missing episodes started.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
+      "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",
+      "continuedNotIdentified": "“{{target}}” resumes without identification: no decision was waiting on this folder, “{{title}}” was not applied.",
       "replaceHeading": "Replace “{{title}}”?",
       "replaceMovieOwned": "This movie is already in the library. The acquisition ",
       "replaceMediumOwned": "This title is already in the library. The acquisition ",

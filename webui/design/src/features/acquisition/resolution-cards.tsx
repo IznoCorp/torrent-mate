@@ -143,6 +143,8 @@ export function ReleaseCard({
               className={actionButton({ kind: "panelAction", tone: "primary" })}
               data-part="card/pick"
               data-resolve={title || undefined}
+              data-provider={opts.identity?.provider}
+              data-provider-id={opts.identity === undefined ? undefined : String(opts.identity.id)}
               aria-label={t("screens.resolution.chooseOf", { name: pickName })}
             >
               {t("screens.resolution.choose")}

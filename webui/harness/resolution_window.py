@@ -85,10 +85,37 @@ LAST_SHOWN = 5800
 # — « À traiter », RE-AIMED OUT LOUD from the Arrivées page, which dies.
 LOADED_STATE = "acq-todo-dense"
 
-# EVERY SEND OF A RESOLVE THE LAYER ANSWERED, by the folder it names.
+# EVERY SEND OF A RESOLVE THE LAYER ANSWERED, by the folder it names, in two reads that MUST NOT BE MERGED:
+# a pick that carries an identity, where a decision waits on the folder, is applied by `resolveDecision`
+# (`POST /decisions/{id}/resolve` — the choice is written and the tunnel resumed), and only a pick that
+# carries none, or a folder no decision waits on, is `continueStagedMedia` (it applies nothing). A rule
+# reading both as one would pass again on the title-only contract this row removed.
+#
+# WHY A PATH ENDING `/{folder}/resolve` MATCHED AT ALL: the mock names a decision by its folder
+# (`idOf` in `mocks/handlers/decisions.ts`) and `resolveDecision` carries the DECISION's id, so on the
+# maquette the two are the same string. The server's id is not the folder: the rules therefore read the
+# operation, never the path alone.
+def sends_of(operation):
+    """Builds the read of every call one operation answered, by the folder its path names.
+
+    Args:
+        operation: The contract's operation id.
+
+    Returns:
+        A page function answering the folders, in call order.
+    """
+    return ("()=>(window.__mocks?.answered() || [])"
+            f".filter((call) => call.operationId === '{operation}')"
+            ".map((call) => decodeURIComponent(call.path).split('/').at(-2))")
+
+
+DECISION_SENDS = sends_of("resolveDecision")
+CONTINUE_SENDS = sends_of("continueStagedMedia")
+
+# EVERY SEND OF EITHER, for the holds that read only whether something left.
 SENDS = """()=>(window.__mocks?.answered() || [])
-  .filter((call) => call.operationId === 'continueStagedMedia')
-  .map((call) => decodeURIComponent(call.path))"""
+  .filter((call) => ['continueStagedMedia', 'resolveDecision'].includes(call.operationId))
+  .map((call) => decodeURIComponent(call.path).split('/').at(-2))"""
 
 # THE QUEUE'S LISTS, by title.
 LISTS = """()=>({
@@ -182,14 +209,17 @@ async def send_waits_then_leaves(page, journal):
     on_the_last_frame = await page.evaluate(SENDS)
     offered = await page.evaluate(AIM_AT, ["#toastundo", ""])
     await page.wait_for_timeout(WINDOW_CLOSED - LAST_SHOWN)
-    late = await page.evaluate(SENDS)
+    late = await page.evaluate(DECISION_SENDS)
+    late_continued = await page.evaluate(CONTINUE_SENDS)
     withdrawn = await page.evaluate(AIM_AT, ["#toastundo", ""])
     journal.check("the pick's send waits while the window is open", early == [], str(early))
     journal.check("and is still held while « Annuler » is under a finger",
                   on_the_last_frame == [] and offered.get("reachable") is True,
                   f"at {LAST_SHOWN} ms: sends {on_the_last_frame}, undo reachable {offered.get('reachable')}")
-    journal.check("and leaves once, for the folder, when the window closes",
-                  len(late) == 1 and late[0].endswith(f"/{folder}/continue"), str(late))
+    # A DECISION WAITS ON THIS FOLDER and the tapped card names its candidate: the pick is APPLIED, so the
+    # send is the decision's resolve and no title-only continue goes beside it.
+    journal.check("and leaves once, for the folder, when the window closes, as the decision's resolve",
+                  late == [folder] and late_continued == [], f"resolve {late}, continue {late_continued}")
     journal.check("and « Annuler » is no longer offered once it has left",
                   withdrawn.get("reachable") is not True,
                   f"at {WINDOW_CLOSED} ms: covered by {withdrawn.get('covering')}")
@@ -237,14 +267,17 @@ async def associate_resolves_at_once(page, journal):
                            "Associer"))
     await page.wait_for_timeout(ACTED)
     await page.evaluate("()=>window.__mocks?.quiet()")
-    sends = await page.evaluate(SENDS)
+    sends = await page.evaluate(DECISION_SENDS)
+    continued = await page.evaluate(CONTINUE_SENDS)
     offers_undo = await page.evaluate("()=>!!window.__toast?.read().message?.undo")
     journal.check("the walk to « Associer » is taken by a finger at every step",
                   all(step["tapped"] for step in steps),
                   str([step.get("label", step.get("covering"))[:30] for step in steps
                        if not step["tapped"]]))
-    journal.check("« Associer » resolves at once — its send answered with no window",
-                  len(sends) == 1, str(sends))
+    # A DECISION WAITS ON « Lucky »: « Associer » applies the identity through its resolve, and sends no
+    # title-only continue (which would log `choice_not_applied` and apply nothing).
+    journal.check("« Associer » resolves at once — the decision's resolve answered with no window",
+                  len(sends) == 1 and continued == [], f"resolve {sends}, continue {continued}")
     journal.check("and its message offers no undo", not offers_undo)
 
 
@@ -306,10 +339,13 @@ async def one_undo_puts_back_one_card(page, journal):
                   seam and second not in after["stuck"] and sends_now == [],
                   f"{after['stuck']}, sent {sends_now}")
     await page.wait_for_timeout(WINDOW_CLOSED)
-    sends_later = await page.evaluate(SENDS)
-    journal.check("and the second's send is the one that leaves",
-                  seam and len(sends_later) == 1 and sends_later[0].endswith(f"/{second}/continue"),
-                  str(sends_later))
+    # THE SEAM'S PICK CARRIES NO IDENTITY (`actions.pick(title, title)`): it only continues the folder, the
+    # one case where `continueStagedMedia` is the right send. No resolve may leave for it.
+    sends_later = await page.evaluate(CONTINUE_SENDS)
+    resolved_later = await page.evaluate(DECISION_SENDS)
+    journal.check("and the second's send is the one that leaves, a continue (no identity was carried)",
+                  seam and sends_later == [second] and resolved_later == [],
+                  f"continue {sends_later}, resolve {resolved_later}")
 
 
 async def main():
