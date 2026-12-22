@@ -1,9 +1,8 @@
 """Pins the verify fix policy of a ``Verifier`` built with ``fix=True``.
 
-A fixing ``Verifier`` repairs dir_naming, no_empty_dirs and ntfs_safe_names. Only the
-standalone ``personalscraper verify`` builds it that way: the pipeline's verify step
-and the tunnels' dispatch rung pass ``fix=False`` (since 259799fac), so there an
-empty directory blocks the folder instead of being removed.
+A fixing ``Verifier`` repairs dir_naming, no_empty_dirs and ntfs_safe_names. The
+pipeline's verify step and the tunnels' dispatch rung pass ``fix=False`` (since
+259799fac), so there an empty directory blocks the folder instead of being removed.
 """
 
 import xml.etree.ElementTree as ET
