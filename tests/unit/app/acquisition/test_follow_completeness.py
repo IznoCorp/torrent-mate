@@ -12,17 +12,20 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
+from personalscraper.acquire.airing import poll_catalog
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
+from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.core.identity import MediaRef
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, TODAY, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 FILM = AcquisitionKey.parse("tmdb:603")
@@ -193,21 +196,75 @@ def test_an_empty_aired_cache_reads_the_library_catalogue(world: FollowWorld) ->
     assert [(one.episode, one.state) for one in second.episodes] == [(1, "unverified"), (2, "announced")]
 
 
-def test_a_show_in_both_tables_reads_the_same_seasons_from_either(world: FollowWorld) -> None:
-    """The cache as detect writes it from the same provider answer, then the catalogue alone: same seasons.
+class _Provider:
+    """A TVDB provider answering :data:`_PROVIDER_EPISODES`, as detect's poll asks it."""
 
-    Detect admits season >= 1 with a known air date (``acquire.airing.poll_catalog``); the
-    catalogue keeps everything, and the fallback applies the same admission before the same
-    derivation, so the two paths cannot disagree on one show.
+    provider_name = "tvdb"
+
+    def get_tv(self, provider_id: int) -> SimpleNamespace:
+        """The show's details: every season the episodes name, specials included.
+
+        Args:
+            provider_id: The show's TVDB id.
+
+        Returns:
+            The details.
+        """
+        numbers = sorted({e.season for e in _PROVIDER_EPISODES})
+        return SimpleNamespace(seasons=[SimpleNamespace(season_number=n) for n in numbers], series_status="Continuing")
+
+    def get_episodes(self, provider_id: str, season: int) -> list[SimpleNamespace]:
+        """One season's episodes, an unknown air date as the providers give it (``""``).
+
+        Args:
+            provider_id: The show's TVDB id.
+            season: The season.
+
+        Returns:
+            The episodes.
+        """
+        return [
+            SimpleNamespace(
+                episode_number=e.episode,
+                air_date=e.air_date.isoformat() if e.air_date else "",
+                title=e.title or "",
+            )
+            for e in _PROVIDER_EPISODES
+            if e.season == season
+        ]
+
+
+def _detect_writes_the_cache(world: FollowWorld, followed_id: int) -> None:
+    """Fill the follow's aired cache as detect does: its poll, then the rows ``_persist_aired_cache`` writes.
+
+    Args:
+        world: The world.
+        followed_id: The follow's row.
+    """
+    provider = _Provider()
+    registry = SimpleNamespace(
+        chain=lambda capability: [provider] if capability in (TvDetailsProvider, EpisodeFetcher) else []
+    )
+    (catalog,) = poll_catalog([world.row(followed_id)], registry, today=TODAY)  # type: ignore[arg-type]
+    world.store.aired.replace_for_followed(
+        followed_id,
+        [(e.season, e.episode, e.title or None, e.air_date.isoformat()) for e in catalog.episodes],
+        now=NOW - 100,
+    )
+
+
+def test_a_show_in_both_tables_reads_the_same_seasons_from_either(world: FollowWorld) -> None:
+    """The cache detect's poll writes from one provider answer, then the catalogue of it alone: same seasons.
+
+    The provider answer holds a special and an undated episode: detect's poll admits neither
+    (``acquire.airing.poll_catalog``), the catalogue stores both, and the fallback's admission
+    must leave them out the same way.
     """
     world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
     (row,) = world.store.follow.find_all_by_ref(SHOW.ref(), kind="show")
     assert row.id is not None
     _catalogued(world)
-    world.aired(
-        row.id,
-        [(e.season, e.episode, e.air_date.isoformat()) for e in _PROVIDER_EPISODES if e.season >= 1 and e.air_date],
-    )
+    _detect_writes_the_cache(world, row.id)
     world.ownership.pairs = {(1, 2)}
     world.episode(row.id, 2, 1, "grabbed")
 
@@ -217,6 +274,56 @@ def test_a_show_in_both_tables_reads_the_same_seasons_from_either(world: FollowW
 
     assert (from_cache.source, from_catalogue.source) == ("cache", "catalogue")
     assert from_catalogue.seasons == from_cache.seasons
+    assert [(s.season, s.total, s.announced) for s in from_cache.seasons] == [(2, 1, 1), (1, 2, 0)]
+
+
+def test_a_show_catalogued_under_its_tmdb_id_only_is_found(world: FollowWorld) -> None:
+    """A show the library keys at TMDB (its canonical provider) answers for a follow holding both ids."""
+    key = AcquisitionKey.parse("tvdb:81189")
+    world.legacy_follow(MediaRef(tvdb_id=81189, tmdb_id=1396), title="Breaking Bad")
+    catalogue = CatalogueStore(world.acquire_db)
+    try:
+        catalogue.replace_show("tmdb", "1396", "Continuing", _PROVIDER_EPISODES, float(NOW - 50))
+    finally:
+        catalogue.close()
+
+    read = world.completeness.read(actor(DAVE), key)
+
+    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 50))
+    assert [(s.season, s.total, s.announced) for s in read.seasons] == [(2, 1, 1), (1, 2, 0)]
+
+
+def test_the_tvdb_catalogue_answers_before_the_tmdb_one(world: FollowWorld) -> None:
+    """Both ids catalogued: the TVDB rows answer, as detect polls TVDB first."""
+    key = AcquisitionKey.parse("tvdb:81189")
+    world.legacy_follow(MediaRef(tvdb_id=81189, tmdb_id=1396), title="Breaking Bad")
+    catalogue = CatalogueStore(world.acquire_db)
+    try:
+        catalogue.replace_show("tvdb", "81189", "Continuing", _PROVIDER_EPISODES[:3], float(NOW - 50))
+        catalogue.replace_show("tmdb", "1396", "Continuing", _PROVIDER_EPISODES, float(NOW - 10))
+    finally:
+        catalogue.close()
+
+    read = world.completeness.read(actor(DAVE), key)
+
+    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 50))
+    assert [(s.season, s.total) for s in read.seasons] == [(1, 2)]
+
+
+def test_a_catalogue_row_never_fetched_is_passed_over(world: FollowWorld) -> None:
+    """A TVDB row that only ever failed (no fetch time) is skipped: the fetched TMDB rows answer."""
+    key = AcquisitionKey.parse("tvdb:81189")
+    world.legacy_follow(MediaRef(tvdb_id=81189, tmdb_id=1396), title="Breaking Bad")
+    catalogue = CatalogueStore(world.acquire_db)
+    try:
+        catalogue.record_failure("tvdb", "81189", float(NOW - 70))
+        catalogue.replace_show("tmdb", "1396", "Continuing", _PROVIDER_EPISODES, float(NOW - 10))
+    finally:
+        catalogue.close()
+
+    read = world.completeness.read(actor(DAVE), key)
+
+    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 10))
 
 
 def test_a_show_in_neither_table_reads_unknown(world: FollowWorld) -> None:
