@@ -40,6 +40,7 @@ vi.mock("../../lib/store-access", () => ({
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-follow");
 const { queueKey } = await import("../../lib/queue");
+const cardModule = await import("./card-markup");
 
 const SUBJECT = "Env100.Proof.S04.MULTi.VFF.1080p.WEB.x264-FW";
 
@@ -147,5 +148,36 @@ describe("the head of the panel of a folder nobody identified (dev pass 2026-12-
     const { poster, meta } = drawn();
     expect(poster?.folder).toBeUndefined();
     expect(JSON.stringify(meta)).toContain("6/8");
+  });
+});
+
+describe("the head of the panel and the card of the same medium agree on the folder (N3)", () => {
+  const { mediumCardMarkup } = cardModule;
+  const WITH_IDS = { tvdb: 350665 };
+
+  // The card's own rule is « no provider ids → folder tile » (`data-nonmedia="dossier"`); the
+  // panel reads the same fact as `hasSheet`. Each case is a medium as a list could hold it.
+  const CASES: [string, Partial<FollowFacts>, Record<string, number> | null][] = [
+    ["an arrival nobody identified", {}, null],
+    ["a followed medium with no provider id", { isFollowed: true }, null],
+    ["a library series with no provider id", { inLibrary: true, kindKnown: true }, null],
+    ["an identified series", { hasSheet: true, kindKnown: true }, WITH_IDS],
+    ["a followed, identified series", { hasSheet: true, isFollowed: true, kindKnown: true }, WITH_IDS],
+    ["a library, identified series", { hasSheet: true, inLibrary: true, kindKnown: true }, WITH_IDS],
+  ];
+
+  it.each(CASES)("%s", (_name, facts, ids) => {
+    held.facts = { ...unidentified(), ...facts };
+    const panelWearsFolder = producerFor("follow")?.(SUBJECT, cache)?.poster?.folder !== undefined;
+    const cardWearsFolder = mediumCardMarkup({
+      title: SUBJECT,
+      kind: "show",
+      ids,
+      poster: null,
+      withoutPoster: true,
+    } as never).includes('data-nonmedia="dossier"');
+
+    expect(panelWearsFolder).toBe(cardWearsFolder);
+    expect(panelWearsFolder).toBe(ids === null);
   });
 });

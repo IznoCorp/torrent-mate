@@ -217,13 +217,15 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   return {
     address: "follow:" + subject,
     title: follow.title,
-    // A FOLDER NOBODY IDENTIFIED wears the folder its card wears — « Dossier » — not initials over a
-    // kind's icon the card never showed (dev pass 2026-12-22, N3).
+    // A FOLDER WITH NO SHEET wears the folder its card wears — « Dossier » — not initials over a
+    // kind's icon the card never showed (dev pass 2026-12-22, N3). The card's own test is « no
+    // provider ids » (`mediumCardMarkup`: `medium.ids == null`), which is `hasSheet` here: a
+    // followed or library medium with no id wears the folder on its card, so on its panel too.
     poster: {
       t: follow.title,
       k: follow.kind,
       source: follow.poster ?? heldIdentity(title)?.poster,
-      ...(identified ? {} : { folder: translate("surfaces.card.folder") }),
+      ...(facts.hasSheet ? {} : { folder: translate("surfaces.card.folder") }),
     },
     // AN EPISODE COUNT NOBODY HAS is not printed: « Série · — épisodes » said a figure was missing
     // in the place of a sentence. The card's fraction keeps its dash; this line says nothing.
