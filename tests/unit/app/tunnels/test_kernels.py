@@ -1511,3 +1511,19 @@ def test_each_refusal_the_engine_composed_carries_its_code_and_facts(
         refuse()
 
     assert (refused.value.code, refused.value.params) == (code, params)
+
+
+def test_a_dispatch_refused_with_no_reason_never_words_none(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dispatch that filed nothing and gave no reason hands the sentence a worded fact, not « None »."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(source=verified.media_path, action="error", reason=None),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert refused.value.code is RunErrorCode.DISPATCH_REFUSED
+    assert refused.value.params == {"action": "error", "reason": "unspecified"}

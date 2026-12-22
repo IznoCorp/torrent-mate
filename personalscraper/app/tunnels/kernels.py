@@ -108,6 +108,9 @@ _SUPERSEDED: Final = "superseded"
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
 
+#: The reason a refused dispatch's sentence names when the dispatch gave none, so the words never read « None ».
+_NO_REASON: Final = "unspecified"
+
 
 class FilingRecords(FiledReleases, Protocol):
     """The records of what is in place, read by the filing precedence and written per filed unit."""
@@ -918,7 +921,7 @@ class EngineKernels:
                 raise RungRefused(
                     f"dispatch {result.action}: {result.reason}",
                     code=RunErrorCode.DISPATCH_REFUSED,
-                    params={"action": result.action, "reason": str(result.reason)},
+                    params={"action": result.action, "reason": result.reason or _NO_REASON},
                 )
             if result.destination is not None:
                 # The dispatch's template announced it already; said again for whatever filed without it, and
