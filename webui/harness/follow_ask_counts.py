@@ -46,8 +46,13 @@ FOLLOW_CARD = """(title) => {
   const card = heading?.closest('[data-part="card"]') ?? heading?.parentElement?.parentElement;
   return card ? card.textContent.replace(/\\s+/g, ' ').trim() : null;
 }"""
-PANEL_TEXT = """() => (document.querySelector('[data-part="panel"], [role="dialog"]') ?? document.body)
-  .textContent.replace(/\\s+/g, ' ').trim()"""
+# The OPEN panel's own text, and nothing when no panel is open or the node read would hold the Suivis list: the card
+# behind the panel says the same line, so a read that reached it would pass without the panel's note.
+PANEL_TEXT = """() => {
+  const node = document.querySelector('#sheetin');
+  if (!node || node.closest('#view') || node.querySelector('#view')) return null;
+  return node.textContent.replace(/\\s+/g, ' ').trim();
+}"""
 SEASONS_TEXT = """() => [...document.querySelectorAll('[data-part="season"] summary, [data-part="season"] > :first-child')]
   .map(node => node.textContent.replace(/\\s+/g, ' ').trim())"""
 
@@ -126,6 +131,8 @@ async def main():
             await shoot(page, f"follow-asks-card-{width}", CARD_OF)
             await go(page, journal, "acq-panel-follow-asks")
             panel = await page.evaluate(PANEL_TEXT)
+            journal.check(f"{width}: the follow's panel is open, apart from the Suivis list", panel is not None, "")
+            panel = panel or ""
             journal.check(f"{width}: the panel says « {ASK_LINE} »", ASK_LINE in panel, panel)
             journal.check(f"{width}: the panel says the next search", NEXT_ON.search(panel) is not None, panel)
             await shoot(page, f"follow-asks-panel-{width}", PANEL_OF if width == "1440" else None)

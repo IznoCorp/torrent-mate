@@ -3,11 +3,25 @@
 // WHAT MAKES THIS NON-VACUOUS. The contract serves `IncompleteShow.year` nullable,
 // as the backend does: the line used to interpolate it whatever it was, so a
 // year-less show read « null · il manque 3 épisodes ».
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { IncompleteShow } from "./types";
 
-const { incompleteFraction, incompleteLine } = await import("./incomplete-lens");
+// THE LENS AS THE PAGE MOUNTS IT: the store's state and the categories are the only reads it makes, so they are the
+// only two doors faked. The rest (the card markup, the tile markup, the filter) is the lens's own.
+const shell = vi.hoisted(() => ({ libMode: "list" as "list" | "grid" }));
+vi.mock("../../lib/store-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/store-access")>()),
+  useUiState: () => ({ libMode: shell.libMode, libCat: "all", q: "" }),
+}));
+vi.mock("./queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./queries")>()),
+  useLibraryCategories: () => ({ data: [] }),
+}));
+
+const { IncompleteLens, incompleteFraction, incompleteLine } = await import("./incomplete-lens");
 
 /** An incomplete show, owning one of four aired episodes, in a given year. */
 function show(year: number | null): IncompleteShow {
@@ -36,5 +50,35 @@ describe("an incomplete show's fraction", () => {
     const said = incompleteFraction({ ...show(2023), aired: 0 });
     expect(said).toBe(i18next.t("common.heldEpisodes", { count: 1 }));
     expect(said).not.toContain("/");
+  });
+});
+
+/** The text the lens draws for these shows, as its cards (`list`) or as its tiles (`grid`). */
+function lensText(mode: "list" | "grid", rows: IncompleteShow[]): string {
+  shell.libMode = mode;
+  return renderToStaticMarkup(createElement(IncompleteLens, { rows })).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+}
+
+// THE CALL SITES, not only the helper: the card's fraction and the tile's subtitle are what a reader sees, and putting
+// « owned/aired » back at either keeps the helper's tests green (row 628, finding 2 of the review).
+describe("the Incomplets lens, drawn for a show with nothing counted as aired", () => {
+  const HELD = (): string => i18next.t("common.heldEpisodes", { count: 1 });
+  const NOTHING_AIRED: IncompleteShow = { ...show(2023), aired: 0 };
+
+  it("says the held count in words on its card, never « 1/0 »", () => {
+    const drawn = lensText("list", [NOTHING_AIRED]);
+    expect(drawn).toContain(HELD());
+    expect(drawn).not.toContain("1/0");
+  });
+
+  it("says the held count in words on its tile, never « 1/0 »", () => {
+    const drawn = lensText("grid", [NOTHING_AIRED]);
+    expect(drawn).toContain(HELD());
+    expect(drawn).not.toContain("1/0");
+  });
+
+  it("keeps the fraction on its card and its words on its tile where something aired", () => {
+    expect(lensText("list", [show(2023)])).toContain("1/4");
+    expect(lensText("grid", [show(2023)])).toContain(i18next.t("screens.library.incompleteEpisodes", { owned: 1, all: 4 }));
   });
 });
