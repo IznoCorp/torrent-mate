@@ -155,8 +155,20 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
 // The prefix every world's follows are cached under: a write invalidates them all.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
 
-// The worlds the harness's dial can name: the real one, and the dense one.
-const EVERY_WORLD = ["", "loaded"] as const;
+/**
+ * The worlds the follows are read in: the real one, and the dense one the harness's
+ * dial can name.
+ *
+ * THE DESIGN HOST HAS THE REAL ONE ALONE. The real server ignores `?scenario=`, so
+ * a read of the dense world there is the same call twice, one of them carrying a
+ * mock's input (row 601, D-11).
+ *
+ * @param designHost Whether this is the design host's build.
+ * @returns The worlds, as `followsQuery` names them.
+ */
+export function followWorlds(designHost: boolean = __DESIGN_HOST__): readonly string[] {
+  return designHost ? [""] : ["", "loaded"];
+}
 
 /** The world the harness's dial names now — the key the queue is cached under carries it. */
 function currentWorld(): string {
@@ -312,7 +324,7 @@ export function installFollowActions(queryClient: QueryClient): void {
   // for the reset that clears the cache.
   // BOTH WORLDS: the reset re-asks before it sets the dial, so the world the
   // next state names is not known yet.
-  refillFollows = () => EVERY_WORLD.forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
+  refillFollows = () => followWorlds().forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
   refillFollows();
   // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), read off the follow the
   // list holds under the title the act was given: a list's own rows are the

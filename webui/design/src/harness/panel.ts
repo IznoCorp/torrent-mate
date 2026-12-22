@@ -29,8 +29,16 @@ const WORLD_ICON =
  *
  * Called once by the boot, right after the engine has started — the moment the
  * hint used to be scheduled from.
+ *
+ * THE DESIGN HOST CARRIES NONE OF IT: tm-design has the real server behind it, so a
+ * notes toggle, a « dense world » switch and the hint that points at them would be
+ * maquette controls on a served app (row 601, D-11). The harness alone installs them.
+ *
+ * Args:
+ *     designHost: Whether this is the design host's build.
  */
-export function installHarnessPanel(): void {
+export function installHarnessPanel(designHost: boolean = __DESIGN_HOST__): void {
+  if (designHost) return;
   contributeDrawerGroup({
     part: "harness/menu",
     title: () => i18next.t("harness.menu.group"),
