@@ -21,6 +21,7 @@ import i18next from "i18next";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery } from "../../lib/membership";
 import { sharedQueryClient } from "../../lib/query-client";
+import { queueKey } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
 import { completenessQuery, seasonsQuery } from "../../lib/season-rows";
 import { keyTitle } from "../../lib/arrival-slots";
@@ -81,6 +82,49 @@ function redrawOnIdentityArrival(subject: string): void {
     if (shownNow) panel?.redraw();
   });
   cancelWaiting = cancel;
+}
+
+/* The one wait for a journey's closure, stopped by the next one. */
+let cancelClosureWatch: (() => void) | null = null;
+
+/**
+ * Puts the follow panel back once the journey it shows is closed.
+ *
+ * A PANEL LEFT OPEN WHILE ITS JOURNEY CLOSES (dev audit 2, E5): « Relancer l'étape » on an
+ * arrival whose folder left the transit directory closes the journey, the card says « clos », and
+ * the panel went on offering « Relancer l'étape » and « Abandonner » under the pill of the rung it
+ * had stood on. The identity wait above cannot redraw it — an unidentified folder never gets
+ * an identity — so the panel watches the queue itself and redraws, onto the entry already
+ * standing, the moment the queue holds a closure for its subject. It asks the facts, never
+ * re-derives the closure: the panel a fresh tap opens and this redraw read one derivation.
+ *
+ * Args:
+ *     subject: The panel's subject — the medium's title, or a closed tunnel's key.
+ */
+function redrawOnClosure(subject: string): void {
+  cancelClosureWatch?.();
+  cancelClosureWatch = null;
+  const client = sharedQueryClient;
+  if (client === undefined) return;
+  const address = "follow:" + subject;
+  const queue = queueKey("")[0];
+  const cancel = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.query.queryKey[0] !== queue) return;
+    const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
+    // ANOTHER PANEL ON SCREEN: this one is not the reader's any more, and owns no wait.
+    if (panel?.isOpen() === true && shown?.address !== address) {
+      cancel();
+      if (cancelClosureWatch === cancel) cancelClosureWatch = null;
+      return;
+    }
+    if (panel?.isOpen() !== true) return;
+    const facts = followFacts(subject, { held: (key) => client.getQueryData(key as unknown[]) as never });
+    if (facts?.closure == null) return;
+    cancel();
+    if (cancelClosureWatch === cancel) cancelClosureWatch = null;
+    panel.redraw();
+  });
+  cancelClosureWatch = cancel;
 }
 
 /**
@@ -145,6 +189,8 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   // B-366 — waits for its identity to arrive and redraws when it does.
   if (!facts.hasSheet) redrawOnIdentityArrival(subject);
   else if (facts.seasonsPending) askForSeasons(subject);
+  // AND A JOURNEY STILL OPEN may close under the panel: see `redrawOnClosure`.
+  if (facts.closure === null) redrawOnClosure(subject);
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
   // A RELEASE NOTHING TYPES says neither: « Film » for a season pack was a claim nothing made (row 529).
@@ -191,7 +237,13 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
         ? null
         : seasons.length
           ? { type: "saisons", follow, seasons }
-          : { type: "note", text: translate("panels.follow.noSeasonData") },
+          // « THE CATALOGUE HAS NOT BEEN RETRIEVED YET » PROMISES A READ, and an unidentified
+          // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
+          // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
+          // can be held with no provider id the facts read, and it still has a catalogue to read.
+          : facts.hasSheet || facts.inLibrary || facts.isFollowed
+            ? { type: "note", text: translate("panels.follow.noSeasonData") }
+            : null,
       {
         type: "actions",
         secondary: true,

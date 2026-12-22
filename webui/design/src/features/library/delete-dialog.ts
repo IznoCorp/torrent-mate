@@ -367,7 +367,7 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
         text: say("videoFiles"),
         value: wholeRead ? say("videoFilesValue", { files, size: sizeOf(videoBytes) }) : say("unread"),
       },
-      { text: say("metadata"), value: wholeRead ? say("metadataValue", { count: sideFiles }) : say("unread") },
+      { text: say("metadata"), value: wholeRead ? counted(sideFiles, "metadataValueOne", "metadataValue") : say("unread") },
       { text: say("libraryRows"), value: counted(media, "itemOne", "itemMany") },
       { text: say("plexEntry"), value: say("plexEntryValue", { count: media }) },
     ],
