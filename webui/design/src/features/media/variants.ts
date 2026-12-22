@@ -107,11 +107,16 @@ export const heroText = cva("hero relative isolate -mt-[62px] py-0 px-7");
  * and over the melt, which is left as validated. THE COST, for the operator to
  * weigh: on every poster the scrim also washes out the art directly behind the
  * title (visible on a poster with nothing printed low, such as Marjorie Prime).
+ *
+ * The title's box is as wide as the hero (`-mx-7 px-7`, the text keeps the hero text's
+ * padding) so the scrim fills it with `inset-x-0`: a pseudo-element reaching past the
+ * box would count in the title's `scrollWidth`, and the harness's R6 reads that as a
+ * truncated title.
  */
 export const heroTitle = cva(
-  "ht relative m-0 text-8 font-semibold leading-[1.12] tracking-[-0.025em] text-balance " +
+  "ht relative my-0 -mx-7 px-7 text-8 font-semibold leading-[1.12] tracking-[-0.025em] text-balance " +
     "[text-shadow:0_2px_14px_color-mix(in_oklab,var(--color-background)_70%,transparent)] " +
-    "before:content-[''] before:absolute before:-z-10 before:-inset-x-7 before:-top-9 before:-bottom-9 " +
+    "before:content-[''] before:absolute before:-z-10 before:inset-x-0 before:-top-9 before:-bottom-9 " +
     // One literal, for the reason written at the melt above.
     "before:[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-background)_60%,transparent)_24%,color-mix(in_oklab,var(--color-background)_88%,transparent)_40%,color-mix(in_oklab,var(--color-background)_90%,transparent)_74%,transparent)]",
 );
