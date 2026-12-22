@@ -324,8 +324,13 @@ const KNOWN_VIA = new Set(["follow", "qbittorrent", "request"]);
  * @returns The line, or undefined where the card draws none.
  */
 export function originLine(
-  medium: Pick<MediumCard, "requester" | "requesters" | "ladder" | "droppedByHand">,
+  medium: Pick<MediumCard, "requester" | "requesters" | "ladder" | "droppedByHand" | "season">,
 ): string | undefined {
+  // A request of a known season says which; every other wording is the same line for every row.
+  const worded = (via: string, name: string | undefined) =>
+    via === "request" && medium.season != null
+      ? i18next.t("surfaces.card.requester.requestOfSeason", { name, season: medium.season })
+      : i18next.t(`surfaces.card.requester.${via}`, { name });
   const names = (list: readonly { name: string }[]) =>
     new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(list.map((one) => one.name));
   const requesters = medium.requesters ?? [];
@@ -333,11 +338,7 @@ export function originLine(
   // the answer lists them, joined by a middle dot (the line already uses it as its separator).
   if (requesters.length > 0 && requesters.every((one) => one.via !== undefined && KNOWN_VIA.has(one.via))) {
     const order = [...new Set(requesters.map((one) => one.via as string))];
-    return order
-      .map((via) => i18next.t(`surfaces.card.requester.${via}`, {
-        name: names(requesters.filter((one) => one.via === via)),
-      }))
-      .join(" · ");
+    return order.map((via) => worded(via, names(requesters.filter((one) => one.via === via)))).join(" · ");
   }
   // THE ANSWER NAMES NO `via` PER REQUESTER: the first asker's, as the card's `requester` says it.
   // PLURAL WHERE SEVERAL ASKED (round 9 Q16): « demandé par camille et Léa ». The names are
@@ -347,7 +348,7 @@ export function originLine(
   const asked = requesters.length > 0 ? names(requesters) : medium.requester?.name;
   const via = medium.requester?.via ?? (requesters.length > 1 ? ASKED : undefined);
   if (via)
-    return i18next.t(`surfaces.card.requester.${via}`, { name: asked });
+    return worded(via, asked);
   return medium.ladder && !medium.droppedByHand ? i18next.t("surfaces.card.requester.unknown") : undefined;
 }
 

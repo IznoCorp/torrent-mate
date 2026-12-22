@@ -22,7 +22,8 @@ import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights 
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { servedOutages } from "./posed-outage";
-import { searchedNothingOf } from "./posed-searched-nothing";
+import { ownedBeforeUnverified } from "./completeness";
+import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
@@ -109,7 +110,7 @@ function onTheLadder(cards: HeldCard[], at?: Position): HeldCard[] {
     const asked = requester === undefined ? card : { ...card, requester };
     return position === undefined ? asked
       : {
-          ...asked, ...searchedNothingOf(acquisitionKey(card)),
+          ...asked,
           ladder: ladderOf(acquisitionKey(card), position, { ...origin, times: ownTimeOf(card) }),
         };
   });
@@ -227,8 +228,19 @@ export function acquisitionRoutes(): MockRoute[] {
       const dense = request.query.get("scenario") === LOADED;
       return withAcquisitionFacts(mockState().follows
         .filter((follow) => follow.kind !== FILM_KIND || !isVerifiedInPlex(follow.title))
+        // A POSED SEARCH THAT FOUND NOTHING MOVES NOTHING: its follow waits, it is not being acquired.
         .map((follow) => (WAITING_ON_A_GRAB.has(follow.status) && recoveringSeason(follow.title, dense)
-          ? { ...follow, status: BEING_ACQUIRED } : follow)));
+          && followNextSearchAt(follow.title) === undefined ? { ...follow, status: BEING_ACQUIRED } : follow)))
+        // THE FOLLOW SAYS WHEN ITS OWN ROWS ARE SEARCHED AGAIN, where one posed concluded nothing was there.
+        .map((follow) => {
+          const nextSearchAt = followNextSearchAt(follow.title);
+          return nextSearchAt === undefined ? follow : { ...follow, nextSearchAt };
+        })
+        // A SHOW WHOSE LATER SEASONS ARE POSED UNCHECKED HOLDS WHAT ITS EARLIER ONES DO: the count and the panel say one figure.
+        .map((follow) => {
+          const owned = ownedBeforeUnverified(follow.title);
+          return owned === undefined ? follow : { ...follow, owned };
+        });
     }),
     route("createFollow", POST, "/acquisition/followed", (request) => {
       const state = mockState();
@@ -478,7 +490,7 @@ export function acquisitionRoutes(): MockRoute[] {
     }),
     route("readAcquisitionStatus", GET, "/acquisition/status", (request) => ({
       cadence: SEARCH_CADENCE,
-      nextSearch: null,
+      nextSearch: servedNextFire(),
       runState: searchRunState(request.query.get("runUid")),
     })),
     // THE VEILLE IS A RUN, and the 202 names it. Its figures are read from the
@@ -512,8 +524,9 @@ export function acquisitionRoutes(): MockRoute[] {
       // ladder is laid where the staging area has it, and the flight drops it.
       const dense = request.query.get("scenario") === LOADED;
       const arrivals = arrivalsOf(dense);
+      // A SEARCH THAT FOUND NOTHING IS IN NO LIST: « En vol » holds what moves, and the follow says when it searches again.
       const inFlight = (dense ? state.inFlight : state.inFlightReel)
-        .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)));
+        .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)) && !isSearchedNothing(acquisitionKey(card)));
       // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
         takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),

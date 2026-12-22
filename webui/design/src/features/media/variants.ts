@@ -93,12 +93,32 @@ export const heroImage = cva(
  * The title OVERLAPS the end of the melt: it belongs to the image as much as
  * to the body, and that is what stitches the two together.
  */
-export const heroText = cva("hero relative -mt-[62px] py-0 px-7");
+export const heroText = cva("hero relative isolate -mt-[62px] py-0 px-7");
 
-/** The medium's title. */
+/**
+ * The medium's title.
+ *
+ * PROPOSAL, pending the operator's choice B (row 576): the melt alone leaves the
+ * art a poster prints in its lower third readable BEHIND the title (« WEDNESDAY
+ * 8/7PM » on The Cosby Mysteries), and the halo in the body colour does not hide
+ * it. `before:` is a scrim behind THIS block only — the body colour, soft at its
+ * top and bottom edges so it has no seam, full width of the text block — drawn
+ * under the glyphs (`-z-10` inside `heroText`'s own stacking context, `isolate`)
+ * and over the melt, which is left as validated. THE COST, for the operator to
+ * weigh: on every poster the scrim also washes out the art directly behind the
+ * title (visible on a poster with nothing printed low, such as Marjorie Prime).
+ *
+ * The title's box is as wide as the hero (`-mx-7 px-7`, the text keeps the hero text's
+ * padding) so the scrim fills it with `inset-x-0`: a pseudo-element reaching past the
+ * box would count in the title's `scrollWidth`, and the harness's R6 reads that as a
+ * truncated title.
+ */
 export const heroTitle = cva(
-  "ht m-0 text-8 font-semibold leading-[1.12] tracking-[-0.025em] text-balance " +
-    "[text-shadow:0_2px_14px_color-mix(in_oklab,var(--color-background)_70%,transparent)]",
+  "ht relative my-0 -mx-7 px-7 text-8 font-semibold leading-[1.12] tracking-[-0.025em] text-balance " +
+    "[text-shadow:0_2px_14px_color-mix(in_oklab,var(--color-background)_70%,transparent)] " +
+    "before:content-[''] before:absolute before:-z-10 before:inset-x-0 before:-top-9 before:-bottom-9 " +
+    // One literal, for the reason written at the melt above.
+    "before:[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-background)_60%,transparent)_24%,color-mix(in_oklab,var(--color-background)_88%,transparent)_40%,color-mix(in_oklab,var(--color-background)_90%,transparent)_74%,transparent)]",
 );
 
 /** The line of facts under the title. */

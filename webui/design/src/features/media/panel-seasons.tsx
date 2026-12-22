@@ -18,6 +18,8 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
+import { completenessQuery, type FollowCompleteness } from "../../lib/season-rows";
+import { servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFraction, type EpisodeState } from "./variants";
 import { actionButton, chip } from "../../ui/variants";
@@ -64,11 +66,20 @@ type Served = {
   episodes: Record<string, EpisodeCatalog> | undefined;
   /** How many held numbers each season's catalogue does not list, by season number (BK7). */
   offCatalogue: Record<string, number>;
+  /**
+   * The episode states the SERVER derived for a followed show (its completeness answer), the one derivation
+   * every surface reads (`states.py`, § 13); undefined for a medium nobody follows or while the read is out.
+   */
+  states?: ServedEpisodeStates;
 };
 
-// Presence is read from the LIST of owned numbers when the seasons read
-// knows it, never from a `num <= owned` threshold that assumes the hole is
-// at the end of the season — the same correction the media sheet applies.
+// The state of ONE episode cell — the one derivation the cells and the legend both read.
+//
+// A FOLLOWED SHOW'S STATES ARE THE SERVER'S, as the media sheet draws them: never the follow's own
+// status spread over every cell, which painted S02–S05's 128 unverified episodes in the colour of
+// « En attente de torrent » because the follow had one row waiting (row 611, § 13). Presence is read
+// from the LIST of owned numbers when the seasons read knows it, never from a `num <= owned` threshold
+// that assumes the hole is at the end of the season — the same correction the media sheet applies.
 function epState(
   served: Served,
   follow: Follow,
@@ -76,6 +87,8 @@ function epState(
   number: number,
   owned: number,
 ): string {
+  const named = served.states?.[seasonNum]?.[number];
+  if (named !== undefined) return named;
   const held = ownedSeason(served.owned, seasonNum);
   if (held)
     return held.has(number)
@@ -290,7 +303,11 @@ function SeasonsAt({
   // WHETHER WE HOLD IT, read where the sheet reads it — the sheet's own
   // `owned` — so the panel and the sheet state one fact about one season.
   const owns = (sheetRead.data as { owned?: boolean } | null | undefined)?.owned === true;
+  // THE FOLLOW'S COMPLETENESS, which the panel waits for before it draws a followed show's seasons
+  // (`pendingSeasons`): held in the cache whenever the seasons were drawn from it.
+  const completeness = useQueryClient().getQueryData<FollowCompleteness>(completenessQuery(block.follow.title).queryKey);
   const served: Served = {
+    states: servedEpisodeStates(completeness),
     owned: seasonsRead.data?.owned,
     episodes: (sheetRead.data as { episodes?: Record<string, EpisodeCatalog> } | null | undefined)?.episodes,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
@@ -319,6 +336,8 @@ function SeasonsDrawn({
   const statesPresent = new Set<string>([
     ...(hasUpcoming ? ["announced"] : []),
     ...seasons.flatMap((season) => [
+      // EVERY STATE THE SERVER NAMED for the season's cells: the legend says what the cells wear.
+      ...Object.values(served.states?.[season[0]] ?? {}),
       ...(season[2] > 0 ? ["in_library"] : []),
       ...((season[1] ?? 0) > season[2]
         ? [epState(served, follow, season[0], season[1] ?? 0, season[2])]

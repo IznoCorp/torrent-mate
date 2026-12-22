@@ -1184,6 +1184,7 @@ def _build_acquisition_services(
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — idem
     from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
     from personalscraper.acquire.store import (  # noqa: PLC0415 — the acquisition tree loads when these services are built
         build_acquire_store,
@@ -1246,6 +1247,7 @@ def _build_acquisition_services(
         system=credentials.system_actor,
         bus=event_bus,
         clients=lambda: scoped_provider_clients(providers),
+        cadence=cadence_from_config(config.acquire.cadence),
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(

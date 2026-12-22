@@ -126,6 +126,8 @@ class FollowModel(ContractModel):
         added_at: Unix-epoch seconds the follow was made.
         next_air_date: ISO date of the next release, ``None`` when none is known.
         searches: How many searches have run for it.
+        next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when
+            none waits on a search or one was never searched (the next pass takes it).
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         fresh: Made recently enough to be marked as such.
@@ -146,6 +148,7 @@ class FollowModel(ContractModel):
     added_at: float
     next_air_date: str | None
     searches: int
+    next_search_at: float | None = None
     owned: int | None = None
     aired: int | None = None
     fresh: bool | None = None
@@ -171,6 +174,8 @@ class FollowModel(ContractModel):
         # Integers in the contract: a count the service does not know (no aired catalogue cached) is left unassigned.
         counts = {"owned": view.owned, "aired": view.aired} if view.kind == "show" else {}
         shows_only = {name: count for name, count in counts.items() if count is not None}
+        # Left out, not null, where no search is due: the answer is read with ``exclude_unset``.
+        due = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
         return cls(
             title=view.title,
             kind=view.kind,
@@ -188,6 +193,7 @@ class FollowModel(ContractModel):
             quality=profile_of(view.quality),
             own_paused=view.own_paused,
             paused=view.paused,
+            **due,
             **shows_only,
         )
 

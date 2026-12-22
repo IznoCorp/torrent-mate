@@ -2200,6 +2200,8 @@ export interface components {
             nextAirDate: string | null;
             /** @description how many searches have run for it */
             searches: number;
+            /** @description when the search pass takes one of its WAITING rows again, epoch seconds: the sooner of their own cadence tiers' dates (the follow's override, else the global policy) — what Suivis says, never the scheduler's next fire, which skips a row whose back-off has not run out. Left out when no row waits on a search, or one was never searched (the next pass takes it) (row 611) */
+            nextSearchAt?: number;
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */
