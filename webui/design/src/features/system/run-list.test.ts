@@ -6,7 +6,7 @@
 // committed resource's, read through the translator the page uses.
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { runLabel, whatItDid } from "./run-list";
+import { runLabel, whatItDid, whenItRan } from "./run-list";
 
 const STARTED = "2026-08-14T05:08:22+00:00";
 const run = (extra: object) => ({
@@ -64,5 +64,18 @@ describe("one medium's tunnel passage", () => {
     expect(whatItDid(live, say, now))
       .toBe(`${i18next.t("screens.run.step.dispatch")} · ${i18next.t("screens.system.runRunningSince", { count: 7 })}`);
     expect(runLabel(live, say as never)).toContain(clock(STARTED));
+  });
+});
+
+// One run, two instants: the header said « 02 h 18 » (its filing) where the run list said
+// « 02 h 17 » (its start), each bare. An hour now says what it is.
+describe("the hour a passage shows", () => {
+  it("says it is the start when the passage is dated by its start", () => {
+    expect(whenItRan(run({}))).toMatch(/^début /); // french-ok: the rendered word
+  });
+
+  it("says it is the end when the passage is dated by its filing", () => {
+    const filed = run({ subject: "The Rookie", endedAt: "2026-08-14T07:41:05+00:00" });
+    expect(whenItRan(filed)).toMatch(/^fin /); // french-ok: the rendered word
   });
 });

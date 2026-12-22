@@ -100,7 +100,7 @@ OBLIGATIONS = (json.loads((SOURCE / "mocks/seeds/obligations.json").read_text(en
 SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]
 WORDS = SCREENS["trackers"]
 TORRENT_WORDS = SCREENS.get("torrents", {})
-# The « Go » of an account volume: 1024-based, as the trackers write it.
+# The « Gio » of an account volume: 1024-based, as the trackers write it.
 GIGABYTE = 1024 ** 3
 # The months as the interface writes a date, « 18 octobre ».
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet",  # french-ok: the rendered date
@@ -153,11 +153,11 @@ def french(number, decimals):
 
 
 def volume(count):
-    """An account volume: « Go » with no trailing zero, « To » with three decimals from 1024 Go on."""
+    """An account volume: « Gio » with no trailing zero, « Tio » with three decimals from 1024 Gio on."""
     gigabytes = round(count / GIGABYTE, 1)
     if gigabytes >= 1024:
-        return f"{french(count / GIGABYTE / 1024, 3)} To"
-    return f"{french(gigabytes, 1).removesuffix(',0')} Go"
+        return f"{french(count / GIGABYTE / 1024, 3)} Tio"
+    return f"{french(gigabytes, 1).removesuffix(',0')} Gio"
 
 # The value each provenance's mark carries on the card (`ORIGIN_MARK` of torrent-card.ts).
 ORIGIN_MARK = {"downloaded": "origin", "crossSeed": "cross", "published": "published"}

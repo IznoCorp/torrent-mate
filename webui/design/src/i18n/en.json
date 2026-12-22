@@ -595,7 +595,9 @@
         "kb": "KB",
         "mb": "MB",
         "gb": "GB",
-        "tb": "TB"
+        "tb": "TB",
+        "gib": "GiB",
+        "tib": "TiB"
       },
       "size": "{{value}} {{unit}}",
       "rate": "{{value}} {{unit}}/s",
@@ -1175,6 +1177,8 @@
       "lockHeldByCommand": "held by the command “{{command}}”",
       "runStopped": "stopped at the step “{{step}}”",
       "runSeason": "season {{season}}",
+      "runStart": "start {{when}}",
+      "runEnd": "end {{when}}",
       "job": {
         "index-full": "Full index scan",
         "index-enrich": "Index enrichment",

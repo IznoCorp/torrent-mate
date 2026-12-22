@@ -595,7 +595,9 @@
         "kb": "Ko",
         "mb": "Mo",
         "gb": "Go",
-        "tb": "To"
+        "tb": "To",
+        "gib": "Gio",
+        "tib": "Tio"
       },
       "size": "{{value}} {{unit}}",
       "rate": "{{value}} {{unit}}/s",
@@ -1175,6 +1177,8 @@
       "lockHeldByCommand": "tenu par la commande « {{command}} »",
       "runStopped": "arrêté à l'étape « {{step}} »",
       "runSeason": "saison {{season}}",
+      "runStart": "début {{when}}",
+      "runEnd": "fin {{when}}",
       "job": {
         "index-full": "Analyse complète de l'index",
         "index-enrich": "Enrichissement de l'index",
@@ -1189,8 +1193,8 @@
         "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed"
       },
-      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière : {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière : {{last}} — {{what}}",
       "command": {
         "prime": "Amorce d'un suivi",
         "dispatch": "Rangement sur les disques",

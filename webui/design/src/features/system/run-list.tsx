@@ -13,6 +13,7 @@
 // AND A SHORT LIST SAYS IT IS SHORT. `degraded` means the read failed and what
 // is drawn may be missing rows: printing it as a complete list is the clause
 // NE-DOIT-PAS-5 names, and the sentence sits ABOVE the rows it qualifies.
+import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
@@ -51,16 +52,22 @@ const DETECTION_COMMAND = "follow-detect";
  * show opened in the same minute all read that minute; what tells them apart is
  * when each was filed, and the history lists them in that order.
  *
+ * AN HOUR SAYS WHAT IT IS: « début » for the start, « fin » for the filing. One run read
+ * « 02 h 17 » in the list and « 02 h 18 » in its header, two instants taken for one.
+ *
  * @param run The run.
- * @returns The day and the hour, in the shape the page already uses.
+ * @returns The day and the hour, in the shape the page already uses, led by its meaning.
  */
 export function whenItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
-  const instant = new Date(run.subject && run.endedAt ? run.endedAt : run.startedAt);
+  const filed = Boolean(run.subject && run.endedAt);
+  const instant = new Date(filed && run.endedAt ? run.endedAt : run.startedAt);
   const day = String(instant.getDate()).padStart(2, "0");
   const month = String(instant.getMonth() + 1).padStart(2, "0");
   const hour = String(instant.getHours()).padStart(2, "0");
   const minute = String(instant.getMinutes()).padStart(2, "0");
-  return `${day}/${month} ${hour} h ${minute}`;
+  return i18next.t(filed ? "screens.system.runEnd" : "screens.system.runStart", {
+    when: `${day}/${month} ${hour} h ${minute}`,
+  });
 }
 
 /**
