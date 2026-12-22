@@ -156,7 +156,7 @@ def replace(
 ) -> bool:
     """Crash-safe cross-filesystem replace via rsync.
 
-    Phase 1 (Transfer): rsync source → the new copy
+    Phase 1 (Transfer): rsync source → the new copy, verified against the source
     Phase 2 (Atomic swap): rename dest → the parked original, rename the new copy → dest
     Phase 3 (Cleanup, non-critical): remove the parked original and source
 
@@ -179,8 +179,9 @@ def replace(
     """
     tmp_new, tmp_old = replace_tmp_dirs(dest)
 
-    # Phase 1: Transfer (critical — must succeed)
-    if not _transfer.rsync(source, tmp_new, capability=capability):
+    # Phase 1: Transfer (critical — must succeed). rsync's exit 0 alone is no proof: the source is
+    # deleted in phase 3, so the copy is measured against it first, like the move and the merge.
+    if not _transfer.rsync(source, tmp_new, capability=capability) or not _transfer.verify_transfer(source, tmp_new):
         try:
             if tmp_new.exists():
                 _transfer.force_rmtree(tmp_new)

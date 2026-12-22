@@ -392,6 +392,36 @@ class TestVerifyTransfer:
             assert d._verify_transfer(src, dst) is False
         assert len(calls) == 2
 
+    def test_unreadable_source_entry_fails_the_verification(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A source entry whose type cannot be read (EACCES) fails the verification.
+
+        Regression (row 594): every OSError of the source's ``is_file()`` was skipped as a
+        broken symlink, so an unreadable file was never compared and the caller deleted it.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        src = tmp_path / "src"
+        dst = tmp_path / "dst"
+        src.mkdir()
+        dst.mkdir()
+        (src / "file.mkv").write_bytes(b"\x00" * 1024)
+        unreadable = src / "file.mkv"
+        real_stat = Path.stat
+
+        def denied_stat(self: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+            if self == unreadable:
+                raise PermissionError(13, "Permission denied", str(self))
+            return real_stat(self, *args, **kwargs)
+
+        with patch.object(Path, "stat", denied_stat):
+            assert d._verify_transfer(src, dst) is False
+
 
 # ---------------------------------------------------------------------------
 # Replace operation (_replace)
@@ -400,6 +430,40 @@ class TestVerifyTransfer:
 
 class TestReplace:
     """Tests for _replace crash-safe replace logic."""
+
+    def test_replace_keeps_source_and_library_copy_when_the_copy_is_unverified(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A replace whose new copy does not match the source keeps the source and the film on disk.
+
+        Regression (row 594): the replace swapped the new copy in and deleted the source on
+        rsync's exit 0 alone, with no ``verify_transfer`` (unlike the new-item move and the merge).
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "disk" / "movies" / "Movie (2024)"
+        source.mkdir()
+        dest.mkdir(parents=True)
+        (source / "new.mkv").write_bytes(b"\x00" * 1024)
+        (dest / "old.mkv").write_bytes(b"\x00" * 512)
+
+        def truncating_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "new.mkv").write_bytes(b"\x00" * 100)
+            return True
+
+        with patch("personalscraper.dispatch._transfer.rsync", side_effect=truncating_rsync):
+            result = d._replace(source, dest)
+
+        assert result is False
+        assert (source / "new.mkv").stat().st_size == 1024
+        assert sorted(p.name for p in dest.iterdir()) == ["old.mkv"]
+        assert not any(p.exists() for p in replace_tmp_dirs(dest))
 
     def test_replace_leftover_of_a_same_named_film_in_another_category_stays_apart(
         self,

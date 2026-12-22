@@ -17,6 +17,7 @@ Functions:
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -296,6 +297,11 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
     return restored
 
 
+#: The errnos of a source entry that is a dangling or looping symlink, the only stat failures
+#: :func:`verify_transfer` skips (the ones ``Path.is_file()`` itself ignores on Python 3.12).
+_BROKEN_LINK_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
+
+
 def verify_transfer(source: Path, dest: Path) -> bool:
     """Verify file sizes match after transfer.
 
@@ -308,10 +314,15 @@ def verify_transfer(source: Path, dest: Path) -> bool:
     """
     for src_file in source.rglob("*"):
         try:
-            if not src_file.is_file():
+            # stat, not is_file(): Python 3.14+ is_file() answers False on every OSError.
+            if not stat.S_ISREG(src_file.stat().st_mode):
                 continue
-        except OSError:
-            continue  # Broken symlink or NTFS metadata
+        except OSError as exc:
+            if exc.errno in _BROKEN_LINK_ERRNOS:
+                continue  # A broken or looping symlink: no file behind it to compare
+            # An entry nobody could read (EACCES, EIO) is not verified: the caller deletes the source on True.
+            log.warning("verify_stat_failed", rel=str(src_file.relative_to(source)), error=str(exc))
+            return False
         rel = src_file.relative_to(source)
         dst_file = dest / rel
         if not dst_file.exists():
