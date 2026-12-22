@@ -2103,6 +2103,10 @@ export interface components {
             release?: string | null;
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
+            /** @description the acquisition's last search concluded that no release is there yet: the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02). */
+            foundNothing?: boolean;
+            /** @description when this acquisition's OWN cadence tier (its follow's override, else the global policy) makes its next search due, epoch seconds — the date the card gives, never the job's next fire. Left out for a row not waiting on a search, or never searched (the next pass takes it) (row 585, I-08). */
+            nextSearchAt?: number;
         };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {

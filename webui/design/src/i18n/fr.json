@@ -1378,7 +1378,7 @@
     },
     "acquisition": {
       "nowNoteLead": "Vue « En cours » — ce qui bouge, seul.",
-      "nowNoteRest": " Une section, « En vol ». Ce qui attend d'être pris se prend sur la fiche du suivi ; ce qui est arrivé se lit dans les « Récents » de la Médiathèque ; ce qui n'a rien trouvé se lit sur le suivi ; ce qui est bloqué est « À traiter ».",
+      "nowNoteRest": " Une section, « En vol ». Ce qui attend d'être pris se prend sur la fiche du suivi ; ce qui est arrivé se lit dans les « Récents » de la Médiathèque ; ce qui n'a rien trouvé reste en vol, avec la date de sa prochaine recherche ; ce qui est bloqué est « À traiter ».",
       "followsNoteLead": "Vue livrée, reprise à la lettre.",
       "followsNoteRest": " Trois modes (liste · groupé · grille), pastille à point sur fond teinté à 20 %, ligne méta = fraction puis statut puis légende chiffrée, aucun sous-titre : l'année vit dans la fiche. Les 12 suivis affichés sont les vôtres, avec leur état réel.",
       "cadenceNoteLead": "Un défaut que cette reprise fait apparaître.",
@@ -2332,6 +2332,9 @@
         "scrapé",
         "rangé"
       ],
+      "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
+      "searchVerdictDue": "Cherché, rien trouvé — prochaine recherche à la prochaine passe.",
+      "searchVerdictBare": "Cherché, rien trouvé.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
         "follow": "demandé par {{name}}",
@@ -2368,6 +2371,7 @@
         "shelved": "rangé",
         "verified": "vérifié dans Plex"
       },
+      "foundNothing": "rien trouvé",
       "rungsInProgress": {
         "requested": "demande",
         "searched": "recherche",

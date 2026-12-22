@@ -1378,7 +1378,7 @@
     },
     "acquisition": {
       "nowNoteLead": "“In progress” view — what moves, on its own.",
-      "nowNoteRest": " One section, “In flight”. What waits to be grabbed is grabbed from the follow's sheet; what has arrived is read in the Library's “Recent”; what found nothing is read on the follow; what is blocked is “To handle”.",
+      "nowNoteRest": " One section, “In flight”. What waits to be grabbed is grabbed from the follow's sheet; what has arrived is read in the Library's “Recent”; what found nothing stays in flight, with the date of its next search; what is blocked is “To handle”.",
       "followsNoteLead": "Delivered view, taken up to the letter.",
       "followsNoteRest": " Three modes (list · grouped · grid), dot pill on a 20 % tinted background, meta line = fraction then status then figure caption, no subtitle: the year lives in the sheet. The 12 follows shown are yours, with their real state.",
       "cadenceNoteLead": "A flaw this take-up brings to light.",
@@ -2332,6 +2332,9 @@
         "scraped",
         "shelved"
       ],
+      "searchVerdict": "Searched, nothing found — next search on {{day}}.",
+      "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
+      "searchVerdictBare": "Searched, nothing found.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
         "follow": "requested by {{name}}",
@@ -2368,6 +2371,7 @@
         "shelved": "shelved",
         "verified": "verified in Plex"
       },
+      "foundNothing": "nothing found",
       "rungsInProgress": {
         "requested": "requesting",
         "searched": "searching",

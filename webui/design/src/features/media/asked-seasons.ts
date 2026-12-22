@@ -34,7 +34,11 @@ const SKIPPED = "skipped";
  * One season's live recovery: whether anyone asked for it — a tunnel of a torrent added
  * by hand carries no ask — who launched it, and the rung its card stands on past the ask.
  */
-export type SeasonRecovery = { asked: boolean; automatic: boolean; rung: string | null };
+export type SeasonRecovery = {
+  asked: boolean; automatic: boolean; rung: string | null;
+  /** Its last search concluded no release is there yet: the row says that, not a rung it has not reached. */
+  foundNothing?: boolean;
+};
 
 /**
  * Whether a card is the medium's: by its title, else by a provider id it shares with the medium.
@@ -70,10 +74,11 @@ export function askedSeasons(
   for (const card of liveCards(queue)) {
     if (!ofMedium(card, title, ids) || card.season == null || card.episode != null) continue;
     const ladder = card.ladder ?? [];
-    const standing = ladder.length > 0 ? ladder[currentRung(ladder)].rung : REQUESTED;
+    const foundNothing = card.foundNothing === true;
+    const standing = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })].rung : REQUESTED;
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
-      asked, automatic: card.trigger === AUTOMATIC, rung: standing === REQUESTED ? null : standing,
+      asked, automatic: card.trigger === AUTOMATIC, rung: standing === REQUESTED ? null : standing, foundNothing,
     });
   }
   return seasons;
