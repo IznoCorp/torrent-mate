@@ -37,6 +37,14 @@ describe("originLine", () => {
     })).toBe("suivi retiré"); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
+  it("says a one-off request removed was removed, never asked now (row 627)", () => {
+    expect(originLine({
+      requester: { name: "Lena", via: "requestRemoved" },
+      requesters: [{ id: "a", name: "Lena", via: "requestRemoved" }],
+      season: 1,
+    })).toBe("demande retirée"); // french-ok: the rendered line the test asserts, from fr.json's words
+  });
+
   it("groups the names that share a via", () => {
     expect(originLine({
       requesters: [

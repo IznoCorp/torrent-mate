@@ -36,8 +36,8 @@ import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todo
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
 
-// The contract's token for a season asked once, in the application.
-const ASKED_ONCE = "request";
+// The contract's tokens for a season asked once, in the application: standing, or its request removed (row 627).
+const ASKED_ONCE = new Set(["request", "requestRemoved"]);
 
 export type { Follow };
 
@@ -249,7 +249,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     && one.episode == null) : undefined;
   // WHAT MAY BE OFFERED « Suivre »: an arrival, or a season asked once — a
   // one-off acquisition of a series nobody follows (round 10 Q2).
-  const offered = arrival ?? (acquisition?.requester?.via === ASKED_ONCE ? acquisition : undefined);
+  const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
   const toResolve = resolvable.some((one) => one.title === title);
   const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;

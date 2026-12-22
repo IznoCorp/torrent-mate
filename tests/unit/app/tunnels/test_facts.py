@@ -236,26 +236,51 @@ class TestAcquisition:
         assert acquisition.requesters == (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW),)
         assert (acquisition.grabbed_at, acquisition.release_name) == (None, None)
 
-    def test_a_removed_follow_left_by_its_last_requester_is_not_the_owner_s_follow(self, test_config: Config) -> None:
-        """Row 627: the leave deleted every requester row; the card says the follow was removed, not « suivi par »."""
+    def test_a_removed_row_says_it_was_removed_whatever_requesters_remain(self, test_config: Config) -> None:
+        """Row 627: a removed follow reads « suivi retiré », a removed request « demande retirée », never « suivi par ».
+
+        The leave (``Follow.without_requester``) deletes every requester row: the owner holds the row. The
+        removal of an acquired film (``FollowStore.delete``) keeps them: each stays, but as removed.
+        """
         with _store(test_config) as store:
-            followed = _show(store)
-            wanted = store.wanted.add(
-                WantedItem(
-                    media_ref=MediaRef(tvdb_id=81189),
-                    kind="season",
-                    status="fallback_episodes",
-                    enqueued_at=20,
-                    followed_id=followed,
-                    season=1,
+            ids = {}
+            for name, tvdb, scope, kept in (
+                ("left", 1, "follow", None),
+                ("acquired", 2, "follow", "follow"),
+                ("request", 3, "request", "request"),
+            ):
+                followed = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=tvdb), title=name, added_at=10))
+                # The follow store's ``add`` writes a standing follow: the scope is set as the request tests set it.
+                store._ensure_open().execute(  # noqa: SLF001
+                    "UPDATE followed_series SET scope = ? WHERE id = ?", (scope, followed)
                 )
-            )
-            store.follow.mark_removed(followed, now=30)
+                if kept is not None:
+                    store.requesters.upsert(
+                        FollowRequester(
+                            followed_id=followed, account_id="account-a", via=kept, floor=None, paused=False, since=11
+                        )
+                    )
+                ids[name] = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=tvdb),
+                        kind="season",
+                        status="grabbed",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                    )
+                )
+                store.follow.delete(followed)
 
-        acquisition = _facts(test_config).acquisition(wanted)
+        facts = _facts(test_config)
 
-        assert acquisition is not None
-        assert acquisition.requesters == (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW_REMOVED),)
+        served = {name: facts.acquisition(wanted).requesters for name, wanted in ids.items()}  # type: ignore[union-attr]
+        alice = AccountId("account-a")
+        assert served == {
+            "left": (CardRequester(_OWNER, f"name of {_OWNER}", RequesterVia.FOLLOW_REMOVED),),
+            "acquired": (CardRequester(alice, "name of account-a", RequesterVia.FOLLOW_REMOVED),),
+            "request": (CardRequester(alice, "name of account-a", RequesterVia.REQUEST_REMOVED),),
+        }
 
     def test_a_grab_whose_provenance_was_dispatched_says_it_was_filed(self, test_config: Config) -> None:
         """Row 627: the provenance's dispatch is what tells a filed pack from one still on its way."""

@@ -2350,6 +2350,7 @@
         "qbittorrent": "added by {{name}}, in qBittorrent",
         "follow": "followed by {{name}}",
         "followRemoved": "follow removed",
+        "requestRemoved": "request removed",
         "asked": "requested by {{name}}",
         "request": "requested by {{name}}, for this season",
         "requestOfSeason": "requested by {{name}}, for season {{season}}",

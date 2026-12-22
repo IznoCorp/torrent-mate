@@ -350,7 +350,8 @@
                   "follow",
                   "followRemoved",
                   "qbittorrent",
-                  "request"
+                  "request",
+                  "requestRemoved"
                 ],
                 "type": "string"
               },
@@ -6329,7 +6330,8 @@
               "follow",
               "followRemoved",
               "qbittorrent",
-              "request"
+              "request",
+              "requestRemoved"
             ],
             "title": "Via",
             "type": "string"

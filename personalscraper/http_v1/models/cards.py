@@ -250,7 +250,7 @@ class RequesterModel(ContractModel):
     """
 
     name: str
-    via: Literal["follow", "followRemoved", "qbittorrent", "request"]
+    via: Literal["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"]
 
 
 class CardAccountModel(ContractModel):
@@ -267,7 +267,7 @@ class CardAccountModel(ContractModel):
 
     id: str
     name: str
-    via: Literal["follow", "followRemoved", "qbittorrent", "request"] | None = None
+    via: Literal["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"] | None = None
 
     @classmethod
     def from_requester(cls, requester: CardRequester) -> CardAccountModel:
