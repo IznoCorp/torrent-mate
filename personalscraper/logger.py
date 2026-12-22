@@ -3,8 +3,10 @@
 import io
 import logging
 import logging.config
+import logging.handlers
 import os
 import re
+import time
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any, TextIO, cast
@@ -224,6 +226,48 @@ def _register_settings_secrets() -> None:
 TRIAL_ENV = "PERSONALSCRAPER_TRIAL"
 
 
+class _FollowingTimedRotatingFileHandler(logging.handlers.TimedRotatingFileHandler):
+    """A midnight-rotating file handler that follows the file when another process rotates it.
+
+    The supervisor and the web process each write ``personalscraper.json`` through their own
+    handler. Only the one whose rollover fires renames the file; the others keep their stream on
+    the renamed file and write to a backup. Before each record, this handler checks that its
+    stream is still the file at the path and reopens the path when it is not, without rotating.
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Reopen the path if another process rotated it, then write the record.
+
+        Args:
+            record: The log record to write.
+        """
+        stream = self.stream
+        if stream is not None and not _is_same_file(stream, self.baseFilename):
+            stream.close()
+            self.stream = self._open()
+            # The reopened file is due at its next midnight, not at the rollover this handler missed.
+            self.rolloverAt = self.computeRollover(int(time.time()))
+        super().emit(record)
+
+
+def _is_same_file(stream: TextIO, path: str) -> bool:
+    """Tell whether an open stream writes to the file currently at a path.
+
+    Args:
+        stream: The open stream.
+        path: The path the handler writes to.
+
+    Returns:
+        False when the path is missing or names a file other than the stream's.
+    """
+    try:
+        path_stat = os.stat(path)
+    except FileNotFoundError:
+        return False
+    stream_stat = os.fstat(stream.fileno())
+    return (path_stat.st_dev, path_stat.st_ino) == (stream_stat.st_dev, stream_stat.st_ino)
+
+
 def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
     """Configure structlog + stdlib logging for dual output.
 
@@ -306,7 +350,8 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                     "level": "ERROR" if trial else log_level,
                 },
                 "file": {
-                    "class": "logging.handlers.TimedRotatingFileHandler",
+                    # A factory, not the stdlib class: see _FollowingTimedRotatingFileHandler.
+                    "()": _FollowingTimedRotatingFileHandler,
                     "filename": str(LOGS_DIR / "personalscraper.json"),
                     "when": "midnight",
                     "backupCount": 30,
