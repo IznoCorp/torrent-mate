@@ -38,6 +38,35 @@ def test_log_writes_json_file(tmp_path, monkeypatch):
     assert data["level"] == "info"
 
 
+def test_configured_file_handler_follows_a_rotation_by_another_process(tmp_path, monkeypatch):
+    """A rotation made by another process moves this process's lines to the new file.
+
+    Regression: the supervisor and the web process each hold their own
+    TimedRotatingFileHandler on personalscraper.json. When the supervisor rotates at
+    midnight, the web process kept writing to its stream, which now points at the
+    renamed file: its lines landed in personalscraper.json.<date> (5 711 lines dated
+    22/12 in the dev audit of 2026-12-22) while the live file missed them.
+    """
+    import logging.handlers
+
+    import personalscraper.logger as logger_mod
+
+    logs_dir = tmp_path / "logs"
+    monkeypatch.setattr(logger_mod, "LOGS_DIR", logs_dir)
+    configure_logging()
+    # The other process: its own handler on the same file, rotating it at midnight.
+    other = logging.handlers.TimedRotatingFileHandler(
+        logs_dir / "personalscraper.json", when="midnight", backupCount=30
+    )
+    other.doRollover()
+    other.close()
+
+    get_logger("test").info("after_rotation_event")
+
+    live = (logs_dir / "personalscraper.json").read_text()
+    assert "after_rotation_event" in live, f"the line went to the rotated file: {live!r}"
+
+
 def test_configure_logging_silences_enzyme_error_noise(tmp_path, monkeypatch):
     """Enzyme's mislabeled logger.error() calls must not reach personalscraper.json.
 
