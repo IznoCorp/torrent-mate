@@ -73,7 +73,7 @@ export function seasonsHeld(held: SeasonsAnswer | undefined): [number, number | 
   if (held === undefined) return [];
   const owned = held.owned ?? {};
   if (held.seasons.length) {
-    return held.seasons.map((season) => {
+    return held.seasons.filter((season) => season.number !== SPECIALS_SEASON).map((season) => {
       // A SET: an episode held twice is one episode held.
       const numbers = [...new Set(owned[String(season.number)] ?? [])];
       const aired = held.aired[String(season.number)] ?? null;
@@ -84,9 +84,18 @@ export function seasonsHeld(held: SeasonsAnswer | undefined): [number, number | 
   // No catalogue: the owned seasons are known, the totals are not.
   return Object.keys(owned)
     .map(Number)
+    .filter((number) => number !== SPECIALS_SEASON)
     .sort((left, right) => left - right)
     .map((number) => [number, null, new Set(owned[String(number)]).size]);
 }
+
+/**
+ * SEASON 0 IS THE SPECIALS, NOT A SEASON (row 599, preprod D-03). Providers file the
+ * extras of a show under number 0: counting it made a show of 14 seasons read « Saisons 15 »
+ * and drew « Saison 0 · 0/? » with « Récupérer la saison 0 ». It is left out of every row
+ * this module derives — hidden, not shown apart — so no surface counts it or offers its take.
+ */
+const SPECIALS_SEASON = 0;
 
 /**
  * How many held numbers of each season the catalogue does not list, once.
@@ -145,5 +154,7 @@ export function completenessQuery(title: string) {
  */
 export function completenessHeld(answer: FollowCompleteness | undefined): [number, number | null, number][] {
   if (answer === undefined) return [];
-  return answer.seasons.map((season) => [season.season, season.total, Math.min(season.owned, season.total)]);
+  return answer.seasons
+    .filter((season) => season.season !== SPECIALS_SEASON)
+    .map((season) => [season.season, season.total, Math.min(season.owned, season.total)]);
 }
