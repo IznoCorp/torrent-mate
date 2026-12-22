@@ -93,6 +93,18 @@ describe("the panel of a folder nobody identified", () => {
   });
 });
 
+describe("the panel of a library series the facts hold no sheet for", () => {
+  it("says it has no season data: the medium is identified by the library", () => {
+    held.facts = { ...unidentified(), kindKnown: true, inLibrary: true, hasSheet: false };
+    expect(words()).toContain(i18next.t("panels.follow.noSeasonData"));
+  });
+
+  it("says it of a followed series too", () => {
+    held.facts = { ...unidentified(), kindKnown: true, isFollowed: true, hasSheet: false };
+    expect(words()).toContain(i18next.t("panels.follow.noSeasonData"));
+  });
+});
+
 describe("the panel left open while its journey closes", () => {
   it("is drawn again once the queue holds the closure", () => {
     held.facts = unidentified();

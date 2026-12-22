@@ -239,7 +239,9 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
           ? { type: "saisons", follow, seasons }
           // « THE CATALOGUE HAS NOT BEEN RETRIEVED YET » PROMISES A READ, and an unidentified
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
-          : facts.hasSheet
+          // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
+          // can be held with no provider id the facts read, and it still has a catalogue to read.
+          : facts.hasSheet || facts.inLibrary || facts.isFollowed
             ? { type: "note", text: translate("panels.follow.noSeasonData") }
             : null,
       {
