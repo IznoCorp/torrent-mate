@@ -918,6 +918,30 @@ async def shot(pg, name):
     await pg.screenshot(path=str(SCREENSHOTS / f"{name}.png"))
 
 
+def scheduler_name(screens, job_id, command):
+    """The name Système's Planificateurs list gives a job, as the interface composes it.
+
+    A job is named by its run's command, the words `commandName` (`features/system/compose.ts`)
+    gives a run of it: the maintenance action's title, else the job's own name, else the command's;
+    the two index jobs, which record one command, add their mode. The command is the one the server
+    serves in the job's row, never a table kept here.
+
+    Args:
+        screens: `fr.json`'s `screens` namespace, parsed.
+        job_id: The job's id (`index-full`...).
+        command: The command the job's passes are recorded under.
+
+    Returns:
+        The name the row is labelled with.
+    """
+    system = screens["system"]
+    own = system["command"].get(command, command)
+    job = system["job"].get(command, own)
+    name = screens["maintenance"]["actions"].get(command, {}).get("title", job)
+    mode = system["jobMode"].get(job_id)
+    return f"{name} · {mode}" if mode else name
+
+
 # ── the address model ─────────────────────────────────────────────────────
 # READ rather than transcribed. The dial list and the
 # page table were both written out once, and the dial list had already

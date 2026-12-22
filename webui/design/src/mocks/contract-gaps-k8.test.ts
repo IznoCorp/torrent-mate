@@ -75,7 +75,7 @@ describe("the five reads answer facts, never sentences (K8-G1)", () => {
     ["/system/dependencies", "checkedAt,id,since,state"],
     ["/maintenance/disks", "freeBytes,id,state,totalBytes"],
     ["/maintenance/index-health", "at,count,id,mode,parts,state"],
-    ["/maintenance/schedulers", "cron,enabled,id,lastAt,lastOutcome,lastRunUid,nextAt,state"],
+    ["/maintenance/schedulers", "command,cron,enabled,id,lastAt,lastOutcome,lastRunUid,nextAt,offBy,state"],
   ])("%s answers every row in one shape", (path, keys) => {
     expect(shapes(path)).toEqual([keys]);
   });

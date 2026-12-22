@@ -1137,6 +1137,33 @@ def test_a_job_turned_off_has_no_next_pass_and_is_never_late(config: Config, sto
     assert (fact.enabled, fact.next_at, fact.state) == (False, None, "on_time")
 
 
+def test_a_job_says_its_command_and_which_switch_turned_it_off(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The run's command is the job's one name; a job off says whether it is the scheduler's switch or its own."""
+    _supervisor_up(store, clock)
+    one_off = SchedulesConfig(enabled=True, jobs={JobId.FOLLOW_DETECT: JobScheduleConfig(enabled=False)})
+    all_off = SchedulesConfig(enabled=False)
+
+    job_off = _facts(_reads(config, store, clock, one_off))
+    scheduler_off = _facts(_reads(config, store, clock, all_off))
+
+    assert (job_off["follow-detect"].off_by, job_off["grab"].off_by) == ("job", None)
+    assert {fact.off_by for fact in scheduler_off.values() if not fact.enabled} == {"scheduler"}
+    assert {job: fact.command for job, fact in job_off.items()} == {
+        "index-full": "library-index",
+        "index-enrich": "library-index",
+        "backfill-ids": "library-backfill-ids",
+        "suggestions-refresh": "acquisition-suggestions-refresh",
+        "follow-detect": "follow-detect",
+        "search": "search",
+        "grab": "grab",
+        "health-check": "health-check",
+        "seed-sweep": "seed-sweep",
+        "seed-purge": "seed-purge",
+        "library-catalogue-refresh": "library-catalogue-refresh",
+        "cross-seed-sweep": "cross-seed-sweep",
+    }
+
+
 @pytest.mark.parametrize("environment", list(Environment))
 def test_with_the_scheduler_off_no_job_has_a_next_pass(
     config: Config, store: AppStore, clock: _Clock, environment: Environment

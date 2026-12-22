@@ -19,6 +19,10 @@ _LockHolderOrNone = Annotated[
     reads.LockHolder | None,
     WithJsonSchema({"type": ["string", "null"], "enum": [*(holder.value for holder in reads.LockHolder), None]}),
 ]
+_SchedulerOffOrNone = Annotated[
+    Literal["scheduler", "job"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["scheduler", "job", None]}),
+]
 
 
 class DiskFact(ContractModel):
@@ -224,6 +228,8 @@ class SchedulerFact(ContractModel):
         last_run_uid: Its run, when one is recorded.
         next_at: Its next time; ``None`` when it is off.
         state: On time, late, or the engine down.
+        command: The command its passes are recorded under, the one name a run of it carries.
+        off_by: The switch that keeps it from firing; ``None`` when it fires.
     """
 
     id: Literal[
@@ -247,6 +253,8 @@ class SchedulerFact(ContractModel):
     last_run_uid: str | None
     next_at: float | None
     state: reads.SchedulerState
+    command: str
+    off_by: _SchedulerOffOrNone
 
     @classmethod
     def from_fact(cls, fact: reads.SchedulerFact) -> SchedulerFact:
@@ -268,6 +276,8 @@ class SchedulerFact(ContractModel):
                 "last_run_uid": fact.last_run_uid,
                 "next_at": fact.next_at,
                 "state": fact.state,
+                "command": fact.command,
+                "off_by": fact.off_by,
             }
         )
 

@@ -14319,9 +14319,26 @@
               "offline"
             ],
             "description": "`late` its time passed over 15 minutes ago with no pass asked; `offline` the engine is down"
+          },
+          "command": {
+            "type": "string",
+            "description": "the command its passes are recorded under: the one name a run of it carries, so the interface names the job and its runs from the same key"
+          },
+          "offBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "scheduler",
+              "job",
+              null
+            ],
+            "description": "the switch that keeps it from firing: `scheduler` the whole scheduler's, `job` its own; null when it fires"
           }
         },
         "required": [
+          "command",
           "cron",
           "enabled",
           "id",
@@ -14329,6 +14346,7 @@
           "lastOutcome",
           "lastRunUid",
           "nextAt",
+          "offBy",
           "state"
         ]
       },

@@ -7,7 +7,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-health-check",
     "nextAt": 1786349700,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "health-check",
+    "offBy": null
   },
   {
     "id": "grab",
@@ -17,7 +19,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-grab",
     "nextAt": 1786368000,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "grab",
+    "offBy": null
   },
   {
     "id": "search",
@@ -27,7 +31,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-search",
     "nextAt": 1786367400,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "search",
+    "offBy": null
   },
   {
     "id": "follow-detect",
@@ -37,7 +43,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-follow-detect",
     "nextAt": 1786410000,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "follow-detect",
+    "offBy": null
   },
   {
     "id": "index-enrich",
@@ -47,7 +55,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-index-enrich",
     "nextAt": 1786847400,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "library-index",
+    "offBy": null
   },
   {
     "id": "backfill-ids",
@@ -57,7 +67,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-backfill-ids",
     "nextAt": 1786849200,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "library-backfill-ids",
+    "offBy": null
   },
   {
     "id": "suggestions-refresh",
@@ -67,7 +79,9 @@
     "lastOutcome": null,
     "lastRunUid": null,
     "nextAt": 1786851000,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "acquisition-suggestions-refresh",
+    "offBy": null
   },
   {
     "id": "index-full",
@@ -77,7 +91,9 @@
     "lastOutcome": null,
     "lastRunUid": null,
     "nextAt": 1786921200,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "library-index",
+    "offBy": null
   },
   {
     "id": "seed-sweep",
@@ -87,7 +103,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-seed-sweep",
     "nextAt": 1786347900,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "seed-sweep",
+    "offBy": null
   },
   {
     "id": "cross-seed-sweep",
@@ -97,7 +115,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-cross-seed-sweep",
     "nextAt": 1786346700,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "cross-seed-sweep",
+    "offBy": null
   },
   {
     "id": "library-catalogue-refresh",
@@ -107,7 +127,9 @@
     "lastOutcome": "success",
     "lastRunUid": "a-library-catalogue-refresh",
     "nextAt": 1786420800,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "library-catalogue-refresh",
+    "offBy": null
   },
   {
     "id": "seed-purge",
@@ -117,6 +139,8 @@
     "lastOutcome": null,
     "lastRunUid": null,
     "nextAt": null,
-    "state": "on_time"
+    "state": "on_time",
+    "command": "seed-purge",
+    "offBy": "job"
   }
 ]

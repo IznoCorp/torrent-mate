@@ -3774,6 +3774,13 @@ export interface components {
              * @enum {string}
              */
             state: "on_time" | "late" | "offline";
+            /** @description the command its passes are recorded under: the one name a run of it carries, so the interface names the job and its runs from the same key */
+            command: string;
+            /**
+             * @description the switch that keeps it from firing: `scheduler` the whole scheduler's, `job` its own; null when it fires
+             * @enum {string|null}
+             */
+            offBy: "scheduler" | "job" | null;
         };
         /** @description The latest failed run. */
         LatestError: {

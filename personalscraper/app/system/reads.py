@@ -176,6 +176,13 @@ class SchedulerState(StrEnum):
     OFFLINE = "offline"
 
 
+class SchedulerOff(StrEnum):
+    """Which switch keeps a scheduled job from firing."""
+
+    SCHEDULER = "scheduler"
+    JOB = "job"
+
+
 @dataclass(frozen=True)
 class ComponentFact:
     """One service or dependency, as it was last seen.
@@ -403,6 +410,8 @@ class SchedulerFact:
         last_run_uid: Its run, when one is recorded.
         next_at: Its next time; ``None`` when it is off.
         state: On time, late, or the engine down.
+        command: The command its passes are recorded under, the one name a run of it carries.
+        off_by: The switch that keeps it from firing (the whole scheduler's when both are off); ``None`` when fired.
     """
 
     id: str
@@ -413,6 +422,8 @@ class SchedulerFact:
     last_run_uid: str | None
     next_at: float | None
     state: SchedulerState
+    command: str
+    off_by: SchedulerOff | None
 
 
 def _journal_actor(stored: str) -> str:
@@ -1083,5 +1094,22 @@ class SystemReads:
                     standing = SchedulerState.LATE
                 else:
                     standing = SchedulerState.ON_TIME
-                facts.append(SchedulerFact(job.value, fired, timing.cron, last_at, outcome, run_uid, next_at, standing))
+                if fired:
+                    off_by = None
+                else:
+                    off_by = SchedulerOff.JOB if schedules.enabled else SchedulerOff.SCHEDULER
+                facts.append(
+                    SchedulerFact(
+                        job.value,
+                        fired,
+                        timing.cron,
+                        last_at,
+                        outcome,
+                        run_uid,
+                        next_at,
+                        standing,
+                        _command_of_job(job),
+                        off_by,
+                    )
+                )
         return tuple(facts)

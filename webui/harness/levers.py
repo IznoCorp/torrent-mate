@@ -54,7 +54,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import ACTED, Journal, PANEL_IN, SETTLED, open_page, read_at, browser_channel, chrome_launch_args
+from common import ACTED, Journal, PANEL_IN, SETTLED, open_page, read_at, browser_channel, chrome_launch_args, scheduler_name
 
 from playwright.async_api import async_playwright
 
@@ -471,7 +471,8 @@ VALUES = """()=>Object.fromEntries([...document.querySelectorAll('#view [data-pa
 MASCULINE_FIGURES = ("soft_deleted", "unidentified")
 # The fields a seed carried words in, none of which a fact has.
 WORD_FIELDS = ("label", "value", "secondaryLine", "tone")
-SYSTEM_WORDS = json.loads((DESIGN / "i18n" / "fr.json").read_text(encoding="utf-8"))["screens"]["system"]
+SCREENS = json.loads((DESIGN / "i18n" / "fr.json").read_text(encoding="utf-8"))["screens"]
+SYSTEM_WORDS = SCREENS["system"]
 
 
 async def hold_state_words(browser, journal):
@@ -479,7 +480,7 @@ async def hold_state_words(browser, journal):
 
     RE-AIMED (K8-G1): the five seeds Système draws its facts from carry ids,
     codes and figures and no word at all, and on `system` every coded row says
-    `states.<code>`, one word per code — a job switched off says it is off.
+    `states.<code>`, one word per code — a job switched off says it is disabled.
 
     Args:
         browser: The launched browser; the holds read a context of their own.
@@ -490,7 +491,10 @@ async def hold_state_words(browser, journal):
         for row in json.loads((DESIGN / "mocks" / "seeds" / f"{name}.json").read_text(encoding="utf-8")):
             carried = [field for field in WORD_FIELDS if field in row]
             journal.check(f"{name} · {row['id']}: the seed carries no word", not carried, f"{carried}")
-            label = SYSTEM_WORDS[namespace].get(row["id"], row["id"])
+            # A scheduler row is named by the command it serves, as its runs are; the other
+            # seeds name their rows by id.
+            label = (scheduler_name(SCREENS, row["id"], row["command"]) if name == "schedulers"
+                     else SYSTEM_WORDS[namespace].get(row["id"], row["id"]))
             if row["state"] is None:
                 journal.check(f"{name} · {row['id']}: a row with no code is a quantity",
                               row.get("count") is not None, f"{row}")
@@ -500,7 +504,7 @@ async def hold_state_words(browser, journal):
             state = row["state"]
             if name == "index-health" and row["id"] in MASCULINE_FIGURES and state == "none":
                 state = "none_masculine"
-            coded.append((label, "inactive" if row.get("enabled") is False else state))
+            coded.append((label, "disabled" if row.get("enabled") is False else state))
     journal.check("the seeds carry codes at all", len(coded) >= 20, f"{len(coded)} coded row(s)")
     context, page = await open_page(browser)
     drawn = await read_at(page, "system", VALUES)

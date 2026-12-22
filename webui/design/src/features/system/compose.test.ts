@@ -97,7 +97,7 @@ describe("the index's figures", () => {
 describe("a scheduled job", () => {
   const job = (extra: Partial<Schemas["SchedulerFact"]>): Schemas["SchedulerFact"] => ({
     id: "grab", enabled: true, cron: "20 3,15 * * *", lastAt: SINCE, lastOutcome: "success",
-    lastRunUid: "a", nextAt: SINCE + 3600, state: "on_time", ...extra,
+    lastRunUid: "a", nextAt: SINCE + 3600, state: "on_time", command: "grab", offBy: null, ...extra,
   });
 
   it("composes its cadence and its last pass", () => {
@@ -115,10 +115,22 @@ describe("a scheduled job", () => {
       .toContain("dernier passage en échec : "); // french-ok: the rendered words
   });
 
-  it("says a job switched off is off, and one that never ran", () => {
-    const row = schedulerRow(job({ enabled: false, lastAt: null, lastOutcome: null, lastRunUid: null, nextAt: null }));
-    expect(row).toMatchObject({ value: "inactif", tone: "neutral" }); // french-ok: the rendered words
-    expect(row.secondaryLine).toContain("dernier passage : aucun"); // french-ok: the rendered words
+  it("says a job switched off is disabled, with the switch that did it and no hours", () => {
+    const off = { enabled: false, lastAt: null, lastOutcome: null, lastRunUid: null, nextAt: null } as const;
+    const own = schedulerRow(job({ ...off, offBy: "job" }));
+    expect(own).toMatchObject({ value: "désactivé", tone: "neutral" }); // french-ok: the rendered words
+    expect(own.secondaryLine).toBe("arrêté par la configuration · dernier passage : aucun"); // french-ok: the rendered line
+    expect(schedulerRow(job({ ...off, offBy: "scheduler" })).secondaryLine)
+      .toBe("tous les planificateurs sont arrêtés par la configuration · dernier passage : aucun"); // french-ok: the rendered line
+    expect(own.secondaryLine).not.toContain("03 h"); // french-ok: the hours a stopped job does not promise
+  });
+
+  it("names a job by its run's name, the two index jobs adding their mode", () => {
+    const named = (id: Schemas["SchedulerFact"]["id"], command: string) => schedulerRow(job({ id, command })).label;
+    expect(named("backfill-ids", "library-backfill-ids")).toBe(commandName("library-backfill-ids"));
+    expect(named("library-catalogue-refresh", "library-catalogue-refresh")).toBe("Rafraîchir le catalogue diffusé"); // french-ok: the rendered words
+    expect(named("index-full", "library-index")).toBe("Indexer la médiathèque · analyse complète"); // french-ok: the rendered words
+    expect(named("index-enrich", "library-index")).toBe("Indexer la médiathèque · enrichissement"); // french-ok: the rendered words
   });
 });
 

@@ -7044,8 +7044,12 @@
       },
       "SchedulerFact": {
         "additionalProperties": false,
-        "description": "One scheduled job (the contract's ``SchedulerFact``).\n\nAttributes:\n    id: The job.\n    enabled: Whether it is fired.\n    cron: Its cadence.\n    last_at: Its last pass, epoch seconds; ``None`` before any.\n    last_outcome: How it ended.\n    last_run_uid: Its run, when one is recorded.\n    next_at: Its next time; ``None`` when it is off.\n    state: On time, late, or the engine down.",
+        "description": "One scheduled job (the contract's ``SchedulerFact``).\n\nAttributes:\n    id: The job.\n    enabled: Whether it is fired.\n    cron: Its cadence.\n    last_at: Its last pass, epoch seconds; ``None`` before any.\n    last_outcome: How it ended.\n    last_run_uid: Its run, when one is recorded.\n    next_at: Its next time; ``None`` when it is off.\n    state: On time, late, or the engine down.\n    command: The command its passes are recorded under, the one name a run of it carries.\n    off_by: The switch that keeps it from firing; ``None`` when it fires.",
         "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
           "cron": {
             "title": "Cron",
             "type": "string"
@@ -7115,6 +7119,18 @@
             ],
             "title": "Nextat"
           },
+          "offBy": {
+            "enum": [
+              "scheduler",
+              "job",
+              null
+            ],
+            "title": "Offby",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/SchedulerState"
           }
@@ -7127,7 +7143,9 @@
           "lastOutcome",
           "lastRunUid",
           "nextAt",
-          "state"
+          "state",
+          "command",
+          "offBy"
         ],
         "title": "SchedulerFact",
         "type": "object"
