@@ -107,6 +107,30 @@ def test_episodes_a_season_row_absorbed_read_its_season(world: FollowWorld) -> N
     assert first.queued == 1
 
 
+def test_a_searched_season_row_speaks_for_its_episodes_with_no_row_of_their_own(world: FollowWorld) -> None:
+    """A season row searched and empty-handed reads ``pending`` on every episode no row carries.
+
+    The engine holds the season as ONE row and no episode rows (a season ask on a show nobody
+    absorbed): its verdict is the only fact there is. Season 1 was searched and found nothing, so
+    its un-held episodes read « waiting for a torrent », not « never searched »; an episode with a
+    row of its own keeps it, a held one stays held, and season 2, whose row never got a verdict,
+    still reads never searched.
+    """
+    row = _followed(world)
+    world.ownership.pairs = {(1, 1)}
+    searched = world.season_row(row, 1)
+    world.store.wanted.record_search_outcome(searched, "no_candidates", 0)
+    world.season_row(row, 2)
+    world.episode(row, 1, 3, "grabbed")
+
+    read = world.completeness.read(actor(ALICE), SHOW)
+
+    second, first = read.seasons
+    assert [one.state for one in first.episodes] == ["in_library", "pending", "acquiring"]
+    assert [one.state for one in second.episodes] == ["unverified", "announced"]
+    assert first.episodes[1].last_search_outcome == "no_candidates"
+
+
 def test_a_film_has_no_seasons(world: FollowWorld) -> None:
     """A film reads its facts and no season; with no catalogue its source is ``unknown``."""
     world.follows.create(actor(ALICE), FILM, title="The Matrix", kind="movie", year=1999)
