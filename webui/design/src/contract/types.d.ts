@@ -2722,10 +2722,10 @@ export interface components {
          */
         RunOutcome: "success" | "error" | "killed" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
          * @enum {string}
          */
-        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout";
+        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id";
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;

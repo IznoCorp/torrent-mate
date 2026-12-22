@@ -38,6 +38,7 @@ from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
 from personalscraper.app.tunnels.steps import RungWaiting
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
@@ -244,7 +245,11 @@ class PlexMatchRung:
         self._client.refresh(folder)  # fail-soft: a Plex that does not answer shows in the comparison
         finding = _compare(self._client, folder, held)
         if finding.state == STATE_NO_IDS:
-            raise RungRefused(f"the NFO of {folder.name} names no id to compare with Plex's match")
+            raise RungRefused(
+                f"the NFO of {folder.name} names no id to compare with Plex's match",
+                code=RunErrorCode.NFO_NO_ID,
+                params={"folder": folder.name},
+            )
         if finding.state == STATE_PLEX_ERROR:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")
         if finding.state == STATE_ALIGNED and not finding.title_suspect:

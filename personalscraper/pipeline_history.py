@@ -228,6 +228,8 @@ class PipelineRunWriter:
         command: str,
         options_json: str,
         error: str | None = None,
+        error_code: RunErrorCode | None = None,
+        error_params: Mapping[str, str | int] | None = None,
     ) -> bool:
         """Insert a pipeline run already ended, in one statement: no reader ever sees it ``running``.
 
@@ -243,6 +245,8 @@ class PipelineRunWriter:
             command: The command it is recorded under.
             options_json: What it says it was asked.
             error: The error message when ``outcome`` is ``'error'``.
+            error_code: The code of a failure the engine itself composed, as :meth:`finalize` writes it.
+            error_params: The facts the code's words need; ignored without a code.
 
         Returns:
             Whether the statement committed, a row already there included; ``False`` when it was refused.
@@ -252,9 +256,22 @@ class PipelineRunWriter:
             conn.execute(
                 "INSERT OR IGNORE INTO pipeline_run "
                 "(run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, error, "
-                "kind, command, options_json) "
-                "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 'pipeline', ?, ?)",
-                (run_uid, trigger, started_at, ended_at, outcome, json.dumps(steps), error, command, options_json),
+                "kind, command, options_json, error_code, error_params) "
+                "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 'pipeline', ?, ?, ?, ?)",
+                (
+                    run_uid,
+                    trigger,
+                    started_at,
+                    ended_at,
+                    outcome,
+                    json.dumps(steps),
+                    error,
+                    command,
+                    options_json,
+                    # A line kept in a JSON mark comes back as its plain string: read it as the code.
+                    None if error_code is None else RunErrorCode(error_code).value,
+                    None if error_code is None else json.dumps(dict(error_params or {})),
+                ),
             )
             conn.commit()
             return True

@@ -48,6 +48,7 @@ its release vanished, ``TunnelDone``.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -57,7 +58,14 @@ from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
 from personalscraper.app.supervisor.model import TunnelAction
-from personalscraper.app.tunnels.blocks import RungBlocked, RungOwned, RungVanished
+from personalscraper.app.tunnels.blocks import (
+    DETAIL_ERROR_CODE,
+    DETAIL_ERROR_PARAMS,
+    RungBlocked,
+    RungOwned,
+    RungRefused,
+    RungVanished,
+)
 from personalscraper.app.tunnels.events import (
     TunnelAdmitted,
     TunnelBlocked,
@@ -68,6 +76,7 @@ from personalscraper.app.tunnels.events import (
     identity_of,
 )
 from personalscraper.app.tunnels.model import (
+    BlockDetails,
     BlockReason,
     ClosureReason,
     FiledRelease,
@@ -735,6 +744,21 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     return holders[0].release_name
 
 
+def _step_error_details(exc: Exception) -> BlockDetails:
+    """What a ``step_error`` block names: the error's text, and for a message the engine composed its code.
+
+    Args:
+        exc: What the step raised.
+
+    Returns:
+        The block's details; the code and its facts travel with the text to the passage's run row.
+    """
+    details: BlockDetails = {"error": (str(exc) or type(exc).__name__)[:_ERROR_CHARS]}
+    if isinstance(exc, RungRefused) and exc.code is not None:
+        details.update({DETAIL_ERROR_CODE: exc.code.value, DETAIL_ERROR_PARAMS: json.dumps(exc.params)})
+    return details
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -789,8 +813,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             return TunnelRunOutcome.BLOCKED
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
-            error = (str(exc) or type(exc).__name__)[:_ERROR_CHARS]
-            tunnel.block(BlockReason.STEP_ERROR, {"error": error}, ctx.now())
+            tunnel.block(BlockReason.STEP_ERROR, _step_error_details(exc), ctx.now())
             ctx.tunnels.save(tunnel)
             _announce_block(tunnel, ctx)
             return TunnelRunOutcome.BLOCKED
