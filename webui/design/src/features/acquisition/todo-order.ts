@@ -70,6 +70,9 @@ export function causeOf(card: QueueCard): TodoCause {
   if (card.plexMatch !== undefined) return "plex";
   if (card.failedStep !== undefined) return "step";
   const rung = stoppedRung(card);
+  // A STEP ERROR AT THE PLEX CHECK serves no `failedStep` (the check is no pipeline step), yet its rung
+  // says `step_error`: only a relaunch or an abandon lifts it, never an identification.
+  if (rung?.reason === "step_error") return "step";
   if (rung?.resumes === "auto" && rung.reason !== undefined && EXTERNAL_CAUSE[rung.reason] !== undefined)
     return EXTERNAL_CAUSE[rung.reason];
   return "resolve";

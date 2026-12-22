@@ -51,6 +51,11 @@ describe("causeOf and todoCounts", () => {
   it("names a waiting rung the engine does not resume as no external cause", () => {
     expect(causeOf(card("Queued", { state: "waiting", reason: "insufficient_space" }))).toBe("resolve");
   });
+  it("names a step error at the Plex rung, which serves no failedStep, a step cause, never an identity to resolve", () => {
+    const plexStepError = card("Metropolis", { rung: "plex", state: "blocked", reason: "step_error" });
+    expect(plexStepError.failedStep).toBeUndefined();
+    expect(causeOf(plexStepError)).toBe("step");
+  });
   it("counts every cause, and the whole", () => {
     expect(todoCounts(ALL)).toEqual({ all: 5, resolve: 1, plex: 0, step: 1, disks: 1, ratio: 1, unreachable: 0, closed: 1 });
   });
