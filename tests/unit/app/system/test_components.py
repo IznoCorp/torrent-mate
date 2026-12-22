@@ -653,6 +653,31 @@ def test_a_service_seen_again_after_the_watch_was_stopped_is_reachable_since_now
     assert len(seen) == 1
 
 
+def test_a_restart_quicker_than_three_looks_resets_since_of_the_web_and_of_the_supervisor(
+    store: AppStore, clock: _Clock, watch: ComponentWatch
+) -> None:
+    """« Since » follows the process, not the gap between looks: a restart within 45 s still resets it.
+
+    The web (a new watch born after the row) and the supervisor (a lease taken after the row) both
+    came up again 20 s after the last look, well inside three intervals.
+    """
+    store.lease.claim(1, "host", clock.now, 3600.0, lambda pid: True)
+    old = LeaseWatch(store, watch, clock=clock)
+    first = clock.now
+    old.look()
+
+    clock.now += 20
+    restarted_at = clock.now
+    store.lease.release(1, "host")
+    store.lease.claim(2, "host", restarted_at, 3600.0, lambda pid: True)
+    LeaseWatch(store, watch, clock=clock).look()
+
+    for component in ("web", "supervisor"):
+        row = store.components.get(ComponentKind.SERVICE, component)
+        assert row is not None
+        assert (row.state, row.since) == (ComponentState.REACHABLE, restarted_at), (component, first)
+
+
 def test_the_supervisors_looks_judge_offline_at_their_own_cadence(
     watch: ComponentWatch, store: AppStore, clock: _Clock
 ) -> None:

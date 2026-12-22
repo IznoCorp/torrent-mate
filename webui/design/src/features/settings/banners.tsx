@@ -105,8 +105,9 @@ export function SettingsBanners(): ReactElement {
       {restartOwed ? (
         <div data-part="settings/notice"><SurfaceError tone="warning" part="notice">
           <b>{t("screens.settings.restartLead")}</b>{" "}
-          {changedFiles().join(", ") ||
-            t("screens.settings.restartSomeSettings")}
+          {changedFiles().length > 0
+            ? t("screens.settings.restartFiles", { files: changedFiles().map(fileName).join(", ") })
+            : t("screens.settings.restartSomeSettings")}
           {t("screens.settings.restartRest")}{" "}
           <button className={loadErrorAction()} data-restart="1">
             {t("screens.settings.restartNow")}

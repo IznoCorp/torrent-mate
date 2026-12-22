@@ -148,7 +148,15 @@ class ComponentWatch:
         self._bus = event_bus
         self._clock = clock
 
-    def saw(self, kind: ComponentKind, component_id: str, answering: bool | None, *, every_s: float) -> None:
+    def saw(
+        self,
+        kind: ComponentKind,
+        component_id: str,
+        answering: bool | None,
+        *,
+        every_s: float,
+        came_up_at: float | None = None,
+    ) -> None:
         """Record one look at a component, and announce it when its state changed.
 
         Args:
@@ -156,10 +164,12 @@ class ComponentWatch:
             component_id: Its id.
             answering: Whether it answered; ``None`` when the look could not tell.
             every_s: The seconds between two looks of the watcher that made this one.
+            came_up_at: When the answering component last started, when the look can tell: a restart
+                quicker than the looks' cadence leaves no gap in them to see it by.
         """
         with self._store.immediate():
             before = self._store.components.get(kind, component_id)
-            after = self._judged(before, kind, component_id, answering, every_s)
+            after = self._judged(before, kind, component_id, answering, every_s, came_up_at)
             self._store.components.save(after)
         if after.state is (None if before is None else before.state):
             return
@@ -168,7 +178,13 @@ class ComponentWatch:
         self._bus.emit(ServiceStateChanged(component=component_id, kind=kind, state=state, since=after.since))
 
     def _judged(
-        self, before: Component | None, kind: ComponentKind, component_id: str, answering: bool | None, every_s: float
+        self,
+        before: Component | None,
+        kind: ComponentKind,
+        component_id: str,
+        answering: bool | None,
+        every_s: float,
+        came_up_at: float | None,
     ) -> Component:
         """Apply one look to what was known of a component.
 
@@ -178,6 +194,7 @@ class ComponentWatch:
             component_id: Its id.
             answering: Whether it answered; ``None`` when the look could not tell.
             every_s: The seconds between two looks of the watcher.
+            came_up_at: When the answering component last started, when the look can tell.
 
         Returns:
             The row to store.
@@ -193,6 +210,9 @@ class ComponentWatch:
             # answers now came up since, whatever the last look before the stop saw.
             if state is not ComponentState.REACHABLE or not in_a_row:
                 since = now
+            elif came_up_at is not None and (since is None or came_up_at > since):
+                # It started again between two looks, too soon for the gap above to show it.
+                since = came_up_at
             return Component(kind, component_id, ComponentState.REACHABLE, since, now)
         failures = before.failures + 1 if before is not None and in_a_row else 1
         if state is not ComponentState.OFFLINE and before is not None and failures >= _FAILED_LOOKS_FOR_OFFLINE:
@@ -441,6 +461,8 @@ class LeaseWatch:
         self._watch = watch
         self._clock = clock
         self._interval_s = interval_s
+        #: This process's start: the web came up when its watch was built, whatever the last look saw.
+        self._born = clock()
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._keep_looking, name="supervisor-lease-watch", daemon=True)
 
@@ -457,8 +479,12 @@ class LeaseWatch:
         """
         lease = self._store.lease.read()
         live = lease is not None and lease.supervised(self._clock())
-        self._watch.saw(ComponentKind.SERVICE, SUPERVISOR, live, every_s=LEASE_LOOK_INTERVAL_S)
-        self._watch.saw(ComponentKind.SERVICE, WEB, True, every_s=LEASE_LOOK_INTERVAL_S)
+        # A lease is taken once per supervisor process: its date is when the supervisor last came up.
+        supervisor_up = lease.taken_at if live and lease is not None else None
+        self._watch.saw(
+            ComponentKind.SERVICE, SUPERVISOR, live, every_s=LEASE_LOOK_INTERVAL_S, came_up_at=supervisor_up
+        )
+        self._watch.saw(ComponentKind.SERVICE, WEB, True, every_s=LEASE_LOOK_INTERVAL_S, came_up_at=self._born)
 
     def start(self) -> None:
         """Look every interval from a thread; the first look comes after one interval."""

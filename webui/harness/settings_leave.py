@@ -8,8 +8,9 @@ Trackers: « Oui ». `docs/reference/operator-method.md` § 3, Rd Q4.
 The bar (`settings-save-bar-frame`):
 1. cold Réglages, nothing waiting: no bar; one edit filed: the bar, inside the
    frame, above the tab bar — on the rubric list, in a rubric, and on Trackers
-   once a finger turns a tracker's switch; never over another page with the
-   same edit waiting;
+   once a finger turns a tracker's switch, and on Système once « Valider » files
+   the edit of « Tunnels en parallèle › Régler » (RE-AIMED OUT LOUD, below); never
+   over another page (Médiathèque, Acquisition) with the same edit waiting;
 2. the named states `settings-save-bar-frame` and `settings-leave-confirm` exist
    and draw what they name.
 
@@ -25,6 +26,16 @@ Leaving (`settings-leave-confirm`), from Réglages with an edit waiting:
    where it would have; nothing was written;
 7. « Enregistrer » writes the file, then leaves — from Réglages by the menu, and
    from Trackers by the bar.
+
+RE-AIMED OUT LOUD (row 542 E9, the orchestrator's agreement of 2026-12-22): this rule
+used to say « never over Système ». Système's « Tunnels en parallèle › Régler » files an
+edit of `pipeline.json5` exactly as Trackers' switches file theirs, and the panel says
+« Rien n'est écrit tant que la barre du bas n'est pas utilisée » — on a page with no bar
+the edit waited, unannounced, until Réglages was opened. C1's intent is the bar wherever a
+settings edit is made, so Système now holds it, the way Trackers does: hold 1 keeps
+« never over Médiathèque, Acquisition » and gains Système (the bar once « Valider » files the
+edit), and hold 4 gains Système (leaving it asks, its third choice « Rester sur Système »).
+Each is written out below, not recomputed from a list.
 
 Red on `main` (`4f6704ccd`): the two named states do not exist, and every way of
 leaving leaves at once, the edit left waiting where no bar shows it.
@@ -65,6 +76,8 @@ SETTINGS_WORDS = {key: WORDS["screens"]["settings"].get(key, f"<{key}>") for key
 PAGE_NAMES = WORDS["navigation"]["pages"]
 # The setting every walk files: a threshold of Réglages' own « acquisition » rubric.
 EDITED = "thresholds:thresholds.min_free_space_staging_gb"
+# The bound « Tunnels en parallèle » of Système's levers: its file and its key.
+BOUND_EDIT = "pipeline:pipeline.tunnels.max_parallel"
 # A tracker of the seeded roster: a finger on its switch files a pending edit.
 SWITCHED = "v3x.club"
 
@@ -244,7 +257,9 @@ async def hold_the_bar(browser, journal):
                   and not listed["bar"]["inView"], repr(listed))
     journal.check("R-C1-a 1: and in a rubric, entered by a finger",
                   entered and rubric["bar"] is not None and rubric["waiting"] == 1, f"{entered} {rubric!r}")
-    for other in ("lib", "acq", "sys"):
+    # RE-AIMED OUT LOUD (row 542 E9, 2026-12-22): « sys » left this list — Système holds the bar,
+    # hold_system_holds_edits below. The two pages named here are the ones that file no settings edit.
+    for other in ("lib", "acq"):
         await page.evaluate("(p)=>{window.__store.write({page: p}); window.__store.touch();}", other)
         await page.wait_for_timeout(ACTED)
         away = await where(page)
@@ -278,6 +293,45 @@ async def hold_the_bar(browser, journal):
                                                 "drop": SETTINGS_WORDS["leaveAbandon"]})
             journal.check("R-C1-a 11: « Enregistrer » is the filled primary, « Abandonner les modifications » "
                           "the danger outline", tones.get("saveFilled") and tones.get("dropOutline"), repr(tones))
+    await context.close()
+
+
+async def hold_system_holds_edits(browser, journal):
+    """Holds 1 and 4, RE-AIMED OUT LOUD (row 542 E9): Système raises the bar and asks before it is left.
+
+    The edit is the one « Tunnels en parallèle › Régler » files with « Valider ».
+    """
+    context, page, errors = await open_at(browser, "sys")
+    at_rest = await where(page)
+    journal.check("R-C1-a 1 (re-aimed): cold Système, nothing waiting — no bar",
+                  at_rest["page"] == "sys" and at_rest["bar"] is None, repr(at_rest))
+    # THE EDIT IS FILED AS « VALIDER » FILES IT — into the pending table, under the bound's own address.
+    # The mock settings seed carries no `pipeline.tunnels.max_parallel` (it is not one of the seeded
+    # topics' keys), so the « Régler » row is « pas encore réglable » here and no finger can reach the
+    # field: the table is written where the field's commit writes it.
+    await page.evaluate("""(identifier)=>{
+      window.SETTINGS_STATE.modifs.set(identifier, 3);
+      window.__store.touch();}""", BOUND_EDIT)
+    await page.wait_for_timeout(ACTED)
+    filed = await where(page)
+    journal.check("R-C1-a 1 (re-aimed): on Système, « Valider » on « Tunnels en parallèle › Régler » "
+                  "raises the frame's bar, inside the frame, above the tab bar",
+                  filed["page"] == "sys" and filed["waiting"] == 1
+                  and filed["bar"] is not None and filed["bar"]["inside"] and filed["bar"]["aboveTabs"]
+                  and not filed["bar"]["inView"], repr(filed))
+
+    await tap(page, '[data-part="shell/tab-bar"] [data-page="lib"]', PANEL_IN)
+    seen = await where(page)
+    journal.check("R-C1-a 4 (re-aimed): leaving Système with the edit waiting asks, Système still drawn, "
+                  "the third choice « Rester sur Système »",
+                  asked(seen, "sys") and seen["dialog"]["buttons"][2] == stay_words("sys")
+                  and "Système" in seen["dialog"]["buttons"][2], repr(seen))
+    await choose(page, stay_words("sys"))
+    stayed = await where(page)
+    journal.check("R-C1-a 5 (re-aimed): « Rester sur Système »: Système, the edit still waiting, the bar still up",
+                  stayed["page"] == "sys" and stayed["dialog"] is None and stayed["waiting"] == 1
+                  and stayed["bar"] is not None, repr(stayed))
+    journal.check("R-C1-a: no JS error on Système's walk", not errors, str(errors))
     await context.close()
 
 
@@ -518,6 +572,7 @@ async def main():
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel=browser_channel(), args=chrome_launch_args())
         await hold_the_bar(browser, journal)
+        await hold_system_holds_edits(browser, journal)
         await hold_each_way_asks(browser, journal)
         await hold_save(browser, journal)
         await hold_nothing_under_the_bar(browser, journal)
