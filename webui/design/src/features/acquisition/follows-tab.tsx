@@ -28,6 +28,7 @@ import {
   followStatusLabel,
   gridBadge,
   nextSearchClock,
+  ownNextSearchAfter,
 } from "./follow-vocabulary";
 
 // The swipe action a follow that can be searched again reveals. It is a
@@ -72,9 +73,18 @@ export function FollowsTab(): ReactElement {
   const visible = orderFollows(followsInView(follows, String(state.filter ?? "")), followFilterInForce(state),
     followSortInForce(state));
 
-  // Read ONCE for the whole list: every card names the same next slot, or says none is scheduled.
+  // Read ONCE for the whole list: the scheduler's next slot, or none scheduled — a card whose own rows are not due
+  // by then says its own date instead (below).
   const next = nextSearchAt ? nextSearchClock(nextSearchAt) : null;
   const noNextSearch = nextSearchAt === null;
+  // The follow's own date where the pass that fires next skips it, the slot of the fire otherwise.
+  const nextSearchLine = (follow: Follow): string | null => {
+    if (!next || !nextSearchAt) return null;
+    const own = ownNextSearchAfter(follow, nextSearchAt);
+    return own === null
+      ? t("screens.acquisition.nextSearch", { at: next })
+      : t("screens.acquisition.nextSearchOn", { day: dayOf(own) });
+  };
 
   const seriesState = (follow: Follow) =>
     follow.kind === "movie"
@@ -105,7 +115,8 @@ export function FollowsTab(): ReactElement {
       follow.status === "pending"
         ? [
             t("screens.acquisition.noConformRelease"),
-            next ? t("screens.acquisition.nextSearch", { at: next }) : null,
+            // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
+            nextSearchLine(follow),
             noNextSearch ? t("screens.acquisition.nextSearchNone") : null,
           ]
             .filter(Boolean)

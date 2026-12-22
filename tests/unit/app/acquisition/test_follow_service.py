@@ -357,6 +357,39 @@ class TestReads:
         assert world.follows.read_follows(actor(DAVE)) == []
 
 
+class TestNextSearch:
+    """A follow's ``next_search_at``: when the pass takes its waiting rows, never the job's next fire (row 611)."""
+
+    def test_it_is_the_earliest_back_off_of_its_waiting_rows(self, world: FollowWorld) -> None:
+        """Two searched rows, five days old (the day-apart tier): the follow is searched at the sooner."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600)
+        world.searched_row(row, 2, last_search_at=NOW - 7_200)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at == NOW - 7_200 + 86_400
+
+    def test_a_row_the_pass_never_took_is_due_at_the_next_pass(self, world: FollowWorld) -> None:
+        """Nothing is later than the next pass for a row never searched: no date is named."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600)
+        world.searched_row(row, 2, last_search_at=None)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at is None
+
+    def test_a_row_waiting_on_no_search_names_none(self, world: FollowWorld) -> None:
+        """A grabbed row waits on its download: the follow has no search due."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at is None
+
+
 class TestCeiling:
     """A read-only instance refuses every write before anything is written."""
 

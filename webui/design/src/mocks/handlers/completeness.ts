@@ -5,12 +5,32 @@
 // follow names. A follow whose seasons nobody catalogued answers
 // `source: unknown` and no season, never a fabricated all-missing grid.
 import { GET, route } from "./shared";
+import { mockState } from "../state";
 import { followForKey, keyOfMedium } from "../follow-key";
 import { refused, type MockRoute } from "../router";
 import { seasonsAnswerFor } from "./media";
 import type { components } from "../../contract/types";
 
 type SeasonCompleteness = components["schemas"]["SeasonCompleteness"];
+
+/** The seasons posed unverified, per follow title, per state of the layer — renewed by a reset. */
+const unverified = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Poses a follow's seasons from one on as held nowhere and not yet verified in Plex, until the layer is next reset.
+ *
+ * A DERIVATION, never read: the backend serves each episode's state from the verification it holds
+ * (`app/acquisition/states.py`); this only poses the answer it would give for a season no check has reached (row 611).
+ *
+ * @param title The follow's title.
+ * @param fromSeason The first season, 1-based, whose episodes no check has reached.
+ */
+export function poseUnverifiedSeasons(title: string, fromSeason: number): void {
+  const owner = mockState();
+  const held = unverified.get(owner) ?? new Map<string, number>();
+  held.set(title, fromSeason);
+  unverified.set(owner, held);
+}
 
 /** The status of a completeness asked of a follow nobody holds. */
 const NOT_FOUND = 404;
@@ -30,10 +50,13 @@ function completenessOf(followedId: string): unknown {
   if (follow === undefined) return refused(NOT_FOUND, "no follow answers to that key", "acquisition.not_found");
   const held = seasonsAnswerFor(follow.title, follow.ids as Record<string, unknown> | undefined);
   const catalogue = held.seasons as { number?: number; season?: number; episodes?: number | null }[];
+  const from = unverified.get(mockState())?.get(follow.title);
   const seasons: SeasonCompleteness[] = catalogue.map((entry) => {
     const season = Number(entry.number ?? entry.season);
     const total = held.aired[String(season)] ?? entry.episodes ?? 0;
-    const owned = [...new Set(held.owned[String(season)] ?? [])].filter((episode) => episode <= total);
+    // A SEASON THE LIBRARY HOLDS NOTHING OF, posed: no episode of it is owned, none was checked yet.
+    const posed = from !== undefined && season >= from;
+    const owned = posed ? [] : [...new Set(held.owned[String(season)] ?? [])].filter((episode) => episode <= total);
     return {
       season,
       total,
@@ -42,7 +65,7 @@ function completenessOf(followedId: string): unknown {
       announced: Math.max((entry.episodes ?? total) - total, 0),
       episodes: Array.from({ length: total }, (_, index) => ({
         episode: index + 1,
-        state: owned.includes(index + 1) ? IN_LIBRARY : TO_GRAB,
+        state: owned.includes(index + 1) ? IN_LIBRARY : posed ? "unverified" : TO_GRAB,
       })),
     };
   });

@@ -1,33 +1,38 @@
-// The named states of a search that found nothing (row 585, I-01, I-02, I-03, I-08): the card in « En cours »
-// stands on « cherché » and says « rien trouvé » with the row's own next search, and the follow panel's season
-// row says the same instead of a grab it has not reached.
+// The named states of a search that found nothing (rows 585, 611): « En cours » holds what moves, so a row whose
+// last search concluded nothing is there leaves it, and its follow's card in « Suivis » says the date the pass
+// searches it again — the row's own, never the scheduler's next fire that skips it.
 //
 // A DERIVATION, SHOWN AS ONE: no search of the layer concluded, so it is posed (`poseSearchedNothing`) on two
 // acquisitions of the dense world, and the backend serves it from the rows' verdicts and their cadence.
 import { applyState, type NamedState } from "../drive";
 
-// The acquisitions posed: a film, and a season of the series whose panel is drawn.
+// The acquisitions posed in « En cours »: a film, and a season of a series.
 const FILM = "This City Is Ours";
 const SEASON = "Silo|S03";
-const SERIES = "Silo";
+// The follow waiting on a search whose own back-off is later than the scheduler's next fire: its card says that day.
+const FOLLOWED = "L'Odyssée";
 // A folder in « À traiter » no one asked for: its torrent's ladder lived nothing before « arrivé ».
 const NEVER_LIVED = "S.W.A.T.";
 // In how many days each one's own cadence searches it again.
 const FILM_NEXT = 3;
 const SEASON_NEXT = 7;
+const FOLLOWED_NEXT = 7;
 
 /** Poses both searches, and drops the queue the reset already asked for. */
 function pose(): void {
   window.__mocks?.reset();
   window.__mocks?.poseSearchedNothing(FILM, FILM_NEXT);
   window.__mocks?.poseSearchedNothing(SEASON, SEASON_NEXT);
-  window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+  // The follows and the scheduler's fire are read again: the pose moves what each of them serves.
+  for (const key of ["to-handle", "followed", "status"]) {
+    window.__queries?.removeQueries({ queryKey: [`/api/v1/acquisition/${key}`] });
+  }
 }
 
 export function searchedNothingStates(): NamedState[] {
   return [
     ["acq-searched-nothing-now",
-      "En cours — deux recherches n'ont rien trouvé : « 2 sur 8 · rien trouvé » et la prochaine recherche de chaque ligne, jamais « attrape »",
+      "En cours — deux recherches n'ont rien trouvé : ni l'une ni l'autre n'est « en vol », le décompte de l'onglet est celui de la liste",
       () => {
         pose();
         applyState({ page: "acq", acqTab: "now", scen: "loaded", phase: "ready" });
@@ -40,12 +45,21 @@ export function searchedNothingStates(): NamedState[] {
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "loaded", phase: "ready" });
       }],
-    ["acq-searched-nothing-panel",
-      "Fiche de suivi de Silo — la ligne de la saison 3 dit « rien trouvé », jamais « attrapé »",
+    ["acq-searched-nothing-follows",
+      "Suivis — « L'Odyssée » dit le jour de sa prochaine recherche, jamais l'heure du prochain passage qui la saute ; « Kyma » dit l'heure du passage, sa ligne étant due à ce passage",
       () => {
         pose();
+        window.__mocks?.poseSearchedNothing(FOLLOWED, FOLLOWED_NEXT);
         applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
-        window.__panel.produce("follow", SERIES);
+      }],
+    ["acq-panel-unverified-seasons",
+      "Suivis — le panneau de « Silo », dont les saisons 2 et suivantes n'ont pas été vérifiées : leurs carrés sont peints et nommés « non vérifié », jamais « en attente de torrent »",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.poseUnverifiedSeasons("Silo", 2);
+        window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition"] });
+        applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
+        window.__panel.produce("follow", "Silo");
       }],
   ];
 }
