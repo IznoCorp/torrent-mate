@@ -137,6 +137,13 @@
     color: inherit;
     cursor: pointer;
   }
+  /*
+   * A button that cannot be pressed reads as unavailable, not as a link: the pointer would promise
+   * an act the disabled control refuses.
+   */
+  button:disabled {
+    cursor: default;
+  }
   :focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
