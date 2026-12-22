@@ -53,7 +53,7 @@ processed changes nothing ([`pipeline-internals.md`](pipeline-internals.md)). Ea
 | `scrape` | 4 | Fetches the metadata and the artwork from TMDB and TVDB, writes the NFOs. Options: `--interactive`/`-i`, `--movies-only`, `--tvshows-only`. Fast-skips a staging area that is complete. | FS, network |
 | `cleanup` | 5 | Removes the empty folders left by the scrape. | FS |
 | `enforce` | 6 | Applies the staging conventions: sanitises names, validates the structure. Options: `--check NAME`, `--list-checks`. | FS |
-| `verify` | 7 | The quality gate before dispatch: judges every staged folder, fixing or blocking it. Options: `--check NAME`, `--list-checks`, `--movies-only`, `--tvshows-only`. | FS |
+| `verify` | 7 | The quality gate before dispatch: judges every staged folder and blocks the ones that fail; only this standalone command also fixes what is fixable (the pipeline's verify step and the tunnels' dispatch rung run read-only, `fix=False`). Options: `--check NAME`, `--list-checks`, `--movies-only`, `--tvshows-only`. | FS |
 | `trailers` | 8 | A step of the run; standalone it is the `trailers` group below. | FS, network |
 | `dispatch` | 9 | Files the verified folders on the disks (replace for movies, merge for shows, free-space choice). Option: `--no-post-maintenance` skips the index maintenance after a move. Runs verify first to obtain its list. | FS, DB |
 

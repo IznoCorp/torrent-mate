@@ -23,6 +23,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
+from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER
 from personalscraper.logger import get_logger
 
 logger = get_logger(__name__)
@@ -419,7 +420,10 @@ class YtdlpDownloader:
 
         Enumerates ``output_path.parent`` for files sharing the same stem as
         ``output_path`` but with a different suffix (e.g. ``.part``, ``.frag1``,
-        ``.temp.xxx``). Unlinks each one and emits a single summary log event.
+        ``.temp.xxx``). Unlinks each one and emits a single summary log event. Then
+        removes ``output_path.parent`` when it is a ``Trailers`` folder left empty: yt-dlp
+        creates it before it writes, and an empty one blocks the dispatch at verify
+        (``no_empty_dirs``), which the pipeline's verify step does not fix.
 
         Args:
             output_path: The intended final output path (its suffix is kept).
@@ -442,6 +446,26 @@ class YtdlpDownloader:
                     error=str(exc),
                 )
         logger.info("ytdlp_partial_cleanup", url=url, removed=removed)
+        self._remove_empty_trailers_dir(output_path.parent)
+
+    @staticmethod
+    def _remove_empty_trailers_dir(folder: Path) -> None:
+        """Remove ``folder`` when it is an empty ``Trailers`` folder, and only then.
+
+        ``Path.rmdir`` refuses a non-empty directory, so a ``Trailers`` folder that holds
+        a file (another trailer) is kept. A folder with any other name (a movie's own
+        folder, where the trailer sits flat) is never touched.
+
+        Args:
+            folder: The parent directory of the failed download's output path.
+        """
+        if folder.name != TV_TRAILER_SUBFOLDER:
+            return
+        try:
+            folder.rmdir()
+        except OSError:
+            # Not empty (or already gone): nothing to remove.
+            logger.debug("ytdlp_trailers_dir_kept", path=str(folder))
 
     def download(self, url: str, output_path: Path) -> DownloadResult:
         """Download a video from url to output_path using yt-dlp.
