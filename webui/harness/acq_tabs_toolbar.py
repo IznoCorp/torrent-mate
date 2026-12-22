@@ -1,6 +1,6 @@
 """R529 — every Acquisition tab carries the filter and sort zone, and the zone keeps one place from tab to tab.
 
-The operator (BUGS.md B-706): the whole filter and sort zone belongs on every
+The operator (BUGS.md@bf159e854 B-706): the whole filter and sort zone belongs on every
 tab of Acquisition, save the display switch, which not every tab can show; and
 the placing has to give an impression of stability when one goes from a tab to
 another.

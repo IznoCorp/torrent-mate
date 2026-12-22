@@ -608,7 +608,7 @@ reparti », one message per lift (« 6 acquisitions sont reparties ») (§ 1.4).
 | The space and missing deferrals offer no door | R265 hold 5 (« neither other cause does ») | only the ratio cause had a page to go to | R502, Système's door |
 
 Filed by the lot: **B-671** — the error card (`acq-card-follow-error`) shows no cause — fixed in phase 2, held by R501.
-**B-475** (`BUGS.md`, his ruling B) is the lot's last phase, held by R510.
+**B-475** (`BUGS.md@bf159e854`, his ruling B) is the lot's last phase, held by R510.
 
 **Backend demands — K4 of the brief** (`docs/reference/backend-brief.md` § 6), in its shape; said to the
 orchestrator, who owns the brief:
