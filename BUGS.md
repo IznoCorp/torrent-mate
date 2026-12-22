@@ -19,7 +19,7 @@
    dispatch row; (c) the TM Bugs reports received since a date, each a row entered here the same day or a report
    already confirmed and gone under rule 3, listed in that note; (d) rows with a status other than the three above
    = 0. Figures at 2026-12-22, against the record read the same day: (a) 34 = 34 (row 577 left out; apart, 3
-   rows `to confirm` whose record row is closed, and R-575b, a second row of row 575), (b) 0, (c) not read: the TM Bugs agent was asked for its reports since 2026-10-07 and had not answered when this was written, the last reading being none since 2026-10-07 (B-674 and B-694, confirmed by their reporter, left under rule 3), (d) 0.
+   rows `to confirm` whose record row is closed, and R-575b, a second row of row 575), (b) 0, (c) 0 received since 2026-11-22 (store read 2026-12-22); 2026-10-07 → 2026-11-22 not readable, the store keeps closed reports 30 days; 2 reports from October still open in the store, 20261002-115213-16 (B-676, in the table) and 20261003-133923-78 (B-694's, which left under rule 3 on the record's verdict that its reporter confirmed it on 2026-10-05, while the store still lists it open), (d) 0.
 7. A requested evolution (`E-nnn`) stays in its table while a file of the tree cites it, and goes when none does.
 
 ## Open
