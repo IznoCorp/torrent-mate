@@ -48,6 +48,7 @@ import pytest
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch import _transfer
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
@@ -351,6 +352,45 @@ class TestVerifyTransfer:
         (dst / "file.mkv").write_bytes(b"\x00" * 512)
 
         assert d._verify_transfer(src, dst) is False
+
+    @pytest.mark.parametrize("side", ["source", "dest"])
+    def test_stat_failure_fails_the_verification(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+        side: str,
+    ) -> None:
+        """A file whose size cannot be read on either side fails the verification.
+
+        Regression (row 591, P2): ``verify_stat_failed`` was logged and the loop went on, so a
+        transfer nobody could measure was reported verified and the caller deleted the source.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        src = tmp_path / "src"
+        dst = tmp_path / "dst"
+        src.mkdir()
+        dst.mkdir()
+        content = b"\x00" * 1024
+        (src / "file.mkv").write_bytes(content)
+        (dst / "file.mkv").write_bytes(content)
+        unreadable = (src if side == "source" else dst) / "file.mkv"
+        real_stat = Path.stat
+        calls: list[Path] = []
+
+        def failing_stat(self: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+            # The first stat of the file is is_file()/exists(); the size read is the second.
+            if self == unreadable:
+                calls.append(self)
+                if len(calls) > 1:
+                    raise OSError(5, "Input/output error", str(self))
+            return real_stat(self, *args, **kwargs)
+
+        with patch.object(Path, "stat", failing_stat):
+            assert d._verify_transfer(src, dst) is False
+        assert len(calls) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -729,6 +769,73 @@ class TestMoveNew:
             result = d._move_new(source, dest)
 
         assert result is False
+
+    @pytest.mark.parametrize("failure", ["rename_refused", "rsync_raises", "verify_raises", "source_cleanup_fails"])
+    def test_move_new_failure_never_deletes_what_it_did_not_create(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+        failure: str,
+    ) -> None:
+        """An OSError in ``_move_new`` removes only the stage, and dest only while it is an unverified copy.
+
+        Regression (row 591, P1): every OSError removed ``tmp_dir`` AND ``dest``. A library folder the
+        disk scan missed (``dispatcher_disk_iterdir_failed``) makes ``os.rename(tmp_dir, dest)`` raise
+        because dest exists, and the handler deleted that library folder; an rsync raising did the same;
+        a source cleanup failing after a verified copy deleted the copy while the source was half gone.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+        dest = tmp_path / "disk" / "movies" / "Movie (2024)"
+        tmp_dir = dispatch_tmp_dir(dest)
+        library_existing = failure in ("rename_refused", "rsync_raises")
+        if library_existing:
+            dest.mkdir(parents=True)
+            (dest / "library.mkv").write_bytes(b"\x01" * 2048)
+
+        def mock_rsync(src, dst, **kwargs):
+            if failure == "rsync_raises":
+                raise OSError(5, "Input/output error")
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "file.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        verify = MagicMock(return_value=True)
+        if failure == "verify_raises":
+            verify.side_effect = OSError(5, "Input/output error")
+        real_rmtree = _transfer.force_rmtree
+
+        def rmtree(path: Path) -> None:
+            if failure == "source_cleanup_fails" and path == source:
+                (source / "file.mkv").unlink()
+                raise OSError("force_rmtree incomplete")
+            real_rmtree(path)
+
+        with (
+            patch.object(d, "_rsync", side_effect=mock_rsync),
+            patch.object(d, "_verify_transfer", verify),
+            patch.object(_transfer, "force_rmtree", side_effect=rmtree),
+        ):
+            result = d._move_new(source, dest)
+
+        assert not tmp_dir.exists()
+        if library_existing:
+            assert result is False
+            assert sorted(p.name for p in dest.iterdir()) == ["library.mkv"]
+            assert (dest / "library.mkv").read_bytes() == b"\x01" * 2048
+            assert (source / "file.mkv").exists()
+        elif failure == "verify_raises":
+            assert result is False
+            assert not dest.exists()
+            assert (source / "file.mkv").exists()
+        else:
+            assert result is True
+            assert (dest / "file.mkv").stat().st_size == 1024
 
     def test_move_new_orphan_tmp_cleaned(
         self,
