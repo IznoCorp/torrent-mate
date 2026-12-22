@@ -58,7 +58,7 @@ READ = """() => ({
   facts: [...document.querySelectorAll('#view [data-part="flux"] [data-part="flux/row"]')].map((x) => ({
     l: x.querySelector('[data-part="flux/name"]').textContent.trim(),
     v: x.querySelector('[data-part="flux/value"]').textContent.trim(),
-    k: x.dataset.fact || '',
+    k: x.dataset.fact || (x.querySelector('[data-part="flux/key"]') || {}).textContent || '',
   })),
 })"""
 
