@@ -40,7 +40,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-from common import Journal, open_page, browser_channel, chrome_launch_args
+from common import Journal, open_page, browser_channel, chrome_launch_args, scheduler_name
 from playwright.async_api import async_playwright
 
 # THE TREE THIS FILE LIVES IN, never a path typed out. It read
@@ -337,9 +337,9 @@ SCHEDULERS_AS_SYSTEM_DRAWS = {
     "personalscraper-grab": "Récupération des releases",
     "personalscraper-search": "Recherche de releases",
     "personalscraper-follow-detect": "Détection des suivis",
-    "personalscraper-index-enrich": "Enrichissement de l'index",
+    "personalscraper-index-enrich": "Indexer la médiathèque · enrichissement",
     "personalscraper-backfill-ids": "Complétion des identifiants",
-    "personalscraper-index-full": "Analyse complète de l'index",
+    "personalscraper-index-full": "Indexer la médiathèque · analyse complète",
     "personalscraper-suggestions-refresh": "Rafraîchissement des suggestions",
     "personalscraper-seed-sweep": "Suivi des obligations de seed",
 }
@@ -428,12 +428,17 @@ def real_commands():
 
 
 def job_names():
-    """The names « Système » gives every job of the engine's catalogue, or None."""
+    """The names « Système » gives every job of the engine's catalogue, or None.
+
+    A job is named by the command the engine records its passes under, as its runs are
+    (`common.scheduler_name`): the command is the engine's own, read from the one function that
+    serves it in a scheduler's row.
+    """
     try:
         sys.path.insert(0, str(ROOT))
+        from personalscraper.app.system.reads import _command_of_job
         from personalscraper.conf.models.schedules import JobId
-        words = FRENCH["screens"]["system"]["job"]
-        return {words[job.value] for job in JobId}
+        return {scheduler_name(FRENCH["screens"], job.value, _command_of_job(job)) for job in JobId}
     except Exception:  # noqa: BLE001 — unreadable is reported by the caller
         return None
 
@@ -535,10 +540,13 @@ async def main():
                          str(leaks) if leaks else "none")
 
         # 2. A scheduler is never said to be stopped.
+        # RE-AIMED: a job the configuration switched off says it is disabled AND why, in
+        # « arrêté par la configuration » (the cause, as the automatic trigger says it); the
+        # words are forbidden for every job that is on, which is what this rule is about.
         forbidden_words = ["stopped", "arrêté", "arrêtée", "hors ligne"]
+        running = [x for x in (sys_view["schedulers"] or []) if x["v"] != "désactivé"]
         found = [m for m in forbidden_words
-                   if m in " ".join(f"{x['l']} {x['v']} {x['s']}"
-                                    for x in (sys_view["schedulers"] or [])).lower()]
+                   if m in " ".join(f"{x['l']} {x['v']} {x['s']}" for x in running).lower()]
         journal.check("no scheduler is called « arrêté » between two runs",
                          not found, str(found) if found else "none")
         # The badge carries the STATE; when it last ran is a detail and lives
@@ -546,10 +554,18 @@ async def main():
         # date wearing a colour, which says nothing about whether that date is
         # late.
         # RE-AIMED (K8 § 2.2): a job the catalogue keeps switched off says so.
-        journal.check("a scheduler is judged on « à l'heure » or « en retard », or says it is off",
-                         all(x["v"] in ("à l'heure", "en retard", "inactif")
+        journal.check("a scheduler is judged on « à l'heure » or « en retard », or says it is disabled",
+                         all(x["v"] in ("à l'heure", "en retard", "désactivé")
                              for x in (sys_view["schedulers"] or [])),
                          str([x["v"] for x in (sys_view["schedulers"] or [])]))
+        # A disabled job says WHICH switch stopped it and promises no hours: its cause stands
+        # where the cadence stands for a job that is on.
+        disabled = [x for x in (sys_view["schedulers"] or []) if x["v"] == "désactivé"]
+        journal.check("a disabled scheduler says which switch stopped it, and promises no hours",
+                         all(x["s"].startswith(("arrêté par la configuration",
+                                                "tous les planificateurs sont arrêtés par la configuration"))
+                             and " h " not in x["s"].split(" · ")[0] for x in disabled),
+                         str([x["s"][:60] for x in disabled]))
         journal.check("and SAYS when it ran, under the badge",
                          all("dernier passage" in x["s"]
                              for x in (sys_view["schedulers"] or [])),
@@ -771,7 +787,7 @@ async def main():
 
         alerting = [x["l"] for x in (sys_view["services"] or [])
                     + (sys_view["schedulers"] or [])
-                    if x["tone"] != "success" and not (x["tone"] == "neutral" and x["v"] == "inactif")]
+                    if x["tone"] != "success" and not (x["tone"] == "neutral" and x["v"] == "désactivé")]
         journal.check("at rest, no service and no scheduler alerts",
                       not alerting,
                       str(alerting) if alerting else
