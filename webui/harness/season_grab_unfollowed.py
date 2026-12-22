@@ -125,9 +125,11 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import ACTED, PANEL_IN, ROOT, SETTLED, Journal, open_page, browser_channel, chrome_launch_args
+from common import (
+    ACTED, READY_CEILING_MS, ROOT, SETTLED, Journal, open_page, ready, browser_channel, chrome_launch_args,
+)
 
-from playwright.async_api import async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
 
 # Where the incomplete shows are drawn, as cards a finger can reach.
 LENS_STATE = "lib-incomplete"
@@ -171,6 +173,29 @@ ASKED_MARK = json.loads(
 )["screens"]["media"]["seasonRequested"]
 
 ANSWERED = "()=>(window.__mocks?.answered?.() || [])"
+
+
+async def surface_entered(page, scope):
+    """Waits until the surface a tap raised is drawn and has finished arriving.
+
+    A FIXED DELAY WAS A BET ON THE RUNNER. After the tap the rule waited `PANEL_IN` or
+    `SETTLED * 2` and then aimed at the season's button: on a loaded CI runner the sheet was
+    still sliding in, so the finger's point fell on no element of it (`hits HTML`, torrent-mate
+    run 51098919199), and the panel had not yet drawn its seasons. The wait is now the page's
+    word: the surface exists, then the page says nothing is fetching, no transition or finite
+    animation runs and no act is owed (`common.ready`). Nothing a check reads is loosened.
+
+    Args:
+        page: The page, a tap just made on the card.
+        scope: The selector of the surface's root.
+    """
+    try:
+        await page.wait_for_function("(scope)=>!!document.querySelector(scope)", arg=scope,
+                                     timeout=READY_CEILING_MS)
+    except PlaywrightTimeoutError:
+        return  # the checks that follow read what is there and say it is not
+    await ready(page)
+
 
 FOLLOWS = """()=>Object.fromEntries((window.__followActions?.all() || []).map(
   (one) => [one.title, one.status]))"""
@@ -407,7 +432,7 @@ async def take_a_season(page, journal, errors, title, surface):
     if not (aim["found"] and aim["reachable"]):
         return
     await page.touchscreen.tap(aim["x"], aim["y"])
-    await page.wait_for_timeout(PANEL_IN if surface == PANEL else SETTLED * 2)
+    await surface_entered(page, scope)
     season = await page.evaluate(SEASON_ON_OFFER, scope)
     journal.check(f"{where}: it prints a season with a shortfall and OFFERS to take it",
                   season["scope"] and season["offered"],

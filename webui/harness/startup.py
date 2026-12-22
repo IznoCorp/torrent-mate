@@ -44,6 +44,11 @@ from playwright.async_api import async_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PORT = 8714  # never 8710 / 8711 (the reverse proxy) nor 8713, which is v1's: the door asks a stand-in v1
 
+# How long the screen may stay once the interface is drawn, and how long the cold load is watched
+# after it, to see whether the screen comes back.
+LEAVES_WITHIN_MS = 1500
+AFTER_DRAWN_MS = 2000
+
 _journal = None
 
 
@@ -335,8 +340,11 @@ async def main():
         cold = await ctx.new_page()
         await cold.add_init_script("""(() => {
           window.__samples = [];
+          window.__drawn = null;
           const record = () => {
             const s = document.querySelector('#splash');
+            if (window.__drawn === null && document.querySelector('#view')?.childElementCount)
+              window.__drawn = performance.now();
             window.__samples.push([performance.now(), s ? !s.hidden : null]);
           };
           let tracked = null;
@@ -353,8 +361,14 @@ async def main():
           requestAnimationFrame(frame);
         })()""")
         await cold.goto("http://127.0.0.1:8899/", wait_until="commit")
-        await cold.wait_for_timeout(3000)
+        # THE WAIT IS THE INTERFACE BEING DRAWN, NOT A NUMBER. A fixed 3 s was a bet on how fast
+        # the runner boots a megabyte and a half of script: with the CPU slowed 16x the interface
+        # is drawn at 2.6 s and a slower one has drawn nothing when the samples are read. Then
+        # the observation goes on for `AFTER_DRAWN_MS`, so « it does not come back » still looks.
+        await cold.wait_for_function("()=>window.__drawn !== null", timeout=60_000)
+        await cold.wait_for_timeout(AFTER_DRAWN_MS)
         samples = await cold.evaluate("()=>window.__samples")
+        drawn = await cold.evaluate("()=>window.__drawn")
 
         # The first reading on which the screen EXISTS is the first moment it
         # could have been seen: before it, the browser has not parsed it yet and
@@ -366,9 +380,15 @@ async def main():
                  if first else f"absent from the {len(samples)} readings")
         seen = [t for t, v in samples if v]
         gone = [t for t, v in samples if v is False and seen and t > seen[0]]
+        # MEASURED FROM THE INTERFACE, NOT FROM THE NAVIGATION. « As soon as the interface is
+        # there » is a delay after the interface, and the same absolute 1500 ms from the start of
+        # the navigation was red on a loaded CI runner (1520 ms, run 51102988535; reproduced with
+        # the CPU slowed 16x), where the interface itself is drawn late. The screen that is held on
+        # a timer still falls: `STARTUP_MS` keeps it 5 s past the interface.
         check("and it leaves as soon as the interface is there",
-                 bool(gone) and gone[0] < 1500,
-                 f"gone at {round(gone[0])}ms" if gone else "gone for ever")
+                 bool(gone) and gone[0] < drawn + LEAVES_WITHIN_MS,
+                 f"gone at {round(gone[0])}ms, interface drawn at {round(drawn)}ms"
+                 if gone else "gone for ever")
         back = [t for t, v in samples if v and gone and t > gone[0]]
         check("it does not come back a second time", not back,
                  str([round(t) for t in back[:3]]))
