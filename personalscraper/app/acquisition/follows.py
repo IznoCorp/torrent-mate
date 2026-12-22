@@ -85,7 +85,7 @@ if TYPE_CHECKING:
 
 log = get_logger("app.follows")
 
-__all__ = ["AccountRef", "FollowService", "FollowView", "Reassigned", "account_rights", "prime"]
+__all__ = ["AccountRef", "AskCounts", "FollowService", "FollowView", "Reassigned", "account_rights", "prime"]
 
 #: The card status a follow reads while a ``prime`` of it is queued or running (v0's card, DESIGN § 2.3).
 VERIFYING = "verifying"
@@ -128,6 +128,27 @@ class AccountRef:
 
 
 @dataclass(frozen=True)
+class AskCounts:
+    """How many of a follow's waiting wanted rows stand at each outcome of their last search (row 633).
+
+    A fact about the ASKS the follow made, never about its catalogue: a follow with no catalogue still has rows
+    that were searched, and what those searches concluded is known whatever the catalogue holds. The four counts
+    partition the waiting rows, so they sum to the number of asks still waiting on a search.
+
+    Attributes:
+        found_nothing: Rows whose last search concluded that no release is there.
+        all_filtered: Rows whose last search found releases and the quality profile rejected every one.
+        inconclusive: Rows searched whose last search concluded nothing (an outage, a broken key, an API error).
+        not_searched: Rows the search pass never took.
+    """
+
+    found_nothing: int
+    all_filtered: int
+    inconclusive: int
+    not_searched: int
+
+
+@dataclass(frozen=True)
 class FollowView:
     """A follow as an actor reads it: the contract's ``Follow`` facts, unformatted.
 
@@ -148,6 +169,8 @@ class FollowView:
             one of them: the card says so, apart from « nothing found ».
         search_inconclusive: A row waiting on a search was searched and the search concluded nothing about what the
             trackers hold (an outage, a broken key, an API error): the card must not say « nothing found ».
+        ask_counts: Its waiting wanted rows counted per outcome of their last search; ``None`` when no row waits on
+            a search.
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
         ids: The medium's provider ids.
@@ -171,6 +194,7 @@ class FollowView:
     next_search_at: int | None
     all_filtered: bool
     search_inconclusive: bool
+    ask_counts: AskCounts | None
     aired: int | None
     owned: int | None
     ids: MediaRef
@@ -913,6 +937,7 @@ class FollowService:
             next_search_at=self._next_search_at(store, row),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
+            ask_counts=self._ask_counts(store, row),
             aired=aired,
             owned=owned,
             ids=row.media_ref,
@@ -1016,6 +1041,37 @@ class FollowService:
             and item.last_search_outcome not in _CONCLUDED_OUTCOMES
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
+        )
+
+    def _ask_counts(self, store: AcquireStore, row: FollowedSeries) -> AskCounts | None:
+        """A follow's waiting rows counted per outcome of their last search.
+
+        Read from the rows themselves, never from the catalogue: a follow whose catalogue is unknown still says
+        what its asks found. A row waiting on a search is counted once, under the outcome of its last search; a
+        row the pass never took is « not searched », and a verdict outside :data:`_CONCLUDED_OUTCOMES` is
+        « inconclusive » (the same reading as :meth:`_search_inconclusive`).
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The counts, ``None`` when no row waits on a search.
+        """
+        waiting = [
+            item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status == _WAITING_ON_SEARCH
+        ]
+        if not waiting:
+            return None
+        never = [item for item in waiting if item.last_search_at is None]
+        searched = [item for item in waiting if item.last_search_at is not None]
+        filtered = [item for item in searched if item.last_search_outcome == _ALL_FILTERED]
+        nothing = [item for item in searched if item.last_search_outcome in _CONCLUDED_OUTCOMES - {_ALL_FILTERED}]
+        return AskCounts(
+            found_nothing=len(nothing),
+            all_filtered=len(filtered),
+            inconclusive=len(searched) - len(nothing) - len(filtered),
+            not_searched=len(never),
         )
 
     def _next_search_at(self, store: AcquireStore, row: FollowedSeries) -> int | None:
