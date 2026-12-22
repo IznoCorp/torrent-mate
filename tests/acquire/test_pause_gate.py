@@ -410,6 +410,23 @@ def test_the_passes_pick_no_row_of_a_removed_follow(store: ConcreteAcquireStore)
     assert (_status(store, pending), _status(store, available)) == ("pending", "available")
 
 
+def test_the_pass_logs_a_removed_follows_skip_at_debug_not_info(
+    store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A removed follow's skipped row is debug noise: no INFO line each pass (a paused follow keeps INFO)."""
+    fid = _follow(store, 11)
+    _row(store, fid, 11, 1)
+    assert store.follow.mark_removed(fid, now=_PINNED_NOW)
+    orch = _orchestrator()
+
+    with caplog.at_level(logging.DEBUG):
+        _service(store, orch).run_search()
+
+    skipped = [r for r in caplog.records if "acquire.service.follow_paused_skip" in r.getMessage()]
+    assert len(skipped) == 1
+    assert skipped[0].levelno == logging.DEBUG
+
+
 def test_the_follow_a_row_belongs_to_is_never_deleted_under_it(store: ConcreteAcquireStore) -> None:
     """The foreign key refuses what ``delete`` no longer does: a hard delete under a closed row."""
     import sqlite3
