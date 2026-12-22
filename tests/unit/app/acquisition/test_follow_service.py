@@ -20,6 +20,8 @@ from unittest.mock import patch
 import pytest
 
 from personalscraper.acquire._requester_store import _RequesterSubStore
+from personalscraper.acquire.cadence import Cadence, CadenceTier
+from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowRequester
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.app.accounts.actor import Actor
@@ -369,6 +371,19 @@ class TestNextSearch:
         (view,) = world.follows.read_follows(actor(ALICE))
 
         assert view.next_search_at == NOW - 7_200 + 86_400
+
+    def test_the_follows_own_cadence_overrides_the_global_policy(self, world: FollowWorld) -> None:
+        """A follow with a ``cadence_json`` is searched by its own tier: a week apart here, a day for the global one."""
+        row = _create(world, ALICE)
+        weekly = Cadence(tiers=(CadenceTier(86_400 * 30, 7 * 86_400),), cutoff_s=86_400 * 30)
+        world.store._ensure_open().execute(  # noqa: SLF001 — no store verb writes a follow's cadence
+            "UPDATE followed_series SET cadence_json = ? WHERE id = ?", (cadence_to_json(weekly), row)
+        )
+        world.searched_row(row, 1, last_search_at=NOW - 3_600)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at == NOW - 3_600 + 7 * 86_400
 
     def test_a_row_the_pass_never_took_is_due_at_the_next_pass(self, world: FollowWorld) -> None:
         """Nothing is later than the next pass for a row never searched: no date is named."""

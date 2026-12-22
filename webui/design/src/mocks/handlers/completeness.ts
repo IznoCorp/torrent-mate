@@ -32,6 +32,22 @@ export function poseUnverifiedSeasons(title: string, fromSeason: number): void {
   unverified.set(owner, held);
 }
 
+/**
+ * How many episodes a follow still holds once its posed seasons are held nowhere: what the follow's own count says.
+ *
+ * @param title The follow's title.
+ * @returns The count of the seasons before the posed one, or undefined when none is posed for it.
+ */
+export function ownedBeforeUnverified(title: string): number | undefined {
+  const from = unverified.get(mockState())?.get(title);
+  const follow = mockState().follows.find((one) => one.title === title);
+  if (from === undefined || follow === undefined) return undefined;
+  const held = seasonsAnswerFor(follow.title, follow.ids as Record<string, unknown> | undefined);
+  return Object.entries(held.owned)
+    .filter(([season]) => Number(season) < from)
+    .reduce((sum, [, episodes]) => sum + new Set(episodes).size, 0);
+}
+
 /** The status of a completeness asked of a follow nobody holds. */
 const NOT_FOUND = 404;
 

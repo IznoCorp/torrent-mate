@@ -17,12 +17,17 @@ const NEVER_LIVED = "S.W.A.T.";
 const FILM_NEXT = 3;
 const SEASON_NEXT = 7;
 const FOLLOWED_NEXT = 7;
+// The follow whose seasons from the second on no check has reached.
+const UNCHECKED = "Silo";
+const UNCHECKED_FROM = 2;
 
-/** Poses both searches, and drops the queue the reset already asked for. */
+/** Poses both searches, the waiting follow and the unchecked seasons — one world for every capture — and drops the queue. */
 function pose(): void {
   window.__mocks?.reset();
   window.__mocks?.poseSearchedNothing(FILM, FILM_NEXT);
   window.__mocks?.poseSearchedNothing(SEASON, SEASON_NEXT);
+  window.__mocks?.poseSearchedNothing(FOLLOWED, FOLLOWED_NEXT);
+  window.__mocks?.poseUnverifiedSeasons(UNCHECKED, UNCHECKED_FROM);
   // The follows and the scheduler's fire are read again: the pose moves what each of them serves.
   for (const key of ["to-handle", "followed", "status"]) {
     window.__queries?.removeQueries({ queryKey: [`/api/v1/acquisition/${key}`] });
@@ -49,15 +54,12 @@ export function searchedNothingStates(): NamedState[] {
       "Suivis — « L'Odyssée » dit le jour de sa prochaine recherche, jamais l'heure du prochain passage qui la saute ; « Kyma » dit l'heure du passage, sa ligne étant due à ce passage",
       () => {
         pose();
-        window.__mocks?.poseSearchedNothing(FOLLOWED, FOLLOWED_NEXT);
         applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
       }],
     ["acq-panel-unverified-seasons",
       "Suivis — le panneau de « Silo », dont les saisons 2 et suivantes n'ont pas été vérifiées : leurs carrés sont peints et nommés « non vérifié », jamais « en attente de torrent »",
       () => {
-        window.__mocks?.reset();
-        window.__mocks?.poseUnverifiedSeasons("Silo", 2);
-        window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition"] });
+        pose();
         applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
         window.__panel.produce("follow", "Silo");
       }],

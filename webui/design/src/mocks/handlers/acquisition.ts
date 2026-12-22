@@ -22,6 +22,7 @@ import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights 
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { servedOutages } from "./posed-outage";
+import { ownedBeforeUnverified } from "./completeness";
 import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
 
@@ -234,6 +235,11 @@ export function acquisitionRoutes(): MockRoute[] {
         .map((follow) => {
           const nextSearchAt = followNextSearchAt(follow.title);
           return nextSearchAt === undefined ? follow : { ...follow, nextSearchAt };
+        })
+        // A SHOW WHOSE LATER SEASONS ARE POSED UNCHECKED HOLDS WHAT ITS EARLIER ONES DO: the count and the panel say one figure.
+        .map((follow) => {
+          const owned = ownedBeforeUnverified(follow.title);
+          return owned === undefined ? follow : { ...follow, owned };
         });
     }),
     route("createFollow", POST, "/acquisition/followed", (request) => {

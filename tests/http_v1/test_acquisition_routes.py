@@ -22,9 +22,15 @@ import pytest
 from _repo_paths import CONTRACT, SERVED_CONTRACT
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.cadence import next_search_at
+from personalscraper.acquire.desired import cadence_from_config
+from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
+from personalscraper.conf.models.config import Config
+from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.routes import acquisition as acquisition_routes
 
 ClientFactory = Callable[..., TestClient]
@@ -286,6 +292,69 @@ def test_a_follow_with_no_year_is_served_a_null_year(v1_client: ClientFactory) -
 
     assert "year" in created and created["year"] is None
     assert client.get("/acquisition/followed").json()[0]["year"] is None
+
+
+def _wait_on_a_search(config: Config, provider_id: int, *, searched_ago: int) -> tuple[int, int]:
+    """Write a season row waiting on a search, last searched ``searched_ago`` seconds ago, for a followed show.
+
+    Args:
+        config: The configuration the composed services read ``acquire.db`` from.
+        provider_id: The show's TVDB id.
+        searched_ago: How long ago the pass last searched the row.
+
+    Returns:
+        The row's ``enqueued_at`` and ``last_search_at``.
+    """
+    now = int(time.time())
+    enqueued_at, last_search_at = now - 5 * 86_400, now - searched_ago
+    store = build_acquire_store(config.acquire)
+    try:
+        ref = MediaRef(tvdb_id=provider_id)
+        (followed,) = store.follow.find_all_by_ref(ref, kind="show")
+        store.wanted.add(
+            WantedItem(
+                media_ref=ref,
+                kind="season",
+                status="pending",
+                enqueued_at=enqueued_at,
+                last_search_at=last_search_at,
+                followed_id=followed.id,
+                season=1,
+                episode=None,
+                trigger="automatic",
+            )
+        )
+    finally:
+        store.close()
+    return enqueued_at, last_search_at
+
+
+def test_a_follow_waiting_on_a_search_serves_the_date_its_own_back_off_ends(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """``nextSearchAt`` is the configured cadence's date for the row: composed with that policy, and on the wire."""
+    client = v1_client()
+    _follow(client)
+    enqueued_at, last_search_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600)
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    expected = next_search_at(
+        cadence_from_config(test_config.acquire.cadence),
+        now=int(time.time()),
+        enqueued_at=enqueued_at,
+        last_search_at=last_search_at,
+    )
+    assert served["nextSearchAt"] == expected
+    assert served["nextSearchAt"] > last_search_at
+
+
+def test_a_follow_with_no_search_due_leaves_next_search_at_out_of_the_answer(v1_client: ClientFactory) -> None:
+    """No waiting row: the key is absent, never ``null`` (the answers are read with ``exclude_unset``)."""
+    client = v1_client()
+    _follow(client)
+
+    assert "nextSearchAt" not in client.get("/acquisition/followed").json()[0]
 
 
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:
