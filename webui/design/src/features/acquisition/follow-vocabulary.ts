@@ -8,6 +8,7 @@
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
 import { dateLabel } from "../../lib/clock";
+import { heldOverTotal } from "../../lib/season-rows";
 import type { Follow, FollowSubject } from "./types";
 
 /** The tone of a status chip, by status token. */
@@ -109,8 +110,24 @@ export const UNKNOWN_FRACTION = "—";
  */
 export function followFraction(follow: FollowSubject): string | null {
   if (follow.kind === "movie") return null;
-  if (follow.aired == null) return UNKNOWN_FRACTION;
-  return `${follow.owned ?? 0}/${follow.aired}`;
+  // A TOTAL NOBODY HAS — unknown, or zero (nothing aired) — IS NO DENOMINATOR: what is held is said alone, in words,
+  // and a medium that holds nothing says nothing (row 628).
+  if (follow.aired == null || follow.aired === 0) {
+    return (follow.owned ?? 0) > 0 ? heldOverTotal(follow.owned ?? 0, null) : UNKNOWN_FRACTION;
+  }
+  return heldOverTotal(follow.owned ?? 0, follow.aired);
+}
+
+/**
+ * The line the panel's head adds for a series' fraction: the fraction with « épisodes » after it, or the held count
+ * in words, which already says it; nothing where the fraction says nothing.
+ *
+ * @param fraction What `followFraction` answered.
+ * @returns The text to append to the head, or an empty string.
+ */
+export function fractionMeta(fraction: string | null): string {
+  if (!fraction || fraction === UNKNOWN_FRACTION) return "";
+  return " · " + fraction + (fraction.includes("/") ? i18next.t("panels.follow.episodesSuffix") : "");
 }
 
 /**

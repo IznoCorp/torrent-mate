@@ -21,6 +21,7 @@ import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
+import { heldOverTotal } from "../../lib/season-rows";
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
 import type { ServedEpisodeStates } from "./episode-states";
@@ -299,7 +300,7 @@ export function SeasonList({
                         ? <SkeletonLine width="short" />
                         : t(failed ? "screens.media.unread" : "screens.media.unknown"))
                     : owns
-                      ? `${nbOwn}/${row.aired ?? "?"}`
+                      ? heldOverTotal(nbOwn, row.aired)
                       : `${row.aired ?? "?"} ${t("screens.media.episodesShort")}`}
               </span>{" "}
               {/* DOIT-4's VISIBLE HALF, and it is the only thing this lot

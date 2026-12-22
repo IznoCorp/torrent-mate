@@ -12,6 +12,7 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { libraryCardMarkup } from "./card-markup";
 import { tileMarkup } from "../../ui/tile";
 import { Markup } from "../../ui/markup";
+import { heldOverTotal } from "../../lib/season-rows";
 
 /**
  * The line under an incomplete show's title: its year, then what it is missing.
@@ -28,6 +29,17 @@ export function incompleteLine(show: IncompleteShow): string {
   return show.year === null
     ? i18next.t(`screens.library.incompleteSubNoYear${many}`, { count })
     : i18next.t(`screens.library.incompleteSub${many}`, { year: show.year, count });
+}
+
+/**
+ * What an incomplete show holds over what aired: « 1/4 », or the held count in words where nothing is counted as
+ * aired — never a fraction over zero (row 628).
+ *
+ * @param show The incomplete show.
+ * @returns The fraction, or the held count in words.
+ */
+export function incompleteFraction(show: IncompleteShow): string {
+  return heldOverTotal(show.owned, show.aired);
 }
 
 export function IncompleteLens({ rows }: {
@@ -75,10 +87,9 @@ export function IncompleteLens({ rows }: {
           html={INCOMPLETE.map((show: IncompleteShow) =>
               tileMarkup({
                 title: show.title,
-                subtitle: t("screens.library.incompleteEpisodes", {
-                  owned: show.owned,
-                  all: show.aired,
-                }),
+                subtitle: show.aired > 0
+                  ? t("screens.library.incompleteEpisodes", { owned: show.owned, all: show.aired })
+                  : incompleteFraction(show),
                 artwork: posterArtwork(reference.icons, show.poster, show.title),
                 // The sheet first: the registry answers the first registered
                 // key in attribute order, and a tap opens the medium while the
@@ -94,7 +105,7 @@ export function IncompleteLens({ rows }: {
               libraryCardMarkup({
                 title: show.title,
                 secondaryLine: incompleteLine(show),
-                f: `${show.owned}/${show.aired}`,
+                f: incompleteFraction(show),
                 chip: { tone: "warning", text: t("screens.library.incompleteChip") },
                 poster: show.poster,
                 ids: show.ids,

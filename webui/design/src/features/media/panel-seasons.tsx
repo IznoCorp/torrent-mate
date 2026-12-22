@@ -18,7 +18,7 @@ import { seasonTakeOffered } from "../../lib/rights";
 import { heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
-import { completenessQuery, type FollowCompleteness } from "../../lib/season-rows";
+import { completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
 import { servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFraction, type EpisodeState } from "./variants";
@@ -190,7 +190,7 @@ function SeasonDetails({
           {rawAired === 0
             ? t("screens.media.seasonUpcoming")
             : owns
-              ? `${owned}/${rawAired ?? "?"}`
+              ? heldOverTotal(owned, rawAired)
               : `${rawAired ?? "?"} ${t("screens.media.episodesShort")}`}
         </span>{" "}
         {/* DOIT-4's VISIBLE HALF, ON THE SURFACE THE ASK WAS MADE FROM. The

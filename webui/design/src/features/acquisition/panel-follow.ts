@@ -35,7 +35,7 @@ import { pauseOffer } from "./acquisition-settings";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, UNKNOWN_FRACTION, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
+import { STATUS_TONE, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 
@@ -234,7 +234,7 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
     // in the place of a sentence. The card's fraction keeps its dash; this line says nothing.
     meta:
       [follow.year ? String(follow.year) : null, kind].filter((part) => part !== null).join(" · ") +
-      `${fraction && fraction !== UNKNOWN_FRACTION ? " · " + fraction + translate("panels.follow.episodesSuffix") : ""}`,
+      fractionMeta(fraction),
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.

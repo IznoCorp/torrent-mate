@@ -16,7 +16,7 @@
 // answers to one question, and they part company on the first change (§13).
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery, type Membership } from "../../lib/membership";
-import { completenessHeld, completenessQuery, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { completenessHeld, completenessQuery, heldOverTotal, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { queueKey, queueNow, type AcquisitionQueue } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { currentRung, rungName } from "../../lib/current-rung";
@@ -260,7 +260,11 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   const toProfile = toResolve && resolving.every(opensProfile);
   const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
-  const aired = seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
+  // A TOTAL IS KNOWN ONLY WHEN EVERY SEASON'S IS: an unknown summed as zero printed « 5/0 » (row 628), and a
+  // partial sum is no total either — the held count is then said alone.
+  const aired = seasons.some((season) => season[1] == null)
+    ? null
+    : seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
   return {
     follow,
     seasons,
@@ -310,7 +314,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     fraction: isFilm
       ? null
       : seasons.length
-        ? `${held}/${aired}`
+        ? heldOverTotal(held, aired)
         : (followFraction(follow) ?? UNKNOWN_FRACTION),
   };
 }

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { IncompleteShow } from "./types";
 
-const { incompleteLine } = await import("./incomplete-lens");
+const { incompleteFraction, incompleteLine } = await import("./incomplete-lens");
 
 /** An incomplete show, owning one of four aired episodes, in a given year. */
 function show(year: number | null): IncompleteShow {
@@ -23,5 +23,18 @@ describe("an incomplete show's line", () => {
     const line = incompleteLine(show(null));
     expect(line).toBe(i18next.t("screens.library.incompleteSubNoYearMany", { count: 3 }));
     expect(line).not.toMatch(/null|·/);
+  });
+});
+
+// A held count is never printed over a zero total (row 628, row 625 item 3).
+describe("an incomplete show's fraction", () => {
+  it("keeps held over aired where something aired", () => {
+    expect(incompleteFraction(show(2023))).toBe("1/4");
+  });
+
+  it("says what is held in words, never « 1/0 », where nothing is counted as aired", () => {
+    const said = incompleteFraction({ ...show(2023), aired: 0 });
+    expect(said).toBe(i18next.t("common.heldEpisodes", { count: 1 }));
+    expect(said).not.toContain("/");
   });
 });
