@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
-const held = vi.hoisted(() => ({ clientAvailable: false }));
+const held = vi.hoisted(() => ({ clientAvailable: false, clientOff: false }));
 
 /** An answered read carrying *data*. */
 const answered = (data: unknown) => ({
@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
     const address = String(options.queryKey[0]);
     if (address.endsWith("/acquisition/downloads")) {
       return answered({
-        clientAvailable: held.clientAvailable, downloads: [], crossSeedQuota: { used: 0, perDay: 1, delaySeconds: 1 },
+        clientAvailable: held.clientAvailable, clientOff: held.clientOff, downloads: [], crossSeedQuota: { used: 0, perDay: 1, delaySeconds: 1 },
       });
     }
     return answered(address.endsWith("/acquisition/obligations") ? { items: [] } : []);
@@ -51,10 +51,11 @@ async function tabText(): Promise<string> {
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 const UNAVAILABLE = "qBittorrent ne répond pas."; // french-ok: the sentence the tab must show
 const NOTHING = "Rien en cours sur aucun tracker."; // french-ok: the empty sentence it must NOT show
+const OFF = "Le client de torrents est désactivé."; // french-ok: the sentence for a client switched off
 
 describe("the Torrents tab over a download client that does not answer", () => {
   it("says the client does not answer, never that nothing is in progress", async () => {
-    held.clientAvailable = false;
+    Object.assign(held, { clientAvailable: false, clientOff: false });
     const text = await tabText();
 
     expect(text).toContain(UNAVAILABLE);
@@ -62,10 +63,18 @@ describe("the Torrents tab over a download client that does not answer", () => {
   });
 
   it("says nothing is in progress when the client answered with nothing", async () => {
-    held.clientAvailable = true;
+    Object.assign(held, { clientAvailable: true, clientOff: false });
     const text = await tabText();
 
     expect(text).toContain(NOTHING);
+    expect(text).not.toContain(UNAVAILABLE);
+  });
+
+  it("says the client is switched off, not that it does not answer, when the configuration turned it off", async () => {
+    Object.assign(held, { clientAvailable: false, clientOff: true });
+    const text = await tabText();
+
+    expect(text).toContain(OFF);
     expect(text).not.toContain(UNAVAILABLE);
   });
 });

@@ -20,7 +20,7 @@ import { Chip } from "../../ui/chip";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
-import { mediaCrossSeedKey } from "./queries";
+import { mediaCrossSeedKey, useDownloads } from "./queries";
 
 /**
  * One medium's cross-seed, read once per visit of its sheet (R-L17-k): no
@@ -93,6 +93,8 @@ export function MediaCrossSeed(
   const { data, error } = useMediaCrossSeed(provider, identifier, sees, kind);
   // ROWS ALREADY READ STAND: only a sheet with nothing to draw says the client is away.
   const away = data === undefined && refusalCode(error) === "download.client_unavailable";
+  // THE REFUSAL IS THE SAME FOR A CLIENT SWITCHED OFF AND ONE IN OUTAGE: the downloads read tells them apart.
+  const off = useDownloads(sees && away).data?.clientOff === true;
   if (!sees || (!away && (data === undefined || data.torrents.length === 0))) return null;
   return (
     <section className={sheetFacts()} data-part="media/cross-seed" aria-label={t("screens.crossSeed.media.heading")}>
@@ -101,7 +103,8 @@ export function MediaCrossSeed(
       </h2>
       {away ? (
         <p className={factDetail()} data-part="media/cross-seed-client-unavailable">
-          {t("screens.torrents.clientUnavailable")} {t("screens.torrents.clientUnavailableBody")}
+          {t(off ? "screens.torrents.clientOff" : "screens.torrents.clientUnavailable")}{" "}
+          {t(off ? "screens.torrents.clientOffBody" : "screens.torrents.clientUnavailableBody")}
         </p>
       ) : null}
       {data?.torrents.map((origin) => (

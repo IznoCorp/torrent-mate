@@ -262,6 +262,16 @@ export function rightsStates(): NamedState[] {
       },
     ],
     [
+      "media-cross-seed-client-off",
+      "Droits — la même fiche quand le client de torrents est désactivé : son bloc le dit, sans parler d'une panne (503 POSÉ)",
+      () => {
+        window.__mocks?.setClientOff(true);
+        reread();
+        applyState({ page: "lib", phase: "ready" });
+        window.__screens.mediaSheet(OWNED, window.__carriedFor(OWNED) ?? undefined);
+      },
+    ],
+    [
       "profile-household",
       "Droits — Profil d'un membre du foyer : son rôle, ce qu'il peut faire, et qui détient le reste",
       () => {

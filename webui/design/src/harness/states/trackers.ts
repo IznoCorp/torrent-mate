@@ -816,6 +816,16 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "torrents-client-off",
+      "Torrents — le client de torrents est désactivé par la configuration (clientOff vrai, POSÉ)",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.setClientOff(true);
+        applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
+      },
+    ],
+    [
       "torrent-removed-files-kept",
       "Torrents — retiré, fichiers conservés car dans la bibliothèque (O-14 A), la raison POSÉE",
       () => removeKeeping(["library"]),

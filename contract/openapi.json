@@ -11989,6 +11989,10 @@
             "type": "boolean",
             "description": "whether the client answered"
           },
+          "clientOff": {
+            "type": "boolean",
+            "description": "whether nobody asked the client to answer: the active client is switched off or none is active, which is not an outage; false while it answers"
+          },
           "downloads": {
             "type": "array",
             "items": {
@@ -12002,6 +12006,7 @@
         },
         "required": [
           "clientAvailable",
+          "clientOff",
           "crossSeedQuota",
           "downloads"
         ]
