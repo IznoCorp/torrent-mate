@@ -223,12 +223,6 @@ export default defineConfig(({ mode }) => ({
     // `/build.json` serves; the worker names its cache after the same value, so
     // the three cannot drift apart.
     __BUILD_ID__: JSON.stringify(BUILD_ID),
-    // B-572: tm-design's OWN build passes `--mode design-host` so the operator's
-    // cold boot opens on the dense world instead of the real one, where
-    // `movingReel` is empty by design. Every other build — the harness's
-    // `run.sh` (`npm run build`, no mode), the unit suite — keeps Vite's default
-    // mode and therefore the real world, unchanged.
-    __DESIGN_HOST_START_DENSE__: JSON.stringify(mode === "design-host"),
     // WHETHER THIS IS THE DESIGN HOST'S OWN BUILD (the operator, 2026-10-04;
     // Q1 = A, Q6 = B). On tm-design the operations v1 serves go to the real
     // server (`mocks/passthrough.ts`), the page opens its event stream
