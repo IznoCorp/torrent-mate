@@ -69,7 +69,7 @@
   "refusal": {
     "wrong_environment": "Refused: {{path}} does not name this environment ({{environment}}).",
     "pipeline_running": "Refused: a process of the old version holds {{path}}.",
-    "v0_online": "Refused: PM2 still holds the old version's apps running or scheduled ({{apps}}). Delete them from PM2 first (pm2 delete <app>): they write its stores outside pipeline.lock.",
+    "v0_online": "Refused: PM2 still holds the old version's apps running or scheduled ({{apps}}). Delete them from PM2 first (pm2 delete NAME): they write its stores outside pipeline.lock.",
     "pm2_unreadable": "Refused: PM2 cannot be read, so it cannot be told that the old version is stopped.",
     "supervisor_running": "Refused: the supervisor holds its lease (process {{pid}}).",
     "no_owner": "Refused: no account is linked as the Plex server's owner. The owner signs in first.",
