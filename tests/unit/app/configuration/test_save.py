@@ -31,6 +31,7 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.trackers.cross_seed import CrossSeedService
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.pairs import PairsRead
+from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -214,8 +215,32 @@ def writer(actor_with: Callable[..., Actor]) -> Actor:
     return actor_with(Right.CONFIGURATION_WRITE)
 
 
+def _git(config_dir: Path, *args: str) -> str:
+    """Run git in a configuration directory.
+
+    Args:
+        config_dir: The directory.
+        *args: The git arguments.
+
+    Returns:
+        Its standard output, stripped.
+    """
+    run = subprocess.run(["git", "-C", str(config_dir), *args], capture_output=True, text=True, check=True)
+    return run.stdout.rstrip("\n")
+
+
 def test_a_save_writes_backs_up_commits_and_says_so(rig: Rig, writer: Actor) -> None:
-    """The file is written 600, its old bytes kept, the change committed under the account's id."""
+    """The file is written 600, its old bytes kept, the change committed alone and said.
+
+    RE-AIMED OUT LOUD (row 541 E2, the orchestrator's agreement 2026-12-22): this test asserted the
+    commit's subject to be the account id, the opaque message E2 reports as the defect. The subject
+    now says what changed, the account id lies in the body, and the commit holds the saved file only.
+    """
+    assert ensure_config_repo(rig.config_dir) and commit_config_dir(rig.config_dir, "baseline")
+    # Other people's edits and a stray backup, uncommitted: a save is not theirs to commit.
+    with (rig.config_dir / "tracker.json5").open("a", encoding="utf-8") as other:
+        other.write("// someone else's edit\n")
+    (rig.config_dir / "pipeline.json5.bak-1").write_text("{}\n", encoding="utf-8")
     before = (rig.config_dir / "thresholds.json5").read_bytes()
 
     outcome = rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": 42}, rig.digest("thresholds"))
@@ -225,10 +250,16 @@ def test_a_save_writes_backs_up_commits_and_says_so(rig: Rig, writer: Actor) -> 
     assert (rig.config_dir / "thresholds.json5").stat().st_mode & 0o777 == 0o600
     (backup,) = (rig.config_dir / ".backups").glob("thresholds.json5.*.json5")
     assert backup.read_bytes() == before
-    subject = subprocess.run(
-        ["git", "-C", str(rig.config_dir), "log", "-1", "--format=%s"], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    assert subject == writer.account_id
+    # RE-AIMED OUT LOUD (row 541 E2): written literally, never recomputed by the code under test.
+    assert _git(rig.config_dir, "log", "-1", "--format=%s") == (
+        "config_edit: thresholds.json5 thresholds.min_free_space_disk_gb (web-UI)"
+    )
+    assert _git(rig.config_dir, "log", "-1", "--format=%b") == f"Account: {writer.account_id}"
+    assert _git(rig.config_dir, "show", "--name-only", "--format=", "HEAD").splitlines() == ["thresholds.json5"]
+    assert sorted(_git(rig.config_dir, "status", "--porcelain").splitlines()) == [
+        " M tracker.json5",
+        "?? pipeline.json5.bak-1",
+    ]
     assert [event.file for event in rig.events] == ["thresholds"]
 
 
@@ -982,6 +1013,127 @@ def test_an_entry_already_gone_is_stopped_and_released(seeding: Rig, writer: Act
     assert _pair(seeding, _ORIGIN, "c411").stop_cause == "switch"
     assert _ON_C411 not in {o.info_hash for o in seeding.store.seed.list_unreleased()}
     assert [e.info_hash for e in seeding.removals if isinstance(e, TorrentRemoved)] == [_OTHER_ON_C411]
+
+
+@pytest.mark.parametrize(
+    ("name", "key", "other", "default"),
+    [
+        ("pipeline", "pipeline.tunnels.max_parallel", 3, 2),
+        ("trailers", "trailers.filters.max_filesize_mb", 501, 500),
+    ],
+    ids=["beside a commented default", "inside a table the file did not have"],
+)
+def test_putting_back_the_default_returns_the_file_to_its_state(
+    rig: Rig, writer: Actor, name: str, key: str, other: int, default: int
+) -> None:
+    """Row 541 E3: the default is no explicit entry; a later change of the default still applies."""
+    before = (rig.config_dir / f"{name}.json5").read_bytes()
+
+    rig.save.update(writer, name, {key: other}, rig.digest(name))
+    assert (rig.config_dir / f"{name}.json5").read_bytes() != before
+    rig.save.update(writer, name, {key: default}, rig.digest(name))
+
+    assert (rig.config_dir / f"{name}.json5").read_bytes() == before
+
+
+_MAX_PARALLEL = "pipeline.tunnels.max_parallel"
+_SETTLE = "pipeline.tunnels.settle_s"
+
+
+def _save_pipeline(rig: Rig, writer: Actor, **edits: int) -> None:
+    """Save keys of ``pipeline.json5``, named by their last segment.
+
+    Args:
+        rig: The save.
+        writer: Who saves.
+        **edits: ``max_parallel`` and ``settle_s``, each with its value.
+    """
+    keys = {"max_parallel": _MAX_PARALLEL, "settle_s": _SETTLE}
+    rig.save.update(writer, "pipeline", {keys[name]: value for name, value in edits.items()}, rig.digest("pipeline"))
+
+
+@pytest.mark.parametrize("between", [1, 12], ids=["one save between", "more saves than backups are kept"])
+def test_a_default_put_back_leaves_the_file_whichever_saves_came_between(rig: Rig, writer: Actor, between: int) -> None:
+    """Row 541 E3, round 1: the key a save wrote goes out on its revert, other saves in between or not.
+
+    The directory is a repository with a baseline commit, as a configured one is: with more saves than
+    backups kept, the file's first committed version is what shows the key was not there.
+    """
+    assert ensure_config_repo(rig.config_dir) and commit_config_dir(rig.config_dir, "baseline")
+    _save_pipeline(rig, writer, max_parallel=3)
+    for step in range(between):
+        _save_pipeline(rig, writer, settle_s=10 + step)
+
+    _save_pipeline(rig, writer, max_parallel=2)
+
+    assert "max_parallel: " not in (rig.config_dir / "pipeline.json5").read_text(encoding="utf-8").replace(
+        "// max_parallel: 2,", ""
+    )
+    assert "max_parallel" not in rig.values("pipeline")["pipeline"]["tunnels"]
+    assert rig.values("pipeline")["pipeline"]["tunnels"]["settle_s"] == 10 + between - 1
+
+
+def test_a_key_written_by_hand_stays_explicit_when_put_back_to_the_default(rig: Rig, writer: Actor) -> None:
+    """A file with no earlier version has no proof a save wrote the key: it stays written."""
+    path = rig.config_dir / "pipeline.json5"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("// max_parallel: 2,", "max_parallel: 3,"), encoding="utf-8"
+    )
+
+    _save_pipeline(rig, writer, max_parallel=2)
+
+    assert rig.values("pipeline")["pipeline"]["tunnels"]["max_parallel"] == 2
+
+
+def test_a_key_every_version_holds_stays_explicit_when_put_back_to_the_default(rig: Rig, writer: Actor) -> None:
+    """The kept backups and the first committed version all hold it: it was there before any save."""
+    path = rig.config_dir / "pipeline.json5"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("// max_parallel: 2,", "max_parallel: 3,"), encoding="utf-8"
+    )
+    assert ensure_config_repo(rig.config_dir) and commit_config_dir(rig.config_dir, "baseline")
+    _save_pipeline(rig, writer, settle_s=10)
+
+    _save_pipeline(rig, writer, max_parallel=2)
+
+    assert rig.values("pipeline")["pipeline"]["tunnels"]["max_parallel"] == 2
+
+
+def test_a_value_the_file_already_holds_is_left_where_it_is(rig: Rig, writer: Actor) -> None:
+    """An explicit default, written by hand after a save, is no edit and is not taken out with another."""
+    _save_pipeline(rig, writer, settle_s=10)
+    path = rig.config_dir / "pipeline.json5"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("// max_parallel: 2,", "max_parallel: 2,"), encoding="utf-8"
+    )
+
+    _save_pipeline(rig, writer, max_parallel=2, settle_s=11)
+
+    assert rig.values("pipeline")["pipeline"]["tunnels"] == {"enabled": False, "max_parallel": 2, "settle_s": 11}
+
+
+def test_the_master_is_committed_with_the_overlay_it_declares(rig: Rig, writer: Actor) -> None:
+    """Row 541 E2, round 1: a save that declares an overlay commits the overlay and ``config.json5``."""
+    master = rig.values("config")
+    master["overlays"].remove("schedules.json5")
+    (rig.config_dir / "config.json5").write_text(json.dumps(master), encoding="utf-8")
+    (rig.config_dir / "schedules.json5").unlink()
+    assert ensure_config_repo(rig.config_dir) and commit_config_dir(rig.config_dir, "baseline")
+
+    rig.save.update(writer, "schedules", {"schedules.enabled": True}, "")
+
+    assert sorted(_git(rig.config_dir, "show", "--name-only", "--format=", "HEAD").splitlines()) == [
+        "config.json5",
+        "schedules.json5",
+    ]
+    assert _git(rig.config_dir, "status", "--porcelain") == ""
+
+
+def test_a_value_other_than_the_default_is_still_written_explicitly(rig: Rig, writer: Actor) -> None:
+    """Only the value the configuration would read anyway is left out of the file."""
+    rig.save.update(writer, "pipeline", {"pipeline.tunnels.max_parallel": 3}, rig.digest("pipeline"))
+
+    assert rig.values("pipeline")["pipeline"]["tunnels"]["max_parallel"] == 3
 
 
 def test_a_save_that_changes_nothing_writes_nothing(rig: Rig, writer: Actor) -> None:

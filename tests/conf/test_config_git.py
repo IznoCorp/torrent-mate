@@ -263,3 +263,27 @@ def test_ensure_config_repo_gitignore_is_idempotent(tmp_path: Path):
     # Second call — content unchanged.
     ensure_config_repo(cfg)
     assert (cfg / ".gitignore").read_text() == original_content, "M9b: existing .gitignore must not be overwritten"
+
+
+def test_commit_config_dir_with_paths_commits_those_files_alone(tmp_path: Path):
+    """Named paths: another file's edit, a stray file and a staged file stay out of the commit."""
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    ensure_config_repo(cfg)
+    _configure_git_user(cfg)
+    for name in ("a.json5", "b.json5"):
+        (cfg / name).write_text("{}\n", encoding="utf-8")
+    commit_config_dir(cfg, "baseline")
+    (cfg / "a.json5").write_text("{a: 1}\n", encoding="utf-8")
+    (cfg / "b.json5").write_text("{b: 1}\n", encoding="utf-8")
+    (cfg / "c.json5.bak-1").write_text("{}\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(cfg), "add", "b.json5"], check=True)
+
+    assert commit_config_dir(cfg, "only a", ["a.json5"]) is True
+
+    shown = subprocess.run(
+        ["git", "-C", str(cfg), "show", "--name-only", "--format=", "HEAD"], capture_output=True, text=True
+    ).stdout
+    assert shown.split() == ["a.json5"]
+    assert commit_config_dir(cfg, "nothing for a", ["a.json5"]) is True
+    assert _rev_count(cfg) == 2
