@@ -8839,7 +8839,11 @@
           },
           "foundNothing": {
             "type": "boolean",
-            "description": "the acquisition's last search concluded that no release is there yet: the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02)."
+            "description": "the acquisition's last search concluded and nothing is being grabbed — no release is there yet, or releases exist and the quality profile rejects every one (`allFiltered`): the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02; row 616)."
+          },
+          "allFiltered": {
+            "type": "boolean",
+            "description": "the acquisition's last search found releases and the quality profile rejected every one (with `foundNothing`): the card says it in words, apart from « nothing found », and the row stays in « À traiter » — only a new profile or a conforming release lifts it. Left out otherwise (row 616)."
           },
           "nextSearchAt": {
             "type": "number",
@@ -9139,6 +9143,14 @@
           "nextSearchAt": {
             "type": "number",
             "description": "when the search pass takes one of its WAITING rows again, epoch seconds: the sooner of their own cadence tiers' dates (the follow's override, else the global policy) — what Suivis says, never the scheduler's next fire, which skips a row whose back-off has not run out. Left out when no row waits on a search, or one was never searched (the next pass takes it) (row 611)"
+          },
+          "allFiltered": {
+            "type": "boolean",
+            "description": "a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise"
+          },
+          "searchInconclusive": {
+            "type": "boolean",
+            "description": "a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise"
           },
           "owned": {
             "type": "integer",

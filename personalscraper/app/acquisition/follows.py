@@ -102,6 +102,14 @@ _ROW_KINDS: tuple[WantedKind, ...] = ("episode", "season", "movie")
 #: The wanted status of a row the search pass visits again by its cadence.
 _WAITING_ON_SEARCH = "pending"
 
+#: The verdict of a search that found releases and whose quality profile rejected every one of them.
+_ALL_FILTERED = "all_filtered"
+
+#: The verdicts of a search that CONCLUDED: nothing found, or releases found and all rejected. Any other verdict
+#: (an outage, a broken key, an API error) says nothing about what the trackers hold. Kept equal to the queue
+#: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
+_CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
+
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
 _ACQUIRING = frozenset({"acquiring", "absorbed"})
 
@@ -136,6 +144,10 @@ class FollowView:
         next_search_at: When the search pass takes one of its waiting rows again, epoch seconds: the sooner of
             their own cadence tiers' dates, the follow's override first. ``None`` when no row waits on a search,
             a row was never searched (the next pass takes it) or no cadence policy is wired.
+        all_filtered: A row waiting on a search concluded that releases exist and the quality profile rejects every
+            one of them: the card says so, apart from « nothing found ».
+        search_inconclusive: A row waiting on a search was searched and the search concluded nothing about what the
+            trackers hold (an outage, a broken key, an API error): the card must not say « nothing found ».
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
         ids: The medium's provider ids.
@@ -157,6 +169,8 @@ class FollowView:
     next_air_date: str | None
     searches: int
     next_search_at: int | None
+    all_filtered: bool
+    search_inconclusive: bool
     aired: int | None
     owned: int | None
     ids: MediaRef
@@ -897,6 +911,8 @@ class FollowService:
             next_air_date=next_air,
             searches=sum(item.attempts for kind in _ROW_KINDS for item in self._rows(store, row, kind)),
             next_search_at=self._next_search_at(store, row),
+            all_filtered=self._all_filtered(store, row),
+            search_inconclusive=self._search_inconclusive(store, row),
             aired=aired,
             owned=owned,
             ids=row.media_ref,
@@ -961,6 +977,46 @@ class FollowService:
         """
         assert row.id is not None
         return store.wanted.list_for_followed(row.id, kind=kind)
+
+    def _all_filtered(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a row waiting on a search found releases that the quality profile rejected, every one.
+
+        Only a row still waiting counts: a grabbed row keeps its old verdict but waits on its download.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            True when one waiting row's last search concluded ``all_filtered``.
+        """
+        return any(
+            item.status == _WAITING_ON_SEARCH and item.last_search_outcome == _ALL_FILTERED
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+        )
+
+    def _search_inconclusive(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a row waiting on a search was searched and the search concluded nothing.
+
+        Only a row still waiting counts, and only one the pass already visited: a row never searched is « not
+        searched yet », and a verdict outside :data:`_CONCLUDED_OUTCOMES` (or none recorded) is no statement
+        about what the trackers hold.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            True when one waiting, searched row's last verdict is not a conclusion.
+        """
+        return any(
+            item.status == _WAITING_ON_SEARCH
+            and item.last_search_at is not None
+            and item.last_search_outcome not in _CONCLUDED_OUTCOMES
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+        )
 
     def _next_search_at(self, store: AcquireStore, row: FollowedSeries) -> int | None:
         """When the search pass takes the follow's waiting rows again: the sooner of their own cadence dates.

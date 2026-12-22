@@ -678,7 +678,7 @@
       "noteAfterPourquoi": "the engine ranked them this way — without that, choosing is a gamble.",
       "rescount_one": "candidate kept by the quality profile",
       "rescount_other": "candidates kept by the quality profile",
-      "sampleSearchAge": "· last search 12 min ago",
+      "sampleSearchAge": "· last search 12 min ago",
       "allCovered_one": "candidate — covered by season {{season}}",
       "allCovered_other": "candidates — all covered by season {{season}}",
       "coveredBySeason": "Covered by season {{season}}",
@@ -689,7 +689,7 @@
       "goUnit": "GB",
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
-      "emptyBody": "Widening the quality profile will bring back excluded candidates — the list says what it rejected and why.",
+      "emptyBody": "Widening the quality profile will bring back excluded candidates.",
       "openProfile": "Open the quality profile →"
     },
     "error": {
@@ -1475,6 +1475,8 @@
       "seriesOngoing": "ongoing",
       "seriesEnded": "ended",
       "noConformRelease": "No release matching the profile.",
+      "notSearchedYet": "Not searched yet.",
+      "searchInconclusive": "The last search concluded nothing.",
       "followedSince": "followed since ",
       "paused": "paused",
       "emptyFilterBodyBefore": "Of your ",
@@ -1504,6 +1506,7 @@
       "nextSearch": "Next search at {{at}}.",
       "nextSearchOn": "Next search on {{day}}.",
       "nextSearchNone": "No automatic search is scheduled.",
+      "cadenceStopped": "Automatic search: stopped",
       "searchesOne": "{{count}} search",
       "searchesMany": "{{count}} searches",
       "emptyFilter": "No follow contains “{{term}}”.",
@@ -2366,6 +2369,9 @@
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
+      "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
+      "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
+      "searchFilteredBare": "Searched, releases exist but none passes the profile.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
         "follow": "followed by {{name}}",
@@ -2407,6 +2413,7 @@
         "verified": "verified in Plex"
       },
       "foundNothing": "nothing found",
+      "allFiltered": "off profile",
       "rungsInProgress": {
         "requested": "requesting",
         "searched": "searching",

@@ -25,6 +25,8 @@ vi.mock("../../lib/account", () => ({
   useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
 }));
 
+// SEARCHED, AND THE PROFILE REJECTED EVERY RELEASE: the state in which « Aucune release conforme au profil. » is true
+// (row 615 — the sentence follows the served outcome, no longer printed for every pending follow).
 const pending: Follow = {
   title: "Heat",
   kind: "movie",
@@ -33,7 +35,8 @@ const pending: Follow = {
   showStatus: null,
   addedAt: 1_700_000_000,
   nextAirDate: null,
-  searches: 0,
+  searches: 3,
+  allFiltered: true,
   fresh: false,
   ids: { tmdb: 949 },
   poster: null,

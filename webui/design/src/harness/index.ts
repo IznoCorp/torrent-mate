@@ -27,6 +27,7 @@ import { tunnelStates } from "./states/tunnel";
 import { blockedStates } from "./states/blocked";
 import { outageStates } from "./states/outage";
 import { searchedNothingStates } from "./states/searched-nothing";
+import { searchFilteredStates } from "./states/search-filtered";
 import { triggerWaitStates } from "./states/trigger-wait";
 import { devLotsStates } from "./states/dev-lots";
 
@@ -50,6 +51,7 @@ function namedStates(): NamedState[] {
     ...blockedStates(),
     ...outageStates(),
     ...searchedNothingStates(),
+    ...searchFilteredStates(),
     ...triggerWaitStates(),
     ...mediaStates(),
     ...drawerStates(),

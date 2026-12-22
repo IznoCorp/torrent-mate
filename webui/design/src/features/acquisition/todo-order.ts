@@ -79,6 +79,21 @@ export function causeOf(card: QueueCard): TodoCause {
 }
 
 /**
+ * Whether the card's door is the quality profile screen: a block of an acquisition whose search found releases and
+ * whose profile rejected them all (`allFiltered`), with NO staged folder and NO tunnel behind it. Resolving a folder's
+ * identity answers nothing there, so « Résoudre → » would open an arbitration with no folder in it, and the releases
+ * screen lists none for it (the server stores no rejected candidate), so a door to it would promise what it cannot
+ * show: the profile is what the operator can change (row 615, the auditor's order of 2026-12-22). Any other block with
+ * no folder (a broken tracker key, a failed grab) keeps its own door: the profile lifts none of them.
+ *
+ * @param card A card of « À traiter ».
+ * @returns True when the card's door is the quality profile screen.
+ */
+export function opensProfile(card: QueueCard): boolean {
+  return card.allFiltered === true && causeOf(card) === "resolve" && card.mediaId == null && card.journeyId == null;
+}
+
+/**
  * When a card stopped: its closure's time, else its rung's — epoch seconds.
  *
  * @param card The card.

@@ -19,7 +19,7 @@ import { useRights } from "../../lib/account";
 import { blockDoor, mediumCardMarkup, outageCardMarkup, plexFoundNothing, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
-import { causeOf, orderTodoItems } from "./todo-order";
+import { causeOf, opensProfile, orderTodoItems } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { useTriggerOff } from "./queries";
@@ -116,6 +116,10 @@ export function TodoTab(): ReactElement {
     // A CLOSED TUNNEL leads to its sheet; « Marquer comme vu » is in its panel
     // (DECIDED 2), never a « × » on the card.
     if (cause === "closed") return closureFoot(card);
+    // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
+    if (opensProfile(card))
+      return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title } },
+        card, rights);
     if (cause === "resolve")
       return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card) } },
         card, rights);

@@ -1494,6 +1494,39 @@ def test_a_row_whose_search_found_nothing_is_not_served_among_the_cards(
     assert (cards[2].found_nothing, cards[2].next_search_at) == (False, None)
 
 
+def test_a_row_whose_releases_all_failed_the_profile_stays_blocked_and_says_it_searched(
+    reads: CardReads, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 616: an ``all_filtered`` row stays in « À traiter », its card standing on « cherché », never « attrape ».
+
+    Releases exist and his profile rejects them all, so only he lifts it (the auditor's ruling of 2026-12-22): the
+    row is blocked, but nothing is being grabbed, so the card says the search concluded — and says why, apart from
+    a search that found nothing.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="all_filtered",
+            last_search_found=0,
+            next_search_at=999,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    card = _only(queue.blocked)
+    assert queue.in_flight == ()
+    assert (card.found_nothing, card.all_filtered, card.next_search_at) == (True, True, 999)
+
+
 def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:

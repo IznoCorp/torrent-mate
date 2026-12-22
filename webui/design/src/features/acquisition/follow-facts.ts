@@ -35,6 +35,7 @@ import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
+import { opensProfile } from "./todo-order";
 
 // The contract's tokens for a season asked once, in the application: standing, or its request removed (row 627).
 const ASKED_ONCE = new Set(["request", "requestRemoved"]);
@@ -70,6 +71,8 @@ export type FollowFacts = {
   toTake: boolean;
   /** Waiting for the operator to resolve it. */
   toResolve: boolean;
+  /** Blocked with no staged folder behind it: the door is the quality profile, never the identification (row 615). */
+  toProfile: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
   /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
@@ -195,7 +198,8 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   const ladder = (acquisition ?? arrival)?.ladder;
   const standing = ladder !== undefined && ladder.length > 0
     ? acquisition?.foundNothing
-      ? i18next.t("surfaces.ladder.foundNothing")
+      // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
+      ? i18next.t(acquisition.allFiltered === true ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing")
       : rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);
@@ -251,7 +255,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // one-off acquisition of a series nobody follows (round 10 Q2).
   const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
-  const toResolve = resolvable.some((one) => one.title === title);
+  const resolving = resolvable.filter((one) => one.title === title);
+  const toResolve = resolving.length > 0;
+  const toProfile = toResolve && resolving.every(opensProfile);
   const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
   const aired = seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
@@ -275,6 +281,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
       : null,
     toTake,
     toResolve,
+    toProfile,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,

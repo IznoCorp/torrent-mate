@@ -11,7 +11,7 @@ The follow is named on the wire by the medium's key, ``<provider>:<providerId>``
 
 from __future__ import annotations
 
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import Field, WithJsonSchema
 
@@ -128,6 +128,10 @@ class FollowModel(ContractModel):
         searches: How many searches have run for it.
         next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when
             none waits on a search or one was never searched (the next pass takes it).
+        all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left
+            out otherwise.
+        search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
+            hold (an outage, a broken key, an API error); left out otherwise.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         fresh: Made recently enough to be marked as such.
@@ -149,6 +153,8 @@ class FollowModel(ContractModel):
     next_air_date: str | None
     searches: int
     next_search_at: float | None = None
+    all_filtered: bool | None = None
+    search_inconclusive: bool | None = None
     owned: int | None = None
     aired: int | None = None
     fresh: bool | None = None
@@ -173,9 +179,13 @@ class FollowModel(ContractModel):
         """
         # Integers in the contract: a count the service does not know (no aired catalogue cached) is left unassigned.
         counts = {"owned": view.owned, "aired": view.aired} if view.kind == "show" else {}
-        shows_only = {name: count for name, count in counts.items() if count is not None}
+        shows_only: dict[str, Any] = {name: count for name, count in counts.items() if count is not None}
         # Left out, not null, where no search is due: the answer is read with ``exclude_unset``.
-        due = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
+        due: dict[str, Any] = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
+        # Left out, not false, where the profile rejected nothing: the same reading.
+        filtered = {"all_filtered": True} if view.all_filtered else {}
+        # Left out, not false, where the search concluded: the same reading.
+        inconclusive = {"search_inconclusive": True} if view.search_inconclusive else {}
         return cls(
             title=view.title,
             kind=view.kind,
@@ -194,6 +204,8 @@ class FollowModel(ContractModel):
             own_paused=view.own_paused,
             paused=view.paused,
             **due,
+            **filtered,
+            **inconclusive,
             **shows_only,
         )
 

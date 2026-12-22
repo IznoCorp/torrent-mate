@@ -364,7 +364,13 @@ class FollowWorld:
         )
 
     def searched_row(
-        self, followed_id: int, season: int, *, last_search_at: int | None, status: str = "pending"
+        self,
+        followed_id: int,
+        season: int,
+        *,
+        last_search_at: int | None,
+        status: str = "pending",
+        outcome: str | None = None,
     ) -> int:
         """Write one season row a search pass already visited, enqueued five days before ``NOW``.
 
@@ -373,6 +379,7 @@ class FollowWorld:
             season: Its season.
             last_search_at: When it was last searched; ``None`` for a row the pass never took.
             status: Its status.
+            outcome: The named verdict of its last search, ``None`` for none.
 
         Returns:
             Its row.
@@ -384,6 +391,7 @@ class FollowWorld:
                 status=status,  # type: ignore[arg-type]
                 enqueued_at=NOW - 5 * 86_400,
                 last_search_at=last_search_at,
+                last_search_outcome=outcome,
                 followed_id=followed_id,
                 season=season,
                 episode=None,

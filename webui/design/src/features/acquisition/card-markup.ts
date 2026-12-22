@@ -86,8 +86,10 @@ export type MediumCard = {
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
-  /** Its last search concluded no release is there yet (row 585). */
+  /** Its last search concluded and nothing is being grabbed: none found, or none passes the profile (row 585, 616). */
   foundNothing?: boolean;
+  /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
+  allFiltered?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
@@ -248,12 +250,14 @@ function dayAside(at: number | null | undefined): string {
  * row's date, never the job's next fire (row 585, I-02, I-08).
  *
  * @param nextAt When the row's next search is due, epoch seconds, if the answer carries it.
+ * @param filtered Releases exist and his profile rejects them all: the verdict says that, never « rien trouvé ».
  * @returns The sentence.
  */
-function searchVerdict(nextAt: number | null | undefined): string {
-  if (nextAt == null) return i18next.t("surfaces.card.searchVerdictBare");
-  if (nextAt * 1000 <= Date.now()) return i18next.t("surfaces.card.searchVerdictDue");
-  return i18next.t("surfaces.card.searchVerdict", { day: dayOf(nextAt) });
+function searchVerdict(nextAt: number | null | undefined, filtered = false): string {
+  const verdict = filtered ? "searchFiltered" : "searchVerdict";
+  if (nextAt == null) return i18next.t(`surfaces.card.${verdict}Bare`);
+  if (nextAt * 1000 <= Date.now()) return i18next.t(`surfaces.card.${verdict}Due`);
+  return i18next.t(`surfaces.card.${verdict}`, { day: dayOf(nextAt) });
 }
 
 /**
@@ -270,7 +274,7 @@ function chipLabel(name: string, reason: string | undefined, nothingFound: boole
   return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
 }
 
-function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean) {
+function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean, filtered: boolean) {
   const current = currentRung(ladder, { foundNothing: searchNothing });
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
@@ -295,7 +299,9 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
     chip: {
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
-      label: searchNothing ? i18next.t("surfaces.ladder.foundNothing") : chipLabel(name, reason, nothingFound),
+      label: searchNothing
+        ? i18next.t(filtered ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing")
+        : chipLabel(name, reason, nothingFound),
     },
   };
 }
@@ -373,7 +379,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
   const nothingFound = plexFoundNothing(medium.plexMatch);
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound, medium.foundNothing === true) : null;
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound, medium.foundNothing === true, medium.allFiltered === true) : null;
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
@@ -428,7 +434,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.failedStep ? escapeMarkup(i18next.t("surfaces.card.failedStep", {
         step: i18next.t(`screens.run.step.${medium.failedStep}`) }))
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
-      : medium.foundNothing ? escapeMarkup(searchVerdict(medium.nextSearchAt))
+      : medium.foundNothing ? escapeMarkup(searchVerdict(medium.nextSearchAt, medium.allFiltered === true))
       : undefined,
     overview: medium.overview,
     fraction: onLadder ? onLadder.fraction : medium.f,

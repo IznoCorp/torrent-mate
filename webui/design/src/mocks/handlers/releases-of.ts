@@ -3,6 +3,7 @@
 // abandoned leaves all three at once.
 import RELEASES from "../seeds/releases.json";
 import { mockState } from "../state";
+import { isSearchFiltered } from "./posed-search-filtered";
 
 const DECOMPOSED_FORM = "NFD";
 const ACCENT_MARK = /[\u0300-\u036f]/g;
@@ -48,9 +49,11 @@ function numberingOf(name: string): { season: number | null; episode: number | n
  * its name, which a tracker may publish twice.
  *
  * @param title The medium's title, as the interface spells it.
- * @returns Every seeded release whose name carries that title.
+ * @returns Every seeded release whose name carries that title; none for a search posed as all rejected by the profile.
  */
 export function releasesFor(title: string) {
+  // A SEARCH WHOSE RELEASES ALL FAILED THE PROFILE STORES NO CANDIDATE: the card says none passes, so the list is empty.
+  if (isSearchFiltered(title)) return [];
   const wanted = matchingKey(title);
   // A RELEASE ALREADY TRIED AND ABANDONED IS NOT OFFERED AGAIN (§14.1).
   const abandoned = mockState().triedReleases[title] ?? [];

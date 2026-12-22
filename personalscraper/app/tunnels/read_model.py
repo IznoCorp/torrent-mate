@@ -451,7 +451,13 @@ class Card:
             folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
         series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
         poster: Its acquisition's poster, ``None`` when none is known.
-        found_nothing: Its last search concluded no release is there yet (:data:`_NOT_FOUND_OUTCOMES`).
+        found_nothing: Its last search concluded and nothing is being grabbed: no release is there yet
+            (:data:`_NOT_FOUND_OUTCOMES`), or releases exist and the profile rejects them all
+            (:data:`_FILTERED_OUTCOME`). The ladder stands on « cherché » either way, never on the rung it has
+            not reached.
+        all_filtered: The second case alone: releases exist, none passes the profile. The card says so in words
+            apart from a search that found nothing, and the row stays in « À traiter » (the auditor's ruling
+            of 2026-12-22).
         next_search_at: When its own cadence tier makes its next search due, epoch seconds.
     """
 
@@ -476,6 +482,7 @@ class Card:
     series: bool = False
     poster: str | None = None
     found_nothing: bool = False
+    all_filtered: bool = False
     next_search_at: int | None = None
 
 
@@ -1013,6 +1020,11 @@ _BUCKET_OF_STATE: Final = {
 #: intervention does, so a ``pending`` row carrying one is no block (row 393) — and nothing is in motion
 #: for it either: it is in none of the queue's buckets, and its follow says it (row 611).
 _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", "no_matching_season"})
+
+#: The verdict of a search that found releases and whose profile rejected them all. Unlike
+#: :data:`_NOT_FOUND_OUTCOMES` it stays a block, in « À traiter » (the auditor's ruling of 2026-12-22): only a
+#: new profile or a conforming release lifts it. Nothing is being grabbed either, so its card says « cherché ».
+_FILTERED_OUTCOME: Final = "all_filtered"
 
 #: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
 #: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
@@ -1772,7 +1784,9 @@ class CardReads:
             release=acquisition.release_name,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,
-            found_nothing=acquisition.status == _PENDING and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES,
+            found_nothing=acquisition.status == _PENDING
+            and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
+            all_filtered=acquisition.status == _PENDING and acquisition.last_search_outcome == _FILTERED_OUTCOME,
             next_search_at=acquisition.next_search_at,
         )
 
