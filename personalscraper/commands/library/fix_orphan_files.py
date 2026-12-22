@@ -38,7 +38,6 @@ Examples:
 
 from __future__ import annotations
 
-import re as _re
 import sqlite3 as _sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,7 +51,7 @@ from personalscraper.commands.library._trial import emit_with_trial
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
-from personalscraper.indexer.release_linker import parse_episode_number
+from personalscraper.indexer.release_linker import _EPISODE_RE, parse_episode_number
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
@@ -118,10 +117,6 @@ DELETE FROM media_release
       )
  )
 """
-
-# Regex mirroring _EPISODE_RE in release_linker.py — extracts season number
-# from SxxEyy (group 1) or xxXyy (group 3) markers.
-_SEASON_EPISODE_RE = _re.compile(r"[sS](\d{1,2})[eE](\d{1,3})|(\d{1,2})x(\d{1,3})")
 
 
 @dataclass
@@ -235,8 +230,8 @@ def _find_candidate_releases(conn: _sqlite3.Connection, item_id: int) -> list[tu
 def _parse_season_number(filename: str) -> int | None:
     """Extract the season number from a filename using ``SxxEyy`` / ``xxXyy``.
 
-    Mirrors ``_EPISODE_RE`` in ``release_linker.py`` — group 1 or 3 carries
-    the season number.
+    Reads ``_EPISODE_RE`` of ``release_linker.py`` — group 1 (``SxxEyy``) or 4
+    (``xxXyy``) carries the season number.
 
     Args:
         filename: Bare filename (no directory component).
@@ -244,10 +239,10 @@ def _parse_season_number(filename: str) -> int | None:
     Returns:
         Season number as int, or ``None`` when no marker is found.
     """
-    match = _SEASON_EPISODE_RE.search(filename)
+    match = _EPISODE_RE.search(filename)
     if match is None:
         return None
-    season = match.group(1) or match.group(3)
+    season = match.group(1) or match.group(4)
     return int(season) if season is not None else None
 
 
