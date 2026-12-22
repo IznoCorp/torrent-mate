@@ -69,6 +69,7 @@ import os
 import time
 
 from common import PHONE, PROTOTYPE, SETTLED, Journal, browser_channel, chrome_launch_args, served_copy, settle, STARTED_AGAINST
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 PHONES = (320, 360, 369, 390, 412)
@@ -270,6 +271,14 @@ def context_for(width, scheme="dark"):
 # The layers a state may pose, whose arrival must end before the state is read, and how long that
 # may take at most — `--duration-4` is 450 ms; a state posing its panel late adds a beat to it.
 LAYER_CEILING_MS = 1500
+# THE CEILING OF THE TWO WAITS THAT HAD NONE. `window.__owedActs` reaching 0 and the view transition
+# ending are the page's own words, and Playwright's default for them (30 s) RAISED: one page that
+# stalled took the whole sweep down with its nine passes of readings, and the log named neither
+# the state nor the engine (CI run 51101848287, shard 3/4). 30 s, not shorter: a shorter wait
+# would turn a slow runner into a red the sweep never had.
+WAIT_CEILING_MS = 30_000
+OWED_ACTS_OVER = "()=>(window.__owedActs ?? 0) === 0"
+TRANSITION_OVER = "()=>!document.documentElement.matches(':active-view-transition')"
 # IN WEBKIT, READ BY GEOMETRY, NOT BY `getAnimations()`: WebKit's page dies when it is asked under
 # `media-sheet-decision-corrected`'s two chained view transitions. A layer at rest is a layer
 # whose box no longer changes: the boxes of the drawer, the sheet, the dialog and the screens,
@@ -320,6 +329,39 @@ LAYERS_STILL = """(ceiling)=>new Promise((done)=>{
 })""".replace("__COVERS__", COVERS).replace("__CONTROLS__", CONTROLS)
 
 
+async def holds(page, expression):
+    """Waits for a page condition up to `WAIT_CEILING_MS`, and says whether it held.
+
+    Args:
+        page: The Playwright page.
+        expression: The JS predicate the page must come to satisfy.
+
+    Returns:
+        True when it held, False when the ceiling passed first.
+    """
+    try:
+        await page.wait_for_function(expression, timeout=WAIT_CEILING_MS)
+    except PlaywrightTimeoutError:
+        return False
+    return True
+
+
+def stalled(state, label, engine, what):
+    """Builds the fall of a state whose page never came to rest.
+
+    Args:
+        state: The state id being read.
+        label: The pass's name.
+        engine: The pass's engine.
+        what: What the page still was doing.
+
+    Returns:
+        A fall that names the state, the pass and the engine, so the next occurrence says where.
+    """
+    return {"arm": "stalled", "part": what, "rect": None,
+            "message": f"{state} @ {label} ({engine}): {what}"}
+
+
 async def read_pass(browser, label, width, wanted, engine, scheme):
     """Opens the prototype for one pass and measures every wanted state.
 
@@ -360,7 +402,9 @@ async def read_pass(browser, label, width, wanted, engine, scheme):
         # `acq-closure-panel` and `acq-closure-seen` were read at `SETTLED` with the panel still
         # rising and its scrim over the menu button (`unseen · menu`, webkit at 390 px — develop's
         # own, seen on #687's two heads). The wait is the page's word, not a longer number.
-        await page.wait_for_function("()=>(window.__owedActs ?? 0) === 0")
+        if not await holds(page, OWED_ACTS_OVER):
+            readings[state] = [stalled(state, label, engine, "owed acts still pending")]
+            continue
         # A STATE STILL ARRIVING IS NOT READ. Pushing a screen is a view
         # transition (`--duration-4`, base.css), and while it runs the
         # `::view-transition` overlay on the root takes every hit test: WebKit
@@ -368,7 +412,9 @@ async def read_pass(browser, label, width, wanted, engine, scheme):
         # « unseen » at the tail of the crossing (C1, once B-609 stopped the bar
         # being inert over a screen). A finger lands after the crossing, and so
         # does this reading.
-        await page.wait_for_function("()=>!document.documentElement.matches(':active-view-transition')")
+        if not await holds(page, TRANSITION_OVER):
+            readings[state] = [stalled(state, label, engine, "transition still active")]
+            continue
         # NOR A LAYER STILL SLIDING IN. A state may pose its panel a beat after it is asked for,
         # and the panel's entrance is `--duration-4`: at 500 ms a desktop's side sheet was still
         # 17–32 px past the window's right edge and fell `outside` (at rest it sits at [840, 1280]
@@ -454,7 +500,7 @@ async def main():
                     owed_seen.setdefault(key, set()).add(f"{state}@{label}")
                     continue
                 per_state.setdefault(state, [])
-                line = f"{label} {fall['arm']} {fall['part']} {fall['rect']}"
+                line = fall.get("message") or f"{label} {fall['arm']} {fall['part']} {fall['rect']}"
                 if line not in per_state[state]:
                     per_state[state].append(line)
     states = sorted({state for _, (readings, _) in results for state in readings})
