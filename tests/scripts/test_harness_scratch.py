@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -149,3 +150,105 @@ def test_run_sh_takes_its_directories_from_served_copy() -> None:
     assert 'SERVED="$(python3 "$HERE/served_copy.py" --root)"' in run_sh
     assert 'SCRATCH="$(python3 "$HERE/served_copy.py" --scratch)"' in run_sh
     assert 'export TMPDIR="$SCRATCH/tmp"' in run_sh
+
+
+def _make_scratch(volume: Path, name: str, age_days: float) -> Path:
+    """Makes one checkout's scratch folder, `tmp/` and `logs/` with a file each, aged.
+
+    Args:
+        volume: The directory standing for the volume.
+        name: The checkout's folder name.
+        age_days: How long ago every entry of it was last written.
+
+    Returns:
+        The checkout's scratch folder.
+    """
+    folder = volume / name
+    stamp = time.time() - age_days * 86400
+    for part in ("tmp", "logs"):
+        (folder / part).mkdir(parents=True)
+        (folder / part / "profile").write_text("x")
+        os.utime(folder / part / "profile", (stamp, stamp))
+    for path in (folder / "tmp", folder / "logs", folder):
+        os.utime(path, (stamp, stamp))
+    return folder
+
+
+def test_the_run_prunes_the_idle_scratch_folders_of_other_checkouts(mounted) -> None:
+    """357 folders piled up on the volume: nothing removed a checkout's when it went (row 556).
+
+    Only an idle one goes: a sibling written within three days is a live checkout,
+    `tm-refonte` is the machine's served copy, and the checkout's own is the run's.
+    """
+    own = _make_scratch(mounted, ROOT.name, age_days=10)
+    idle = _make_scratch(mounted, "gone-checkout", age_days=4)
+    live = _make_scratch(mounted, "live-checkout", age_days=1)
+    served = _make_scratch(mounted, "tm-refonte", age_days=30)
+    stranger = mounted / "someone-else"
+    (stranger / "documents").mkdir(parents=True)
+    os.utime(stranger / "documents", (0, 0))
+    os.utime(stranger, (0, 0))
+
+    removed = served_copy.prune_idle_scratch()
+
+    assert removed == [idle]
+    assert not idle.exists()
+    assert own.is_dir() and live.is_dir() and served.is_dir()
+    assert (stranger / "documents").is_dir()
+
+
+def test_the_run_s_end_empties_only_its_own_profiles(mounted) -> None:
+    """A hand-run rule of the same checkout holds a live profile in `tmp/`: it must survive.
+
+    The run's profiles are in `tmp/run.<pid>`, the only folder its trap removes.
+    """
+    own = _make_scratch(mounted, ROOT.name, age_days=0)
+    (own / "tmp" / "run.4242").mkdir()
+    (own / "tmp" / "run.4242" / "profile").write_text("x")
+    foreign = own / "tmp" / "playwright_chromiumdev_profile-abc"
+    foreign.mkdir()
+    (foreign / "Cookies").write_text("x")
+
+    served_copy.empty_own_tmp("4242")
+
+    assert not (own / "tmp" / "run.4242").exists()
+    assert (foreign / "Cookies").is_file()
+    assert (own / "tmp" / "profile").is_file()
+    assert (own / "logs" / "profile").is_file()
+
+
+def test_a_rule_keeps_the_run_s_profile_folder_as_its_tmpdir(mounted, monkeypatch) -> None:
+    """`common` imports `redirect_tmpdir` in every rule: it must not move TMPDIR off the run's folder."""
+    run_folder = mounted / ROOT.name / "tmp" / "run.4242"
+    run_folder.mkdir(parents=True)
+    monkeypatch.setenv("TMPDIR", str(run_folder))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+
+    assert served_copy.redirect_tmpdir() == run_folder
+    assert os.environ["TMPDIR"] == str(run_folder)
+
+
+def test_a_checkout_that_starts_a_run_is_no_longer_idle(mounted) -> None:
+    """A checkout idle over 3 days started a run while a sibling's prune was about to look (row 556).
+
+    Its folder is claimed before any prune runs, or the sibling removes it during
+    the first run's build.
+    """
+    stale = _make_scratch(mounted, "idle-checkout", age_days=10)
+
+    served_copy.claim_scratch(stale)
+
+    assert served_copy.prune_idle_scratch() == []
+    assert stale.is_dir()
+
+
+def test_run_sh_prunes_at_its_start_and_empties_the_profiles_at_its_end() -> None:
+    """The functions above do nothing for the volume unless `run.sh` calls them."""
+    run_sh = (HARNESS / "run.sh").read_text(encoding="utf-8")
+    cleanup = run_sh[run_sh.index("cleanup() {") : run_sh.index("trap cleanup EXIT")]
+
+    assert 'python3 "$HERE/served_copy.py" --prune' in run_sh
+    assert run_sh.index("--prune") < run_sh.index("npm run build")
+    assert 'python3 "$HERE/served_copy.py" --empty-tmp "$$"' in cleanup
+    assert run_sh.index("--claim") < run_sh.index("--prune")
+    assert 'export TMPDIR="$SCRATCH/tmp/run.$$"' in run_sh

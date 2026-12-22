@@ -27,7 +27,11 @@ DESIGN="$(cd "$HERE/../design" && pwd)"
 SERVED="$(python3 "$HERE/served_copy.py" --root)"
 SCRATCH="$(python3 "$HERE/served_copy.py" --scratch)"
 if [ -n "$SCRATCH" ]; then
-  mkdir -p "$SCRATCH/tmp" "$SCRATCH/logs"
+  # Claimed (made, and marked written now) BEFORE the prune, so no sibling's prune
+  # takes this checkout's folder during the build (row 556).
+  python3 "$HERE/served_copy.py" --claim
+  # Folders of checkouts gone for days: nothing else removes them.
+  python3 "$HERE/served_copy.py" --prune || true
   export TMPDIR="$SCRATCH/tmp"
 fi
 
@@ -118,6 +122,7 @@ fi
 
 cleanup() {
   python3 "$HERE/served_copy.py" --release "$$"
+  python3 "$HERE/served_copy.py" --empty-tmp "$$" || true
   [ -n "${LOGS:-}" ] && [ "$KEEP_LOGS" -eq 0 ] && rm -rf "$LOGS"
   return 0
 }
@@ -128,6 +133,12 @@ python3 "$HERE/served_copy.py" --acquire "${label}" "$$"
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
+if [ -n "$SCRATCH" ]; then
+  # The run's profiles go in a folder of their own, the only one its trap removes;
+  # made after the lock, so a refused run leaves none.
+  mkdir -p "$SCRATCH/tmp/run.$$"
+  export TMPDIR="$SCRATCH/tmp/run.$$"
+fi
 
 echo "Building the prototype…"
 (cd "$DESIGN" && npm run build >/dev/null)
