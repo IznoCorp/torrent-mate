@@ -205,6 +205,16 @@ A deploy that fails a check says `Deployed (prod): <sha> — but ...` and exits 
    (`HEALTHCHECK_URL`, `notify.healthchecks.enabled`) and the push channel are the alert routes; a missing alert is a defect
    to fix, not to live with.
 
+## The switchover's index step
+
+`library-relink`'s third pass rebinds the files of year-numbered seasons (« Saison 1934/S1934E06 », Looney Tunes, Tom et Jerry,
+the Disney animated shorts) held on the show's item-level release to their episodes. `--dry-run` lists, per show, the files it
+would rebind and the episodes it would create (`<title>: files=<n>, episodes_created=<n>`) and writes nothing. It is idempotent:
+a second `--apply` reports `rebound=0`.
+
+It is needed once, on production, after v1 runs there: the previous version's index linked those shows at the show level, and a
+scan keeps a file's link. The order of the day is the switchover's day table, step D7.
+
 ## The way back
 
 Production's branch only moves forward: `prod` takes fast-forwards, so a bad release is mended by a hotfix PR into `prod`,

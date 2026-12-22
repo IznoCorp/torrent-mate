@@ -37,7 +37,10 @@ from personalscraper.naming_patterns import season_number_from_dir as parse_seas
 # hyphen or en-dash) that must follow the start number IMMEDIATELY — a spaced
 # `` - `` separates the episode marker from the title, never a span
 # (``S09E23 - 24 heures chrono`` is episode 23, not 23–24).
-_EPISODE_RE = re.compile(r"[sS](\d{1,2})[eE](\d{1,3})(?:[-–][eE]?(\d{1,3}))?|(\d{1,2})x(\d{1,3})")
+# The SxxEyy season is one or two digits, or four for a show numbered by year
+# (``Saison 1934/S1934E06``, Looney Tunes); the ``1x02`` form stays at two, where
+# four digits would read a resolution (``1920x1080``) as a marker.
+_EPISODE_RE = re.compile(r"[sS](\d{1,2}|\d{4})[eE](\d{1,3})(?:[-–][eE]?(\d{1,3}))?|(\d{1,2})x(\d{1,3})")
 
 # Widest believable span (a whole-season Intégrale file): anything larger is a
 # parsing artefact (e.g. a year glued to the marker) and degrades to single.

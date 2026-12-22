@@ -456,3 +456,102 @@ def test_relink_span_repair_is_idempotent(tmp_path, test_config) -> None:
     assert first.exit_code == 0 and second.exit_code == 0
     assert "span_repaired=1" in first.output
     assert "span_repaired=0" in second.output, second.output
+
+
+# ── Episode rebind (pass 3, year-numbered seasons) ──────────────────────────────
+
+
+def _seed_year_season_files_on_item_release(db_path: Path, mount: Path) -> None:
+    """Seed Looney Tunes' shape: ``Saison 1934/S1934E0x`` files held on the show's item-level release."""
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    now = int(time.time())
+    season_dir = mount / "series" / "Looney Tunes" / "Saison 1934"
+    season_dir.mkdir(parents=True)
+    conn.execute(
+        "INSERT INTO disk (uuid, label, mount_path, last_seen_at, is_mounted, unreachable_strikes) "
+        "VALUES ('uuid-year', 'YearDisk', ?, ?, 1, 0)",
+        (str(mount), now),
+    )
+    disk_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        "INSERT INTO media_item (kind, title, title_sort, category_id, date_created, date_modified) "
+        "VALUES ('show', 'Looney Tunes', 'Looney Tunes', 'tv_shows_animation', ?, ?)",
+        (now, now),
+    )
+    item_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute("INSERT INTO season (item_id, number) VALUES (?, 1934)", (item_id,))
+    conn.execute("INSERT INTO media_release (item_id) VALUES (?)", (item_id,))
+    release_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        "INSERT INTO path (disk_id, rel_path, dir_mtime_ns) VALUES (?, 'series/Looney Tunes/Saison 1934', 1)",
+        (disk_id,),
+    )
+    path_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    for fname in ("S1934E06 - Beauty and the Beast.mkv", "S1934E07 - The Hare.mkv"):
+        (season_dir / fname).write_bytes(b"year season content")
+        conn.execute(
+            "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, "
+            "oshash, scan_generation, last_verified_at) VALUES (?, ?, ?, 100, 1, NULL, 1, ?)",
+            (release_id, path_id, fname, now),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _file_bindings(db_path: Path) -> list[tuple[str, int | None, int | None, int | None]]:
+    """Return ``(filename, release item_id, season number, episode number)`` for every file."""
+    conn = sqlite3.connect(str(db_path))
+    rows = conn.execute(
+        "SELECT mf.filename, mr.item_id, s.number, e.number FROM media_file mf "
+        "JOIN media_release mr ON mr.id = mf.release_id "
+        "LEFT JOIN episode e ON e.id = mr.episode_id LEFT JOIN season s ON s.id = e.season_id "
+        "ORDER BY mf.filename"
+    ).fetchall()
+    conn.close()
+    return rows
+
+
+def test_relink_rebind_dry_run_lists_show_and_writes_nothing(tmp_path, test_config) -> None:
+    """Dry-run names the show, its files and the episodes it would create, and writes nothing.
+
+    Staging rehearsal (2026-12-22): Looney Tunes' ``S1934E06`` files sat on the show's
+    item-level release, and the incomplete list read 0/1076 while the files were indexed.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    mount = tmp_path / "mount"
+    mount.mkdir()
+    _seed_year_season_files_on_item_release(db_path, mount)
+    before = _file_bindings(db_path)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-relink", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert "Looney Tunes: files=2, episodes_created=2" in result.output, result.output
+    assert "rebound=2" in result.output, result.output
+    assert _file_bindings(db_path) == before
+
+
+def test_relink_rebind_apply_binds_episodes_and_is_idempotent(tmp_path, test_config) -> None:
+    """--apply binds each year-season file to its episode; a second --apply changes nothing."""
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    mount = tmp_path / "mount"
+    mount.mkdir()
+    _seed_year_season_files_on_item_release(db_path, mount)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        first = run_cli(["library-relink", "--apply"])
+        after_first = _file_bindings(db_path)
+        second = run_cli(["library-relink", "--apply"])
+
+    assert first.exit_code == 0 and second.exit_code == 0, first.output + second.output
+    assert after_first == [
+        ("S1934E06 - Beauty and the Beast.mkv", None, 1934, 6),
+        ("S1934E07 - The Hare.mkv", None, 1934, 7),
+    ]
+    assert "rebound=0" in second.output, second.output
+    assert "Looney Tunes:" not in second.output, second.output
+    assert _file_bindings(db_path) == after_first

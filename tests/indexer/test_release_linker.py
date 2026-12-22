@@ -434,6 +434,34 @@ def test_link_file_to_release_tv_episode(conn: sqlite3.Connection) -> None:
     assert season_row == (item_id, 2)
 
 
+def test_link_file_to_release_year_numbered_season(conn: sqlite3.Connection) -> None:
+    """A year-numbered season file (``Saison 1934/S1934E06``) binds to its episode.
+
+    Staging rehearsal (2026-12-22): Looney Tunes, Tom et Jerry and the Disney shorts
+    number their seasons by year; the two-digit season of the marker regex missed
+    ``S1934E06``, every file fell back to an item-level release and the incomplete list
+    read 0/1076 while the files were indexed.
+    """
+    item_id = _seed_show(conn, title="Looney Tunes", dispatch_path="/Volumes/D/series/Looney Tunes")
+    path = "/Volumes/D/series/Looney Tunes/Saison 1934/S1934E06 - Beauty and the Beast.mkv"
+    file_id = _seed_disk_and_file(
+        conn,
+        mount_path="/Volumes/D",
+        rel_path="series/Looney Tunes/Saison 1934",
+        filename="S1934E06 - Beauty and the Beast.mkv",
+    )
+
+    release_id = link_file_to_release(conn, file_id, path)
+
+    release_row = conn.execute("SELECT item_id, episode_id FROM media_release WHERE id = ?", (release_id,)).fetchone()
+    assert release_row[0] is None
+    episode_row = conn.execute(
+        "SELECT s.item_id, s.number, e.number FROM episode e JOIN season s ON s.id = e.season_id WHERE e.id = ?",
+        (release_row[1],),
+    ).fetchone()
+    assert episode_row == (item_id, 1934, 6)
+
+
 def test_link_file_to_release_idempotent(conn: sqlite3.Connection) -> None:
     """Re-linking the same file returns the same release without duplicates."""
     _seed_show(conn, title="H (1998)", dispatch_path="/Volumes/D/series/H (1998)")

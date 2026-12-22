@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 
@@ -15,6 +16,9 @@ from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.i18n import t, t_code
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    import sqlite3
 
 log = get_logger("cli")
 
@@ -344,6 +348,70 @@ def library_ghost_audit(
         raise typer.Exit(1)
 
 
+def _rebind_item_level_episode_files(
+    conn: sqlite3.Connection, disks: dict[int, Path]
+) -> tuple[list[tuple[str, int, int]], int]:
+    """Re-link the show files held on an item-level release that now read as episodes.
+
+    A file inside a season directory whose name the episode marker parser reads
+    belongs to an episode release; one still on its show's item-level release was
+    linked while the parser could not read it (four-digit seasons, « S1934E06 »).
+    Each is replayed through :func:`link_file_to_release`, which writes in the open
+    transaction. A file whose replay stays item-level is left as it was and not
+    counted, so a second run reports nothing.
+
+    Args:
+        conn: Library connection inside the command's ``BEGIN IMMEDIATE``.
+        disks: Mount path of every mounted disk, by disk id.
+
+    Returns:
+        ``([(show title, files rebound, episode rows created), ...], errors)``, one
+        entry per show with at least one file rebound, in title order.
+    """
+    from personalscraper.indexer.release_linker import link_file_to_release, parse_episode_span  # noqa: PLC0415
+    from personalscraper.naming_patterns import season_number_from_dir  # noqa: PLC0415
+
+    rows = conn.execute(
+        """
+        SELECT mf.id, mf.filename, p.disk_id, p.rel_path, mi.id, mi.title
+        FROM media_file mf
+        JOIN path p ON p.id = mf.path_id
+        JOIN media_release mr ON mr.id = mf.release_id
+        JOIN media_item mi ON mi.id = mr.item_id
+        WHERE mi.kind = 'show' AND mf.deleted_at IS NULL
+        """,
+    ).fetchall()
+    episodes_of_item = "SELECT COUNT(*) FROM episode e JOIN season s ON s.id = e.season_id WHERE s.item_id = ?"
+    counts: dict[int, list[int]] = {}  # item id → [files rebound, episodes before]
+    titles: dict[int, str] = {}
+    errors = 0
+    for mf_id, filename, disk_id, rel_path, item_id, title in rows:
+        mount = disks.get(disk_id)
+        if mount is None or season_number_from_dir(Path(rel_path).name) is None or parse_episode_span(filename) is None:
+            continue
+        if item_id not in counts:
+            counts[item_id] = [0, conn.execute(episodes_of_item, (item_id,)).fetchone()[0]]
+            titles[item_id] = title
+        abs_path = mount / rel_path / filename
+        try:
+            release_id = link_file_to_release(conn, mf_id, str(abs_path))
+        except Exception as exc:  # noqa: BLE001
+            errors += 1
+            log.warning("library_relink_rebind_failed", file_id=mf_id, path=str(abs_path), error=str(exc))
+            continue
+        if release_id is None:
+            continue
+        bound = conn.execute("SELECT episode_id FROM media_release WHERE id = ?", (release_id,)).fetchone()
+        if bound is not None and bound[0] is not None:
+            counts[item_id][0] += 1
+    shows = [
+        (titles[item_id], files, conn.execute(episodes_of_item, (item_id,)).fetchone()[0] - before)
+        for item_id, (files, before) in counts.items()
+        if files
+    ]
+    return sorted(shows), errors
+
+
 @app.command("library-relink", help=t("cli_library.audit.relink_command_help"))
 @handle_cli_errors
 def library_relink(
@@ -366,6 +434,11 @@ def library_relink(
     enrich pass uses, so this is a self-healing recovery for files that
     were inserted before their item was dispatched (cold Stage A) or
     after a release_linker bug left the link behind.
+
+    It also re-links the show files a season directory holds that sit on the
+    show's item-level release while their name now reads as an episode
+    (« Saison 1934/S1934E06 »), and prints one line per show: the files it
+    rebinds and the episode rows it creates.
 
     Output is the count of (linked, unmatched, errored) files. Use
     ``--apply`` to commit; ``--dry-run`` or the default no-flag mode
@@ -470,6 +543,15 @@ def library_relink(
                 errors += 1
                 log.warning("library_relink_span_repair_failed", file_id=mf_id, path=str(abs_path), error=str(exc))
 
+        # Pass 3 — episode rebind: a show file the marker parser could not read when it
+        # was linked (a year-numbered season, « Saison 1934/S1934E06 ») sits on the show's
+        # item-level release; passes 1 and 2 never revisit it.
+        rebound_shows, rebind_errors = _rebind_item_level_episode_files(conn, disks)
+        errors += rebind_errors
+        for title, files, episodes in rebound_shows:
+            console.print(t("cli_library.audit.relink_rebound_show", title=title, files=files, episodes=episodes))
+        rebound = sum(files for _title, files, _episodes in rebound_shows)
+
         if apply:
             conn.commit()
             console.print(
@@ -479,6 +561,7 @@ def library_relink(
                     linked=linked,
                     unmatched=unmatched,
                     span_repaired=span_repaired,
+                    rebound=rebound,
                     errors=errors,
                 ),
             )
@@ -491,6 +574,7 @@ def library_relink(
                     linked=linked,
                     unmatched=unmatched,
                     span_repaired=span_repaired,
+                    rebound=rebound,
                     errors=errors,
                 ),
             )

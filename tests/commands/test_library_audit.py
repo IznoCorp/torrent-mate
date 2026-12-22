@@ -331,8 +331,10 @@ class TestLibraryRelink:
         )
         # Pass 2 (span repair) joins media_release — the fake schema needs it.
         conn.execute(
-            "CREATE TABLE media_release (id INTEGER, episode_id INTEGER, episode_end_id INTEGER)",
+            "CREATE TABLE media_release (id INTEGER, item_id INTEGER, episode_id INTEGER, episode_end_id INTEGER)",
         )
+        # Pass 3 (episode rebind) joins media_item.
+        conn.execute("CREATE TABLE media_item (id INTEGER, kind TEXT, title TEXT)")
         for mf_id, filename, disk_id, rel_path in rows_orphans:
             conn.execute(
                 "INSERT INTO path (id, disk_id, rel_path) VALUES (?, ?, ?)",
