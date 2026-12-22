@@ -234,9 +234,16 @@ export const footRow = cva(
  * label whole and the touch floor, at its label's width: an action button fills
  * its row by default, and filling this one left the line no width at all. The
  * line takes what remains and wraps there — cut, it hid who asked (§ 12).
+ *
+ * A FOOT TOO LONG FOR THE ROW TAKES ITS OWN LINE: « Ouvrir le profil de qualité → » is wider than the room a
+ * 320 px card leaves beside its origin line, and cut at the card's edge (`responsive.py`, `acq-search-filtered-todo`).
+ * The row wraps, the origin line keeps the first line whole and the foot stands under it at the right, where it
+ * stands beside the line on a wider card. It never exceeds the row, so a label wider than the card wraps inside
+ * it, balanced over its lines (never the arrow alone on the second).
  */
 export const originRow = cva(
-  "flex items-center gap-4 mt-4 [&>button]:mt-0 [&>button]:flex-none [&>button]:w-auto " +
+  "flex flex-wrap items-center gap-4 mt-4 [&>button]:mt-0 [&>button]:flex-none [&>button]:w-auto " +
+  "[&>button]:ml-auto [&>button]:max-w-full [&>button]:[text-wrap:balance] " +
   "[&>button]:min-h-[44px] [&>span]:min-w-0 [&>span]:flex-1",
 );
 
