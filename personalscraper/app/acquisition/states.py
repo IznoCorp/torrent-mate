@@ -233,6 +233,60 @@ def governing_facts_by_episode(
     return {key: select_wanted_facts(substitute_absorbed_facts(rows, season_facts)) for key, rows in grouped.items()}
 
 
+#: One season ``wanted`` row with its season number: ``(id, season, status, last_search_outcome, last_search_found)``.
+SeasonNumberedRow = tuple[int, int, str | None, str | None, int | None]
+
+
+def governing_facts_by_season(season_rows: Iterable[SeasonNumberedRow]) -> dict[int, WantedFacts]:
+    """Return, per season, the facts of the season ``wanted`` row that SPEAKS for its episodes.
+
+    A season row reaches the episodes of its season even when no episode row is
+    ``absorbed``-linked to it: the engine holds a season ask as ONE row and writes episode
+    rows only when it absorbs some. Reading those episodes as « never searched » while their
+    season was searched seven times is the lie this seam ends (the Dick Van Dyke Show, 2026-12-22).
+
+    Two rules, both of them the episode's own:
+
+    * the row is selected by :func:`select_wanted_facts` (open rows only, highest id wins);
+    * it speaks only with a VERDICT (``last_search_outcome`` set): a season row never searched
+      knows nothing, so its episodes keep reading « never searched ».
+
+    Args:
+        season_rows: Every ``kind='season'`` row of ONE follow, any order.
+
+    Returns:
+        ``season`` → its governing :data:`WantedFacts`; a season with no speaking row is absent.
+    """
+    grouped: dict[int, list[tuple[int, str | None, str | None, int | None]]] = {}
+    for row_id, season, status, outcome, found in season_rows:
+        grouped.setdefault(season, []).append((row_id, status, outcome, found))
+    spoken = {season: select_wanted_facts(rows) for season, rows in grouped.items()}
+    return {season: facts for season, facts in spoken.items() if facts[1] is not None}
+
+
+def facts_of_episode(
+    episode_facts: Mapping[tuple[int, int], WantedFacts],
+    season_facts: Mapping[int, WantedFacts],
+    season: int,
+    episode: int,
+) -> WantedFacts:
+    """Return the facts that govern ONE episode: its own row's, else its season row's.
+
+    Args:
+        episode_facts: :func:`governing_facts_by_episode`'s answer.
+        season_facts: :func:`governing_facts_by_season`'s answer.
+        season: The episode's season.
+        episode: The episode's number.
+
+    Returns:
+        The episode's governing facts; :data:`NO_WANTED_FACTS` when neither row speaks.
+    """
+    own = episode_facts.get((season, episode), NO_WANTED_FACTS)
+    if own != NO_WANTED_FACTS:
+        return own
+    return season_facts.get(season, NO_WANTED_FACTS)
+
+
 def substitute_absorbed_facts(
     rows: Iterable[tuple[int, str | None, str | None, int | None, int | None]],
     season_facts: Mapping[int, WantedFacts],
@@ -502,7 +556,9 @@ __all__ = [
     "WantedFacts",
     "series_has_ended",
     "derive_episode_state",
+    "facts_of_episode",
     "governing_facts_by_episode",
+    "governing_facts_by_season",
     "substitute_absorbed_facts",
     "derive_follow_status",
     "derive_movie_status",

@@ -24,10 +24,11 @@ from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, F
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.refusals import refuse_ambiguous, refuse_not_found
 from personalscraper.app.acquisition.states import (
-    NO_WANTED_FACTS,
     EpisodeState,
     derive_episode_state,
+    facts_of_episode,
     governing_facts_by_episode,
+    governing_facts_by_season,
 )
 from personalscraper.logger import get_logger
 
@@ -208,18 +209,23 @@ def episode_states(
             for r in store.wanted.list_for_followed(row.id, kind="episode")
             if r.season is not None and r.episode is not None
         ]
-        season_rows = [
-            (r.id or 0, r.status, r.last_search_outcome, r.last_search_found)
-            for r in store.wanted.list_for_followed(row.id, kind="season")
-        ]
+        season_wanted = store.wanted.list_for_followed(row.id, kind="season")
+        season_rows = [(r.id or 0, r.status, r.last_search_outcome, r.last_search_found) for r in season_wanted]
         facts = governing_facts_by_episode(episode_rows, season_rows)
+        # A season row speaks for the episodes no row of their own carries, absorbed-linked or not.
+        season_facts = governing_facts_by_season(
+            (r.id or 0, r.season, r.status, r.last_search_outcome, r.last_search_found)
+            for r in season_wanted
+            if r.season is not None
+        )
     except Exception:  # fail-soft: an unreadable queue reads as « never searched »
         log.warning("app.acquisition.completeness_queue_unreadable", followed_id=row.id, exc_info=True)
         facts = {}
+        season_facts = {}
     owned = ownership.owned_pairs(row.media_ref)
     episodes: list[EpisodeCompleteness] = []
     for (season, number), one in sorted(unique.items()):
-        status, outcome, found = facts.get((season, number), NO_WANTED_FACTS)
+        status, outcome, found = facts_of_episode(facts, season_facts, season, number)
         episodes.append(
             EpisodeCompleteness(
                 season=season,
