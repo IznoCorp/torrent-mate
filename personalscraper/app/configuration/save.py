@@ -56,7 +56,7 @@ from personalscraper.app.configuration.files import (
 from personalscraper.app.errors import AppNotFound, AppValidationError, RefusalCode
 from personalscraper.app.trackers.activation import TrackerActivation
 from personalscraper.app.trackers.health import TrackerHealth
-from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
+from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo, first_committed_text
 from personalscraper.conf.isolation import EnvironmentIsolationError
 from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5, holds
 from personalscraper.conf.loader import (
@@ -692,8 +692,9 @@ class ConfigurationSave:
     def _is_ours(self, target: _Target, values: Mapping[str, Any], segments: list[str]) -> bool:
         """Whether a key came into the file by a save, so that putting it back may take it out.
 
-        A key every kept earlier version of the file lacks was written by a save; a key one of them
-        holds, or a file with no earlier version, was written by hand and stays written.
+        A key some earlier version of the file lacks was written since: by a save. The versions
+        read are the kept backups and the file's first commit, which outlives them. A key every
+        one holds, or a file with no earlier version, was written by hand and stays written.
 
         Args:
             target: The file.
@@ -701,18 +702,19 @@ class ConfigurationSave:
             segments: The key's segments.
 
         Returns:
-            True when the key is absent now, or absent from every kept earlier version of the file.
+            True when the key is absent now, or absent from an earlier version of the file.
         """
         if not _has(values, segments):
             return True
-        earlier = sorted((self._config_dir / BACKUPS_DIR).glob(f"{target.path.name}.*.json5"))
-        for backup in earlier:
-            try:
-                if _has(load_json5_file(backup), segments):
-                    return False
-            except (ConfigValidationError, OSError, ValueError):
-                return False
-        return bool(earlier)
+        for backup in sorted((self._config_dir / BACKUPS_DIR).glob(f"{target.path.name}.*.json5")):
+            with contextlib.suppress(ConfigValidationError, OSError, ValueError):
+                if not _has(load_json5_file(backup), segments):
+                    return True
+        first = first_committed_text(self._config_dir, target.path.name)
+        if first is not None:
+            with contextlib.suppress(ValueError):
+                return not _has(json5.loads(first), segments)
+        return False
 
     @staticmethod
     def _refuse_password(candidate: Mapping[str, Any]) -> None:

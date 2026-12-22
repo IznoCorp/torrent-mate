@@ -131,6 +131,31 @@ def ensure_config_repo(config_dir: Path) -> bool:
         return False
 
 
+def first_committed_text(config_dir: Path, name: str) -> str | None:
+    """Read a file as its first commit in *config_dir* made it.
+
+    Args:
+        config_dir: Path to the git working tree.
+        name: The file, relative to *config_dir*.
+
+    Returns:
+        Its text; ``None`` when *config_dir* is no repository of its own, or the file was never committed.
+    """
+    # Never an ancestor's repository: only the directory's own history tells.
+    if not (config_dir / ".git").is_dir():
+        return None
+    try:
+        added = _run_git(config_dir, "log", "--diff-filter=A", "--format=%H", "--", name)
+        revisions = added.stdout.split()
+        if added.returncode != 0 or not revisions:
+            return None
+        # Newest first: the last is the oldest.
+        shown = _run_git(config_dir, "show", f"{revisions[-1]}:{name}")
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return shown.stdout if shown.returncode == 0 else None
+
+
 def commit_config_dir(config_dir: Path, message: str, paths: Sequence[str] | None = None) -> bool:
     """Commit the changes of *config_dir* with the given *message*.
 
