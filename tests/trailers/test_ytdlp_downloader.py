@@ -486,6 +486,39 @@ class TestPartialFileCleanup:
         assert not output_file.exists()
 
 
+class TestEmptyTrailersFolderCleanup:
+    """A failed download must not leave the empty ``Trailers`` folder yt-dlp created."""
+
+    def test_failed_download_removes_the_empty_trailers_folder(
+        self, downloader: YtdlpDownloader, tmp_path: Path
+    ) -> None:
+        """yt-dlp creates ``Trailers/`` before it fails: the dir is removed with the partials.
+
+        An empty ``Trailers`` folder left in a staged show makes verify block the dispatch
+        (``no_empty_dirs``), and the pipeline's verify step does not fix.
+        """
+        show = tmp_path / "Show"
+        trailers = show / "Trailers"
+        output_file = trailers / "Show.mp4"
+
+        def fake_download(opts: dict) -> MagicMock:  # type: ignore[type-arg]
+            def fail(urls: list[str]) -> None:
+                trailers.mkdir(parents=True)  # what yt-dlp does before it writes
+                (trailers / "Show.part").write_bytes(b"partial data")
+                raise Exception("Connection reset by peer")
+
+            mock = _make_mock_ydl()
+            mock.download.side_effect = fail
+            return mock
+
+        with patch("yt_dlp.YoutubeDL", side_effect=fake_download):
+            result = downloader.download("https://www.youtube.com/watch?v=test", output_file)
+
+        assert result.status == DownloadStatus.YTDLP_ERROR
+        assert show.is_dir()
+        assert not trailers.exists(), "the empty Trailers folder was left behind"
+
+
 class TestRetryTransportErrorClassification:
     """I3 — retry-without-cookies path re-classifies exceptions correctly."""
 

@@ -127,7 +127,7 @@ area. `--no-post-maintenance` skips the index maintenance that follows a move.
 `verify/` judges each staged folder before dispatch. Its checks are registered in a `CheckRegistry`
 (`verify/checks/registry.py`) keyed by stage and name, run in the explicit order of its `_ORDER` table, and each returns
 `CheckResult`s of severity `ERROR` (blocks the folder) or `WARNING`. Two stages exist: `STAGING` (the enforce step,
-post-sort, pre-scrape, read-only) and `DISPATCH` (the verify step, post-scrape, which may fix or block).
+post-sort, pre-scrape, read-only) and `DISPATCH` (the verify step, post-scrape, which only blocks: the pipeline runs it with `fix=False`).
 
 - Movie `nfo_ids`: both a TMDB and an IMDB id are required for a pass. One missing is a WARNING (the check fails and does
   not block); both missing is an ERROR (blocks).

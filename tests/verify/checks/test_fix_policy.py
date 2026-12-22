@@ -1,7 +1,8 @@
-"""Pins the unified verify fix policy.
+"""Pins the verify fix policy of a ``Verifier`` built with ``fix=True``.
 
-Verify now auto-fixes no_empty_dirs + ntfs_safe_names in the pipeline
-(not just dir_naming).
+A fixing ``Verifier`` repairs dir_naming, no_empty_dirs and ntfs_safe_names. The
+pipeline's verify step and the tunnels' dispatch rung pass ``fix=False`` (since
+259799fac), so there an empty directory blocks the folder instead of being removed.
 """
 
 import xml.etree.ElementTree as ET
@@ -30,7 +31,7 @@ def _valid_movie(d: Path) -> None:
 
 
 def test_verify_pipeline_fixes_empty_dirs(tmp_path, test_config):
-    """Verify pipeline now auto-fixes no_empty_dirs (Phase 7 behavior)."""
+    """A fixing Verifier (``fix=True``, the standalone verify) removes empty dirs."""
     d = tmp_path / "M (2020)"
     d.mkdir()
     _valid_movie(d)
@@ -42,7 +43,7 @@ def test_verify_pipeline_fixes_empty_dirs(tmp_path, test_config):
 
 
 def test_verify_pipeline_fixes_ntfs_names(tmp_path, test_config):
-    """Verify pipeline now auto-fixes ntfs_safe_names (Phase 7 behavior)."""
+    """A fixing Verifier (``fix=True``, the standalone verify) renames NTFS-illegal files."""
     d = tmp_path / "M (2020)"
     d.mkdir()
     _valid_movie(d)
