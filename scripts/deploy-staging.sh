@@ -18,7 +18,12 @@
 #
 # Run this INSIDE the staging clone with the staging venv (TM_STAGING_VENV).
 #
-# Usage:  ./scripts/deploy-staging.sh
+# The deploy then ends RED unless every app ecosystem.config.js declares for the preprod (the
+# supervisor first) is online in PM2 from this clone: jobs left off by an unmet precondition, or a
+# supervisor that is stopped, make a deploy that did not finish.
+#
+# Usage:  ./scripts/deploy-staging.sh [--first-run]
+#   --first-run      the preprod's first deploy: the check that every app is online is SKIPPED, and said.
 #   TM_HEALTH_TRIES  health route tries, 2 s apart (default 15).
 #   The supervisor's waits: see scripts/start-preprod.sh.
 #
@@ -34,6 +39,14 @@ PORT=8711
 HEALTH_URL="http://127.0.0.1:${PORT}/api/v1/health"
 
 fail() { printf '\n❌ STAGING DEPLOYMENT REFUSED: %s\n' "$*" >&2; exit 1; }
+
+first_run=false
+for arg in "$@"; do
+  case "$arg" in
+    --first-run) first_run=true ;;
+    *) fail "unknown argument '$arg' (usage: deploy-staging.sh [--first-run])." ;;
+  esac
+done
 
 # ── Guard 1: only ever serve committed code (dirty tree refused) ──────────────
 if [ -n "$(git status --porcelain)" ]; then
@@ -91,6 +104,16 @@ done
 if [ "$served" != "$stamp" ]; then
   printf '\n❌ staging deployed: %s — but %s answers buildCommit="%s".\n   Check: pm2 logs torrentmate-web-staging\n' \
     "$stamp" "$HEALTH_URL" "$served" >&2
+  failed=true
+fi
+
+# ── Last word: every app the ecosystem declares for the preprod is online from this clone ──
+# The supervisor first. Only a first run, by its explicit flag, is excused.
+if $first_run; then
+  printf 'ℹ --first-run: the check that every app of ecosystem.config.js is online from this clone is SKIPPED.\n'
+elif ! "$VENV/bin/python" scripts/supervisor_watch.py online staging "$REPO"; then
+  printf '\n❌ staging deployed: %s — but an app ecosystem.config.js declares for the preprod is not online from %s.\n   Check: pm2 list\n' \
+    "$stamp" "$REPO" >&2
   failed=true
 fi
 

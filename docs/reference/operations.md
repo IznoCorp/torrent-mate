@@ -56,7 +56,7 @@ Rules that make the separation real:
 | --- | --- | --- |
 | `torrentmate-app` (prod), `torrentmate-web-staging` (preprod) | `personalscraper web --port <8710 or 8711> --interface <the published build>` | v1's API under `/api/v1` and the application behind its session. Binds the loopback address. `kill_timeout` 30 s. |
 | `torrentmate-supervisor` (prod), `personalscraper-preprod-watch` (preprod) | `personalscraper supervise` | The one process that starts runs, tunnels, acquisitions and scheduled jobs, and the watcher's poll. `treekill: false`, `restart_delay` 5 s, `max_restarts` 10, `stop_exit_codes: [78]`. |
-| `torrentmate-autodeploy` | `scripts/autodeploy-poll.sh`, from the prod clone | Polls origin every 60 s and redeploys a clone whose branch advanced. |
+| `torrentmate-autodeploy` | `scripts/autodeploy-poll.sh`, from the prod clone | Polls origin every 60 s and redeploys a clone whose branch advanced. It never restarts itself: no deploy touches it, so a change to `scripts/autodeploy-poll.sh` needs a hand `pm2 restart torrentmate-autodeploy`. |
 
 Details that matter when operating them:
 
@@ -175,6 +175,14 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
    stays stopped, with a line saying how to start it. The preprod's script, through `scripts/start-preprod.sh`, starts the
    supervisor only when `scripts/preprod_preconditions.py` finds the preprod set up: overlay and secrets file present, the
    overlay loads in `staging`, and every root is marked and mounted. Anything missing is printed and the jobs stay off.
+
+7. **The last check: every app is online from this clone.** `scripts/supervisor_watch.py online <environment> <clone>` reads
+   the clone's `ecosystem.config.js` for the apps that name the environment (`PERSONALSCRAPER_ENV`), the supervisor first and
+   then the web, and asks PM2 (`pm2 jlist`) that each is `online` with this clone as its `pm_cwd`. One that is not (stopped,
+   errored, not held, running from another folder) ends the deploy **red**, naming it. So a supervisor left stopped, or the
+   preprod's jobs left off by an unmet precondition, is a failed deploy, not a warning. The switchover's first deploy, before
+   step D12 has started the supervisor, is the only exception: `scripts/deploy.sh --first-run` (and
+   `scripts/deploy-staging.sh --first-run`) skips the check and prints that it did. The poller never passes the flag.
 
 A deploy that fails a check says `Deployed (prod): <sha> — but ...` and exits non-zero; read `pm2 logs <app>` first.
 

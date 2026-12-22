@@ -51,7 +51,8 @@ exit 0
 #: `pm2`: holds the supervisor under the pid the state file holds (4242 before any start). Its start
 #: gives it a new one and, unless the test says it does not come back, hands that process the lease,
 #: and notes how many works were running then. The web's start may, later, end the work in progress,
-#: or stop the supervisor and take its lease away.
+#: or stop the supervisor and take its lease away. Its listing holds the environment's web too, online
+#: from the clone unless the test says otherwise.
 _PM2 = """#!@PYTHON@
 import json, os, sqlite3, subprocess, sys, time
 from pathlib import Path
@@ -77,7 +78,11 @@ if sys.argv[1] == "jlist":
     if state.with_suffix(".stopped").exists():
         status = "stopped"
     pm2_env = {"status": status, "pm_cwd": os.environ["TM_SUPERVISOR_CWD"], "env": {}}
-    print(json.dumps([{"name": supervisor, "pid": pid if status == "online" else 0, "pm2_env": pm2_env}]))
+    web_env = dict(pm2_env, status=os.environ.get("TM_WEB_STATUS", "online"))
+    print(json.dumps([
+        {"name": os.environ["TM_WEB_APP"], "pid": 5151, "pm2_env": web_env},
+        {"name": supervisor, "pid": pid if status == "online" else 0, "pm2_env": pm2_env},
+    ]))
 elif sys.argv[1] == "startOrRestart":
     only = sys.argv[sys.argv.index("--only") + 1].split(",")
     if os.environ["TM_WEB_APP"] in only and os.environ.get("TM_WORK_ENDS"):
@@ -233,11 +238,12 @@ class Deploy:
             ["git", *args], cwd=cwd, env=self.env, check=True, capture_output=True, text=True
         ).stdout.strip()
 
-    def run(self, script: str, *, serves: str, **extra: str) -> subprocess.CompletedProcess[str]:
+    def run(self, script: str, *flags: str, serves: str, **extra: str) -> subprocess.CompletedProcess[str]:
         """Run a deploy script.
 
         Args:
             script: `deploy.sh` or `deploy-staging.sh`.
+            *flags: The script's arguments.
             serves: The commit the stand-in health route answers.
             **extra: Variables added to the run.
 
@@ -246,7 +252,7 @@ class Deploy:
         """
         self.served.write_text(serves, encoding="utf-8")
         return subprocess.run(
-            ["bash", str(self.clone / "scripts" / script)],
+            ["bash", str(self.clone / "scripts" / script), *flags],
             cwd=self.clone,
             env={**self.env, **extra},
             capture_output=True,
@@ -383,7 +389,7 @@ def test_the_prod_deploy_starts_no_supervisor_pm2_is_not_running_from_this_clone
         prod: Production's layout.
         held: What PM2 holds of the supervisor.
     """
-    done = prod.run("deploy.sh", serves=prod.sha, **held)
+    done = prod.run("deploy.sh", "--first-run", serves=prod.sha, **held)
     assert done.returncode == 0, done.stdout + done.stderr
     assert prod.started() == ["torrentmate-app"]
     assert "D12" in done.stdout, done.stdout + done.stderr
@@ -393,12 +399,56 @@ def test_the_prod_deploy_starts_no_supervisor_pm2_is_not_running_from_this_clone
 def test_a_supervisor_stopped_during_the_wait_is_not_started_again(prod: Deploy) -> None:
     """A stop made while the deploy waits (a way back) ends the wait: nothing starts it again."""
     prod.work_in_progress()
-    done = prod.run("deploy.sh", serves=prod.sha, TM_STOPPED_AFTER="3", TM_SUPERVISOR_IDLE_WAIT="20")
+    done = prod.run("deploy.sh", "--first-run", serves=prod.sha, TM_STOPPED_AFTER="3", TM_SUPERVISOR_IDLE_WAIT="20")
     assert done.returncode == 0, done.stdout + done.stderr
     assert prod.started() == ["torrentmate-app"]
     assert "D12" in done.stdout, done.stdout + done.stderr
     assert "holds its lease" not in done.stdout
     assert "still running" not in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("held", "named"),
+    [
+        ({"TM_NOT_HELD": "1"}, "torrentmate-supervisor"),  # before the day's step D12
+        ({"TM_SUPERVISOR_STATUS": "stopped"}, "torrentmate-supervisor"),  # after a way back
+        ({"TM_SUPERVISOR_STATUS": "errored"}, "torrentmate-supervisor"),
+        ({"TM_SUPERVISOR_CWD": "/"}, "torrentmate-supervisor"),  # running from another folder than v1's clone
+        ({"TM_WEB_STATUS": "errored"}, "torrentmate-app"),  # every other long-lived app is held too
+    ],
+)
+def test_the_prod_deploy_ends_red_naming_an_app_that_is_not_online_from_this_clone(
+    prod: Deploy, held: dict[str, str], named: str
+) -> None:
+    """An app the ecosystem declares for prod and PM2 does not keep online from the clone: red, no green line.
+
+    Args:
+        prod: Production's layout.
+        held: What PM2 holds.
+        named: The app the deploy must name.
+    """
+    done = prod.run("deploy.sh", serves=prod.sha, **held)
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert f"{named}:" in done.stderr, done.stderr
+    assert "✅" not in done.stdout
+
+
+def test_the_cutovers_first_run_skips_the_check_and_says_so(prod: Deploy) -> None:
+    """Only the explicit flag skips it, and the deploy prints that it did."""
+    done = prod.run("deploy.sh", "--first-run", serves=prod.sha, TM_NOT_HELD="1")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "--first-run" in done.stdout and "SKIPPED" in done.stdout, done.stdout
+
+
+def test_the_staging_deploy_ends_red_when_the_preprod_jobs_are_not_started(preprod: Deploy) -> None:
+    """A preprod whose preconditions fail starts no supervisor: that is a red deploy, not a warning."""
+    (preprod.clone / "scripts" / "preprod_preconditions.py").write_text("raise SystemExit('a root is missing')\n")
+    preprod._git(preprod.clone, "commit", "-q", "-am", "a root is missing")
+    preprod._git(preprod.clone, "push", "-q", "origin", "staging")
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_NOT_HELD="1")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "personalscraper-preprod-watch:" in done.stderr, done.stderr
+    assert "✅" not in done.stdout
 
 
 def test_a_pm2_that_cannot_be_read_fails_the_deploy(prod: Deploy) -> None:

@@ -14,8 +14,12 @@
 # unless the health route answers the commit just deployed. The supervisor is restarted after,
 # between two works, only when PM2 already keeps it running from this clone, and the deploy fails
 # unless the new one holds its lease. A deploy never starts it: the switchover day's step D12 does.
+# The deploy then ends RED unless every app ecosystem.config.js declares for prod (the supervisor
+# first) is online in PM2 from this clone: a supervisor left stopped is a deploy that did not finish.
 #
-# Usage:  ./scripts/deploy.sh
+# Usage:  ./scripts/deploy.sh [--first-run]
+#   --first-run              the switchover's first deploy, before step D12 has started the
+#                            supervisor: the check that every app is online is SKIPPED, and said.
 #   TM_SUPERVISOR_IDLE_WAIT  seconds waited for the work in progress (default 1800).
 #   TM_SUPERVISOR_BACK_WAIT  seconds waited for the new supervisor (default 120).
 #   TM_HEALTH_TRIES          health route tries, 2 s apart (default 15).
@@ -36,6 +40,14 @@ WEB_APP="torrentmate-app"
 SUPERVISOR_APP="torrentmate-supervisor"
 
 fail() { printf '\n❌ DEPLOYMENT REFUSED: %s\n' "$*" >&2; exit 1; }
+
+first_run=false
+for arg in "$@"; do
+  case "$arg" in
+    --first-run) first_run=true ;;
+    *) fail "unknown argument '$arg' (usage: deploy.sh [--first-run])." ;;
+  esac
+done
 
 # ── Guard 0: production's overlay must exist if this clone's apps pin it ──────
 # A boot without it is a silent no-op (no stores, no state).
@@ -137,6 +149,16 @@ else
       "$local_sha" "$SUPERVISOR_APP" "$SUPERVISOR_APP" >&2
     failed=true
   fi
+fi
+
+# ── Last word: every app the ecosystem declares for prod is online from this clone ─
+# The supervisor first. Only the switchover's first run, by its explicit flag, is excused.
+if $first_run; then
+  printf 'ℹ --first-run: the check that every app of ecosystem.config.js is online from this clone is SKIPPED.\n'
+elif ! "$VENV/bin/python" scripts/supervisor_watch.py online prod "$REPO"; then
+  printf '\n❌ Deployed (prod): %s — but an app ecosystem.config.js declares for prod is not online from %s.\n   Check: pm2 list\n' \
+    "$local_sha" "$REPO" >&2
+  failed=true
 fi
 
 $failed && exit 1
