@@ -222,6 +222,28 @@ def _clean_structlog_contextvars() -> Iterator[None]:
     structlog.contextvars.clear_contextvars()
 
 
+@pytest.fixture(autouse=True)
+def _restore_cli_state() -> Iterator[None]:
+    """End every test with the CLI's process-wide ``state`` as it began.
+
+    The root callback of the app (``personalscraper.cli.main``) REPLACES ``state["console"]`` with a
+    fresh ``Console(quiet=...)`` and sets ``verbose``, ``quiet`` and ``format``, and nothing puts them
+    back. A test that runs the app with ``--quiet`` therefore leaves a muted console to every later
+    test of the same worker, and a test that reads what a command prints through ``capsys`` gets
+    ``''``: the refusal of a step under a supervisor failed so in CI, in whatever order xdist dealt
+    the tests. The dict is restored in place, since modules hold the object itself.
+
+    Yields:
+        None, with ``state`` restored after the test.
+    """
+    from personalscraper.cli_state import state
+
+    saved = dict(state)
+    yield
+    state.clear()
+    state.update(saved)
+
+
 #: The keys the configured processor chain adds to every event, which ``capture_logs`` never shows.
 _STRUCTLOG_FRAME = frozenset({"level", "logger", "timestamp"})
 
