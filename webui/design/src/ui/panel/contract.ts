@@ -121,8 +121,10 @@ export type PanelDescriptor = {
   identifier?: string;
   meta?: RichTextValue;
   puce?: [string, string] | null;
-  // `source` is the picture the producer's own data carries for the medium.
-  poster?: { t: string; k?: string; source?: string | null };
+  // `source` is the picture the producer's own data carries for the medium. `folder` is the
+  // word of a FOLDER nobody has identified: its card draws a folder and that word in the
+  // poster's place, and the panel draws the same instead of a picture it does not have.
+  poster?: { t: string; k?: string; source?: string | null; folder?: string };
   avatar?: string;
   // A block may be ABSENT and say so in place: a caller writes
   // `setting.note ? { type: "note", … } : null` inline rather than assembling

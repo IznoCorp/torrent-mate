@@ -28,7 +28,7 @@ import { PosterArtwork } from "../poster";
 import { Icon } from "../../ui/icon";
 import { Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
-import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, sheetPoster, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
+import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
   isCurrentPlace,
   refuseBlock,
@@ -60,7 +60,17 @@ function RichText({ value }: { value: RichTextValue | null | undefined }) {
 }
 
 // The panel head's poster: the picture the producer's data carries, or its fallback.
-function Poster({ poster }: { poster: { t: string; k?: string; source?: string | null } }) {
+function Poster({ poster }: { poster: NonNullable<PanelDescriptor["poster"]> }) {
+  const { icons } = useEngineDrawing();
+  // A FOLDER NOBODY IDENTIFIED is drawn as its card draws it, not as initials over a kind's icon.
+  if (poster.folder !== undefined) {
+    return (
+      <span className={sheetPosterFolder()} data-part="sheet/poster-folder">
+        <Icon paths={icons.folder} strokeWidth={1.6} />
+        <span className={cardFolderLabel()}>{poster.folder}</span>
+      </span>
+    );
+  }
   return <PosterArtwork artwork={posterArtwork(useEngineDrawing().icons, poster.source, poster.t, poster.k)} />;
 }
 

@@ -31,7 +31,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 // fallback below therefore fills every required field rather than leaving them
 // undefined, which is what the engine's object literal did in practice.
 import type { Follow, FollowSubject } from "./types";
-import { followFraction } from "./follow-vocabulary";
+import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
@@ -302,6 +302,6 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
       ? null
       : seasons.length
         ? `${held}/${aired}`
-        : (followFraction(follow) ?? "—"),
+        : (followFraction(follow) ?? UNKNOWN_FRACTION),
   };
 }

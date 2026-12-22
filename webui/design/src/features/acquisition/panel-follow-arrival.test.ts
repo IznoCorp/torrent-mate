@@ -125,3 +125,27 @@ describe("the panel left open while its journey closes", () => {
     expect(held.redraw).not.toHaveBeenCalled();
   });
 });
+
+describe("the head of the panel of a folder nobody identified (dev pass 2026-12-22, N3)", () => {
+  /** The descriptor the panel draws. */
+  function drawn() {
+    const descriptor = producerFor("follow")?.(SUBJECT, cache);
+    if (!descriptor) throw new Error("the follow panel has no descriptor");
+    return descriptor;
+  }
+
+  it("wears the folder its card wears, and prints no episode count it does not have", () => {
+    held.facts = unidentified();
+    const { poster, meta } = drawn();
+    expect(poster?.folder).toBe(i18next.t("surfaces.card.folder"));
+    expect(JSON.stringify(meta)).not.toContain("—");
+    expect(JSON.stringify(meta)).not.toContain(i18next.t("panels.follow.episodesSuffix").trim());
+  });
+
+  it("keeps the picture of an identified series, with its count", () => {
+    held.facts = { ...unidentified(), kindKnown: true, hasSheet: true, fraction: "6/8" };
+    const { poster, meta } = drawn();
+    expect(poster?.folder).toBeUndefined();
+    expect(JSON.stringify(meta)).toContain("6/8");
+  });
+});
