@@ -7,7 +7,9 @@ difference where it lies:
 - a missing key is added at the end of its object, a new item at the end of its list;
 - an object that loses a key, or a list whose items move or go, is replaced whole: its entries
   can no longer be matched with the comments between them. Those comments go with it and the
-  result names the value.
+  result names the value;
+- except a key the caller names as ``removed``, which loses its own lines and nothing else: that is
+  how a value put back to its default leaves the file as it was before it was set.
 
 What cannot be placed so is refused. The result is parsed again and compared with the intended
 values before it is answered.
@@ -16,7 +18,7 @@ values before it is answered.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -201,11 +203,13 @@ class _Writer:
         text: The text as it was.
         splices: Each ``(start, end, replacement)``; an insertion has ``start == end``.
         dropped: The dotted keys replaced whole whose old text held a comment.
+        removed: The keys, as paths from the root, that may be taken out of their object alone.
     """
 
     text: str
     splices: list[tuple[int, int, str]] = field(default_factory=list)
     dropped: list[str] = field(default_factory=list)
+    removed: frozenset[tuple[str, ...]] = frozenset()
 
     def place(self, node: _Node, held: Any, wanted: Any, path: tuple[str, ...]) -> None:
         """Write what differs between a value of the text and the intended one.
@@ -221,7 +225,19 @@ class _Writer:
         """
         if _same(held, wanted):
             return
-        if node.opener == "{" and isinstance(wanted, Mapping) and held.keys() <= wanted.keys():
+        if (
+            node.opener == "{"
+            and isinstance(wanted, Mapping)
+            and wanted.keys() < held.keys()
+            and all((*path, str(name)) in self.removed for name in held.keys() - wanted.keys())
+        ):
+            for name, entry in {entry.name: entry for entry in node.entries}.items():
+                if name in wanted:
+                    self.place(entry.node, held[name], wanted[name], (*path, str(name)))
+            for entry in node.entries:
+                if entry.name not in wanted:
+                    self.remove(entry, (*path, str(entry.name)))
+        elif node.opener == "{" and isinstance(wanted, Mapping) and held.keys() <= wanted.keys():
             # A key written twice holds its last value.
             for name, entry in {entry.name: entry for entry in node.entries}.items():
                 self.place(entry.node, held[name], wanted[name], (*path, str(name)))
@@ -238,6 +254,37 @@ class _Writer:
             self.splices.append((node.start, node.end, self.dump(wanted, indent)))
             if any(_STRING_OR_COMMENT.findall(was)):
                 self.dropped.append(".".join(path))
+
+    def remove(self, entry: _Entry, path: tuple[str, ...]) -> None:
+        """Take one member out of its object: its own lines, its comma and its trailing comment.
+
+        Args:
+            entry: The member.
+            path: Its keys from the root.
+        """
+        text = self.text
+        start, end = entry.start, entry.node.end
+        after = end
+        while after < len(text) and text[after] in " \t":
+            after += 1
+        if after < len(text) and text[after] == ",":
+            after += 1
+            while after < len(text) and text[after] in " \t":
+                after += 1
+        if text.startswith("//", after):
+            after = text.find("\n", after) if "\n" in text[after:] else len(text)
+            after = after if after == len(text) or text[after - 1] != "\r" else after - 1
+        own_lines = after >= len(text) or text[after] in "\r\n"
+        line_start = text.rfind("\n", 0, start) + 1
+        if own_lines and not text[line_start:start].strip(" \t"):
+            start = line_start
+            if text.startswith("\r\n", after):
+                after += 2
+            elif text.startswith("\n", after):
+                after += 1
+        self.splices.append((start, after, ""))
+        if any(_STRING_OR_COMMENT.findall(text[start:after])):
+            self.dropped.append(".".join(path))
 
     def append(self, node: _Node, added: list[tuple[str | None, Any]]) -> None:
         """Add entries at the end of an object or a list, in the shape it already has.
@@ -344,12 +391,14 @@ def holds(text: str, values: Mapping[str, Any]) -> bool:
     return _same(json5.loads(text), values)
 
 
-def edit_json5(text: str, values: Mapping[str, Any]) -> Json5Edit:
+def edit_json5(text: str, values: Mapping[str, Any], *, removed: Collection[tuple[str, ...]] = ()) -> Json5Edit:
     """Make a JSON5 object's text hold some values, changing no more than they ask.
 
     Args:
         text: The file's text.
         values: What the whole file should hold.
+        removed: The keys, as paths from the root, that ``values`` no longer holds and that go out
+            of their object alone; a key lost and not named here replaces its object whole.
 
     Returns:
         The edited text.
@@ -362,7 +411,7 @@ def edit_json5(text: str, values: Mapping[str, Any]) -> Json5Edit:
         held = json5.loads(text)
         if not isinstance(held, dict):
             raise Json5EditRefused("not_an_object")
-        writer = _Writer(text)
+        writer = _Writer(text, removed=frozenset(removed))
         writer.place(_scan(text, 0), held, values, ())
         result = writer.result()
         if not holds(result, values):

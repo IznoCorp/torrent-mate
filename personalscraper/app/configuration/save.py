@@ -8,8 +8,10 @@
    in it may carry a password;
 5. a tracker the save switches on is probed first, with the env file as it is now. On is the
    effective state: set on by the file, and not held off for a failure by ``tracker_health``;
-6. backup, atomic write, commit in the directory's own git under the account's id: only the
-   changed values are written, the comments and the rest of the file stay as they were;
+6. backup, atomic write, commit in the directory's own git of the files written alone, the
+   message naming the file and the keys and the account in its body: only the changed values are
+   written, the comments and the rest of the file stay as they were; a value put back to what the
+   configuration reads without it leaves the file instead of being written;
 7. an overlay the master does not declare is created, then declared; if that second write fails
    the first is undone.
 
@@ -27,7 +29,7 @@ import copy
 import datetime
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, get_args, get_origin
@@ -35,6 +37,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import json5
 import pydantic
+import pydantic_core
 from dotenv import dotenv_values
 from filelock import FileLock
 
@@ -251,6 +254,60 @@ def _unheld_keys(annotation: Any, value: Any, path: str = "") -> Iterator[str]:
             yield from _unheld_keys(get_args(base)[0], item, f"{prefix}{index}")
 
 
+def _without(held: Mapping[str, Any], segments: list[str]) -> tuple[dict[str, Any], tuple[str, ...]] | None:
+    """Take a key out of a copy of the file's content, with every object it leaves empty.
+
+    Args:
+        held: The file's content.
+        segments: The key's segments.
+
+    Returns:
+        The copy and the path of the highest key taken out; ``None`` when the file does not hold the key.
+    """
+    copied = copy.deepcopy(dict(held))
+    chain: list[tuple[dict[str, Any], str]] = []
+    node: Any = copied
+    for segment in segments:
+        if not isinstance(node, dict) or segment not in node:
+            return None
+        chain.append((node, segment))
+        node = node[segment]
+    top = len(chain)
+    for index in range(len(chain) - 1, -1, -1):
+        parent, segment = chain[index]
+        del parent[segment]
+        top = index
+        if parent:
+            break
+    return copied, tuple(segments[: top + 1])
+
+
+def _reads(config: Config, segments: list[str], value: Any) -> bool:
+    """Whether the configuration reads a value at a key.
+
+    Args:
+        config: The configuration, as it would load.
+        segments: The key's segments.
+        value: The value asked.
+
+    Returns:
+        True when it reads exactly that value there; False for a key it cannot reach.
+    """
+    node: Any = config
+    for segment in segments:
+        if isinstance(node, pydantic.BaseModel) and segment in type(node).model_fields:
+            node = getattr(node, segment)
+        elif isinstance(node, Mapping) and segment in node:
+            node = node[segment]
+        else:
+            return False
+    try:
+        # Compared as text: ``True`` is no ``1`` and ``2.0`` no ``2``, a doubt written out.
+        return json.dumps(pydantic_core.to_jsonable_python(node), sort_keys=True) == json.dumps(value, sort_keys=True)
+    except (TypeError, ValueError):
+        return False
+
+
 def _is_encodable(value: object) -> bool:
     """Whether a value can be written to a UTF-8 file.
 
@@ -265,6 +322,43 @@ def _is_encodable(value: object) -> bool:
     except UnicodeEncodeError:
         return False
     return True
+
+
+def _has(values: Mapping[str, Any], segments: list[str]) -> bool:
+    """Whether a file holds a key.
+
+    Args:
+        values: The file's content.
+        segments: The key's segments.
+
+    Returns:
+        True when the key is there, with any value.
+    """
+    node: Any = values
+    for segment in segments:
+        if not isinstance(node, Mapping) or segment not in node:
+            return False
+        node = node[segment]
+    return True
+
+
+def _held(values: Mapping[str, Any], segments: list[str], value: Any) -> bool:
+    """Whether a file already holds a value at a key.
+
+    Args:
+        values: The file's content.
+        segments: The key's segments.
+        value: The value.
+
+    Returns:
+        True when the key is there with that value.
+    """
+    node: Any = values
+    for segment in segments:
+        if not isinstance(node, Mapping) or segment not in node:
+            return False
+        node = node[segment]
+    return bool(json.dumps(node, sort_keys=True) == json.dumps(value, sort_keys=True))
 
 
 def _trackers_named(edits: Mapping[str, Any], held: Mapping[str, Any]) -> set[str]:
@@ -325,13 +419,16 @@ def _carries_password(address: object) -> bool:
     return "@" in address and "@" not in parts.netloc
 
 
-def _content(path: Path, values: Mapping[str, Any], now: datetime.datetime) -> str:
+def _content(
+    path: Path, values: Mapping[str, Any], now: datetime.datetime, removed: Collection[tuple[str, ...]] = ()
+) -> str:
     """Write the values into the file's own text; rewrite it whole when they cannot be placed.
 
     Args:
         path: The file, present or not.
         values: Its new content.
         now: The time a rewrite is stamped with.
+        removed: The keys, as paths, that go out of the file alone.
 
     Returns:
         The text to write.
@@ -342,7 +439,9 @@ def _content(path: Path, values: Mapping[str, Any], now: datetime.datetime) -> s
     if path.is_file():
         try:
             # From the bytes: a text read would turn the file's own line ends into others.
-            edited = edit_json5(path.read_bytes().decode("utf-8"), values)
+            # The keyword only when there is a key to take out.
+            kept = {"removed": removed} if removed else {}
+            edited = edit_json5(path.read_bytes().decode("utf-8"), values, **kept)
         except Json5EditRefused as exc:
             log.warning("configuration_comments_not_kept", file=path.name, reason=str(exc))
         else:
@@ -438,9 +537,10 @@ class ConfigurationSave:
                 current, values = held.digest, held.values
             if digest != current:
                 return SaveOutcome(conflict=True, restart_required=self._restart_owed())
-            candidate_values = self._apply(target, values, edits)
+            applied = self._apply(target, values, edits)
+            candidate_values, removed = self._without_defaults(target, values, applied, edits)
             changed = candidate_values != values
-            named = _trackers_named(edits, candidate_values)
+            named = _trackers_named(edits, applied)
             # Nothing to write and no switch asked: a switch asked over a file already reading
             # on is still a switch, for a tracker held off by a failure.
             if not changed and not named:
@@ -455,8 +555,8 @@ class ConfigurationSave:
             if switched_off:
                 self._cross_seeds.read_client(actor)
             if changed:
-                self._write(target, candidate_values)
-                self._commit(actor)
+                self._write(target, candidate_values, removed)
+                self._commit(actor, target, edits)
             # Only now: none was refused, and the switch is written.
             for tracker in answering:
                 self._health.lift(tracker)
@@ -550,6 +650,69 @@ class ConfigurationSave:
         if problems:
             raise _invalid(problems)
         return candidate
+
+    def _without_defaults(
+        self, target: _Target, values: dict[str, Any], applied: dict[str, Any], edits: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], set[tuple[str, ...]]]:
+        """Leave out of the file each value the configuration reads without it.
+
+        Putting a value back to what it was before it was set returns the file to its state: a key
+        written explicitly would hold the value against a later change of the default.
+
+        Args:
+            target: The file.
+            values: What it holds.
+            applied: Its content with every edit written.
+            edits: Each dotted key and its value.
+
+        Returns:
+            The content to write, and the paths of the keys that left the file.
+        """
+        current = applied
+        removed: set[tuple[str, ...]] = set()
+        for key, value in edits.items():
+            segments = _segments(key, applied)
+            # A key the file already holds at that value is no edit. One it held before its
+            # saves is its owner's statement, kept explicit.
+            if segments is None or _held(values, segments, value) or not self._is_ours(target, values, segments):
+                continue
+            without = _without(current, segments)
+            if without is None:
+                continue
+            candidate, top = without
+            try:
+                config = self._validate(target, candidate)
+            except AppValidationError:
+                continue
+            if _reads(config, segments, value):
+                current = candidate
+                removed.add(top)
+        return current, removed
+
+    def _is_ours(self, target: _Target, values: Mapping[str, Any], segments: list[str]) -> bool:
+        """Whether a key came into the file by a save, so that putting it back may take it out.
+
+        A key every kept earlier version of the file lacks was written by a save; a key one of them
+        holds, or a file with no earlier version, was written by hand and stays written.
+
+        Args:
+            target: The file.
+            values: What it holds now.
+            segments: The key's segments.
+
+        Returns:
+            True when the key is absent now, or absent from every kept earlier version of the file.
+        """
+        if not _has(values, segments):
+            return True
+        earlier = sorted((self._config_dir / BACKUPS_DIR).glob(f"{target.path.name}.*.json5"))
+        for backup in earlier:
+            try:
+                if _has(load_json5_file(backup), segments):
+                    return False
+            except (ConfigValidationError, OSError, ValueError):
+                return False
+        return bool(earlier)
 
     @staticmethod
     def _refuse_password(candidate: Mapping[str, Any]) -> None:
@@ -646,18 +809,19 @@ class ConfigurationSave:
                 )
         return switched_on
 
-    def _write(self, target: _Target, values: Mapping[str, Any]) -> None:
+    def _write(self, target: _Target, values: Mapping[str, Any], removed: Collection[tuple[str, ...]] = ()) -> None:
         """Write the file, then declare it when the master did not.
 
         Args:
             target: The file.
             values: Its new content.
+            removed: The keys, as paths, that go out of the file alone.
 
         Raises:
             OSError: A write failed; the file is back as it was.
         """
         before = target.path.read_bytes() if target.path.is_file() else None
-        self._replace(target.path, values)
+        self._replace(target.path, values, removed)
         if target.declared:
             return
         master_path = self._config_dir / MASTER_FILENAME
@@ -672,12 +836,13 @@ class ConfigurationSave:
                 target.path.write_bytes(before)
             raise
 
-    def _replace(self, path: Path, values: Mapping[str, Any]) -> None:
+    def _replace(self, path: Path, values: Mapping[str, Any], removed: Collection[tuple[str, ...]] = ()) -> None:
         """Back a file up, then write its new content, owner-only.
 
         Args:
             path: The file.
             values: Its new content.
+            removed: The keys, as paths, that go out of the file alone.
         """
         now = datetime.datetime.now(datetime.UTC)
         if path.is_file():
@@ -688,7 +853,7 @@ class ConfigurationSave:
             backup.write_bytes(path.read_bytes())
             for old in sorted(backups.glob(f"{path.name}.*.json5"))[:-BACKUPS_KEPT]:
                 old.unlink()
-        content = _content(path, values, now)
+        content = _content(path, values, now, removed)
         try:
             atomic_write_text(path, content, mode=0o600)
         except BaseException:
@@ -696,14 +861,21 @@ class ConfigurationSave:
                 path.with_suffix(path.suffix + ".tmp").unlink()
             raise
 
-    def _commit(self, actor: Actor) -> None:
-        """Commit the directory under the account's id; a git failure never undoes a save.
+    def _commit(self, actor: Actor, target: _Target, edits: Mapping[str, Any]) -> None:
+        """Commit the files this save wrote, and no other; a git failure never undoes a save.
+
+        Another person's edit in the directory, or a stray file, is not this save's to commit.
 
         Args:
             actor: Who saved.
+            target: The file written, and the master when it declared it.
+            edits: The keys written; their values are never named.
         """
+        names = [target.path.name] if target.declared else [target.path.name, MASTER_FILENAME]
+        keys = " ".join(" ".join(key.split()) for key in edits)
+        message = f"config_edit: {target.path.name} {keys} (web-UI)\n\nAccount: {actor.account_id}"
         try:
             if ensure_config_repo(self._config_dir):
-                commit_config_dir(self._config_dir, actor.account_id)
+                commit_config_dir(self._config_dir, message, names)
         except OSError:
             log.warning("configuration_commit_failed", exc_info=True)

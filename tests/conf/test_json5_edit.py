@@ -221,3 +221,37 @@ def test_what_cannot_be_placed_is_refused(text: str, wanted: dict[str, Any]) -> 
     """The caller is told, and writes the file its own way."""
     with pytest.raises(Json5EditRefused):
         edit_json5(text, wanted)
+
+
+@pytest.mark.parametrize(
+    ("text", "wanted", "removed", "result"),
+    [
+        pytest.param(
+            "{\n  // kept\n  o: {\n    a: 1, // gone\n    b: 2,\n  },\n}\n",
+            {"o": {"b": 2}},
+            [("o", "a")],
+            "{\n  // kept\n  o: {\n    b: 2,\n  },\n}\n",
+            id="own lines",
+        ),
+        pytest.param("{ o: { a: 1, b: 2 } }", {"o": {"a": 1}}, [("o", "b")], "{ o: { a: 1, } }", id="inline last"),
+        pytest.param(
+            "{\r\n  // kept\r\n  a: 1,\r\n  o: {\r\n    b: 2,\r\n  },\r\n}\r\n",
+            {"a": 1},
+            [("o",)],
+            "{\r\n  // kept\r\n  a: 1,\r\n}\r\n",
+            id="a table of the root, crlf",
+        ),
+    ],
+)
+def test_a_key_named_removed_leaves_its_own_lines_alone(
+    text: str, wanted: dict[str, Any], removed: list[tuple[str, ...]], result: str
+) -> None:
+    """The comments around the key stay: its object is not rewritten."""
+    assert edit_json5(text, wanted, removed=removed).text == result
+
+
+def test_a_key_lost_and_not_named_removed_is_still_written_whole() -> None:
+    """Without the name, the object is replaced whole as before."""
+    edited = edit_json5("{\n  o: {\n    // gone\n    a: 1,\n    b: 2,\n  },\n}\n", {"o": {"b": 2}})
+
+    assert edited.dropped == ("o",)

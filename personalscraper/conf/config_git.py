@@ -8,6 +8,7 @@ so that a git failure never blocks a config save.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 from personalscraper.logger import get_logger
@@ -130,8 +131,8 @@ def ensure_config_repo(config_dir: Path) -> bool:
         return False
 
 
-def commit_config_dir(config_dir: Path, message: str) -> bool:
-    """Commit all changes in *config_dir* with the given *message*.
+def commit_config_dir(config_dir: Path, message: str, paths: Sequence[str] | None = None) -> bool:
+    """Commit the changes of *config_dir* with the given *message*.
 
     Uses ``git add -A`` to stage new, modified, and deleted files, then
     checks ``git status --porcelain``.  If the staging area is empty
@@ -139,20 +140,27 @@ def commit_config_dir(config_dir: Path, message: str) -> bool:
     — no empty commits pollute the history.  Otherwise creates a single
     commit with ``-m``.
 
+    With *paths*, only those files are staged and committed: another
+    person's uncommitted edit, or a stray file, of the directory stays
+    uncommitted, and nothing already staged elsewhere goes in the commit.
+
     **Fail-soft**: a git failure never raises — it returns ``False`` and
     logs a warning.
 
     Args:
         config_dir: Path to the git working tree.
         message: Commit message (e.g. ``"config_edit: web.json5 (web-UI)"``).
+        paths: The files to commit, relative to *config_dir*; ``None`` for every change.
 
     Returns:
         ``True`` if the commit succeeded or there was nothing to commit.
         ``False`` on any git failure.
     """
     try:
-        # Stage everything.
-        result = _run_git(config_dir, "add", "-A")
+        # ``--`` ends the options: a name is never read as one.
+        only = ("--", *paths) if paths is not None else ()
+        # Stage everything, or the named files.
+        result = _run_git(config_dir, "add", "-A", *only)
         if result.returncode != 0:
             log.warning(
                 "config_git.add_failed",
@@ -162,7 +170,7 @@ def commit_config_dir(config_dir: Path, message: str) -> bool:
             return False
 
         # Check if there is anything staged — no empty commits (F-H).
-        status_result = _run_git(config_dir, "status", "--porcelain")
+        status_result = _run_git(config_dir, "status", "--porcelain", *only)
         if status_result.returncode != 0:
             log.warning(
                 "config_git.status_failed",
@@ -181,6 +189,8 @@ def commit_config_dir(config_dir: Path, message: str) -> bool:
             "commit",
             "-m",
             message,
+            # Named, the commit holds these files alone, whatever else is staged.
+            *only,
         )
         if result.returncode != 0:
             log.warning(
