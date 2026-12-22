@@ -166,19 +166,38 @@ def prune_idle_scratch() -> list[Path]:
     return removed
 
 
-def empty_own_tmp() -> None:
-    """Empties this checkout's `tmp/`: the Chrome profiles of the run that just ended.
+def claim_scratch(folder: Path | None = None) -> None:
+    """Makes this checkout's scratch folder, and marks it written now.
 
-    `tmp/` itself stays, `TMPDIR` points at it. Nothing happens without the volume.
+    A checkout idle for days has an old folder: made again by `mkdir -p`, its
+    mtimes would not move, and a sibling's `prune_idle_scratch` would take it
+    during this run's build, before anything is written in it.
+
+    Args:
+        folder: The scratch folder; this checkout's own by default.
+    """
+    folder = folder or worktree_scratch()
+    if folder is None:
+        return
+    for part in ("tmp", "logs"):
+        (folder / part).mkdir(parents=True, exist_ok=True)
+    for path in (folder / "tmp", folder / "logs", folder):
+        os.utime(path)
+
+
+def empty_own_tmp(run: str) -> None:
+    """Removes the profiles of the run that just ended: its own `tmp/run.<run>`.
+
+    Only that folder: a rule run by hand, or another run of this checkout, keeps
+    its profiles in the same `tmp/`. Nothing happens without the volume.
+
+    Args:
+        run: The run's id, the `run.sh` process id.
     """
     scratch = worktree_scratch()
-    if scratch is None or not (scratch / "tmp").is_dir():
+    if scratch is None or not run.isdigit():
         return
-    for child in (scratch / "tmp").iterdir():
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            child.unlink(missing_ok=True)
+    shutil.rmtree(scratch / "tmp" / f"run.{run}", ignore_errors=True)
 
 
 def redirect_tmpdir() -> Path | None:
@@ -197,6 +216,12 @@ def redirect_tmpdir() -> Path | None:
         return None
     temporary = scratch / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
+    # A run's own folder (`tmp/run.<pid>`, set by `run.sh`) stays: it is the one
+    # its trap empties.
+    current = Path(os.environ.get("TMPDIR") or "")
+    if current.parent == temporary and current.is_dir():
+        tempfile.tempdir = None
+        return current
     os.environ["TMPDIR"] = str(temporary)
     # `tempfile` caches the directory it found first; forget it.
     tempfile.tempdir = None
@@ -767,8 +792,10 @@ def main() -> int:
     elif what == "--prune":
         for folder in prune_idle_scratch():
             print(f"Pruned the idle scratch folder {folder}.")
+    elif what == "--claim":
+        claim_scratch()
     elif what == "--empty-tmp":
-        empty_own_tmp()
+        empty_own_tmp(sys.argv[2] if len(sys.argv) > 2 else "")
     else:
         print("─" * 62)
         print("served_copy.py — the copy is held while it is rebuilt, "

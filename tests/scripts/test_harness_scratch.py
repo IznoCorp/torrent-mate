@@ -197,15 +197,49 @@ def test_the_run_prunes_the_idle_scratch_folders_of_other_checkouts(mounted) -> 
     assert (stranger / "documents").is_dir()
 
 
-def test_the_run_s_end_empties_the_checkout_s_profiles(mounted) -> None:
-    """The profiles of a run are read by nobody once it ends; the logs are the run's own to remove."""
+def test_the_run_s_end_empties_only_its_own_profiles(mounted) -> None:
+    """A hand-run rule of the same checkout holds a live profile in `tmp/`: it must survive.
+
+    The run's profiles are in `tmp/run.<pid>`, the only folder its trap removes.
+    """
     own = _make_scratch(mounted, ROOT.name, age_days=0)
+    (own / "tmp" / "run.4242").mkdir()
+    (own / "tmp" / "run.4242" / "profile").write_text("x")
+    foreign = own / "tmp" / "playwright_chromiumdev_profile-abc"
+    foreign.mkdir()
+    (foreign / "Cookies").write_text("x")
 
-    served_copy.empty_own_tmp()
+    served_copy.empty_own_tmp("4242")
 
-    assert (own / "tmp").is_dir()
-    assert list((own / "tmp").iterdir()) == []
+    assert not (own / "tmp" / "run.4242").exists()
+    assert (foreign / "Cookies").is_file()
+    assert (own / "tmp" / "profile").is_file()
     assert (own / "logs" / "profile").is_file()
+
+
+def test_a_rule_keeps_the_run_s_profile_folder_as_its_tmpdir(mounted, monkeypatch) -> None:
+    """`common` imports `redirect_tmpdir` in every rule: it must not move TMPDIR off the run's folder."""
+    run_folder = mounted / ROOT.name / "tmp" / "run.4242"
+    run_folder.mkdir(parents=True)
+    monkeypatch.setenv("TMPDIR", str(run_folder))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+
+    assert served_copy.redirect_tmpdir() == run_folder
+    assert os.environ["TMPDIR"] == str(run_folder)
+
+
+def test_a_checkout_that_starts_a_run_is_no_longer_idle(mounted) -> None:
+    """A checkout idle over 3 days started a run while a sibling's prune was about to look (row 556).
+
+    Its folder is claimed before any prune runs, or the sibling removes it during
+    the first run's build.
+    """
+    stale = _make_scratch(mounted, "idle-checkout", age_days=10)
+
+    served_copy.claim_scratch(stale)
+
+    assert served_copy.prune_idle_scratch() == []
+    assert stale.is_dir()
 
 
 def test_run_sh_prunes_at_its_start_and_empties_the_profiles_at_its_end() -> None:
@@ -215,4 +249,6 @@ def test_run_sh_prunes_at_its_start_and_empties_the_profiles_at_its_end() -> Non
 
     assert 'python3 "$HERE/served_copy.py" --prune' in run_sh
     assert run_sh.index("--prune") < run_sh.index("npm run build")
-    assert 'python3 "$HERE/served_copy.py" --empty-tmp' in cleanup
+    assert 'python3 "$HERE/served_copy.py" --empty-tmp "$$"' in cleanup
+    assert run_sh.index("--claim") < run_sh.index("--prune")
+    assert 'export TMPDIR="$SCRATCH/tmp/run.$$"' in run_sh
