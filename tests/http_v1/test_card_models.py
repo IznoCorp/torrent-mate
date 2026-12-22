@@ -218,6 +218,15 @@ def test_a_search_that_found_nothing_is_served_with_its_next_search() -> None:
     assert {"foundNothing", "nextSearchAt"}.isdisjoint(silent.model_dump(by_alias=True, exclude_unset=True))
 
 
+def test_a_card_whose_releases_all_failed_the_profile_is_served_all_filtered() -> None:
+    """Review finding 4: ``allFiltered`` is served when the card holds it, left out (never ``false``) otherwise."""
+    said = QueueCardModel.from_card(_card(found_nothing=True, all_filtered=True))
+    silent = QueueCardModel.from_card(_card(found_nothing=True))
+
+    assert said.model_dump(by_alias=True, exclude_unset=True)["allFiltered"] is True
+    assert "allFiltered" not in silent.model_dump(by_alias=True, exclude_unset=True)
+
+
 def test_a_card_of_unknown_kind_is_not_logged(logged_events: LoggedEvents) -> None:
     """A card whose kind nothing says is served ``null`` (row 106): a fact, no warning."""
     with logged_events() as logs:

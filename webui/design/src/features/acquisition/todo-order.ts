@@ -79,16 +79,17 @@ export function causeOf(card: QueueCard): TodoCause {
 }
 
 /**
- * Whether the card's door is the releases screen: a block that waits for his hand with NO staged folder and NO
- * tunnel behind it — an acquisition whose search found releases and his profile rejected them all. Resolving a
- * folder's identity answers nothing there, so « Résoudre → » would open an arbitration with no folder in it;
- * the releases screen shows the releases and reaches the profile (row 615).
+ * Whether the card's door is the releases screen: a block of an acquisition whose search found releases and whose
+ * profile rejected them all (`allFiltered`), with NO staged folder and NO tunnel behind it. Resolving a folder's
+ * identity answers nothing there, so « Résoudre → » would open an arbitration with no folder in it; the releases
+ * screen shows the releases and reaches the profile (row 615). Any other block with no folder (a broken tracker
+ * key, a failed grab) keeps its own door: the releases lift none of them.
  *
  * @param card A card of « À traiter ».
  * @returns True when the card's door is the releases screen.
  */
 export function opensReleases(card: QueueCard): boolean {
-  return causeOf(card) === "resolve" && card.mediaId == null && card.journeyId == null;
+  return card.allFiltered === true && causeOf(card) === "resolve" && card.mediaId == null && card.journeyId == null;
 }
 
 /**

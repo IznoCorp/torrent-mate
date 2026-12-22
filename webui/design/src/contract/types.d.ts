@@ -2206,6 +2206,8 @@ export interface components {
             nextSearchAt?: number;
             /** @description a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise */
             allFiltered?: boolean;
+            /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */
+            searchInconclusive?: boolean;
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */

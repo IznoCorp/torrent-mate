@@ -83,6 +83,20 @@ describe("what a pending follow says of its last search", () => {
     expect(text).not.toContain(none);
   });
 
+  // Review finding 2: a search the trackers did not answer (an outage, a broken key) found nothing to report.
+  it("says the search concluded nothing, never « rien trouvé », where the server says it was inconclusive", async () => {
+    const text = await textOf([{ ...pending, searchInconclusive: true }], null);
+    expect(text).toContain(i18next.t("screens.acquisition.searchInconclusive"));
+    expect(text).not.toContain(i18next.t("surfaces.card.searchVerdictBare"));
+    expect(text).not.toContain(none);
+  });
+
+  it("says the profile rejects where releases exist, even if another row was inconclusive", async () => {
+    const text = await textOf([{ ...pending, allFiltered: true, searchInconclusive: true }], null);
+    expect(text).toContain(none);
+    expect(text).not.toContain(i18next.t("screens.acquisition.searchInconclusive"));
+  });
+
   it("says it was not searched yet for a follow no search ran for", async () => {
     const text = await textOf([{ ...pending, searches: 0 }], null);
     expect(text).toContain(i18next.t("screens.acquisition.notSearchedYet"));

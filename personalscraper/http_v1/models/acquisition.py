@@ -130,6 +130,8 @@ class FollowModel(ContractModel):
             none waits on a search or one was never searched (the next pass takes it).
         all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left
             out otherwise.
+        search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
+            hold (an outage, a broken key, an API error); left out otherwise.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         fresh: Made recently enough to be marked as such.
@@ -152,6 +154,7 @@ class FollowModel(ContractModel):
     searches: int
     next_search_at: float | None = None
     all_filtered: bool | None = None
+    search_inconclusive: bool | None = None
     owned: int | None = None
     aired: int | None = None
     fresh: bool | None = None
@@ -181,6 +184,8 @@ class FollowModel(ContractModel):
         due: dict[str, Any] = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
         # Left out, not false, where the profile rejected nothing: the same reading.
         filtered = {"all_filtered": True} if view.all_filtered else {}
+        # Left out, not false, where the search concluded: the same reading.
+        inconclusive = {"search_inconclusive": True} if view.search_inconclusive else {}
         return cls(
             title=view.title,
             kind=view.kind,
@@ -200,6 +205,7 @@ class FollowModel(ContractModel):
             paused=view.paused,
             **due,
             **filtered,
+            **inconclusive,
             **shows_only,
         )
 

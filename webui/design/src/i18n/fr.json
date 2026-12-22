@@ -1455,6 +1455,7 @@
       "seriesEnded": "terminée",
       "noConformRelease": "Aucune release conforme au profil.",
       "notSearchedYet": "Pas encore cherché.",
+      "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "followedSince": "suivi depuis le ",
       "paused": "en pause",
       "emptyFilterBodyBefore": "Sur vos ",

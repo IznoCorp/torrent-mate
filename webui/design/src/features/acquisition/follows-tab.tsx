@@ -38,14 +38,19 @@ import {
 const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contract
 
 /**
- * What a pending follow says of its last search, from the outcome the server serves — never one sentence for all.
+ * What a pending follow says of its last search, from what the server serves — never one sentence for all.
+ *
+ * Releases exist and the profile rejects them all (`allFiltered`) wins; then a search that concluded nothing about
+ * what the trackers hold (`searchInconclusive`: an outage, a broken key — never « rien trouvé »); then a search that
+ * found nothing; else it was not searched yet.
  *
  * @param follow The pending follow.
  * @param t The translation function.
- * @returns Releases exist and none passes the profile; or nothing was found; or it was not searched yet.
+ * @returns The sentence for its last outcome.
  */
 function outcomeSentence(follow: Follow, t: TFunction): string {
   if (follow.allFiltered === true) return t("screens.acquisition.noConformRelease");
+  if (follow.searchInconclusive === true) return t("screens.acquisition.searchInconclusive");
   return follow.searches > 0 ? t("surfaces.card.searchVerdictBare") : t("screens.acquisition.notSearchedYet");
 }
 

@@ -75,3 +75,29 @@ describe("the facts of a release whose kind nothing says", () => {
     expect(facts?.isFilm).toBe(false);
   });
 });
+
+// The panel's stage of a one-off acquisition says what its card says (row 615, review finding 1).
+describe("the stage of a one-off acquisition whose releases all failed the profile", () => {
+  const rungs = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
+
+  /** A blocked acquisition card, asked once and not followed, that searched and found releases none passes. */
+  function filteredOneOff(filtered: boolean): QueueCard {
+    return {
+      title: "LOLA", kind: "movie", ids: null, poster: null, season: null, episode: null, journeyId: null,
+      acquisitionId: "acq-1", mediaId: null, foundNothing: true, allFiltered: filtered,
+      requester: { via: "request" },
+      ladder: rungs.map((rung, index) => ({ rung, state: index < 2 ? "done" : "pending", reason: null, at: null })),
+    } as unknown as QueueCard;
+  }
+
+  it("names the profile, as its card does, never « rien trouvé »", () => {
+    const facts = followFacts("LOLA", cacheOf(filteredOneOff(true)));
+    expect(facts?.stage).toContain(i18next.t("surfaces.ladder.allFiltered"));
+    expect(facts?.stage).not.toContain(i18next.t("surfaces.ladder.foundNothing"));
+  });
+
+  it("still says « rien trouvé » for a search that found nothing", () => {
+    const facts = followFacts("LOLA", cacheOf(filteredOneOff(false)));
+    expect(facts?.stage).toContain(i18next.t("surfaces.ladder.foundNothing"));
+  });
+});

@@ -58,13 +58,20 @@ describe("a card whose releases all failed the profile", () => {
 });
 
 /** A card of « À traiter » blocked on the operator, with the folder and the tunnel the arguments say. */
-function blockedCard(folder: string | null, journey: string | null): QueueCard {
-  return { title: "LOLA", mediaId: folder, journeyId: journey, ladder: [] } as unknown as QueueCard;
+function blockedCard(folder: string | null, journey: string | null, allFiltered = true): QueueCard {
+  return { title: "LOLA", mediaId: folder, journeyId: journey, allFiltered, ladder: [] } as unknown as QueueCard;
 }
 
 describe("the door of a blocked card with no folder", () => {
   it("opens the releases where no staged folder and no tunnel stand behind it", () => {
     expect(opensReleases(blockedCard(null, null))).toBe(true);
+  });
+
+  // Review finding 3: a blocked card with no folder is not always a profile rejection. A broken tracker key
+  // (`tracker_auth`) blocks the same way and waits on the tracker's settings: the releases fix nothing there.
+  it("keeps its own door for a block whose releases did not all fail the profile", () => {
+    expect(opensReleases(blockedCard(null, null, false))).toBe(false);
+    expect(opensReleases({ ...blockedCard(null, null), allFiltered: undefined } as unknown as QueueCard)).toBe(false);
   });
 
   it("stays the identification for a staged folder or a tunnel", () => {

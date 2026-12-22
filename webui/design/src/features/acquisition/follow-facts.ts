@@ -198,7 +198,8 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   const ladder = (acquisition ?? arrival)?.ladder;
   const standing = ladder !== undefined && ladder.length > 0
     ? acquisition?.foundNothing
-      ? i18next.t("surfaces.ladder.foundNothing")
+      // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
+      ? i18next.t(acquisition.allFiltered === true ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing")
       : rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);

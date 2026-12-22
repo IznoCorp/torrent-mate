@@ -436,6 +436,55 @@ class TestAllFiltered:
         assert view.all_filtered is False
 
 
+class TestInconclusiveSearch:
+    """A follow's ``search_inconclusive``: a search ran and concluded nothing about what the trackers hold (review)."""
+
+    @pytest.mark.parametrize("outcome", ["trackers_unavailable", "circuit_open", "tracker_auth", "search_api_error"])
+    def test_a_search_the_trackers_did_not_answer_is_inconclusive(self, world: FollowWorld, outcome: str) -> None:
+        """An outage or a broken key says nothing about the releases: never « nothing found »."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome=outcome)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_inconclusive is True
+
+    @pytest.mark.parametrize("outcome", ["no_candidates", "no_matching_episode", "no_matching_season", "all_filtered"])
+    def test_a_search_that_concluded_is_not(self, world: FollowWorld, outcome: str) -> None:
+        """Nothing found and « releases exist, the profile rejects them » are verdicts, each with its own words."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome=outcome)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_inconclusive is False
+
+    def test_a_row_never_searched_is_not(self, world: FollowWorld) -> None:
+        """No search ran: « not searched yet », not an inconclusive search."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=None)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_inconclusive is False
+
+    def test_a_row_no_longer_waiting_is_not(self, world: FollowWorld) -> None:
+        """A grabbed row keeps its old verdict but waits on its download."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="trackers_unavailable")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_inconclusive is False
+
+    def test_the_verdicts_that_concluded_are_the_queues(self) -> None:
+        """The follow and the queue card name the same conclusions, so a verdict never reads two ways."""
+        from personalscraper.app.acquisition.follows import _CONCLUDED_OUTCOMES
+        from personalscraper.app.tunnels.read_model import _FILTERED_OUTCOME, _NOT_FOUND_OUTCOMES
+
+        assert _CONCLUDED_OUTCOMES == _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME}
+
+
 class TestCeiling:
     """A read-only instance refuses every write before anything is written."""
 

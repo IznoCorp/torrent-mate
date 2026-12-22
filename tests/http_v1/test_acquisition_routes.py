@@ -294,13 +294,16 @@ def test_a_follow_with_no_year_is_served_a_null_year(v1_client: ClientFactory) -
     assert client.get("/acquisition/followed").json()[0]["year"] is None
 
 
-def _wait_on_a_search(config: Config, provider_id: int, *, searched_ago: int) -> tuple[int, int]:
+def _wait_on_a_search(
+    config: Config, provider_id: int, *, searched_ago: int, outcome: str | None = None
+) -> tuple[int, int]:
     """Write a season row waiting on a search, last searched ``searched_ago`` seconds ago, for a followed show.
 
     Args:
         config: The configuration the composed services read ``acquire.db`` from.
         provider_id: The show's TVDB id.
         searched_ago: How long ago the pass last searched the row.
+        outcome: The named verdict of that search, ``None`` for none.
 
     Returns:
         The row's ``enqueued_at`` and ``last_search_at``.
@@ -318,6 +321,7 @@ def _wait_on_a_search(config: Config, provider_id: int, *, searched_ago: int) ->
                 status="pending",
                 enqueued_at=enqueued_at,
                 last_search_at=last_search_at,
+                last_search_outcome=outcome,
                 followed_id=followed.id,
                 season=1,
                 episode=None,
@@ -355,6 +359,46 @@ def test_a_follow_with_no_search_due_leaves_next_search_at_out_of_the_answer(v1_
     _follow(client)
 
     assert "nextSearchAt" not in client.get("/acquisition/followed").json()[0]
+
+
+def test_a_follow_whose_releases_all_failed_the_profile_serves_all_filtered(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """Review finding 4: the flag reaches the wire as ``allFiltered: true``, and only for an ``all_filtered`` row."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["allFiltered"] is True
+    assert "searchInconclusive" not in served
+
+
+@pytest.mark.parametrize("outcome", ["no_candidates", None])
+def test_a_follow_whose_search_did_not_reject_everything_leaves_all_filtered_out(
+    v1_client: ClientFactory, test_config: Config, outcome: str | None
+) -> None:
+    """The key is absent, never ``false`` (the answers are read with ``exclude_unset``)."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome=outcome)
+
+    assert "allFiltered" not in client.get("/acquisition/followed").json()[0]
+
+
+def test_a_follow_whose_search_concluded_nothing_serves_search_inconclusive(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """Review finding 2: an outage is not « nothing found »; the wire says so, left out where the search concluded."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="trackers_unavailable")
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchInconclusive"] is True
+    assert "allFiltered" not in served
 
 
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:
