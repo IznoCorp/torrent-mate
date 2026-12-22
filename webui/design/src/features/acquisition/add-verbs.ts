@@ -6,7 +6,7 @@
 // — so the title does not identify the result.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { queueActions } from "../../lib/queue";
+import { queueActions, type Identity } from "../../lib/queue";
 import { bridge, dialog, panel, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { addressSeam } from "../../lib/addresses";
@@ -53,12 +53,39 @@ function identify(result: SearchResult): void {
     return;
   }
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
-  queueActions?.resolve(target, title, resolveMedium());
+  // THE IDENTITY RIDES WITH THE TITLE: a title applies nothing, the decision's resolve applies the ids.
+  const identity = identityOf(result);
+  const answered = queueActions?.resolve(target, title, resolveMedium(), ...(identity ? [identity] : []));
   redraw();
-  toast?.show({ message: i18next.t("verbs.acquisition.resolved", { choice: title }) });
-  toast?.show({
-    message: i18next.t("verbs.acquisition.identified", { target: baseTitle(target), title }),
+  // « IDENTIFIÉ » IS SAID ONCE THE LAYER ANSWERED, never before: a refusal has put the folder back.
+  void Promise.resolve(answered).then((stood) => {
+    if (stood === false) return void toast?.show({ message: i18next.t("verbs.acquisition.identifyRefused", { target: baseTitle(target) }) });
+    toast?.show({ message: i18next.t("verbs.acquisition.resolved", { choice: title }) });
+    toast?.show({
+      message: i18next.t("verbs.acquisition.identified", { target: baseTitle(target), title }),
+    });
   });
+}
+
+/**
+ * The identity a search result names, as a decision's resolve takes it.
+ *
+ * A film is TMDB's; a show is TVDB's first, TMDB's where TVDB gives none. It is a result a search found,
+ * so its route is `search_override`.
+ *
+ * Args:
+ *     result: The search result tapped.
+ *
+ * Returns:
+ *     The provider and its id; undefined where the result carries no usable id.
+ */
+function identityOf(result: SearchResult): Identity | undefined {
+  const order = result.kind === "movie" ? ["tmdb"] : ["tvdb", "tmdb"];
+  for (const provider of order) {
+    const providerId = Number(result.ids?.[provider]);
+    if (Number.isInteger(providerId) && providerId > 0) return { provider, providerId, via: "search_override" };
+  }
+  return undefined;
 }
 
 /**

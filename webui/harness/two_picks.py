@@ -108,9 +108,10 @@ LISTS = """()=>({
   blocked: (window.__queue?.().blocked || []).map((card) => card.title),
   stuck: (window.__queue?.().stuck || []).map((card) => card.title)})"""
 
-# EVERY RESOLVE THE LAYER ANSWERED, by the folder it names.
+# EVERY RESOLVE THE LAYER ANSWERED, by the folder it names: the decision's resolve where one waits on the
+# folder, the staged medium's continue where none does.
 SENDS = """()=>(window.__mocks?.answered() || [])
-  .filter((call) => call.operationId === 'continueStagedMedia')
+  .filter((call) => ['continueStagedMedia', 'resolveDecision'].includes(call.operationId))
   .map((call) => decodeURIComponent(call.path).split('/').at(-2))"""
 
 # WHETHER A PICK IS STILL WAITING, and its key. `window.__queueActions.pick`

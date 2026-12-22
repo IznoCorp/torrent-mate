@@ -67,6 +67,8 @@ const { installDecisionLookup } = await import("./decision-queries");
 
 const TITLE = "Severance";
 const MEDIUM = "bbbbbbbbbbbbbbbb";
+// THE IDENTITY THE ADD SCREEN HANDS THE QUEUE beside the title (row 573): the result's TVDB id, reached by a search.
+const IDENTITY = { provider: "tvdb", providerId: 371980, via: "search_override" };
 
 /**
  * Taps a card's « Résoudre », as its foot or its panel draws it.
@@ -104,7 +106,7 @@ describe("the arbitration opened from a card", () => {
   it("identifies the folder from the add screen on the card's own staged medium", () => {
     openFromCard(MEDIUM);
     verbs.get("add")?.("0");
-    expect(received).toEqual([["resolve", TITLE, "Severance (2022)", MEDIUM]]);
+    expect(received).toEqual([["resolve", TITLE, "Severance (2022)", MEDIUM, IDENTITY]]);
   });
 
   it("carries null where the card named no staged medium, never a guess", () => {
@@ -129,7 +131,7 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
   const exits: [string, string, unknown[]][] = [
     ["a pick", "resolve", ["pick", TITLE, "Severance (2022)", MEDIUM]],
     ["« Laisser tel quel »", "leave", ["leave", TITLE, MEDIUM]],
-    ["an identification from the add screen", "add", ["resolve", TITLE, "Severance (2022)", MEDIUM]],
+    ["an identification from the add screen", "add", ["resolve", TITLE, "Severance (2022)", MEDIUM, IDENTITY]],
   ];
 
   it.each(exits)("answers %s on the decision's staged medium", (_exit, verb, expected) => {

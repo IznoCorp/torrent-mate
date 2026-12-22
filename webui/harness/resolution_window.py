@@ -85,9 +85,11 @@ LAST_SHOWN = 5800
 # — « À traiter », RE-AIMED OUT LOUD from the Arrivées page, which dies.
 LOADED_STATE = "acq-todo-dense"
 
-# EVERY SEND OF A RESOLVE THE LAYER ANSWERED, by the folder it names.
+# EVERY SEND OF A RESOLVE THE LAYER ANSWERED, by the folder it names. A decision waiting on the folder is
+# resolved by `resolveDecision` (it applies the identity); `continueStagedMedia` only continues a folder
+# no decision waits on.
 SENDS = """()=>(window.__mocks?.answered() || [])
-  .filter((call) => call.operationId === 'continueStagedMedia')
+  .filter((call) => ['continueStagedMedia', 'resolveDecision'].includes(call.operationId))
   .map((call) => decodeURIComponent(call.path))"""
 
 # THE QUEUE'S LISTS, by title.
@@ -189,7 +191,7 @@ async def send_waits_then_leaves(page, journal):
                   on_the_last_frame == [] and offered.get("reachable") is True,
                   f"at {LAST_SHOWN} ms: sends {on_the_last_frame}, undo reachable {offered.get('reachable')}")
     journal.check("and leaves once, for the folder, when the window closes",
-                  len(late) == 1 and late[0].endswith(f"/{folder}/continue"), str(late))
+                  len(late) == 1 and late[0].endswith((f"/{folder}/continue", f"/{folder}/resolve")), str(late))
     journal.check("and « Annuler » is no longer offered once it has left",
                   withdrawn.get("reachable") is not True,
                   f"at {WINDOW_CLOSED} ms: covered by {withdrawn.get('covering')}")
@@ -308,7 +310,7 @@ async def one_undo_puts_back_one_card(page, journal):
     await page.wait_for_timeout(WINDOW_CLOSED)
     sends_later = await page.evaluate(SENDS)
     journal.check("and the second's send is the one that leaves",
-                  seam and len(sends_later) == 1 and sends_later[0].endswith(f"/{second}/continue"),
+                  seam and len(sends_later) == 1 and sends_later[0].endswith((f"/{second}/continue", f"/{second}/resolve")),
                   str(sends_later))
 
 

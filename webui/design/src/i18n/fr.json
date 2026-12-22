@@ -2814,6 +2814,7 @@
       "completionStarted": "« {{title}} » : recherche des épisodes manquants lancée.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
+      "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "replaceHeading": "Remplacer « {{title}} » ?",
       "replaceMovieOwned": "Ce film est déjà en médiathèque. L'acquisition ",
       "replaceMediumOwned": "Ce média est déjà en médiathèque. L'acquisition ",
