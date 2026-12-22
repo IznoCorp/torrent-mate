@@ -62,9 +62,12 @@ export function MediaLibraryFacts({
   sheetInFlight,
   files,
   servedStates,
+  servedPending,
 }: {
   /** The episode states the server derived for a followed show — handed to the season list. */
   servedStates?: ServedEpisodeStates;
+  /** A followed show whose completeness answer is still out — handed to the season list. */
+  servedPending?: boolean;
   /**
    * The files the library holds of this film, as the server measured them. The « Fichier »
    * row states their names: a name composed from the title (`Titre.2026.MULTi.1080p.mkv`)
@@ -267,6 +270,7 @@ export function MediaLibraryFacts({
         catalog={catalog}
         title={title}
         servedStates={servedStates}
+        servedPending={servedPending}
       />
     </div>
   );
