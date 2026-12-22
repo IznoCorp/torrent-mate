@@ -2,23 +2,38 @@
 
 ## Rules of this file
 
-1. The dispatch record (`.claude/orchestration/dispatch.jsonl`) is the source: this table holds every open
-   product defect of the record, one sentence each. A defect the operator or a tester (TM Bugs) reports
-   enters it the same day with the reporter's own words (a TM Bugs report names its id) and its dispatch
-   row. The whole table is re-read against `dispatch-record.sh summary --open` at each promotion to `main`,
-   the moment `IMPLEMENTATION.md` is rewritten. A row leaves when its record row closes.
+1. The dispatch record (`.claude/orchestration/dispatch.jsonl`) is the source: this table holds the open
+   product defects of the record (class defect or fix), one sentence each. A defect the operator or a tester
+   (TM Bugs) reports enters it the same day with the reporter's own words (a TM Bugs report names its id) and
+   its dispatch row. The whole table is re-read against `dispatch-record.sh summary --open` at each promotion to
+   `main`, the moment `IMPLEMENTATION.md` is rewritten. A row leaves when its record row closes. Left out of the
+   record's count: the proof batches, the machine's own rows (a full disk, a log rotation on the host), and the
+   ops, plugin, investigation and docs rows.
 2. An entry is closed by its fix and a regression test seen red before the fix; the fix repairs the cause of the family, no instrument is built for it.
 3. Status: `open` (no fix merged) · `fixing` (an agent holds it, or its fix is merged and its real-use proof is owed) · `to confirm` (proved, awaiting the reporter). A row whose fix is merged and confirmed, or that needs no confirmation, LEAVES the file the same day: there is no `fixed` and no `closed` status here.
 4. History: a closed entry's full text is in git — cite `BUGS.md@bf159e854` (the register as it stood with its 264 rows and its closed section; `BUGS-CLOSED.md@bf159e854` for the first closures).
 5. A row reads `| ID | Defect | Reported | Status | Dispatch |`: the defect in one sentence, `Reported` counts how many times the reporter had to say it (`2×`) or names who found it, `Dispatch` is its dispatch row (`to open` until one is opened). The ID is the old register id (`B-nnn`) or `R-nnn`, the record row, for a defect the record found.
-6. Control figures, read at each promotion to `main`: the open product defect rows of the record = the rows under `Open`; rows with a status other than the three above = 0; reports received in TM Bugs since a date = rows entered here since that date.
+6. Control figures, read at each promotion to `main` and stated apart: (a) the rows under `Open` that carry a
+   dispatch row = the open product defect rows of the record, the exclusions of rule 1 named in the promotion's
+   note (row 550, the machine's disk, at this writing); (b) the rows still `to open`, each waiting for its
+   dispatch row; (c) the TM Bugs reports received since a date, each a row entered here the same day or a report
+   already confirmed and gone under rule 3, listed in that note; (d) rows with a status other than the three above
+   = 0. Figures at 2026-12-22: (a) 30 = 30 (row 550 left out), (b) 13, (c) none since 2026-10-07 in the store, (d) 0.
+7. A requested evolution (`E-nnn`) stays in its table while a file of the tree cites it, and goes when none does.
 
 ## Open
 
 | ID | Defect | Reported | Status | Dispatch |
 | -- | ------ | -------- | ------ | -------- |
+| B-032 | The harness's data-scenario dial selects the wrong one (tooling). | review | `to confirm` | to open |
 | B-154 | `staleTime: Infinity` with no focus or reconnect refetch (`lib/query-client.ts:56-68`): a query that misses its invalidation stays stale until the page is reloaded. | audit | `open` | row 554 |
+| B-319 | `fanout.py` holds the invalidation map against itself: a key dropped from the declaration is invisible to it, and the key-coverage reading the rule pointed to was retired with #654. STOP: rebuilding it is the operator's call. | 1× | `open` | to open |
+| B-324 | The backend's own mirror of the PM2 crons named three of the seven the machine runs and nothing read it against `pm2 jlist`; the v1 scheduler's catalogue now holds 12 jobs (`conf/models/schedules.py` `JobId`), but no guard reads it against the machine. | backend brief | `open` | to open |
+| B-329 | The generated contract did not declare the `409` a route raises. It declares `409` on 115 of 120 operations; that every route raising it declares it is not shown. | backend brief | `open` | to open |
 | B-339 | A disabled panel action drawn like an enabled one (« ✓ Ajouté » on the add screen's panel is `disabled` and full yellow, « nothing happens »). The variant now dims it (`disabled:opacity-50`); the add act itself was not replayed on dev. | operator 1× | `fixing` — merged, proof owed | to open |
+| B-345 | The seeded data does not show every state a surface can take (« à prendre » for « Récupérer maintenant »), the operator's ruling being that the test data always hold enough simulated states to exercise every case by hand: the library half is satisfied and guarded, the other surfaces' share stays open. | 1× | `open` | to open |
+| B-476 | A show is followed under a title no sheet carries and its follow totals are not its seasons' sums (one show, three answers); the seeds copy the backend's title-keyed identity, the repair is the backend's keying by provider id. | review | `open` | to open |
+| B-477 | Followed shows read « à jour » while their sheets answer `owned: false`, the holdings keyed under titles the sheet's identity does not name; same repair as B-476. | review | `open` | to open |
 | B-674 | The caret of a search field sits below the field on iPhone, « le petit curseur bleu dans la zone de recherche est plus bas que la zone de recherche » (TM Bugs 20261002-100835-9). Fixed by `app/viewport-offset.ts`; no engine reproduces the device's offset. | tester | `fixing` — merged, proof owed on the reporter's device | to open |
 | B-676 | « Supprimer, garder le suivi » does not keep the follow, « il me propose malgré mon choix de suivre la série à nouveau » (TM Bugs 20261002-115213-16). Fixed by one `followedAs` reading; the dialog reads right on dev, its two confirmations were not pressed. | tester | `fixing` — merged, proof owed | to open |
 | B-682 | The « En pause » fold's cards touch each other, « les cards n'ont pas la même séparation que sur le reste elle se colle » (operator, 2026-10-02). Fixed by `foldedCards`; dev holds no paused follow to read it on. | operator | `fixing` — merged, proof owed | to open |
@@ -59,4 +74,6 @@
 | ID | Evolution | His words | State |
 | --- | --- | --- | --- |
 | E-001 | Médiathèque sort inversion (2026-08-15) | every sort type must be reversible — A→Z and Z→A each way | drawn, `harness/library_sort.py` (R78) |
+| E-002 | The menu closes on a leftward swipe from its right edge (2026-08-28) | dictated as a hand-drawn mark on a screenshot | confirmed by the operator on a device 2026-08-29 — `harness/gestures.py` (R98) |
+| E-003 | The sheet closes on a downward swipe from a widened top edge (2026-08-28) | same mark: four times the 22 px grab band | confirmed by the operator on a device 2026-08-29 — `harness/gestures.py` (R98) |
 | E-004 | The 240 ms dead delay on `data-next` (« Passer à la suivante ») (2026-08-16) | flagged to the operator: he may want it dropped | open |

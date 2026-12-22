@@ -316,7 +316,7 @@ Paths are under `personalscraper/`. The verdict is his four words: **adapt** (sa
   for a show, per the existing separation of ids —; a title is only a search fallback. Two rows sharing one id are
   DUPLICATES to report, never merged in silence. The keys of `acquire` and of the indexer are reviewed in K2–K3. The
   most frequent fix family of the last 90 days is identity held by the title (#638, #489, #508, #435, #338, #460);
-  `BUGS.md` B-476, B-477 and B-573 are still open on it — this closes the family at its source.
+  `BUGS.md` B-476 and B-477 are still open on it (B-573 was, `BUGS.md@bf159e854`) — this closes the family at its source.
 - **Per-acquisition journeys** replace the per-title, per-info-hash provenance (SR4, Rd Q14 = A).
 - **The reprise** (§ 5 Q3, its route ruled by § 5 Q12): the tool calls the application layer's services IN-PROCESS,
   with the same validations as the API — no import route outside the contract, nothing copied table to table. It

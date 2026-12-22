@@ -193,7 +193,7 @@ FastAPI serialises `{"detail": …}`, while the maquette's `isRequestFailure` re
 `{status, title, detail}` — so against the real backend EVERY refusal (403 read-only, 401, 400,
 409) fails the shape test, takes the outage branch and is QUEUED over an action the server
 refused. The fix is one side's reshaping, and it is the binding lot's first gesture; the full
-entry is `BUGS.md` B-267. The mocks emit the right shape, which is why nothing is wrong today
+entry is `BUGS.md@bf159e854` B-267. The mocks emit the right shape, which is why nothing is wrong today
 and why nothing will warn tomorrow.
 
 ## 7. A season is asked of a medium nobody follows — DOIT-3, §17, NE-DOIT-PAS-1
@@ -223,7 +223,7 @@ and why nothing will warn tomorrow.
 - **An input the brief needs first**: `absorbed_count` must count the same « manquants » the
   surfaces print. Today the maquette's own two season families disagree on 13 of 49 seasons, and
   which one is right — episodes AIRED or episodes in the CATALOGUE — is the operator's question
-  (`BUGS.md` B-380).
+  (`BUGS.md@bf159e854` B-380).
 
 ## 8. What the existing operation-level registers already ask, and this file does not repeat
 
