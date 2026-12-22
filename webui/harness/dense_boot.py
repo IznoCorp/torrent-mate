@@ -1,15 +1,15 @@
-"""B-572 — tm-design opens on the dense world, cold; every other build stays real.
+"""B-572, amended by row 601 (D-11) — every build opens REAL, cold; tm-design carries no maquette control.
 
-The operator's cold boot showed nothing under « En cours »: `scen` starts
-"real" (`app/arrival.ts`) and no door reached the dense world before the first
-paint — every existing rule poses a world through `__go`, never through a cold
-load. The fix is a build-time switch (`vite.config.mjs`, Vite's own `mode`)
-that ONLY tm-design's build passes; this rule proves BOTH worlds COLD, with no
-`__go` at all:
+B-572 once made tm-design's build open on the dense world (a build-time switch on
+Vite's `mode`). Row 601 reverses it: the design host has the real server behind
+it, so the dense mock world and the controls that reach it are the harness's
+alone. This rule proves both builds COLD, with no `__go` at all:
 
-  * the harness's own build (`npm run build`, no mode — unchanged) stays REAL.
-  * a scratch build made the way tm-design's build will (`--mode
-    design-host`) opens on the DENSE world.
+  * the harness's own build (`npm run build`, no mode) opens REAL.
+  * a scratch build made the way tm-design's build is (`--mode design-host`)
+    opens REAL too, sends no request carrying `scenario=`, asks
+    `GET /api/v1/acquisition/followed` once, and carries neither the design-notes
+    entry (`#notesBtn`), the world switch (`#scenarioBtn`) nor the welcome hint.
 
 The scratch copy is built and served on its own — never through `serve.py`,
 which always runs the plain `npm run build` and would silently measure the
@@ -39,13 +39,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # THE DESIGN HOST'S BUILD ASKS v1 FOR WHAT v1 SERVES (`mocks/passthrough.ts`),
 # and this rule serves it with no v1 behind. On tm-design the real v1 answers:
 # the owner signed in, the version read, and the acquisition queue « En cours »
-# draws, since v1 serves `readAcquisitionQueue`. The dense leg stands that v1 in
-# at the browser — the seed's owner, a version, the queue, and a 404 problem for
-# every other served operation — so what is measured is the boot tm-design
-# really makes. The queue it answers is the dense one the mocks hold, read off
+# draws, since v1 serves `readAcquisitionQueue`. The design-host leg stands that
+# v1 in at the browser — the seed's owner, a version, the queue, and a 404 problem
+# for every other served operation — so what is measured is the boot tm-design
+# really makes. The queue it answers is the real world's the mocks hold, read off
 # the harness's own build: a body typed here would be a second copy of the seed.
 QUEUE_PATH = "/api/v1/acquisition/to-handle"
 SEEDS = ROOT / "design" / "src" / "mocks" / "seeds"
+FOLLOWED_PATH = "/api/v1/acquisition/followed"
 SCRATCH_HOME = SERVED / "_dense_boot"
 SCRATCH = SCRATCH_HOME / "webui" / "design"
 
@@ -86,8 +87,8 @@ def prepare_scratch() -> None:
                 shutil.copy(design / step, landing)
 
 
-def build_dense() -> pathlib.Path:
-    """Builds the scratch copy in the DENSE mode tm-design's own build will use.
+def build_design_host() -> pathlib.Path:
+    """Builds the scratch copy in the mode tm-design's own build uses.
 
     Returns:
         The built `dist/` directory, with `wrapped.html` beside it so
@@ -114,11 +115,11 @@ def v1_owner() -> dict:
             "signInKind": seed["signInKind"], "forbiddenWrites": []}
 
 
-async def dense_queue(browser) -> dict:
-    """The dense acquisition queue the mocks hold, as v1's answer would carry it.
+async def real_queue(browser) -> dict:
+    """The real world's acquisition queue the mocks hold, as v1's answer would carry it.
 
     Asked of the harness's own build, whose requests the mock layer answers,
-    with the scenario dial on the dense world.
+    with no scenario.
 
     Args:
         browser: A launched Playwright browser.
@@ -130,7 +131,7 @@ async def dense_queue(browser) -> dict:
     page = await context.new_page()
     await page.goto(PROTOTYPE, wait_until="load")
     body = await page.evaluate(
-        "async (path) => (await fetch(path + '?scenario=loaded')).json()", QUEUE_PATH)
+        "async (path) => (await fetch(path)).json()", QUEUE_PATH)
     await context.close()
     return body
 
@@ -147,6 +148,9 @@ async def stand_in_for_v1(route, queue: dict) -> None:
         await route.fulfill(status=200, content_type="application/json", body=json.dumps(queue))
     elif path.endswith("/api/v1/auth/me") or path.endswith("/api/v1/auth/login"):
         await route.fulfill(status=200, content_type="application/json", body=json.dumps(v1_owner()))
+    elif path.endswith(FOLLOWED_PATH):
+        # An answer, not a 404: a failed read is retried, and the count below would measure the retry.
+        await route.fulfill(status=200, content_type="application/json", body="[]")
     elif path.endswith("/api/v1/version"):
         await route.fulfill(status=200, content_type="application/json",
                             body=json.dumps({"version": "dense-boot", "commit": "dense-boot"}))
@@ -172,10 +176,13 @@ async def boot_cold(browser, base_url: str, queue: dict | None = None) -> dict:
         await context.route("**/api/v1/**", lambda route: stand_in_for_v1(route, queue))
     page = await context.new_page()
     errors: list[str] = []
+    asked: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda r: asked.append(r.url) if "/api/v1/" in r.url else None)
     await page.goto(base_url + COLD_PATH, wait_until="load")
     await page.evaluate("()=>window.__loadingDone?.()")
-    await page.wait_for_timeout(400)
+    # Past the welcome hint's own delay (900 ms), so its absence is a fact and not an early read.
+    await page.wait_for_timeout(1300)
     reading = await page.evaluate("""()=>{
       const v = document.querySelector('#view');
       return {
@@ -185,14 +192,18 @@ async def boot_cold(browser, base_url: str, queue: dict | None = None) -> dict:
         cards: v ? v.querySelectorAll('[data-part="card"],[data-part="tile"]').length : 0,
         empty: !!(v && v.querySelector('[data-part="empty-state"]')),
         text: v ? v.textContent.replace(/\\s+/g, ' ').trim().length : 0,
+        controls: document.querySelectorAll('#notesBtn,#scenarioBtn').length,
+        toast: !!window.__toast?.read()?.shown,
       };
     }""")
     await context.close()
-    return {**reading, "errors": errors}
+    return {**reading, "errors": errors,
+            "scenario_requests": [u for u in asked if "scenario=" in u],
+            "followed_requests": [u for u in asked if FOLLOWED_PATH in u]}
 
 
 async def main() -> None:
-    journal = Journal("B-572 — tm-design opens on the dense world, cold")
+    journal = Journal("B-572 / row 601 — every build opens real, cold; tm-design carries no maquette control")
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(
             channel=browser_channel(), args=chrome_launch_args())
@@ -213,20 +224,32 @@ async def main() -> None:
                 real["cards"] == 0 and real["empty"] and real["text"] > 0,
                 f"{real}")
 
-            # THE DENSE WORLD, COLD — a scratch build made the way tm-design's
-            # own build will be, never through `serve.py`.
-            queue = await dense_queue(browser)
-            dist = build_dense()
+            journal.check(
+                "the harness's own build still carries the two maquette controls",
+                real["controls"] == 2, f"{real}")
+
+            # THE DESIGN HOST, COLD — a scratch build made the way tm-design's
+            # own build is, never through `serve.py`.
+            queue = await real_queue(browser)
+            dist = build_design_host()
             with start_server(dist) as port:
-                dense = await boot_cold(browser, f"http://127.0.0.1:{port}/", queue)
+                host = await boot_cold(browser, f"http://127.0.0.1:{port}/", queue)
                 journal.check(
-                    "a cold tm-design boot (`--mode design-host`) opens dense, "
+                    "a cold tm-design boot (`--mode design-host`) opens real, "
                     "with no __go, no JS error",
-                    dense["scen"] == "loaded" and not dense["errors"],
-                    f"{dense}")
+                    host["scen"] == "real" and not host["errors"], f"{host}")
                 journal.check(
-                    "« En cours » shows cards on the cold dense boot",
-                    dense["cards"] > 0 and not dense["empty"], f"{dense}")
+                    "« En cours » is the real world's on the cold design-host boot",
+                    host["cards"] == 0 and host["empty"], f"{host}")
+                journal.check(
+                    "no request of the cold design-host boot carries `scenario=`, "
+                    "and the follows are asked once",
+                    not host["scenario_requests"] and len(host["followed_requests"]) == 1,
+                    f"{host}")
+                journal.check(
+                    "the design-host build carries no maquette control: "
+                    "no design-notes entry, no world switch, no welcome hint",
+                    host["controls"] == 0 and not host["toast"], f"{host}")
         finally:
             await browser.close()
             shutil.rmtree(SCRATCH_HOME, ignore_errors=True)
