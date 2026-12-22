@@ -267,8 +267,8 @@ promote() {
   fi
 
   case "$target" in
-    staging) say "the poller deploys staging within 60 s; read it: GET https://tm-staging.iznogoudatall.xyz/api/version → « staging @ $sha »" ;;
-    prod) say "the poller deploys prod within 60 s; read it: GET https://tm.iznogoudatall.xyz/api/version → « $sha »" ;;
+    staging) say "the poller deploys staging within 60 s; read it: GET https://tm-staging.iznogoudatall.xyz/api/v1/health → buildCommit « staging @ $sha »" ;;
+    prod) say "the poller deploys prod within 60 s; read it: GET https://tm.iznogoudatall.xyz/api/v1/health → buildCommit « $sha » (/api/version while production runs v0)" ;;
   esac
   return 0
 }
