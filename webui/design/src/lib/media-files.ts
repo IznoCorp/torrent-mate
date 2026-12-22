@@ -9,6 +9,7 @@
 // THE KEY IS UNDER THE SHEET'S ADDRESS (`/api/v1/media/<provider>/<id>/…`), like the
 // seasons read, so what refreshes a sheet — a dispatch, a deletion, an acquired film —
 // refreshes the files of that medium and no other.
+import { hashKey } from "@tanstack/react-query";
 import { read } from "./query-client";
 import type { MediaRef } from "./membership";
 import type { Schemas } from "./contract-schemas";
@@ -40,4 +41,46 @@ export function mediaFilesQuery(ref: MediaRef) {
  */
 export function wholly(files: MediaFiles | undefined): files is MediaFiles {
   return files !== undefined && files.unread === 0;
+}
+
+/** The files reads of media whose deletion is under way or done, by hashed key. */
+const leaving = new Set<string>();
+
+/**
+ * Stops a files read from being asked again, whatever asks: a deletion that is in flight or
+ * confirmed leaves the sheet that holds it mounted for a moment, and the server's own
+ * `LibraryItemsDeleted` event (or the deletion's invalidation) would refetch the read of a
+ * folder that is gone — a 404 `media.not_found` in the console of a healthy deletion (dev audit 2,
+ * E6). `enabled` is read at the moment of the invalidation, so a marked read is not active then.
+ *
+ * @param key The files read's query key.
+ */
+export function holdFilesRead(key: readonly unknown[]): void {
+  leaving.add(hashKey(key));
+}
+
+/**
+ * Lets a files read be asked again: the deletion kept the medium, or a sheet was opened afresh
+ * on an address whose medium may be back.
+ *
+ * @param key The files read's query key.
+ * @returns Whether the read had been held.
+ */
+export function releaseFilesRead(key: readonly unknown[]): boolean {
+  return leaving.delete(hashKey(key));
+}
+
+/**
+ * The files read of the medium a sheet shows, as the sheet observes it: asked only while the
+ * sheet wants it and while no deletion has taken its medium.
+ *
+ * @param ref The medium's provider identity.
+ * @param wanted Whether the sheet needs the read at all.
+ * @returns The query, with its `enabled` rule.
+ */
+export function mediaFilesObserved(ref: MediaRef, wanted: boolean) {
+  return {
+    ...mediaFilesQuery(ref),
+    enabled: (query: { queryKey: readonly unknown[] }) => wanted && !leaving.has(hashKey(query.queryKey)),
+  };
 }

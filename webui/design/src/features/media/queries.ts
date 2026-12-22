@@ -10,13 +10,14 @@
 // the seasons are that crossed with what we HOLD, and the layer answers both
 // halves — the catalogue and the owned numbers — so the crossing happens in one
 // place rather than once per surface (§13).
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
 import { completenessHeld, completenessQuery, offCatalogueBySeason, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
-import { mediaFilesQuery } from "../../lib/media-files";
+import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
 import type { MediaRef } from "../../lib/membership";
 
 /** One sheet, as the layer composes it. */
@@ -118,10 +119,10 @@ export function useMediaSeasons(
  * @returns The query.
  */
 export function useMediaFiles(provider: string, identifier: string, wanted: boolean) {
-  return useQuery({
-    ...mediaFilesQuery({ provider, providerId: identifier } as MediaRef),
-    enabled: wanted && provider !== "" && identifier !== "",
-  });
+  const ref = { provider, providerId: identifier } as MediaRef;
+  // A SHEET OPENED AFRESH ASKS AGAIN: what a past deletion held back belongs to the sheet it left.
+  useMemo(() => releaseFilesRead(mediaFilesQuery(ref).queryKey), [provider, identifier]);
+  return useQuery(mediaFilesObserved(ref, wanted && provider !== "" && identifier !== ""));
 }
 
 /**
