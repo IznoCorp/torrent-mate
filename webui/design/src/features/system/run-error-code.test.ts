@@ -25,6 +25,18 @@ const CODES: Record<Code, Record<string, string | number>> = {
   requeue_timeout: { seconds: 1800 },
   step_timeout: { step: "library-gc --older-than-days 30", seconds: 600 },
   nfo_no_id: { folder: "Metropolis (1927)" },
+  no_filed_folder: {},
+  no_torrent_client: {},
+  torrent_not_completed: { hash: "a".repeat(40) },
+  ingest_refused: { kind: "failed", reason: "copy failed" },
+  sort_refused: { status: "error", detail: "disk read failed" },
+  clean_failed: { problems: "step.enforce.sanitize_failed" },
+  scrape_failed: { error: "TMDB down" },
+  enforce_failed: { problems: "step.enforce.sanitize_failed" },
+  verify_blocked: { status: "blocked", checks: "no_empty_dirs" },
+  verify_blocked_at_dispatch: { status: "blocked", checks: "no_empty_dirs" },
+  dispatch_refused: { action: "skipped", reason: "disk full" },
+  no_medium: {},
 };
 
 const LOG_LINE = "Timed out: an English line of the log";

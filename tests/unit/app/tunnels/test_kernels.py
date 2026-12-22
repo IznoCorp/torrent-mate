@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -44,6 +44,7 @@ from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, Ru
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.models import StepReport
@@ -1296,3 +1297,233 @@ def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monke
         handle.close.assert_not_called()
 
     handle.close.assert_called_once_with()
+
+
+# ---------------------------------------------------------------------------
+# the refusals the engine composed carry a code the interface words
+# ---------------------------------------------------------------------------
+
+
+def _refusing_a_torrent_still_downloading(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A torrent the client holds, not completed: not removed, so the ingest refuses rather than closes.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    client = _client("b" * 40)
+    client.get_by_hashes.return_value = [SimpleNamespace(hash=_HASH)]
+    return lambda: _kernels(config, client).ingest(_tunnel(), None)
+
+
+def _refusing_ingest_of_a_failed_transfer(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A torrent whose transfer failed.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    failed = IngestOutcome(OutcomeKind.FAILED, reason="copy failed")
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", lambda torrent, ctx: failed)
+    return lambda: _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
+
+
+def _refusing_sort(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A medium the sorter does not move.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    failed = MagicMock(status="error", message="disk read failed", source=medium)
+    monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
+    return lambda: _kernels(config).sort(_tunnel(), medium)
+
+
+def _refusing_clean(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A medium whose clean reports a problem.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    report = StepReport(
+        name="clean", error_count=1, reasons=[StepReason(StepReasonCode.ENFORCE_SANITIZE_FAILED, {"name": "a"})]
+    )
+    cleaned = SimpleNamespace(report=report, folder=medium)
+    monkeypatch.setattr("personalscraper.process.run.clean_item", lambda *args, **kwargs: cleaned)
+    return lambda: _kernels(config).clean(_tunnel(), medium)
+
+
+def _refusing_scrape(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A scrape that ended in error.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="error", error="TMDB down"))
+    return lambda: _kernels(config).scrape(_tunnel(), medium)
+
+
+def _refusing_enforce(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """An enforce that failed on the medium.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    failed = StepReport(
+        name="enforce",
+        error_count=1,
+        reasons=[StepReason(StepReasonCode.ENFORCE_SANITIZE_FAILED, {"name": "a"})],
+    )
+    monkeypatch.setattr("personalscraper.enforce.run.run_enforce", lambda *args, **kwargs: failed)
+    return lambda: _kernels(config).enforce(_tunnel(), medium)
+
+
+def _refusing_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A medium that does not verify.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    blocked = VerifyResult(
+        media_path=medium, media_type="movie", category="movies", status="blocked", error_codes=["no_empty_dirs"]
+    )
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", lambda *args, **kwargs: blocked)
+    return lambda: _kernels(config).verify(_tunnel(), medium)
+
+
+def _refusing_verify_at_dispatch(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A medium that no longer verifies when it would be filed.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    blocked = VerifyResult(
+        media_path=medium, media_type="movie", category="movies", status="blocked", error_codes=["no_empty_dirs"]
+    )
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", lambda *args, **kwargs: blocked)
+    return lambda: _kernels(config).dispatch(_tunnel(), medium)
+
+
+def _refusing_dispatch(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A dispatch that filed nothing.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium, action="skipped")
+    return lambda: _kernels(config).dispatch(_tunnel(), medium)
+
+
+def _refusing_plex(config: Config, monkeypatch: pytest.MonkeyPatch) -> Callable[[], object]:
+    """A tunnel with no filed folder to check in Plex.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The call that refuses.
+    """
+    return lambda: PlexMatchRung(MagicMock())(_tunnel(), None)
+
+
+_REFUSALS = [
+    (_refusing_plex, RunErrorCode.NO_FILED_FOLDER, {}),
+    (lambda config, mp: lambda: _kernels(config).ingest(_tunnel(), None), RunErrorCode.NO_TORRENT_CLIENT, {}),
+    (
+        _refusing_a_torrent_still_downloading,
+        RunErrorCode.TORRENT_NOT_COMPLETED,
+        {"hash": _HASH},
+    ),
+    (
+        _refusing_ingest_of_a_failed_transfer,
+        RunErrorCode.INGEST_REFUSED,
+        {"kind": "failed", "reason": "copy failed"},
+    ),
+    (_refusing_sort, RunErrorCode.SORT_REFUSED, {"status": "error", "detail": "disk read failed"}),
+    (_refusing_clean, RunErrorCode.CLEAN_FAILED, {"problems": "step.enforce.sanitize_failed"}),
+    (_refusing_scrape, RunErrorCode.SCRAPE_FAILED, {"error": "TMDB down"}),
+    (_refusing_enforce, RunErrorCode.ENFORCE_FAILED, {"problems": "step.enforce.sanitize_failed"}),
+    (_refusing_verify, RunErrorCode.VERIFY_BLOCKED, {"status": "blocked", "checks": "no_empty_dirs"}),
+    (
+        _refusing_verify_at_dispatch,
+        RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
+        {"status": "blocked", "checks": "no_empty_dirs"},
+    ),
+    (_refusing_dispatch, RunErrorCode.DISPATCH_REFUSED, {"action": "skipped", "reason": "disk full"}),
+    (lambda config, mp: lambda: _kernels(config).clean(_tunnel(), None), RunErrorCode.NO_MEDIUM, {}),
+]
+
+
+@pytest.mark.parametrize(("scenario", "code", "params"), _REFUSALS, ids=[case[1].value for case in _REFUSALS])
+def test_each_refusal_the_engine_composed_carries_its_code_and_facts(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: Callable[[Config, pytest.MonkeyPatch], Callable[[], object]],
+    code: RunErrorCode,
+    params: dict[str, str | int],
+) -> None:
+    """The refusals the run page printed in English carry the code its words are keyed by, with their facts."""
+    refuse = scenario(config, monkeypatch)
+
+    with pytest.raises(RungRefused) as refused:
+        refuse()
+
+    assert (refused.value.code, refused.value.params) == (code, params)
+
+
+def test_a_dispatch_refused_with_no_reason_never_words_none(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dispatch that filed nothing and gave no reason hands the sentence a worded fact, not « None »."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(source=verified.media_path, action="error", reason=None),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert refused.value.code is RunErrorCode.DISPATCH_REFUSED
+    assert refused.value.params == {"action": "error", "reason": "unspecified"}

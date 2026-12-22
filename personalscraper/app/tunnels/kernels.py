@@ -61,6 +61,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.steps import RungSuperseded
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason
 from personalscraper.logger import get_logger
@@ -106,6 +107,9 @@ _SUPERSEDED: Final = "superseded"
 
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
+
+#: The reason a refused dispatch's sentence names when the dispatch gave none, so the words never read « None ».
+_NO_REASON: Final = "unspecified"
 
 
 class FilingRecords(FiledReleases, Protocol):
@@ -331,7 +335,7 @@ class EngineKernels:
         if tunnel.info_hash is None:
             return None
         if self.torrent_client is None:
-            raise RungRefused("no torrent client configured")
+            raise RungRefused("no torrent client configured", code=RunErrorCode.NO_TORRENT_CLIENT)
         scope = self.config.torrent.active_scope()
         try:
             completed = self.torrent_client.get_completed()
@@ -340,7 +344,11 @@ class EngineKernels:
         torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
         if torrent is None:
             self._raise_removed(self.torrent_client, tunnel)
-            raise RungRefused(f"torrent {tunnel.info_hash} is not completed in the client")
+            raise RungRefused(
+                f"torrent {tunnel.info_hash} is not completed in the client",
+                code=RunErrorCode.TORRENT_NOT_COMPLETED,
+                params={"hash": tunnel.info_hash},
+            )
         # The ratio floor is the torrent's tracker's own, else the global one (ruling O-15 A).
         tracker, threshold = ratio_threshold(
             getattr(torrent, "tags", None) or (),
@@ -372,7 +380,11 @@ class EngineKernels:
             return None
         if outcome.kind is OutcomeKind.DEFERRED:
             self._raise_deferral(outcome, tracker)
-        raise RungRefused(f"ingest {outcome.kind}: {outcome.reason}")
+        raise RungRefused(
+            f"ingest {outcome.kind}: {outcome.reason}",
+            code=RunErrorCode.INGEST_REFUSED,
+            params={"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)},
+        )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
         """The block of a torrent client that did not answer.
@@ -526,7 +538,12 @@ class EngineKernels:
         if result.status == "skipped" and result.message == DESTINATION_REFUSED:
             raise PlacementChanged(media_root_for(result.destination, staging_dir))
         if result.status != "moved":
-            raise RungRefused(f"sort {result.status}: {result.message or result.source.name}")
+            detail = result.message or result.source.name
+            raise RungRefused(
+                f"sort {result.status}: {detail}",
+                code=RunErrorCode.SORT_REFUSED,
+                params={"status": result.status, "detail": detail},
+            )
         _learn_sorted(tunnel, carried)
         return media_root_for(result.destination, staging_dir)
 
@@ -576,7 +593,10 @@ class EngineKernels:
 
         cleaned = clean_item(self._staged(tunnel, medium), self.config, event_bus=self.event_bus)
         if cleaned.report.error_count:
-            raise RungRefused(f"clean failed: {_problems(cleaned.report.reasons) or cleaned.folder.name}")
+            problems = _problems(cleaned.report.reasons) or cleaned.folder.name
+            raise RungRefused(
+                f"clean failed: {problems}", code=RunErrorCode.CLEAN_FAILED, params={"problems": problems}
+            )
         return cleaned.folder
 
     def scrape(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -646,7 +666,11 @@ class EngineKernels:
                     {"provider": str(unanswered.attempted[0].provider)},
                     f"scrape failed: {result.error}",
                 )
-            raise RungRefused(f"scrape failed: {result.error}")
+            raise RungRefused(
+                f"scrape failed: {result.error}",
+                code=RunErrorCode.SCRAPE_FAILED,
+                params={"error": str(result.error)},
+            )
         if is_enqueued(result):
             raise RungBlocked(
                 BlockReason.IDENTITY_PENDING,
@@ -772,7 +796,10 @@ class EngineKernels:
 
         report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=self._staged(tunnel, medium))
         if report.error_count:
-            raise RungRefused(f"enforce failed: {_problems(report.reasons) or report.error_count}")
+            problems = _problems(report.reasons) or str(report.error_count)
+            raise RungRefused(
+                f"enforce failed: {problems}", code=RunErrorCode.ENFORCE_FAILED, params={"problems": problems}
+            )
         return None
 
     def verify(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -795,7 +822,12 @@ class EngineKernels:
         folder = self._staged(tunnel, medium)
         result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
-            raise RungRefused(f"verify {result.status}: {'; '.join(result.error_codes)}")
+            checks = "; ".join(result.error_codes)
+            raise RungRefused(
+                f"verify {result.status}: {checks}",
+                code=RunErrorCode.VERIFY_BLOCKED,
+                params={"status": result.status, "checks": checks},
+            )
         self._follow(folder, result.media_path)
         return result.media_path
 
@@ -863,7 +895,12 @@ class EngineKernels:
             self._staged(tunnel, medium), self.settings, self.config, fix=False, event_bus=self.event_bus
         )
         if verified.status not in _DISPATCHABLE:
-            raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.error_codes)}")
+            checks = "; ".join(verified.error_codes)
+            raise RungRefused(
+                f"verify {verified.status} at dispatch: {checks}",
+                code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
+                params={"status": verified.status, "checks": checks},
+            )
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(self.event_bus, self.acquire)
         try:
@@ -881,7 +918,11 @@ class EngineKernels:
                 raise RungSuperseded(result.winner)
             if result.action not in _FILED:
                 _raise_lack_of_room(result, verified.category)
-                raise RungRefused(f"dispatch {result.action}: {result.reason}")
+                raise RungRefused(
+                    f"dispatch {result.action}: {result.reason}",
+                    code=RunErrorCode.DISPATCH_REFUSED,
+                    params={"action": result.action, "reason": result.reason or _NO_REASON},
+                )
             if result.destination is not None:
                 # The dispatch's template announced it already; said again for whatever filed without it, and
                 # so that a folder the runner could not save then is saved before what follows.
@@ -1211,7 +1252,7 @@ def _required(medium: Path | None) -> Path:
         RungRefused: The tunnel has no medium in the staging yet.
     """
     if medium is None:
-        raise RungRefused("the tunnel has no medium in the staging")
+        raise RungRefused("the tunnel has no medium in the staging", code=RunErrorCode.NO_MEDIUM)
     return medium
 
 
