@@ -76,6 +76,18 @@ describe("the page's notices", () => {
     expect(await drawn()).toContain("tracker.json5 a changé sur le disque"); // french-ok: the rendered words
   });
 
+  it("says the file that owes a restart by its name, never as a bare subject", async () => {
+    SETTINGS_STATE.modifs.set("pipeline:pipeline.max_parallel_tunnels", 3);
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/config/status"], { restartRequired: true });
+    await i18next.changeLanguage("fr");
+    const { SettingsBanners } = await import("./banners");
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SettingsBanners)));
+    const text = html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+    expect(text).toContain("Les réglages de pipeline.json5 ne seront pris en compte"); // french-ok: the rendered words
+    expect(text).not.toMatch(/nécessaire\. pipeline /); // french-ok: the defect's words
+  });
+
   it.each(["key_refused", "circuit_open", "api_error", "no_answer", "no_credential", "no_client", "unprobeable"])(
     "says a tracker still failing (%s) with its reason in words",
     async (reason) => {

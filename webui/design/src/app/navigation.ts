@@ -89,7 +89,8 @@ export type NavigationRow = {
    * Whether it holds the settings' pending edits (C1, operator 2026-09-29):
    * the frame draws the save bar over it while an edit waits, and leaving it
    * with one waiting asks first (`app/leave-confirm.ts`). Réglages, and
-   * Trackers, whose switches file the same edits.
+   * Trackers, whose switches file the same edits, and Système, whose
+   * « Tunnels en parallèle › Régler » files one into `pipeline.json5`.
    */
   holdsEdits?: boolean;
   /**
@@ -212,6 +213,7 @@ export const NAVIGATION: readonly NavigationRow[] = [
     icon: icons.wrench,
     group: "system",
     inBar: false,
+    holdsEdits: true,
     badge: systemBadge,
     useBadgeReads: useSystemBadgeReads,
   },

@@ -11,7 +11,7 @@
 //
 // IT HOLDS TWO OCCUPANTS: the library's selection bar, and the settings' save
 // bar (C1) — drawn over every page that holds pending edits (`holdsEdits` in
-// `app/navigation.ts`: Réglages and Trackers), never over another, because the
+// `app/navigation.ts`: Réglages, Trackers and Système), never over another, because the
 // operator refused a bar on every page. The frame names each feature ONCE, here, which is the same species as `app/router-tree.tsx`'s
 // one import per page — the exception invariant 10 blesses by name.
 //

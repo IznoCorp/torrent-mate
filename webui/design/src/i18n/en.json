@@ -1977,6 +1977,7 @@
       "restartLead": "Restart needed.",
       "restartRest": " will only take effect at the next start of the service.",
       "restartSomeSettings": "Some settings",
+      "restartFiles": "The settings in {{files}}",
       "restartNow": "Restart now",
       "secretsTitle": "Secrets and access",
       "secretsSubtitle": "API keys and passwords. You can see that they are set, never what they are worth.",
