@@ -87,6 +87,7 @@ LOCAL_DETAILS = {
     ("::view-transition-group(leaving-panel)", 20):
         "the same crossing's other group, ranked above the bar's",
     ("viewTabs", 30): "tabs sticky over the body they scroll with",
+    ("heroTitle", -10): "the title's scrim, under its own glyphs and over the melt, inside the hero text's isolated stacking context",
 }
 
 # A `z-index` declaration, and the opening of a block, so the selector that
