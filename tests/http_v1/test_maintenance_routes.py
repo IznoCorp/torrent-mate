@@ -172,7 +172,18 @@ def test_the_schedulers_are_the_jobs_and_their_cadences(index: Path, reader: Tes
     assert response.status_code == 200
     facts = response.json()
     assert len(facts) == 12
-    assert set(facts[0]) == {"id", "enabled", "cron", "lastAt", "lastOutcome", "lastRunUid", "nextAt", "state"}
+    assert set(facts[0]) == {
+        "id",
+        "enabled",
+        "cron",
+        "lastAt",
+        "lastOutcome",
+        "lastRunUid",
+        "nextAt",
+        "state",
+        "command",
+        "offBy",
+    }
     assert {fact["state"] for fact in facts} == {"offline"}
 
 

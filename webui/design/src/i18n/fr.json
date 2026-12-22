@@ -1162,6 +1162,14 @@
       "lastPassFailed": "dernier passage en échec : {{when}}",
       "noPassYet": "dernier passage : aucun, le premier est à venir",
       "noPassOff": "dernier passage : aucun",
+      "schedulerOffBy": {
+        "job": "arrêté par la configuration",
+        "scheduler": "tous les planificateurs sont arrêtés par la configuration"
+      },
+      "jobMode": {
+        "index-full": "analyse complète",
+        "index-enrich": "enrichissement"
+      },
       "errorsNone": "aucune des {{over}} exécutions n'a échoué",
       "errorStep": "étape « {{step}} »",
       "errorCode": {
@@ -2468,6 +2476,7 @@
   "states": {
     "active": "actif",
     "inactive": "inactif",
+    "disabled": "désactivé",
     "paused": "en pause",
     "reachable": "joignable",
     "on_time": "à l'heure",

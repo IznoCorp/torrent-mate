@@ -1162,6 +1162,14 @@
       "lastPassFailed": "last pass failed: {{when}}",
       "noPassYet": "last pass: none, the first is to come",
       "noPassOff": "last pass: none",
+      "schedulerOffBy": {
+        "job": "stopped by the configuration",
+        "scheduler": "all the schedulers are stopped by the configuration"
+      },
+      "jobMode": {
+        "index-full": "full analysis",
+        "index-enrich": "enrichment"
+      },
       "errorsNone": "none of the {{over}} runs failed",
       "errorStep": "step “{{step}}”",
       "errorCode": {
@@ -1852,7 +1860,7 @@
           "description": "Visible alias of library-index --mode full. Walks every disk."
         },
         "library-backfill-ids": {
-          "title": "Backfill cross ids",
+          "title": "Complete the identifiers",
           "description": "Fills the missing cross-provider ids and ratings through TMDB/TVDB/OMDb."
         },
         "library-verify": {
@@ -2468,6 +2476,7 @@
   "states": {
     "active": "active",
     "inactive": "inactive",
+    "disabled": "disabled",
     "paused": "paused",
     "reachable": "reachable",
     "on_time": "on time",

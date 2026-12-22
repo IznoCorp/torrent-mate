@@ -240,17 +240,41 @@ function lastPass(fact: SchedulerFact, now: number): string {
 }
 
 /**
- * One scheduled job's row: its name, its state, its cadence and its last pass.
+ * A scheduled job's name: its run's name, as the runs list it, for the command the server says
+ * its passes are recorded under; the two index jobs, which record one command, add their mode.
+ *
+ * @param fact The job.
+ * @returns The name.
+ */
+function jobName(fact: SchedulerFact): string {
+  const mode = i18next.t(`screens.system.jobMode.${fact.id}`, { defaultValue: "" });
+  const name = commandName(fact.command);
+  return mode === "" ? name : `${name} · ${mode}`;
+}
+
+/**
+ * One scheduled job's row: its name, its state, its cadence and its last pass. A job that is off
+ * reads « disabled » with the switch that stopped it, and promises no hours.
  *
  * @param fact The job.
  * @param now The moment a late job's age is read at, in milliseconds.
  * @returns The row.
  */
 export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): FactRow {
+  const label = jobName(fact);
+  if (!fact.enabled) {
+    const cause = i18next.t(`screens.system.schedulerOffBy.${fact.offBy ?? "job"}`);
+    return {
+      label,
+      value: i18next.t("states.disabled"),
+      tone: "neutral",
+      secondaryLine: `${cause} · ${lastPass(fact, now)}`,
+    };
+  }
   return {
-    label: i18next.t(`screens.system.job.${fact.id}`),
-    value: i18next.t(fact.enabled ? `states.${fact.state}` : "states.inactive"),
-    tone: fact.enabled ? factTone(fact) : "neutral",
+    label,
+    value: i18next.t(`states.${fact.state}`),
+    tone: factTone(fact),
     secondaryLine: `${scheduleInWords(fact.cron)} · ${lastPass(fact, now)}`,
   };
 }
