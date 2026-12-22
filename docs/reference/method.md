@@ -75,6 +75,12 @@ comes only from a defect that reached him or the product; rigour comes back when
 
 - Every defect he or a tester (TM Bugs) reports is a row in `BUGS.md` the same day, with their words and its
   dispatch row. Its fix carries a regression test seen red and repairs the family (09-28): the cause is fixed, no instrument is built for it.
+- At each promotion to `main` the orchestrator rewrites `IMPLEMENTATION.md` and re-reads the whole `BUGS.md`
+  table against `dispatch-record.sh summary --open`: the open product defect rows of the record equal the rows
+  under `Open`.
+- `~/dev/review-archive` is a git repository (private `IznoCorp/review-archive`): at each lot close and each
+  promotion to `main` the orchestrator commits and pushes it, and `git -C ~/dev/review-archive status --short | wc -l`
+  reads 0 after it. A file its `.gitignore` keeps out is never force-added.
 
 ## Code
 
