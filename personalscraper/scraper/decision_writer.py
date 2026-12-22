@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
 log = get_logger("decision_writer")
@@ -68,6 +69,22 @@ class DecisionFolderTaken(DecisionWriteError):
 
     Raised by :meth:`DecisionWriter.reopen`; nothing was written.
     """
+
+
+def _volume_mounted(path: Path) -> bool:
+    """Say whether the volume a path lives on is mounted, so that its absence from it means « gone ».
+
+    Args:
+        path: An absolute path.
+
+    Returns:
+        ``False`` for a path under a ``/Volumes/<name>`` that is not mounted; ``True`` otherwise (the
+        system disk is always there).
+    """
+    parts = path.parts
+    if len(parts) >= 3 and parts[:2] == ("/", "Volumes"):
+        return is_mounted(Path(*parts[:3]))
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,9 +287,10 @@ class DecisionWriter:
         row where ``status = 'pending'`` and the ``staging_path`` does not
         resolve to an existing filesystem entry.
 
-        Run at enqueue time and listing time to garbage-collect rows for
-        staging items that have been deleted or dispatched since the row
-        was created.
+        Run at enqueue time, and every cycle of the supervisor's lift watch, to
+        garbage-collect rows for staging items that have been deleted or dispatched
+        since the row was created. A folder on a volume that is not mounted is out
+        of sight, not gone: its row stays pending.
         """
         try:
             conn = connect_for_write(self._db_path)
@@ -280,7 +298,8 @@ class DecisionWriter:
             now = time.time()
             superseded_ids: list[int] = []
             for row_id, path_str in rows:
-                if not Path(path_str).exists():
+                path = Path(path_str)
+                if not path.exists() and _volume_mounted(path):
                     superseded_ids.append(row_id)
             if superseded_ids:
                 placeholders = ",".join("?" for _ in superseded_ids)

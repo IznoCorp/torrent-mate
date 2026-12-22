@@ -542,6 +542,28 @@ class TestDecisionWriterMarkSupersededOrphans:
         row3 = _select_row(db_path, 3)
         assert row3["status"] == "superseded"
 
+    def test_orphans_keeps_a_folder_on_an_unmounted_volume(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A folder missing from an unmounted volume is out of sight, not gone: its decision stays pending."""
+        db_path = tmp_path / "app.db"
+        _create_db(db_path)
+        writer = DecisionWriter(db_path)
+        writer.upsert(
+            staging_path="/Volumes/Away/staging/Film (2001)",
+            media_kind="movie",
+            extracted_title="Film",
+            extracted_year=2001,
+            trigger="mid_band",
+            candidates_json="[]",
+            run_uid="run-001",
+        )
+        monkeypatch.setattr("personalscraper.scraper.decision_writer.is_mounted", lambda volume: False)
+
+        writer.mark_superseded_orphans()
+
+        assert _select_row(db_path, 1)["status"] == "pending"
+
     def test_orphans_leaves_non_pending_alone(self, tmp_path: Path) -> None:
         """Only pending rows are tested; resolved/dismissed rows are untouched."""
         db_path = tmp_path / "app.db"
