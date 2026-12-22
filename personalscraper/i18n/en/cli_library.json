@@ -289,7 +289,7 @@
     "db_path_missing": "WARNING: indexer db_path does not exist yet: {{db_path}}. A new empty database will be created on first write. If you expected to read an existing library, double-check the configured path.",
     "db_path_relative": "WARNING: indexer db_path is relative: {{db_path}}. It will be resolved against the current working directory and may produce divergent DB files depending on how the CLI is invoked. Set an absolute path in indexer.json5.",
     "deleted_items": "deleted items: {{total}}",
-    "disks_header": "DISK                 MOUNTED    LAST_SEEN            MERKLE_ROOT",
+    "disks_header": "DISK         MOUNTED LAST_SEEN        MERKLE_ROOT",
     "enrich_pending": "enrich pending: {{total}}",
     "latest_scan": "latest scan: id={{id}}, finished_at={{finished_at}}, status={{status}}, generation={{generation}}{{scope}}",
     "mounted_no": "no",

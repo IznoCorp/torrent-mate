@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import typer
@@ -13,6 +14,27 @@ from personalscraper.indexer.failures import failure_words
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.cli")
+
+# The disk table is drawn for a phone too: the web interface prints this output as is, wrapped, and
+# a line wider than ~56 characters breaks its last column onto a second line (dev pass 2026-12-22, N2).
+# The widths below and the ``disks_header`` catalogue line are one layout (51 characters).
+_LABEL_WIDTH = 12
+_MOUNTED_WIDTH = 7
+_SEEN_WIDTH = 16
+
+
+def _epoch_label(epoch: object) -> str:
+    """Spell a stored epoch (seconds) as a local date and minute, for a reader.
+
+    Args:
+        epoch: The stored value, an integer number of seconds since 1970.
+
+    Returns:
+        ``YYYY-MM-DD HH:MM`` in the machine's local time, or ``str(epoch)`` when it is not a number.
+    """
+    if not isinstance(epoch, (int, float)):
+        return str(epoch)
+    return datetime.fromtimestamp(epoch).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
 def library_status_command(
@@ -109,9 +131,13 @@ def library_status_command(
                 )
                 # The JSON payload is a machine value: it carries the raw ``never``, only the text line is translated.
                 last_seen_raw = str(last_seen_at) if last_seen_at is not None else "never"
-                last_seen_str = str(last_seen_at) if last_seen_at is not None else t("cli_library.indexer_query.never")
+                last_seen_str = (
+                    _epoch_label(last_seen_at) if last_seen_at is not None else t("cli_library.indexer_query.never")
+                )
                 root_str = (merkle_root or "")[:12] if merkle_root else ""
-                row = f"  {label:<18} {mounted_str:<10} {last_seen_str:<20} {root_str}"
+                row = (
+                    f"{label:<{_LABEL_WIDTH}} {mounted_str:<{_MOUNTED_WIDTH}} {last_seen_str:<{_SEEN_WIDTH}} {root_str}"
+                )
                 typer.echo(row)
                 disks_data.append(
                     {
@@ -140,7 +166,7 @@ def library_status_command(
                     t(
                         "cli_library.indexer_query.latest_scan",
                         id=str(run_id),
-                        finished_at=str(finished_at),
+                        finished_at=_epoch_label(finished_at),
                         status=str(status),
                         generation=str(generation),
                         scope=disk_scope,

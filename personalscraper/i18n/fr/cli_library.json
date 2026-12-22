@@ -289,7 +289,7 @@
     "db_path_missing": "AVERTISSEMENT : le db_path de l'indexeur n'existe pas encore : {{db_path}}. Une nouvelle base vide sera créée à la première écriture. Si vous attendiez une médiathèque existante, vérifiez le chemin configuré.",
     "db_path_relative": "AVERTISSEMENT : le db_path de l'indexeur est relatif : {{db_path}}. Il sera résolu par rapport au répertoire de travail courant et peut produire des fichiers de base divergents selon la façon dont la CLI est invoquée. Définissez un chemin absolu dans indexer.json5.",
     "deleted_items": "éléments supprimés : {{total}}",
-    "disks_header": "DISQUE               MONTÉ      VU_LE                RACINE_MERKLE",
+    "disks_header": "DISQUE       MONTÉ   VU_LE            RACINE_MERKLE",
     "enrich_pending": "enrichissements en attente : {{total}}",
     "latest_scan": "dernier scan : id={{id}}, finished_at={{finished_at}}, status={{status}}, generation={{generation}}{{scope}}",
     "mounted_no": "non",
