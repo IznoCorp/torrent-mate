@@ -125,11 +125,14 @@ def _newest_write(folder: Path) -> float:
         folder: The checkout's scratch folder.
 
     Returns:
-        The newest modification time among the folder, its `tmp/` and its `logs/`:
-        a run adds or removes a profile or a log directory directly in them.
+        The newest modification time among the folder, its `tmp/`, its `logs/` and
+        the stamp of its `served/` copy: a run adds or removes a profile or a log
+        directory directly in them, and publishes a build's stamp in `served/`.
     """
     newest = 0.0
-    for path in (folder, folder / "tmp", folder / "logs"):
+    # `served/` is the copy a run published here (`TM_SERVED_COPY` pointing into the
+    # folder): its stamp moves on every publish, its directory only on a new entry.
+    for path in (folder, folder / "tmp", folder / "logs", folder / "served" / "build-stamp.json"):
         try:
             newest = max(newest, path.stat().st_mtime)
         except OSError:
@@ -143,8 +146,9 @@ def prune_idle_scratch() -> list[Path]:
     ROW 556. A folder is made per checkout and nothing removed it when its
     worktree went: 357 of them, 1 GiB, were counted on 2026-12-22. Never removed:
     the served copy, this checkout's own folder, a folder written within
-    `SCRATCH_IDLE_DAYS`, and anything that is not a folder holding only `tmp/` and
-    `logs/` — the volume is the operator's, and a stranger's data there is not ours.
+    `SCRATCH_IDLE_DAYS`, and anything that is not a folder holding only `tmp/`,
+    `logs/` and `served/` (the copy a run published into the checkout's folder) —
+    the volume is the operator's, and a stranger's data there is not ours.
 
     Returns:
         The folders removed; empty without the volume.
@@ -158,7 +162,7 @@ def prune_idle_scratch() -> list[Path]:
     for folder in sorted(volume.iterdir()):
         if folder.name in keep or folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir():
             continue
-        if {child.name for child in folder.iterdir()} - {"tmp", "logs"}:
+        if {child.name for child in folder.iterdir()} - {"tmp", "logs", "served"}:
             continue
         if _newest_write(folder) < limit:
             shutil.rmtree(folder, ignore_errors=True)
@@ -198,6 +202,48 @@ def empty_own_tmp(run: str) -> None:
     if scratch is None or not run.isdigit():
         return
     shutil.rmtree(scratch / "tmp" / f"run.{run}", ignore_errors=True)
+
+
+def _alive(pid: int) -> bool:
+    """Whether a process with this id exists.
+
+    Args:
+        pid: The process id to ask about.
+
+    Returns:
+        False only when the system has no such process; a process we may not
+        signal is still alive.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def empty_dead_runs() -> list[Path]:
+    """Removes the profiles of this checkout's runs whose process is gone.
+
+    A run SIGKILLed before its trap leaves `tmp/run.<pid>` behind, and nothing
+    else removes it until the checkout idles for days. Called at the start of a
+    run, while the run's own process is alive, so its own folder is kept.
+
+    Returns:
+        The folders removed; empty without the volume.
+    """
+    scratch = worktree_scratch()
+    if scratch is None:
+        return []
+    removed = []
+    for folder in sorted((scratch / "tmp").glob("run.*")):
+        pid = folder.name.removeprefix("run.")
+        if not pid.isdigit() or int(pid) < 1 or _alive(int(pid)):
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        removed.append(folder)
+    return removed
 
 
 def redirect_tmpdir() -> Path | None:
@@ -794,6 +840,7 @@ def main() -> int:
             print(f"Pruned the idle scratch folder {folder}.")
     elif what == "--claim":
         claim_scratch()
+        empty_dead_runs()
     elif what == "--empty-tmp":
         empty_own_tmp(sys.argv[2] if len(sys.argv) > 2 else "")
     else:
