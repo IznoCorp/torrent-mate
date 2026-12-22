@@ -20,7 +20,7 @@ describe("originLine", () => {
     });
 
     expect(line).toBe(`${i18next.t("surfaces.card.requester.request", { name: "A" })} · ${i18next.t("surfaces.card.requester.follow", { name: "Iznogoud" })}`);
-    expect(line).toBe("demandé par A, pour cette saison · suivi par Iznogoud");
+    expect(line).toBe("demandé par A, pour cette saison · suivi par Iznogoud"); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("words a lone follower as a follow", () => {
@@ -33,16 +33,16 @@ describe("originLine", () => {
   it("groups the names that share a via", () => {
     expect(originLine({
       requesters: [
-        { id: "a", name: "Léa", via: "follow" },
-        { id: "b", name: "Noé", via: "follow" },
+        { id: "a", name: "Lena", via: "follow" },
+        { id: "b", name: "Noah", via: "follow" },
       ],
-    })).toBe("suivi par Léa et Noé");
+    })).toBe("suivi par Lena et Noah");
   });
 
   it("keeps the first asker's wording where the answer carries no via per requester", () => {
     expect(originLine({
-      requester: { name: "Léa", via: "request" },
-      requesters: [{ id: "a", name: "Léa" }],
-    })).toBe("demandé par Léa, pour cette saison");
+      requester: { name: "Lena", via: "request" },
+      requesters: [{ id: "a", name: "Lena" }],
+    })).toBe("demandé par Lena, pour cette saison"); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 });
