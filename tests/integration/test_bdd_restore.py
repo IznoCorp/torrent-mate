@@ -5,6 +5,7 @@ Sub-phase 12.9 — DEVIATION #12 (P2 mineur, BDD stale entries).
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
@@ -38,14 +39,21 @@ def _make_config(db_path: Path | None | str) -> SimpleNamespace:
     return cfg
 
 
-def _seed_movie(conn: sqlite3.Connection, title: str, dispatch_path: str) -> int:
+def _seed_movie(
+    conn: sqlite3.Connection,
+    title: str,
+    dispatch_path: str,
+    year: int | None = 2024,
+    tmdb_id: str | None = None,
+) -> int:
     """Insert a media_item (movie) + item_attribute(dispatch_path) and return the item id."""
     now_s = int(time.time())
+    external_ids = json.dumps({"tmdb": {"series_id": tmdb_id}} if tmdb_id else {})
     conn.execute(
-        "INSERT INTO media_item (kind, title, title_sort, category_id, "
-        "nfo_status, date_created, date_modified) "
-        "VALUES ('movie', ?, ?, 'movies', 'valid', ?, ?)",
-        (title, title, now_s, now_s),
+        "INSERT INTO media_item (kind, title, title_sort, year, category_id, "
+        "nfo_status, external_ids_json, date_created, date_modified) "
+        "VALUES ('movie', ?, ?, ?, 'movies', 'valid', ?, ?, ?)",
+        (title, title, year, external_ids, now_s, now_s),
     )
     item_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     conn.execute(
@@ -342,3 +350,69 @@ class TestBddRestore:
         assert outcome.item_id == item_id
         assert str(dispatch_dir) in outcome.dispatch_path
         assert any("movie_db_restore_skipped_no_nfo_at_dispatch" in r.message for r in caplog.records)
+
+
+class TestRestoreIdentity:
+    """Row 592: the restore matches the filed film by identity, never by the title alone."""
+
+    @staticmethod
+    def _filed(tmp_path: Path, year: int, tmdb_id: str | None) -> tuple[Path, Path]:
+        """Seed one filed Mikado (an NFO naming its id, a poster) and return (db, dispatch dir)."""
+        dispatch_dir = tmp_path / "dispatched" / f"Mikado ({year})"
+        dispatch_dir.mkdir(parents=True)
+        (dispatch_dir / f"Mikado ({year}).nfo").write_text(
+            f'<movie><title>Mikado</title><uniqueid type="tmdb">{tmdb_id}</uniqueid></movie>'
+        )
+        (dispatch_dir / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0")
+        db_path = tmp_path / "library.db"
+        conn = sqlite3.connect(str(db_path))
+        apply_migrations(conn, MIGRATIONS_DIR)
+        _seed_movie(conn, "Mikado", str(dispatch_dir), year=year, tmdb_id=tmdb_id)
+        conn.close()
+        return db_path, dispatch_dir
+
+    def test_namesake_of_another_year_is_not_restored(self, tmp_path: Path) -> None:
+        """A staged Mikado (2024) with no id must not inherit the filed Mikado (2019)."""
+        db_path, _ = self._filed(tmp_path, 2019, "111")
+        staging_dir = tmp_path / "staging" / "Mikado (2024)"
+        staging_dir.mkdir(parents=True)
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, NoMatch)
+        assert list(staging_dir.iterdir()) == []
+
+    def test_namesake_with_another_provider_id_is_not_restored(self, tmp_path: Path) -> None:
+        """Same title AND year, but the staged NFO names another TMDB id: no restore."""
+        db_path, _ = self._filed(tmp_path, 2024, "111")
+        staging_dir = tmp_path / "staging" / "Mikado (2024)"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "Mikado (2024).nfo").write_text('<movie><uniqueid type="tmdb">222</uniqueid></movie>')
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, NoMatch)
+        assert not (staging_dir / "poster.jpg").exists()
+        assert "111" not in (staging_dir / "Mikado (2024).nfo").read_text()
+
+    def test_same_provider_id_is_restored_whatever_the_title(self, tmp_path: Path) -> None:
+        """The staged NFO naming the filed film's id restores it, even under another folder name."""
+        db_path, _ = self._filed(tmp_path, 2019, "111")
+        staging_dir = tmp_path / "staging" / "Mikado Remux"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "partial.nfo").write_text('<movie><uniqueid type="tmdb">111</uniqueid></movie>')
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado Remux", None)
+
+        assert isinstance(outcome, Restored)
+        assert (staging_dir / "poster.jpg").exists()
+
+    def test_no_id_and_no_year_is_not_restored(self, tmp_path: Path) -> None:
+        """A staged folder with neither an id nor a year proves nothing: no restore."""
+        db_path, _ = self._filed(tmp_path, 2019, "111")
+        staging_dir = tmp_path / "staging" / "Mikado"
+        staging_dir.mkdir(parents=True)
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", None)
+
+        assert isinstance(outcome, NoMatch)
