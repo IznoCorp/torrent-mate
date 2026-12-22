@@ -67,8 +67,8 @@ export type MediumCard = {
   plexMatch?: { title: string; found?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
-  /** EVERY account that asked for it (round 9 Q16) — the line names them all. */
-  requesters?: { id: string; name: string }[];
+  /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
+  requesters?: { id: string; name: string; via?: string }[];
   /** Put in the staging area by hand: nobody asked, and its subtitle says so. */
   droppedByHand?: boolean;
   /** The medium's ladder — the same list its journey sheet reads. */
@@ -300,16 +300,25 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
   };
 }
 
-// How a card several accounts asked for says it — the follow's own words.
-const ASKED = "follow";
+// How a card several accounts asked for says it, where the answer names no single asking: they
+// asked for it, and « demandé par » is all that is true of them.
+const ASKED = "asked";
+
+// What the answer's own `via` on each requester is read against.
+const KNOWN_VIA = new Set(["follow", "qbittorrent", "request"]);
 
 /**
  * The line saying where an acquisition came from — ONE composition, read by its
  * card and by its panel, which carries it whole where the card truncates it.
  *
- * FROM THE ANSWER: its requester's name and where the asking happened. An
+ * FROM THE ANSWER: its requesters' names and where each one asked. An
  * acquisition whose origin is not known says so, never nothing; a folder
  * dropped by hand asked nobody, and its subtitle already says it was.
+ *
+ * EACH REQUESTER IS WORDED BY ITS OWN `via` (row 586): a series one account
+ * requested once and another follows says « demandé par A, pour cette saison »
+ * and « suivi par B », never the first asker's wording over both. A follow is
+ * never worded as a request.
  *
  * @param medium The card's row.
  * @returns The line, or undefined where the card draws none.
@@ -317,19 +326,28 @@ const ASKED = "follow";
 export function originLine(
   medium: Pick<MediumCard, "requester" | "requesters" | "ladder" | "droppedByHand">,
 ): string | undefined {
-  // PLURAL WHERE SEVERAL ASKED (round 9 Q16): « demandé par camille et Léa ». The
-  // names are joined by the language's own list, never by a typed conjunction.
-  // THE REQUESTERS ARE WHO ASKED, whenever the answer carries them: a card
-  // reassigned to one other account names that account, never the name the
-  // row's origin was first recorded under (the reader's L18 round).
-  const names = medium.requesters && medium.requesters.length > 0
-    ? new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(medium.requesters.map((one) => one.name))
-    : medium.requester?.name;
-  // A CARD SEVERAL ACCOUNTS ASKED FOR says so even where the answer names no
-  // single asking: they asked for it, and « demandé par » is what they did.
-  const via = medium.requester?.via ?? (medium.requesters && medium.requesters.length > 1 ? ASKED : undefined);
+  const names = (list: readonly { name: string }[]) =>
+    new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(list.map((one) => one.name));
+  const requesters = medium.requesters ?? [];
+  // THE REQUESTERS ARE WHO ASKED, each saying where: one segment per `via`, in the order
+  // the answer lists them, joined by a middle dot (the line already uses it as its separator).
+  if (requesters.length > 0 && requesters.every((one) => one.via !== undefined && KNOWN_VIA.has(one.via))) {
+    const order = [...new Set(requesters.map((one) => one.via as string))];
+    return order
+      .map((via) => i18next.t(`surfaces.card.requester.${via}`, {
+        name: names(requesters.filter((one) => one.via === via)),
+      }))
+      .join(" · ");
+  }
+  // THE ANSWER NAMES NO `via` PER REQUESTER: the first asker's, as the card's `requester` says it.
+  // PLURAL WHERE SEVERAL ASKED (round 9 Q16): « demandé par camille et Léa ». The names are
+  // joined by the language's own list, never by a typed conjunction. They are who asked
+  // whenever the answer carries them: a card reassigned to one other account names that
+  // account, never the name the row's origin was first recorded under (the reader's L18 round).
+  const asked = requesters.length > 0 ? names(requesters) : medium.requester?.name;
+  const via = medium.requester?.via ?? (requesters.length > 1 ? ASKED : undefined);
   if (via)
-    return i18next.t(`surfaces.card.requester.${via}`, { name: names });
+    return i18next.t(`surfaces.card.requester.${via}`, { name: asked });
   return medium.ladder && !medium.droppedByHand ? i18next.t("surfaces.card.requester.unknown") : undefined;
 }
 

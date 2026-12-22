@@ -2337,7 +2337,8 @@
       "searchVerdictBare": "Searched, nothing found.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
-        "follow": "requested by {{name}}",
+        "follow": "followed by {{name}}",
+        "asked": "requested by {{name}}",
         "request": "requested by {{name}}, for this season",
         "unknown": "unknown origin"
       },

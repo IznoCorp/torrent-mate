@@ -658,6 +658,25 @@ class TestProjectionAfterEachWrite:
         assert world.requesters(row) == {ALICE: ("request", None, False), BOB: ("follow", None, False)}
         assert [view.key for view in world.follows.read_follows(actor(BOB))] == [SHOW.wire]
 
+    def test_a_follow_is_dated_by_the_readers_own_ask_not_the_subject_rows(self, world: FollowWorld) -> None:
+        """« Suivi depuis » is the reader's own follow date (row 586): the row dates from the first ask, a request's."""
+        row = world.legacy_follow(SHOW.ref(), title="Breaking Bad")
+        world.store.requesters.save_follow(
+            row,
+            [_stored_requester(row, ALICE, via="request")],
+            removed_at=None,
+            min_resolution=None,
+            active=True,
+            scope="request",
+        )
+        world.clock = float(NOW + 86_400)
+
+        world.follows.create(actor(BOB), SHOW, title="Breaking Bad", kind="show", year=2008)
+
+        (bob,) = world.follows.read_follows(actor(BOB))
+        assert bob.added_at == NOW + 86_400
+        assert world.row(row).added_at != bob.added_at
+
 
 class TestOneTransaction:
     """A write is one store transaction: a failure part-way leaves nothing behind (§ 2.7, § 2.4)."""

@@ -8782,7 +8782,7 @@
           "requesters": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AccountRef"
+              "$ref": "#/components/schemas/CardAccount"
             },
             "description": "WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`."
           },
@@ -9123,7 +9123,7 @@
           },
           "addedAt": {
             "type": "number",
-            "description": "when the follow was made, Unix-epoch seconds — what Suivis' « Suivi récemment » sort orders by, the newest first (maquette-blocked § 1.9, the operator's round 3 q1 = C). A DEMAND (BK8): the backend holds the follow's creation and does not serve it"
+            "description": "when the READING account's own follow was made (its own ask, not the subject row's first ask, which may be another account's request), Unix-epoch seconds — what Suivis' « Suivi récemment » sort orders by, the newest first (maquette-blocked § 1.9, the operator's round 3 q1 = C). A DEMAND (BK8): the backend holds the follow's creation and does not serve it"
           },
           "nextAirDate": {
             "type": [
@@ -12794,6 +12794,31 @@
           },
           "name": {
             "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "CardAccount": {
+        "type": "object",
+        "description": "An account a card's `requesters` names, with WHERE IT ASKED: each requester carries its own `via`, so a series one account requested once and another follows says both truly, where the card's single `requester` can only name the first asker's (« Un suivi peut avoir plusieurs demandeurs », product-intent § 17). A fact, never a sentence: the interface composes « suivi par … » and « demandé par … » itself.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "follow",
+              "qbittorrent",
+              "request"
+            ],
+            "description": "where this account asked: `follow` (it follows the medium), `qbittorrent` (added directly in the download client) or `request` (asked once, for one season)"
           }
         },
         "required": [

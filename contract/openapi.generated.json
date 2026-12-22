@@ -333,7 +333,7 @@
       },
       "CardAccountModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AccountRef``, as a card's ``requesters`` names an account.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.",
+        "description": "The contract's ``CardAccount``: an account a card's ``requesters`` names, with where it asked.\n\nEach requester carries its OWN ``via``: a series one account requested and another follows says\nboth, where the card's single ``requester`` can only name the first asker's (row 586).\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.",
         "properties": {
           "id": {
             "title": "Id",
@@ -342,6 +342,22 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "follow",
+                  "qbittorrent",
+                  "request"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
           }
         },
         "required": [

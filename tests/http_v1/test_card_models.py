@@ -115,8 +115,25 @@ def test_a_direct_add_names_its_requester_and_a_closure_is_carried() -> None:
     body = QueueCardModel.from_card(card).model_dump(by_alias=True, exclude_unset=True)
 
     assert body["requester"] == {"name": "Owner", "via": "qbittorrent"}
-    assert body["requesters"] == [{"id": "account-owner", "name": "Owner"}]
+    assert body["requesters"] == [{"id": "account-owner", "name": "Owner", "via": "qbittorrent"}]
     assert body["closure"] == {"reason": "superseded", "at": 9.0, "winner": "Dark.S01.2160p"}
+
+
+def test_each_requester_carries_its_own_via_not_the_first_askers() -> None:
+    """A series asked once by one account and followed by another says both (row 586).
+
+    ``requester`` stays the first asker's; ``requesters`` each carry their own.
+    """
+    asker = CardRequester(AccountId("account-a"), "A", RequesterVia.REQUEST)
+    follower = CardRequester(AccountId("account-b"), "B", RequesterVia.FOLLOW)
+
+    body = QueueCardModel.from_card(_card(requesters=(asker, follower))).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["requester"] == {"name": "A", "via": "request"}
+    assert body["requesters"] == [
+        {"id": "account-a", "name": "A", "via": "request"},
+        {"id": "account-b", "name": "B", "via": "follow"},
+    ]
 
 
 def test_a_closure_names_the_staging_folder_leaving_only_when_it_did() -> None:
