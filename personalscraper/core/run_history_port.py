@@ -35,12 +35,30 @@ class RunErrorCode(StrEnum):
     Each code travels with its facts (``error_params``), so the interface words them in the
     reader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed
     folder's NFO (``folder``).
+
+    The tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,
+    ``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``
+    (``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and
+    ``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and
+    ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``).
     """
 
     QUEUE_TIMEOUT = "queue_timeout"
     REQUEUE_TIMEOUT = "requeue_timeout"
     STEP_TIMEOUT = "step_timeout"
     NFO_NO_ID = "nfo_no_id"
+    NO_FILED_FOLDER = "no_filed_folder"
+    NO_TORRENT_CLIENT = "no_torrent_client"
+    TORRENT_NOT_COMPLETED = "torrent_not_completed"
+    INGEST_REFUSED = "ingest_refused"
+    SORT_REFUSED = "sort_refused"
+    CLEAN_FAILED = "clean_failed"
+    SCRAPE_FAILED = "scrape_failed"
+    ENFORCE_FAILED = "enforce_failed"
+    VERIFY_BLOCKED = "verify_blocked"
+    VERIFY_BLOCKED_AT_DISPATCH = "verify_blocked_at_dispatch"
+    DISPATCH_REFUSED = "dispatch_refused"
+    NO_MEDIUM = "no_medium"
 
 
 class RunHistoryPort(Protocol):

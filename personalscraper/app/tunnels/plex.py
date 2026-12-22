@@ -230,7 +230,7 @@ class PlexMatchRung:
             RungRefused: No filed folder recorded, or its NFO names no id to compare.
         """
         if tunnel.filed_path is None:
-            raise RungRefused("the tunnel has no filed folder to check in Plex")
+            raise RungRefused("the tunnel has no filed folder to check in Plex", code=RunErrorCode.NO_FILED_FOLDER)
         folder = Path(tunnel.filed_path)
         if not folder.exists():
             volume = volume_of(str(folder))
