@@ -124,7 +124,7 @@ class FollowView:
         year: Its year, ``None`` when unknown.
         status: The card status (the single derivation's, ``verifying`` while a prime of it runs).
         show_status: The show's production status (« Continuing »), ``None`` for a film or unknown.
-        added_at: Epoch seconds the follow was made.
+        added_at: Epoch seconds the READER's follow was made: its own ask's ``since``, else the row's.
         next_air_date: The next cached air date of a show, ISO, ``None`` when none is known or for a film.
         searches: Tracker queries run for its rows (``wanted.attempts`` summed).
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
@@ -436,6 +436,12 @@ class FollowService:
             ):
                 raise refuse_not_restorable(key)
             back = follow.with_requester(actor.account_id, Via.FOLLOW, now, owner=owner)
+            if follow.removed_at is not None:
+                # « As it was »: the follow put back keeps its date, which is the restorer's own again.
+                dated = repository.row(follow.id)
+                if dated is not None:
+                    aged = tuple(replace(one, since=dated.added_at) for one in back.requesters)
+                    back = replace(back, requesters=aged)
             started = self._save(repository, back)
             row = repository.row(follow.id)
             log.info("app.follows.restored", followed_id=follow.id, account_id=actor.account_id)
@@ -873,7 +879,7 @@ class FollowService:
             year=row.year,
             status=VERIFYING if follow.id in priming else status,
             show_status=card.series_status if card is not None and row.kind == "show" else None,
-            added_at=row.added_at,
+            added_at=own.since if own is not None and own.since > 0 else row.added_at,
             next_air_date=next_air,
             searches=sum(item.attempts for kind in _ROW_KINDS for item in self._rows(store, row, kind)),
             aired=aired,

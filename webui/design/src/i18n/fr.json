@@ -2334,7 +2334,8 @@
       ],
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
-        "follow": "demandé par {{name}}",
+        "follow": "suivi par {{name}}",
+        "asked": "demandé par {{name}}",
         "request": "demandé par {{name}}, pour cette saison",
         "unknown": "origine inconnue"
       },

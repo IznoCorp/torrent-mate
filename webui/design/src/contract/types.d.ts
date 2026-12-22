@@ -2087,7 +2087,7 @@ export interface components {
             /** @description the folder was put in the staging area by hand: no acquisition asked for it, so it carries no requester, and its ladder starts where its own row does — at « arrivé » */
             droppedByHand?: boolean;
             /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. */
-            requesters?: components["schemas"]["AccountRef"][];
+            requesters?: components["schemas"]["CardAccount"][];
             /** @description the season this acquisition is of, 1-based — read off the engine's wanted row, never off the line; null for a film. The engine holds it on the wanted row and does not serve it on the card yet: demand SR1. */
             season?: number | null;
             /** @description the episode this acquisition is of, 1-based — null for a film and for a whole season. Read off the engine's wanted row, never off the line: demand SR1. */
@@ -2190,7 +2190,7 @@ export interface components {
             status: "disabled" | "verifying" | "announced" | "to_grab" | "acquiring" | "pending" | "unverified" | "up_to_date" | "ended";
             /** @description whether the SHOW is still running — « Continuing » — and null for a film. The fixture's key is `serie`, which reads as a series NAME and is not one: the eight shows all carry « Continuing » and the four films carry null. The rename was `series` until the data was read. */
             showStatus: string | null;
-            /** @description when the follow was made, Unix-epoch seconds — what Suivis' « Suivi récemment » sort orders by, the newest first (maquette-blocked § 1.9, the operator's round 3 q1 = C). A DEMAND (BK8): the backend holds the follow's creation and does not serve it */
+            /** @description when the READING account's own follow was made (its own ask, not the subject row's first ask, which may be another account's request), Unix-epoch seconds — what Suivis' « Suivi récemment » sort orders by, the newest first (maquette-blocked § 1.9, the operator's round 3 q1 = C). A DEMAND (BK8): the backend holds the follow's creation and does not serve it */
             addedAt: number;
             /** @description the date of the medium's next release, ISO `YYYY-MM-DD` — a series' next episode, a film's release — or null when none is known; what Suivis' « Prochaine sortie » sort orders by, a follow with none last (maquette-blocked § 1.9, the operator's round 3 q1 = C). A DEMAND (BK8) */
             nextAirDate: string | null;
@@ -3317,6 +3317,16 @@ export interface components {
         AccountRef: {
             id: string;
             name: string;
+        };
+        /** @description An account a card's `requesters` names, with WHERE IT ASKED: each requester carries its own `via`, so a series one account requested once and another follows says both truly, where the card's single `requester` can only name the first asker's (« Un suivi peut avoir plusieurs demandeurs », product-intent § 17). A fact, never a sentence: the interface composes « suivi par … » and « demandé par … » itself. */
+        CardAccount: {
+            id: string;
+            name: string;
+            /**
+             * @description where this account asked: `follow` (it follows the medium), `qbittorrent` (added directly in the download client) or `request` (asked once, for one season)
+             * @enum {string}
+             */
+            via?: "follow" | "qbittorrent" | "request";
         };
         /** @description ONE ACCOUNT OF THE ROSTER, as « Comptes » and the reassign chooser read it: its name, its mandatory e-mail, its ONE role (ruling 20), how it signs in, whether it may sign in at all, and — after its link demoted it — the role it held before. */
         AccountSummary: {

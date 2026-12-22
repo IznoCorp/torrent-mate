@@ -173,10 +173,10 @@ async def main():
         await page.click('#sheet [data-reassign-to$="|household-member-sees-all"]')
         await page.wait_for_timeout(ACTED + SETTLED * 2)
         card = await page.evaluate("(title)=>[...document.querySelectorAll('#view [data-part=\"card\"]')].find((one)=>one.textContent.includes(title))?.textContent || ''", MOVED)
-        journal.check("5: after « Réaffecter… », the card says « demandé par Sam »", "demandé par Sam" in card, card[:200])
+        journal.check("5: after « Réaffecter… », the card says « suivi par Sam »", "suivi par Sam" in card, card[:200])
         await panel("follow", MOVED)
         text = await page.evaluate("()=>document.querySelector('#sheet')?.textContent || ''")
-        journal.check("5: … and its panel too", "demandé par Sam" in text, text[:300])
+        journal.check("5: … and its panel too", "suivi par Sam" in text, text[:300])
 
         # 6 — « À TRAITER » FOLLOWS ITS RIGHT.
         await go("acq-guest")

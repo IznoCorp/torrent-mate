@@ -254,15 +254,20 @@ class RequesterModel(ContractModel):
 
 
 class CardAccountModel(ContractModel):
-    """The contract's ``AccountRef``, as a card's ``requesters`` names an account.
+    """The contract's ``CardAccount``: an account a card's ``requesters`` names, with where it asked.
+
+    Each requester carries its OWN ``via``: a series one account requested and another follows says
+    both, where the card's single ``requester`` can only name the first asker's (row 586).
 
     Attributes:
         id: The account's key.
         name: Its display name.
+        via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.
     """
 
     id: str
     name: str
+    via: Literal["follow", "qbittorrent", "request"] | None = None
 
     @classmethod
     def from_requester(cls, requester: CardRequester) -> CardAccountModel:
@@ -274,7 +279,7 @@ class CardAccountModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(id=requester.account_id, name=requester.name)
+        return cls(id=requester.account_id, name=requester.name, via=requester.via.value)
 
 
 class QueueCardModel(ContractModel):
