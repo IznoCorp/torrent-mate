@@ -10,6 +10,7 @@ Reads are filtered by membership: a follow the actor may not read is not found.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ import pytest
 
 from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
+from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.core.identity import MediaRef
@@ -147,6 +149,88 @@ def test_a_show_with_no_cached_catalogue_reads_unknown(world: FollowWorld) -> No
     read = world.completeness.read(actor(ALICE), SHOW)
 
     assert (read.seasons, read.source) == ((), "unknown")
+
+
+#: Breaking Bad as a provider announces it: a special, an undated episode, three aired, one ahead.
+_PROVIDER_EPISODES = (
+    CatalogueEpisode(0, 1, date(2025, 12, 1), "Special"),
+    CatalogueEpisode(1, 1, date(2026, 1, 1), None),
+    CatalogueEpisode(1, 2, date(2026, 1, 8), None),
+    CatalogueEpisode(1, 3, None, None),
+    CatalogueEpisode(2, 1, date(2026, 11, 1), None),
+    CatalogueEpisode(2, 2, date(2026, 12, 24), None),
+)
+
+
+def _catalogued(world: FollowWorld) -> None:
+    """The library catalogue holds :data:`SHOW` under its TVDB id, fetched at ``NOW - 50``.
+
+    Args:
+        world: The world.
+    """
+    catalogue = CatalogueStore(world.acquire_db)
+    try:
+        catalogue.replace_show("tvdb", "81189", "Continuing", _PROVIDER_EPISODES, float(NOW - 50))
+    finally:
+        catalogue.close()
+
+
+def test_an_empty_aired_cache_reads_the_library_catalogue(world: FollowWorld) -> None:
+    """No detect pass yet (v1's first day): the follow reads the catalogue's seasons, not ``unknown``.
+
+    The catalogue's rows go through the cache's own admission: the special and the undated
+    episode are not counted, the episode ahead reads ``announced``.
+    """
+    world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+    _catalogued(world)
+    world.ownership.pairs = {(1, 1)}
+
+    read = world.completeness.read(actor(ALICE), SHOW)
+
+    assert (read.source, read.catalog_refreshed_at) == ("catalogue", float(NOW - 50))
+    second, first = read.seasons
+    assert [(one.episode, one.state) for one in first.episodes] == [(1, "in_library"), (2, "unverified")]
+    assert [(one.episode, one.state) for one in second.episodes] == [(1, "unverified"), (2, "announced")]
+
+
+def test_a_show_in_both_tables_reads_the_same_seasons_from_either(world: FollowWorld) -> None:
+    """The cache as detect writes it from the same provider answer, then the catalogue alone: same seasons.
+
+    Detect admits season >= 1 with a known air date (``acquire.airing.poll_catalog``); the
+    catalogue keeps everything, and the fallback applies the same admission before the same
+    derivation, so the two paths cannot disagree on one show.
+    """
+    world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+    (row,) = world.store.follow.find_all_by_ref(SHOW.ref(), kind="show")
+    assert row.id is not None
+    _catalogued(world)
+    world.aired(
+        row.id,
+        [(e.season, e.episode, e.air_date.isoformat()) for e in _PROVIDER_EPISODES if e.season >= 1 and e.air_date],
+    )
+    world.ownership.pairs = {(1, 2)}
+    world.episode(row.id, 2, 1, "grabbed")
+
+    from_cache = world.completeness.read(actor(ALICE), SHOW)
+    world.store.aired.replace_for_followed(row.id, [], now=NOW)
+    from_catalogue = world.completeness.read(actor(ALICE), SHOW)
+
+    assert (from_cache.source, from_catalogue.source) == ("cache", "catalogue")
+    assert from_catalogue.seasons == from_cache.seasons
+
+
+def test_a_show_in_neither_table_reads_unknown(world: FollowWorld) -> None:
+    """The catalogue holds another show only: still ``unknown``, no season."""
+    world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+    catalogue = CatalogueStore(world.acquire_db)
+    try:
+        catalogue.replace_show("tvdb", "1", "Ended", _PROVIDER_EPISODES, float(NOW))
+    finally:
+        catalogue.close()
+
+    read = world.completeness.read(actor(ALICE), SHOW)
+
+    assert (read.seasons, read.source, read.catalog_refreshed_at) == ((), "unknown", None)
 
 
 def test_an_unreadable_cache_is_ignorance(world: FollowWorld) -> None:

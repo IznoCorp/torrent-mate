@@ -2233,7 +2233,7 @@
       },
       "FollowCompletenessModel": {
         "additionalProperties": false,
-        "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``cache``, or ``unknown`` when no aired catalogue is cached.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.",
+        "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or\n        ``unknown`` when neither holds the show.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.",
         "properties": {
           "catalogRefreshedAt": {
             "anyOf": [
@@ -2269,6 +2269,7 @@
           "source": {
             "enum": [
               "cache",
+              "catalogue",
               "unknown"
             ],
             "title": "Source",

@@ -2,7 +2,8 @@
 
 v1's twin of ``web/acquisition/completeness.py`` (v1 never imports ``web/``), over the same facts and
 the same derivation: the detect-written ``aired_episode`` cache (never a provider poll, NE-DOIT-PAS-8),
-the library's ownership by provider id, and the follow's ``wanted`` rows, whose governing row per
+or, while a follow's cache is empty, the library catalogue (``catalogue_episode``) under the same
+admission, the library's ownership by provider id, and the follow's ``wanted`` rows, whose governing row per
 episode :func:`~personalscraper.app.acquisition.states.governing_facts_by_episode` picks. Every
 episode's state comes from :func:`~personalscraper.app.acquisition.states.derive_episode_state`.
 
@@ -41,8 +42,12 @@ if TYPE_CHECKING:
 
 log = get_logger("app.acquisition.completeness")
 
+#: Which table answered « which episodes aired »: the follow's cache, the library catalogue, or neither.
+CompletenessSource = Literal["cache", "catalogue", "unknown"]
+
 __all__ = [
     "Completeness",
+    "CompletenessSource",
     "EpisodeCompleteness",
     "FollowCompleteness",
     "OwnershipReader",
@@ -146,8 +151,10 @@ class Completeness:
         title: Its title.
         kind: ``"show"`` or ``"movie"`` (a film has no seasons).
         seasons: Its seasons, newest first; empty for a film or with no cached catalogue.
-        source: ``"cache"`` when the aired catalogue was read, ``"unknown"`` when none is held.
-        catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.
+        source: ``"cache"`` when the follow's aired cache was read, ``"catalogue"`` when the library
+            catalogue answered for an empty cache, ``"unknown"`` when neither holds the show.
+        catalog_refreshed_at: Epoch seconds the answering table was written at (the detect pass, or the
+            catalogue's fetch), ``None`` without one.
     """
 
     follow_id: int
@@ -155,7 +162,7 @@ class Completeness:
     title: str
     kind: str
     seasons: tuple[SeasonCompleteness, ...]
-    source: Literal["cache", "unknown"]
+    source: CompletenessSource
     catalog_refreshed_at: float | None
 
 
@@ -178,28 +185,38 @@ def _parse_iso(value: str | None) -> date | None:
 
 def episode_states(
     store: AcquireStore, ownership: OwnershipReader, row: FollowedSeries, today: date
-) -> tuple[list[EpisodeCompleteness], float | None]:
-    """Derive the state of every cached episode of a followed show.
+) -> tuple[list[EpisodeCompleteness], float | None, CompletenessSource]:
+    """Derive the state of every aired-catalogue episode of a followed show.
+
+    The follow's ``aired_episode`` cache answers; while it is empty (no detect pass has reached
+    the follow yet), the library catalogue does, its rows admitted by the cache's own rule
+    (``AiredSubStore.list_from_catalogue``). Either way the rows go through the one derivation
+    below, so a show both tables hold reads the same.
 
     Args:
-        store: The acquire store (aired cache, wanted rows).
+        store: The acquire store (aired cache, library catalogue, wanted rows).
         ownership: What the library holds.
         row: The follow's row, its id set.
         today: The reference date for the aired / announced split.
 
     Returns:
-        The episodes, by season then number, and the epoch the cache was written at; ``([], None)``
-        for a film, a row without id, or when no catalogue is cached or it cannot be read.
+        The episodes, by season then number, the epoch the answering table was written at, and
+        which table answered; ``([], None, "unknown")`` for a film, a row without id, when neither
+        table holds the show, or when the cache cannot be read.
     """
     if row.kind != "show" or row.id is None:
-        return [], None
+        return [], None, "unknown"
+    source: CompletenessSource = "cache"
     try:
         cached = store.aired.list_for_followed(row.id)
+        if not cached:
+            source = "catalogue"
+            cached = store.aired.list_from_catalogue(row.id, row.media_ref)
     except Exception:  # fail-soft: a broken cache read is ignorance, not a 500
         log.warning("app.acquisition.completeness_cache_unreadable", followed_id=row.id, exc_info=True)
-        return [], None
+        return [], None, "unknown"
     if not cached:
-        return [], None
+        return [], None, "unknown"
     unique: dict[tuple[int, int], AiredEpisodeRow] = {}
     for one in cached:
         unique.setdefault((one.season, one.episode), one)
@@ -243,7 +260,7 @@ def episode_states(
                 last_search_outcome=outcome,
             )
         )
-    return episodes, float(max(one.updated_at for one in cached))
+    return episodes, float(max(one.updated_at for one in cached)), source
 
 
 def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness, ...]:
@@ -323,13 +340,13 @@ class FollowCompleteness:
             if row is None:
                 raise refuse_not_found(key)
             with closing(self._open_ownership()) as ownership:
-                episodes, refreshed_at = episode_states(store, ownership, row, self._today())
+                episodes, refreshed_at, source = episode_states(store, ownership, row, self._today())
         return Completeness(
             follow_id=int(follow.id),
             key=follow.key.wire,
             title=row.title,
             kind=row.kind,
             seasons=seasons_of(episodes),
-            source="cache" if refreshed_at is not None else "unknown",
+            source=source,
             catalog_refreshed_at=refreshed_at,
         )

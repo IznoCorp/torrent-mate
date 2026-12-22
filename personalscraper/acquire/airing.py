@@ -28,7 +28,7 @@ from datetime import date, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, cast
 
-from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
+from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog, aired_cache_admits
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
@@ -275,8 +275,14 @@ def poll_catalog(
                 parsed = _parse_date(ep.air_date)
                 # Widened predicate (D1): keep every episode with a KNOWN date,
                 # future included. The <= today filter now lives in poll_aired,
-                # applied to this result — one poll, two views.
-                if parsed is not None and (season_num, ep.episode_number) not in seen_pairs:
+                # applied to this result — one poll, two views. The admission is the
+                # one the completeness applies to the library catalogue (``parsed is
+                # not None`` again only narrows the type).
+                if (
+                    parsed is not None
+                    and aired_cache_admits(season_num, parsed)
+                    and (season_num, ep.episode_number) not in seen_pairs
+                ):
                     seen_pairs.add((season_num, ep.episode_number))
                     result.append(
                         AiredEpisode(

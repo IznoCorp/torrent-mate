@@ -549,6 +549,26 @@ class AiredEpisodeRow:
     updated_at: int
 
 
+def aired_cache_admits(season: int, air_date: date | None) -> bool:
+    """Whether a provider's episode belongs to a follow's aired catalogue.
+
+    The one admission rule of « which episodes a follow has aired »: specials (season 0) never
+    count and an episode with no known air date is left out (nothing to announce, nothing to
+    search). Detect's poll writes ``aired_episode`` under it (``acquire.airing.poll_catalog``) and
+    the completeness reads ``catalogue_episode`` through it when that cache is empty, so the two
+    tables cannot answer differently about one show; aired or announced is then decided by the
+    air date against today, in ``derive_episode_state``.
+
+    Args:
+        season: The episode's season number.
+        air_date: Its air date, ``None`` when unknown.
+
+    Returns:
+        True when the episode is part of the aired catalogue (aired or announced).
+    """
+    return season >= 1 and air_date is not None
+
+
 @dataclass(frozen=True)
 class FollowCard:
     """The card facts of a ``followed_series`` row the follow readers show, beside its identity.

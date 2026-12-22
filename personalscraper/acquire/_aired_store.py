@@ -14,9 +14,14 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
+from datetime import date
+from typing import TYPE_CHECKING
 
-from personalscraper.acquire.domain import AiredEpisodeRow
+from personalscraper.acquire.domain import AiredEpisodeRow, aired_cache_admits
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.aired_store")
 
@@ -104,3 +109,65 @@ class _AiredSubStore:
             )
             for r in rows
         ]
+
+    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef) -> list[AiredEpisodeRow]:
+        """Read a followed show's aired catalogue from the library catalogue (``catalogue_episode``).
+
+        The fallback of an empty cache: ``aired_episode`` is written per follow by detect alone,
+        so a follow no detect pass has reached yet (v1's first day: the reprise leaves v0's cache
+        behind) reads the provider-id-keyed catalogue ``library-catalogue-refresh`` keeps for every
+        show of the library. The show is looked up under its TVDB id, then its TMDB id (the order
+        detect polls in); the first key fetched answers. Its rows go through the cache's own
+        admission (:func:`~personalscraper.acquire.domain.aired_cache_admits`), so they read as
+        the rows detect would have written.
+
+        Args:
+            followed_id: The follow's row, stamped on every row returned.
+            media_ref: The show's provider ids.
+
+        Returns:
+            Rows ordered by ``(season, episode)``, each stamped with the catalogue's fetch time;
+            empty when neither id was ever fetched.
+        """
+        ids = (("tvdb", media_ref.tvdb_id), ("tmdb", media_ref.tmdb_id))
+        for key in [(name, str(value)) for name, value in ids if value]:
+            fetched = self._conn.execute(
+                "SELECT fetched_at FROM catalogue_show WHERE provider = ? AND provider_id = ?", key
+            ).fetchone()
+            if fetched is None or fetched[0] is None:
+                continue
+            rows = self._conn.execute(
+                "SELECT season, episode, title, air_date FROM catalogue_episode "
+                "WHERE provider = ? AND provider_id = ? ORDER BY season, episode",
+                key,
+            ).fetchall()
+            return [
+                AiredEpisodeRow(
+                    followed_id=followed_id,
+                    season=int(season),
+                    episode=int(episode),
+                    title=title,
+                    air_date=air_date,
+                    updated_at=int(fetched[0]),
+                )
+                for season, episode, title, air_date in rows
+                if aired_cache_admits(int(season), _iso_date(air_date))
+            ]
+        return []
+
+
+def _iso_date(raw: str | None) -> date | None:
+    """Parse a stored ISO air date; ``None`` for empty or malformed.
+
+    Args:
+        raw: The stored text, or ``None``.
+
+    Returns:
+        The date, or ``None``.
+    """
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
