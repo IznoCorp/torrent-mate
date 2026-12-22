@@ -439,16 +439,16 @@ def test_link_file_to_release_year_numbered_season(conn: sqlite3.Connection) -> 
 
     Staging rehearsal (2026-12-22): Looney Tunes, Tom et Jerry and the Disney shorts
     number their seasons by year; the two-digit season of the marker regex missed
-    ``S1934E06``, every file fell back to an item-level release and Incomplets read
-    « 0/1076 » while the files were indexed.
+    ``S1934E06``, every file fell back to an item-level release and the incomplete list
+    read 0/1076 while the files were indexed.
     """
     item_id = _seed_show(conn, title="Looney Tunes", dispatch_path="/Volumes/D/series/Looney Tunes")
-    path = "/Volumes/D/series/Looney Tunes/Saison 1934/S1934E06 - La Belle et la Bête.mkv"
+    path = "/Volumes/D/series/Looney Tunes/Saison 1934/S1934E06 - Beauty and the Beast.mkv"
     file_id = _seed_disk_and_file(
         conn,
         mount_path="/Volumes/D",
         rel_path="series/Looney Tunes/Saison 1934",
-        filename="S1934E06 - La Belle et la Bête.mkv",
+        filename="S1934E06 - Beauty and the Beast.mkv",
     )
 
     release_id = link_file_to_release(conn, file_id, path)
