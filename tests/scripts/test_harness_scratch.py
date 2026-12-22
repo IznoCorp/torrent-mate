@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -240,6 +241,47 @@ def test_a_checkout_that_starts_a_run_is_no_longer_idle(mounted) -> None:
 
     assert served_copy.prune_idle_scratch() == []
     assert stale.is_dir()
+
+
+def test_a_checkout_s_served_copy_does_not_keep_its_idle_folder(mounted) -> None:
+    """A folder holding `served/` beside `tmp/` and `logs/` was never pruned (2 of 18 on the volume).
+
+    `served/` is a copy a run published into its checkout's folder (`TM_SERVED_COPY`
+    pointing there). Its symlinks lead into the checkout: removing the folder must
+    remove the links, never what they point to.
+    """
+    idle = _make_scratch(mounted, "gone-with-served", age_days=4)
+    served_dir = idle / "served"
+    served_dir.mkdir()
+    target = ROOT / "tests" / "scripts" / "test_harness_scratch.py"
+    (served_dir / "assets").symlink_to(target.parent, target_is_directory=True)
+    (served_dir / "build-stamp.json").write_text("{}")
+    stamp = time.time() - 4 * 86400
+    for path in (served_dir / "build-stamp.json", served_dir, idle):
+        os.utime(path, (stamp, stamp))
+
+    assert served_copy.prune_idle_scratch() == [idle]
+    assert not idle.exists()
+    assert target.is_file()
+
+
+def test_a_run_started_here_empties_the_profiles_of_the_runs_that_died(mounted) -> None:
+    """A SIGKILLed run leaves `tmp/run.<pid>` behind until the checkout idles for days.
+
+    Its pid is gone, so nothing owns the folder; a live run's folder is kept.
+    """
+    own = _make_scratch(mounted, ROOT.name, age_days=0)
+    dead_process = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_process.wait()
+    dead = own / "tmp" / f"run.{dead_process.pid}"
+    dead.mkdir()
+    (dead / "profile").write_text("x")
+    live = own / "tmp" / f"run.{os.getpid()}"
+    live.mkdir()
+
+    assert served_copy.empty_dead_runs() == [dead]
+    assert not dead.exists()
+    assert live.is_dir()
 
 
 def test_run_sh_prunes_at_its_start_and_empties_the_profiles_at_its_end() -> None:
