@@ -432,6 +432,9 @@ class Dispatcher:
             True if successful.
         """
         tmp_dir = dispatch_tmp_dir(dest)
+        # dest is this call's own copy only once the stage became it: before, a dest that exists is a
+        # library folder the disk scan missed, and os.rename refusing it must not lead to its deletion.
+        renamed = False
 
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -456,11 +459,17 @@ class Dispatcher:
 
             # Commit: atomic rename to final destination
             os.rename(tmp_dir, dest)
+            renamed = True
 
             # Verify and clean source
             if self._verify_transfer(source, dest):
                 announce_filed()
-                _transfer.force_rmtree(source)
+                # The verified dest is the only whole copy once the source removal starts: a removal
+                # that fails leaves the item filed, never sends dest to the failure cleanup below.
+                try:
+                    _transfer.force_rmtree(source)
+                except OSError as e:
+                    log.warning("move_source_cleanup_failed", path=str(source), error=str(e), exc_info=True)
                 return True
 
             # Verification failed -- remove dest to restore clean state
@@ -474,8 +483,8 @@ class Dispatcher:
             return False
         except OSError as e:
             log.error("move_failed", error=str(e), exc_info=True)
-            # Clean up temp or dest on any failure
-            for path in (tmp_dir, dest):
+            # Clean up only what this call created: the stage, and dest once the stage became it
+            for path in (tmp_dir, dest) if renamed else (tmp_dir,):
                 try:
                     if path.exists():
                         _transfer.force_rmtree(path)

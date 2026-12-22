@@ -322,7 +322,9 @@ def verify_transfer(source: Path, dest: Path) -> bool:
                 log.warning("verify_size_mismatch", rel=str(rel))
                 return False
         except OSError as exc:
+            # A size nobody could read is not a verified transfer: the caller deletes the source on True.
             log.warning("verify_stat_failed", rel=str(rel), error=str(exc))
+            return False
     return True
 
 
