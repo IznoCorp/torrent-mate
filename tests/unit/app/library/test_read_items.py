@@ -279,3 +279,21 @@ def test_a_show_with_no_nfo_poster_points_at_its_folder_poster(world: World) -> 
 
     assert (entries["Outer Range"].poster_url, entries["Outer Range"].local_poster) == (None, True)
     assert (entries["Bare"].poster_url, entries["Bare"].local_poster) == (None, False)
+
+
+def test_a_held_show_with_a_provider_url_and_a_folder_poster_points_at_its_folder(world: World) -> None:
+    """A poster file in the folder wins over the NFO's provider URL: one library, one image, served by the library."""
+    item = world.index.item(
+        "Outer Range",
+        kind="show",
+        tvdb="391101",
+        poster_url="https://www.thetvdb.com/banners/posters/391101-1.jpg",
+        poster_file=True,
+    )
+    world.index.episodes(item, 1, [1])
+
+    (entry,) = world.library.read_items(
+        world.actor, category=None, sort=LibrarySort.RECENT, reversed_=False, query=None, page=0
+    ).items
+
+    assert entry.local_poster is True
