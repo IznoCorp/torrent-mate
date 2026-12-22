@@ -699,7 +699,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         The follow map is loaded HERE, first, because the pause gate needs it (DESIGN § 2.4,
         O-3 A): a row whose follow is inactive — paused, or removed (the projection writes
         ``active = 0`` for both) — is dropped from the queue, counted in
-        :attr:`_PassQueue.paused` and logged ``acquire.service.follow_paused_skip``. The row
+        :attr:`_PassQueue.paused` and logged ``acquire.service.follow_paused_skip`` (at DEBUG when
+        the follow is removed, INFO when paused). The row
         itself is NOT written: it keeps its ``pending``/``available``/``searching`` status and
         resumes with its follow. A row whose follow row is gone is untouched. The gate runs BEFORE
         ``limit``, so a capped pass counts takeable rows only.
@@ -745,7 +746,12 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         for item in queue:
             fs = follow_map.get(item.followed_id)
             if fs is not None and not fs.active:
-                log.info("acquire.service.follow_paused_skip", wanted_id=item.id, followed_id=item.followed_id)
+                # A removed follow is gone for good: its kept rows are skipped every pass, which is
+                # noise at INFO. A paused follow is the operator's own pause, kept visible at INFO.
+                if fs.removed_at is not None:
+                    log.debug("acquire.service.follow_paused_skip", wanted_id=item.id, followed_id=item.followed_id)
+                else:
+                    log.info("acquire.service.follow_paused_skip", wanted_id=item.id, followed_id=item.followed_id)
                 paused += 1
                 continue
             takeable.append(item)
