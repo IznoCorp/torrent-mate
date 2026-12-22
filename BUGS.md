@@ -65,8 +65,8 @@
 | R-544 | The dev web process keeps writing to the rotated log file after midnight while the supervisor writes the current one. | audit | `fixing` — merged #1340, proof owed after the next midnight | row 544 |
 | R-546 | `promote.sh` reads v0's `/api/version`, a 404 under v1; the deploy check reads `/api/v1/health`. | audit | `fixing` — merged #1346, proof owed at the first real promotion | row 546 |
 | R-552 | The v0 deploy restarts only the web process: the watcher keeps the pre-deploy code until a reboot or a hand restart. | audit | `open` | row 552 |
-| R-553 | The v1 deploy ends green when an app its ecosystem file declares is not online from the clone: it must end red naming the app. | audit | `fixing` — an agent holds it | row 553 |
-| R-556 | The harness scratch folders per checkout on the scratch volume are never removed, « TMScratch n'est pas nettoyé régulièrement, c'est un défaut à corrigé. On doit néttoyé, ça fait parti de tes directive. » (operator, 2026-12-22). | operator | `fixing` — torrent-mate#1350 open | row 556 |
+| R-553 | The v1 deploy ends green when an app its ecosystem file declares is not online from the clone: it must end red naming the app. | audit | `fixing` — merged #1349, proof owed | row 553 |
+| R-556 | The harness scratch folders per checkout on the scratch volume are never removed, « TMScratch n'est pas nettoyé régulièrement, c'est un défaut à corrigé. On doit néttoyé, ça fait parti de tes directive. » (operator, 2026-12-22). | operator | `fixing` — merged #1350, proof owed | row 556 |
 | R-557 | Dev pass 2026-12-22: Maintenance « État de la bibliothèque » prints raw epochs and wraps a long hash at 390; the arrival panel reads « Série · — épisodes » with a thumbnail unlike the card's; « Retour » keeps an orange focus ring after pointer navigation; the sheet title overlaps the poster art's own text. | review | `fixing` — held with row 543 | row 557 |
 
 ## Requested evolutions
