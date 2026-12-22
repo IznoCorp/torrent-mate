@@ -33,14 +33,11 @@ const INITIAL_STATE = {
   /* The pipeline's state, as the pilot's bar shows it — idle, running, or a run
      asked for while one is running, which DOIT-4 requires be QUEUED visibly
      rather than refused. */
-  /* Maintenance: which rubric is open, and whether the blank run is on. A
-     command that DELETES ignores the second — it is on until the dry run has
-     named what would go. */
+  /* Maintenance: which rubric is open. */
   maintTopic: null,
   /* Shows the SIMULATED fault on Système. Everything on this machine is green,
      and a screen that can only be green cannot be judged. */
   fault: false,
-  maintBlanc: true,
   relatedTitle: null,
   /* The backend defaults: permissive everywhere EXCEPT exclude_3d. */
   profile: {

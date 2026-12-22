@@ -19,7 +19,6 @@ import { maintenanceActionsQuery } from "./queries";
 import { riskLabel, riskPip } from "./risks";
 import { actionWords } from "./compose";
 import type { MaintenanceAction } from "./types";
-import { store } from "../../lib/store-access";
 import "./panel-run-for-real";
 import "./panel-outcome";
 
@@ -57,15 +56,33 @@ function maintenancePanel(
   if (action === null) return null;
   const translate = i18next.t.bind(i18next);
   const deletes = action.risk === "destructive";
-  // A DESTRUCTIVE COMMAND IS ALWAYS DRY at this point, whatever the page's
-  // switch says: the note below is the whole reason, and the engine read it
-  // the same way. The switch is ephemeral interface state and is read from the
-  // store, which is where invariant 4 puts it.
-  const dry = deletes ? true : Boolean(store.read().state.maintBlanc);
+  // A DESTRUCTIVE COMMAND IS ALWAYS DRY at this point: the note below is the
+  // whole reason, and its real run stands under its trial (`runForReal`). Any
+  // other command is run for real by its own button, with a blank run beside it
+  // when it has one. The page's `maintBlanc` switch used to decide this, was
+  // true and written nowhere, so a writing command could never run for real.
+  const dry = deletes;
   // WHY IT CANNOT RUN NOW, said where the button is (NE-DOIT-PAS-7).
   const refused = action.unavailable === null
     ? undefined
     : translate(`screens.maintenance.unavailable.${action.unavailable.code}`);
+  // IT SAID A SENTENCE AND SENT NOTHING (B-383). `target: { toast }` drew a message and did
+  // nothing else: the operator was told a maintenance command had been launched over a
+  // machine in which nothing had been asked. The verb calls `runMaintenanceAction`, and
+  // what it says comes from what came back.
+  //
+  // THE DRY-NESS TRAVELS BESIDE THE IDENTIFIER because it is decided HERE, and a verb that
+  // recomputed it would be a second reading of one question, free to disagree with the
+  // button the operator actually read.
+  const runButton = (blank: boolean) => {
+    const text = translate(blank ? "panels.maintenance.runDry" : "panels.maintenance.run");
+    if (refused !== undefined) return { text, desactive: true, infobulle: refused };
+    return {
+      text,
+      ton: blank && !deletes ? "plain" : "solid",
+      target: { "maintenance-run": action.id, "dry-run": String(blank) },
+    };
+  };
   const words = actionWords(action.id);
   return {
     address: "action:" + identifier,
@@ -113,38 +130,10 @@ function maintenancePanel(
       !heldRights().holds("pipeline.control") ? null : {
         type: "actions",
         actions: [
-          refused !== undefined ? {
-            text: translate(action.dryRun ? "panels.maintenance.runDry" : "panels.maintenance.run"),
-            desactive: true,
-            infobulle: refused,
-          } : {
-            text: translate(action.dryRun
-              ? "panels.maintenance.runDry"
-              : "panels.maintenance.run"),
-            ton: "solid",
-            // IT SAID A SENTENCE AND SENT NOTHING (B-383). `target: { toast }`
-            // draws a message and does nothing else: the operator was told a
-            // maintenance command had been launched over a machine in which
-            // nothing had been asked. The verb calls `runMaintenanceAction`,
-            // and what it says comes from what came back.
-            //
-            // THE DRY-NESS TRAVELS BESIDE THE IDENTIFIER because it is decided
-            // HERE — a destructive command is always blank whatever the page's
-            // switch says — and a verb that recomputed it would be a second
-            // reading of one question, free to disagree with the button the
-            // operator actually read.
-            target: {
-              "maintenance-run": action.id,
-              // A COMMAND THAT OFFERS NO BLANK RUN CANNOT BE RUN BLANK, and
-              // `dry` alone said otherwise: it is the page's switch, read for
-              // every command, while the fact row above already answers
-              // « impossible » for one whose `blanc` is false. Sending the
-              // switch's value there would have asked the backend for a blank
-              // run of a command that has none — the button says « Lancer »
-              // and the ask would have said the opposite.
-              "dry-run": String(action.dryRun && dry),
-            },
-          },
+          // A WRITING COMMAND THAT OFFERS A BLANK RUN OFFERS BOTH, the blank one first.
+          // A deleting command offers the blank run only: its real run is the block below.
+          ...(action.dryRun ? [runButton(true)] : []),
+          ...(deletes && action.dryRun ? [] : [runButton(false)]),
         ],
       },
       // « LANCER POUR DE VRAI » STANDS UNDER WHAT THE TRIAL NAMED, and observes by

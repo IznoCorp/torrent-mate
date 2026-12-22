@@ -5,9 +5,11 @@
 // accepted the ask, by its identifier, under the history's own key — so the stream's invalidation of the history
 // reaches it, and no clock of this file's own decides when the words change.
 //
-// THE OUTPUT IS TEXT. The server stores it with no escape and no object repr; this block prints it as it is, and
-// says so when the command wrote nothing. A COMMAND'S OWN READABLE RESULT (« 12 fichiers sans NFO ») is not here:
-// each command writes its own log, and a sentence per command is a follow-up, not this block.
+// THE OUTPUT IS TEXT. The server stores it with no escape and no object repr; this block prints what the command
+// wrote, and says so when it wrote nothing. THE CLI'S OWN INFO LOG IS LEFT TO « VOIR LE PASSAGE »: a timestamped
+// `[info]` line is the program talking to itself, and it buried the command's result under it (D19, dev audit 2).
+// A COMMAND'S OWN READABLE RESULT (« 12 fichiers sans NFO ») is not here: each command writes its own lines, and a
+// sentence per command is a follow-up, not this block.
 import type { ReactElement } from "react";
 import i18next from "i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -71,6 +73,23 @@ function stateKey(run: RunDetail | undefined): string {
   return run.outcome === "success" && run.dryRun ? "successDry" : (run.outcome ?? "running");
 }
 
+/** A structured-log line of the debug or info level, as the CLI's console renderer writes it. */
+const LOG_LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z? \[(?:debug|info)\s*\]/;
+
+/**
+ * What a command wrote, without the program's own info log.
+ *
+ * Warnings and errors stay: they say something went wrong, which the command's result may not.
+ *
+ * @param output The run's output tail, or null.
+ * @returns The lines the command wrote, or null when nothing is left.
+ */
+export function writtenBy(output: string | null): string | null {
+  if (output === null) return null;
+  const kept = output.split("\n").filter((line) => !LOG_LINE.test(line)).join("\n").trim();
+  return kept === "" ? null : kept;
+}
+
 /**
  * The block's drawing, from the run alone.
  *
@@ -100,7 +119,7 @@ export function CommandOutcomeView(
       </div>
     );
   }
-  const output = run?.outputTail ?? null;
+  const output = writtenBy(run?.outputTail ?? null);
   const settled = run !== undefined && run.outcome !== "queued" && run.outcome !== "running";
   return (
     <div data-part="maintenance/outcome" data-state={run?.outcome ?? "asked"}>
