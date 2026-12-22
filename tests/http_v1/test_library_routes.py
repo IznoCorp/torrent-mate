@@ -696,6 +696,20 @@ class TestPosterOfARow:
         """An IMDb id alone: the IMDb poster URL."""
         assert self._row("movie", {"imdb": "tt1160419"}).poster == "/api/v1/media/imdb/tt1160419/poster?kind=movie"
 
+    def test_a_folder_poster_wins_over_the_providers_url(self) -> None:
+        """A held medium whose folder holds a poster is shown with it, whatever URL the NFO names."""
+        entry = LibraryEntry(
+            title="Dune",
+            year=2021,
+            kind="show",
+            category_id="tv_shows",
+            overview=None,
+            ids={"tvdb": 1234},
+            poster_url="https://www.thetvdb.com/banners/posters/1234-1.jpg",
+            local_poster=True,
+        )
+        assert LibraryRow.from_entry(entry).poster == "/api/v1/media/tvdb/1234/poster?kind=show"
+
 
 class TestDeleteLibraryItemsEndToEnd:
     """``DELETE /library/items`` through the composed service: its deletion authority reads ``acquire.db``."""

@@ -42,17 +42,22 @@ _SHOW_ORDER: Final[tuple[Provider, ...]] = (Provider.TVDB, Provider.TMDB, Provid
 
 
 def _poster(entry: LibraryEntry) -> str | None:
-    """The poster an entry is shown with: the provider's, else the folder's through ``readMediaPoster``.
+    """The poster an entry is shown with: the folder's through ``readMediaPoster``, else the provider's.
+
+    A held medium has two sources for one image, the NFO's provider URL and the poster file of
+    its folder. The folder's wins: it is the library's own, it is served from the page's origin,
+    and a provider host the page's policy does not list (``www.thetvdb.com``, ``static.tvmaze.com``)
+    is blocked by the browser, which then draws a broken image.
 
     Args:
         entry: The service's entry.
 
     Returns:
-        The provider URL; else, when only the folder holds a poster, ``readMediaPoster``'s
-        URL at the entry's first id as the interface names the medium (a film TMDB first,
-        then TVDB; a show TVDB first, then TMDB; IMDb last); else ``None``.
+        When the folder holds a poster, ``readMediaPoster``'s URL at the entry's first id as the
+        interface names the medium (a film TMDB first, then TVDB; a show TVDB first, then TMDB;
+        IMDb last); else the provider URL, or ``None``.
     """
-    if entry.poster_url is not None or not entry.local_poster:
+    if not entry.local_poster:
         return entry.poster_url
     order = _MOVIE_ORDER if entry.kind == "movie" else _SHOW_ORDER
     provider = next(known for known in order if known.value in entry.ids)

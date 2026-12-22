@@ -71,8 +71,8 @@ class LibraryEntry:
         overview: The NFO's synopsis, or ``None``.
         ids: Every provider id (at least one), TVDB/TMDB as integers, IMDb as text.
         poster_url: The provider poster URL the NFO names, or ``None``.
-        local_poster: Whether the poster to show is the folder's own file (no URL known,
-            a poster file seen): the v1 image route serves it.
+        local_poster: Whether the poster to show is the folder's own file (a poster file seen,
+            whatever ``poster_url`` says): the v1 image route serves it.
     """
 
     title: str

@@ -117,9 +117,10 @@ export function deckCard(
   depth: number,
 ): string {
   const escape = escapeHtml;
-  const poster = suggestion.posterHighDefinition
-    ? `<img src="${escape(suggestion.posterHighDefinition)}" alt="" loading="lazy">`
-    : posterArtworkMarkup(posterArtwork(icons, suggestion.poster, suggestion.title, suggestion.kind));
+  const artwork = posterArtwork(icons, suggestion.poster, suggestion.title, suggestion.kind);
+  const poster = posterArtworkMarkup(
+    suggestion.posterHighDefinition ? { ...artwork, source: suggestion.posterHighDefinition } : artwork,
+  );
   // THE GESTURE LABELS BELONG TO THE TOP CARD ALONE — it is the only one a
   // finger can reach, and `advanceDeck` moves them with the place rather than
   // with the card.

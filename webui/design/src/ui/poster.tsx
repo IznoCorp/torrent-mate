@@ -8,7 +8,14 @@
 // TWO SPELLINGS OF ONE DRAWING. The component is for React surfaces; the markup
 // is for the surfaces still composed as strings. They emit the same element,
 // attribute for attribute — the fallback's icon is the one `ui/icon.tsx` draws.
-import type { ReactElement } from "react";
+//
+// A PICTURE THAT CANNOT BE DRAWN DRAWS THE FALLBACK. A dead address, or a host the page's
+// Content-Security-Policy does not list, makes the browser paint its broken-image mark; the
+// fallback is what a poster with no address already shows, so a failed picture becomes it. The
+// component does it with `onError`; the markup cannot carry a handler (the policy has no
+// `'unsafe-inline'`), so one `error` listener on the document — the event does not bubble, hence
+// the capture phase — swaps the failed `<img>` for the fallback its artwork was given.
+import { useState, type ReactElement } from "react";
 import { Icon } from "./icon";
 import { escapeMarkup } from "./markup";
 import { posterFallback } from "./variants";
@@ -23,7 +30,9 @@ export type Artwork = { source: string | undefined; icon: string; label: string 
  * @returns The picture, or the fallback.
  */
 export function PosterArtwork({ artwork }: { artwork: Artwork }): ReactElement {
-  if (artwork.source) return <img src={artwork.source} alt="" loading="lazy" />;
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const source = artwork.source;
+  if (source && failed !== source) return <img src={source} alt="" loading="lazy" onError={() => setFailed(source)} />;
   return (
     <span className={posterFallback()} data-part="card/poster-fallback">
       <Icon paths={artwork.icon} strokeWidth={1.25} />
@@ -39,10 +48,55 @@ export function PosterArtwork({ artwork }: { artwork: Artwork }): ReactElement {
  * @returns The picture, or the fallback, as a string.
  */
 export function posterArtworkMarkup(artwork: Artwork): string {
-  if (artwork.source) return `<img src="${escapeMarkup(artwork.source)}" alt="" loading="lazy">`;
+  if (artwork.source) {
+    fallbackBySource.set(artwork.source, fallbackMarkup(artwork));
+    listenForFailedPosters();
+    return `<img src="${escapeMarkup(artwork.source)}" alt="" loading="lazy">`;
+  }
+  return fallbackMarkup(artwork);
+}
+
+/**
+ * The fallback, as markup.
+ *
+ * @param artwork The artwork.
+ * @returns The icon and the label on their tinted ground.
+ */
+function fallbackMarkup(artwork: Artwork): string {
   return (
     `<span class="${posterFallback()}" data-part="card/poster-fallback">` +
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${artwork.icon}</svg>` +
     `<b>${escapeMarkup(artwork.label)}</b></span>`
   );
+}
+
+/**
+ * The fallback each markup poster was given, by the address it was drawn with. The listener
+ * below finds it again from the failed picture alone, and ignores a picture that is not here
+ * (an avatar, a portrait).
+ */
+const fallbackBySource = new Map<string, string>();
+
+/** The members of an `<img>` the listener reads and writes (the suite has no DOM). */
+type FailedImage = { tagName: string; outerHTML: string; getAttribute(name: string): string | null };
+
+/**
+ * Replace a failed markup poster by its fallback.
+ *
+ * @param target The element an `error` event came from.
+ */
+export function replaceFailedPoster(target: FailedImage | null): void {
+  if (target?.tagName !== "IMG") return;
+  const source = target.getAttribute("src");
+  const fallback = source === null ? undefined : fallbackBySource.get(source);
+  if (fallback !== undefined) target.outerHTML = fallback;
+}
+
+let listening = false;
+
+/** Listen, once, for the pictures of the document that fail to load. */
+function listenForFailedPosters(): void {
+  if (listening || typeof document === "undefined") return;
+  listening = true;
+  document.addEventListener("error", (event) => replaceFailedPoster(event.target as FailedImage | null), true);
 }

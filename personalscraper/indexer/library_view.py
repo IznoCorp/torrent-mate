@@ -206,8 +206,8 @@ class IndexItem:
 
     @property
     def local_poster(self) -> bool:
-        """Whether the poster to show is the folder's own: none from the provider, one on disk."""
-        return self.poster_url is None and self.has_local_poster
+        """Whether the poster to show is the folder's own: one on disk, whatever URL the NFO names."""
+        return self.has_local_poster
 
     def media_ref(self) -> MediaRef | None:
         """The row's ids as a :class:`MediaRef`, or ``None`` when it carries none."""
