@@ -512,6 +512,8 @@ _FILED: Final = frozenset({Rung.VERIFY, Rung.DISPATCH})
 #: « rangé » › ``shelved`` is the filing: done only once the dispatch passed, never on verify alone.
 _DISPATCHED: Final = frozenset({Rung.DISPATCH})
 _VERIFIED: Final = frozenset({Rung.PLEX})
+# The rungs a filing completes: a tunnel that filed its medium is past every one of them.
+_FILING: Final = _SORTED | _TRAILER | _FILED
 
 #: The states a stopped or moving step lends the rung that carries it.
 _STANDING: Final = frozenset({StageState.NOW, StageState.WAITING, StageState.BLOCKED})
@@ -749,6 +751,19 @@ def staged_card_journeys(
     return named
 
 
+def _dated(token: LadderRung, at: int | None) -> Stage:
+    """Lay a rung before « arrivé »: done only when something dates it, else never proven (skipped).
+
+    Args:
+        token: The rung.
+        at: When it was passed, ``None`` when nothing recorded it (its wanted row gone, never searched).
+
+    Returns:
+        The rung, ``done`` at that date, or ``skipped`` with none.
+    """
+    return Stage(token, StageState.DONE if at is not None else StageState.SKIPPED, at=at)
+
+
 def _left(tunnel: Tunnel, rungs: frozenset[Rung]) -> int | None:
     """When the tunnel last left one of these rungs done.
 
@@ -789,7 +804,9 @@ def _laid(
     The rung the tunnel stands on lends its state (running → ``now``, queued → ``waiting``, blocked
     → ``blocked`` with its block); the element reads ``done`` once a rung of ``done_on`` passed; any
     other ``pending``. A closed tunnel's rung stays ``blocked`` when a block was named on it,
-    ``pending`` otherwise.
+    ``pending`` otherwise. A tunnel at its end reads ``done`` only the rungs it really left done (or
+    the filing's, once its medium is filed); the rung it ended on without passing it reads ``aside``,
+    dated when it ended, and the rungs it never reached stay ``pending``.
 
     Args:
         token: The element.
@@ -803,7 +820,12 @@ def _laid(
     finished = rungs if done_on is None else done_on
     lifted = tuple(block for block in tunnel.blocks if block.rung in rungs)
     if tunnel.state is TunnelState.DONE:
-        return Stage(token, StageState.DONE, at=_left(tunnel, finished), blocks=lifted)
+        left = _left(tunnel, finished)
+        if left is not None or (tunnel.filed_path is not None and finished <= _FILING):
+            return Stage(token, StageState.DONE, at=left, blocks=lifted)
+        if tunnel.rung in rungs:
+            return Stage(token, StageState.ASIDE, at=tunnel.updated_at, blocks=lifted)
+        return Stage(token, StageState.PENDING, blocks=lifted)
     if tunnel.rung in rungs:
         if tunnel.state is TunnelState.RUNNING:
             return Stage(token, StageState.NOW, at=_entered(tunnel), blocks=lifted)
@@ -1504,9 +1526,9 @@ class CardReads:
             requesters = acquisition.requesters
             before = (
                 Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
-                Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at),
-                Stage(LadderRung.GRABBED, StageState.DONE, at=acquisition.grabbed_at),
-                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+                _dated(LadderRung.SEARCHED, acquisition.last_search_at),
+                _dated(LadderRung.GRABBED, acquisition.grabbed_at),
+                _dated(LadderRung.DOWNLOADING, acquisition.grabbed_at),
             )
         else:
             requesters = (self._owner,) if folder.info_hash is not None else ()
@@ -1581,9 +1603,9 @@ class CardReads:
             # Asked when the first was, searched and grabbed when the last was; downloaded, as staged.
             before = (
                 Stage(LadderRung.REQUESTED, StageState.DONE, at=min(one.enqueued_at for one in carried)),
-                Stage(LadderRung.SEARCHED, StageState.DONE, at=_latest(one.last_search_at for one in carried)),
-                Stage(LadderRung.GRABBED, StageState.DONE, at=_latest(one.grabbed_at for one in carried)),
-                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+                _dated(LadderRung.SEARCHED, _latest(one.last_search_at for one in carried)),
+                _dated(LadderRung.GRABBED, _latest(one.grabbed_at for one in carried)),
+                _dated(LadderRung.DOWNLOADING, _latest(one.grabbed_at for one in carried)),
             )
         elif tunnel.wanted_id is None:
             before = tuple(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL)
@@ -1593,14 +1615,14 @@ class CardReads:
                 grabbed_at = acquisition.grabbed_at
             before = (
                 Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at if acquisition else None),
-                Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at if acquisition else None),
-                Stage(LadderRung.GRABBED, StageState.DONE, at=grabbed_at),
-                # A tunnel opens on its torrent's completion: the download is behind it.
-                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+                _dated(LadderRung.SEARCHED, acquisition.last_search_at if acquisition else None),
+                _dated(LadderRung.GRABBED, grabbed_at),
+                # A tunnel opens on its torrent's completion: the download is behind a grab that is known.
+                _dated(LadderRung.DOWNLOADING, grabbed_at),
             )
         # The metadata and the posters are the scrape's own writes: fetched once it passed.
         scraped_at = _left(tunnel, _IDENTIFIED)
-        scraped = tunnel.state is TunnelState.DONE or scraped_at is not None
+        scraped = scraped_at is not None or (tunnel.state is TunnelState.DONE and tunnel.filed_path is not None)
         fetched = StageState.DONE if scraped else StageState.PENDING
         enriched = _carrying(
             LadderRung.ENRICHED,

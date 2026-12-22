@@ -926,13 +926,40 @@ def test_a_done_tunnel_has_no_card_but_keeps_its_journey(
     """A tunnel at its end leaves the queue; its journey still answers, every rung done."""
     acquisitions.add(_acquisition(1, ALICE, status="done"))
     repository.save(
-        _tunnel("t-done", rungs=_passed(Rung.INGEST, Rung.SORT, Rung.SCRAPE, Rung.PLEX), state=TunnelState.DONE)
+        _tunnel("t-done", rungs=_passed(*Rung), state=TunnelState.DONE)  # every rung the engine climbs
     )
 
     assert reads.queue(_actor(ALICE)).arrivals == ()
     ladder = reads.journey(_actor(ALICE), TunnelId("t-done"))
     assert ladder is not None
     assert {stage.state for stage in ladder} == {StageState.DONE}
+
+
+def test_a_tunnel_abandoned_while_blocked_at_identification_reads_no_rung_after_it_done(
+    reads: CardReads, repository: TunnelRepository
+) -> None:
+    """The abandon ends a blocked tunnel with no rung passed: its journey stops where it stopped (row 603).
+
+    Its wanted row is gone: « cherché », which nothing dates, is not read done either.
+    """
+    tunnel = _tunnel("t-abandoned", rungs=[])
+    for step, now in ((Rung.INGEST, 100), (Rung.SORT, 110), (Rung.CLEAN, 120), (Rung.SCRAPE, 130)):
+        tunnel.advance(step, now)
+    tunnel.block(BlockReason.IDENTITY_PENDING, {}, 140)
+    tunnel.done(150)
+    repository.save(tunnel)
+
+    ladder = reads.journey(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS), TunnelId("t-abandoned"))
+
+    assert ladder is not None
+    by_token = {stage.rung: stage for stage in ladder}
+    assert by_token[LadderRung.SEARCHED].state is StageState.SKIPPED
+    assert by_token[LadderRung.ARRIVED].state is StageState.DONE
+    # How it ended: set aside on the rung it stood on, when it ended; nothing after it passed.
+    assert by_token[LadderRung.IDENTIFIED].state is StageState.ASIDE
+    assert by_token[LadderRung.IDENTIFIED].at == 150
+    assert by_token[LadderRung.SHELVED].state is StageState.PENDING
+    assert by_token[LadderRung.VERIFIED].state is StageState.PENDING
 
 
 def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
