@@ -1286,7 +1286,8 @@
       "errors": {
         "queue_timeout": "Timed out: the pipeline lock stayed held for {{seconds}} s. Action abandoned, run it again.",
         "requeue_timeout": "Timed out: the lock stayed busy through {{seconds}} s of retries. Action abandoned.",
-        "step_timeout": "Step {{step}} interrupted after {{seconds}} s."
+        "step_timeout": "Step {{step}} interrupted after {{seconds}} s.",
+        "nfo_no_id": "The NFO of “{{folder}}” names no id: it cannot be compared with Plex's match."
       },
       "options": "Options",
       "rawLog": "Raw log",

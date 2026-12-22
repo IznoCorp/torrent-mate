@@ -24,6 +24,7 @@ const CODES: Record<Code, Record<string, string | number>> = {
   queue_timeout: { seconds: 1800 },
   requeue_timeout: { seconds: 1800 },
   step_timeout: { step: "library-gc --older-than-days 30", seconds: 600 },
+  nfo_no_id: { folder: "Metropolis (1927)" },
 };
 
 const LOG_LINE = "Timed out: an English line of the log";

@@ -33,12 +33,14 @@ class RunErrorCode(StrEnum):
 
     An exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.
     Each code travels with its facts (``error_params``), so the interface words them in the
-    reader's language.
+    reader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed
+    folder's NFO (``folder``).
     """
 
     QUEUE_TIMEOUT = "queue_timeout"
     REQUEUE_TIMEOUT = "requeue_timeout"
     STEP_TIMEOUT = "step_timeout"
+    NFO_NO_ID = "nfo_no_id"
 
 
 class RunHistoryPort(Protocol):
@@ -70,6 +72,8 @@ class RunHistoryPort(Protocol):
         command: str,
         options_json: str,
         error: str | None = None,
+        error_code: RunErrorCode | None = None,
+        error_params: Mapping[str, str | int] | None = None,
     ) -> bool:
         """Insert a pipeline run already ended, in one statement; ``False`` when it was refused."""
         ...

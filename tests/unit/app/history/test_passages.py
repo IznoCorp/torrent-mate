@@ -12,6 +12,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -39,12 +40,14 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungVanished
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -437,6 +440,21 @@ def test_a_failed_step_is_a_failed_passage_with_its_error(world: _World) -> None
     detail = RunHistory(world.app_db, world.library_db).run(uid)
     assert detail is not None
     assert detail.error == "disk went away"
+
+
+def test_an_nfo_naming_no_id_fails_the_passage_with_a_code_the_interface_words(world: _World, tmp_path: Path) -> None:
+    """Row 607: the Plex rung's refusal of an NFO naming no id carries ``nfo_no_id``, not a bare English line."""
+    folder = tmp_path / "Metropolis (1927)"
+    folder.mkdir()
+    (folder / "Metropolis.nfo").write_text("<movie><title>Metropolis</title></movie>", encoding="utf-8")
+    world.tunnel(release_name="Metropolis", filed_path=str(folder))
+
+    uid = world.run({Rung.PLEX: PlexMatchRung(MagicMock(), clock=world.clock)})
+
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
+    assert detail is not None
+    assert detail.error == "the NFO of Metropolis (1927) names no id to compare with Plex's match"
+    assert (detail.error_code, detail.error_params) == (RunErrorCode.NFO_NO_ID, {"folder": "Metropolis (1927)"})
 
 
 def test_a_killed_passage_ends_killed_on_its_step(world: _World) -> None:

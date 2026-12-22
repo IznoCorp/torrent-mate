@@ -24,12 +24,15 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.ingest.outcome import DeferralReason
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
 
 __all__ = [
+    "DETAIL_ERROR_CODE",
+    "DETAIL_ERROR_PARAMS",
     "RungBlocked",
     "RungOwned",
     "RungRefused",
@@ -39,12 +42,37 @@ __all__ = [
     "volume_of",
 ]
 
+#: The details of a ``step_error`` block whose message the engine composed: its :class:`RunErrorCode`
+#: and the facts its words name (JSON text), which the passage's run row records beside the message.
+DETAIL_ERROR_CODE: Final = "error_code"
+DETAIL_ERROR_PARAMS: Final = "error_params"
+
 #: Where macOS mounts every volume but the system disk.
 _VOLUMES: Final = "/Volumes"
 
 
 class RungRefused(Exception):
-    """A rung's step ran on the medium and did not pass it: the tunnel blocks on the rung."""
+    """A rung's step ran on the medium and did not pass it: the tunnel blocks on the rung.
+
+    Attributes:
+        code: The code the interface words in the reader's language, when the engine composed the
+            message itself; ``None`` for a failure the message alone says.
+        params: The facts the code's words name; empty without a code.
+    """
+
+    def __init__(
+        self, message: str, *, code: RunErrorCode | None = None, params: Mapping[str, str | int] | None = None
+    ) -> None:
+        """Hold the message and, for an engine-composed one, its code.
+
+        Args:
+            message: The refusal's English line, kept as the run's ``error``.
+            code: The code the interface words.
+            params: The facts the code's words name.
+        """
+        super().__init__(message)
+        self.code = code
+        self.params = dict(params or {})
 
 
 class RungBlocked(RungRefused):

@@ -28,6 +28,7 @@ from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
+from personalscraper.app.tunnels.blocks import DETAIL_ERROR_CODE, DETAIL_ERROR_PARAMS
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -215,6 +216,8 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
         by_rung.setdefault(stay.rung.value, []).append(stay)
     steps: list[dict[str, object]] = []
     error: str | None = None
+    code: str | None = None
+    params: dict[str, Any] = {}
     for name, entries in by_rung.items():
         last = entries[-1]
         step: dict[str, object] = {
@@ -231,6 +234,9 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
             failed = reason is BlockReason.STEP_ERROR and details.get("error") != _KILLED_ERROR
             if failed:
                 error = str(details.get("error"))
+                # Set when the engine composed the message: the row records the code its words are keyed by.
+                code = str(details[DETAIL_ERROR_CODE]) if DETAIL_ERROR_CODE in details else None
+                params = json.loads(str(details.get(DETAIL_ERROR_PARAMS) or "{}")) if code else {}
             step.update(status="error" if failed else "blocked", counts={"blocked": 1})
         else:
             step.update(status="unfinished")
@@ -245,6 +251,8 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
         "command": TUNNEL_COMMAND,
         "options_json": _options(config, tunnel),
         "error": error,
+        "error_code": code,
+        "error_params": params,
     }
 
 

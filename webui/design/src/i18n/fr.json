@@ -1286,7 +1286,8 @@
       "errors": {
         "queue_timeout": "Délai d'attente dépassé : le verrou du pipeline est resté tenu pendant {{seconds}} s. Action abandonnée, relancez-la.",
         "requeue_timeout": "Délai d'attente dépassé : le verrou est resté occupé pendant {{seconds}} s de tentatives. Action abandonnée.",
-        "step_timeout": "Étape {{step}} interrompue après {{seconds}} s."
+        "step_timeout": "Étape {{step}} interrompue après {{seconds}} s.",
+        "nfo_no_id": "Le fichier NFO de « {{folder}} » ne nomme aucun identifiant : impossible de le comparer à la reconnaissance de Plex."
       },
       "options": "Options",
       "rawLog": "Journal brut",
