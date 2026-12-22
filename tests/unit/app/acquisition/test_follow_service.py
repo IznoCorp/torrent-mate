@@ -14,6 +14,7 @@ import dataclasses
 import threading
 import time
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ import pytest
 
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire.cadence import Cadence, CadenceTier
+from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowRequester
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
@@ -344,6 +346,42 @@ class TestReads:
         assert view.ids == MediaRef(tvdb_id=81189)
         assert view.searches == 0
         assert view.kind == "show" and view.year == 2008
+
+    def test_an_empty_aired_cache_reads_the_cards_counts_from_the_catalogue(self, world: FollowWorld) -> None:
+        """No detect pass yet: the card counts the library catalogue's aired episodes, as the matrix does.
+
+        Before the catalogue was read, such a card read no count and « unverified ». A show in
+        neither table still reads so.
+        """
+        world.legacy_follow(MediaRef(tvdb_id=81189), title="Breaking Bad")
+        world.legacy_follow(MediaRef(tvdb_id=2), title="Neither")
+        catalogue = CatalogueStore(world.acquire_db)
+        try:
+            catalogue.replace_show(
+                "tvdb",
+                "81189",
+                "Continuing",
+                [
+                    CatalogueEpisode(0, 1, date(2025, 12, 1), "Special"),
+                    CatalogueEpisode(1, 1, date(2026, 1, 1), None),
+                    CatalogueEpisode(1, 2, None, None),
+                    CatalogueEpisode(2, 1, date(2026, 11, 1), None),
+                    CatalogueEpisode(2, 2, date(2026, 12, 24), None),
+                ],
+                float(NOW - 50),
+            )
+        finally:
+            catalogue.close()
+        world.ownership.pairs = {(1, 1), (2, 1)}
+
+        views = {view.title: view for view in world.follows.read_follows(actor(DAVE))}
+        matrix = world.completeness.read(actor(DAVE), SHOW)
+
+        caught_up, neither = views["Breaking Bad"], views["Neither"]
+        assert (caught_up.aired, caught_up.owned, caught_up.next_air_date) == (2, 2, "2026-12-24")
+        assert caught_up.status == "up_to_date"
+        assert (sum(s.total for s in matrix.seasons), sum(s.owned for s in matrix.seasons)) == (2, 2)
+        assert (neither.aired, neither.owned, neither.status) == (None, None, "unverified")
 
     def test_a_queued_prime_reads_verifying(self, world: FollowWorld) -> None:
         """While the follow's prime waits in the queue, its status reads ``verifying``."""

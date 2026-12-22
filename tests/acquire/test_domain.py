@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import date
 
 import pytest
 
@@ -11,6 +12,7 @@ from personalscraper.acquire.domain import (
     RatioState,
     SeedObligation,
     WantedItem,
+    aired_cache_admits,
 )
 from personalscraper.core.identity import MediaRef
 
@@ -197,3 +199,18 @@ def test_season_fell_back_to_episodes_event() -> None:
     )
     assert ev.season == 3
     assert ev.reenqueued_count == 5
+
+
+@pytest.mark.parametrize(
+    ("season", "air_date", "admitted"),
+    [
+        (0, date(2026, 1, 1), False),
+        (1, None, False),
+        (1, date(2026, 1, 1), True),
+        (2, date(2099, 1, 1), True),
+    ],
+    ids=["special", "undated", "aired", "announced"],
+)
+def test_aired_cache_admits_dated_episodes_of_real_seasons(season: int, air_date: date | None, admitted: bool) -> None:
+    """The aired catalogue holds dated episodes of season 1 on, a future one included (it reads announced)."""
+    assert aired_cache_admits(season, air_date) is admitted

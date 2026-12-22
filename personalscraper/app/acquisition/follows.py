@@ -1023,7 +1023,7 @@ class FollowService:
                 None,
                 None,
             )
-        episodes, _ = episode_states(store, ownership, row, today)
+        episodes, _, _ = episode_states(store, ownership, row, today)
         states = [one.state for one in episodes if one.state != "announced"]
         ahead = sorted(one.air_date for one in episodes if one.state == "announced" and one.air_date)
         aired = len(states) if states else None

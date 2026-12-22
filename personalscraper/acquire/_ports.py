@@ -1142,6 +1142,10 @@ class AiredSubStore(Protocol):
         """Return the cached aired catalog of one followed series (may be empty)."""
         ...
 
+    def list_from_catalogue(self, followed_id: int, media_ref: MediaRef) -> list[AiredEpisodeRow]:
+        """Return a followed show's aired catalog read from ``catalogue_episode`` (the empty cache's fallback)."""
+        ...
+
 
 @runtime_checkable
 class DownloadMarksSubStore(Protocol):

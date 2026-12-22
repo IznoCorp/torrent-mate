@@ -380,7 +380,8 @@ class FollowCompletenessModel(ContractModel):
         title: Its title.
         kind: ``show`` or ``movie`` (a film has no seasons).
         seasons: Its seasons, newest first; empty for a film or with no cached catalogue.
-        source: ``cache``, or ``unknown`` when no aired catalogue is cached.
+        source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or
+            ``unknown`` when neither holds the show.
         provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.
         catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.
     """
@@ -389,7 +390,7 @@ class FollowCompletenessModel(ContractModel):
     title: str
     kind: str
     seasons: list[SeasonCompletenessModel]
-    source: Literal["cache", "unknown"]
+    source: Literal["cache", "catalogue", "unknown"]
     provider_catalog_empty: bool
     catalog_refreshed_at: float | None = None
 
