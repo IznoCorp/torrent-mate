@@ -33,6 +33,7 @@ import { MediaCast } from "./media-cast";
 import { MediaHero } from "./media-hero";
 import { MediaDetails } from "./media-details";
 import { MediaLibraryFacts } from "./media-library-facts";
+import { servedEpisodeStates } from "./episode-states";
 import type { Follow, MediaSheetFields } from "./sheet-fields";
 import { bridge } from "../../lib/shell-doors";
 import { followOf, followStanding } from "./follow-of";
@@ -332,6 +333,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             seasonsInFlight={seasonsInFlight}
             sheetInFlight={inFlight}
             files={filesRead}
+            servedStates={followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined}
           />
 
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24

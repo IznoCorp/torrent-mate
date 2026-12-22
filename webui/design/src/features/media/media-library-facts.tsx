@@ -10,6 +10,7 @@ import { sheetHeadingPlace } from "./variants";
 import { type MediaSheet } from "./types";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import { SeasonList } from "./season-list";
+import type { ServedEpisodeStates } from "./episode-states";
 import type { CatalogSeason, MediaSheetFields } from "./sheet-fields";
 import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
@@ -60,7 +61,10 @@ export function MediaLibraryFacts({
   failed,
   sheetInFlight,
   files,
+  servedStates,
 }: {
+  /** The episode states the server derived for a followed show — handed to the season list. */
+  servedStates?: ServedEpisodeStates;
   /**
    * The files the library holds of this film, as the server measured them. The « Fichier »
    * row states their names: a name composed from the title (`Titre.2026.MULTi.1080p.mkv`)
@@ -262,6 +266,7 @@ export function MediaLibraryFacts({
         owns={owns}
         catalog={catalog}
         title={title}
+        servedStates={servedStates}
       />
     </div>
   );
