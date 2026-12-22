@@ -184,8 +184,12 @@ export const seasonGrabTaken = cva("aria-busy:opacity-50");
  * not missing, and wearing the warning chip would read one fact as the other. The muted tone is the one the date a season
  * airs on already wears, because it is the same kind of fact: when something
  * comes out. It offers nothing to press.
+ *
+ * NO HORIZONTAL PADDING: it is TEXT, not a chip. On a phone the summary wraps and the mark falls on
+ * a line of its own, where a side padding pushed its first letter right of the chevron and of
+ * every line under the row (« Manquants… », the episode panel) — misaligned at 390 px.
  */
-export const upcomingMark = cva("inline-flex items-center py-1 px-3 text-1 text-muted-foreground");
+export const upcomingMark = cva("inline-flex items-center py-1 text-1 text-muted-foreground");
 
 /**
  * The held episodes a season's catalogue does not list, said under its row (§ 1.10).

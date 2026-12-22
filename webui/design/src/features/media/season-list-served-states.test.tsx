@@ -44,9 +44,10 @@ const ANSWER: FollowCompleteness = {
  * The sheet's episode rows, as `[season, episode, state]`, for the show held up to episode 1 of season 1.
  *
  * @param served Whether the list is handed the server's states.
+ * @param pending Whether the follow's completeness read is still out (or answered « unknown »).
  * @returns The rows the list draws.
  */
-async function drawnStates(served: boolean): Promise<string[]> {
+async function drawnStates(served: boolean, pending = false): Promise<string[]> {
   const { SeasonList } = await import("./season-list");
   const html = renderToStaticMarkup(
     createElement(
@@ -72,6 +73,7 @@ async function drawnStates(served: boolean): Promise<string[]> {
         owns: true,
         catalog: [{ number: 1, episodes: 3, airDate: null }, { number: 2, episodes: 1, airDate: null }],
         servedStates: served ? servedEpisodeStates(ANSWER) : undefined,
+        servedPending: pending,
       }),
     ),
   );
@@ -86,5 +88,11 @@ describe("SeasonList's episode states on a followed show", () => {
 
   it("keeps the ownership crossing for a medium whose completeness has not answered", async () => {
     expect(await drawnStates(false)).toEqual(["to_grab", "in_library", "to_grab", "to_grab"]);
+  });
+
+  it("draws no « à récupérer » while the completeness read of a followed show is out", async () => {
+    // The ownership crossing would say `to_grab` of three episodes nobody has searched for:
+    // held stays held, the rest is « non vérifié » until the server answers.
+    expect(await drawnStates(false, true)).toEqual(["unverified", "in_library", "unverified", "unverified"]);
   });
 });

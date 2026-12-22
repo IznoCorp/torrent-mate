@@ -42,6 +42,7 @@ export function SeasonList({
   catalog,
   title,
   servedStates,
+  servedPending = false,
 }: {
   /**
    * Whether the medium is followed. With ownership, it is what the season act
@@ -55,6 +56,12 @@ export function SeasonList({
    * « à récupérer » only of what a search found. Absent, the list crosses the owned numbers itself.
    */
   servedStates?: ServedEpisodeStates;
+  /**
+   * Whether this is a FOLLOWED show whose completeness answer has not landed (or says its source is
+   * unknown). The ownership crossing says « à récupérer » of every episode not held, which is the
+   * claim of a search nobody ran yet: until the server answers, an episode not held is « non vérifié ».
+   */
+  servedPending?: boolean;
   /**
    * The title the season act ADDRESSES: the follow's own when the show is
    * followed — found by the base title `followed` matches on — and the sheet's
@@ -213,7 +220,7 @@ export function SeasonList({
                     ? "unverified"
                     : held.has(episode.number)
                       ? "in_library"
-                      : "to_grab");
+                      : servedPending ? "unverified" : "to_grab");
               present.add(episodeState);
               return <EpisodeRow episode={episode} state={episodeState} key={episode.number} />;
             })}
@@ -231,7 +238,7 @@ export function SeasonList({
               {Array.from({ length: bound }, (ignored, index) => {
                 const number = index + 1;
                 const episodeState = servedStates?.[row.n]?.[number]
-                  ?? (held.has(number) ? "in_library" : "to_grab");
+                  ?? (held.has(number) ? "in_library" : servedPending ? "unverified" : "to_grab");
                 present.add(episodeState);
                 return (
                   <span

@@ -145,6 +145,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   const follow = followOf(follows, title, { [provider]: id, ...(sheet?.ids ?? {}) });
   const followedTitle = follow?.title ?? null;
   const completenessRead = useFollowCompleteness(followedTitle);
+  const servedStates = followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined;
   const sorted = (followedTitle !== null && completenessRead.data !== undefined
     ? completenessHeld(completenessRead.data)
     : seasonsHeld(catalogue))
@@ -333,7 +334,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             seasonsInFlight={seasonsInFlight}
             sheetInFlight={inFlight}
             files={filesRead}
-            servedStates={followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined}
+            servedStates={servedStates}
+            servedPending={followedTitle !== null && servedStates === undefined}
           />
 
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
