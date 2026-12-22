@@ -88,16 +88,16 @@ beforeEach(async () => {
 
 describe("the line a follow's asks make", () => {
   it("counts the asks and says their one outcome", () => {
-    expect(askLine(NOTHING)).toBe("18 demandes · rien trouvé");
+    expect(askLine(NOTHING)).toBe("18 demandes · rien trouvé"); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("says 1 demande in the singular", () => {
-    expect(askLine({ ...NOTHING, foundNothing: 1 })).toBe("1 demande · rien trouvé");
+    expect(askLine({ ...NOTHING, foundNothing: 1 })).toBe("1 demande · rien trouvé"); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("counts each outcome apart where the asks differ", () => {
     expect(askLine({ foundNothing: 12, allFiltered: 4, inconclusive: 1, notSearched: 1 }))
-      .toBe("18 demandes · 12 rien trouvé, 4 hors profil, 1 sans conclusion, 1 pas encore cherchée");
+      .toBe("18 demandes · 12 rien trouvé, 4 hors profil, 1 sans conclusion, 1 pas encore cherchée"); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("says nothing of a follow whose asks are none", () => {
@@ -110,13 +110,13 @@ describe("the Suivis card of a follow with no catalogue and concluded searches",
 
   it("adds the count per outcome and keeps « Non vérifié » and the searches", async () => {
     const text = await tabText([unknownSerialKillers], FIRE);
-    expect(text).toContain("18 demandes · rien trouvé");
+    expect(text).toContain("18 demandes · rien trouvé"); // french-ok: the rendered line the test asserts, from fr.json's words
     expect(text).toContain(i18next.t("screens.acquisition.status.unverified"));
     expect(text).toContain(i18next.t("screens.acquisition.searchesMany", { count: 187 }));
   });
 
   it("says when the next search is, where one is scheduled", async () => {
-    expect(await tabText([unknownSerialKillers], FIRE)).toContain("Prochaine recherche à 15 h 40.");
+    expect(await tabText([unknownSerialKillers], FIRE)).toContain("Prochaine recherche à 15 h 40."); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("says none is scheduled, where the server schedules none", async () => {
@@ -133,12 +133,12 @@ describe("the Suivis card of a follow with no catalogue and concluded searches",
 describe("the follow sheet of the same follow", () => {
   it("adds the same line, with the next search", () => {
     const at = new Date(2026, 7, 10, 9, 45).toISOString();
-    expect(panelWords(unknownSerialKillers, at)).toContain("18 demandes · rien trouvé. Prochaine recherche à 9 h 45.");
+    expect(panelWords(unknownSerialKillers, at)).toContain("18 demandes · rien trouvé. Prochaine recherche à 9 h 45."); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("says none is scheduled, where the server schedules none", () => {
     expect(panelWords(unknownSerialKillers, null)).toContain(
-      `18 demandes · rien trouvé. ${i18next.t("screens.acquisition.nextSearchNone")}`);
+      `18 demandes · rien trouvé. ${i18next.t("screens.acquisition.nextSearchNone")}`); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("draws no line for a follow with no counts", () => {
