@@ -4,7 +4,8 @@ A provider-id-keyed record of the episodes a show has announced, with their air
 dates, kept in ``acquire.db``. It answers « x of y aired episodes » for every
 show of the library, not only the followed ones (``aired_episode`` is per follow).
 
-``personalscraper library-catalogue-refresh`` is the only writer: it reads the
+``personalscraper library-catalogue-refresh`` writes it (and :func:`fill_missing_catalogue`
+fills, at filing, a show the library holds that was never fetched): it reads the
 shows of the index, asks the providers for what is due under the politeness rule
 (a continuing show once a week, an ended show once, a show whose attempt failed
 no sooner than a week later) and replaces a show's rows in one transaction. A show never fetched reads ``None`` from
@@ -281,6 +282,7 @@ class CatalogueStore:
         *,
         continuing_after_s: float = _CONTINUING_AFTER_S,
         known: Iterable[tuple[str, str]] = (),
+        missing_only: bool = False,
     ) -> list[tuple[str, str]]:
         """List the shows the politeness rule allows to refresh.
 
@@ -295,6 +297,8 @@ class CatalogueStore:
             continuing_after_s: Age after which a show is refreshed or retried.
             known: The ``(provider, provider_id)`` shows the library holds; those
                 the store has never seen are due first.
+            missing_only: Return only those never-seen shows: what a filing fills at once,
+                leaving the stale and the failed to the daily refresh.
 
         Returns:
             Never-fetched known shows (in the order given), then stored shows
@@ -310,6 +314,8 @@ class CatalogueStore:
         ).fetchall()
         stored = {(r[0], r[1]) for r in rows}
         never = [k for k in dict.fromkeys(known) if k not in stored]
+        if missing_only:
+            return never
         stale: list[tuple[float, tuple[str, str]]] = []
         failing: list[tuple[float, tuple[str, str]]] = []
         for provider, provider_id, status, fetched_at, last_attempt_at, failures, n_episodes in rows:
@@ -483,6 +489,54 @@ def refresh_catalogue(
             failed += 1
             store.record_failure(provider, provider_id, now)
             log.warning("acquire.catalogue.refresh_failed", provider=provider, provider_id=provider_id, error=str(exc))
+            continue
+        refreshed += 1
+    return CatalogueRefreshReport(refreshed=refreshed, failed=failed, skipped=skipped, remaining=remaining)
+
+
+def fill_missing_catalogue(
+    store: CatalogueStore,
+    index_conn: sqlite3.Connection,
+    provider_clients: ProviderClients,
+    *,
+    now: float,
+    max_shows: int,
+) -> CatalogueRefreshReport:
+    """Read and store the catalogue of the library shows the store has never seen, at most ``max_shows``.
+
+    The filing's counterpart of :func:`refresh_catalogue`, which it shares its provider read
+    and its write with. It takes only the never-seen shows, and a provider failure writes
+    NOTHING: the show stays « never seen » and the daily refresh retries it first, instead of
+    waiting the week that a recorded failure imposes.
+
+    Args:
+        store: The catalogue store.
+        index_conn: An open connection to ``library.db`` (read only).
+        provider_clients: The provider clients.
+        now: Current unix time (stamped as ``fetched_at``).
+        max_shows: Upper bound of shows attempted (each costs one ``get_tv`` and one
+            ``get_episodes`` per season).
+
+    Returns:
+        The report: ``failed`` shows are those left to the daily refresh, ``remaining`` those
+        beyond ``max_shows``.
+    """
+    missing = store.due(now, known=library_shows(index_conn), missing_only=True)
+    refreshed = failed = skipped = remaining = 0
+    for provider, provider_id in missing:
+        client = provider_clients.get(provider)
+        if client is None:
+            skipped += 1
+            continue
+        if refreshed + failed >= max_shows:
+            remaining += 1
+            continue
+        try:
+            status, episodes = _fetch_show(client, provider_id)
+            store.replace_show(provider, provider_id, status, episodes, now)
+        except Exception as exc:  # noqa: BLE001 — fail-soft: a provider failure never fails the filing
+            failed += 1
+            log.warning("acquire.catalogue.fill_failed", provider=provider, provider_id=provider_id, error=str(exc))
             continue
         refreshed += 1
     return CatalogueRefreshReport(refreshed=refreshed, failed=failed, skipped=skipped, remaining=remaining)

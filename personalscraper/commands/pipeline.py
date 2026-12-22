@@ -485,6 +485,11 @@ def dispatch(
             no_post_maintenance=no_post_maintenance,
         )
 
+        # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
+        from personalscraper.app.jobs.catalogue import fill_after_dispatch
+
+        fill_after_dispatch(config, getattr(app_context, "provider_registry", None), results, dry_run=dry_run)
+
         # §14.3 — « la fermeture suit la médiathèque, pas une horloge ». Le balayage
         # déclenché par LibraryScanCompleted part du ``finally`` du scan lui-même : il
         # peut donc tomber pendant que la médiathèque est encore réécrite (un dispatch

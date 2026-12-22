@@ -389,6 +389,14 @@ class DispatchStep:
                 no_post_maintenance=bool(ctx.extras.get("no_post_maintenance", False)),
             )
 
+            # A show filed after the day's catalogue refresh has no catalogue yet: fill it now, the scan
+            # above having put it in the library (fail-soft, as the tunnel and the standalone command).
+            from personalscraper.app.jobs.catalogue import fill_after_dispatch
+
+            fill_after_dispatch(
+                ctx.app.config, getattr(ctx.app, "provider_registry", None), results, dry_run=ctx.dry_run
+            )
+
             # §14.3 — « la fermeture suit la médiathèque, pas une horloge ». Le balayage
             # déclenché par LibraryScanCompleted part du ``finally`` du scan lui-même : il
             # peut donc tomber pendant que la médiathèque est encore réécrite (un dispatch
