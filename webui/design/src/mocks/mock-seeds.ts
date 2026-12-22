@@ -30,6 +30,7 @@ import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identit
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
 import { poseTrackerOutage } from "./handlers/posed-outage";
 import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
+import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
@@ -91,6 +92,8 @@ export type MockSeeds = {
   poseTrackerOutage: typeof poseTrackerOutage;
   /** Poses an acquisition's last search as concluded with nothing found — a DERIVATION, never read: the backend serves the verdict and the row's own next search (row 585). */
   poseSearchedNothing: typeof poseSearchedNothing;
+  /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
+  poseUnverifiedSeasons: typeof poseUnverifiedSeasons;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
   poseCompleteDownloads: typeof poseCompleteDownloads;
   /** The engine sees one acquisition's cause lifted and resumes it, with its live event (BK2). */
@@ -205,6 +208,7 @@ export const mockSeeds: MockSeeds = {
   poseServiceDown,
   poseTrackerOutage,
   poseSearchedNothing,
+  poseUnverifiedSeasons,
   poseNoSuggestionSource,
   poseCompleteDownloads,
   liftBlock,

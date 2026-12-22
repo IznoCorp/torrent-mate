@@ -8,7 +8,7 @@
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
 import { dateLabel } from "../../lib/clock";
-import type { FollowSubject } from "./types";
+import type { Follow, FollowSubject } from "./types";
 
 /** The tone of a status chip, by status token. */
 export const STATUS_TONE: Record<string, string> = {
@@ -208,4 +208,20 @@ export function nextSearchClock(instant: string): string {
     hour: at.getHours(),
     minute: String(at.getMinutes()).padStart(2, "0"),
   });
+}
+
+/**
+ * A follow's own next search, when it falls AFTER the scheduler's next fire — the fire then passes over it.
+ *
+ * The search pass gates every row by its own cadence tier, so the scheduler's next fire is the time the pass RUNS,
+ * not the time a waiting row is searched: « à 3 h 40 » beside a row whose back-off runs to the 25th is a lie
+ * (row 611, § 13). The follow says its own date, served by the engine from the same tiers the pass reads.
+ *
+ * @param follow The follow, with the date the engine serves for its waiting rows.
+ * @param fire The ISO 8601 instant of the scheduler's next fire, as `nextSearch` carries it.
+ * @returns The follow's date, epoch seconds, or null when the next fire is the pass that takes it.
+ */
+export function ownNextSearchAfter(follow: Pick<Follow, "nextSearchAt">, fire: string): number | null {
+  const own = follow.nextSearchAt;
+  return own != null && own * 1000 > new Date(fire).getTime() ? own : null;
 }

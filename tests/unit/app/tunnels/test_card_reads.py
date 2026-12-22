@@ -1045,7 +1045,7 @@ def test_a_filed_tunnel_ended_queued_on_plex_reads_verified_aside(
 def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
 ) -> None:
-    """Takeable, searched with no release, searching and downloading: each its bucket, on its ladder."""
+    """Takeable, searching, downloading: each its bucket, on its ladder; a search that found nothing, none (row 611)."""
     acquisitions.add(_acquisition(1, ALICE, status="available", grabbed_hash=None, grabbed_at=None))
     acquisitions.add(
         _acquisition(
@@ -1070,17 +1070,17 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
 
     assert [card.episode for card in queue.takeable] == [5]
     assert queue.blocked == ()
-    assert [card.episode for card in queue.in_flight] == [6, 7, 8]
+    assert [card.episode for card in queue.in_flight] == [7, 8]
     assert queue.arrivals == ()
     takeable = _only(queue.takeable)
     assert _rung(takeable.ladder, LadderRung.SEARCHED).state is StageState.DONE
     assert _rung(takeable.ladder, LadderRung.GRABBED).state is StageState.PENDING
-    downloading = queue.in_flight[2]
+    downloading = queue.in_flight[1]
     assert _rung(downloading.ladder, LadderRung.GRABBED).state is StageState.DONE
     assert _rung(downloading.ladder, LadderRung.DOWNLOADING).state is StageState.NOW
     assert downloading.release == "Silo.S02E08.1080p"
     assert downloading.journey_id is None
-    never_searched = queue.in_flight[1]
+    never_searched = queue.in_flight[0]
     assert _rung(never_searched.ladder, LadderRung.SEARCHED).state is StageState.PENDING
 
 
@@ -1340,8 +1340,8 @@ def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
         ("trackers_unavailable", None, "in_flight"),
         ("circuit_open", None, "in_flight"),
         ("available", 2, "takeable"),
-        ("no_candidates", 0, "in_flight"),
-        ("no_matching_episode", 0, "in_flight"),
+        ("no_candidates", 0, "none"),
+        ("no_matching_episode", 0, "none"),
         ("tracker_auth", None, "blocked"),
     ],
     ids=["outage", "open-circuit", "found", "nothing", "no-such-episode", "broken-key"],
@@ -1349,9 +1349,10 @@ def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
 def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
     reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, bucket: str
 ) -> None:
-    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, a release not found waits in flight.
+    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, a release not found is in no bucket.
 
-    A broken key waits on the operator's settings: it stays blocked (amended ruling, line 255).
+    A broken key waits on the operator's settings: it stays blocked (amended ruling, line 255). A search that
+    found nothing is in no bucket: nothing is in flight and nothing waits on the operator (row 611).
 
     Args:
         reads: The reads.
@@ -1380,12 +1381,13 @@ def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
 
 
 @pytest.mark.parametrize("kind", [TunnelKind.SEASON, TunnelKind.EPISODE, TunnelKind.MOVIE])
-def test_a_wanted_whose_search_found_no_release_waits_in_flight_not_on_the_operator(
+def test_a_wanted_whose_search_found_no_release_is_neither_in_flight_nor_on_the_operator(
     reads: CardReads, acquisitions: FakeAcquisitions, kind: TunnelKind
 ) -> None:
-    """Ruling Q7: a release not found yet is no block his hand lifts — its card waits in « En cours ».
+    """Ruling Q7: a release not found yet is no block; the auditor's ruling A (row 611) keeps it out of « En cours ».
 
-    The Rookie's eight seasons, searched with nothing found, filled « À traiter » (row 393).
+    The Rookie's eight seasons, searched with nothing found, filled « À traiter » (row 393); filed under
+    « En vol » they filled « En cours » with rows that move nothing. What found nothing is read on the follow.
 
     Args:
         reads: The reads.
@@ -1410,13 +1412,14 @@ def test_a_wanted_whose_search_found_no_release_waits_in_flight_not_on_the_opera
     queue = reads.queue(_actor(ALICE))
 
     assert queue.blocked == ()
-    assert [card.wanted_id for card in queue.in_flight] == [1]
+    assert queue.in_flight == ()
+    assert queue.takeable == ()
 
 
-def test_a_row_whose_search_found_nothing_says_so_and_carries_its_next_search(
+def test_a_row_whose_search_found_nothing_is_not_served_among_the_cards(
     reads: CardReads, acquisitions: FakeAcquisitions
 ) -> None:
-    """Row 585 (I-01, I-02, I-08): the card says its search found nothing, and when its own cadence searches again.
+    """Row 611, ruling A: a search that found nothing leaves « En cours »; an outage's row stays, saying no verdict.
 
     Args:
         reads: The reads.
@@ -1447,7 +1450,7 @@ def test_a_row_whose_search_found_nothing_says_so_and_carries_its_next_search(
 
     cards = {card.wanted_id: card for card in reads.queue(_actor(ALICE)).in_flight}
 
-    assert (cards[1].found_nothing, cards[1].next_search_at) == (True, 999)
+    assert set(cards) == {2}
     assert (cards[2].found_nothing, cards[2].next_search_at) == (False, None)
 
 

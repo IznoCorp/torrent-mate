@@ -1,21 +1,26 @@
-"""R585 — a row whose search found nothing says its verdict and its next search, never a rung it has not reached.
+"""R611 — a search that found nothing is not « en vol », and its follow says its own next search.
 
-Row 585 (I-01, I-02, I-03, I-08): « The Dick Van Dyke Show » had been searched seven times and found nothing; its
-card in « En cours » read « 3 sur 8 · attrape » — the grab it had not reached, in the present — with no verdict
-and no date, and the follow panel's season row read « attrapé ».
+Row 585 (I-01..I-08): « The Dick Van Dyke Show » had been searched seven times and found nothing; its card in
+« En cours » read « 3 sur 8 · attrape ». Row 611 (the auditor's ruling A, 2026-12-22): « En vol » holds what MOVES —
+a search that found nothing leaves « En cours », the tab's count and the bar's, and is read on the follow, whose
+card says the date the pass searches its rows again — the row's own back-off, never the scheduler's next fire,
+which skips it (« Prochaine recherche à 3 h 40 » beside a row due on the 25th was a lie).
 
-What this holds, on `acq-searched-nothing-now` at 390 px and as a desktop window:
+What this holds, on `acq-searched-nothing-now` and `acq-searched-nothing-follows` at 390 px and as a desktop window:
 
-1. both posed cards stand on the search: « 2 sur 8 », the chip « rien trouvé », never « attrape »;
-2. each card's reason line says the search found nothing and the DAY of its own next search — the film's in three
-   days, the season's in seven, never one date for both;
-3. on `acq-searched-nothing-panel`, the season's row on the follow panel says « rien trouvé », never « attrapé »;
-4. on `acq-closed-never-lived`, a closed card that lived none of its first four rungs stands on « arrivé » —
+1. « En cours » draws neither posed row, and still draws the cards that move;
+2. the tab's count node exists and is the number of cards drawn; on the empty « En cours » the tab is on the bar and
+   its count node is absent (the bar draws none for a zero);
+3. the follow's card in « Suivis » says the DAY of its own next search (the season's, in seven days), never the
+   slot of the scheduler's next fire;
+4. on `acq-panel-unverified-seasons`, the follow panel paints the seasons Plex has not checked « non vérifié » and its
+   legend says so, as the media sheet does (§ 13), never « en attente de torrent »;
+5. on `acq-closed-never-lived`, a closed card that lived none of its first four rungs stands on « arrivé » —
    « 5 sur 8 · clos » — never on the first rung it skipped (« 1 sur 8 »).
 
 `TM_SHOTS` names a folder the captures are written to, one per state and width.
 
-Red before the fix: the cards read « 3 sur 8 · attrape », the row « attrapé », the closed card « 1 sur 8 ».
+Red before the fix: « En cours » draws both rows, the follow's card says the fire's slot, the closed card « 1 sur 8 ».
 """
 import asyncio
 import datetime
@@ -28,16 +33,22 @@ from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["surfaces"]
-NOTHING = WORDS["ladder"]["foundNothing"]
-GRAB_PRESENT = WORDS["ladder"]["rungsInProgress"]["grabbed"]
-GRAB_PAST = WORDS["ladder"]["rungs"]["grabbed"]
-VERDICT = WORDS["card"]["searchVerdict"]
-FIGURE = WORDS["ladder"]["figure"].replace("{{position}}", "2").replace("{{count}}", "8")
+SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["acquisition"]
+OWN_DAY = SCREENS["nextSearchOn"]
+EMPTY = SCREENS["nowEmpty"]
+FIRE = SCREENS["nextSearch"].replace("{{at}}", "3 h 40")
 NEVER_LIVED = "S.W.A.T."
 CLOSED_FIGURE = WORDS["ladder"]["figure"].replace("{{position}}", "5").replace("{{count}}", "8")
 CLOSED = WORDS["ladder"]["closed"]
 # The posed rows and in how many days each one's own cadence searches it again (`states/searched-nothing.ts`).
 POSED = {"This City Is Ours": 3, "Silo|S03": 7}
+# The panel of the follow whose seasons Plex has not checked (`acq-panel-unverified-seasons`, Silo from S02).
+EPISODE_STATE = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["media"]["episodeState"]
+# The follow whose card says the date of its own season's next search.
+FOLLOW = "L'Odyssée"
+FOLLOW_DAYS = 7
+# The show whose later seasons no check has reached (`acq-panel-unverified-seasons`).
+UNCHECKED = "Silo"
 SHOTS = os.environ.get("TM_SHOTS")
 
 CARDS = """() => [...document.querySelectorAll('#view [data-part="card"][data-acquisition]')]
@@ -47,7 +58,25 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"][data-ac
     figure: card.querySelector('.frac')?.textContent.trim() ?? '',
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
   }))"""
-STANDING = """() => [...document.querySelectorAll('[data-part="season/standing"]')].map(node => node.textContent.trim())"""
+# The « En cours » tab: whether it is on the bar, and its count — null where the count node is missing, never 0
+# (the bar draws no node for a zero count, so a missing node must not read as one).
+TAB = """() => {
+  const tab = document.querySelector('[data-acqtab="now"]');
+  const node = tab?.querySelector('[data-part="segment/count"]') ?? null;
+  return { tab: tab !== null, count: node === null ? null : Number(node.textContent) };
+}"""
+FOLLOW_CARD = """(title) => {
+  const heading = [...document.querySelectorAll('#view [data-part="card/title"]')]
+    .find(one => one.textContent.trim() === title);
+  const card = heading?.closest('[data-part="card"]') ?? heading?.parentElement?.parentElement;
+  return card ? card.textContent.replace(/\\s+/g, ' ').trim() : null;
+}"""
+
+
+PANEL = """() => ({
+  cells: [...document.querySelectorAll('[data-part="season"] [data-part="episode"]')].map(cell => cell.dataset.state),
+  legend: [...document.querySelectorAll('[data-part="legend"] [data-state]')].map(node => node.textContent.trim()),
+})"""
 
 
 def day_in(days):
@@ -64,8 +93,44 @@ async def go(page, journal, state):
     journal.check(f"the named state {state} exists", answer is None, answer or "")
 
 
+# The tallest scrolling container's overflow, in CSS pixels: what the viewport hides of a list or of a sheet.
+HIDDEN = """() => Math.max(0, ...[...document.querySelectorAll('*')]
+  .filter(node => /(auto|scroll)/.test(getComputedStyle(node).overflowY))
+  .map(node => node.scrollHeight - node.clientHeight))"""
+# Clear of the floating button and the bottom bar, once the list fits.
+FOOT = 140
+# A window never taller than this: a runaway measure must not grow the capture without end.
+TALLEST = 6000
+
+
+async def fit(page):
+    """Grows the window until nothing of the surface is hidden by its foot, and returns the size to restore.
+
+    A capture of a scrolling list is of the list whole, not of what one window shows of it: a card cut by the
+    window's foot, or covered by the floating button, is a defect of the picture.
+
+    Args:
+        page: The page.
+
+    Returns:
+        The viewport the page had.
+    """
+    size = dict(page.viewport_size)
+    height = size["height"]
+    for _ in range(6):
+        hidden = await page.evaluate(HIDDEN)
+        if hidden <= 0 or height >= TALLEST:
+            break
+        height = min(TALLEST, height + hidden)
+        await page.set_viewport_size({"width": size["width"], "height": height})
+        await page.wait_for_timeout(500)
+    await page.set_viewport_size({"width": size["width"], "height": min(TALLEST, height + FOOT)})
+    await page.wait_for_timeout(500)
+    return size
+
+
 async def shoot(page, name, card=None):
-    """Writes a capture when a folder is named: the page, or one card whole when `card` names its acquisition."""
+    """Writes a capture when a folder is named: the page whole, or one card whole when `card` names its acquisition."""
     if not SHOTS:
         return
     # The design note's toast covers the foot of the list: the capture is of the surface, not of it.
@@ -74,10 +139,14 @@ async def shoot(page, name, card=None):
             break
         await page.evaluate("()=>document.querySelector('#toastx')?.click()")
         await page.wait_for_timeout(400)
+    # No pointer over a control: a hovered edge draws a handle that is not part of the surface.
+    await page.mouse.move(0, 0)
     await page.wait_for_timeout(400)
     path = str(pathlib.Path(SHOTS) / f"{name}.png")
     if card is None:
+        size = await fit(page)
         await page.screenshot(path=path)
+        await page.set_viewport_size(size)
     else:
         target = page.locator(f'[data-part="card"][data-acquisition="{card}"]').first
         # CENTRED in the viewport, so neither the floating button nor the tab bar covers the card's foot.
@@ -88,19 +157,60 @@ async def shoot(page, name, card=None):
 
 
 async def read_cards(page, journal, width):
-    """Holds what the two posed cards say."""
-    cards = {one["key"]: one for one in await page.evaluate(CARDS)}
-    for key, days in POSED.items():
-        card = cards.get(key, {"chip": "", "figure": "", "reason": ""})
-        journal.check(f"{width}: « {key} » stands on the search, « {FIGURE} »", card["figure"] == FIGURE, str(card))
-        journal.check(f"{width}: « {key} » says « {NOTHING} », never « {GRAB_PRESENT} »", card["chip"] == NOTHING, str(card))
-        expected = VERDICT.replace("{{day}}", day_in(days))
-        journal.check(f"{width}: « {key} » says its own next search — « {expected} »", card["reason"] == expected,
-                      card["reason"])
+    """Holds that « En cours » draws neither posed row, and still the cards that move."""
+    cards = await page.evaluate(CARDS)
+    drawn = {one["key"] for one in cards}
+    for key in POSED:
+        journal.check(f"{width}: « {key} » is not in « En cours »", key not in drawn, str(sorted(drawn)))
+    journal.check(f"{width}: « En cours » still draws the cards that move", len(cards) > 0, str(cards))
+    tab = await page.evaluate(TAB)
+    journal.check(f"{width}: the tab's count ({tab['count']}) is the number of cards drawn ({len(cards)})",
+                  tab["tab"] and tab["count"] == len(cards), f"{tab} against {len(cards)} cards")
+
+
+async def read_empty(page, journal, width):
+    """Holds the empty « En cours »: its sentence, and no count on the tab."""
+    text = await page.evaluate("()=>document.querySelector('#view')?.textContent ?? ''")
+    journal.check(f"{width}: the empty « En cours » says « {EMPTY} »", EMPTY in text, text[:200])
+    tab = await page.evaluate(TAB)
+    journal.check(f"{width}: the tab is on the bar and carries no count", tab["tab"] and tab["count"] is None, str(tab))
+
+
+async def read_follow(page, journal, width):
+    """Holds that the follow's card says its own next search, never the fire that skips it."""
+    text = await page.evaluate(FOLLOW_CARD, FOLLOW) or ""
+    expected = OWN_DAY.replace("{{day}}", day_in(FOLLOW_DAYS))
+    journal.check(f"{width}: « {FOLLOW} » says its own next search — « {expected} »", expected in text, text)
+    journal.check(f"{width}: « {FOLLOW} » does not say the fire's slot — « {FIRE} »", FIRE not in text, text)
+
+
+COMPLETENESS = """async (title) => {
+  const follows = await (await fetch('/api/v1/acquisition/followed')).json();
+  const follow = follows.find(one => one.title === title);
+  const key = 'tvdb:' + follow.ids.tvdb;
+  return { key, body: await (await fetch('/api/v1/acquisition/followed/' + key + '/completeness')).json() };
+}"""
+
+
+async def read_panel(page, journal, width):
+    """Holds that the panel paints the seasons Plex has not checked « non vérifié », and says so in its legend."""
+    panel = await page.evaluate(PANEL)
+    if SHOTS and width == "1440":
+        # THE ANSWER THE PANEL PAINTED, kept beside the captures: what the layer served for the follow's seasons.
+        served = await page.evaluate(COMPLETENESS, UNCHECKED)
+        (pathlib.Path(SHOTS) / "completeness-silo.json").write_text(
+            json.dumps(served["body"], indent=1, ensure_ascii=False), encoding="utf-8")
+    cells = set(panel["cells"])
+    journal.check(f"{width}: the panel paints « unverified » cells", "unverified" in cells, str(panel))
+    journal.check(f"{width}: it paints no « pending » cell for a season no torrent is awaited for",
+                  "pending" not in cells, str(panel))
+    journal.check(f"{width}: the legend says « {EPISODE_STATE['unverified']} », not « {EPISODE_STATE['pending']} »",
+                  EPISODE_STATE["unverified"] in panel["legend"] and EPISODE_STATE["pending"] not in panel["legend"],
+                  str(panel))
 
 
 async def main():
-    journal = Journal("R585 — a row whose search found nothing says its verdict and its next search")
+    journal = Journal("R611 — a search that found nothing is not in flight, and its follow says its own next search")
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel=browser_channel(), args=chrome_launch_args())
         errors = []
@@ -110,11 +220,15 @@ async def main():
             await go(page, journal, "acq-searched-nothing-now")
             await read_cards(page, journal, width)
             await shoot(page, f"searched-nothing-now-{width}")
-            await go(page, journal, "acq-searched-nothing-panel")
-            standing = await page.evaluate(STANDING)
-            journal.check(f"{width}: the panel's season row says « {NOTHING} », never « {GRAB_PAST} »",
-                          standing == [NOTHING], str(standing))
-            await shoot(page, f"searched-nothing-panel-{width}")
+            await go(page, journal, "acq-now-idle")
+            await read_empty(page, journal, width)
+            await shoot(page, f"now-empty-{width}")
+            await go(page, journal, "acq-searched-nothing-follows")
+            await read_follow(page, journal, width)
+            await shoot(page, f"searched-nothing-follows-{width}")
+            await go(page, journal, "acq-panel-unverified-seasons")
+            await read_panel(page, journal, width)
+            await shoot(page, f"panel-unverified-{width}")
             await go(page, journal, "acq-closed-never-lived")
             card = {one["key"]: one for one in await page.evaluate(CARDS)}.get(NEVER_LIVED, {"chip": "", "figure": ""})
             journal.check(f"{width}: the closed card that never lived stands on « arrivé », « {CLOSED_FIGURE} »",

@@ -38,6 +38,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
+from personalscraper.acquire.cadence import next_search_at
+from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
@@ -73,6 +75,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.domain import FollowCard, WantedItem, WantedKind
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.store.store import AppStore
@@ -95,6 +98,9 @@ Reassigned = Literal["follow", "card"]
 
 #: The row families a follow's searches are counted over.
 _ROW_KINDS: tuple[WantedKind, ...] = ("episode", "season", "movie")
+
+#: The wanted status of a row the search pass visits again by its cadence.
+_WAITING_ON_SEARCH = "pending"
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
 _ACQUIRING = frozenset({"acquiring", "absorbed"})
@@ -127,6 +133,9 @@ class FollowView:
         added_at: Epoch seconds the READER's follow was made: its own ask's ``since``, else the row's.
         next_air_date: The next cached air date of a show, ISO, ``None`` when none is known or for a film.
         searches: Tracker queries run for its rows (``wanted.attempts`` summed).
+        next_search_at: When the search pass takes one of its waiting rows again, epoch seconds: the sooner of
+            their own cadence tiers' dates, the follow's override first. ``None`` when no row waits on a search,
+            a row was never searched (the next pass takes it) or no cadence policy is wired.
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
         ids: The medium's provider ids.
@@ -147,6 +156,7 @@ class FollowView:
     added_at: int
     next_air_date: str | None
     searches: int
+    next_search_at: int | None
     aired: int | None
     owned: int | None
     ids: MediaRef
@@ -221,6 +231,7 @@ class FollowService:
         clock: Callable[[], float] = time.time,
         today: Callable[[], date] = date.today,
         clients: Callable[[], AbstractContextManager[tuple[object, object]]] | None = None,
+        cadence: Cadence | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -236,7 +247,10 @@ class FollowService:
             today: Today's date.
             clients: Opens the ``(tmdb, tvdb)`` clients a follow's missing poster is resolved through;
                 ``None`` resolves none.
+            cadence: The global cadence policy the search pass gates rows by; without it no follow says when
+                its next search is due.
         """
+        self._cadence = cadence
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._app_store = app_store
@@ -882,6 +896,7 @@ class FollowService:
             added_at=own.since if own is not None and own.since > 0 else row.added_at,
             next_air_date=next_air,
             searches=sum(item.attempts for kind in _ROW_KINDS for item in self._rows(store, row, kind)),
+            next_search_at=self._next_search_at(store, row),
             aired=aired,
             owned=owned,
             ids=row.media_ref,
@@ -946,6 +961,35 @@ class FollowService:
         """
         assert row.id is not None
         return store.wanted.list_for_followed(row.id, kind=kind)
+
+    def _next_search_at(self, store: AcquireStore, row: FollowedSeries) -> int | None:
+        """When the search pass takes the follow's waiting rows again: the sooner of their own cadence dates.
+
+        The pass gates EVERY row by its own tier (the follow's override first), so the scheduler's next fire
+        is not the date a row is searched: a row searched an hour ago is skipped by the pass that fires next
+        (row 611, § 13). Only a row waiting on a search counts; one the pass never took is due at the next pass,
+        which no date of its own can name.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
+        """
+        if self._cadence is None:
+            return None
+        waiting = [
+            item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status == _WAITING_ON_SEARCH
+        ]
+        if not waiting or any(item.last_search_at is None for item in waiting):
+            return None
+        cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
+        now = int(self._clock())
+        return min(
+            next_search_at(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at)
+            for item in waiting
+        )
 
     def _status(
         self, store: AcquireStore, ownership: OwnershipReader, row: FollowedSeries, card: FollowCard | None

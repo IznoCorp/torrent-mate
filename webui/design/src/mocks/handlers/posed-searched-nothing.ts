@@ -1,16 +1,13 @@
-// A search that found nothing, posed for the harness (row 585): the row stands on « cherché » with its next
-// search date, and its card says the verdict rather than the grab it has not reached.
+// A search that found nothing, posed for the harness (rows 585, 611): the row leaves « En cours », and its follow
+// says when the pass searches it again.
 //
-// The backend serves it: `foundNothing` when the acquisition is `pending` and its last search concluded
-// `no_candidates` / `no_matching_*`, and `nextSearchAt` from the row's own cadence tier
-// (`personalscraper/app/tunnels/read_model.py`, `facts.py`).
+// THE BACKEND SERVES IT SO. A `pending` acquisition whose last search concluded `no_candidates` /
+// `no_matching_*` is in none of the queue's buckets (`personalscraper/app/tunnels/read_model.py`, `_bucket_of`:
+// « En vol » holds what moves, the auditor's ruling of 2026-12-22), and its follow carries `nextSearchAt`, the
+// sooner of its waiting rows' own cadence dates (`app/acquisition/follows.py`).
+import { keyTitle } from "../../lib/arrival-slots";
 import { mockState } from "../state";
-import { forgetLadder, ladderOf, rungIndex } from "./ladder";
 
-// The rung a search that found nothing leaves its row after: the grab it has not reached.
-const GRABBED = "grabbed";
-const PENDING = "pending";
-const REQUESTED = "requested";
 // One day, in epoch seconds.
 const DAY = 24 * 3600;
 
@@ -28,17 +25,43 @@ export function poseSearchedNothing(subject: string, nextInDays: number): void {
   const held = posed.get(owner) ?? new Map<string, number>();
   held.set(subject, Math.floor(Date.now() / 1000) + nextInDays * DAY);
   posed.set(owner, held);
-  forgetLadder(subject);
-  ladderOf(subject, { current: rungIndex(GRABBED), state: PENDING }, { from: REQUESTED });
 }
 
 /**
- * What the queue adds to the card of a row posed as searched with nothing found.
+ * Whether a row is posed as searched with nothing found: the queue serves no card of it.
  *
  * @param subject The acquisition, by key.
- * @returns The two fields the card carries, or nothing for any other row.
+ * @returns True when its last search concluded nothing is there yet.
  */
-export function searchedNothingOf(subject: string): { foundNothing: true; nextSearchAt: number } | undefined {
-  const nextSearchAt = posed.get(mockState())?.get(subject);
-  return nextSearchAt === undefined ? undefined : { foundNothing: true, nextSearchAt };
+export function isSearchedNothing(subject: string): boolean {
+  return posed.get(mockState())?.has(subject) === true;
+}
+
+/**
+ * When the pass searches a follow's waiting rows again: the sooner of the dates of those posed.
+ *
+ * @param title The follow's title.
+ * @returns The instant, epoch seconds, or undefined when none of its rows is posed.
+ */
+export function followNextSearchAt(title: string): number | undefined {
+  const dates = [...(posed.get(mockState()) ?? new Map<string, number>())]
+    .filter(([subject]) => keyTitle(subject) === title)
+    .map(([, at]) => at);
+  return dates.length === 0 ? undefined : Math.min(...dates);
+}
+
+/**
+ * The scheduler's next fire where a search is posed: tomorrow at 3 h 40, a pass that skips the posed rows.
+ *
+ * The layer schedules no search at rest (`nextSearch: null`); a posed row needs a fire to be skipped by, as the
+ * staging's one is (row 611).
+ *
+ * @returns The ISO 8601 instant of the fire, or null when no search is posed.
+ */
+export function servedNextFire(): string | null {
+  if ((posed.get(mockState())?.size ?? 0) === 0) return null;
+  const fire = new Date();
+  fire.setDate(fire.getDate() + 1);
+  fire.setHours(3, 40, 0, 0);
+  return fire.toISOString();
 }

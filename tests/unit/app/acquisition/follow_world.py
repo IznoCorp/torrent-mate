@@ -14,6 +14,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -36,6 +37,9 @@ NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 READ_ONLY = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
 TODAY = date(2026, 11, 23)
 NOW = 1_800_000_000
+
+#: The search pass's policy in these tests: an hour apart while the row is under a day old, then a day apart.
+CADENCE = Cadence(tiers=(CadenceTier(86_400, 3_600), CadenceTier(86_400 * 30, 86_400)), cutoff_s=86_400 * 30)
 
 OWNER = AccountId("account-owner")
 ALICE = AccountId("account-alice")
@@ -235,6 +239,7 @@ class FollowWorld:
             bus=self.bus,
             clock=lambda: self.clock,
             today=lambda: TODAY,
+            cadence=CADENCE,
         )
         self.seasons = SeasonAsk(
             open_store=self.open_store,
@@ -351,6 +356,34 @@ class FollowWorld:
                 kind="season",
                 status=status,  # type: ignore[arg-type]
                 enqueued_at=NOW - 10,
+                followed_id=followed_id,
+                season=season,
+                episode=None,
+                trigger="automatic",
+            )
+        )
+
+    def searched_row(
+        self, followed_id: int, season: int, *, last_search_at: int | None, status: str = "pending"
+    ) -> int:
+        """Write one season row a search pass already visited, enqueued five days before ``NOW``.
+
+        Args:
+            followed_id: The follow.
+            season: Its season.
+            last_search_at: When it was last searched; ``None`` for a row the pass never took.
+            status: Its status.
+
+        Returns:
+            Its row.
+        """
+        return self.store.wanted.add(
+            WantedItem(
+                media_ref=self.row(followed_id).media_ref,
+                kind="season",
+                status=status,  # type: ignore[arg-type]
+                enqueued_at=NOW - 5 * 86_400,
+                last_search_at=last_search_at,
                 followed_id=followed_id,
                 season=season,
                 episode=None,

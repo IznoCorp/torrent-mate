@@ -480,7 +480,8 @@ class Queue:
     Attributes:
         takeable: What a last search found and nothing grabbed yet.
         blocked: Searched, with a verdict that waits on an intervention (a broken key).
-        in_flight: Searching, searched with no release found yet, downloading, or carried by a season.
+        in_flight: Searching, an outage-held search, downloading, or carried by a season; never a search that
+            found nothing.
         arrivals: Every tunnel's card, on its ladder.
         outages: One card per tracker that does not answer, while it does not (ruling A, 2026-12-10).
     """
@@ -1003,7 +1004,8 @@ _BUCKET_OF_STATE: Final = {
 }
 
 #: The verdicts of a search that concluded no release is there yet: the next search lifts them, no
-#: intervention does, so a ``pending`` row carrying one waits in flight (row 393).
+#: intervention does, so a ``pending`` row carrying one is no block (row 393) — and nothing is in motion
+#: for it either: it is in none of the queue's buckets, and its follow says it (row 611).
 _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", "no_matching_season"})
 
 #: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
@@ -1104,8 +1106,9 @@ def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
     A row ``searching`` is in flight. Any other open row takes K3's own derivation
     (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable; ``unverified`` (never
     searched, or an outage: panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight. A
-    ``pending`` row whose search found no release (:data:`_NOT_FOUND_OUTCOMES`) is in flight too: the
-    next search lifts it, no intervention does. Any other ``pending`` row is blocked: its verdict waits
+    ``pending`` row whose search found no release (:data:`_NOT_FOUND_OUTCOMES`) is in none: nothing is in
+    flight for it (« En vol » holds what moves, the auditor's ruling on row 611), and the next search lifts it,
+    no intervention does. Any other ``pending`` row is blocked: its verdict waits
     on an intervention (a broken key waits on the tracker's settings), and « À traiter » carries every
     block that asks for one (the operator's amended ruling, operator-method.md « Environnements et
     back-end »).
@@ -1114,7 +1117,7 @@ def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
         acquisition: The acquisition.
 
     Returns:
-        Its bucket; ``None`` for a row at its end.
+        Its bucket; ``None`` for a row at its end, or whose last search found no release.
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
@@ -1127,7 +1130,7 @@ def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
         last_search_found=acquisition.last_search_found,
     )
     if state == "pending" and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES:
-        return _Bucket.IN_FLIGHT
+        return None
     return _BUCKET_OF_STATE.get(state)
 
 
