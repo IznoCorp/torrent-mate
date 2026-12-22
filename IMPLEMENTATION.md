@@ -4,7 +4,8 @@ The whole product, front and back, on one page. The method is `docs/reference/me
 operator's principles and rulings are `docs/reference/operator-method.md`; defects are `BUGS.md`; the
 backend lots' vocabulary (K0–K9) is `docs/reference/backend-brief.md` § 6. The orchestrator rewrites
 this page at each promotion to `main`, not at each PR. History: `git log -- IMPLEMENTATION.md`.
-Read at `develop` `b91d9a42f`, 2026-12-22.
+Read at `develop` `b91d9a42f`, 2026-12-22, and written as it stands once the promotion of 2026-12-22 is made
+(`main` and `staging` moved to `develop`'s head, the operator's A of 2026-12-22T13:27:53Z).
 
 ## 1. Environments and what each runs
 
@@ -13,8 +14,8 @@ Three environments, each a full instance (`docs/reference/operations.md`):
 | Environment | Branch | Runs | State |
 | --- | --- | --- | --- |
 | **prod** | `prod` at `4b475deed` | **v0**, `__version__` `0.98.136.36` (the 0.98.136 release plus 36 hotfixes) | Nothing of v1 reaches it before the switchover (K9 P21). |
-| **preprod** | `staging` at `bf159e854` | v1 (`develop` as of the last promotion) | One day of preprod running was ruled by the operator on 2026-12-22 (the preprod re-read opens 2026-12-23); `main` and `staging` do not yet hold the seven commits below. |
-| **dev** (tm-design) | `develop` at `b91d9a42f`, version `0.98.224` | v1: the interface (`webui/design/`) over the real v1 server for every operation v1 serves (all 120), mocks only for what it does not yet | Moves on every `develop` merge; the dev-interface fixes of 2026-12-22 were read there at 390 and 1440. |
+| **preprod** | `staging` = `main` = `develop` as promoted on 2026-12-22 | v1 | The preprod day restarts from that staging deploy (the operator's A, 2026-12-22T13:27:53Z: promote once `torrent-mate#1351` is merged and `develop`'s CI green); the preprod is re-read after the day. |
+| **dev** (tm-design) | `develop` (`b91d9a42f` when this page was read), version `0.98.224` | v1: the interface (`webui/design/`) over the real v1 server for every operation v1 serves (all 120), mocks only for what it does not yet | Moves on every `develop` merge; the dev-interface fixes of 2026-12-22 were read there at 390 and 1440. |
 
 Production specifics until the switchover:
 
@@ -28,10 +29,10 @@ Production specifics until the switchover:
 
 ## 2. What `develop` holds beyond production
 
-`develop` is 630 commits ahead of `prod` and 7 ahead of `main` = `staging` (`bf159e854`). Those seven:
+`develop` = `main` = `staging` since the promotion of 2026-12-22, and it is 630 commits ahead of `prod` (counted at `b91d9a42f`). The promotion of 2026-12-22 carried seven commits beyond the previous `main` (`bf159e854`):
 the deploy check reads v1's health route (`#1346`), the deploy ends red when a declared app is down
 (`#1349`), the harness scratch prune (`#1350`, `#1352`), five dev interface defects of the proof pass
-(`#1351`), and two docs rewrites (`#1347`, `#1348`). v0 is deleted from `develop`; the v1 frontend and
+(`#1351`), and the docs rewrites (`#1347`, `#1348`, and this page's own). v0 is deleted from `develop`; the v1 frontend and
 the v1 backend are all that is left. `prod`'s five hotfix commits beyond `develop` (`torrent-mate#1306`,
 `#1314`, `#1318`, `#1319`, `#1320`) are all backported by hand into `develop` (`torrent-mate#1307`, `#1315`,
 `#1321`, `#1323`): nothing is owed.
@@ -60,10 +61,12 @@ The frontend lots L01–L24 and `maquette-blocked` are all landed; the freeze wa
 
 Deferrals, in his words:
 
-- **K9 P21**: ruled B on 2026-12-22 — `main` and `staging` moved to `bf159e854` that day, preprod runs one
-  day and is re-read, the switchover no earlier than 2026-12-24, on the day and hour he gives. Whether
-  `staging` moves again to this page's head before the day is his open question. P22 waits on his word and
-  the delay of K9 DESIGN O-4; P23 waits on P21. The day's checklist lives in the dispatch record's row 222.
+- **K9 P21**: ruled B on 2026-12-22, then A on the staging question (2026-12-22T13:27:53Z): `main` and
+  `staging` are promoted to `develop`'s head (the promotion of 2026-12-22), the preprod day restarts from
+  that staging deploy, and the switchover is no earlier than 2026-12-24 in the afternoon, on the day and
+  hour he gives. Before the day the reprise must refuse while v0's processes run (R-578 in `BUGS.md`).
+  P22 waits on his word and the delay of K9 DESIGN O-4; P23 waits on P21. The day's checklist lives in the
+  dispatch record's row 222.
 - **K7 P19**, then P15: deferred by him on 2026-12-21 to 2026-12-28 — « La publication c'est pas la
   priorité, on prouvera P19 quand l'app fonctionnera correctement déjà sur le reste ».
 - **K6 P19**: not a deferral of his — it cannot run before a second tracker is paired with C411.
@@ -97,17 +100,21 @@ Carried, not started:
 
 ## 5. Known defects
 
-`BUGS.md` holds each open defect with its reporter's words and its dispatch row: 40 rows at this head.
-The ones a reader of this page needs:
+`BUGS.md` holds each open defect with its reporter's words and its dispatch row: 37 rows at this head
+(the record's 32 open defect rows, one of them split in two, 3 closed rows waiting for their
+reporter's confirmation, 1 investigation row). The ones a reader of this page needs:
 
-- **Not fixed**: R-573 (a false « identifié » confirmation), R-574 (a removed film follow comes back live,
-  six 404 reads in a followed film's panel, a disabled button with a pointer cursor), R-575 (a requested
-  pipeline run does nothing while a folder sits blocked at verify, and an empty `Trailers` folder blocks
-  dispatch), R-576 (the sheet title over the poster's own text), R-572 (the dev design host's cron
-  double tick), R-370, R-212, B-154 (query cache `staleTime: Infinity`, after the switchover), B-319
-  (the invalidation map's key coverage, the operator's call after P21).
-- **Fixed, proof owed**: most of the others (`fixing`): the fix is merged and the real-use proof waits on
-  the auditor's sample, the next prod pass, or the switchover.
+- **Not fixed**: R-578 (the reprise does not ensure v0 is stopped: fixed before the day), R-573 (a false
+  « identifié » confirmation), R-574 (a removed film follow comes back live, six 404 reads in a followed
+  film's panel, a disabled button with a pointer cursor), R-575 (a requested pipeline run says nothing
+  when it opens nothing; an empty `Trailers` folder left before #1356, or by a killed download, still blocks
+  dispatch until the standalone `verify` runs), R-576 (the sheet title over the
+  poster's own text, the operator's choice), R-580 (an aired total reads « inconnu » on a show with no
+  active follow: by design or defect, to settle), R-370, R-212, B-154 (query cache `staleTime: Infinity`,
+  after the switchover), B-319 (the invalidation map's key coverage, the operator's call after P21).
+- **Fixed, proof owed** (`fixing`): the fix is merged and the real-use proof waits on the promotion, the next
+  prod pass, a midnight, a week of the scratch volume, or the switchover.
+- **Waiting for the reporter** (`to confirm`): B-676, B-689 (the tester), B-682 (the operator).
 
 ## 6. After the switchover
 
