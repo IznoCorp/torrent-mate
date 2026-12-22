@@ -2685,6 +2685,8 @@
       "meta": "Checks whether your follows have something new — an aired episode, a released film — so that it gets searched for. Runs automatically at regular intervals.",
       "lastPass": "Last check",
       "nextPass": "Next check",
+      "neverRan": "None yet",
+      "noNext": "None: detection is switched off",
       "runNow": "Check now"
     },
     "suggestion": {

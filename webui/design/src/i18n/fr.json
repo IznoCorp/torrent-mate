@@ -2685,6 +2685,8 @@
       "meta": "Vérifie si vos suivis ont du nouveau — un épisode diffusé, un film sorti — pour qu'il soit cherché. Se fait automatiquement à intervalles réguliers.",
       "lastPass": "Dernière vérification",
       "nextPass": "Prochaine vérification",
+      "neverRan": "Aucune pour l'instant",
+      "noNext": "Aucune : la détection est désactivée",
       "runNow": "Vérifier maintenant"
     },
     "suggestion": {
