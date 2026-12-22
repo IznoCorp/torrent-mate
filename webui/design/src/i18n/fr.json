@@ -1864,7 +1864,7 @@
           "description": "Traite la file de réparation dans la limite du temps alloué, dans l'ordre d'arrivée ; reprenable."
         },
         "library-clean": {
-          "title": "Nettoyer les disques",
+          "title": "Supprimer les restes des disques",
           "description": "Supprime les répertoires .actors/, les dossiers vides et les fichiers indésirables des disques."
         },
         "library-validate": {

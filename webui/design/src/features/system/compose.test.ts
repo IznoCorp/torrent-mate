@@ -148,7 +148,7 @@ describe("who holds the lock", () => {
   it("names the holder, and the command of a maintenance run", () => {
     expect(lockHolderLine(lock({}))).toBe("tenu par un passage du pipeline"); // french-ok: the rendered words
     expect(lockHolderLine(lock({ holder: "maintenance", command: "library-clean" })))
-      .toBe("tenu par la commande « Nettoyer les disques »"); // french-ok: the rendered words
+      .toBe("tenu par la commande « Supprimer les restes des disques »"); // french-ok: the rendered words
   });
 
   it("says nothing of a free lock", () => {
@@ -225,7 +225,7 @@ describe("what the review asked of the system page's lines", () => {
   });
 
   it("names a command by its words: an action's title, a job's name, a command's own", () => {
-    expect(commandName("library-clean")).toBe("Nettoyer les disques"); // french-ok: the rendered words
+    expect(commandName("library-clean")).toBe("Supprimer les restes des disques"); // french-ok: the rendered words
     expect(commandName("follow-detect")).toBe("Détection des suivis"); // french-ok: the rendered words
     expect(commandName("prime")).toBe("Amorce d'un suivi"); // french-ok: the rendered words
     expect(commandName("no-such-command")).toBe("no-such-command");
@@ -238,7 +238,7 @@ describe("what the review asked of the system page's lines", () => {
 
   it("words the command of the errors row and of a passage", () => {
     const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", step: null, code: null } });
-    expect(rows[0].secondaryLine).toContain("commande « Nettoyer les disques »"); // french-ok: the rendered words
+    expect(rows[0].secondaryLine).toContain("commande « Supprimer les restes des disques »"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
       .toBe("commande « Amorce d'un suivi »"); // french-ok: the rendered words
   });

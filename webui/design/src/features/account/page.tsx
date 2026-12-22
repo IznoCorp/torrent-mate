@@ -56,7 +56,7 @@ export function AccountPage(): ReactElement | null {
         {
           label: t("screens.accountPage.identifier"),
           value: ACCOUNT.name,
-          ...(fromConfiguration ? { k: "web.username", secondaryLine: t("screens.accountPage.identifierSub") } : {}),
+          ...(fromConfiguration ? { fact: "web.username", secondaryLine: t("screens.accountPage.identifierSub") } : {}),
         },
         {
           label: t("screens.accountPage.address"),
@@ -114,13 +114,13 @@ export function AccountPage(): ReactElement | null {
         {
           label: t("screens.accountPage.duration"),
           value: t("screens.accountPage.durationValue"),
-          k: "web.session_idle_days",
+          fact: "web.session_idle_days",
           secondaryLine: t("screens.accountPage.durationSub"),
         },
         {
           label: t("screens.accountPage.transport"),
           value: t("screens.accountPage.transportValue"),
-          k: "web.cookie_secure",
+          fact: "web.cookie_secure",
           secondaryLine: t("screens.accountPage.transportSub"),
         },
         {

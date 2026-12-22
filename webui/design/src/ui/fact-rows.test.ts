@@ -16,6 +16,13 @@ describe("a fact row's text", () => {
     expect(markup).toContain("«\u00a0tenu\u00a0»");
   });
 
+  it("keeps a code name as an attribute for the rules, and never prints it", () => {
+    const row = { label: "Nom", value: "izno", fact: "web.username" };
+    const markup = renderToStaticMarkup(createElement("ol", null, createElement(FactRows, { rows: [row] })));
+    expect(markup).toContain('data-fact="web.username"');
+    expect(markup.replace(/<[^>]*>/g, " ")).not.toContain("web.username");
+  });
+
   it("holds the closing mark of the schedulers' note to its word", () => {
     const note = i18next.t("screens.system.schedulerRest");
     expect(note).toContain("»");

@@ -251,7 +251,7 @@ READ = """() => {
     headings: [...document.querySelectorAll('#view [data-part="heading"]')].map((x) => x.textContent.trim()),
     __BLOCKS__
     topics: [...document.querySelectorAll('#view [data-part="topic"] [data-part="topic/title"]')].map((x) => x.textContent.trim()),
-    commands: [...document.querySelectorAll('#view [data-part="flux"] [data-part="flux/row"] [data-part="flux/key"]')].map((x) => x.textContent.trim()),
+    commands: [...document.querySelectorAll('#view [data-part="flux"] [data-part="flux/row"]')].map((x) => x.dataset.fact || ((x.querySelector('[data-part="flux/key"]') || {}).textContent || '').trim()).filter(Boolean),
   };
 }"""
 

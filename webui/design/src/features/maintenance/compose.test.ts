@@ -16,7 +16,7 @@ const AT = Date.parse("2026-08-12T13:25:00Z") / 1000;
 describe("a command", () => {
   it("is named and described by the interface, from its id", () => {
     expect(actionWords("library-clean")).toEqual({
-      title: "Nettoyer les disques", // french-ok: the rendered words
+      title: "Supprimer les restes des disques", // french-ok: the rendered words
       description: "Supprime les répertoires .actors/, les dossiers vides et les fichiers indésirables des disques.", // french-ok: the rendered words
     });
   });

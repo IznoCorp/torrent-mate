@@ -95,7 +95,7 @@ export function MaintenancePage(): ReactElement | null {
         {facts(
           actions.map((action) => ({
             label: actionWords(action.id).title,
-            k: action.id,
+            fact: action.id,
             value: riskLabel(action.risk),
             secondaryLine: actionLine(action),
             state: action.risk === "destructive" ? "danger" : "",
