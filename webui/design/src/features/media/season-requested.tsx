@@ -40,7 +40,7 @@ export function SeasonRequested({ title, season, recovery }: {
       {recovery.rung === null ? null : (
         <>
           {" "}
-          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? t("surfaces.ladder.foundNothing") : t(`surfaces.ladder.rungs.${recovery.rung}`)}</span>
+          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? t(recovery.allFiltered ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing") : t(`surfaces.ladder.rungs.${recovery.rung}`)}</span>
         </>
       )}
     </span>

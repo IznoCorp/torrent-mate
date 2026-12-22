@@ -1418,6 +1418,7 @@
       "nowEmpty": "Nothing in progress.",
       "blocked": "To handle",
       "blockedFoot": "Resolve →",
+      "blockedReleasesFoot": "See the releases →",
       "inflight": "In flight",
       "triggerWaiting": "Waiting for automatic processing",
       "triggerWaitingReason": {
@@ -1453,6 +1454,7 @@
       "seriesOngoing": "ongoing",
       "seriesEnded": "ended",
       "noConformRelease": "No release matching the profile.",
+      "notSearchedYet": "Not searched yet.",
       "followedSince": "followed since ",
       "paused": "paused",
       "emptyFilterBodyBefore": "Of your ",
@@ -1482,6 +1484,7 @@
       "nextSearch": "Next search at {{at}}.",
       "nextSearchOn": "Next search on {{day}}.",
       "nextSearchNone": "No automatic search is scheduled.",
+      "cadenceStopped": "Automatic search: stopped",
       "searchesOne": "{{count}} search",
       "searchesMany": "{{count}} searches",
       "emptyFilter": "No follow contains “{{term}}”.",
@@ -2344,6 +2347,9 @@
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
+      "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
+      "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
+      "searchFilteredBare": "Searched, releases exist but none passes the profile.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
         "follow": "followed by {{name}}",
@@ -2383,6 +2389,7 @@
         "verified": "verified in Plex"
       },
       "foundNothing": "nothing found",
+      "allFiltered": "off profile",
       "rungsInProgress": {
         "requested": "requesting",
         "searched": "searching",
@@ -2733,6 +2740,7 @@
       "seeJourney": "See the journey",
       "noSeasonData": "No season data known for this series — the catalogue has not been retrieved yet.",
       "otherRelease": "Search for another release",
+      "seeReleases": "See the releases →",
       "qualityProfile": "Quality profile",
       "rescrape": "Rescrape the metadata",
       "stopSearchingFilm": "Stop searching",

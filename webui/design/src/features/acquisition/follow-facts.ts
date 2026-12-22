@@ -35,6 +35,7 @@ import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
+import { opensReleases } from "./todo-order";
 
 // The contract's token for a season asked once, in the application.
 const ASKED_ONCE = "request";
@@ -70,6 +71,8 @@ export type FollowFacts = {
   toTake: boolean;
   /** Waiting for the operator to resolve it. */
   toResolve: boolean;
+  /** Blocked with no staged folder behind it: the door is the releases screen, never the identification (row 615). */
+  toReleases: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
   /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
@@ -251,7 +254,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // one-off acquisition of a series nobody follows (round 10 Q2).
   const offered = arrival ?? (acquisition?.requester?.via === ASKED_ONCE ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
-  const toResolve = resolvable.some((one) => one.title === title);
+  const resolving = resolvable.filter((one) => one.title === title);
+  const toResolve = resolving.length > 0;
+  const toReleases = toResolve && resolving.every(opensReleases);
   const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
   const aired = seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
@@ -275,6 +280,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
       : null,
     toTake,
     toResolve,
+    toReleases,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,

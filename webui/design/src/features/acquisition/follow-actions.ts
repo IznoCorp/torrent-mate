@@ -61,6 +61,13 @@ export function primaryAction(facts: FollowFacts): Action {
       text: say("requeue"), icone: icons.refresh, ton: "primary",
       target: { "journey-requeue": follow.title },
     };
+  // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
+  // answer, so the primary act opens the releases, the profile one step further (row 615).
+  if (facts.toReleases)
+    return {
+      text: say("seeReleases"), icone: icons.search, ton: "primary",
+      target: { releases: follow.title },
+    };
   if (facts.toResolve)
     return {
       text: say("resolve"), icone: icons.play, ton: "primary",
@@ -160,7 +167,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.
-    beingAcquired
+    // OMITTED WHEN THE PRIMARY ACT ALREADY OPENS THE RELEASES: the panel never draws the same door twice.
+    beingAcquired && !facts.toReleases
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title } }
       : null,
     beingAcquired

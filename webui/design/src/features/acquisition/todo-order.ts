@@ -79,6 +79,19 @@ export function causeOf(card: QueueCard): TodoCause {
 }
 
 /**
+ * Whether the card's door is the releases screen: a block that waits for his hand with NO staged folder and NO
+ * tunnel behind it — an acquisition whose search found releases and his profile rejected them all. Resolving a
+ * folder's identity answers nothing there, so « Résoudre → » would open an arbitration with no folder in it;
+ * the releases screen shows the releases and reaches the profile (row 615).
+ *
+ * @param card A card of « À traiter ».
+ * @returns True when the card's door is the releases screen.
+ */
+export function opensReleases(card: QueueCard): boolean {
+  return causeOf(card) === "resolve" && card.mediaId == null && card.journeyId == null;
+}
+
+/**
  * When a card stopped: its closure's time, else its rung's — epoch seconds.
  *
  * @param card The card.

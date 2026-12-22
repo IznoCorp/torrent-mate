@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
@@ -35,6 +36,18 @@ import {
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
 // with the engine, not copy; the label beside it is the copy, from `fr.json`.
 const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contract
+
+/**
+ * What a pending follow says of its last search, from the outcome the server serves — never one sentence for all.
+ *
+ * @param follow The pending follow.
+ * @param t The translation function.
+ * @returns Releases exist and none passes the profile; or nothing was found; or it was not searched yet.
+ */
+function outcomeSentence(follow: Follow, t: TFunction): string {
+  if (follow.allFiltered === true) return t("screens.acquisition.noConformRelease");
+  return follow.searches > 0 ? t("surfaces.card.searchVerdictBare") : t("screens.acquisition.notSearchedYet");
+}
 
 // « Suivis » — what one has asked the machine to watch. Three display modes
 // (list, grouped, grid), a filter that ignores case and accents, and the one
@@ -86,6 +99,11 @@ export function FollowsTab(): ReactElement {
       : t("screens.acquisition.nextSearchOn", { day: dayOf(own) });
   };
 
+  // THE HEADER PROMISES WHAT THE CARDS DO NOT DENY: the hours are the job's, served even where the schedules are
+  // off, so the sentence follows the scheduler's next fire — none, and the search is stopped (row 615, finding 3).
+  const cadenceLine = cadenceExpression === undefined || nextSearchAt === undefined ? null
+    : nextSearchAt === null ? t("screens.acquisition.cadenceStopped") : cadenceSentence(cadenceExpression);
+
   const seriesState = (follow: Follow) =>
     follow.kind === "movie"
       ? null
@@ -114,7 +132,7 @@ export function FollowsTab(): ReactElement {
     reason:
       follow.status === "pending"
         ? [
-            t("screens.acquisition.noConformRelease"),
+            outcomeSentence(follow, t),
             // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
             nextSearchLine(follow),
             noNextSearch ? t("screens.acquisition.nextSearchNone") : null,
@@ -137,9 +155,9 @@ export function FollowsTab(): ReactElement {
         follow.addedAt
           ? t("screens.acquisition.followedSince") + dayOf(follow.addedAt)
           : null,
-        // Zero is a fact worth printing: a follow added and never searched is
-        // exactly what one wants to spot.
-        follow.searches != null
+        // A COUNT IS PRINTED ONLY WHERE A SEARCH RAN: a zero is not a fact — a follow with no wanted row has nothing
+        // to search (the reprise carries none), and « never searched » has its own chip (row 615, finding 6).
+        follow.searches != null && follow.searches > 0
           ? t(
               follow.searches > 1
                 ? "screens.acquisition.searchesMany"
@@ -289,7 +307,7 @@ export function FollowsTab(): ReactElement {
   return (
     <>
       <FollowsFilters shown={visible.length} />
-      <p className={cadence()} data-part="cadence">{cadenceExpression ? cadenceSentence(cadenceExpression) : null}</p>
+      <p className={cadence()} data-part="cadence">{cadenceLine}</p>
       <div className={body()} data-part="surface/body" data-region="acquisition/body">
         <div className="note" data-part="note">
           <b>{t("screens.acquisition.followsNoteLead")}</b>

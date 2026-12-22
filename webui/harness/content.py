@@ -87,17 +87,27 @@ async def main():
         check("and a series says whether it continues",
               any("série · " in s["sub"] for s in follows),
               str([s["sub"] for s in follows if "série" in s["sub"]][:2]))
-        without_facts = [s["title"] for s in follows if "recherche" not in s["facts"]]
-        check("and since when it is searched for, and how many times",
-              not without_facts, str(without_facts[:3]))
-
         # Compared against the DATA SET the mock layer serves, not against
         # itself: a card printing a number the data never held would pass.
         seeded = seeded_facts()
+        # The count is printed only from the first search on (rows 615/616, the auditor's
+        # ruling of 2026-12-22): « 0 recherche » says nothing, so a follow never searched
+        # prints no count at all, and one searched prints it.
+        def searched(title):
+            return seeded.get(title, {}).get("searches", 0) > 0
+
+        without_facts = [s["title"] for s in follows
+                         if searched(s["title"]) and "recherche" not in s["facts"]]
+        printing_none = [s["title"] for s in follows
+                         if not searched(s["title"]) and "recherche" in s["facts"]]
+        check("and since when it is searched for, and how many times, once it has been searched",
+              not without_facts and not printing_none,
+              f"missing: {without_facts[:3]}; printed at zero: {printing_none[:3]}")
+
         wrong = []
         for s in follows:
             r = seeded.get(s["title"])
-            if not r:
+            if not r or not r["searches"]:
                 continue
             # Word-boundary match, not substring: « 1 recherche » must not
             # pass against a card actually printing « 11 recherches ».
@@ -125,9 +135,23 @@ async def main():
         phrase = "Aucune release conforme"
         check("« En cours » no longer explains a fruitless search",
               not any(phrase in r for r in running), str(running[:1]))
-        check("« Suivis » explains it",
-              any(phrase in s["reason"] for s in follows),
-              str([s["reason"] for s in follows][:1]))
+        # The sentence follows the served last outcome (rows 615/616, the auditor's ruling of
+        # 2026-12-22): nothing found once searched, « not searched yet » before the first
+        # search; « no release passes the profile » is said only for a follow whose releases
+        # all failed it, which the seed holds none of.
+        said = await pg.evaluate("""()=>({
+          nothing: window.__i18n.t('surfaces.card.searchVerdictBare'),
+          never: window.__i18n.t('screens.acquisition.notSearchedYet'),
+          filtered: window.__i18n.t('screens.acquisition.noConformRelease')})""")
+        explained = [s for s in follows if s["reason"].strip()]
+        wrong_sentence = [
+            s["title"] for s in explained
+            if (said["nothing"] if searched(s["title"]) else said["never"]) not in s["reason"]
+            or said["filtered"] in s["reason"]]
+        check("« Suivis » explains it, by the last outcome served",
+              bool(explained) and not wrong_sentence,
+              f"{len(explained)} explained; wrong: {wrong_sentence[:3]}; "
+              f"{[s['reason'] for s in explained][:1]}")
 
         # The hour is derived from the cron the cadence line prints, so the two
         # can never disagree about when the next search happens. The cron is

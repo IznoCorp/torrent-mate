@@ -36,8 +36,10 @@ const SKIPPED = "skipped";
  */
 export type SeasonRecovery = {
   asked: boolean; automatic: boolean; rung: string | null;
-  /** Its last search concluded no release is there yet: the row says that, not a rung it has not reached. */
+  /** Its last search concluded and nothing is being grabbed: the row says that, not a rung it has not reached. */
   foundNothing?: boolean;
+  /** The releases found all fail his profile: the row says that, never « rien trouvé » (row 616). */
+  allFiltered?: boolean;
 };
 
 /**
@@ -79,6 +81,7 @@ export function askedSeasons(
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
       asked, automatic: card.trigger === AUTOMATIC, rung: standing === REQUESTED ? null : standing, foundNothing,
+      allFiltered: card.allFiltered === true,
     });
   }
   return seasons;

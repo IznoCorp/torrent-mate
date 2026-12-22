@@ -405,6 +405,37 @@ class TestNextSearch:
         assert view.next_search_at is None
 
 
+class TestAllFiltered:
+    """A follow's ``all_filtered``: releases exist, the profile rejects them all; not « nothing found » (row 615)."""
+
+    def test_a_waiting_row_whose_releases_all_failed_the_profile_says_so(self, world: FollowWorld) -> None:
+        """One season row concluded ``all_filtered``: the follow says releases exist."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="all_filtered")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.all_filtered is True
+
+    def test_a_search_that_found_nothing_does_not(self, world: FollowWorld) -> None:
+        """``no_candidates`` is nothing found: the follow must not say releases exist."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="no_candidates")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.all_filtered is False
+
+    def test_a_row_no_longer_waiting_does_not(self, world: FollowWorld) -> None:
+        """A grabbed row keeps its old verdict: it waits on its download, not on the profile."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="all_filtered")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.all_filtered is False
+
+
 class TestCeiling:
     """A read-only instance refuses every write before anything is written."""
 

@@ -25,6 +25,7 @@ import { servedOutages } from "./posed-outage";
 import { ownedBeforeUnverified } from "./completeness";
 import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
+import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -236,6 +237,8 @@ export function acquisitionRoutes(): MockRoute[] {
           const nextSearchAt = followNextSearchAt(follow.title);
           return nextSearchAt === undefined ? follow : { ...follow, nextSearchAt };
         })
+        // A FOLLOW WHOSE RELEASES ALL FAIL HIS PROFILE says so, apart from one whose search found nothing.
+        .map((follow) => (isSearchFiltered(follow.title) ? { ...follow, allFiltered: true } : follow))
         // A SHOW WHOSE LATER SEASONS ARE POSED UNCHECKED HOLDS WHAT ITS EARLIER ONES DO: the count and the panel say one figure.
         .map((follow) => {
           const owned = ownedBeforeUnverified(follow.title);
@@ -530,7 +533,8 @@ export function acquisitionRoutes(): MockRoute[] {
       // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
         takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),
-        blocked: withRequesters(onTheLadder(state.blocked)).map((card) => onTheWire(card)),
+        // A SEARCH WHOSE RELEASES ALL FAIL HIS PROFILE STAYS BLOCKED: it waits for him, whatever the next search finds.
+        blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards()]).map((card) => onTheWire(card)),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.

@@ -2103,8 +2103,10 @@ export interface components {
             release?: string | null;
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
-            /** @description the acquisition's last search concluded that no release is there yet: the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02). */
+            /** @description the acquisition's last search concluded and nothing is being grabbed — no release is there yet, or releases exist and the quality profile rejects every one (`allFiltered`): the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02; row 616). */
             foundNothing?: boolean;
+            /** @description the acquisition's last search found releases and the quality profile rejected every one (with `foundNothing`): the card says it in words, apart from « nothing found », and the row stays in « À traiter » — only a new profile or a conforming release lifts it. Left out otherwise (row 616). */
+            allFiltered?: boolean;
             /** @description when this acquisition's OWN cadence tier (its follow's override, else the global policy) makes its next search due, epoch seconds — the date the card gives, never the job's next fire. Left out for a row not waiting on a search, or never searched (the next pass takes it) (row 585, I-08). */
             nextSearchAt?: number;
         };
@@ -2202,6 +2204,8 @@ export interface components {
             searches: number;
             /** @description when the search pass takes one of its WAITING rows again, epoch seconds: the sooner of their own cadence tiers' dates (the follow's override, else the global policy) — what Suivis says, never the scheduler's next fire, which skips a row whose back-off has not run out. Left out when no row waits on a search, or one was never searched (the next pass takes it) (row 611) */
             nextSearchAt?: number;
+            /** @description a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise */
+            allFiltered?: boolean;
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */

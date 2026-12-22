@@ -1418,6 +1418,7 @@
       "nowEmpty": "Rien en cours.",
       "blocked": "À traiter",
       "blockedFoot": "Résoudre →",
+      "blockedReleasesFoot": "Voir les releases →",
       "inflight": "En vol",
       "triggerWaiting": "En attente du traitement automatique",
       "triggerWaitingReason": {
@@ -1453,6 +1454,7 @@
       "seriesOngoing": "en cours",
       "seriesEnded": "terminée",
       "noConformRelease": "Aucune release conforme au profil.",
+      "notSearchedYet": "Pas encore cherché.",
       "followedSince": "suivi depuis le ",
       "paused": "en pause",
       "emptyFilterBodyBefore": "Sur vos ",
@@ -1482,6 +1484,7 @@
       "nextSearch": "Prochaine recherche à {{at}}.",
       "nextSearchOn": "Prochaine recherche le {{day}}.",
       "nextSearchNone": "Aucune recherche automatique programmée.",
+      "cadenceStopped": "Recherche automatique : arrêtée",
       "searchesOne": "{{count}} recherche",
       "searchesMany": "{{count}} recherches",
       "emptyFilter": "Aucun suivi ne contient « {{term}} ».",
@@ -2344,6 +2347,9 @@
       "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
       "searchVerdictDue": "Cherché, rien trouvé — prochaine recherche à la prochaine passe.",
       "searchVerdictBare": "Cherché, rien trouvé.",
+      "searchFiltered": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche le {{day}}.",
+      "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
+      "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
         "follow": "suivi par {{name}}",
@@ -2383,6 +2389,7 @@
         "verified": "vérifié dans Plex"
       },
       "foundNothing": "rien trouvé",
+      "allFiltered": "hors profil",
       "rungsInProgress": {
         "requested": "demande",
         "searched": "recherche",
@@ -2733,6 +2740,7 @@
       "seeJourney": "Voir le parcours",
       "noSeasonData": "Aucune donnée de saison connue pour cette série — le catalogue n'a pas encore été récupéré.",
       "otherRelease": "Chercher une autre release",
+      "seeReleases": "Voir les releases →",
       "qualityProfile": "Profil de qualité",
       "rescrape": "Re-scraper les métadonnées",
       "stopSearchingFilm": "Ne plus chercher",

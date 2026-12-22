@@ -308,7 +308,9 @@ class QueueCardModel(ContractModel):
         trigger: Who launched the acquisition, when known.
         release: The release it follows, once one is taken.
         closure: The tunnel's closure, until the reader saw it.
-        found_nothing: Its last search concluded no release is there yet; left out otherwise.
+        found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the
+            profile rejects every one there is); left out otherwise.
+        all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.
         next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when
             the row is not waiting on one.
     """
@@ -335,6 +337,7 @@ class QueueCardModel(ContractModel):
     release: str | None = None
     closure: ClosureModel | None = None
     found_nothing: bool | None = None
+    all_filtered: bool | None = None
     next_search_at: float | None = None
 
     @classmethod
@@ -377,6 +380,8 @@ class QueueCardModel(ContractModel):
             values["closure"] = ClosureModel.from_closure(card.closure)
         if card.found_nothing:
             values["found_nothing"] = True
+        if card.all_filtered:
+            values["all_filtered"] = True
         if card.next_search_at is not None:
             values["next_search_at"] = card.next_search_at
         return cls(**values)
