@@ -283,7 +283,9 @@ function SeasonsAt({
   id: string;
   kind?: MediaKind;
 }) {
-  const seasonsRead = useMediaSeasons(provider, id, kind);
+  // NEVER ASKED OF A FILM, as the sheet asks it: a film has no seasons, and its address answers
+  // 404 `media.not_found` on every render of the panel.
+  const seasonsRead = useMediaSeasons(provider, id, kind, kind !== "movie");
   const sheetRead = useMediaSheet(provider, id, kind);
   // WHETHER WE HOLD IT, read where the sheet reads it — the sheet's own
   // `owned` — so the panel and the sheet state one fact about one season.

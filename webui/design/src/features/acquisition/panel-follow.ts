@@ -143,8 +143,11 @@ function pendingSeasons(title: string): { queryKey: readonly unknown[]; queryFn:
   const held = heldIdentity(title);
   const address = providerAddress(follow?.ids ?? held?.ids, follow?.kind ?? held?.kind);
   if (address === null) return null;
-  const query = seasonsQuery(address.provider, address.id, address.kind);
-  if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
+  // NEVER ASKED OF A FILM: its seasons address answers 404 `media.not_found`, so only a show is read.
+  if (address.kind !== "movie") {
+    const query = seasonsQuery(address.provider, address.id, address.kind);
+    if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
+  }
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
   const completeness = completenessQuery(title);
