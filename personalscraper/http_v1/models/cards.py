@@ -303,6 +303,9 @@ class QueueCardModel(ContractModel):
         trigger: Who launched the acquisition, when known.
         release: The release it follows, once one is taken.
         closure: The tunnel's closure, until the reader saw it.
+        found_nothing: Its last search concluded no release is there yet; left out otherwise.
+        next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when
+            the row is not waiting on one.
     """
 
     journey_id: str | None
@@ -326,6 +329,8 @@ class QueueCardModel(ContractModel):
     trigger: _Trigger = None
     release: str | None = None
     closure: ClosureModel | None = None
+    found_nothing: bool | None = None
+    next_search_at: float | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -365,6 +370,10 @@ class QueueCardModel(ContractModel):
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:
             values["closure"] = ClosureModel.from_closure(card.closure)
+        if card.found_nothing:
+            values["found_nothing"] = True
+        if card.next_search_at is not None:
+            values["next_search_at"] = card.next_search_at
         return cls(**values)
 
 

@@ -20,10 +20,13 @@ The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingT
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.acquire.cadence import Cadence, next_search_at
+from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.ids import AccountId
@@ -57,6 +60,8 @@ class AcquireFacts:
         open_store: Callable[[], AcquireStore],
         name_of: Callable[[AccountId], str],
         owner: Callable[[], AccountId],
+        cadence: Cadence | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -64,10 +69,15 @@ class AcquireFacts:
             open_store: Opens ``acquire.db`` for one call; the store is closed after it.
             name_of: An account's display name.
             owner: The account a requester-less follow is the ask of (ruling 9).
+            cadence: The global cadence policy the search pass gates rows by; without it no row says when
+                its next search is due.
+            clock: The current unix time, for the tier a row's age puts it in.
         """
         self._open_store = open_store
         self._name_of = name_of
         self._owner = owner
+        self._cadence = cadence
+        self._clock = clock
 
     def acquisition(self, wanted_id: int) -> Acquisition | None:
         """Read one acquisition by its wanted row, whatever its status.
@@ -169,12 +179,34 @@ class AcquireFacts:
             last_search_at=item.last_search_at,
             last_search_outcome=item.last_search_outcome,
             last_search_found=item.last_search_found,
+            next_search_at=self._next_search_at(item, follow),
             grabbed_hash=item.grabbed_hash,
             grabbed_at=provenance.grabbed_at if provenance is not None else None,
             release_name=(provenance.release_name or None) if provenance is not None else None,
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
             poster=card.poster_url if card is not None else None,
+        )
+
+    def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None) -> int | None:
+        """When the search pass takes a waiting row again: its own cadence tier, the follow's override first.
+
+        Args:
+            item: The wanted row.
+            follow: Its follow, if any.
+
+        Returns:
+            The instant, epoch seconds; ``None`` for a row not ``pending``, never searched (the next pass
+            takes it) or read with no cadence policy.
+        """
+        if self._cadence is None or item.status != "pending" or item.last_search_at is None:
+            return None
+        override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
+        return next_search_at(
+            effective_cadence(override, self._cadence),
+            now=int(self._clock()),
+            enqueued_at=item.enqueued_at,
+            last_search_at=item.last_search_at,
         )
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:

@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 
 import personalscraper.app.tunnels.facts as facts_module
+from personalscraper.acquire.cadence import Cadence, CadenceTier
+from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
@@ -24,11 +26,16 @@ _HASH = "d" * 40
 _OWNER = AccountId("account-owner")
 
 
-def _facts(config: Config) -> AcquireFacts:
+#: Hot until 100 s of age (every 10 s), then cold (every 500 s).
+_CADENCE = Cadence(tiers=(CadenceTier(100, 10), CadenceTier(1000, 500)), cutoff_s=1000)
+
+
+def _facts(config: Config, **extra: Any) -> AcquireFacts:
     """The facts over the test's ``acquire.db``.
 
     Args:
         config: The config.
+        **extra: Further arguments of the facts (the cadence, the clock).
 
     Returns:
         The facts, accounts named ``name of <id>``.
@@ -37,6 +44,7 @@ def _facts(config: Config) -> AcquireFacts:
         open_store=lambda: build_acquire_store(config.acquire),
         name_of=lambda account: f"name of {account}",
         owner=lambda: _OWNER,
+        **extra,
     )
 
 
@@ -67,6 +75,67 @@ def _show(store: ConcreteAcquireStore) -> int:
         Its ``followed_series`` id.
     """
     return store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Breaking Bad", added_at=10))
+
+
+class TestNextSearch:
+    """``AcquireFacts``: the date a waiting row's own cadence tier searches it again (row 585, I-08)."""
+
+    @staticmethod
+    def _waiting(store: ConcreteAcquireStore, *, cadence_json: str | None = None, **fields: Any) -> int:
+        """Add a followed show and one wanted season of it, enqueued at 20.
+
+        Args:
+            store: The store.
+            cadence_json: The follow's own cadence, if it has one.
+            **fields: What differs on the wanted row.
+
+        Returns:
+            The wanted row's id.
+        """
+        followed = store.follow.add(
+            FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Silo", added_at=10, cadence_json=cadence_json)
+        )
+        values: dict[str, Any] = {
+            "media_ref": MediaRef(tvdb_id=81189),
+            "kind": "season",
+            "status": "pending",
+            "enqueued_at": 20,
+            "last_search_at": 150,
+            "followed_id": followed,
+            "season": 1,
+        }
+        return store.wanted.add(WantedItem(**{**values, **fields}))
+
+    def test_a_searched_row_is_due_one_interval_of_its_tier_after_its_last_search(self, test_config: Config) -> None:
+        """Aged 180 s at the clock's 200: the cold tier, 500 s after the search at 150."""
+        with _store(test_config) as store:
+            wanted = self._waiting(store)
+
+        acquisition = _facts(test_config, cadence=_CADENCE, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.next_search_at == 650
+
+    def test_the_follows_own_cadence_outranks_the_global_policy(self, test_config: Config) -> None:
+        """A follow holding its own tiers is searched by them."""
+        own = Cadence(tiers=(CadenceTier(1000, 60),), cutoff_s=1000)
+        with _store(test_config) as store:
+            wanted = self._waiting(store, cadence_json=cadence_to_json(own))
+
+        acquisition = _facts(test_config, cadence=_CADENCE, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.next_search_at == 210
+
+    def test_a_row_never_searched_or_not_pending_names_no_date(self, test_config: Config) -> None:
+        """The next pass takes a row never searched; a grabbed one waits on no search."""
+        with _store(test_config) as store:
+            fresh = self._waiting(store, last_search_at=None)
+            grabbed = self._waiting(store, status="grabbed")
+
+        facts = _facts(test_config, cadence=_CADENCE, clock=lambda: 200)
+
+        assert [facts.acquisition(wanted).next_search_at for wanted in (fresh, grabbed)] == [None, None]  # type: ignore[union-attr]
 
 
 class TestAcquisition:

@@ -191,6 +191,16 @@ def test_an_episode_is_a_show() -> None:
     assert body["kind"] == "show"
 
 
+def test_a_search_that_found_nothing_is_served_with_its_next_search() -> None:
+    """Row 585: ``foundNothing`` and ``nextSearchAt`` are served when the card holds them, left out otherwise."""
+    said = QueueCardModel.from_card(_card(found_nothing=True, next_search_at=1800000000))
+    silent = QueueCardModel.from_card(_card())
+
+    assert said.model_dump(by_alias=True, exclude_unset=True)["foundNothing"] is True
+    assert said.model_dump(by_alias=True, exclude_unset=True)["nextSearchAt"] == 1800000000
+    assert {"foundNothing", "nextSearchAt"}.isdisjoint(silent.model_dump(by_alias=True, exclude_unset=True))
+
+
 def test_a_card_of_unknown_kind_is_not_logged(logged_events: LoggedEvents) -> None:
     """A card whose kind nothing says is served ``null`` (row 106): a fact, no warning."""
     with logged_events() as logs:

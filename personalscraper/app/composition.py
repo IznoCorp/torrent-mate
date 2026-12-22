@@ -900,6 +900,7 @@ def _build_tunnel_services(
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
@@ -957,7 +958,12 @@ def _build_tunnel_services(
         owner_id = owner()
         return CardReads(
             app_store.tunnels,
-            AcquireFacts(open_store=lambda: build_acquire_store(config.acquire), name_of=name_of, owner=owner),
+            AcquireFacts(
+                open_store=lambda: build_acquire_store(config.acquire),
+                name_of=name_of,
+                owner=owner,
+                cadence=cadence_from_config(config.acquire.cadence),
+            ),
             client if client is not None else _NoDownloads(),
             StagingTree(config),
             owner=CardRequester(owner_id, name_of(owner_id), RequesterVia.QBITTORRENT),
