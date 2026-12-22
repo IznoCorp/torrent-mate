@@ -1,7 +1,7 @@
 # What the interface asks of the EVENT STREAM
 
 **WRITTEN BY HAND, and that is a finding rather than a choice (B-153).**
-`docs/reference/frontend-backend-demands.md` is COMPUTED — `scripts/compare-contracts.py`
+`docs/reference/frontend-backend-demands-v1.md` is COMPUTED — `scripts/compare-contracts.py`
 diffs the maquette's contract against the backend's, operation by operation, and `--check`
 refuses a committed register that differs. It cannot describe anything here: **OpenAPI does
 not describe a WebSocket**, so neither document declares the stream, and the computed

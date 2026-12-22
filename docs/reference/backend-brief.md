@@ -25,7 +25,7 @@ operator's principles (`operator-method.md` § 1) and his « Environnements et b
 architecture decisions (`backend-demands-architecture.md`, cited « arch § n »); the computed register
 (`frontend-backend-demands.md@8b92126a1`, cited « reg § n », in sync with the contract at `27b304157`:
 `compare-contracts.py --check` green); the stream register (`frontend-backend-demands-stream.md`, cited « stream
-§ n »); the maquette's contract (`contract/openapi.json`, 93 operations); the lots' DESIGNs for
+§ n »); the maquette's contract (`contract/openapi.json`, 120 operations); the lots' DESIGNs for
 their lettered demands (L16-bis T1–T3, L17 A–K, L18 C–P, L23 Q–S, L24 A–D, season recovery SR1–SR6);
 `IMPLEMENTATION.md` § « Carried to the backend mission ».
 
@@ -216,7 +216,7 @@ Paths are under `personalscraper/`. The verdict is his four words: **adapt** (sa
 | Exists | Verdict | What changes |
 | --- | --- | --- |
 | ~101 `raise HTTPException(detail=…)` across `web/`, English and French strings mixed, no exception handler | transform | one handler answering `Problem`; a detail is a CODE with parameters, never a sentence (X1, X4) |
-| `web/models/*` Pydantic models, `make openapi` → `frontend/openapi.json` | rebuild (v1), v0 frozen | the v1 models are WRITTEN from the maquette's contract, in its spelling, in the v1 package — no alias generator over the v0 models, which stay as they are and die at the switchover; the v1's generated contract compared to the maquette's by `scripts/compare-contracts.py` — the register reaching ZERO rows against v1 is the mission's measure |
+| `web/models/*` Pydantic models, `make openapi` → `frontend/openapi.json` (deleted with v0) | rebuild (v1), v0 frozen | the v1 models are WRITTEN from the maquette's contract, in its spelling, in the v1 package — no alias generator over the v0 models, which stay as they are and die at the switchover; the v1's generated contract compared to the maquette's by `scripts/compare-contracts.py` — the register reaching ZERO rows against v1 is the mission's measure |
 | `web/app.py:214-268` (`guarded_api`), `web/deps.py` | transform | the v1 has ONE perimeter dependency of the same shape (never a per-route session check); its subject is « an account », and each route names its right (X6); v0's `guarded_api` is frozen with v0 |
 
 ### 2.1 Acquisition and the tunnel

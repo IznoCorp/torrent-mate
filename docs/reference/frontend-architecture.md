@@ -314,7 +314,7 @@ substitutions and focus rings are visible, and those are handled as such.
 
 **Decision.** The maquette declares the contract its interface REQUIRES, as its own artefact
 inside `webui/`. It starts from the contract that already exists
-(`frontend/openapi.json`, generated FROM the backend) and diverges deliberately where the new
+(`frontend/openapi.json`, generated FROM the v0 backend, deleted with v0) and diverges deliberately where the new
 experience needs more. **Every divergence is recorded as a demand on the backend.**
 
 **Front and back are developed together against it.** An operation exists when the contract
