@@ -32,7 +32,9 @@ export type Artwork = { source: string | undefined; icon: string; label: string 
 export function PosterArtwork({ artwork }: { artwork: Artwork }): ReactElement {
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const source = artwork.source;
-  if (source && failed !== source) return <img src={source} alt="" loading="lazy" onError={() => setFailed(source)} />;
+  if (source && failed !== source) {
+    return <img src={source} alt="" loading="lazy" data-poster-owner="react" onError={() => setFailed(source)} />;
+  }
   return (
     <span className={posterFallback()} data-part="card/poster-fallback">
       <Icon paths={artwork.icon} strokeWidth={1.25} />
@@ -77,6 +79,13 @@ function fallbackMarkup(artwork: Artwork): string {
  */
 const fallbackBySource = new Map<string, string>();
 
+/**
+ * The attribute `PosterArtwork`'s picture carries: React owns that node and handles its failure with
+ * `onError`, so the listener below leaves it. The string spelling cannot be the marked one: its
+ * markup is pinned byte for byte, and a node swapped behind React's back is a node React fails to remove.
+ */
+const REACT_OWNER = "data-poster-owner";
+
 /** The members of an `<img>` the listener reads and writes (the suite has no DOM). */
 type FailedImage = { tagName: string; outerHTML: string; getAttribute(name: string): string | null };
 
@@ -86,7 +95,7 @@ type FailedImage = { tagName: string; outerHTML: string; getAttribute(name: stri
  * @param target The element an `error` event came from.
  */
 export function replaceFailedPoster(target: FailedImage | null): void {
-  if (target?.tagName !== "IMG") return;
+  if (target?.tagName !== "IMG" || target.getAttribute(REACT_OWNER) !== null) return;
   const source = target.getAttribute("src");
   const fallback = source === null ? undefined : fallbackBySource.get(source);
   if (fallback !== undefined) target.outerHTML = fallback;
