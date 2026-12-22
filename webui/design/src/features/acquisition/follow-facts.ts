@@ -194,7 +194,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // rung is passed it is being acquired, at the rung its card stands on.
   const ladder = (acquisition ?? arrival)?.ladder;
   const standing = ladder !== undefined && ladder.length > 0
-    ? rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
+    ? acquisition?.foundNothing
+      ? i18next.t("surfaces.ladder.foundNothing")
+      : rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";

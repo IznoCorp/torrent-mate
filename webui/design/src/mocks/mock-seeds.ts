@@ -29,9 +29,10 @@ import { poseTunnelError } from "./handlers/follow-errors";
 import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identity";
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
 import { poseTrackerOutage } from "./handlers/posed-outage";
+import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
-import { poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
+import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
   SEARCHING, poseAutomatic, poseBeforeAsk, poseSeasonArrived, poseSeasonAt, poseSeasonBlocked, poseSeasonEnded,
@@ -88,6 +89,8 @@ export type MockSeeds = {
   poseNoSuggestionSource: typeof poseNoSuggestionSource;
   /** Poses one tracker down holding searches — a DERIVATION, never read: the backend serves its outage, one card (ruling A). */
   poseTrackerOutage: typeof poseTrackerOutage;
+  /** Poses an acquisition's last search as concluded with nothing found — a DERIVATION, never read: the backend serves the verdict and the row's own next search (row 585). */
+  poseSearchedNothing: typeof poseSearchedNothing;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
   poseCompleteDownloads: typeof poseCompleteDownloads;
   /** The engine sees one acquisition's cause lifted and resumes it, with its live event (BK2). */
@@ -96,6 +99,8 @@ export type MockSeeds = {
   liftCause: typeof liftCause;
   /** Closes an acquisition's tunnel with its reason — a DERIVATION, never read: the engine closes it (BK3, BK4). */
   poseClosure: typeof poseClosure;
+  /** Closes a tunnel that never lived its first four rungs — a DERIVATION, never read: the server serves the ladder (row 585, I-09). */
+  poseClosedNeverLived: typeof poseClosedNeverLived;
   /** The vanished medium back: a new tunnel under the same key, the closed one still unseen (BK3). */
   poseMediumBack: typeof poseMediumBack;
   /** The medium filed by hand elsewhere: its tunnel ends with no card (BK3). */
@@ -199,11 +204,13 @@ export const mockSeeds: MockSeeds = {
   poseBlock,
   poseServiceDown,
   poseTrackerOutage,
+  poseSearchedNothing,
   poseNoSuggestionSource,
   poseCompleteDownloads,
   liftBlock,
   liftCause,
   poseClosure,
+  poseClosedNeverLived,
   poseMediumBack,
   poseFiledByHand,
   poseKeptNewer,

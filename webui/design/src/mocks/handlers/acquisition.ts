@@ -22,6 +22,7 @@ import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights 
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { servedOutages } from "./posed-outage";
+import { searchedNothingOf } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
@@ -107,7 +108,10 @@ function onTheLadder(cards: HeldCard[], at?: Position): HeldCard[] {
     const { requester, origin } = originOf(card, false);
     const asked = requester === undefined ? card : { ...card, requester };
     return position === undefined ? asked
-      : { ...asked, ladder: ladderOf(acquisitionKey(card), position, { ...origin, times: ownTimeOf(card) }) };
+      : {
+          ...asked, ...searchedNothingOf(acquisitionKey(card)),
+          ladder: ladderOf(acquisitionKey(card), position, { ...origin, times: ownTimeOf(card) }),
+        };
   });
 }
 

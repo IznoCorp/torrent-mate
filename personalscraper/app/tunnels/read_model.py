@@ -179,6 +179,8 @@ class Acquisition:
         last_search_at: When it was last searched; ``None`` when never.
         last_search_outcome: The last search's named outcome; ``None`` when never searched.
         last_search_found: The takeable candidates it counted; ``None`` when it did not conclude.
+        next_search_at: When the row's own cadence tier makes it due again, epoch seconds; ``None`` for a row
+            not waiting on a search or never searched (the next pass takes it).
         grabbed_hash: The hash of the release it is committed to, if any.
         grabbed_at: When that release was grabbed.
         release_name: That release's name, when known.
@@ -199,6 +201,7 @@ class Acquisition:
     last_search_at: int | None = None
     last_search_outcome: str | None = None
     last_search_found: int | None = None
+    next_search_at: int | None = None
     grabbed_hash: str | None = None
     grabbed_at: int | None = None
     release_name: str | None = None
@@ -442,6 +445,8 @@ class Card:
             folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
         series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
         poster: Its acquisition's poster, ``None`` when none is known.
+        found_nothing: Its last search concluded no release is there yet (:data:`_NOT_FOUND_OUTCOMES`).
+        next_search_at: When its own cadence tier makes its next search due, epoch seconds.
     """
 
     journey_id: TunnelId | None
@@ -464,6 +469,8 @@ class Card:
     wanted_id: int | None = None
     series: bool = False
     poster: str | None = None
+    found_nothing: bool = False
+    next_search_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -536,6 +543,7 @@ _CAUSE_NOT_FOUND: Final = "not_found"
 _ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
 _FALLBACK: Final = "fallback_episodes"
 _SEARCHING: Final = "searching"
+_PENDING: Final = "pending"
 _GRABBED: Final = "grabbed"
 _ABSORBED: Final = "absorbed"
 
@@ -1717,6 +1725,8 @@ class CardReads:
             release=acquisition.release_name,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,
+            found_nothing=acquisition.status == _PENDING and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES,
+            next_search_at=acquisition.next_search_at,
         )
 
     @staticmethod

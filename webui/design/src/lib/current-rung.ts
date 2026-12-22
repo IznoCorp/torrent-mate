@@ -8,15 +8,24 @@ import i18next from "i18next";
  * after the last passed — a rung the row never lived, before it, is not where it
  * stands — or the last when every one is passed.
  *
+ * A ROW WHOSE SEARCH FOUND NOTHING stands on the search it passed: the next rung is not « to run », nothing
+ * grabs until a search finds something, so it is neither named nor counted (row 585, I-01). A ladder with
+ * no rung passed stands on the first it lived, never on one skipped (I-09).
+ *
  * @param ladder The medium's rungs.
+ * @param options `foundNothing`: the row's last search concluded no release is there yet.
  * @returns The current rung's index.
  */
-export function currentRung(ladder: readonly { state: string }[]): number {
+export function currentRung(
+  ladder: readonly { state: string }[], options: { foundNothing?: boolean } = {},
+): number {
   // A rung never lived is not where it stands either, like one not reached.
   const active = ladder.findIndex(
     (rung) => rung.state !== "done" && rung.state !== "pending" && rung.state !== "skipped");
   if (active !== -1) return active;
   const done = ladder.map((rung) => rung.state).lastIndexOf("done");
+  if (done === -1) return Math.max(ladder.findIndex((rung) => rung.state !== "skipped"), 0);
+  if (options.foundNothing === true) return done;
   return Math.min(done + 1, ladder.length - 1);
 }
 

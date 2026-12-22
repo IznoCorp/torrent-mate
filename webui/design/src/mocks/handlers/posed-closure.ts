@@ -164,6 +164,31 @@ export function poseClosure(
   }
 }
 
+// The rungs before « arrivé »: the four a torrent grabbed for an acquisition lives.
+const BEFORE_ARRIVAL = 4;
+const SKIPPED = "skipped";
+
+/**
+ * Closes a tunnel that never lived: the ingest closed it before any staging folder existed, so the four rungs
+ * before « arrivé » were never lived and nothing after them was reached — the ladder the server serves for a
+ * folder or a torrent nobody asked for (row 585, I-09).
+ *
+ * @param subject The acquisition's key.
+ * @param reason Why it closed.
+ */
+export function poseClosedNeverLived(subject: string, reason: Closure["reason"]): void {
+  poseClosure(subject, reason);
+  const state = mockState();
+  const lived = (rungs: Rung[]): Rung[] => rungs.map((rung, index) =>
+    ({ rung: rung.rung, state: index < BEFORE_ARRIVAL ? SKIPPED : NOT_REACHED, at: null }));
+  for (const list of QUEUE_LISTS) {
+    state[list] = state[list].map((row) => acquisitionKey(row) !== subject || row.closure == null ? row
+      : { ...row, ladder: lived(row.ladder ?? []) });
+  }
+  // THE LADDER THE LAYER HOLDS for the medium, the one a card and its sheet both read.
+  if (state.journeyStages[subject] !== undefined) state.journeyStages[subject] = lived(state.journeyStages[subject]);
+}
+
 /**
  * The medium comes back (Q8: « un média qui revient plus tard ouvre un nouveau
  * tunnel »): a fresh tunnel under the same key, taken now — the closed one, not

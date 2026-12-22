@@ -86,6 +86,10 @@ export type MediumCard = {
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
+  /** Its last search concluded no release is there yet (row 585). */
+  foundNothing?: boolean;
+  /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
+  nextSearchAt?: number | null;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
   closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean } | null;
 };
@@ -192,9 +196,9 @@ const DOORS: Readonly<Record<string, Door>> = {
  * @param rights What the account may do.
  * @returns The door, or undefined for a card no external cause stops.
  */
-export function blockDoor(medium: Pick<MediumCard, "ladder">, rights: Rights): MediumCardFoot | undefined {
+export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, rights: Rights): MediumCardFoot | undefined {
   if (!medium.ladder || medium.ladder.length === 0) return undefined;
-  const rung = medium.ladder[currentRung(medium.ladder)];
+  const rung = medium.ladder[currentRung(medium.ladder, { foundNothing: medium.foundNothing })];
   const door = rung.resumes === "auto" ? DOORS[rung.reason ?? ""] : undefined;
   const attributes = door?.attributes(rung);
   if (door === undefined || attributes === undefined || !rights.holds(door.right)) return undefined;
@@ -240,6 +244,19 @@ function dayAside(at: number | null | undefined): string {
 }
 
 /**
+ * What a row whose search found nothing says: the verdict, and when ITS OWN cadence searches again — the
+ * row's date, never the job's next fire (row 585, I-02, I-08).
+ *
+ * @param nextAt When the row's next search is due, epoch seconds, if the answer carries it.
+ * @returns The sentence.
+ */
+function searchVerdict(nextAt: number | null | undefined): string {
+  if (nextAt == null) return i18next.t("surfaces.card.searchVerdictBare");
+  if (nextAt * 1000 <= Date.now()) return i18next.t("surfaces.card.searchVerdictDue");
+  return i18next.t("surfaces.card.searchVerdict", { day: dayOf(nextAt) });
+}
+
+/**
  * The current rung's chip, in words: its name — or, on a Plex check waiting on his answer, that it
  * waits for him, or that Plex found nothing there is no match to confirm.
  *
@@ -253,8 +270,8 @@ function chipLabel(name: string, reason: string | undefined, nothingFound: boole
   return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
 }
 
-function ladderMarkup(ladder: Rung[], nothingFound: boolean) {
-  const current = currentRung(ladder);
+function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean) {
+  const current = currentRung(ladder, { foundNothing: searchNothing });
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
   const setAside = ladder[current].state === "aside";
@@ -276,8 +293,9 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean) {
     reason: reason === undefined ? undefined : causeSentence(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
-      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : RUNG_TONE[ladder[current].state],
-      label: chipLabel(name, reason, nothingFound),
+      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
+      // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
+      label: searchNothing ? i18next.t("surfaces.ladder.foundNothing") : chipLabel(name, reason, nothingFound),
     },
   };
 }
@@ -336,7 +354,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
   const nothingFound = plexFoundNothing(medium.plexMatch);
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound) : null;
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound, medium.foundNothing === true) : null;
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
@@ -391,6 +409,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.failedStep ? escapeMarkup(i18next.t("surfaces.card.failedStep", {
         step: i18next.t(`screens.run.step.${medium.failedStep}`) }))
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
+      : medium.foundNothing ? escapeMarkup(searchVerdict(medium.nextSearchAt))
       : undefined,
     overview: medium.overview,
     fraction: onLadder ? onLadder.fraction : medium.f,

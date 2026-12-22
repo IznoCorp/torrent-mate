@@ -1306,6 +1306,44 @@ def test_a_wanted_whose_search_found_no_release_waits_in_flight_not_on_the_opera
     assert [card.wanted_id for card in queue.in_flight] == [1]
 
 
+def test_a_row_whose_search_found_nothing_says_so_and_carries_its_next_search(
+    reads: CardReads, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 585 (I-01, I-02, I-08): the card says its search found nothing, and when its own cadence searches again.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="no_candidates",
+            last_search_found=0,
+            next_search_at=999,
+        )
+    )
+    acquisitions.add(
+        _acquisition(
+            2,
+            ALICE,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="trackers_unavailable",
+        )
+    )
+
+    cards = {card.wanted_id: card for card in reads.queue(_actor(ALICE)).in_flight}
+
+    assert (cards[1].found_nothing, cards[1].next_search_at) == (True, 999)
+    assert (cards[2].found_nothing, cards[2].next_search_at) == (False, None)
+
+
 def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:
