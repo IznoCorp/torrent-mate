@@ -18,15 +18,17 @@ export const POINTER_ARRIVAL = "data-pointer-arrival";
 /**
  * Whether focus given by script, on a layer's arrival, is drawn with the ring.
  *
- * NOT AFTER A POINTER: the reader tapped, and the ring answers a question — « where is the
- * focus? » — nobody with a finger asked. After the keyboard, or before any input (a typed
- * address), it stays: the page must show where the focus went.
+ * ONLY AFTER THE KEYBOARD: the ring answers « where is the focus? » for a reader who types.
+ * After a pointer nobody asked it, and neither before any input (a page loaded cold, on a phone
+ * above all, D-10 of the preprod reading, which reverses N4's « before any input it stays »):
+ * no key was pressed, so no ring is owed. The focus still MOVES (a screen reader follows it);
+ * the first key brings the ring back on the next control.
  *
  * @param modality The last input kind.
  * @returns True when the ring is drawn.
  */
 export function arrivalFocusRings(modality: Modality): boolean {
-  return modality !== "pointer";
+  return modality === "keyboard";
 }
 
 /**

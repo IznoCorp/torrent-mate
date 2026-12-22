@@ -103,6 +103,9 @@ _COLUMNS: Final[str] = (
     " m.date_created, m.date_provider_read"
 )
 
+# The journal's path for a row removed from the index, whose id the digits after it are.
+_INDEX_ROW_PREFIX: Final[str] = "index:media_item/"
+
 # The sort title as :class:`IndexItem` reads it: the title when the sort title is empty.
 _SORT_TITLE_SQL: Final[str] = "COALESCE(NULLIF(m.title_sort, ''), m.title)"
 
@@ -914,6 +917,35 @@ class LibraryReader:
         marks = ", ".join("?" for _ in items)
         kinds = dict(self._conn.execute(f"SELECT m.id, m.kind FROM media_item m WHERE m.id IN ({marks})", list(items)))
         return {path: str(kinds[item]) for path, item in holders.items()}
+
+    def tombstoned_media(
+        self, lines: Iterable[tuple[str, float]]
+    ) -> dict[tuple[str, float], tuple[str | None, str | None]]:
+        """Name the medium a journal line about an index row (``index:media_item/<id>``) was written for.
+
+        The row is gone, so its tombstone names it: the last one of that id at or before the line (an id is
+        reused by a re-index, so an older tombstone of the same id is another medium).
+
+        Args:
+            lines: ``(path, ts)`` of the journal lines; any path that is not an index row is skipped.
+
+        Returns:
+            ``{(path, ts): (title, kind)}`` for each line a tombstone names.
+        """
+        named: dict[tuple[str, float], tuple[str | None, str | None]] = {}
+        for path, ts in lines:
+            item_id = path.removeprefix(_INDEX_ROW_PREFIX)
+            if item_id == path or not item_id.isdigit():
+                continue
+            found = self._conn.execute(
+                "SELECT payload_json FROM deleted_item WHERE kind = 'item' AND original_id = ? AND deleted_at <= ?"
+                " ORDER BY deleted_at DESC, id DESC LIMIT 1",
+                (int(item_id), ts),
+            ).fetchone()
+            snapshot = json.loads(found[0]).get("snapshot", {}) if found and found[0] else {}
+            if snapshot.get("title"):
+                named[(path, ts)] = (str(snapshot["title"]), snapshot.get("kind"))
+        return named
 
     def titles_of_folder_names(self, names: Iterable[str]) -> dict[str, str]:
         """Name the medium held by each media folder name, on the disks the index says are mounted.
