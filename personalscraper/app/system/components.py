@@ -24,8 +24,9 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
@@ -48,6 +49,7 @@ __all__ = [
     "WEB",
     "ComponentWatch",
     "LeaseWatch",
+    "Pm2App",
     "SupervisorLooks",
     "dependency_probes",
     "read_pm2",
@@ -117,16 +119,47 @@ def service_apps(environment: Environment) -> Mapping[str, str]:
     return _SERVICE_APPS[environment]
 
 
-def read_pm2() -> Mapping[str, bool] | None:
-    """Read once which PM2 apps run: online, with a live pid.
+@dataclass(frozen=True)
+class Pm2App:
+    """One PM2 app as one listing saw it.
+
+    Attributes:
+        running: Online, with a live pid.
+        started_at: The epoch its running process started at, when PM2 says it.
+    """
+
+    running: bool
+    started_at: float | None = None
+
+
+def _pm2_app(app: Mapping[str, Any]) -> Pm2App:
+    """Read one app of a ``pm2 jlist`` listing.
+
+    Args:
+        app: The app's entry.
 
     Returns:
-        App name → whether it runs; ``None`` when PM2 does not answer within :data:`PM2_TIMEOUT_S`.
+        Whether it runs, and since when.
+    """
+    env = app["pm2_env"]
+    running = env["status"] == "online" and bool(app.get("pid"))
+    # PM2 dates the running process's start in milliseconds; a stopped app's date is its last stop.
+    uptime_ms = env.get("pm_uptime")
+    started_at = uptime_ms / 1000 if running and isinstance(uptime_ms, int | float) else None
+    return Pm2App(running, started_at)
+
+
+def read_pm2() -> Mapping[str, Pm2App] | None:
+    """Read once which PM2 apps run, and since when.
+
+    Returns:
+        App name → whether it runs and since when; ``None`` when PM2 does not answer within
+        :data:`PM2_TIMEOUT_S`.
     """
     try:
         raw = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, timeout=PM2_TIMEOUT_S, check=False)
         listed = json.loads(raw.stdout)
-        return {str(app["name"]): app["pm2_env"]["status"] == "online" and bool(app.get("pid")) for app in listed}
+        return {str(app["name"]): _pm2_app(app) for app in listed}
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         # The class alone: a PM2 listing carries every app's environment.
         log.warning("component_watch.pm2_unread", error=type(exc).__name__)
@@ -317,7 +350,7 @@ class SupervisorLooks:
         *,
         services: Mapping[str, str],
         dependencies: Mapping[str, Probe],
-        pm2: Callable[[], Mapping[str, bool] | None] = read_pm2,
+        pm2: Callable[[], Mapping[str, Pm2App] | None] = read_pm2,
         timeout_s: float = PROBE_TIMEOUT_S,
     ) -> None:
         """Hold what is looked at; nothing is asked until the first tick.
@@ -326,7 +359,7 @@ class SupervisorLooks:
             watch: Where each look is recorded.
             services: The site's services (:func:`service_apps`); the supervisor's own is left to the web.
             dependencies: Each dependency's probe.
-            pm2: Reads which PM2 apps run.
+            pm2: Reads which PM2 apps run, and since when.
             timeout_s: The time limit of one dependency's probe.
         """
         self._watch = watch
@@ -384,14 +417,24 @@ class SupervisorLooks:
         if services:
             apps = self._pm2()
             for component, app in self._services.items():
-                answering = None if apps is None else apps.get(app, False)
-                self._record(ComponentKind.SERVICE, component, answering, SERVICE_LOOK_INTERVAL_S)
+                seen = None if apps is None else apps.get(app, Pm2App(running=False))
+                answering = None if seen is None else seen.running
+                # A PM2 restart quicker than three looks leaves no gap to see it by: its start date says it.
+                came_up_at = None if seen is None else seen.started_at
+                self._record(ComponentKind.SERVICE, component, answering, SERVICE_LOOK_INTERVAL_S, came_up_at)
         if dependencies:
             for component, probe in self._dependencies.items():
                 answering = self._bounded(component, probe)
                 self._record(ComponentKind.DEPENDENCY, component, answering, DEPENDENCY_LOOK_INTERVAL_S)
 
-    def _record(self, kind: ComponentKind, component: str, answering: bool | None, every_s: float) -> None:
+    def _record(
+        self,
+        kind: ComponentKind,
+        component: str,
+        answering: bool | None,
+        every_s: float,
+        came_up_at: float | None = None,
+    ) -> None:
         """Hand one look to the watch.
 
         Args:
@@ -399,9 +442,10 @@ class SupervisorLooks:
             component: Its id.
             answering: What the look saw.
             every_s: The seconds between two such looks.
+            came_up_at: When the component last started, when the look can tell.
         """
         try:
-            self._watch.saw(kind, component, answering, every_s=every_s)
+            self._watch.saw(kind, component, answering, every_s=every_s, came_up_at=came_up_at)
         except Exception as exc:  # a locked store costs this look alone; the next one writes
             log.warning("component_watch.unrecorded", component=component, error=type(exc).__name__, exc_info=True)
 

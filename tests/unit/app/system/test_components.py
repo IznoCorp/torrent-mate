@@ -26,6 +26,7 @@ from personalscraper.app.system import components
 from personalscraper.app.system.components import (
     ComponentWatch,
     LeaseWatch,
+    Pm2App,
     SupervisorLooks,
     dependency_probes,
     read_pm2,
@@ -200,19 +201,20 @@ def test_one_event_per_transition_over_ten_looks(
     assert [event.state for event in seen] == [ServiceState.REACHABLE, ServiceState.OFFLINE, ServiceState.REACHABLE]
 
 
-def _pm2_output(**apps: tuple[str, int | None]) -> str:
+def _pm2_output(**apps: tuple[str, int | None, int]) -> str:
     """What ``pm2 jlist`` prints.
 
     Args:
-        **apps: Each app's status and pid, its name's dashes written as underscores.
+        **apps: Each app's status, pid and ``pm_uptime`` in milliseconds, its name's dashes written
+            as underscores.
 
     Returns:
         The JSON.
     """
     return json.dumps(
         [
-            {"name": name.replace("_", "-"), "pid": pid, "pm2_env": {"status": status}}
-            for name, (status, pid) in apps.items()
+            {"name": name.replace("_", "-"), "pid": pid, "pm2_env": {"status": status, "pm_uptime": uptime_ms}}
+            for name, (status, pid, uptime_ms) in apps.items()
         ]
     )
 
@@ -223,12 +225,15 @@ def test_read_pm2_says_which_apps_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
         calls.append((argv, kwargs["timeout"]))
-        out = _pm2_output(a_web=("online", 12), a_loop=("online", 0), a_stopped=("stopped", 0))
+        out = _pm2_output(
+            a_web=("online", 12, 1_500_000), a_loop=("online", 0, 1_600_000), a_stopped=("stopped", 0, 1_700_000)
+        )
         return SimpleNamespace(returncode=0, stdout=out)
 
     monkeypatch.setattr(components.subprocess, "run", run)
 
-    assert read_pm2() == {"a-web": True, "a-loop": False, "a-stopped": False}
+    # Only a running process is dated: a stopped app's ``pm_uptime`` is its last stop.
+    assert read_pm2() == {"a-web": Pm2App(True, 1500.0), "a-loop": Pm2App(False), "a-stopped": Pm2App(False)}
     assert calls == [(["pm2", "jlist"], components.PM2_TIMEOUT_S)]
 
 
@@ -249,7 +254,7 @@ def test_read_pm2_that_does_not_answer_is_none(monkeypatch: pytest.MonkeyPatch, 
 def _looks(
     watch: ComponentWatch,
     *,
-    pm2: Callable[[], dict[str, bool] | None] = lambda: {},
+    pm2: Callable[[], dict[str, Pm2App] | None] = lambda: {},
     dependencies: dict[str, Callable[[], bool | None]] | None = None,
     timeout_s: float = 5.0,
 ) -> SupervisorLooks:
@@ -290,7 +295,7 @@ def test_each_environment_watches_its_own_services() -> None:
 
 def test_the_supervisor_watches_the_pm2_services_but_itself(watch: ComponentWatch, store: AppStore) -> None:
     """The web and the deployment from PM2; an app PM2 does not list is down; its own row is the web's."""
-    looks = _looks(watch, pm2=lambda: {"torrentmate-web-staging": True})
+    looks = _looks(watch, pm2=lambda: {"torrentmate-web-staging": Pm2App(True)})
 
     looks.tick(1000.0)
     looks.join()
@@ -303,7 +308,7 @@ def test_a_pm2_that_does_not_answer_gives_unknown(
     watch: ComponentWatch, store: AppStore, seen: list[ServiceStateChanged]
 ) -> None:
     """A reachable service whose look cannot be made is unknown, never offline."""
-    answers: list[dict[str, bool] | None] = [{"torrentmate-web-staging": True}, None, None]
+    answers: list[dict[str, Pm2App] | None] = [{"torrentmate-web-staging": Pm2App(True)}, None, None]
     looks = _looks(watch, pm2=lambda: answers.pop(0))
 
     for tick in range(3):
@@ -319,11 +324,31 @@ def test_a_pm2_that_does_not_answer_gives_unknown(
     ]
 
 
+def test_a_pm2_restart_quicker_than_three_looks_resets_since_of_the_deployment(
+    watch: ComponentWatch, store: AppStore, clock: _Clock
+) -> None:
+    """« Since » follows PM2's start date: autodeploy restarted 20 s after a look is reachable since then."""
+    started = [clock.now - 3600]
+    looks = _looks(watch, pm2=lambda: {"torrentmate-autodeploy": Pm2App(True, started[0])})
+    looks.tick(1000.0)
+    looks.join()
+
+    clock.now += 20
+    started[0] = clock.now
+    clock.now += 40
+    looks.tick(1060.0)
+    looks.join()
+
+    row = store.components.get(ComponentKind.SERVICE, "autodeploy")
+    assert row is not None
+    assert (row.state, row.since) == (ComponentState.REACHABLE, started[0])
+
+
 def test_services_are_looked_at_every_minute_dependencies_every_five(watch: ComponentWatch) -> None:
     """Between two due times nothing is asked: one look for everyone."""
     asked: list[str] = []
 
-    def pm2() -> dict[str, bool]:
+    def pm2() -> dict[str, Pm2App]:
         asked.append("pm2")
         return {}
 
