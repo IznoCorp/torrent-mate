@@ -73,8 +73,8 @@ comes only from a defect that reached him or the product; rigour comes back when
 
 ## Bugs
 
-- Every defect he reports is a row in `BUGS.md` at once, with his words. Its fix carries a regression
-  test seen red and repairs the family (09-28): the cause is fixed, no instrument is built for it.
+- Every defect he or a tester (TM Bugs) reports is a row in `BUGS.md` the same day, with their words and its
+  dispatch row. Its fix carries a regression test seen red and repairs the family (09-28): the cause is fixed, no instrument is built for it.
 
 ## Code
 
