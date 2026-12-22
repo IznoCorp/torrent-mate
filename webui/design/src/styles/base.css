@@ -141,6 +141,11 @@
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
+  /* A layer's entry control, focused by script after a TAP: the reader asked for no ring
+     (`app/input-modality.ts`). The keyboard's Tab still draws it on the next control. */
+  [data-pointer-arrival]:focus-visible {
+    outline: none;
+  }
 
   /* Present to an assistive technology, absent from the layout.
      `clip-path` rather than `display: none` or `visibility: hidden`: those two
