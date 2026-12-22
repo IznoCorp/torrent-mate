@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import time
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.app.reprise.plan import End, Table, plan_reprise
+from personalscraper.app.reprise.plan import V0_PM2_APPS, End, Table, plan_reprise
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.supervisor import pid_alive
@@ -57,6 +58,40 @@ def test_a_process_holds_v0s_pipeline_lock(ready: World) -> None:
     lock.write_text("999999999", encoding="utf-8")
     plan_reprise(ready.config, ready.v0.root)
     assert lock.read_text(encoding="utf-8") == "999999999"
+
+
+def _pm2(*apps: tuple[str, str]) -> str:
+    """What ``pm2 jlist`` prints of some apps.
+
+    Args:
+        *apps: Each app's name and PM2 state.
+
+    Returns:
+        The JSON.
+    """
+    return json.dumps([{"name": name, "pm2_env": {"status": status}} for name, status in apps])
+
+
+@pytest.mark.parametrize(
+    ("listing", "refusal"),
+    [
+        (_pm2((V0_PM2_APPS[0], "online")), Refusal.V0_ONLINE),
+        (_pm2((V0_PM2_APPS[1], "online")), Refusal.V0_ONLINE),
+        (_pm2((V0_PM2_APPS[0], "waiting restart")), Refusal.V0_ONLINE),
+        ("", Refusal.PM2_UNREADABLE),
+        (_pm2((V0_PM2_APPS[0], "stopped"), (V0_PM2_APPS[1], "stopped"), ("torrentmate-app", "online")), None),
+    ],
+    ids=["web online", "watch online", "web restarting", "pm2 unreadable", "v0 stopped, v1 online"],
+)
+def test_v0s_web_or_watcher_runs_in_pm2(
+    ready: World, monkeypatch: pytest.MonkeyPatch, listing: str, refusal: Refusal | None
+) -> None:
+    """They write v0's stores outside ``pipeline.lock``: running or unseen, v0 is not taken as stopped."""
+    monkeypatch.setattr("personalscraper.app.reprise.plan._pm2_listing", lambda: listing)
+    if refusal is None:
+        plan_reprise(ready.config, ready.v0.root)
+    else:
+        assert _refusal(ready.config, ready.v0.root) is refusal
 
 
 def test_v1s_supervisor_holds_its_lease(ready: World) -> None:

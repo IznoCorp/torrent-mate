@@ -69,6 +69,8 @@
   "refusal": {
     "wrong_environment": "Refusé : {{path}} ne nomme pas cet environnement ({{environment}}).",
     "pipeline_running": "Refusé : un processus de l'ancienne version tient {{path}}.",
+    "v0_online": "Refusé : l'ancienne version tourne encore dans PM2 ({{apps}}). Arrêtez-la d'abord : son web et son watcher écrivent ses bases hors de pipeline.lock.",
+    "pm2_unreadable": "Refusé : PM2 est illisible, on ne peut donc pas savoir si l'ancienne version est arrêtée.",
     "supervisor_running": "Refusé : le superviseur tient son bail (processus {{pid}}).",
     "no_owner": "Refusé : aucun compte n'est lié comme propriétaire du serveur Plex. Le propriétaire se connecte d'abord.",
     "several_owners": "Refusé : {{total}} comptes sont liés comme propriétaire du serveur Plex.",

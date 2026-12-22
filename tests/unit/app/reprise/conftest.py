@@ -47,6 +47,16 @@ def _v1_names_its_tracker(test_config: Config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _v0_is_not_in_pm2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have PM2 hold nothing: the machine's own v0 is online, and no test of the reprise may read it.
+
+    Args:
+        monkeypatch: The test's patcher.
+    """
+    monkeypatch.setattr("personalscraper.app.reprise.plan._pm2_listing", lambda: "[]")
+
+
+@pytest.fixture(autouse=True)
 def _cli_loads_the_test_config(monkeypatch: pytest.MonkeyPatch, test_config: Config) -> None:
     """Have the CLI's callback load the test's configuration.
 

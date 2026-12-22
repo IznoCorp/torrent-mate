@@ -11,6 +11,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.acquire.detect import DetectOutcome, DetectService
 from personalscraper.acquire.domain import AiredEpisode, SeriesCatalog
 from personalscraper.acquire.store import build_acquire_store
@@ -31,6 +33,16 @@ from tests.unit.app.reprise.world import (
 )
 
 TODAY = date(2024, 6, 1)
+
+
+@pytest.fixture(autouse=True)
+def _v0_is_not_in_pm2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have PM2 hold nothing: the machine's own v0 is online, and no test may read it.
+
+    Args:
+        monkeypatch: The test's patcher.
+    """
+    monkeypatch.setattr("personalscraper.app.reprise.plan._pm2_listing", lambda: "[]")
 
 
 def _catalog(tvdb: int, seasons: dict[int, int]) -> SeriesCatalog:
