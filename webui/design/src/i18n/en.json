@@ -945,12 +945,14 @@
       "settledHeading": "Recently settled",
       "settledHint": "What has already been decided, so you do not answer twice — and so you can find what you chose.",
       "reason": {
+        "clean_match": "Recognised outright",
         "below_threshold": "Low confidence",
         "mid_band": "Medium confidence",
         "ambiguous": "Ambiguous candidates",
         "manual": "Manual submission"
       },
       "reasonDetail": {
+        "clean_match": "The pipeline identified the medium alone, without asking: the match was clear.",
         "below_threshold": "No candidate reached the automatic confidence threshold.",
         "mid_band": "The best candidate was at medium confidence — a human check is requested.",
         "ambiguous": "Several candidates were too close to decide automatically.",
@@ -967,6 +969,7 @@
         "superseded": "A more recent version of the folder has been rescraped since. This decision no longer means anything."
       },
       "via": {
+        "auto_match": "recognised automatically",
         "pick": "chosen from the list",
         "search_override": "found by a manual search"
       }

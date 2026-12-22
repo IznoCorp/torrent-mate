@@ -696,7 +696,7 @@
       "unidentified": "média non identifié",
       "dateUnknown": "date inconnue",
       "episodeAria": "Épisode {{n}} — {{etat}}",
-      "beyondEpisode": "Au-delà de l'épisode {{n}}, le provider ne dit pas combien la saison en compte.",
+      "beyondEpisode": "Au-delà de l'épisode {{n}}, le fournisseur ne dit pas combien la saison en compte.",
       "seasonAnnounced": "Saison annoncée : aucun épisode diffusé pour l'instant.",
       "episodesNotDetailed": "Épisodes non détaillés pour cette saison.",
       "seasonUpcoming": "à venir",
@@ -711,10 +711,10 @@
       "seriesStatus": "Série {{statut}}",
       "ratingSource": "sur TMDB",
       "trailer": "Bande-annonce",
-      "noTrailer": "Aucune bande-annonce fournie par le provider.",
+      "noTrailer": "Aucune bande-annonce fournie par le fournisseur.",
       "trailerFiled": "Bande-annonce rangée dans la médiathèque.",
       "synopsis": "Synopsis",
-      "synopsisUnknown": "Synopsis inconnu — le provider n'en fournit pas.",
+      "synopsisUnknown": "Synopsis inconnu — le fournisseur n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",
       "castHeadingSeries": "Création et distribution",
       "director": "Réalisateur",
@@ -881,7 +881,7 @@
       "mostRelevant": "les plus pertinents d'abord.",
       "emptyTitle": "Cherchez un titre.",
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part à la validation.",
-      "byIdIdentify": "Ou identifier par identifiant provider",
+      "byIdIdentify": "Ou identifier par identifiant fournisseur",
       "byIdAdd": "Ou ajouter par identifiant",
       "idAria": "Identifiant {{prov}}",
       "tvdbHint": "Un identifiant TVDB ne contient que des chiffres. Si TVDB ne le résout pas, le suivi sera créé mais la détection d'épisodes restera indisponible — et on vous le dira.",
@@ -911,7 +911,7 @@
     },
     "resolution": {
       "back": "Retour",
-      "noPosterTitle": "Aucune affiche chez le provider pour ce candidat.",
+      "noPosterTitle": "Aucune affiche chez le fournisseur pour ce candidat.",
       "confidence": "confiance",
       "choose": "Choisir",
       "kept": "Retenu",
@@ -930,11 +930,11 @@
       "noteAppeared": "elle apparaissait",
       "noteUnder": "sous",
       "noteRest": "la liste qu'on lisait : au téléphone, on ne la voyait jamais.",
-      "noMediaIdentified": "Aucun média identifié. Voici ce que les providers proposent pour ce nom.",
+      "noMediaIdentified": "Aucun média identifié. Voici ce que les fournisseurs proposent pour ce nom.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier : il n'y a rien à confirmer.",
       "plexSearched": "Titre cherché",
-      "noCandidates": "Les providers n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
+      "noCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
       "emptyBody": "La recherche manuelle s'ouvre pré-remplie avec le nom du dossier.",
       "searchManually": "Chercher manuellement →",
@@ -945,12 +945,14 @@
       "settledHeading": "Réglées récemment",
       "settledHint": "Ce qui a déjà été tranché, pour ne pas répondre deux fois — et pour retrouver ce qu'on avait choisi.",
       "reason": {
+        "clean_match": "Reconnu sans hésitation",
         "below_threshold": "Confiance faible",
         "mid_band": "Confiance moyenne",
         "ambiguous": "Candidats ambigus",
         "manual": "Envoi manuel"
       },
       "reasonDetail": {
+        "clean_match": "Le pipeline a identifié le média seul, sans rien demander : la correspondance était nette.",
         "below_threshold": "Aucun candidat n'atteignait le seuil de confiance automatique.",
         "mid_band": "Le meilleur candidat était en confiance moyenne — une validation humaine est demandée.",
         "ambiguous": "Plusieurs candidats étaient trop proches pour trancher automatiquement.",
@@ -967,6 +969,7 @@
         "superseded": "Une version plus récente du dossier a été re-scrapée depuis. Cette décision ne veut plus rien dire."
       },
       "via": {
+        "auto_match": "reconnu automatiquement",
         "pick": "choisi dans la liste",
         "search_override": "trouvé par une recherche manuelle"
       }
@@ -996,7 +999,7 @@
         "services": "L'état des services n'a pas pu être lu.",
         "disks": "La place des disques n'a pas pu être lue.",
         "index": "La santé de l'index n'a pas pu être lue.",
-        "dependencies": "Redis et les providers n'ont pas pu être interrogés.",
+        "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
         "errors": "Les erreurs n'ont pas pu être lues."
       },
       "codeErrors": "Erreurs de code",
@@ -1828,39 +1831,39 @@
       },
       "actions": {
         "library-status": {
-          "title": "État de la bibliothèque",
-          "description": "Affiche le résumé du dernier scan d'indexation terminé."
+          "title": "État de la médiathèque",
+          "description": "Affiche le résumé de la dernière analyse de l'index terminée."
         },
         "library-index": {
-          "title": "Indexer la bibliothèque",
-          "description": "Lance un scan complet ou rapide des disques et met à jour l'index."
+          "title": "Indexer la médiathèque",
+          "description": "Lance une analyse complète ou rapide des disques et met à jour l'index."
         },
         "library-init-canonical": {
-          "title": "Initialiser le provider canonique",
-          "description": "Peuple canonical_provider et external_ids_json depuis les fichiers NFO."
+          "title": "Initialiser le fournisseur de référence",
+          "description": "Renseigne le fournisseur de référence et les identifiants externes de chaque média à partir de ses fichiers NFO."
         },
         "library-scan": {
-          "title": "Scan complet (alias)",
-          "description": "Alias visible de library-index --mode full. Parcourt tous les disques."
+          "title": "Analyse complète des disques",
+          "description": "Identique à l'indexation en mode complet : parcourt tous les disques."
         },
         "library-backfill-ids": {
-          "title": "Backfill des IDs croisés",
-          "description": "Remplit les IDs cross-provider et les ratings manquants via TMDB/TVDB/OMDb."
+          "title": "Complétion des identifiants",
+          "description": "Complète les identifiants croisés et les notes manquants auprès de TMDB, TVDB et OMDb."
         },
         "library-verify": {
           "title": "Vérifier les fichiers",
-          "description": "Re-stat chaque fichier indexé et signale les divergences dans la repair_queue."
+          "description": "Contrôle chaque fichier indexé et met les écarts dans la file de réparation."
         },
         "library-repair": {
-          "title": "Réparer (repair queue)",
-          "description": "Vide la repair_queue dans la limite du budget temps. FIFO, reprenable."
+          "title": "Vider la file de réparation",
+          "description": "Traite la file de réparation dans la limite du temps alloué, dans l'ordre d'arrivée ; reprenable."
         },
         "library-clean": {
           "title": "Nettoyer les disques",
           "description": "Supprime les répertoires .actors/, les dossiers vides et les fichiers indésirables des disques."
         },
         "library-validate": {
-          "title": "Valider la bibliothèque",
+          "title": "Valider la médiathèque",
           "description": "Vérifie la conformité des fiches, des visuels et des noms. Lancée pour de vrai, elle corrige les noms et supprime les dossiers vides."
         },
         "library-reconcile": {
@@ -1873,51 +1876,51 @@
         },
         "library-relink": {
           "title": "Relier les fichiers orphelins",
-          "description": "Relie les media_file sans release_id à leur media_release."
+          "description": "Rattache à leur release les fichiers qui n'en ont aucune."
         },
         "library-analyze": {
-          "title": "Analyser la bibliothèque",
-          "description": "Résumé des codecs, audio et sous-titres depuis les streams enrichis."
+          "title": "Analyser la médiathèque",
+          "description": "Résumé des codecs, des pistes audio et des sous-titres relevés dans les fichiers."
         },
         "library-recommend": {
           "title": "Recommandations",
           "description": "Génère des recommandations de re-téléchargement (codec, taille, priorité)."
         },
         "library-rescrape": {
-          "title": "Re-scraper des éléments",
-          "description": "Re-scrape ciblé des éléments via TMDB/TVDB (NFO, artwork, épisodes)."
+          "title": "Nouvelle identification d'éléments",
+          "description": "Nouvelle identification ciblée d'éléments auprès de TMDB et TVDB (NFO, visuels, épisodes)."
         },
         "library-report": {
-          "title": "Rapport de bibliothèque",
-          "description": "Affiche les statistiques et l'état de santé global de la bibliothèque."
+          "title": "Rapport de la médiathèque",
+          "description": "Affiche les statistiques et l'état de santé global de la médiathèque."
         },
         "library-doctor": {
           "title": "Diagnostic de la base",
-          "description": "Exécute une suite de vérifications sur la base indexer (intégrité, FK, dérive…)."
+          "description": "Exécute une suite de vérifications sur la base de l'index (intégrité, cohérence des liens, dérive…)."
         },
         "library-gc": {
-          "title": "Nettoyage de l'outbox",
-          "description": "Supprime les vieilles lignes index_outbox (status=done) pour éviter la croissance infinie."
+          "title": "Nettoyer les écritures traitées",
+          "description": "Supprime les anciennes écritures de l'index déjà traitées, pour qu'elles ne s'accumulent pas sans fin."
         },
         "library-fix-canonical-provider": {
-          "title": "Corriger canonical_provider",
-          "description": "Répare les valeurs incorrectes de canonical_provider (shows→tvdb, movies→tmdb)."
+          "title": "Corriger le fournisseur de référence",
+          "description": "Répare les fournisseurs de référence erronés (séries → TVDB, films → TMDB)."
         },
         "library-fix-nfo": {
           "title": "Réparer les NFO malformés",
-          "description": "Tronque le contenu hors-racine XML dans les fichiers NFO (liens TVDB parasites)."
+          "description": "Retire des fichiers NFO ce qui dépasse de leur contenu XML (liens TVDB parasites)."
         },
         "library-fix-orphan-files": {
           "title": "Réparer les fichiers orphelins",
-          "description": "Relie les media_file sans release_id à leur media_release (2 niveaux : item + épisode)."
+          "description": "Rattache les fichiers sans release à celle de leur média, pour l'élément comme pour chaque épisode."
         },
         "library-fix-season-counts": {
           "title": "Corriger le compte d'épisodes",
-          "description": "Recalcule season.episode_count pour les saisons dont le cache a dérivé."
+          "description": "Recalcule le nombre d'épisodes des saisons dont le total mémorisé a dérivé."
         },
         "library-dedup-titles": {
           "title": "Dédupliquer les titres",
-          "description": "Fusionne les media_item dont le titre ne diffère que par la normalisation NFD/NFC."
+          "description": "Fusionne les éléments dont le titre ne diffère que par l'encodage des accents."
         },
         "library-duplicates-by-id": {
           "title": "Doublons par identifiant fournisseur",
@@ -1925,7 +1928,7 @@
         },
         "library-catalogue-refresh": {
           "title": "Rafraîchir le catalogue diffusé",
-          "description": "Remplit le catalogue des épisodes diffusés des séries dues (TVDB / TMDB), au plus --max."
+          "description": "Remplit le catalogue des épisodes diffusés des séries dues (TVDB / TMDB), dans la limite demandée."
         },
         "library-idless": {
           "title": "Médias sans identifiant fournisseur",
@@ -1941,18 +1944,18 @@
         },
         "library-merge-duplicate-items": {
           "title": "Fusionner les éléments en double",
-          "description": "Fusionne les media_item qui partagent un même dossier dans le plus ancien."
+          "description": "Fusionne les éléments qui partagent un même dossier dans le plus ancien."
         },
         "library-retire-ghost-items": {
           "title": "Retirer les éléments fantômes",
-          "description": "Retire les media_item dont le dossier n'existe plus et dont aucun fichier n'est vivant."
+          "description": "Retire les éléments dont le dossier n'existe plus et dont aucun fichier n'est vivant."
         },
         "acquisition-follow-duplicates": {
           "title": "Suivis en double",
           "description": "Liste les identifiants fournisseur portés par plusieurs suivis, sans rien fusionner (lecture seule)."
         },
         "acquisition-follows-reproject": {
-          "title": "Re-projeter les suivis",
+          "title": "Reconstruire les suivis",
           "description": "Réécrit chaque suivi à partir de ses demandeurs."
         }
       },
@@ -2650,7 +2653,7 @@
     },
     "sort": {
       "title": "Trier la médiathèque",
-      "note": "Le tri est une préférence, pas un emplacement : il reste sur cet appareil et n'entre pas dans l'URL (A7).",
+      "note": "Le tri est une préférence, pas un emplacement : il reste sur cet appareil et n'entre pas dans l'adresse.",
       "ways": {
         "recent": {
           "normal": "Ajout récent",
@@ -3097,7 +3100,7 @@
     "noSourceRest": "Les suggestions viennent de fournisseurs qui recommandent, et aucun n'est actif :",
     "noSourceCause": {
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
-      "not_configured": "{{provider}} : « {{secret}} » est posée, mais le fournisseur n'est pas listé dans les recommandations (providers.RecommendationProvider)."
+      "not_configured": "{{provider}} : « {{secret}} » est posée, mais le fournisseur n'est pas listé dans les recommandations."
     },
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",
