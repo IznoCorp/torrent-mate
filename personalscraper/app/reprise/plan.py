@@ -41,7 +41,7 @@ from personalscraper.app.reprise.target import (
 )
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.supervisor import pid_alive
-from personalscraper.conf.environment import current_environment
+from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER, EnvironmentIsolationError, read_marker
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -800,20 +800,26 @@ def _v0_apps_held() -> list[str]:
         raise RepriseRefused(Refusal.PM2_UNREADABLE) from exc
 
 
-def check_pipeline_stopped(source_dir: Path) -> None:
+def check_pipeline_stopped(source_dir: Path, *, writes_source: bool = False) -> None:
     """Refuse while a process of v0 runs.
+
+    A sandbox (dev, preprod) reads v0's files only through a private copy and writes its own
+    stores, so v0 running in PM2 does not stand in its way; only the lock on the folder it
+    copies does. The day's reprise runs in prod and keeps the PM2 refusal, as does any run that
+    writes v0's own files (``--back``).
 
     Args:
         source_dir: v0's data folder.
+        writes_source: The run writes v0's files, so the PM2 refusal holds in every environment.
 
     Raises:
-        RepriseRefused: A live process holds v0's ``pipeline.lock``, or PM2 holds an app of v0
-            running or with a ``cron_restart`` (they write its stores outside that lock), or PM2
-            cannot be read.
+        RepriseRefused: A live process holds v0's ``pipeline.lock``; or, in prod or when the run
+            writes v0's files, PM2 holds an app of v0 running or with a ``cron_restart`` (they
+            write its stores outside that lock), or PM2 cannot be read.
     """
     if is_lock_held(source_dir / "pipeline.lock"):
         raise RepriseRefused(Refusal.PIPELINE_RUNNING, path=str(source_dir / "pipeline.lock"))
-    if held := _v0_apps_held():
+    if (writes_source or current_environment() is Environment.PROD) and (held := _v0_apps_held()):
         raise RepriseRefused(Refusal.V0_ONLINE, apps=", ".join(held))
 
 

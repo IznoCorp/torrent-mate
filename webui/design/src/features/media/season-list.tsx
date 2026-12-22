@@ -23,6 +23,7 @@ import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
 import type { CatalogSeason, MediaSheetFields, SeasonRow } from "./sheet-fields";
 import { dateLabel, episodeStateLabel, episodeRanges } from "./format";
+import type { ServedEpisodeStates } from "./episode-states";
 
 // The follows' cache key — the one read the season's take asks who requested.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
@@ -40,6 +41,7 @@ export function SeasonList({
   owns,
   catalog,
   title,
+  servedStates,
 }: {
   /**
    * Whether the medium is followed. With ownership, it is what the season act
@@ -47,6 +49,12 @@ export function SeasonList({
    * too, the same act wherever the show is looked at.
    */
   followed: boolean;
+  /**
+   * The episode states the server derived for a FOLLOWED show (its completeness read), when it
+   * has answered: the one derivation, which says « jamais cherché » of what nobody searched and
+   * « à récupérer » only of what a search found. Absent, the list crosses the owned numbers itself.
+   */
+  servedStates?: ServedEpisodeStates;
   /**
    * The title the season act ADDRESSES: the follow's own when the show is
    * followed — found by the base title `followed` matches on — and the sheet's
@@ -200,11 +208,12 @@ export function SeasonList({
                  end of the season: false for 35 series in this library. */
               const episodeState = upcoming
                 ? "announced"
-                : !owns || !held
-                  ? "unverified"
-                  : held.has(episode.number)
-                    ? "in_library"
-                    : "to_grab";
+                : servedStates?.[row.n]?.[episode.number]
+                  ?? (!owns || !held
+                    ? "unverified"
+                    : held.has(episode.number)
+                      ? "in_library"
+                      : "to_grab");
               present.add(episodeState);
               return <EpisodeRow episode={episode} state={episodeState} key={episode.number} />;
             })}
@@ -221,9 +230,8 @@ export function SeasonList({
             >
               {Array.from({ length: bound }, (ignored, index) => {
                 const number = index + 1;
-                const episodeState = held.has(number)
-                  ? "in_library"
-                  : "to_grab";
+                const episodeState = servedStates?.[row.n]?.[number]
+                  ?? (held.has(number) ? "in_library" : "to_grab");
                 present.add(episodeState);
                 return (
                   <span

@@ -59,6 +59,7 @@ from personalscraper.i18n import t
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import build_push_channel
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
@@ -450,13 +451,16 @@ def supervise(ctx: typer.Context) -> None:
     if tunnels_on:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), asks
         # again those waiting inside their Plex check, and ends those blocked by hand before their
-        # staging whose torrent left the client (P25 D-2: a direct add has no wanted row for the sweep).
+        # staging whose torrent left the client (P25 D-2: a direct add has no wanted row for the sweep), and
+        # closes those blocked by hand on a folder that left a mounted volume, whose pending decision it supersedes.
         vanished = vanished_tunnels(services, config, app_context.event_bus)
         lifts = LiftWatch(
             services.app_store.tunnels,
             resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
             recheck=lambda tunnel: services.tunnels.tunnels.recheck(services.credentials.system_actor(), tunnel),
             vanish=lambda tunnel: vanished.torrent_removed(str(tunnel.info_hash), owned=library_owns(acquire, tunnel)),
+            gone=vanished.folder_gone,
+            sweep=DecisionWriter(config.app_db_path).mark_superseded_orphans,
         )
         probes = EngineLiftProbes(
             config,

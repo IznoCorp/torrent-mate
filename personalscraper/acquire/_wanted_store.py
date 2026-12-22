@@ -155,6 +155,17 @@ class _WantedSubStore:
         """Return all ``wanted`` rows with ``status='grabbed'`` (downloads read-model, A4)."""
         return self._list_wanted_by_status("grabbed", "last_search_at DESC, id")
 
+    def list_fallback_episodes(self) -> list[WantedItem]:
+        """Return all ``wanted`` rows with ``status='fallback_episodes'`` (a season whose pack fell short).
+
+        The row is closed, but the pack it grabbed may still be in the client: the queue lists the
+        ones holding a torrent (row 588).
+
+        Returns:
+            The rows ordered by id.
+        """
+        return self._list_wanted_by_status("fallback_episodes", "id")
+
     def list_searching(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='searching'`` (reconciliation input).
 
