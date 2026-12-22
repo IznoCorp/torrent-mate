@@ -1,22 +1,26 @@
-"""R615 — a search whose releases all failed the profile says so, and its door opens the releases; Suivis says only what it knows.
+"""R615 — a search whose releases all failed the profile says so, and its door opens the quality profile; Suivis says only what it knows.
 
 Rehearsal findings 1, 3 and 6 (row 614): « LOLA » was searched, releases exist and his profile rejects every one.
 Its card in « À traiter » read « 3 sur 8 · attrape » with « Résoudre → », which opened the identification of a
 folder that does not exist; Suivis said « Aucune release conforme au profil. » of every pending follow (false for a
 search that found nothing), « 0 recherche » of a follow nothing searched, and the hours of a search the schedulers
 had stopped. The auditor's ruling of 2026-12-22: the card STAYS in « À traiter », stands on « cherché », says its
-cause in words, and its door opens the releases screen.
+cause in words, and its door opens the quality profile screen (the auditor's order of 2026-12-22: the releases
+screen lists none for it, so a door named for the releases would be a broken promise).
 
 What this holds, at 390 px and as a desktop window:
 
 1. `acq-search-filtered-todo`: the card stands on « 2 sur 8 », its chip says « hors profil », its reason says releases
-   exist and none passes the profile, it never says « attrape » nor « rien trouvé »; its foot opens the releases
-   (`data-releases`), never the identification (`data-resolution`), and tapping it opens the releases screen, not
-   « Aucun média identifié » ;
+   exist and none passes the profile, it never says « attrape » nor « rien trouvé »; its foot reads « Ouvrir le
+   profil de qualité → » (`data-profile`), never the identification (`data-resolution`) nor the releases
+   (`data-releases`), and tapping it opens the quality profile screen, not « Aucun média identifié » ;
 2. `acq-search-filtered-follows`: the follow's card says no release passes the profile, the other pending follows say
    nothing was found (never « aucune release conforme »), no card says « 0 recherche », and the header says the
    automatic search is stopped, never the hours;
 3. `acq-searched-nothing-follows` (a next fire is served): the header says the hours, never « arrêtée ».
+
+The releases screen of the posed follow (reached by the panel's « Autre release », not by the door) keeps its empty note,
+« Élargir le profil de qualité fera revenir des candidats écartés. », and claims no list of what was rejected.
 
 `TM_SHOTS` names a folder the captures are written to, one per state and width.
 
@@ -51,6 +55,7 @@ CARD = """(title) => {
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
     foot: foot?.textContent.trim() ?? '',
     releases: foot?.getAttribute('data-releases') ?? null,
+    profile: foot?.getAttribute('data-profile') ?? null,
     resolution: foot?.getAttribute('data-resolution') ?? null,
     text: card.textContent.replace(/\\s+/g, ' ').trim(),
   };
@@ -74,21 +79,27 @@ async def read_todo(page, journal, width):
     journal.check(f"{width}: it says neither « attrape » nor « rien trouvé »",
                   SURFACES["ladder"]["rungsInProgress"]["grabbed"] not in card["text"]
                   and SURFACES["ladder"]["foundNothing"] not in card["text"], str(card))
-    journal.check(f"{width}: its door is « {SCREENS['acquisition']['blockedReleasesFoot']} », the releases",
-                  card["foot"] == SCREENS["acquisition"]["blockedReleasesFoot"] and card["releases"] == FOLLOWED
-                  and card["resolution"] is None, str(card))
+    journal.check(f"{width}: its door is « {SCREENS['releases']['openProfile']} », the quality profile",
+                  card["foot"] == SCREENS["releases"]["openProfile"] and card["profile"] == FOLLOWED
+                  and card["releases"] is None and card["resolution"] is None, str(card))
 
 
 async def open_door(page, journal, width):
-    """Taps the door: the releases screen opens, never the identification of a folder that does not exist."""
-    await page.locator(f'[data-releases="{FOLLOWED}"]').first.click()
+    """Taps the door: the quality profile opens, never the identification of a folder that does not exist."""
+    await page.locator(f'#view [data-part="card/foot"][data-profile="{FOLLOWED}"]').first.click()
     await page.wait_for_timeout(SETTLED)
     text = await page.evaluate("()=>document.body.innerText")
-    journal.check(f"{width}: the door opens the releases screen — « {SCREENS['releases']['back']} »",
-                  SCREENS["releases"]["back"] in text, text[:200])
+    screen = await page.evaluate("()=>document.querySelector('[data-part=\"screen\"][data-open]')?.dataset.key ?? null")
+    journal.check(f"{width}: the door opens the quality profile screen — « profile:… »",
+                  screen is not None and screen.startswith("profile:"), str(screen))
     journal.check(f"{width}: and not the identification — « {SCREENS['resolution']['noMediaIdentified']} » is absent",
                   SCREENS["resolution"]["noMediaIdentified"] not in text, text[:200])
-    # The server stores no candidate for an `all_filtered` search: the list is empty, and says no release passes the profile.
+    await shoot(page, f"search-filtered-profile-{width}")
+    # The releases screen of that follow (reached by the follow panel's « Autre release », not by the door) lists none: the
+    # server stores no candidate for an `all_filtered` search, and the screen says no release passes the profile.
+    await page.evaluate("(title) => window.__screens.releases(title)", FOLLOWED)
+    await page.wait_for_timeout(SETTLED)
+    text = await page.evaluate("()=>document.body.innerText")
     retained = await page.evaluate("()=>document.querySelector('#view [data-part=\"result/count\"], [data-part=\"result/count\"]')?.textContent.trim() ?? null")
     journal.check(f"{width}: the releases screen lists no retained candidate — « 0 »",
                   retained is not None and retained.startswith("0"), str(retained))
@@ -96,6 +107,11 @@ async def open_door(page, journal, width):
                   SCREENS["releases"]["pickCurrent"] not in text, text[:200])
     journal.check(f"{width}: it says no release passes the profile — « {SCREENS['acquisition']['noConformRelease']} »",
                   SCREENS["acquisition"]["noConformRelease"] in text, text[:200])
+    # Its empty note promises nothing the screen cannot give: widening the profile brings candidates back, and no list of
+    # what was rejected is claimed until one exists.
+    body = SCREENS["releases"]["emptyBody"]
+    journal.check(f"{width}: its empty note reads « {body} » and claims no list of rejected candidates",
+                  body in text and "la liste dit" not in text and "the list says" not in text, text[:300])
 
 
 async def read_follows(page, journal, width):
@@ -133,7 +149,7 @@ async def main():
             await read_todo(page, journal, width)
             await shoot(page, f"search-filtered-todo-{width}")
             await open_door(page, journal, width)
-            await shoot(page, f"search-filtered-door-{width}")
+            await shoot(page, f"search-filtered-releases-{width}")
             await go(page, journal, "acq-search-filtered-follows")
             await read_follows(page, journal, width)
             await shoot(page, f"search-filtered-follows-{width}")

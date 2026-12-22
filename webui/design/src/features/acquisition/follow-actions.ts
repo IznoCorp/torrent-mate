@@ -62,11 +62,11 @@ export function primaryAction(facts: FollowFacts): Action {
       target: { "journey-requeue": follow.title },
     };
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
-  // answer, so the primary act opens the releases, the profile one step further (row 615).
-  if (facts.toReleases)
+  // answer and the releases screen lists none, so the primary act opens the quality profile (row 615).
+  if (facts.toProfile)
     return {
-      text: say("seeReleases"), icone: icons.search, ton: "primary",
-      target: { releases: follow.title },
+      text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
+      target: { profile: follow.title },
     };
   if (facts.toResolve)
     return {
@@ -167,11 +167,12 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.
-    // OMITTED WHEN THE PRIMARY ACT ALREADY OPENS THE RELEASES: the panel never draws the same door twice.
-    beingAcquired && !facts.toReleases
+    // OMITTED WHEN THE PRIMARY ACT IS THE PROFILE: the releases screen lists none then, and the panel never draws the
+    // same door twice.
+    beingAcquired && !facts.toProfile
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title } }
       : null,
-    beingAcquired
+    beingAcquired && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title } }
       : null,
     facts.inLibrary

@@ -2,7 +2,7 @@
 //
 // A follow searched with releases found and every one rejected by his profile is NOT a search that found nothing:
 // its Suivis card says the releases exist, its card in « À traiter » stays (only he lifts it) standing on « cherché »
-// with the cause in words, and its door opens the releases, where the profile is reached — never the identification
+// with the cause in words, and its door opens the quality profile — never the identification
 // of a folder that does not exist.
 //
 // A DERIVATION, SHOWN AS ONE: no search of the layer concluded, so it is posed (`poseSearchFiltered`) and the backend
@@ -25,7 +25,7 @@ function pose(): void {
 export function searchFilteredStates(): NamedState[] {
   return [
     ["acq-search-filtered-todo",
-      "À traiter — « Spider-Man : Brand New Day » : des releases existent, aucune ne passe le profil ; la carte reste sur « cherché », sa porte ouvre les releases",
+      "À traiter — « Spider-Man : Brand New Day » : des releases existent, aucune ne passe le profil ; la carte reste sur « cherché », sa porte ouvre le profil de qualité",
       () => {
         pose();
         applyState({ page: "acq", acqTab: "todo", scen: "loaded", phase: "ready" });

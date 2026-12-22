@@ -676,7 +676,7 @@
       "noteAfterPourquoi": "le moteur a classé ainsi — sans ça, choisir est un pari.",
       "rescount_one": "candidat retenu par le profil de qualité",
       "rescount_other": "candidats retenus par le profil de qualité",
-      "sampleSearchAge": "· dernière recherche il y a 12 min",
+      "sampleSearchAge": "· dernière recherche il y a 12 min",
       "allCovered_one": "candidat — couvert par la saison {{season}}",
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
       "coveredBySeason": "Couvert par la saison {{season}}",
@@ -687,7 +687,7 @@
       "goUnit": "Go",
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
-      "emptyBody": "Élargir le profil de qualité fera revenir des candidats écartés — la liste dit ce qu'elle a rejeté et pourquoi.",
+      "emptyBody": "Élargir le profil de qualité fera revenir des candidats écartés.",
       "openProfile": "Ouvrir le profil de qualité →"
     },
     "error": {
@@ -1418,7 +1418,6 @@
       "nowEmpty": "Rien en cours.",
       "blocked": "À traiter",
       "blockedFoot": "Résoudre →",
-      "blockedReleasesFoot": "Voir les releases →",
       "inflight": "En vol",
       "triggerWaiting": "En attente du traitement automatique",
       "triggerWaitingReason": {
@@ -2741,7 +2740,6 @@
       "seeJourney": "Voir le parcours",
       "noSeasonData": "Aucune donnée de saison connue pour cette série — le catalogue n'a pas encore été récupéré.",
       "otherRelease": "Chercher une autre release",
-      "seeReleases": "Voir les releases →",
       "qualityProfile": "Profil de qualité",
       "rescrape": "Re-scraper les métadonnées",
       "stopSearchingFilm": "Ne plus chercher",

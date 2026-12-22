@@ -676,7 +676,7 @@
       "noteAfterPourquoi": "the engine ranked them this way — without that, choosing is a gamble.",
       "rescount_one": "candidate kept by the quality profile",
       "rescount_other": "candidates kept by the quality profile",
-      "sampleSearchAge": "· last search 12 min ago",
+      "sampleSearchAge": "· last search 12 min ago",
       "allCovered_one": "candidate — covered by season {{season}}",
       "allCovered_other": "candidates — all covered by season {{season}}",
       "coveredBySeason": "Covered by season {{season}}",
@@ -687,7 +687,7 @@
       "goUnit": "GB",
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
-      "emptyBody": "Widening the quality profile will bring back excluded candidates — the list says what it rejected and why.",
+      "emptyBody": "Widening the quality profile will bring back excluded candidates.",
       "openProfile": "Open the quality profile →"
     },
     "error": {
@@ -1418,7 +1418,6 @@
       "nowEmpty": "Nothing in progress.",
       "blocked": "To handle",
       "blockedFoot": "Resolve →",
-      "blockedReleasesFoot": "See the releases →",
       "inflight": "In flight",
       "triggerWaiting": "Waiting for automatic processing",
       "triggerWaitingReason": {
@@ -2741,7 +2740,6 @@
       "seeJourney": "See the journey",
       "noSeasonData": "No season data known for this series — the catalogue has not been retrieved yet.",
       "otherRelease": "Search for another release",
-      "seeReleases": "See the releases →",
       "qualityProfile": "Quality profile",
       "rescrape": "Rescrape the metadata",
       "stopSearchingFilm": "Stop searching",

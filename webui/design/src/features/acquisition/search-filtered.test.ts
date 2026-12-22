@@ -1,11 +1,11 @@
-// A row whose releases all failed his profile says it in words, and its door opens the releases (rows 615, 616).
+// A row whose releases all failed his profile says it in words, and its door opens the quality profile (rows 615, 616).
 //
 // WHAT MAKES THIS NON-VACUOUS. LOLA's card read « 3 sur 8 · attrape » (nothing grabs), and its foot « Résoudre → »
 // opened the identification of a folder that does not exist: « Aucun média identifié… », « Chercher manuellement ».
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
-import { opensReleases } from "./todo-order";
+import { opensProfile } from "./todo-order";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import type { FollowFacts } from "./follow-facts";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -63,35 +63,41 @@ function blockedCard(folder: string | null, journey: string | null, allFiltered 
 }
 
 describe("the door of a blocked card with no folder", () => {
-  it("opens the releases where no staged folder and no tunnel stand behind it", () => {
-    expect(opensReleases(blockedCard(null, null))).toBe(true);
+  it("opens the quality profile where no staged folder and no tunnel stand behind it", () => {
+    expect(opensProfile(blockedCard(null, null))).toBe(true);
   });
 
   // Review finding 3: a blocked card with no folder is not always a profile rejection. A broken tracker key
   // (`tracker_auth`) blocks the same way and waits on the tracker's settings: the releases fix nothing there.
   it("keeps its own door for a block whose releases did not all fail the profile", () => {
-    expect(opensReleases(blockedCard(null, null, false))).toBe(false);
-    expect(opensReleases({ ...blockedCard(null, null), allFiltered: undefined } as unknown as QueueCard)).toBe(false);
+    expect(opensProfile(blockedCard(null, null, false))).toBe(false);
+    expect(opensProfile({ ...blockedCard(null, null), allFiltered: undefined } as unknown as QueueCard)).toBe(false);
   });
 
   it("stays the identification for a staged folder or a tunnel", () => {
-    expect(opensReleases(blockedCard("folder-id", null))).toBe(false);
-    expect(opensReleases(blockedCard(null, "tunnel-id"))).toBe(false);
+    expect(opensProfile(blockedCard("folder-id", null))).toBe(false);
+    expect(opensProfile(blockedCard(null, "tunnel-id"))).toBe(false);
   });
 });
 
 describe("the follow panel of a blocked follow with no folder", () => {
-  const facts = (toReleases: boolean) => ({
+  const facts = (toProfile: boolean) => ({
     follow: { title: "LOLA", kind: "movie", status: "pending" }, isFilm: true, isFollowed: true, incomplete: false,
-    toTake: false, toResolve: true, toReleases, plexMatch: false, plexNotFound: false, tunnelError: false,
+    toTake: false, toResolve: true, toProfile, plexMatch: false, plexNotFound: false, tunnelError: false,
     closure: null, setAside: false, hasSheet: true, resolveMedium: null, errorMedium: null, setAsideMedium: null,
     inLibrary: false, followOffer: null,
   }) as unknown as FollowFacts;
 
-  it("leads with the releases, not the identification, and does not offer them twice", () => {
+  // THE RELEASES SCREEN LISTS NONE FOR THIS FOLLOW (the server stores no rejected candidate), so a door named for the
+  // releases would be a broken promise: the primary act opens the profile, and neither « Autre release » nor a second
+  // « Profil de qualité » is offered beside it.
+  it("leads with the quality profile, not the identification nor the releases, and offers it once", () => {
     const primary = primaryAction(facts(true));
-    expect(primary.target).toEqual({ releases: "LOLA" });
-    expect(secondaryActions(facts(true)).filter((one) => one?.target?.releases !== undefined)).toEqual([]);
+    expect(primary.text).toBe(i18next.t("screens.releases.openProfile"));
+    expect(primary.target).toEqual({ profile: "LOLA" });
+    const others = secondaryActions(facts(true)).filter((one) => one !== null);
+    expect(others.filter((one) => one?.target?.releases !== undefined)).toEqual([]);
+    expect(others.filter((one) => one?.target?.profile !== undefined)).toEqual([]);
   });
 
   it("keeps the identification for a block that has a folder", () => {
