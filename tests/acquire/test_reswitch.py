@@ -754,3 +754,25 @@ def test_a_lone_broken_grab_is_switched_once_its_mark_passed_the_deadline(
     assert summary == ReswitchSummary(checked=1, reswitched=1)
     assert client.deleted == ["lone0001"]
     assert store.wanted.get(rowid).tried_hashes == ("lone0001",)  # type: ignore[union-attr]
+
+
+def test_a_client_that_cannot_list_its_entries_keeps_the_files(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor 3: unsure keeps — a client listing that fails removes the dead torrent without its files."""
+    payload = tmp_path / "Show.S01E03.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "nols0001")
+    item = _torrent("nols0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    def _refused() -> set[str]:
+        raise RuntimeError("listing refused")
+
+    client.get_all_hashes = _refused  # type: ignore[method-assign]
+    journal = _Journal([])
+
+    reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert payload.exists()
+    assert client.deleted_with_files == [("nols0001", False)]
+    assert journal.paths == []
