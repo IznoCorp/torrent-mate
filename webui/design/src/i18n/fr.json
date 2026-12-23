@@ -576,6 +576,7 @@
       "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
       "noDeadline": "Aucune échéance",
+      "deadlineNotKnown": "Échéance non connue",
       "obligationOpen": "Obligation en cours",
       "obligationBreached": "En infraction depuis le {{date}}",
       "obligationDone": "Obligation terminée",
@@ -644,9 +645,20 @@
         "obligation": "Obligation",
         "deadline": "Échéance",
         "unknown": "inconnu",
-        "none": "aucune",
+        "notKnown": "non connue",
         "obligationRunning": "en cours",
         "obligationMet": "terminée le {{date}}",
+        "obligationMetBy": {
+          "seedTime": "terminée le {{date}}, par le temps de partage",
+          "ratio": "terminée le {{date}}, par le ratio"
+        },
+        "seedOwed": "Partage dû",
+        "ratioFrees": "Ratio qui libère",
+        "observed": "Relevé du torrent",
+        "hours": "{{hours}} h",
+        "observedRatio": "ratio {{ratio}}",
+        "observedSeedTime": "{{hours}} h partagées",
+        "notObserved": "pas encore relevé",
         "obligationBroken": "rompue le {{date}}",
         "obligationReleased": "libérée le {{date}}",
         "seeSheet": "Voir la fiche",
@@ -2474,12 +2486,12 @@
       "toConfirm": "{{rung}} — à confirmer",
       "notFound": "{{rung}} — introuvable",
       "closed": "clos",
-      "ratioWithoutThreshold": "Différé : le ratio sur {{tracker}} est trop bas, et ce tracker n'a aucun seuil réglé.",
+      "ratioWithoutThreshold": "Différé : le ratio de ce torrent est sous le seuil de rangement.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
         "medium_held": "En file — attend qu'un autre téléchargement du même média soit rangé, puis repart seul.",
         "plex_match": "Le match Plex attend votre confirmation.",
-        "ratio_below_threshold": "Différé : le ratio sur {{tracker}} est sous son seuil de {{minimum}}.",
+        "ratio_below_threshold": "Différé : le ratio de ce torrent sur {{tracker}} est sous {{minimum}}.",
         "insufficient_space": "Différé : pas assez d'espace sur le disque de staging pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
         "library_full": "Aucun disque de la médiathèque n'a la place de le recevoir ({{size}}).",
@@ -2491,7 +2503,7 @@
         "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque."
       },
       "lifts": {
-        "ratio_below_threshold": "Il repart seul dès que ce ratio dépasse {{minimum}}.",
+        "ratio_below_threshold": "Il repart seul dès que ce ratio atteint {{minimum}}.",
         "insufficient_space": "Il repart seul dès que la place est faite.",
         "content_missing": "Il repart seul dès que ce disque est de retour.",
         "library_full": "Il est rangé seul dès qu'un disque a la place.",
@@ -2520,7 +2532,7 @@
         "queued": "en attente de son tour",
         "medium_held": "dossier du média occupé par une autre saison"
       },
-      "liftWithoutThreshold": "Il repart seul dès que ce ratio remonte."
+      "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
     },
     "clock": {
       "timeOfDay": "{{hour}} h {{minute}}",

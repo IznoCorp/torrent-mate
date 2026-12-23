@@ -576,6 +576,7 @@
       "draft": "Draft",
       "deadline": "Deadline on {{date}}",
       "noDeadline": "No deadline",
+      "deadlineNotKnown": "Deadline not known",
       "obligationOpen": "Obligation in progress",
       "obligationBreached": "In breach since {{date}}",
       "obligationDone": "Obligation fulfilled",
@@ -644,9 +645,20 @@
         "obligation": "Obligation",
         "deadline": "Deadline",
         "unknown": "unknown",
-        "none": "none",
+        "notKnown": "not known",
         "obligationRunning": "in progress",
         "obligationMet": "fulfilled on {{date}}",
+        "obligationMetBy": {
+          "seedTime": "fulfilled on {{date}}, by seed time",
+          "ratio": "fulfilled on {{date}}, by ratio"
+        },
+        "seedOwed": "Seed time owed",
+        "ratioFrees": "Ratio that frees it",
+        "observed": "Torrent's reading",
+        "hours": "{{hours}} h",
+        "observedRatio": "{{ratio}} ratio",
+        "observedSeedTime": "{{hours}} h seeded",
+        "notObserved": "not read yet",
         "obligationBroken": "breached on {{date}}",
         "obligationReleased": "released on {{date}}",
         "seeSheet": "See the sheet",
@@ -2474,12 +2486,12 @@
       "toConfirm": "{{rung}} — to confirm",
       "notFound": "{{rung}} — not found",
       "closed": "closed",
-      "ratioWithoutThreshold": "Deferred: the ratio on {{tracker}} is too low, and this tracker has no threshold set.",
+      "ratioWithoutThreshold": "Deferred: this torrent's ratio is below the filing floor.",
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
         "plex_match": "The Plex match is waiting for your confirmation.",
-        "ratio_below_threshold": "Deferred: the ratio on {{tracker}} is below its {{minimum}} threshold.",
+        "ratio_below_threshold": "Deferred: this torrent's ratio on {{tracker}} is below {{minimum}}.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
         "content_missing": "Deferred: the disk where qBittorrent downloaded it is not readable.",
         "library_full": "No library disk has room to receive it ({{size}}).",
@@ -2491,7 +2503,7 @@
         "step_error": "A step failed: only a relaunch or an abandon unblocks it."
       },
       "lifts": {
-        "ratio_below_threshold": "It resumes on its own once this ratio exceeds {{minimum}}.",
+        "ratio_below_threshold": "It resumes on its own once this ratio reaches {{minimum}}.",
         "insufficient_space": "It resumes on its own once room is made.",
         "content_missing": "It resumes on its own once this disk is back.",
         "library_full": "It is shelved on its own once a disk has room.",
@@ -2520,7 +2532,7 @@
         "queued": "waiting its turn",
         "medium_held": "media folder held by another season"
       },
-      "liftWithoutThreshold": "It resumes on its own once this ratio recovers."
+      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
     },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",

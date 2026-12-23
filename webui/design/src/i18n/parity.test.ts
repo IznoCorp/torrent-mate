@@ -101,7 +101,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "settings.field.structureWord", "screens.ranking.previewScore", "screens.trackers.ratio",
   "screens.trackers.trends.stable", "screens.trackers.panel.ratio", "screens.trackers.panel.volumes",
   "screens.torrents.sources_one", "screens.torrents.sources_other", "screens.torrents.panel.tracker",
-  "screens.torrents.panel.obligation", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",
+  "screens.torrents.panel.obligation", "screens.torrents.panel.hours", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",
   "screens.releases.sourcesUnit", "screens.releases.scoreLabel", "screens.media.synopsis", "screens.media.catalogue",
   "screens.system.services", "screens.system.toAcquisitionLink", "screens.system.toMaintenanceLink",
   "screens.system.pauseSentinel", "screens.run.step.scrape", "screens.library.lenses.anim",

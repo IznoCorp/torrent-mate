@@ -219,7 +219,9 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
     marks.push({ label: say("obligationDone"), tone: "success", attributes: { "data-part": "torrents/obligation-done" } });
   }
   marks.push({
-    label: entry.deadline === null ? say("noDeadline") : say("deadline", { date: dayOf(entry.deadline) }),
+    // NO DEADLINE AND NO OBLIGATION ROW is not known, never « aucune échéance » (row 833).
+    label: entry.deadline !== null ? say("deadline", { date: dayOf(entry.deadline) })
+      : say(obligation === undefined ? "deadlineNotKnown" : "noDeadline"),
     attributes: { "data-part": "torrents/deadline" },
   });
   return marks;
