@@ -98,7 +98,7 @@ class StepReasonCode(StrEnum):
     CLEANUP_REMOVE_FAILED = "step.cleanup.remove_failed"  # path, errorClass
 
     ENFORCE_NAME_SANITIZED = "step.enforce.name_sanitized"  # name, newName
-    ENFORCE_DUPLICATE_REMOVED = "step.enforce.duplicate_removed"  # name
+    ENFORCE_NAME_COLLISION = "step.enforce.name_collision"  # name, newName: both files stay
     ENFORCE_DS_STORE_REMOVED = "step.enforce.ds_store_removed"  # name
     ENFORCE_RESOURCE_FORK_REMOVED = "step.enforce.resource_fork_removed"  # name
     ENFORCE_SANITIZE_FAILED = "step.enforce.sanitize_failed"  # name
@@ -185,6 +185,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
         StepReasonCode.CLEANUP_REMOVE_FAILED,
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
+        StepReasonCode.ENFORCE_NAME_COLLISION,
         StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
         StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING,
         StepReasonCode.ENFORCE_INCOHERENT,

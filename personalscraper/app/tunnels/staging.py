@@ -1177,8 +1177,9 @@ class StagedMedia:
 
         A rename first: on one filesystem nothing is copied, a failure leaves the source whole.
         Across filesystems the folder is copied, then its source removed. A copy that fails is
-        removed, the source being whole; a removal of the source that fails keeps both, the target
-        being the whole copy. Either destruction is journaled.
+        removed, the source being whole, and only when this call created it: a target already in place is
+        refused untouched; a removal of the source that fails keeps both, the target being the whole copy.
+        Either destruction is journaled.
 
         Args:
             source: Where it is.
@@ -1198,7 +1199,16 @@ class StagedMedia:
                     f"move of staged medium {media_id} failed: {exc.__class__.__name__}, nothing moved"
                 ) from exc
         try:
-            shutil.copytree(source, target, symlinks=True)
+            # Created here, so that a target already in place is met as an error and never mistaken for a
+            # partial copy of this call: only what this call created is removed below.
+            target.mkdir()
+        except FileExistsError as exc:
+            log.error("app.tunnels.staging.target_taken", media_id=media_id, source=str(source), target=str(target))
+            raise StagingMoveFailed(
+                f"move of staged medium {media_id} failed: its target exists, nothing moved, source whole"
+            ) from exc
+        try:
+            shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
         except OSError as exc:
             self._journal.record(target, f"Remove partial copy of staged medium: {source} -> {target}")
             shutil.rmtree(target, ignore_errors=True)
