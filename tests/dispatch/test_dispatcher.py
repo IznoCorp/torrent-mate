@@ -51,8 +51,8 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._types import ExistingCopyUnknown
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
-from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.disk_scanner import DiskStatus
+from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
 from tests._provider_ids import same_identity, seed_entry, write_id_nfo
@@ -2159,7 +2159,10 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        with patch.object(Path, "iterdir", side_effect=OSError("io error")), pytest.raises(ExistingCopyUnknown) as raised:
+        with (
+            patch.object(Path, "iterdir", side_effect=OSError("io error")),
+            pytest.raises(ExistingCopyUnknown) as raised,
+        ):
             d._resolve_existing_on_filesystem("Movie (2024)", "movie")
 
         assert raised.value.disks == ["disk"]
@@ -2221,7 +2224,9 @@ class TestUnreadableDiskIsUnknown:
         readable = DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["tv_shows"])
         in_place = tmp_path / "disk_b" / "cat_tv_shows" / "Silo (2023)"
         in_place.mkdir(parents=True)
-        d = Dispatcher(test_config, mock_settings, MediaIndex(tmp_path / "index.db", event_bus=EventBus()), event_bus=EventBus())
+        d = Dispatcher(
+            test_config, mock_settings, MediaIndex(tmp_path / "index.db", event_bus=EventBus()), event_bus=EventBus()
+        )
         d._disk_configs = [unmounted, readable]
 
         result = d._resolve_existing_on_filesystem("Silo (2023)", "tvshow")
