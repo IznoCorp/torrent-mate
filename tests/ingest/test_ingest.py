@@ -940,9 +940,10 @@ class TestRunIngest:
         source.mkdir(parents=True)
         (source / "file.mkv").write_bytes(b"\x00" * 100)
 
-        # Destination already exists in 097-TEMP/ (where ingest deposits)
+        # A verified copy already exists in 097-TEMP/ (where ingest deposits)
         dest = tmp_path / "097-TEMP" / "Existing"
         dest.mkdir(parents=True)
+        (dest / "file.mkv").write_bytes(b"\x00" * 100)
 
         mock_client = MagicMock()
         mock_client.get_completed.return_value = [torrent]
@@ -1299,7 +1300,7 @@ class TestHelperEdgeCases:
         assert not tmp.exists()
 
     def test_transfer_torrent_move_dest_missing_after_move(self, tmp_path: Path) -> None:
-        """When shutil.move silently fails to land the dest, the helper reports failure.
+        """When the rename silently fails to land the dest, the helper reports failure.
 
         Covers lines 241-242: the post-move existence check returns False
         when the destination did not appear (rare network-FS edge case).
@@ -1311,8 +1312,8 @@ class TestHelperEdgeCases:
         (src / "file.mkv").write_bytes(b"\x00" * 100)
         dest = tmp_path / "dest"
 
-        # Stub move so it neither copies nor renames anything.
-        with patch("personalscraper.ingest.ingest.shutil.move", lambda *a, **k: None):
+        # Stub the rename so it moves nothing.
+        with patch("personalscraper.ingest.ingest.os.rename", lambda *a, **k: None):
             ok = transfer_torrent(src, dest, copy=False)
 
         assert ok is False
