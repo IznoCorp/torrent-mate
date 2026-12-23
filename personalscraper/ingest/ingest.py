@@ -377,23 +377,94 @@ def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) 
     return free_after >= min_free_gb * (1024**3)
 
 
+def _same_volume(source: Path, folder: Path) -> bool:
+    """Tell whether a rename of *source* into *folder* stays on one volume.
+
+    Args:
+        source: The file or folder to move.
+        folder: The existing folder it would move into.
+
+    Returns:
+        True when both are on the same device, i.e. a rename is atomic and copies nothing.
+    """
+    return source.stat().st_dev == folder.stat().st_dev
+
+
+def _discard_tmp(tmp_dest: Path) -> None:
+    """Remove a ``.ingest_tmp_`` copy this call made, best effort.
+
+    Only ever called on a path this module named for its own copy: a leftover is swept at boot, but a
+    leftover also makes the next copy of the same release fail on « exists », so it goes at once.
+
+    Args:
+        tmp_dest: The temporary copy, whole or partial.
+    """
+    try:
+        if tmp_dest.is_dir() and not tmp_dest.is_symlink():
+            shutil.rmtree(tmp_dest)
+        elif tmp_dest.exists() or tmp_dest.is_symlink():
+            tmp_dest.unlink()
+    except OSError as cleanup_err:
+        log.warning("cleanup_failed_after_transfer", path=str(tmp_dest), error=str(cleanup_err))
+
+
+def _copy_verified(source: Path, dest: Path, *, clone: bool) -> bool:
+    """Copy *source* to a temporary sibling of *dest*, verify it, and only then rename it to *dest*.
+
+    *dest* never holds a partial copy: a copy that raises or that does not verify is removed from its
+    temporary place, and *dest* is not touched.
+
+    Args:
+        source: Source path.
+        dest: Final destination; free.
+        clone: Clone each file on the same APFS volume (a copy that keeps the source); else a real copy.
+
+    Returns:
+        True once *dest* holds the verified copy, False when it was refused (nothing at *dest*).
+
+    Raises:
+        OSError: The copy or the final rename failed; the temporary copy is removed first.
+    """
+    tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
+    try:
+        copy_file = _clone_or_copy if clone and _clones_in_place(source, tmp_dest.parent) else shutil.copy2
+        if source.is_dir():
+            shutil.copytree(source, tmp_dest, copy_function=copy_file)
+        else:
+            copy_file(source, tmp_dest)
+        if not _verify_transfer(source, tmp_dest):
+            log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest))
+            _discard_tmp(tmp_dest)
+            return False
+        # Atomic rename (same filesystem): the only moment dest comes to exist.
+        os.rename(tmp_dest, dest)
+    except OSError:
+        _discard_tmp(tmp_dest)
+        raise
+    return True
+
+
 def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False) -> bool:
     """Transfer a torrent's content to staging via atomic copy or move.
 
-    For copy (seeding torrents): copies to a .ingest_tmp_ directory first,
-    verifies size, then renames atomically. On the same APFS volume each file
-    is cloned rather than copied, falling back to a real copy when the clone
-    fails. For move (stopped torrents):
-    uses shutil.move which is an atomic rename on the same filesystem.
+    A destination only ever appears whole: it is renamed into place from a ``.ingest_tmp_`` sibling
+    that was verified against the source, or the source itself is renamed there. A place already taken
+    is refused, never replaced nor nested into.
+
+    For copy (seeding torrents): copies to a .ingest_tmp_ directory first, verifies size, then
+    renames atomically. On the same APFS volume each file is cloned rather than copied, falling back
+    to a real copy when the clone fails. For move (stopped torrents): renames the source, atomic on
+    one filesystem; across filesystems it copies, verifies, renames, and only then removes the source.
 
     Args:
         source: Source path in torrents/complete/.
-        dest: Destination path in staging area.
+        dest: Destination path in staging area; must not exist.
         copy: True to copy (torrent is seeding), False to move.
         dry_run: If True, log the action without performing it.
 
     Returns:
-        True if transfer succeeded (or dry_run), False on failure.
+        True if transfer succeeded (or dry_run), False on failure; on False the source is whole and
+        nothing was left at *dest*.
     """
     action = "copy" if copy else "move"
 
@@ -401,31 +472,29 @@ def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False
         log.info("transfer_dry_run", source=str(source), dest=str(dest), action=action)
         return True
 
+    # os.rename replaces an empty folder or a file, shutil.move nests into a folder: neither is a move.
+    if os.path.lexists(dest):
+        log.error("transfer_dest_exists", source=str(source), dest=str(dest), action=action)
+        return False
+
     try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if copy:
-            # Atomic copy: write to temp dir, verify, then rename
-            tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
-            tmp_dest.parent.mkdir(parents=True, exist_ok=True)
-            copy_file = _clone_or_copy if _clones_in_place(source, tmp_dest.parent) else shutil.copy2
-            if source.is_dir():
-                shutil.copytree(source, tmp_dest, copy_function=copy_file)
-            else:
-                copy_file(source, tmp_dest)
-
-            # Verify size before committing
-            if not _verify_transfer(source, tmp_dest):
-                log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest))
-                try:
-                    shutil.rmtree(tmp_dest) if tmp_dest.is_dir() else tmp_dest.unlink()
-                except OSError as cleanup_err:
-                    log.warning("cleanup_failed_after_mismatch", path=str(tmp_dest), error=str(cleanup_err))
+            if not _copy_verified(source, dest, clone=True):
                 return False
-
-            # Atomic rename (same filesystem)
-            os.rename(tmp_dest, dest)
         else:
-            # Move: atomic rename on same filesystem (SSD)
-            shutil.move(str(source), str(dest))
+            if _same_volume(source, dest.parent):
+                shutil.move(str(source), str(dest))
+            else:
+                # Another volume: shutil.move would copy then delete with nothing between. Copy, verify,
+                # rename in, and only then remove the source.
+                if not _copy_verified(source, dest, clone=False):
+                    return False
+                try:
+                    shutil.rmtree(source) if source.is_dir() else source.unlink()
+                except OSError as rm_err:
+                    # dest is whole and verified, the source may be partial: dest is the copy to keep.
+                    log.warning("transfer_source_left", source=str(source), dest=str(dest), error=str(rm_err))
 
             if not dest.exists():
                 log.error("transfer_dest_missing", source=str(source), dest=str(dest))

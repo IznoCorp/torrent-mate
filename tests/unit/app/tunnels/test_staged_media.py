@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import shutil
 import sqlite3
 from collections.abc import Iterator
@@ -1185,6 +1186,27 @@ class TestSafeMove:
 
         assert (target / "other.bin").read_bytes() == b"theirs"
         assert (folder / "video.mkv").read_bytes() == b"x"
+        assert _journal_rows(config) == []
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into every directory")
+    def test_a_target_that_cannot_be_created_is_the_typed_failure(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """N1: an unwritable parent raised a bare PermissionError; it is a StagingMoveFailed, source whole."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        parent = config.paths.staging_dir / "004-EBOOKS"
+        parent.mkdir(parents=True, exist_ok=True)
+        target = parent / "Book"
+        self._across_filesystems(monkeypatch)
+        parent.chmod(0o500)
+        try:
+            with pytest.raises(StagingMoveFailed, match="creating its target"):
+                _media(config, store, tracker)._move(folder, target, media_id)
+        finally:
+            parent.chmod(0o700)
+
+        assert (folder / "video.mkv").read_bytes() == b"x"
+        assert not target.exists()
         assert _journal_rows(config) == []
 
     def test_a_rename_refused_for_another_cause_copies_nothing(

@@ -1207,6 +1207,19 @@ class StagedMedia:
             raise StagingMoveFailed(
                 f"move of staged medium {media_id} failed: its target exists, nothing moved, source whole"
             ) from exc
+        except OSError as exc:
+            # Parent unwritable or gone: nothing was created, so nothing is removed and the source is whole.
+            log.error(
+                "app.tunnels.staging.target_not_created",
+                media_id=media_id,
+                source=str(source),
+                target=str(target),
+                error=str(exc),
+            )
+            raise StagingMoveFailed(
+                f"move of staged medium {media_id} failed creating its target: {exc.__class__.__name__}, "
+                "nothing moved, source whole"
+            ) from exc
         try:
             shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
         except OSError as exc:
