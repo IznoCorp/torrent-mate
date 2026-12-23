@@ -389,6 +389,24 @@ def test_a_stall_that_lasted_a_full_deadline_is_switched(store: ConcreteAcquireS
     assert client.deleted == ["cut00001"]
 
 
+@pytest.mark.parametrize("state", ["stalledDL", "metaDL"])
+def test_a_complete_grab_in_a_stalled_state_is_never_switched(store: ConcreteAcquireStore, state: str) -> None:
+    """A grab read complete is healthy whatever its state: a full deadline later, nothing deleted nor burnt (F1)."""
+    rowid = _grab_row(store, "d0ne0001")
+    complete = _torrent(
+        "d0ne0001", state=state, swarm_seeds=0, progress=1.0, added_on_ts=_NOW - 10 * DEFAULT_DEAD_AFTER_S
+    )
+    client = _FakeClient([complete])
+
+    first = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+    later = reswitch_stalled(store, client, _NOW + DEFAULT_DEAD_AFTER_S + 1, event_bus=EventBus())
+
+    assert (first.reswitched, later.reswitched) == (0, 0)
+    assert client.deleted == [] and client.files_deleted == []
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed" and row.tried_hashes == ()
+
+
 def test_a_withheld_pass_restarts_the_stall_clock(store: ConcreteAcquireStore) -> None:
     """A pass withheld for the connection dates the mark again: the deadline counts from it (ruling D)."""
     _grab_row(store, "cut00001")
