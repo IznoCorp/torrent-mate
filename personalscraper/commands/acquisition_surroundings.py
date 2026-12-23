@@ -20,6 +20,7 @@ from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.acquire._reswitch import KeptBecause, WithheldBecause
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.reconcile import ReconcileSummary, VanishedReleases
     from personalscraper.api.torrent._base import TorrentItem
@@ -179,6 +180,51 @@ class _ReswitchJournal:
         )
 
 
+def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
+    """Say in the operator's words why a pass switched nothing.
+
+    Args:
+        reason: The pass's ``withheld`` code.
+        downloads: How many downloads the pass read.
+
+    Returns:
+        The sentence, in the active language.
+    """
+    match reason:
+        case "all_broken":
+            return t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=downloads)
+        case "all_stalled":
+            return t("cli_acquisition.grab.reswitch_withheld_all_stalled", downloads=downloads)
+        case "download_root_absent":
+            return t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=downloads)
+        case "client_unavailable":
+            return t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=downloads)
+
+
+def _kept_words(reason: KeptBecause) -> str:
+    """Say in the operator's words why a switch kept the files of the torrent it removed.
+
+    Args:
+        reason: The ``kept`` code of one switch.
+
+    Returns:
+        The reason, in the active language.
+    """
+    match reason:
+        case "shared":
+            return t("cli_acquisition.grab.reswitch_kept_shared")
+        case "held_elsewhere":
+            return t("cli_acquisition.grab.reswitch_kept_held_elsewhere")
+        case "listing_failed":
+            return t("cli_acquisition.grab.reswitch_kept_listing_failed")
+        case "obligation_unknown":
+            return t("cli_acquisition.grab.reswitch_kept_obligation_unknown")
+        case "journal_unavailable":
+            return t("cli_acquisition.grab.reswitch_kept_journal_unavailable")
+        case "no_content_path":
+            return t("cli_acquisition.grab.reswitch_kept_no_content_path")
+
+
 def reswitch_before_run(
     acquire: AcquireContext,
     event_bus: EventBus,
@@ -225,11 +271,11 @@ def reswitch_before_run(
         return
     if summary.withheld is not None:
         # The operator reads the cause in plain words; the machine code stays in the log line.
-        withheld = t(f"cli_acquisition.grab.reswitch_withheld_{summary.withheld}", downloads=summary.checked)
+        withheld = _withheld_words(summary.withheld, summary.checked)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + withheld)
     for reason in dict.fromkeys(summary.kept):
         # A switch that kept its files says why, in the operator's words.
-        because = t(f"cli_acquisition.grab.reswitch_kept_{reason}")
+        because = _kept_words(reason)
         kept = t("cli_acquisition.grab.reswitch_files_kept", count=summary.kept.count(reason), because=because)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
     if summary.reswitched:

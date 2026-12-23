@@ -27,6 +27,7 @@ from personalscraper.conf.models.api_config import TorrentScope
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.i18n import t
 from tests._follows import follow_of
 
 _SCOPE = TorrentScope(category="tm-dev", download_root=Path("/srv/tm-dev"))
@@ -187,3 +188,29 @@ def test_scoped_reconcile_hands_the_sweep_the_foreign_hashes(
     _reconcile_before_run(_acquire(store, client), EventBus(), Console(quiet=True), scope=_SCOPE)
 
     assert seen["foreign"] == {_FOREIGN_HASH}
+
+
+def test_a_switch_that_kept_its_files_says_why_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Audit 12: a removed torrent whose files stayed (no obligation recorded) tells the operator the reason."""
+    _grab_row(store, _OWN_HASH, 2)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(
+        _acquire(store, _client(_dead(_OWN_HASH, "tm-dev"))), EventBus(), console, tmp_path / "app.db", scope=_SCOPE
+    )
+
+    assert t("cli_acquisition.grab.reswitch_kept_obligation_unknown") in console.export_text()
+
+
+def test_a_client_that_cannot_be_read_says_so_on_the_operator_line(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Audit 12 RS-3: a pass that switches nothing because the client is unreadable says why, as the others do."""
+    _grab_row(store, _OWN_HASH, 2)
+    client = _client()
+    client.get_by_hashes.side_effect = RuntimeError("connection refused")
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=None)
+
+    assert t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=0) in console.export_text()
