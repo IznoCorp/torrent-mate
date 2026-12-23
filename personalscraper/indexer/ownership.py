@@ -16,6 +16,7 @@ allowed). It does NOT import ``acquire/``.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import Literal
@@ -26,18 +27,25 @@ from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
 
-#: A full scan of every disk that ran to its end and skipped none. A budget-exhausted run is also written
-#: ``ok`` but without ``disks_skipped`` in its stats (the clean path writes the count), so it is partial and
-#: never counts. Any one such scan since the index was created counts, not only the latest: the rows of a disk
-#: unmounted later stay true.
+#: A full scan that read every disk the config lists. Only the clean path of a scan writes the stats these two
+#: clauses test: a budget-exhausted run is also written ``ok`` but carries neither key, so it is partial and
+#: never counts. A scan written since ``disks_unfinished`` exists says which listed disks it did not finish:
+#: it counts when that list is empty. A completed scan written before it carried only ``disks_skipped`` (the
+#: key's presence marks the clean path here, its value is a count of Merkle short-circuits and is never read):
+#: it is trusted, so an index of today's shape does not go blind at deploy. Any one such scan since the index
+#: was created counts, not only the latest: the rows of a disk unmounted later stay true.
 _COMPLETED_FULL_SCAN_SQL = (
     "SELECT 1 FROM scan_run WHERE mode = 'full' AND status = 'ok' AND disk_filter IS NULL"
-    " AND finished_at IS NOT NULL AND json_extract(stats_json, '$.disks_skipped') = 0 LIMIT 1"
+    " AND finished_at IS NOT NULL"
+    " AND (json_type(stats_json, '$.disks_unfinished') = 'array'"
+    " OR json_type(stats_json, '$.disks_skipped') IS NOT NULL)"
+    " AND COALESCE(json_array_length(stats_json, '$.disks_unfinished'), 0) = 0 LIMIT 1"
 )
-#: The fewest disks any otherwise complete full scan skipped (the scanner stores a count, not the labels).
-_SKIPPING_FULL_SCAN_SQL = (
-    "SELECT MIN(json_extract(stats_json, '$.disks_skipped')) FROM scan_run WHERE mode = 'full' AND status = 'ok'"
-    " AND disk_filter IS NULL AND finished_at IS NOT NULL AND json_extract(stats_json, '$.disks_skipped') > 0"
+#: The disks the most recent completed full scan did not finish (the labels the operator can act on).
+_LATEST_UNFINISHED_SQL = (
+    "SELECT json_extract(stats_json, '$.disks_unfinished') FROM scan_run WHERE mode = 'full' AND status = 'ok'"
+    " AND disk_filter IS NULL AND finished_at IS NOT NULL AND json_type(stats_json, '$.disks_unfinished') = 'array'"
+    " ORDER BY finished_at DESC, id DESC LIMIT 1"
 )
 
 
@@ -392,7 +400,7 @@ class IndexerOwnershipChecker:
             conn: The open connection.
 
         Raises:
-            OwnershipUnknown: ``index_missing``, ``scan_running``, ``disks_skipped`` or ``never_scanned``.
+            OwnershipUnknown: ``index_missing``, ``scan_running``, ``disks_unfinished`` or ``never_scanned``.
         """
         if not self._db_path.exists():
             raise OwnershipUnknown("index_missing")
@@ -404,9 +412,10 @@ class IndexerOwnershipChecker:
         running = conn.execute("SELECT 1 FROM scan_run WHERE mode = 'full' AND status = 'running' LIMIT 1")
         if running.fetchone() is not None:
             raise OwnershipUnknown("scan_running")
-        skipped = conn.execute(_SKIPPING_FULL_SCAN_SQL).fetchone()[0]
-        if skipped is not None:
-            raise OwnershipUnknown("disks_skipped", f"{skipped} disk(s) skipped by the best full scan")
+        latest = conn.execute(_LATEST_UNFINISHED_SQL).fetchone()
+        if latest is not None:
+            labels = sorted(str(entry["label"]) for entry in json.loads(latest[0]))
+            raise OwnershipUnknown("disks_unfinished", ", ".join(labels))
         raise OwnershipUnknown("never_scanned")
 
     def owns(

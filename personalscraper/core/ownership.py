@@ -29,9 +29,10 @@ class OwnershipUnknown(Exception):
     Attributes:
         reason: Why it could not answer: ``no_index_configured`` (no index path is configured),
             ``index_missing`` (no ``library.db``), ``never_scanned`` (no completed full scan in it),
-            ``scan_running`` (a full scan is under way and none completed), ``disks_skipped`` (every full
-            scan skipped a disk), or ``unreadable`` (it cannot be opened or read).
-        detail: What the reason adds (the count of skipped disks), empty when it adds nothing.
+            ``scan_running`` (a full scan is under way and none completed), ``disks_unfinished`` (every
+            completed full scan left a disk the config lists unread), or ``unreadable`` (it cannot be opened or read).
+        detail: What the reason adds (the labels of the disks the latest full scan did not finish), empty when it
+            adds nothing.
     """
 
     def __init__(self, reason: str = "unreadable", detail: str = "") -> None:
@@ -53,9 +54,12 @@ def reason_of(exc: BaseException) -> str:
         exc: What the ownership port raised.
 
     Returns:
-        The reason of an :class:`OwnershipUnknown`, ``unreadable`` for any other error.
+        The reason of an :class:`OwnershipUnknown` followed by ``: <detail>`` when it has one (the engine's
+        summaries carry that one string to the operator), ``unreadable`` for any other error.
     """
-    return exc.reason if isinstance(exc, OwnershipUnknown) else "unreadable"
+    if not isinstance(exc, OwnershipUnknown):
+        return "unreadable"
+    return f"{exc.reason}: {exc.detail}" if exc.detail else exc.reason
 
 
 @runtime_checkable

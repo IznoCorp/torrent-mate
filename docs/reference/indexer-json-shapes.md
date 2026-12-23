@@ -254,7 +254,8 @@ two write sites differ slightly in which counters are populated:
 {
   "files_visited": 8421,
   "dirs_visited": 312,
-  "disks_skipped": 0
+  "disks_skipped": 0,
+  "disks_unfinished": []
 }
 ```
 
@@ -263,6 +264,7 @@ two write sites differ slightly in which counters are populated:
 | `files_visited` | int  | both branches (success + budget-exhausted)                   | Total files visited by the walker across all disks.                                          |
 | `dirs_visited`  | int  | both branches                                                | Total directories visited.                                                                   |
 | `disks_skipped` | int  | success branch only (omitted by the budget-exhausted branch) | Disks short-circuited by the Merkle root check (mode=quick) or unreachable-strikes guarding. |
+| `disks_unfinished` | list | success branch only (omitted by the budget-exhausted branch) | `{"id", "label"}` of each disk the config lists that the scan did not finish (no mount, open breaker, unmounted, wrong sentinel, aborted walk); `id` is `null` for a listed disk with no `disk` row. Empty when every listed disk was read. Rows written before this key existed lack it. |
 
 Notes:
 

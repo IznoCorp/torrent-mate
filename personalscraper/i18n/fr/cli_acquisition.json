@@ -296,6 +296,6 @@
     "unreadable": "l'index de la médiathèque est illisible",
     "reconcile_failed": "le rapprochement lui-même a échoué",
     "no_index_configured": "aucun index de médiathèque n'est configuré",
-    "disks_skipped": "chaque scan complet de la médiathèque a sauté un disque"
+    "disks_unfinished": "le dernier scan complet de la médiathèque n'a pas lu {{disks}} : montez le disque et lancez un scan complet, ou retirez-le de la configuration"
   }
 }

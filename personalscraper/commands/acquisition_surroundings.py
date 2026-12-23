@@ -37,14 +37,14 @@ _RESWITCH_ACTOR = "reswitch"
 
 #: Each reason an ownership answer can be unknown for, with the call that words it (literal keys, so the catalogue
 #: test sees each one read).
-_REASON_WORDS: dict[str, Callable[[], str]] = {
-    "no_index_configured": lambda: t("cli_acquisition.ownership_reason.no_index_configured"),
-    "index_missing": lambda: t("cli_acquisition.ownership_reason.index_missing"),
-    "never_scanned": lambda: t("cli_acquisition.ownership_reason.never_scanned"),
-    "scan_running": lambda: t("cli_acquisition.ownership_reason.scan_running"),
-    "disks_skipped": lambda: t("cli_acquisition.ownership_reason.disks_skipped"),
-    "unreadable": lambda: t("cli_acquisition.ownership_reason.unreadable"),
-    "reconcile_failed": lambda: t("cli_acquisition.ownership_reason.reconcile_failed"),
+_REASON_WORDS: dict[str, Callable[[str], str]] = {
+    "no_index_configured": lambda _detail: t("cli_acquisition.ownership_reason.no_index_configured"),
+    "index_missing": lambda _detail: t("cli_acquisition.ownership_reason.index_missing"),
+    "never_scanned": lambda _detail: t("cli_acquisition.ownership_reason.never_scanned"),
+    "scan_running": lambda _detail: t("cli_acquisition.ownership_reason.scan_running"),
+    "disks_unfinished": lambda detail: t("cli_acquisition.ownership_reason.disks_unfinished", disks=detail),
+    "unreadable": lambda _detail: t("cli_acquisition.ownership_reason.unreadable"),
+    "reconcile_failed": lambda _detail: t("cli_acquisition.ownership_reason.reconcile_failed"),
 }
 
 
@@ -52,13 +52,15 @@ def reason_words(reason: str) -> str:
     """Word why the library could not answer, in the operator's language.
 
     Args:
-        reason: An ``OwnershipUnknown`` reason, or ``reconcile_failed``.
+        reason: An ``OwnershipUnknown`` reason with its detail after a colon (``reason_of``'s form), or
+            ``reconcile_failed``.
 
     Returns:
-        The reason's sentence from the ``cli_acquisition.ownership_reason`` catalogue (``unreadable`` for a
-        reason the catalogue does not know).
+        The reason's sentence from the ``cli_acquisition.ownership_reason`` catalogue, the detail worked into
+        it where the reason has one (``unreadable`` for a reason the catalogue does not know).
     """
-    return _REASON_WORDS.get(reason, _REASON_WORDS["unreadable"])()
+    code, _, detail = reason.partition(": ")
+    return _REASON_WORDS.get(code, _REASON_WORDS["unreadable"])(detail)
 
 
 def _reason_words(summary: ReconcileSummary) -> str:

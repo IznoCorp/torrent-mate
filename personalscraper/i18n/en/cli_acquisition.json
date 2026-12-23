@@ -296,6 +296,6 @@
     "unreadable": "the library index could not be read",
     "reconcile_failed": "the reconcile itself failed",
     "no_index_configured": "no library index is configured",
-    "disks_skipped": "every full library scan skipped a disk"
+    "disks_unfinished": "the last full library scan did not read {{disks}}: mount the disk and run a full scan, or remove it from the config"
   }
 }

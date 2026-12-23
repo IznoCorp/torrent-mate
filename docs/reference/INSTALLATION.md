@@ -102,7 +102,9 @@ On its first run the pipeline creates the staging tree under `paths.staging_dir`
 Run `personalscraper library-scan` (a full scan of every disk, to its end) before the first follow is served. The
 acquisition engine answers « the library owns it » or « it does not » only from an index that holds a completed full
 scan, so on a new install it enqueues, grabs and closes nothing until that first scan completes, and says
-`ownership_unknown` with its reason (`index_missing`, `never_scanned`, `scan_running`, `disks_skipped`).
+`ownership_unknown` with its reason (`index_missing`, `never_scanned`, `scan_running`, `disks_unfinished`). A full scan that could not read a disk the config lists (unmounted, wrong
+volume, open breaker) completes without making the index known: mount the disk and scan again, or remove it from the
+config when it is gone for good.
 
 ## Check the installation
 

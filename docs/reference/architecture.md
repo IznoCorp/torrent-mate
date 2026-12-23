@@ -233,10 +233,14 @@ marker. `conf/` never imports `api/`.
 the deletion authority (`core.delete_permit`) is.
 Ownership has three answers: owned, not owned, and unknown. The engine's checker
 (`build_ownership_checker`, strict) answers owned or not owned only from an index that holds a completed full scan (a
-`scan_run` row of mode `full`, status `ok`, no disk filter, finished, with `disks_skipped` at 0). Otherwise it raises
+`scan_run` row of mode `full`, status `ok`, no disk filter, finished, whose `stats_json.disks_unfinished` is empty: the
+list of the disks the config names that the scan did not finish, written by `unfinished_listed_disks`; a scan written
+before that key existed is trusted). Otherwise it raises
 `core.ownership.OwnershipUnknown`, with a reason: `no_index_configured`, `index_missing` (no file, never created by a
 lookup), `never_scanned` (a fresh schema, or no full scan completed, a quick scan or an outbox drain never counts),
-`scan_running`, `disks_skipped`, or `unreadable`. A healthy `scan --rebuild` rewrites the index in place and keeps its
+`scan_running`, `disks_unfinished` (the detail names the labels the latest completed full scan left unread; mount the
+disk and run a full scan, or remove it from the config), or `unreadable`. `stats_json.disks_skipped` counts Merkle
+short-circuits of the quick and incremental modes, never skipped disks. A healthy `scan --rebuild` rewrites the index in place and keeps its
 earlier completed scan; a corrupt file is quarantined and its fresh replacement is unknown until a full scan completes;
 detect and reconcile then leave that medium exactly as it is (no want enqueued, resurrected, closed, absorbed or
 requeued) and say `ownership_unknown`, and a search or grab whose reconcile could not read opens and grabs nothing.

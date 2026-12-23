@@ -22,24 +22,29 @@ from personalscraper.acquire.detect import DetectOutcome, DetectService
 from personalscraper.acquire.domain import FollowedSeries, SeriesCatalog
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.composition import build_ownership_checker
+from personalscraper.commands.acquisition_surroundings import reason_words
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
+from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import OwnershipChecker, OwnershipUnknown
+from personalscraper.indexer.breaker import DiskCircuitBreaker
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.repos import log_repo
-from personalscraper.indexer.schema import ScanRunRow
+from personalscraper.indexer.merkle import DiskUnmountedError
+from personalscraper.indexer.repos import disk_repo, log_repo
+from personalscraper.indexer.scanner import ScanMode
+from personalscraper.indexer.scanner import scan as real_scan
+from personalscraper.indexer.schema import DiskRow, ScanRunRow
+from tests.indexer.scanner.test_disks_unfinished import _config, _disk
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 _NOW = int(time.time())
 _FILM = MediaRef(tmdb_id=1184918)
 _OWNED_FILM = MediaRef(tmdb_id=555)
 
-#: What a full scan that ran to its end writes in ``stats_json`` (``_finalize_ok_scan_run``).
+#: What a full scan wrote in ``stats_json`` before ``disks_unfinished`` existed, as every deployed index holds it.
 _CLEAN_STATS = json.dumps({"files_visited": 12, "dirs_visited": 3, "disks_skipped": 0})
-#: What a full scan that found one disk unmounted writes: the count of disks skipped, not their labels.
-_SKIPPED_STATS = json.dumps({"files_visited": 12, "dirs_visited": 3, "disks_skipped": 1})
-#: What a scan that exhausted its time budget writes: also ``ok``, but partial, with no ``disks_skipped``.
+#: What a scan that exhausted its time budget writes: also ``ok``, but partial, with neither key of the clean path.
 _BUDGET_STATS = json.dumps({"files_visited": 12, "dirs_visited": 3})
 
 
@@ -171,7 +176,6 @@ def test_a_fresh_valid_schema_enqueues_nothing(tmp_path: Path, store: ConcreteAc
         pytest.param(
             [_scan("full", "ok", _CLEAN_STATS, disk_filter="D1")], "never_scanned", id="the-full-scan-covered-one-disk"
         ),
-        pytest.param([_scan("full", "ok", _SKIPPED_STATS)], "disks_skipped", id="the-only-full-scan-skipped-a-disk"),
     ],
 )
 def test_a_half_filled_index_enqueues_nothing_until_a_full_scan_completes(
@@ -228,26 +232,112 @@ def test_a_rescan_in_progress_does_not_blind_an_index_that_has_a_completed_full_
     assert engine_checker(library).owns(_OWNED_FILM, kind="movie") is True
 
 
-def test_a_scan_that_skipped_a_disk_says_how_many_in_its_detail(tmp_path: Path) -> None:
-    """The scanner stores a count of skipped disks, so the detail says how many, never which."""
-    checker = engine_checker(make_index(tmp_path / "library.db", _scan("full", "ok", _SKIPPED_STATS)))
+def _real_full_scan(library: Path, cfg: Config, *, unmounted: tuple[str, ...] = ()) -> None:
+    """Run the real ``scan()`` in full mode over the listed tmp disks, the *unmounted* ones failing their guard.
+
+    The index file is created on the first call and its ``disk`` rows kept for the next, as a library's are.
+    """
+    conn = sqlite3.connect(str(library), isolation_level=None, check_same_thread=False)
+    conn.execute("PRAGMA foreign_keys=ON")
+    apply_migrations(conn, MIGRATIONS_DIR)
+    try:
+        for listed in cfg.disks:
+            if disk_repo.get_by_label(conn, listed.id) is None:
+                _disk(conn, cfg, listed.id)
+        # Every row of the table is walked, as the command does: a disk the config dropped keeps its row.
+        labels = [r[0] for r in conn.execute("SELECT label FROM disk ORDER BY id")]
+        disks = [d for d in (disk_repo.get_by_label(conn, label) for label in labels) if d is not None]
+        guard = lambda disk: _unmounted_guard(unmounted, disk)  # noqa: E731
+        with patch("personalscraper.indexer.scanner.guard_disk_mounted", side_effect=guard):
+            result = real_scan(
+                disks,
+                mode=ScanMode.full,
+                generation=1,
+                conn=conn,
+                config=cfg,
+                event_bus=EventBus(),
+                disk_breaker=DiskCircuitBreaker(event_bus=EventBus()),
+                max_workers=1,
+            )
+        assert result.status == "ok"
+    finally:
+        conn.close()
+
+
+def _unmounted_guard(unmounted: tuple[str, ...], disk: DiskRow) -> None:
+    """Raise the scanner's not-mounted error for the disks named in *unmounted*."""
+    if disk.label in unmounted:
+        raise DiskUnmountedError(disk.uuid)
+
+
+def test_a_real_full_scan_that_missed_an_unmounted_disk_leaves_the_index_unknown(tmp_path: Path) -> None:
+    """Finding 7: the scan is ``ok``, its Merkle counter is 0, and the index must still not read as known."""
+    cfg = _config(tmp_path, "disk_a", "disk_b")
+    library = tmp_path / "library.db"
+
+    _real_full_scan(library, cfg, unmounted=("disk_b",))
 
     with pytest.raises(OwnershipUnknown) as raised:
-        checker.owns(_FILM, kind="movie")
+        engine_checker(library).owns(_FILM, kind="movie")
+    assert (raised.value.reason, raised.value.detail) == ("disks_unfinished", "disk_b")
 
-    assert (raised.value.reason, raised.value.detail) == ("disks_skipped", "1 disk(s) skipped by the best full scan")
+
+def test_a_second_real_full_scan_with_every_disk_mounted_makes_it_known(tmp_path: Path) -> None:
+    """The remedy: mount the disk, run a full scan again, and the engine answers."""
+    cfg = _config(tmp_path, "disk_a", "disk_b")
+    library = tmp_path / "library.db"
+    _real_full_scan(library, cfg, unmounted=("disk_b",))
+    _real_full_scan(library, cfg)
+
+    assert engine_checker(library).owns(_FILM, kind="movie") is False
 
 
-def test_one_clean_full_scan_is_enough_even_after_a_later_scan_skipped_a_disk(tmp_path: Path) -> None:
+def test_a_later_real_scan_that_missed_a_disk_does_not_undo_a_complete_one(tmp_path: Path) -> None:
     """« At least one » completed scan since the index was created: a disk unmounted later does not undo it."""
-    library = make_index(
-        tmp_path / "library.db",
-        _scan("full", "ok", _CLEAN_STATS),
-        _scan("full", "ok", _SKIPPED_STATS),
-        owned_film_tmdb=_OWNED_FILM.tmdb_id,
-    )
+    cfg = _config(tmp_path, "disk_a", "disk_b")
+    library = tmp_path / "library.db"
+    _real_full_scan(library, cfg)
+    _real_full_scan(library, cfg, unmounted=("disk_a",))
 
-    assert engine_checker(library).owns(_OWNED_FILM, kind="movie") is True
+    assert engine_checker(library).owns(_FILM, kind="movie") is False
+
+
+def test_the_reason_names_the_disks_of_the_most_recent_completed_full_scan(tmp_path: Path) -> None:
+    """Two scans that each missed a disk: the pass says the disk the latest one missed, not the older one."""
+    cfg = _config(tmp_path, "disk_a", "disk_b")
+    library = tmp_path / "library.db"
+    _real_full_scan(library, cfg, unmounted=("disk_a",))
+    time.sleep(1.1)  # finished_at has a one-second grain
+    _real_full_scan(library, cfg, unmounted=("disk_b",))
+
+    with pytest.raises(OwnershipUnknown) as raised:
+        engine_checker(library).owns(_FILM, kind="movie")
+    assert raised.value.detail == "disk_b"
+
+
+def test_a_disk_removed_from_the_config_stops_blinding_the_engine(tmp_path: Path) -> None:
+    """The operator's remedy for a disk gone for good: list only the disks that exist, scan, and the engine answers."""
+    cfg = _config(tmp_path, "disk_a", "disk_b")
+    library = tmp_path / "library.db"
+    _real_full_scan(library, cfg, unmounted=("disk_b",))
+    _real_full_scan(library, _config(tmp_path / "again", "disk_a"), unmounted=("disk_b",))  # disk_b: stale row
+
+    assert engine_checker(library).owns(_FILM, kind="movie") is False
+
+
+def test_the_pass_says_the_disk_and_the_remedy(tmp_path: Path, store: ConcreteAcquireStore) -> None:
+    """The detect pass carries the label with its reason, and the words name it with how to mend it."""
+    cfg = _config(tmp_path, "disk_a", "disk_b")
+    library = tmp_path / "library.db"
+    _real_full_scan(library, cfg, unmounted=("disk_b",))
+
+    result = _detect_film(store, engine_checker(library))
+
+    _assert_left_alone(store, result, "disks_unfinished: disk_b")
+    words = reason_words(result.summary.ownership_unknown_reason)
+    assert "disk_b" in words
+    assert "full scan" in words
+    assert "remove it from the config" in words
 
 
 def test_an_unconfigured_index_is_unknown_too() -> None:
