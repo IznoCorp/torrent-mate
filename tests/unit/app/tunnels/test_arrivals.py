@@ -95,7 +95,7 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import _fs_probe
-from personalscraper.core.tags import SEED_PURE
+from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 from personalscraper.dispatch import run as dispatch_run
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
@@ -418,6 +418,24 @@ def test_an_ingested_or_triage_skipped_torrent_is_not_asked(store: AppStore, wor
     world.watch.tick(client, 2000)
 
     assert _asked(store) == []
+
+
+def test_under_a_sandbox_scope_a_torrent_marked_seed_only_opens_no_tunnel(store: AppStore, world: _World) -> None:
+    """A sandbox's own completed torrent marked ``seed-only`` is left alone: ``seed mark`` writes that tag.
+
+    The unmarked one beside it, carrying ``seed-pure`` as every torrent a sandbox adds may, opens its tunnel:
+    under a scope ``seed-pure`` is no mark.
+    """
+    from tests.fixtures.torrent_scope import SCOPE
+
+    world.watch._scope = SCOPE  # noqa: SLF001 — the world builds its watch unscoped
+    own = [*SCOPE.instance_tags, SEED_PURE]
+    marked = dataclasses.replace(_torrent("m", completed_at=1000, tags=[*own, SEED_ONLY]), category=SCOPE.category)
+    plain = dataclasses.replace(_torrent("d", completed_at=1000, tags=own), category=SCOPE.category)
+
+    world.watch.tick(_Client(marked, plain), 2000)
+
+    assert _asked(store) == [("d" * 40, TunnelAction.START)]
 
 
 def test_the_tunnel_carries_its_release(store: AppStore, world: _World) -> None:
