@@ -7,8 +7,14 @@ import { cva } from "../../ui/cva";
 /** A passage's head: how it ended, what started it, how long it took. */
 export const runSummary = cva("flex flex-wrap items-baseline gap-3 text-3 text-muted-foreground");
 
-/** The head's facts, in one line of text beside the outcome. */
-export const runFacts = cva("flex-1 min-w-0");
+/**
+ * The head's facts, in one line of text beside the outcome, or on the line below it when the two do not fit.
+ *
+ * A FLOOR, NOT ZERO: a passage's late outcome is a sentence (row 904), and at phone width a facts column allowed to
+ * shrink to nothing was squeezed beside it until its words ran off the screen. With a floor the row wraps instead,
+ * the outcome alone on its line and the facts below; on a desktop the two still share one line.
+ */
+export const runFacts = cva("flex-1 min-w-[192px]");
 
 /** A fact that is a time or a measure: it wraps whole. */
 export const runFact = cva("whitespace-nowrap");
