@@ -143,6 +143,7 @@
     "reconcile_label": "Reconciliation:",
     "reconcile_closed": "{{closed}} closed (already in the library).",
     "reconcile_fell_back": "{{seasons}} season(s) fell back to episodes (incomplete pack).",
+    "reconcile_blind": "ownership_unknown: the library index could not be read — this search pass opens and searches nothing.",
     "dry_run_no_store": "No acquire store — nothing to dry-run.",
     "dry_run_empty": "No pending wanted items.",
     "dry_run_title": "Search dry-run:",
@@ -164,6 +165,7 @@
     "reconcile_label": "Reconciliation:",
     "reconcile_summary": "{{closed}} closed (in the library), {{requeued}} requeued (torrent gone), {{confirmed}} confirmed (recovered after an interruption).",
     "reconcile_fell_back": "{{seasons}} season(s) fell back to episodes (incomplete pack).",
+    "reconcile_blind": "ownership_unknown: the library index could not be read — this grab pass grabs nothing.",
     "reswitch_label": "Switch:",
     "reswitch_summary": "{{reswitched}} stalled release(s) replaced (out of {{checked}} in progress).",
     "reswitch_withheld_all_broken": "every download in progress has lost its files, the download disk is likely absent or full. {{downloads}} download(s) left untouched, no release replaced.",
@@ -220,7 +222,7 @@
       "unfollowed": "Unfollowed:"
     },
     "detect": {
-      "help": "Detect aired episodes for followed series and enqueue them as wanted items.\n\nStage A of the DETECT flow: polls the active followed set for every episode\nwith a known air date (one ``poll_known`` call per series — futures included,\ncached but never enqueued), maps each back to its followed series via\n``media_ref``, keeps only the aired ones (``{{aired}}``), skips owned\nepisodes (RP6) and rows already present in the wanted queue, then enqueues the\nremainder as ``WantedItem(kind='episode', status='pending')`` and emits\n``WantedEnqueued`` per enqueue.\n\nBoth ``poll_known`` and ``ownership.owns`` are fail-soft: a failure is logged\nand treated as \"no episodes\" / \"not owned\" so one bad series or a missing\nlibrary never aborts the run.\n\nUse ``--dry-run`` to preview without any writes or events.\nUse ``--series`` to restrict detection to a single series (integer\n``followed_id`` or a case-insensitive title substring).",
+      "help": "Detect aired episodes for followed series and enqueue them as wanted items.\n\nStage A of the DETECT flow: polls the active followed set for every episode\nwith a known air date (one ``poll_known`` call per series — futures included,\ncached but never enqueued), maps each back to its followed series via\n``media_ref``, keeps only the aired ones (``{{aired}}``), skips owned\nepisodes (RP6) and rows already present in the wanted queue, then enqueues the\nremainder as ``WantedItem(kind='episode', status='pending')`` and emits\n``WantedEnqueued`` per enqueue.\n\n``poll_known`` is fail-soft: a failure is logged and treated as \"no episodes\", so one bad\nseries never aborts the run. A library index that cannot be read is another matter:\n``ownership.owns`` then answers \"unknown\" (``ownership_unknown``) and the item is left untouched.\n\nUse ``--dry-run`` to preview without any writes or events.\nUse ``--series`` to restrict detection to a single series (integer\n``followed_id`` or a case-insensitive title substring).",
       "dry_run_help": "Preview detected episodes without writing or emitting.",
       "series_help": "Filter active set by integer followed_id or title substring.",
       "no_active": "No active followed series.",
@@ -240,7 +242,9 @@
       "cell_resurrect_dry": "resurrect (dry-run)",
       "cell_resurrected": "resurrected",
       "cell_dry_run": "dry-run",
-      "cell_enqueued": "enqueued"
+      "cell_enqueued": "enqueued",
+      "cell_ownership_unknown": "ownership-unknown (library unreadable)",
+      "ownership_unknown": "{{items}} item(s) left untouched (ownership_unknown): the library index could not be read, nothing was enqueued, resurrected or absorbed."
     },
     "backfill_metadata": {
       "help": "Backfill ``poster_url`` + ``overview`` + ``year`` for follows added before this fix.\n\nRepairs the rows the server could not enrich at creation time (acq-states\n§7.3). Shares the SINGLE enrichment authority with the create-follow route\n(``acquire.metadata_enrich``): each missing field is fetched from the\nprovider BY ID — never by a title search — so a wrong poster is impossible\nby construction, and the strict TVDB/TMDB separation is honoured for free.\nIdempotent (a complete row is untouched) and additive (``COALESCE`` never\noverwrites an existing value). Read-only under ``--dry-run``.\n\nTransaction shape (PR #320 review, m10): the scan connection is READ-ONLY\nand every write goes through ``store.follow.merge_metadata`` — one short\n``BEGIN IMMEDIATE`` per row, taken AFTER that row's provider calls have\nreturned. The previous form issued raw ``UPDATE``s on the scan connection\nand committed once at the end, so Python's implicit transaction opened on\nthe first update and held the single-writer lock across every remaining\nHTTP round-trip: on a large library that blocked the watcher, the web app\nand the crons for minutes, and one slow provider could stall them all. It\nalso bypassed the store seam that owns acquire-DB writes (ACQUIRE-09).",

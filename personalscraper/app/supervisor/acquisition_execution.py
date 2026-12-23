@@ -24,6 +24,7 @@ from personalscraper.acquire.detect import DetectResult, DetectStatus, DetectSum
 from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary, SearchRunSummary
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -262,7 +263,7 @@ def run_acquisition_job(
     if job.kind in (JobKind.SEARCH, JobKind.PRIME):
         if engine.search is None:
             raise AcquisitionUnavailable("the engine has no search service")
-        reconciled = engine.before_search()
+        reconciled = _reconciled_or_blind(engine.before_search, "search", run_uid)
         searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
         _log_pass("search", job, run_uid, asdict(searched))
         record(PASS_COMMANDS[JobKind.SEARCH], search_counts(searched, reconciled))
@@ -275,7 +276,7 @@ def run_acquisition_job(
                 raise AcquisitionUnavailable("the engine has no grab service")
             log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
             return 1
-        reconciled = engine.before_grab()
+        reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
         grabbed = _grab(job, engine.grab, run_uid)
         _log_pass("grab", job, run_uid, asdict(grabbed))
         record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled))
@@ -287,6 +288,28 @@ def run_acquisition_job(
             log.error(event, uid=run_uid, followed_id=job.followed_id, release=job.release, gone=grabbed.release_gone)
             code = 1
     return code
+
+
+def _reconciled_or_blind(before: Callable[[], ReconcileSummary], pass_name: str, run_uid: RunUid) -> ReconcileSummary:
+    """Run the reconcile before a pass, and refuse the pass when the sweep could not read the library.
+
+    Args:
+        before: The engine's reconcile before the pass.
+        pass_name: ``"search"`` or ``"grab"``.
+        run_uid: The request's uid.
+
+    Returns:
+        What the sweep did.
+
+    Raises:
+        AcquisitionUnavailable: If the sweep failed or the library could not be read
+            (``ownership_unknown``): the pass opens and grabs nothing and the row closes ``error``.
+    """
+    reconciled = before()
+    if reconciled.blind:
+        log.error("worker.acquisition_pass_blind", uid=run_uid, pass_name=pass_name, reason=OWNERSHIP_UNKNOWN)
+        raise AcquisitionUnavailable(f"{OWNERSHIP_UNKNOWN}: the {pass_name} pass opens and grabs nothing")
+    return reconciled
 
 
 def _grab(job: AcquisitionJob, service: GrabPass, run_uid: RunUid) -> RunSummary:

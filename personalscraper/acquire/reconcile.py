@@ -77,6 +77,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -182,9 +183,10 @@ def _season_ownership(
     catalog. THREE answers, and the distinction between the last two is what
     makes the landed-incomplete fallback safe:
 
-    - ``None`` — **no answer**. A missing ``followed_id``, an unreadable or
-      empty catalog, or an ownership lookup that raised: the caller knows
-      nothing and must neither close the row nor declare its season finished.
+    - ``None`` — **no answer**. A missing ``followed_id`` or an unreadable or
+      empty catalog: the caller knows nothing and must neither close the row nor
+      declare its season finished. (An ownership lookup that raises is no answer
+      either, and it propagates: the sweep leaves the row exactly as it is.)
     - ``()`` — every aired episode of the season is owned.
     - a non-empty tuple — the aired episodes the library does NOT have, in
       order. Reading « not fully owned » was enough while the only decision was
@@ -205,7 +207,7 @@ def _season_ownership(
 
     Args:
         store: The acquire store (``aired`` catalog-cache sub-store).
-        ownership: The library ownership port (fail-soft ``False`` per episode).
+        ownership: The library ownership port (raises ``OwnershipUnknown`` on an unreadable index).
         row: The ``kind == "season"`` wanted row.
 
     Returns:
@@ -224,18 +226,9 @@ def _season_ownership(
         return _SeasonOwnership(aired=0, missing=None)
     missing: list[int] = []
     for episode in episodes:
-        try:
-            if not ownership.owns(row.media_ref, kind="episode", season=row.season, episode=episode):
-                missing.append(episode)
-        except Exception as exc:  # noqa: BLE001 — fail-soft: a raise is no answer at all
-            log.warning(
-                "acquire.reconcile.ownership_error",
-                wanted_id=row.id,
-                season=row.season,
-                episode=episode,
-                error=str(exc),
-            )
-            return _SeasonOwnership(aired=len(episodes), missing=None)
+        # A raise (``OwnershipUnknown``) is no answer at all: it leaves for the sweep, which skips the row.
+        if not ownership.owns(row.media_ref, kind="episode", season=row.season, episode=episode):
+            missing.append(episode)
     return _SeasonOwnership(aired=len(episodes), missing=tuple(missing))
 
 
@@ -465,15 +458,15 @@ def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedI
     Returns:
         Whether the work is owned, and what the library says of the season (no
         answer for a row that is no season).
+
+    Raises:
+        Exception: Whatever the port raises (``OwnershipUnknown`` from an unreadable library):
+            the library gave no answer, and the caller must leave the row as it is.
     """
     if row.kind == "season":
         season_ownership = _season_ownership(store, ownership, row)
         return season_ownership.missing == (), season_ownership
-    try:
-        owned = ownership.owns(row.media_ref, kind=row.kind, season=row.season, episode=row.episode)
-    except Exception as exc:  # noqa: BLE001 — fail-soft: treat as not owned
-        log.warning("acquire.reconcile.ownership_error", wanted_id=row.id, error=str(exc))
-        owned = False
+    owned = ownership.owns(row.media_ref, kind=row.kind, season=row.season, episode=row.episode)
     return owned, _SeasonOwnership(aired=0, missing=None)
 
 
@@ -491,7 +484,11 @@ def row_owned(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem)
     Returns:
         Whether the work is owned; ``False`` on a blind spot.
     """
-    return _ownership_of(store, ownership, row)[0]
+    try:
+        return _ownership_of(store, ownership, row)[0]
+    except Exception as exc:  # noqa: BLE001 — a blind spot is no ownership: the tunnel closes as it did
+        log.warning("acquire.reconcile.ownership_unknown", wanted_id=row.id, reason=OWNERSHIP_UNKNOWN, error=str(exc))
+        return False
 
 
 class VanishedReleases(Protocol):
@@ -549,6 +546,9 @@ class ReconcileSummary:
             ``followed_id``; empty for episode rows (a series continues). Kept as
             a plain tuple so ``reconcile_wanted`` stays pure over the ports (no
             bus, no follow mutation): the caller owns the retirement + emission.
+        unknown: Open rows left exactly as they were because the library could not say whether it owns
+            their medium (``OwnershipUnknown``): none closed, none requeued, none confirmed.
+        failed: The sweep itself raised (set by the caller that caught it): it reconciled nothing.
     """
 
     checked: int = 0
@@ -559,6 +559,13 @@ class ReconcileSummary:
     fell_back_to_episodes: int = 0
     closed_movie_followed_ids: tuple[int, ...] = ()
     ended_requests: int = 0
+    unknown: int = 0
+    failed: bool = False
+
+    @property
+    def blind(self) -> bool:
+        """Whether the sweep could not read the library: the pass that follows must open and grab nothing."""
+        return self.failed or self.unknown > 0
 
 
 def _vanished_from(row_hash: str, client_hashes: set[str] | None, foreign: frozenset[str] | set[str]) -> bool:
@@ -634,8 +641,8 @@ def reconcile_wanted(
     Args:
         store: The acquire store (single-writer discipline via its sub-stores).
         ownership: The library ownership port (provider-ID keyed, live files
-            only; fail-soft ``False`` — a locked/stale index leaves rows
-            in flight rather than mis-closing them).
+            only). A lookup that raises (``OwnershipUnknown``: the index cannot
+            be read) leaves its row untouched and counts in ``unknown``.
         client_items: ``{lowercase info-hash: TorrentItem}`` for every torrent
             currently known to the client, or ``None`` when the client is
             unavailable — the vanished-torrent requeue, the intent confirmation
@@ -676,7 +683,7 @@ def reconcile_wanted(
     # mapping's values only feed the download-event emission pass.
     client_hashes = set(client_items) if client_items is not None else None
 
-    checked = closed = requeued = confirmed = in_flight = fell_back = 0
+    checked = closed = requeued = confirmed = in_flight = fell_back = unknown = 0
     # ONE clock for the whole sweep: every episode re-queued by this pass shares
     # an ``enqueued_at``, so their cadence stays comparable row to row.
     now = int(time.time())
@@ -699,7 +706,14 @@ def reconcile_wanted(
         if row.id is None:  # pragma: no cover — SELECT always carries the id
             continue
         checked += 1
-        owned, season_ownership = _ownership_of(store, ownership, row)
+        try:
+            owned, season_ownership = _ownership_of(store, ownership, row)
+        except Exception as exc:  # noqa: BLE001 — the library answered nothing: this row stays exactly as it is
+            unknown += 1
+            log.warning(
+                "acquire.reconcile.ownership_unknown", wanted_id=row.id, reason=OWNERSHIP_UNKNOWN, error=str(exc)
+            )
+            continue
 
         if owned:
             row_hash = (row.grabbed_hash or "").lower()
@@ -893,6 +907,7 @@ def reconcile_wanted(
         fell_back_to_episodes=fell_back,
         closed_movie_followed_ids=tuple(closed_movie_followed_ids),
         ended_requests=ended_requests,
+        unknown=unknown,
     )
     log.info(
         "acquire.reconcile.complete",

@@ -62,8 +62,9 @@ def reconcile_before_run(
             ``None`` keeps today's sweep.
 
     Returns:
-        The pass summary (zeroes when the store is unavailable or the sweep
-        failed — a reconciliation problem must never abort the grab run).
+        The pass summary: zeroes when the store is unavailable; ``failed`` when the sweep raised and
+        ``unknown`` when the library could not be read (``blind``: the caller must grab nothing).
+        A reconciliation problem never aborts the run by itself — the caller decides.
     """
     from personalscraper.acquire.reconcile import ReconcileSummary, reconcile_wanted  # noqa: PLC0415
 
@@ -108,7 +109,11 @@ def reconcile_before_run(
         )
     except Exception as exc:  # noqa: BLE001 — reconciliation must never abort the grab
         grab_log.warning("cli.grab.reconcile_failed", error=str(exc))
-        return ReconcileSummary()
+        summary = ReconcileSummary(failed=True)
+    if summary.blind:
+        # A sweep that read nothing says nothing: the grab that follows would act on a library it could not read.
+        console.print("[red]" + t("cli_acquisition.grab.reconcile_blind") + "[/red]")
+        return summary
     if summary.closed_owned or summary.requeued_missing or summary.confirmed_grabbed:
         reconciled = t(
             "cli_acquisition.grab.reconcile_summary",
@@ -228,8 +233,8 @@ def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, consol
         console: Rich console for the operator summary line.
 
     Returns:
-        The sweep summary (zeroes when the store is unavailable or the sweep
-        failed — a reconciliation problem must never abort the search run).
+        The sweep summary: zeroes when the store is unavailable; ``failed`` when the sweep raised and
+        ``unknown`` when the library could not be read (``blind``: the caller must search nothing).
     """
     from personalscraper.acquire.reconcile import ReconcileSummary, reconcile_wanted  # noqa: PLC0415
 
@@ -244,7 +249,10 @@ def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, consol
         summary = reconcile_wanted(store, acquire.ownership, client_items=None, event_bus=event_bus)
     except Exception as exc:  # noqa: BLE001 — reconciliation must never abort the search
         search_log.warning("cli.search.reconcile_failed", error=str(exc))
-        return ReconcileSummary()
+        summary = ReconcileSummary(failed=True)
+    if summary.blind:
+        console.print("[red]" + t("cli_acquisition.search.reconcile_blind") + "[/red]")
+        return summary
     if summary.closed_owned:
         closed = t("cli_acquisition.search.reconcile_closed", closed=summary.closed_owned)
         console.print("[cyan]" + t("cli_acquisition.search.reconcile_label") + "[/cyan] " + closed)

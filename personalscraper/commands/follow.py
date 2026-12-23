@@ -349,6 +349,9 @@ def follow_detect(
             )
             dry_suffix = " [dim]" + t("cli_acquisition.follow.dry_run_tag") + "[/dim]" if dry_run else ""
             console.print(counts + dry_suffix)
+            if s.ownership_unknown:
+                unknown = t("cli_acquisition.follow.detect.ownership_unknown", items=s.ownership_unknown)
+                console.print("[red]" + unknown + "[/red]")
             # §5 « résultat chiffré »: persist the run's numbers on its
             # pipeline_run row so the web surface shows a real result, never
             # a bare success badge.
@@ -379,6 +382,8 @@ def _detect_action_cell(action: DetectAction, *, dry_run: bool) -> str:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_dup") + "[/dim]"
     if outcome is DetectOutcome.SKIPPED_COVERED:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_covered") + "[/dim]"
+    if outcome is DetectOutcome.OWNERSHIP_UNKNOWN:
+        return "[red]" + t("cli_acquisition.follow.detect.cell_ownership_unknown") + "[/red]"
     if outcome is DetectOutcome.RESURRECTED:
         return (
             "[dim]" + t("cli_acquisition.follow.detect.cell_resurrect_dry") + "[/dim]"

@@ -122,6 +122,9 @@ def search(
                 # Reconcile before searching: an item already in the médiathèque
                 # closes ``done`` instead of costing a tracker query.
                 reconcile = _reconcile_before_search(acquire, app_context.event_bus, console)
+                if reconcile.blind:
+                    # The sweep could not read the library (it said so): no search on a blind library.
+                    raise typer.Exit(1)
 
                 summary = service.run_search(limit=limit, followed_id=followed_id)
                 counts = t(

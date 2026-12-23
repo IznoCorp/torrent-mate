@@ -16,14 +16,27 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 
+#: The reason code every engine site logs and shows when the library could not answer.
+OWNERSHIP_UNKNOWN = "ownership_unknown"
+
+
+class OwnershipUnknown(Exception):
+    """The library could not say whether it owns a work (its index cannot be opened or read).
+
+    The third answer, beside owned (``True``) and not owned (``False``). An engine that meets it
+    opens, closes, absorbs and requeues nothing for that medium in that pass, and says so.
+    """
+
+
 @runtime_checkable
 class OwnershipChecker(Protocol):
     """Protocol for ownership-check implementations.
 
     An ``OwnershipChecker`` answers "does the library already contain this
-    work?" Implementations MUST be fail-open: any lookup error → False
-    (not owned). False is only returned on a positively-known live file;
-    True means ownership is confirmed.
+    work?" ``True`` means ownership is confirmed, ``False`` that the library
+    was read and holds no live file for it. An implementation that cannot
+    read the library either raises :class:`OwnershipUnknown` (the engine's
+    checker) or, for a screen, answers ``False`` (lenient mode).
     """
 
     def owns(
@@ -82,6 +95,8 @@ class NullOwnershipChecker:
 
 
 __all__ = [
+    "OWNERSHIP_UNKNOWN",
     "NullOwnershipChecker",
     "OwnershipChecker",
+    "OwnershipUnknown",
 ]

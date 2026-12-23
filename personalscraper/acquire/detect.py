@@ -31,6 +31,7 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, Wan
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.season import SeasonRecovery
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -75,6 +76,7 @@ class DetectOutcome(str, Enum):
     SKIPPED_COVERED = "skipped_covered"
     RESURRECTED = "resurrected"
     ENQUEUED = "enqueued"
+    OWNERSHIP_UNKNOWN = "ownership_unknown"
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,8 @@ class DetectSummary:
             covers their season (SR3) — counted, never written.
         resurrected: Abandoned film, episode or season rows of an active follow re-opened to pending.
         closed_owned: Grabbed rows closed ``done`` by the pre-pass reconcile.
+        ownership_unknown: Items left untouched because the library could not say whether it owns
+            them (its index cannot be read): nothing enqueued, resurrected, closed or absorbed.
     """
 
     enqueued: int = 0
@@ -122,11 +126,19 @@ class DetectSummary:
     skipped_covered: int = 0
     resurrected: int = 0
     closed_owned: int = 0
+    ownership_unknown: int = 0
 
     @property
     def detected(self) -> int:
-        """Total items considered (enqueued + owned + dup + covered + resurrected)."""
-        return self.enqueued + self.skipped_owned + self.skipped_dup + self.skipped_covered + self.resurrected
+        """Total items considered (enqueued + owned + dup + covered + resurrected + unknown)."""
+        return (
+            self.enqueued
+            + self.skipped_owned
+            + self.skipped_dup
+            + self.skipped_covered
+            + self.resurrected
+            + self.ownership_unknown
+        )
 
 
 @dataclass(frozen=True)
@@ -283,6 +295,7 @@ class DetectService:
             skipped_covered=counts.skipped_covered,
             resurrected=counts.resurrected,
             closed_owned=closed_owned,
+            ownership_unknown=counts.ownership_unknown,
         )
         return DetectResult(DetectStatus.OK, actions, summary)
 
@@ -513,19 +526,46 @@ class DetectService:
         row = wanted.find(followed_id=followed_id, kind=kind, season=season, episode=episode, statuses=("abandoned",))
         return row if row is not None and row.id is not None else None
 
+    @staticmethod
+    def _record_unknown(
+        action: DetectAction, actions: list[DetectAction], counts: _MutableCounts, exc: Exception
+    ) -> None:
+        """Say that the library could not answer for one item, which is then left untouched.
+
+        Args:
+            action: The item's action, outcome ``OWNERSHIP_UNKNOWN``.
+            actions: Output list (mutated).
+            counts: Running counters (mutated).
+            exc: What the ownership port raised (only its class is logged).
+        """
+        actions.append(action)
+        counts.ownership_unknown += 1
+        log.warning(
+            "acquire.detect.ownership_unknown",
+            reason=OWNERSHIP_UNKNOWN,
+            kind=action.kind,
+            title=action.title,
+            season=action.season,
+            episode=action.episode,
+            error=type(exc).__name__,
+        )
+
     def _detect_movie(
         self, mf: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts, *, dry_run: bool, now: int
     ) -> None:
         """Decide the action for one followed film and record it."""
         if mf.id is None:
             return
-        answered = True
         try:
             owned = self._ownership.owns(mf.media_ref, kind="movie")
-        except Exception as exc:  # noqa: BLE001 — fail-soft → treat as not-owned
-            log.warning("acquire.detect.ownership_error", error=str(exc))
-            owned = False
-            answered = False
+        except Exception as exc:  # noqa: BLE001 — a library that cannot answer is no « not owned »
+            self._record_unknown(
+                DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.OWNERSHIP_UNKNOWN),
+                actions,
+                counts,
+                exc,
+            )
+            return
 
         if owned and mf.replace_owned:
             # The operator authorised a REPLACEMENT (§5 dialog). Fall through
@@ -572,14 +612,13 @@ class DetectService:
         # Dedup: one live wanted row per movie follow (NULL season/episode). A ``done`` row is
         # history, not a request, once the library has answered « not owned »: an acquired film's
         # follow stays (removed) under it (k9 P17b), and following the film again revives that
-        # follow — it must be wanted again. With no answer (the ownership check raised) a ``done``
-        # row still dedups: it may be the very file the library holds, and the film is not grabbed twice.
+        # follow — it must be wanted again.
         existing = self._store.wanted.find(
             followed_id=mf.id,
             kind="movie",
             season=None,
             episode=None,
-            statuses=tuple(sorted(_MOVIE_DEDUP_STATUSES)) if answered else None,
+            statuses=tuple(sorted(_MOVIE_DEDUP_STATUSES)),
         )
         # A followed film is wanted until it is acquired (§5): a row the cadence
         # cutoff abandoned (typically followed while only CAMs existed) is
@@ -630,9 +669,22 @@ class DetectService:
 
         try:
             owned = self._ownership.owns(ep.media_ref, kind="episode", season=ep.season, episode=ep.episode)
-        except Exception as exc:  # noqa: BLE001 — fail-soft → treat as not-owned
-            log.warning("acquire.detect.ownership_error", error=str(exc))
-            owned = False
+        except Exception as exc:  # noqa: BLE001 — a library that cannot answer is no « not owned »
+            self._record_unknown(
+                DetectAction(
+                    "episode",
+                    fs.title,
+                    ep.season,
+                    ep.episode,
+                    str(ep.air_date),
+                    ep.title,
+                    DetectOutcome.OWNERSHIP_UNKNOWN,
+                ),
+                actions,
+                counts,
+                exc,
+            )
+            return
 
         if owned:
             actions.append(
@@ -822,12 +874,21 @@ class DetectService:
 
             # (c) Count owned episodes.
             owned = 0
-            for ep in eps:
-                try:
+            try:
+                for ep in eps:
                     if self._ownership.owns(ep.media_ref, kind="episode", season=ep.season, episode=ep.episode):
                         owned += 1
-                except Exception:  # fail-soft
-                    pass
+            except Exception as exc:  # noqa: BLE001 — a blind index counts no episode: it mints and absorbs nothing
+                title = by_ref[eps[0].media_ref].title
+                self._record_unknown(
+                    DetectAction(
+                        "season", title, season_num, None, str(last_air), None, DetectOutcome.OWNERSHIP_UNKNOWN
+                    ),
+                    actions,
+                    counts,
+                    exc,
+                )
+                continue
 
             # (e) Not fully owned.
             if owned == total:
@@ -970,6 +1031,7 @@ class _MutableCounts:
     skipped_dup: int = 0
     skipped_covered: int = 0
     resurrected: int = 0
+    ownership_unknown: int = 0
 
 
 __all__ = [

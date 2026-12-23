@@ -30,9 +30,11 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.app.composition import build_ownership_checker
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.ownership import NullOwnershipChecker, OwnershipChecker
+from personalscraper.core.ownership import NullOwnershipChecker, OwnershipChecker, OwnershipUnknown
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 
@@ -134,12 +136,11 @@ def test_ownership_null_when_db_path_unconfigured() -> None:
     assert isinstance(checker, NullOwnershipChecker)
 
 
-def test_ownership_fail_soft_on_broken_db(tmp_path: Path) -> None:
-    """A path that exists but is NOT a valid sqlite db → fail-soft False, no raise.
+def test_ownership_unknown_on_broken_db(tmp_path: Path) -> None:
+    """A path that exists but is NOT a valid sqlite db → ``OwnershipUnknown``, never « not owned ».
 
-    LOAD-BEARING: the ownership lookup must never crash a command that built the
-    app context. A garbage file at the configured db_path opens (or queries) with
-    an error that owns() swallows, returning False.
+    The engine's checker (row 703) must tell an index it cannot read from a library that holds
+    nothing: a garbage file at the configured db_path raises ``OwnershipUnknown`` from owns().
     """
     db_path = tmp_path / "library.db"
     db_path.write_bytes(b"this is not a sqlite database, it is garbage bytes")
@@ -149,7 +150,7 @@ def test_ownership_fail_soft_on_broken_db(tmp_path: Path) -> None:
     assert isinstance(checker, IndexerOwnershipChecker)
 
     ctx = _build_ctx_with_ownership(checker)
-    # Must NOT raise — must return False silently (fail-soft).
-    assert ctx.ownership.owns(MediaRef(tvdb_id=1001), kind="movie") is False
+    with pytest.raises(OwnershipUnknown):
+        ctx.ownership.owns(MediaRef(tvdb_id=1001), kind="movie")
 
     ctx.close()

@@ -1532,4 +1532,5 @@ def build_ownership_checker(config: Config) -> OwnershipChecker:
         IndexerOwnershipChecker,
     )
 
-    return IndexerOwnershipChecker(db_path)
+    # Strict: the acquisition engine must tell an unreadable index from a library that holds nothing.
+    return IndexerOwnershipChecker(db_path, strict=True)

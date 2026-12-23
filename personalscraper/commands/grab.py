@@ -112,6 +112,9 @@ def grab(
                         scope=config.torrent.active_scope(),
                         vanished=vanished,
                     )
+                if reconcile.blind:
+                    # The sweep could not read the library (it said so): no grab on a blind library.
+                    raise typer.Exit(1)
 
                 # reswitch #342 — AFTER reconcile (review ordering note): reconcile
                 # closes library-owned rows to ``done`` first, so reswitch only

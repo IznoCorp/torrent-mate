@@ -1025,7 +1025,7 @@ def test_a_landed_season_whose_ownership_lookup_raises_is_left_alone(
     )
 
     assert summary.fell_back_to_episodes == 0
-    assert summary.still_in_flight == 1
+    assert summary.unknown == 1
     row = store.wanted.get(wanted_id)
     assert row is not None and row.status == "grabbed"
 

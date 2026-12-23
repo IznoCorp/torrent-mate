@@ -231,6 +231,11 @@ marker. `conf/` never imports `api/`.
 **Ownership boundary.** `acquire/` reads ownership through `core.ownership.OwnershipChecker` and never imports
 `indexer`. The adapter (`IndexerOwnershipChecker`) lives in `indexer/` and is wired at the composition root, the way
 the deletion authority (`core.delete_permit`) is.
+Ownership has three answers: owned, not owned, and unknown. The engine's checker
+(`build_ownership_checker`, strict) raises `core.ownership.OwnershipUnknown` when the index cannot be opened or read;
+detect and reconcile then leave that medium exactly as it is (no want enqueued, resurrected, closed, absorbed or
+requeued) and say `ownership_unknown`, and a search or grab whose reconcile could not read opens and grabs nothing.
+The default (lenient) checker still answers `False` for the screens, until the served-state lot gives them the third answer.
 
 **The seed tags.** `core/tags.py` holds the one seam between triage and acquisition, and which tag a reader honours
 depends on its instance. An unscoped instance skips `seed-pure`, the tag of the older system. A scoped one, which shares

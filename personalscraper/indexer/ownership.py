@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
@@ -306,9 +307,11 @@ class IndexerOwnershipChecker:
         _conn: Lazily-opened read-only SQLite connection, or ``None`` until the
             first :meth:`owns` call (and after :meth:`close`).
         _closed: ``True`` once :meth:`close` has run (prevents reopen).
+        _strict: ``True`` for the engine's checker: an index that cannot be read raises
+            :class:`OwnershipUnknown` instead of answering ``False`` / the empty set.
     """
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, strict: bool = False) -> None:
         """Initialise an INERT checker for ``db_path`` (no I/O).
 
         No connection is opened, no lock is taken, and the file is not touched
@@ -318,8 +321,12 @@ class IndexerOwnershipChecker:
             db_path: Path to ``library.db`` (resolved by the config layer).
                 The file need not exist at construction time; a missing or
                 broken file surfaces as fail-soft ``False`` at lookup time.
+            strict: Raise :class:`OwnershipUnknown` on an unreadable index rather than answer
+                ``False`` (the acquisition engine's mode). The default keeps the lenient
+                answer the screens read.
         """
         self._db_path = db_path
+        self._strict = strict
         self._conn: sqlite3.Connection | None = None
         self._closed = False
 
@@ -376,8 +383,11 @@ class IndexerOwnershipChecker:
             episode: Episode number; required when ``kind="episode"``.
 
         Returns:
-            ``True`` if ownership is confirmed; ``False`` on any error or when
-            the work is not found / all files are soft-deleted.
+            ``True`` if ownership is confirmed; ``False`` when the work is not found / all
+            files are soft-deleted, and — lenient mode only — on any error.
+
+        Raises:
+            OwnershipUnknown: In strict mode, when the index cannot be opened or read.
         """
         try:
             conn = self._ensure_open()
@@ -400,6 +410,8 @@ class IndexerOwnershipChecker:
                 imdb_id=media_ref.imdb_id,
                 error=str(exc),
             )
+            if self._strict:
+                raise OwnershipUnknown(type(exc).__name__) from exc
             return False
 
     def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
@@ -415,7 +427,11 @@ class IndexerOwnershipChecker:
             media_ref: Provider IDs (tvdb primary, tmdb fallback, imdb last).
 
         Returns:
-            The owned ``(season_number, episode_number)`` set (may be empty).
+            The owned ``(season_number, episode_number)`` set (may be empty; lenient mode
+            also answers empty on an error).
+
+        Raises:
+            OwnershipUnknown: In strict mode, when the index cannot be opened or read.
         """
         try:
             conn = self._ensure_open()
@@ -431,6 +447,8 @@ class IndexerOwnershipChecker:
                 db_path=str(self._db_path),
                 error=str(exc),
             )
+            if self._strict:
+                raise OwnershipUnknown(type(exc).__name__) from exc
             return set()
 
     def close(self) -> None:
