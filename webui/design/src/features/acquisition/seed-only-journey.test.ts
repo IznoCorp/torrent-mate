@@ -30,8 +30,8 @@ await import("./panel-journey");
 type Closure = NonNullable<MediumCard["closure"]>;
 const ID = "journey-866";
 const KEYS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
-// The ladder a journey closed at its ingest answers: lived to the download, then not applicable.
-const CLOSED_LADDER = KEYS.map((rung, index) => ({ rung, state: index < 4 ? "done" : "skipped", at: null }));
+// The ladder a journey closed at its ingest answers: lived to the download, stopped on « arrivé », then not applicable.
+const CLOSED_LADDER = KEYS.map((rung, index) => ({ rung, state: index < 4 ? "done" : index === 4 ? "pending" : "skipped", at: null }));
 
 /** The words a card draws, tags out. */
 function wordsOf(card: Partial<MediumCard>): string {
@@ -93,7 +93,7 @@ describe("the sheet of a closed journey (row 866 (c))", () => {
     expect(blocks[0]).toEqual({ type: "note", text: `${i18next.t("surfaces.card.closure.kept_for_seeding")} ${i18next.t("surfaces.card.closure.shared")}` });
   });
 
-  it("reads every rung it will not reach « sans objet », none « à venir »", () => {
+  it("reads every rung it will not reach « sans objet », the one it stopped on included, none « à venir »", () => {
     const blocks = sheetOf({ closure: { reason: "not_own", at: 1, winner: null } }, CLOSED_LADDER);
     const lines = blocks.find((block) => block.type === "faits")?.lignes ?? [];
     const times = lines.map((line) => line.v);

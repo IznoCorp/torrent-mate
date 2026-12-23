@@ -1009,12 +1009,16 @@ def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     )
 
 
+#: The states of a rung a closed journey passed or never lived: its stop is the first rung in neither.
+_PASSED_OR_NEVER: Final = frozenset({StageState.DONE, StageState.SKIPPED})
+
+
 def _not_coming(stage: Stage) -> Stage:
     """Lay a rung of an ended journey: one it never reached will not come, ``skipped``, never « à venir ».
 
     A closed or done tunnel runs no rung again (a closure that reopens opens a NEW tunnel): its rungs and
     steps still ``pending`` are not applicable. What it passed, the rung its block was named on and the rung
-    it was set aside on keep their state.
+    it was set aside on keep their state; so does a closed tunnel's stop (:meth:`CardReads._tunnel_ladder`).
 
     Args:
         stage: The rung, or a step it carries.
@@ -1791,8 +1795,11 @@ class CardReads:
             _verified(tunnel),
         )
         if tunnel.state in _ENDED:
-            # An ended journey goes no further: what it never reached will not come (row 866).
-            return tuple(_not_coming(stage) for stage in ladder)
+            # An ended journey goes no further: what it never reached will not come (row 866). A closed one keeps
+            # the rung it stopped on, the first not reached, where its card stands; the sheet words it not applicable.
+            stop = next((at for at, stage in enumerate(ladder) if stage.state not in _PASSED_OR_NEVER), None)
+            kept = stop if tunnel.state is TunnelState.CLOSED else None
+            return tuple(stage if at == kept else _not_coming(stage) for at, stage in enumerate(ladder))
         if not self._waits_on_medium(tunnel):
             return ladder
         # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.

@@ -78,9 +78,10 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  *
  * @param stage The rung or the step.
  * @param lived Whether its acquisition lived it — false for a rung before the one it stands on.
+ * @param closed Whether its journey is closed: the rung it stopped on will not come.
  * @returns The words.
  */
-function timeWords(stage: Stage, lived: boolean): string {
+function timeWords(stage: Stage, lived: boolean, closed = false): string {
   if (stage.at != null) {
     // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
     // by the day it was added, and a folder set aside by the day he did it.
@@ -89,7 +90,10 @@ function timeWords(stage: Stage, lived: boolean): string {
       ? runningSince(stage.at)
       : stampOf(stage.at);
   }
-  if (stage.state === "pending") return lived ? i18next.t("surfaces.ladder.upcoming") : NO_TIME;
+  // A CLOSED JOURNEY'S STOP — the rung it was on, never reached — will not come either (row 866 (c)).
+  if (stage.state === "pending") {
+    return !lived ? NO_TIME : i18next.t(closed ? "surfaces.ladder.notApplicable" : "surfaces.ladder.upcoming");
+  }
   // A RUNG THE JOURNEY WILL NOT REACH — it closed, or ended, before it — is not applicable, never
   // « à venir » nor a bare mark (row 866 (c)).
   if (stage.state === "skipped") return lived ? i18next.t("surfaces.ladder.notApplicable") : NO_TIME;
@@ -103,12 +107,13 @@ function timeWords(stage: Stage, lived: boolean): string {
  * @param stage The rung or the step.
  * @param name Its name, as the line spells it.
  * @param lived Whether its acquisition lived it; a step always was.
+ * @param closed Whether its journey is closed.
  * @returns The line.
  */
-function stageLine(stage: Stage, name: string, lived = true) {
+function stageLine(stage: Stage, name: string, lived = true, closed = false) {
   return {
     c: name,
-    v: timeWords(stage, lived),
+    v: timeWords(stage, lived, closed),
     pip: STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
@@ -388,7 +393,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
-          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing),
+          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing, own?.closure != null),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [

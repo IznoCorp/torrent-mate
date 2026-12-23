@@ -994,7 +994,7 @@ def test_a_done_tunnel_has_no_card_but_keeps_its_journey(
 def test_a_closed_journey_reads_no_rung_to_come(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, reason: ClosureReason
 ) -> None:
-    """Row 866 (c): closed at its ingest, every rung it never reached is not applicable, none « à venir »."""
+    """Row 866 (c): closed at its ingest, every rung after the one it stopped on is not applicable."""
     acquisitions.add(_acquisition(1, ALICE))
     closed = _tunnel("t-closed", rungs=[], staging_path=None)
     closed.advance(Rung.INGEST, 110)
@@ -1005,11 +1005,12 @@ def test_a_closed_journey_reads_no_rung_to_come(
     found = _ended_journey(reads, closed)
 
     assert card.closure is not None and card.closure.reason is reason
-    assert StageState.PENDING not in {stage.state for stage in found.values()}
+    assert [token for token, stage in found.items() if stage.state is StageState.PENDING] == [LadderRung.ARRIVED]
     for token in (LadderRung.REQUESTED, LadderRung.GRABBED, LadderRung.DOWNLOADING):
         assert found[token].state is StageState.DONE, token
+    # Where it stopped: its card stands there (« 5 sur 8 »); the sheet words it not applicable, never « à venir ».
+    assert found[LadderRung.ARRIVED].state is StageState.PENDING
     for token in (
-        LadderRung.ARRIVED,
         LadderRung.IDENTIFIED,
         LadderRung.SORTED,
         LadderRung.ENRICHED,
