@@ -49,6 +49,7 @@ import pytest
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import _transfer
+from personalscraper.dispatch._types import ExistingCopyUnknown
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -2111,8 +2112,8 @@ class TestResolveExistingOnFilesystem:
         assert result.name == "Movie (2024)"
         assert result.disk == "disk"
 
-    def test_disk_path_does_not_exist_skipped(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
-        """Disk whose mount path is absent is skipped during the scan."""
+    def test_disk_path_does_not_exist_is_unknown(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
+        """A disk whose mount path is absent may hold the medium: the answer is unknown, never new (row 659)."""
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -2132,11 +2133,12 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
-        assert result is None
+        with pytest.raises(ExistingCopyUnknown) as raised:
+            d._resolve_existing_on_filesystem("Movie (2024)", "movie")
+        assert raised.value.disks == ["disk"]
 
-    def test_disk_iterdir_oserror_skipped(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
-        """OSError during disk iterdir is caught and the disk is skipped."""
+    def test_disk_iterdir_oserror_is_unknown(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
+        """A disk whose listing raises may hold the medium: the answer is unknown, never new (row 659)."""
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -2157,10 +2159,10 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        with patch.object(Path, "iterdir", side_effect=OSError("io error")):
-            result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
+        with patch.object(Path, "iterdir", side_effect=OSError("io error")), pytest.raises(ExistingCopyUnknown) as raised:
+            d._resolve_existing_on_filesystem("Movie (2024)", "movie")
 
-        assert result is None  # disk skipped → entry's stale path not found → None
+        assert raised.value.disks == ["disk"]
 
 
 class TestUnreadableDiskIsUnknown:
