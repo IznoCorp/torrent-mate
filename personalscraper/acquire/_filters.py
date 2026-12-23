@@ -868,8 +868,13 @@ def _names_title_word_for_word(release_name: str, release_title: str, known_titl
     lets a release drop or add words, which only the year can then check, so
     without a year a first film (``Invented.Saga``) would name its sequel
     (« Invented Saga 5 ») and the reverse. Every distinct word must be on both
-    sides; an article or a year may be left out (:data:`_ARTICLE_WORDS`, as
-    :func:`_drops_distinct_words` reads them), and the spelling of a word may
+    sides; an article may be left out (:data:`_ARTICLE_WORDS`, as
+    :func:`_drops_distinct_words` reads them). A year-like word is a distinct
+    word (row 861): a known title may leave one out only when the release
+    states that year apart from its title (« Invented Saga (2009) » for ``Invented.Saga.2009``),
+    and the release's parsed title never, or ``Glass.Runner.1982`` would name
+    « Glass Runner 2049 » and ``Glass.Runner.2049.2017`` « Glass Runner ». The
+    spelling of a word may
     differ, glued or split as :func:`_words_cover` reads it (``DAller`` for
     « d'aller »). guessit takes a ``Part.N`` out of the parsed title: the number
     is put back, so ``Invented.Saga.Part.5`` is not « Invented Saga ».
@@ -884,18 +889,39 @@ def _names_title_word_for_word(release_name: str, release_title: str, known_titl
         words are each found in the other.
     """
     release_words = _title_words(release_title)
+    # The only year a known title may leave out: the one the release states apart from its title.
+    stated_year = _stated_years(release_name)
     part = _release_part(release_name)
     if part is not None:
         release_words += ["part", str(part)]
     for title in known_titles:
         wanted_words = _title_words(title)
-        if _covers_distinct(release_words, wanted_words) and _covers_distinct(wanted_words, release_words):
+        if _covers_distinct(release_words, wanted_words, frozenset()) and _covers_distinct(
+            wanted_words, release_words, stated_year
+        ):
             return True
     return False
 
 
-def _covers_distinct(words: Sequence[str], other: Sequence[str]) -> bool:
-    """Tell whether *other* holds every word of *words*, articles and years aside.
+def _stated_years(release_name: str) -> frozenset[str]:
+    """Return the years a release's name states, as words.
+
+    Read from the name rather than from guessit's year: guessit reads
+    ``Glass.Runner.2049.1080p`` as season 20 episode 49, and the name still states
+    2049. A year-like word of the release's own title is among them, harmlessly: a
+    known title's word that the release's title holds is found without being left out.
+
+    Args:
+        release_name: The release's whole name.
+
+    Returns:
+        The year-like words of the name, none when it states none.
+    """
+    return frozenset(word for word in re.split(r"[^0-9A-Za-z]+", release_name) if _YEAR_WORD.fullmatch(word))
+
+
+def _covers_distinct(words: Sequence[str], other: Sequence[str], droppable_years: frozenset[str]) -> bool:
+    """Tell whether *other* holds every word of *words*, articles and the droppable years aside.
 
     The whole words are tried first: an article glued to its neighbour (« n'a »
     released as ``Na``) is found that way, and would be lost once dropped.
@@ -903,23 +929,26 @@ def _covers_distinct(words: Sequence[str], other: Sequence[str]) -> bool:
     Args:
         words: The words that must be found.
         other: The words they are looked for in.
+        droppable_years: The year-like words of *words* that may be left out;
+            any other year-like word is distinct (row 861).
 
     Returns:
         ``True`` when every distinct word of *words* is accounted for in *other*.
     """
-    return _words_cover(words, other) or _words_cover(_distinct_words(words), other)
+    return _words_cover(words, other) or _words_cover(_distinct_words(words, droppable_years), other)
 
 
-def _distinct_words(words: Sequence[str]) -> list[str]:
-    """Drop the words that do not tell one title from another: articles and years.
+def _distinct_words(words: Sequence[str], droppable_years: frozenset[str]) -> list[str]:
+    """Drop the words that do not tell one title from another: articles, and the droppable years.
 
     Args:
         words: Comparable words (:func:`_title_words`).
+        droppable_years: The year-like words that may be dropped too.
 
     Returns:
-        The words that are neither an article nor a year, in order.
+        The words that are neither an article nor a droppable year, in order.
     """
-    return [word for word in words if word not in _ARTICLE_WORDS and not _YEAR_WORD.fullmatch(word)]
+    return [word for word in words if word not in _ARTICLE_WORDS and word not in droppable_years]
 
 
 def _release_part(release_name: str) -> int | None:
