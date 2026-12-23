@@ -77,6 +77,11 @@ disk cleaner, the tunnels' arrivals, the System page, the configuration load war
 `probe_mount`, whose `mount` output is cached for the process. The crash-recovery sweep is the one place that does not
 use it: its roots include the staging folder, which may legitimately live on the system disk.
 
+A disk that is not mounted, or whose root cannot be listed, is never read as a disk without the medium. When the
+existing-copy scan finds the medium on no disk it read and some configured disk could not be read, the dispatch
+files nothing and skips the medium with `step.dispatch.existing_copy_unknown`, naming the disk. The medium stays
+staged until that disk reads again. A copy found on a readable disk is a known answer, whatever the other disks.
+
 ### The probe
 
 One cached `probe_mount(path)` (`core/sqlite/_fs_probe.py`; `indexer/_fs_probe.py` re-exports it) reads `mount` once
