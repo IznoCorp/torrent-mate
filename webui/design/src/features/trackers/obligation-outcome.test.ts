@@ -10,7 +10,7 @@ const RUNNING: Obligation = {
   title: "President Curtis S01E10",
   dispatchedPath: null,
   minimumRatio: 1,
-  requiredRatio: 1.1,
+  requiredRatio: 1.1, seedTimeOnly: false,
   minimumSeedTimeSeconds: 259200,
   observedRatio: null,
   accumulatedSeedTimeSeconds: null,

@@ -16,7 +16,7 @@ const untracked: Download = { ...seeded, tracker: null, crossSeed: null };
 // OWED ON THE SAME HASH, to a tracker the entry's own announce does not name.
 const owed: Obligation = {
   infoHash: untracked.infoHash, sourceTracker: "c411", title: null, dispatchedPath: null, minimumRatio: 1,
-  requiredRatio: 1.1, minimumSeedTimeSeconds: 259200, observedRatio: null, accumulatedSeedTimeSeconds: null,
+  requiredRatio: 1.1, seedTimeOnly: false, minimumSeedTimeSeconds: 259200, observedRatio: null, accumulatedSeedTimeSeconds: null,
   hitAndRunCount: null, addedAt: 1790601605, satisfiedAt: null, satisfiedBy: null, breachedAt: null,
   releasedAt: null, releasedBy: null, crossSeedOf: null,
 };
