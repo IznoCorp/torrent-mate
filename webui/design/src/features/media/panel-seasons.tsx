@@ -25,6 +25,8 @@ import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFrac
 import { actionButton, chip } from "../../ui/variants";
 import { EpisodeLegend } from "./episode-legend";
 import { askForSeason, useAskedInFlight } from "./season-grab";
+import { seasonAskKey } from "./season-ask-key";
+import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
 import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
@@ -136,6 +138,8 @@ function SeasonDetails({
   const ids = follow.ids ?? heldIdentity(follow.title)?.ids ?? undefined;
   const recovery = useAskedSeasons(follow.title, ids).get(season[0]);
   const askedOnce = recovery !== undefined;
+  // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
+  const followKey = followKeyOf({ ids, kind: follow.kind });
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());
   const [num, rawAired, owned] = season;
@@ -244,15 +248,15 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {complete || askedOnce || settling || !takeOffered ? null : (
+      {complete || askedOnce || settling || !takeOffered || followKey === null ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
           data-part="season/grab"
           data-grab-season={`${follow.title}|${num}`}
-          aria-busy={askedInFlight.has(`${follow.title}|${num}`) || undefined}
+          aria-busy={askedInFlight.has(seasonAskKey(followKey, num)) || undefined}
           onClick={() => {
-            void askForSeason(client, follow.title, num);
+            void askForSeason(client, follow.title, num, followKey);
           }}
         >
           {t("panels.follow.grabSeason", { season: num })}

@@ -49,7 +49,8 @@ await import("./verbs");
 
 /** Runs the primary act of a follow that is not waiting to be taken, and lets its promise settle. */
 async function search(): Promise<void> {
-  verbs.get("sheetprim")?.("Lucky|followed");
+  // THE ACT CARRIES THE FOLLOW'S KEY beside the title (served-state P1): it is what the search is addressed by.
+  verbs.get("sheetprim")?.("Lucky|followed", { dataset: { followKey: "tvdb:1" } });
   await vi.advanceTimersByTimeAsync(20);
 }
 

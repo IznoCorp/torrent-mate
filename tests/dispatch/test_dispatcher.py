@@ -49,7 +49,9 @@ import pytest
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import _transfer
+from personalscraper.dispatch._types import ExistingCopyUnknown
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
+from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
@@ -108,6 +110,7 @@ class TestDispatcherInit:
 class TestDispatchMovie:
     """Tests for dispatch_movie."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_movie_dry_run(
         self,
         test_config,
@@ -138,6 +141,7 @@ class TestDispatchMovie:
         assert result.action == "moved"
         assert movie_dir.exists()  # Not moved in dry run
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_no_space_skips(
         self,
         test_config,
@@ -176,6 +180,7 @@ class TestDispatchMovie:
 class TestDispatchTvshow:
     """Tests for dispatch_tvshow."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_tvshow_dry_run(
         self,
         test_config,
@@ -213,6 +218,7 @@ class TestDispatchTvshow:
 class TestProcess:
     """Tests for process() method."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_process_verified_items(
         self,
         test_config,
@@ -1424,6 +1430,7 @@ class TestNtfsPreScan:
 class TestNtfsIllegalAtDispatch:
     """Dispatch-level NTFS-illegal pre-scan — the branch inside dispatch_movie / dispatch_tvshow."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_movie_with_ntfs_illegal_name_skipped_at_dispatch(
         self, test_config, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
@@ -1460,6 +1467,7 @@ class TestNtfsIllegalAtDispatch:
         assert result.action == "skipped"
         assert "NTFS" in (result.reason or "")
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_tvshow_with_ntfs_illegal_name_skipped_at_dispatch(
         self, test_config, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
@@ -1673,6 +1681,7 @@ class TestDispatchExistingItemBranches:
         assert result.action == "merged"
         assert "DRY RUN" in (result.reason or "")
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_tvshow_no_disk_available_skips(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """When no disk accepts the category or has enough space, skip new TV show."""
         from personalscraper.dispatch._tv import dispatch_tvshow
@@ -2110,8 +2119,8 @@ class TestResolveExistingOnFilesystem:
         assert result.name == "Movie (2024)"
         assert result.disk == "disk"
 
-    def test_disk_path_does_not_exist_skipped(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
-        """Disk whose mount path is absent is skipped during the scan."""
+    def test_disk_path_does_not_exist_is_unknown(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
+        """A disk whose mount path is absent may hold the medium: the answer is unknown, never new (row 659)."""
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -2131,11 +2140,12 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
-        assert result is None
+        with pytest.raises(ExistingCopyUnknown) as raised:
+            d._resolve_existing_on_filesystem("Movie (2024)", "movie")
+        assert raised.value.disks == ["disk"]
 
-    def test_disk_iterdir_oserror_skipped(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
-        """OSError during disk iterdir is caught and the disk is skipped."""
+    def test_disk_iterdir_oserror_is_unknown(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
+        """A disk whose listing raises may hold the medium: the answer is unknown, never new (row 659)."""
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -2156,10 +2166,81 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        with patch.object(Path, "iterdir", side_effect=OSError("io error")):
-            result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
+        with (
+            patch.object(Path, "iterdir", side_effect=OSError("io error")),
+            pytest.raises(ExistingCopyUnknown) as raised,
+        ):
+            d._resolve_existing_on_filesystem("Movie (2024)", "movie")
 
-        assert result is None  # disk skipped → entry's stale path not found → None
+        assert raised.value.disks == ["disk"]
+
+
+class TestUnreadableDiskIsUnknown:
+    """A disk that cannot be read is not a disk without the medium (row 659, K-5)."""
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
+    def test_show_on_an_unreadable_disk_waits_instead_of_filing_on_another(
+        self, test_config, mock_settings: MagicMock, tmp_path: Path
+    ) -> None:
+        """The show lives on a disk whose listing raises: it is not filed again elsewhere, it waits with a reason."""
+        disk_a = DiskConfig(id="disk_a", path=tmp_path / "disk_a", categories=["tv_shows"])
+        disk_b = DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["tv_shows"])
+        folder = test_config.category("tv_shows").folder_name
+        in_place = write_id_nfo(disk_a.path / folder / "Silo (2023)", "show")
+        (in_place / "Season 01").mkdir()
+        (in_place / "Season 01" / "Silo S01E01.mkv").write_bytes(b"in place")
+        disk_b.path.mkdir()
+        config = test_config.model_copy(
+            update={
+                "disks": [disk_a, disk_b],
+                "thresholds": test_config.thresholds.model_copy(
+                    update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+                ),
+            }
+        )
+        source = write_id_nfo(tmp_path / "staging" / "Silo (2023)", "show")
+        (source / "Season 01").mkdir()
+        (source / "Season 01" / "Silo S01E02.mkv").write_bytes(b"new")
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(config, mock_settings, idx, event_bus=EventBus())
+
+        def status(cfg: DiskConfig) -> DiskStatus:
+            # disk_b has the most room: the one a medium read as new would go to.
+            return DiskStatus(config=cfg, free_space_gb=500 if cfg.id == "disk_b" else 100, is_mounted=True)
+
+        disk_a.path.chmod(0)
+        try:
+            with patch("personalscraper.dispatch._item.get_disk_status", side_effect=status):
+                result = d.dispatch_tvshow(source, "tv_shows")
+        finally:
+            disk_a.path.chmod(0o700)
+
+        assert result.action == "skipped"
+        assert not (disk_b.path / folder / "Silo (2023)").exists()
+        assert (source / "Season 01" / "Silo S01E02.mkv").read_bytes() == b"new"
+        assert (in_place / "Season 01" / "Silo S01E01.mkv").read_bytes() == b"in place"
+        assert result.step_reason is not None
+        assert result.step_reason.code.value == "step.dispatch.existing_copy_unknown"
+        assert result.step_reason.params["disk"] == "disk_a"
+
+    def test_copy_found_on_a_readable_disk_is_known_whatever_the_unreadable_one(
+        self, test_config, mock_settings: MagicMock, tmp_path: Path
+    ) -> None:
+        """A copy on a readable disk is a known answer: the unreadable disk before it changes nothing."""
+        unmounted = DiskConfig(id="disk_a", path=tmp_path / "disk_a", categories=["tv_shows"])
+        readable = DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["tv_shows"])
+        in_place = tmp_path / "disk_b" / "cat_tv_shows" / "Silo (2023)"
+        in_place.mkdir(parents=True)
+        d = Dispatcher(
+            test_config, mock_settings, MediaIndex(tmp_path / "index.db", event_bus=EventBus()), event_bus=EventBus()
+        )
+        d._disk_configs = [unmounted, readable]
+
+        result = d._resolve_existing_on_filesystem("Silo (2023)", "tvshow")
+
+        assert result is not None
+        assert result.disk == "disk_b"
+        assert result.path == str(in_place)
 
 
 # ---------------------------------------------------------------------------

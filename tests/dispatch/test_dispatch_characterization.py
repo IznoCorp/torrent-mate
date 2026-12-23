@@ -341,7 +341,7 @@ def test_dispatch_movie_new_media_pins_most_free_disk(
     assert _residue(char_disks[1]) == []
 
 
-def test_dispatch_movie_never_picks_a_disk_whose_volume_is_not_mounted(
+def test_dispatch_movie_waits_while_a_disk_volume_is_not_mounted(
     char_config: Config,
     char_db_path: Path,
     char_disks: list[Path],
@@ -349,15 +349,16 @@ def test_dispatch_movie_never_picks_a_disk_whose_volume_is_not_mounted(
     monkeypatch: pytest.MonkeyPatch,
     _rsync_available: None,
 ) -> None:
-    """The most-free disk is skipped when only its folder exists on the system disk (B-687).
+    """A disk whose volume is not mounted is never picked, and the medium waits for it (B-687, row 659).
 
     Disk2 reports the most free space (the system SSD's, in the real defect) but
     its volume is not mounted: no mount point sits at or above its folder but
-    ``/``. Disk3, really mounted, must win and nothing may land in disk2's folder.
+    ``/``. Nothing may land in disk2's folder, and since disk2 may hold the medium,
+    nothing is filed on another disk either: the medium waits, naming disk2.
 
     Design: docs/reference/storage.md#mounted-means-a-mounted-volume
-    Contract: Dispatch never picks a disk whose volume is not mounted, even
-    when it reports the most free space; the mounted disk wins.
+    Contract: Dispatch never picks a disk whose volume is not mounted, and never
+    reads it as a disk without the medium.
 
     Args:
         char_config: Dispatch-wired Config fixture.
@@ -394,9 +395,13 @@ def test_dispatch_movie_never_picks_a_disk_whose_volume_is_not_mounted(
     finally:
         index.close()
 
-    assert result.disk == "disk3"
+    assert result.action == "skipped"
+    assert result.step_reason is not None
+    assert result.step_reason.code is StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN
+    assert result.step_reason.params["disk"] == "disk2"
     movies_folder = char_config.category(CID.MOVIES).folder_name
-    assert not (char_disks[1] / movies_folder / name).exists()
+    assert not any((disk / movies_folder / name).exists() for disk in char_disks)
+    assert (source / "Oppenheimer.mkv").exists()
 
 
 # ---------------------------------------------------------------------------

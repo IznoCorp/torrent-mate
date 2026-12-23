@@ -32,6 +32,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 // undefined, which is what the engine's object literal did in practice.
 import type { Follow, FollowSubject } from "./types";
 import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
+import { followKeyOf } from "../../lib/follow-key";
 import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
@@ -94,6 +95,17 @@ export type FollowFacts = {
   resolveMedium: string | null;
   /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its acquisition's key, else null. */
   closure: string | null;
+  /**
+   * The ids the panel's acts address by (served-state P1): the journey's key of the card a tunnel's act
+   * (Plex, relaunch) acts on, the closed tunnel's own, the follow's key, and the acquisition id of the
+   * card « Récupérer maintenant » takes. Each is the id the cards answering to the subject serve — null
+   * where none is served, or where they serve several (two cards of one title): the act is then not
+   * offered, never found by the title.
+   */
+  journeyId: string | null;
+  closureJourneyId: string | null;
+  followKey: string | null;
+  takeAcquisitionId: string | null;
   /** In the folded « Mis de côté »: kept on the disk until he deletes it or handles it. */
   setAside: boolean;
   /** It has a media sheet — an unidentified release has none. */
@@ -146,6 +158,33 @@ function answeringCards(cards: readonly QueueCard[], subject: string): readonly 
  */
 function oneMediumOf(cards: readonly QueueCard[], subject: string): string | null {
   const served = new Set(answeringCards(cards, subject).map((one) => one.mediaId ?? null));
+  const [only] = served;
+  return served.size === 1 ? only ?? null : null;
+}
+
+/**
+ * The one id a field of the cards answering to a panel's subject serves.
+ *
+ * @param cards The cards of one section the act reads.
+ * @param subject The panel's subject, a title or an acquisition's key.
+ * @param field Which id.
+ * @returns The id every answering card serves; null when none answers, none serves one, or they differ.
+ */
+function oneIdOf(cards: readonly QueueCard[], subject: string, field: "journeyId" | "acquisitionId"): string | null {
+  const served = new Set(answeringCards(cards, subject).map((one) => one[field] ?? null));
+  const [only] = served;
+  return served.size === 1 ? only ?? null : null;
+}
+
+/**
+ * The one medium key the cards answering to a panel's subject serve.
+ *
+ * @param cards The cards of one section the act reads.
+ * @param subject The panel's subject, a title or an acquisition's key.
+ * @returns Their `<provider>:<providerId>`; null when none answers, none names a provider, or they differ.
+ */
+function oneKeyOf(cards: readonly QueueCard[], subject: string): string | null {
+  const served = new Set(answeringCards(cards, subject).map((one) => followKeyOf(one)));
   const [only] = served;
   return served.size === 1 ? only ?? null : null;
 }
@@ -299,6 +338,12 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
     resolveMedium: oneMediumOf(resolvable, subject),
     closure: closed === undefined ? null : acquisitionKey(closed),
+    journeyId: answer ? oneIdOf(todoCards(answer), subject, "journeyId") : null,
+    closureJourneyId: closed?.journeyId ?? null,
+    // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
+    // for a medium nobody follows that waits to be taken, the key its one takeable card serves.
+    followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),
+    takeAcquisitionId: oneIdOf(queue.takeable, subject, "acquisitionId"),
     setAside: setAsideCard !== undefined,
     hasSheet: (follow.ids ?? heldIdentity(title)?.ids) != null,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).

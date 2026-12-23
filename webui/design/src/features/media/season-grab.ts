@@ -21,7 +21,8 @@ import { refusalCode } from "../../lib/refusal";
 import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { followedTitles, panel, toast } from "../../lib/shell-doors";
-import { followKeyOfTitle, followSegment } from "../../lib/follow-key";
+import { followSegment } from "../../lib/follow-key";
+import { seasonAskKey } from "./season-ask-key";
 
 /** What the operation answers, as the contract declares it. */
 type SeasonGrab = {
@@ -50,10 +51,12 @@ type SeasonGrab = {
  * saying « failed » would be a worse one, so the interface says it is held.
  *
  * Args:
- *     title: The medium, as this interface knows it — by TITLE, crossed to its
- *         key (`<provider>:<providerId>`) at the door, which the operation
- *         addresses it by whether or not it is followed (K3-G1).
+ *     title: The medium, for the words said of it.
  *     season: The season number, 1-based.
+ *     key: The medium's key (`<provider>:<providerId>`), which the operation
+ *         addresses it by whether or not it is followed (K3-G1) — the one the
+ *         tapped act carried (served-state P1), null where it carried none: the
+ *         ask is then refused, never found again by the title.
  *     onUnknown: Called when the ask is refused because the show's episode list
  *         is not known, for the surface that words it on the season's row.
  *
@@ -83,15 +86,17 @@ type SeasonGrab = {
  *     client: The cache both surfaces read.
  *     title: The followed medium.
  *     season: The season number, 1-based.
+ *     key: The medium's key, as the act carried it.
  */
 export async function askForSeason(
   client: QueryClient,
   title: string,
   season: number,
+  key: string | null,
 ): Promise<void> {
   // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
   forgetUnknownSeason(client, title, season);
-  const waiting = await grabSeason(title, season, () => markSeasonUnknown(client, title, season));
+  const waiting = await grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
   if (waiting) {
     // A STATUS THAT CANNOT BE READ keeps the mark: the answer said « queued »,
     // and an unread status asserts nothing against it.
@@ -105,7 +110,7 @@ export async function askForSeason(
   panel?.redraw();
 }
 
-/* THE ASKS IN FLIGHT, keyed `title|season`. Module state and not a React ref:
+/* THE ASKS IN FLIGHT, keyed `<follow key>|season`. Module state and not a React ref:
    the same season is reachable from two surfaces, and a guard held by one
    component would not see a press on the other. */
 const inFlight = new Set<string>();
@@ -131,7 +136,7 @@ function announceFlight(): void {
 }
 
 /**
- * The season asks in flight, keyed `title|season`, for a surface drawing acts.
+ * The season asks in flight, keyed by `seasonAskKey`, for a surface drawing acts.
  *
  * Not the store, for `app/message-presence.ts`'s measured reason: a store write
  * re-renders every page, and a node replaced between a press and its click
@@ -150,7 +155,12 @@ export function useAskedInFlight(): ReadonlySet<string> {
   );
 }
 
-export async function grabSeason(title: string, season: number, onUnknown?: () => void): Promise<boolean> {
+export async function grabSeason(
+  title: string,
+  season: number,
+  key: string | null,
+  onUnknown?: () => void,
+): Promise<boolean> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
   // ONE ASK AT A TIME PER SEASON. Two presses with no settle between them sent
@@ -161,16 +171,15 @@ export async function grabSeason(title: string, season: number, onUnknown?: () =
   // answered with silence rather than a refusal, because a refusal would say
   // « occupé » to a legitimate act, which is the clause NE-DOIT-PAS-3 refuses.
   //
-  // KEYED BY TITLE AND SEASON, never by title alone: asking for season 2 while
-  // season 3 is in flight is a different ask and must land.
-  const asked = `${title}|${season}`;
+  // KEYED BY THE MEDIUM'S KEY AND SEASON: asking for season 2 while season 3 is in flight is a different
+  // ask and must land, and two media of one title are two asks.
+  const asked = seasonAskKey(key, season);
   if (inFlight.has(asked)) return false;
   inFlight.add(asked);
   announceFlight();
   try {
-    // THE MEDIUM'S KEY, crossed from the title at the door (K3-G1): a series
-    // nobody follows is addressed the same way, which is what a one-off is.
-    const key = await followKeyOfTitle(title);
+    // THE MEDIUM'S KEY, as the act carried it (K3-G1): a series nobody follows is addressed the same
+    // way, which is what a one-off is.
     if (key === null) throw new Error(`no provider identity names ${title}`);
     const answered = await send<SeasonGrab>(
       "POST",

@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
 const said: string[] = [];
-const verbs = new Map<string, (value: string) => void>();
+const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const refetched: unknown[] = [];
 const HELD_ANSWER = Symbol.for("test-held");
 let refusal: unknown = null;
@@ -37,12 +37,11 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: undefined,
 }));
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
+  registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
 vi.mock("../../lib/queue", () => ({
   queueNow: () => ({ settled: [{ title: "Lucky", ids: {}, plexMatch: null }] }),
   queueKey: () => [],
-  journeyIdOf: async () => "tunnel-lucky",
   journeyAddress: (journeyId: string, verb: string) => `/api/v1/acquisition/journeys/${journeyId}/${verb}`,
 }));
 vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
@@ -57,9 +56,12 @@ const { installPlexVerbs } = await import("./plex-verbs");
 const { installReassignVerb } = await import("./reassign");
 const { installAcquisitionSettingVerbs } = await import("./acquisition-settings");
 
+/** The element a tap lands on: acts carry the ids their card or follow serves beside the verb (served-state P1). */
+const TAPPED = { dataset: { journeyId: "tunnel-lucky", followKey: "tvdb:1" } } as unknown as HTMLElement;
+
 /** Runs a registered verb and lets its detached promise settle. */
 async function run(name: string, value: string): Promise<void> {
-  verbs.get(name)?.(value);
+  verbs.get(name)?.(value, TAPPED);
   await new Promise((settle) => setTimeout(settle, 20));
 }
 

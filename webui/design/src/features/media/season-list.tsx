@@ -17,6 +17,8 @@ import { SeasonOffCatalogue } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
 import { askForSeason, useAskedInFlight } from "./season-grab";
+import { seasonAskKey } from "./season-ask-key";
+import { followKeyOf } from "../../lib/follow-key";
 import { announcedAfter, ownedSeason, type MediaSeasons } from "./queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
@@ -130,6 +132,9 @@ export function SeasonList({
       .flatMap(([, answer]) => answer ?? []).find((one) => one.title === followTitle) ?? { requesters: [] }
     : undefined;
   const takeOffered = seasonTakeOffered(follow, rights);
+  // THE GRAB IS ADDRESSED BY THE MEDIUM'S OWN KEY, the identity the sheet stands on (served-state P1): the
+  // act is not offered where the sheet serves none, and the title two media share finds nothing.
+  const grabKey = followKeyOf({ ids: sheet?.ids, kind: sheet?.kind });
   const eps = sheet?.episodes ?? {};
   // WHICH ROWS EXIST is the SEASONS read's answer; how full each one is, is the
   // sheet's. With ownership still out the rows are drawn from what has landed —
@@ -393,15 +398,15 @@ export function SeasonList({
                 `askForSeason` — so the two surfaces cannot drift apart. */}
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. */}
-            {asked.has(row.n) || settling.has(row.n) ? null : (owns || followed) && takeOffered && !complete && !seasonUpcoming ? (
+            {asked.has(row.n) || settling.has(row.n) ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
               <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
                 data-part="season/grab"
                 data-grab-season={`${followTitle}|${row.n}`}
-                aria-busy={askedInFlight.has(`${followTitle}|${row.n}`) || undefined}
+                aria-busy={askedInFlight.has(seasonAskKey(grabKey, row.n)) || undefined}
                 onClick={() => {
-                  void askForSeason(client, followTitle, row.n);
+                  void askForSeason(client, followTitle, row.n, grabKey);
                 }}
               >
                 {t("panels.follow.grabSeason", { season: row.n })}

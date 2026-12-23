@@ -26,6 +26,7 @@ import { useTriggerOff } from "./queries";
 import { triggerHolds } from "./trigger-wait";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
+import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { type QueueCard } from "../../lib/engine-queue";
 import { useUiState } from "../../lib/store-access";
 import { body, emptyNote, foldedCards, section as sectionClass } from "../../ui/variants";
@@ -89,6 +90,11 @@ export function TodoTab(): ReactElement {
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
+  // A TUNNEL'S ACT CARRIES THE CARD'S OWN JOURNEY beside its verb (served-state P1): the tunnel's key the
+  // card served, never found again by the title two cards share. A CARD NO TUNNEL CARRIES YET (`journeyId`
+  // null) is not offered the act — no title stands in for the key.
+  const onJourney = (card: QueueCard) => ({ [`data-${JOURNEY_ID}`]: carriedId(card.journeyId) });
+  const ofJourney = <Foot,>(card: QueueCard, foot: Foot): Foot[] => (idOffered(card.journeyId) ? [foot] : []);
   // EACH CARD OFFERS WHAT UNBLOCKS IT, by its cause — never by a section.
   const feet = (card: QueueCard) => {
     const cause = causeOf(card);
@@ -96,22 +102,22 @@ export function TodoTab(): ReactElement {
     // pick: such a card offers « Relancer » and no « Résoudre ».
     if (cause === "step")
       return offeredFeet([
-        { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title } },
+        ...ofJourney(card, { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
         { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
     if (cause === "plex" && plexFoundNothing(card.plexMatch))
       return offeredFeet([
-        { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title } },
-        { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title } },
-        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-plex-abandon": card.title } },
+        ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
+        ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
+        ...ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-plex-abandon": card.title, ...onJourney(card) } }),
       ], card, rights);
     // A MATCH TO CONFIRM is answered on the match itself, never by an identity pick.
     if (cause === "plex")
       return offeredFeet([
-        { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title } },
-        { label: t("screens.acquisition.plexCorrectFoot"), attributes: { "data-plex-correct": card.title } },
+        ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
+        ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
       ], card, rights);
     // A CLOSED TUNNEL leads to its sheet; « Marquer comme vu » is in its panel
     // (DECIDED 2), never a « × » on the card.

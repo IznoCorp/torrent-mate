@@ -20,7 +20,7 @@ DESIGN maquette-l18 § 3.0, § 3.4, § 3.5, § 3.9; round 8 Q11, round 9 Q13, ro
 """
 import asyncio
 
-from common import SETTLED, PANEL_IN, ACTED, Journal, follow_segment, open_page, browser_channel, chrome_launch_args
+from common import SETTLED, PANEL_IN, ACTED, Journal, follow_key, follow_segment, open_page, browser_channel, chrome_launch_args
 from playwright.async_api import async_playwright
 
 SHARED = "Kyma, l'onde mystérieuse"
@@ -33,8 +33,10 @@ TOAST = """() => document.querySelector('#toast')?.textContent || ''"""
 ROW_ACTS = """(title) => { const row = [...document.querySelectorAll('#view [data-part="swipe"]')]
   .find((one) => one.querySelector('[data-part="card"]')?.textContent.includes(title));
   return row ? [...row.querySelectorAll('[data-part="swipe/action"]')].map((one) => one.dataset.swipeact) : null; }"""
-TAP_INJECTED = """([attribute, title]) => { const button = document.createElement('button');
-  button.setAttribute(attribute, title); document.querySelector('#view').append(button); button.click(); button.remove(); }"""
+# THE INJECTED ACT CARRIES THE FOLLOW'S KEY beside its verb, as the swipe row's own button does (served-state P1).
+TAP_INJECTED = """([attribute, title, key]) => { const button = document.createElement('button');
+  button.setAttribute(attribute, title); button.setAttribute('data-follow-key', key);
+  document.querySelector('#view').append(button); button.click(); button.remove(); }"""
 FOLLOW = """async (title) => (await (await fetch('/api/v1/acquisition/followed')).json()).find((one) => one.title === title) || null"""
 # The follow is addressed by its medium's key (K3-G1), crossed in Python from the seeds.
 PUT_PAUSE = """async ([who, segment]) => { window.__mocks.setIdentity(who);
@@ -102,7 +104,7 @@ async def main():
         journal.check("2: another's follow offers no swipe act, one's own does",
                       foreign is not None and not foreign and own, f"{OTHERS_SERIES} {foreign}, {OWN_SERIES} {own}")
         await page.evaluate("()=>window.__mocks.setIdentity('see-only')")
-        await page.evaluate(TAP_INJECTED, ["data-remove", OWN_SERIES])
+        await page.evaluate(TAP_INJECTED, ["data-remove", OWN_SERIES, follow_key(OWN_SERIES)])
         await page.wait_for_timeout(ACTED)
         said = await page.evaluate(TOAST)
         journal.check("2: a removal the server refuses says its refusal, never « retiré » first",
@@ -169,7 +171,7 @@ async def main():
         # THE TARGET IS A TEST ACCOUNT, out of the tester's default world: its roster is turned on.
         await page.evaluate("()=>window.__mocks.setTestRoster(true)")
         await sign_in("camille", {"page": "acq", "acqTab": "now", "scen": "loaded"})
-        await panel("reassign", f"card|{MOVED}")
+        await panel("reassign", f"card|{MOVED}|{follow_key(MOVED)}")
         await page.click('#sheet [data-reassign-to$="|household-member-sees-all"]')
         await page.wait_for_timeout(ACTED + SETTLED * 2)
         card = await page.evaluate("(title)=>[...document.querySelectorAll('#view [data-part=\"card\"]')].find((one)=>one.textContent.includes(title))?.textContent || ''", MOVED)

@@ -50,7 +50,7 @@ describe("grabSeason refused", () => {
     refusal = { status: 409, title: "no", detail: "no", code: "acquisition.season_unknown" };
     let reported = 0;
 
-    await grabSeason("Silo", 5, () => {
+    await grabSeason("Silo", 5, "tvdb:1", () => {
       reported += 1;
     });
 
@@ -63,7 +63,7 @@ describe("grabSeason refused", () => {
     refusal = { status: 409, title: "no", detail: "no", code: "follow.ambiguous" };
     let reported = 0;
 
-    await grabSeason("Silo", 5, () => {
+    await grabSeason("Silo", 5, "tvdb:1", () => {
       reported += 1;
     });
 
@@ -80,7 +80,7 @@ describe("the season's row after askForSeason", () => {
     const client = new QueryClient();
     expect(rowNote(client, "Silo", 5)).toBe("");
 
-    await askForSeason(client, "Silo", 5);
+    await askForSeason(client, "Silo", 5, "tvdb:1");
 
     expect(rowNote(client, "Silo", 5)).toBe(i18next.t("refusals.acquisition.season_unknown"));
     expect(rowNote(client, "Silo", 4)).toBe("");
@@ -89,10 +89,10 @@ describe("the season's row after askForSeason", () => {
   it("takes the words down when the season is asked again", async () => {
     refusal = UNKNOWN;
     const client = new QueryClient();
-    await askForSeason(client, "Silo", 5);
+    await askForSeason(client, "Silo", 5, "tvdb:1");
 
     refusal = { status: 409, title: "no", detail: "no", code: "follow.ambiguous" };
-    await askForSeason(client, "Silo", 5);
+    await askForSeason(client, "Silo", 5, "tvdb:1");
 
     expect(rowNote(client, "Silo", 5)).toBe("");
   });

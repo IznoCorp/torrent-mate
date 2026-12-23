@@ -155,7 +155,9 @@ export function onTheWire(card: HeldCard, direct = false): QueueCard {
     journeyId: tunnelled(card) ? journeyIdOf(card.closure != null ? closedKey(key) : key) : null,
     // A folder dropped in the staging area by hand, or a torrent added directly in the download
     // client, was asked for by no acquisition (contract): the server holds no wanted row for it.
-    acquisitionId: card.droppedByHand === true || direct ? null : acquisitionIdOf(key),
+    // THE SEED'S OWN ID, as data, when it carries one (a server's is the wanted row's, whatever the title);
+    // the layer's issue, derived from the acquisition's key, only for a card the seed gave none.
+    acquisitionId: card.droppedByHand === true || direct ? null : card.acquisitionId ?? acquisitionIdOf(key),
     // THE STAGED MEDIUM, once a tunnel carries the card: the layer's staging routes are addressed by
     // the folder's title, so that is the id it serves. The interface reads it off the card and never
     // composes it — a server's is the folder's own opaque id (row 106).
