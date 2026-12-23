@@ -39,7 +39,11 @@ def library_repair_command(
             subscriber-wired bus.
 
     Returns:
-        ``0`` on completion (budget exhausted or queue empty), ``1`` on error.
+        ``0`` on completion (budget exhausted or queue empty), ``1`` on error,
+        :data:`~personalscraper.indexer.commands.scan.INCOMPLETE_EXIT` (``4``) when the
+        drain deferred a row: what it needed could not be read (a disk off its volume, a
+        file that cannot be stat'd), so the work it was asked to do is not done. An
+        all-deferred drain read ``succeeded=0, failed=0`` and exited ``0``.
     """
     import json  # noqa: PLC0415
 
@@ -53,6 +57,7 @@ def library_repair_command(
         IndexerCeremonyError,
         open_indexer_db,
     )
+    from personalscraper.indexer.commands.scan import INCOMPLETE_EXIT  # noqa: PLC0415
     from personalscraper.indexer.repair import drain, repair_processor  # noqa: PLC0415
 
     log.info("indexer.cli.repair", budget_seconds=budget_seconds, dry_run=dry_run)
@@ -111,13 +116,16 @@ def library_repair_command(
                 "processed": stats.processed,
                 "succeeded": stats.succeeded,
                 "failed": stats.failed,
+                # Left pending because what they need could not be read; the next drain
+                # retries them. Without it a drain that could not do its work read 0/0.
+                "deferred": stats.deferred,
                 "budget_exhausted": stats.budget_exhausted,
                 "pending_depth": stats.pending_depth,
                 "tombstones_purged": tombstones_purged,
                 "retention_days": retention_days,
             }
             typer.echo(json.dumps(summary))
-            return 0
+            return INCOMPLETE_EXIT if stats.deferred else 0
     except IndexerCeremonyError:
         return 1
 

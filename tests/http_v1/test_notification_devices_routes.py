@@ -44,6 +44,10 @@ _ALL_TYPES = [
     "account.sign_in",
 ]
 
+#: The types some code sends, the only ones a list of switches serves (row 820): ``acquisition.to_handle`` has no
+#: sender until row 842.
+_OFFERED_TYPES = [one for one in _ALL_TYPES if one != "acquisition.to_handle"]
+
 
 @pytest.fixture(autouse=True)
 def _production(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -253,7 +257,7 @@ class TestReadNotificationPreferences:
         response = v1_client(role="admin").get("/notifications/preferences")
 
         assert response.status_code == 200
-        assert response.json() == {"preferences": [{"type": one, "enabled": True} for one in _ALL_TYPES]}
+        assert response.json() == {"preferences": [{"type": one, "enabled": True} for one in _OFFERED_TYPES]}
 
     def test_a_type_the_accounts_rights_do_not_receive_is_not_listed(
         self, v1_client: Callable[..., TestClient]
@@ -270,13 +274,27 @@ class TestReadNotificationPreferences:
         response = v1_client(role="admin", ceiling=_READ_ONLY).get("/notifications/preferences")
 
         assert response.status_code == 200
-        assert [one["type"] for one in response.json()["preferences"]] == _ALL_TYPES
+        assert [one["type"] for one in response.json()["preferences"]] == _OFFERED_TYPES
 
     def test_refused_without_a_session(self, v1_client: Callable[..., TestClient]) -> None:
         """401 ``auth.required``."""
         response = v1_client(role=None).get("/notifications/preferences")
 
         assert response.status_code == 401
+
+    def test_a_type_no_code_sends_is_not_served_and_its_stored_choice_is_kept(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """``acquisition.to_handle`` has no sender: absent from the list, the choice stored for it untouched."""
+        client = v1_client(role="admin")
+        store = _services(client).app_store.preferences
+        store.set_enabled(_caller_id(client), "acquisition.to_handle", enabled=False, now=1.0)
+
+        listed = [one["type"] for one in client.get("/notifications/preferences").json()["preferences"]]
+
+        assert "acquisition.to_handle" not in listed
+        assert "acquisition.arrived" in listed
+        assert store.enabled(_caller_id(client), "acquisition.to_handle") is False
 
 
 class TestUpdateNotificationPreference:
@@ -316,6 +334,21 @@ class TestUpdateNotificationPreference:
 
         assert response.status_code == 400
         assert response.json()["code"] == "request.invalid"
+
+    def test_a_type_no_code_sends_is_refused_and_its_stored_choice_kept(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """400 ``request.invalid`` naming ``type``: the type is not offered; the choice stored for it stays."""
+        client = v1_client(role="admin")
+        store = _services(client).app_store.preferences
+        store.set_enabled(_caller_id(client), "acquisition.to_handle", enabled=False, now=1.0)
+
+        response = client.put("/notifications/preferences/acquisition.to_handle", json={"enabled": True})
+
+        assert response.status_code == 400
+        assert response.json()["code"] == "request.invalid"
+        assert response.json()["params"] == {"fields": ["type"]}
+        assert store.enabled(_caller_id(client), "acquisition.to_handle") is False
 
     def test_refused_on_a_read_only_instance(self, v1_client: Callable[..., TestClient]) -> None:
         """403 ``instance.read_only``."""

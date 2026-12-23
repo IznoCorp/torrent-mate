@@ -3163,11 +3163,12 @@
         "type": "string"
       },
       "KeptReason": {
-        "description": "Why a medium was kept (operator ruling R2): the first that holds, in this order.",
+        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them: ``seed_owed``,\n``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then\n``failed`` for whatever else kept it.",
         "enum": [
           "seed_owed",
           "disk_unreachable",
-          "failed"
+          "failed",
+          "outside_sandbox"
         ],
         "title": "KeptReason",
         "type": "string"
@@ -3259,7 +3260,7 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.",
         "properties": {
           "outcome": {
             "enum": [
@@ -3285,6 +3286,7 @@
               "seed_owed",
               "disk_unreachable",
               "failed",
+              "outside_sandbox",
               null
             ],
             "type": [
@@ -3892,7 +3894,7 @@
       },
       "MediaSeasons": {
         "additionalProperties": false,
-        "description": "``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts.\n\nAttributes:\n    seasons: The catalogued and held seasons, by number.\n    owned: The held episode numbers, keyed by season number.\n    aired: How many episodes of each season have aired, keyed by season number.",
+        "description": "``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts and the tally.\n\nAttributes:\n    seasons: The catalogued and held seasons, by number.\n    owned: The held episode numbers, keyed by season number.\n    aired: How many episodes of each season have aired, keyed by season number.\n    tally: The show's aired episodes and the held ones among them, or ``None`` when never catalogued.\n    held_aired: How many of each season's aired episodes are held, keyed by season number; ``None``\n        where ``aired`` is.\n    missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.",
         "properties": {
           "aired": {
             "additionalProperties": {
@@ -3906,6 +3908,30 @@
               ]
             },
             "title": "Aired",
+            "type": "object"
+          },
+          "heldAired": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Heldaired",
+            "type": "object"
+          },
+          "missing": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Missing",
             "type": "object"
           },
           "owned": {
@@ -3924,12 +3950,25 @@
             },
             "title": "Seasons",
             "type": "array"
+          },
+          "tally": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShowTallyModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "seasons",
           "owned",
-          "aired"
+          "aired",
+          "tally",
+          "heldAired",
+          "missing"
         ],
         "title": "MediaSeasons",
         "type": "object"
@@ -6179,6 +6218,7 @@
           "plex.pin_expired",
           "media.not_found",
           "media.ambiguous",
+          "media.outside_sandbox",
           "provider.unavailable",
           "library.locked",
           "library.obligations_unreadable",
@@ -6888,7 +6928,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``).",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -8016,6 +8056,26 @@
           "settledBy"
         ],
         "title": "SettledDecisionModel",
+        "type": "object"
+      },
+      "ShowTallyModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ShowTally``: a show's aired episodes and, of those, the held ones.\n\nThe figure the \u00ab Incomplets \u00bb row prints, served by the same ``completeness()``.\n\nAttributes:\n    aired: The episodes aired (specials excluded).\n    owned: Of those, the episodes held.",
+        "properties": {
+          "aired": {
+            "title": "Aired",
+            "type": "integer"
+          },
+          "owned": {
+            "title": "Owned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aired",
+          "owned"
+        ],
+        "title": "ShowTallyModel",
         "type": "object"
       },
       "SignInBody": {

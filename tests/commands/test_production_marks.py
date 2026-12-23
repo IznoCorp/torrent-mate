@@ -248,14 +248,14 @@ class TestSeedUnderProduction:
         assert client.items[_FILED_SEED_PURE].name not in result.output
 
 
-def test_a_sandbox_still_marks_seed_pure(test_config: Config) -> None:
-    """The preprod's and dev's ``seed`` behave as before."""
+def test_a_sandbox_marks_seed_only_the_tag_its_own_triage_skips(test_config: Config) -> None:
+    """The preprod's and dev's ``seed mark`` writes ``seed-only``: their triage never reads ``seed-pure``."""
     client = _TagsOnlyClient()
 
     result = _run(["seed", "mark", _PREPROD], test_config, SCOPED_TORRENT_CONFIG, client)
 
     assert result.exit_code == 0, result.output
-    assert client.added == [(_PREPROD, [SEED_PURE])]
+    assert client.added == [(_PREPROD, [SEED_ONLY])]
 
 
 @pytest.mark.parametrize("verb", ["mark", "unmark"])

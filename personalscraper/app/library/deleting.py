@@ -59,7 +59,7 @@ from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import RUN_UID_ENV
 from personalscraper.conf.environment import StoreName, is_sandboxed, store_path
-from personalscraper.conf.sandbox_guard import SandboxGuardError
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.listed_absent import listed_absent
@@ -811,6 +811,37 @@ class LibraryDeletion:
         )
         return replace(report, copies=copies, plex=plex)
 
+    def _judged_in_sandbox(self, plan: _DeletionPlan, provider: Provider) -> tuple[int, int]:
+        """Judge every folder of a medium against a sandbox's roots before any of them is removed (row 718).
+
+        A medium with one folder outside the roots keeps them all: none is removed before the guard refuses
+        the other. A no-op in prod. Only the guard's refusal counts as one: an ``OSError`` while a folder's
+        real path is read is no pass either, and keeps the medium as failed.
+
+        Args:
+            plan: What the medium's deletion touches.
+            provider: The provider the medium is named at, for the log.
+
+        Returns:
+            ``(refused, failed)``: the folders the guard refused, and the folders that could not be judged
+            (every folder of the medium when one could not). ``(0, 0)`` lets the removal go.
+        """
+        if not is_sandboxed():
+            return 0, 0
+        refused = 0
+        for _root, directory in plan.targets:
+            try:
+                if self._config is None:
+                    raise SandboxGuardError(f"cannot delete {directory}: a sandbox needs the config to know its roots")
+                assert_within_sandbox(self._config, directory)
+            except SandboxGuardError as exc:
+                log.warning("app.library.delete_preprod_refused", provider=provider.value, error=str(exc))
+                refused += 1
+            except OSError as exc:
+                log.warning("app.library.delete_sandbox_unjudged", provider=provider.value, error=str(exc))
+                return 0, len(plan.targets)
+        return refused, 0
+
     def _delete_one(
         self, actor: Actor, plan: _DeletionPlan, permit: _Decided, *, run_uid: str | None = None
     ) -> _Deleted:
@@ -846,7 +877,9 @@ class LibraryDeletion:
         folders: list[Path] = []
         removed: list[Path] = []
         owed: list[int | None] = []
-        for root, directory in plan.targets:
+        refused, judged = self._judged_in_sandbox(plan, provider)
+        failed += judged
+        for root, directory in plan.targets if refused + judged == 0 else ():
             try:
                 result = delete_media_folder(
                     directory,
@@ -859,6 +892,8 @@ class LibraryDeletion:
                     config=self._config,
                 )
             except SandboxGuardError as exc:
+                # Every folder passed the guard above: a refusal now (a link moved between the two) follows the
+                # removal of the folders before it, so it is a failure of the medium, never « nothing tried ».
                 log.warning("app.library.delete_preprod_refused", item_id=plan.item_id, error=str(exc))
                 failed += 1
                 continue
@@ -880,7 +915,7 @@ class LibraryDeletion:
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
-        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable == 0:
+        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable + refused == 0:
             try:
                 if isinstance(plan, _CopyPlan):
                     rows = forget_copy_files(
@@ -923,6 +958,7 @@ class LibraryDeletion:
             folders_vetoed=vetoed,
             folders_failed=failed,
             folders_unreachable=unreachable,
+            folders_refused=refused,
             rows_removed=rows,
         )
         return _Deleted(
@@ -936,6 +972,7 @@ class LibraryDeletion:
                 rows_removed=rows,
                 plex=PlexOutcome.NOT_NEEDED,
                 owed_until=owed_until,
+                folders_refused=refused,
             ),
             tuple(folders),
             tuple(removed),

@@ -38,7 +38,8 @@
   },
   "media": {
     "not_found": "Aucun média ne répond à cet identifiant de fournisseur.",
-    "ambiguous": "Plusieurs lignes ou dossiers de la médiathèque portent cet identifiant de fournisseur : réglez le doublon avant de supprimer ; rien n'a été supprimé."
+    "ambiguous": "Plusieurs lignes ou dossiers de la médiathèque portent cet identifiant de fournisseur : réglez le doublon avant de supprimer ; rien n'a été supprimé.",
+    "outside_sandbox": "Re-scrape refusé : les dossiers de ce média sont hors des dossiers de cet environnement ; rien n'a été demandé."
   },
   "acquisition": {
     "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",

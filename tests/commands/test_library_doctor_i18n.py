@@ -95,10 +95,15 @@ def _merkle(*, result: object = None, raises: Exception | None = None) -> Callab
     return run
 
 
-def _phantom(*, result: object = None, raises: Exception | None = None) -> Callable[[], CheckResult]:
+def _phantom(
+    *, result: list[int] | None = None, unverified: list[str] | None = None, raises: Exception | None = None
+) -> Callable[[], CheckResult]:
     def run() -> CheckResult:
-        target = "personalscraper.indexer.reconcile.detect_path_missing"
-        with patch(target, return_value=result, side_effect=raises):
+        from personalscraper.indexer.reconcile import PathMissingScan  # noqa: PLC0415
+
+        target = "personalscraper.indexer.reconcile.scan_path_missing"
+        scan = PathMissingScan(missing=result or [], unverified_disks=unverified or [])
+        with patch(target, return_value=scan, side_effect=raises):
             return doctor._check_phantom_paths(_memory())
 
     return run

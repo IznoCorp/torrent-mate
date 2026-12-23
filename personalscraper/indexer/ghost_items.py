@@ -40,8 +40,10 @@ import os
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.repos.item_repo import dispatch_path_key
 from personalscraper.indexer.schema import DiskRow
@@ -177,27 +179,50 @@ def _has_live_files(conn: sqlite3.Connection, item_id: int, disk: DiskRow, dispa
     """
     if conn.execute(_LIVE_FILES_SQL, (item_id, item_id)).fetchone()[0]:
         return True
-    root = str(disk.mount_path).rstrip("/") + "/"
+    return unlinked_live_files_under(conn, disk.id, str(disk.mount_path), dispatch_path)
+
+
+def unlinked_live_files_under(conn: sqlite3.Connection, disk_id: int, mount_path: str, dispatch_path: str) -> bool:
+    """Return whether a live file linked to no release lies in the folder *dispatch_path* or under it.
+
+    The release linker has not run on such a file yet, so no release names its item; the
+    file is the item's all the same. The ghost pass and the phantom-row removal both ask
+    it, so « does this item hold a live file » has one answer (IX-8).
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: The disk holding the folder.
+        mount_path: That disk's mount path.
+        dispatch_path: The item's folder, under *mount_path*.
+
+    Returns:
+        ``True`` when at least one such file has no tombstone.
+    """
+    root = mount_path.rstrip("/") + "/"
     folder_key = dispatch_path_key(dispatch_path[len(root) :])
     conn.create_function("ghost_path_key", 1, dispatch_path_key, deterministic=True)
     row = conn.execute(
-        _UNLINKED_LIVE_FILES_SQL, (disk.id, folder_key, len(folder_key) + 1, folder_key + "/")
+        _UNLINKED_LIVE_FILES_SQL, (disk_id, folder_key, len(folder_key) + 1, folder_key + "/")
     ).fetchone()
     return bool(row[0])
 
 
-def _folder_gone(path: str) -> bool:
+def _folder_gone(path: str, mount: str) -> bool:
     """Return whether the folder at *path* is gone.
 
     ``os.path.exists`` answers ``False`` on any ``OSError`` — an I/O error or a
-    permission refused on a live folder would read as gone. Only
-    ``FileNotFoundError`` says so.
+    permission refused on a live folder would read as gone. A stat answering « no such
+    file » is not proof either: a ghost entry its parent still lists answers it too. The
+    folder is gone only when its parent lists without it
+    (:func:`~personalscraper.core.listed_absent.listed_absent`), the rule the scoped
+    refresh, the reconcile and the rename detection read too (IX-6).
 
     Args:
         path: The item's ``dispatch_path``.
+        mount: The disk's mount path, above which nothing is listed.
 
     Returns:
-        ``True`` when nothing is at *path*.
+        ``True`` when the folder's parent lists without it.
 
     Raises:
         OSError: When the folder cannot be examined (anything but not found).
@@ -205,7 +230,7 @@ def _folder_gone(path: str) -> bool:
     try:
         os.stat(path)
     except FileNotFoundError:
-        return True
+        return listed_absent(Path(path), Path(mount))
     return False
 
 
@@ -283,7 +308,7 @@ def _judge(conn: sqlite3.Connection, disk: DiskRow, dispatch_path: str, item_id:
     Raises:
         OSError: When the folder cannot be examined.
     """
-    if not _folder_gone(dispatch_path):
+    if not _folder_gone(dispatch_path, str(disk.mount_path)):
         return None
     if _has_live_files(conn, item_id, disk, dispatch_path):
         return "live_files"

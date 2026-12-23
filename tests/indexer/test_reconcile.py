@@ -14,8 +14,11 @@ import sqlite3
 import time
 from pathlib import Path
 
+import pytest
+
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations, open_db
+from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.reconcile import (
     detect_dispatch_path_missing,
     detect_enrich_stale,
@@ -27,6 +30,19 @@ from personalscraper.indexer.reconcile import (
 )
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
+
+
+@pytest.fixture
+def disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand a ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    ``detect_path_missing`` reads a disk's paths only once ``verify_disk_mounted`` says
+    the volume is there (X-1); a ``tmp_path`` folder has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -320,6 +336,7 @@ class TestItemsWithoutFiles:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("disk_verified")
 class TestPathMissing:
     """Detector returns path.id values whose absolute path is gone from disk.
 
@@ -458,7 +475,12 @@ class TestReconcileOrchestrator:
         assert report.enqueued_repairs == 0
 
     def test_findings_enqueue_repairs(self, tmp_path: Path) -> None:
-        """``enqueue_repairs=True`` populates repair_queue with one row per finding."""
+        """Findings no repair treats are reported, never enqueued (X-7).
+
+        An orphan item and a season-count drift have no treatment in
+        ``repair_processor``: enqueued, they were drained « succeeded » having done
+        nothing, and a pending one blocked the ghost pass. They stay report counts.
+        """
         conn = _make_db(tmp_path)
         # Seed one orphan item and one season-count drift.
         item_id = _seed_item(conn, kind="show")  # no files → items_without_files
@@ -467,15 +489,12 @@ class TestReconcileOrchestrator:
         report = reconcile(conn, enqueue_repairs=True)
         assert season_id in report.season_count_drift
         assert item_id in report.items_without_files
-        assert report.enqueued_repairs >= 2
+        assert report.enqueued_repairs == 0
 
-        rows = conn.execute(
-            "SELECT scope, scope_id, reason FROM repair_queue WHERE status='pending' ORDER BY id"
-        ).fetchall()
-        scopes = {(r[0], r[1]) for r in rows}
-        assert ("item", item_id) in scopes
-        assert ("release", season_id) in scopes  # season uses release scope per design
+        rows = conn.execute("SELECT scope, scope_id, reason FROM repair_queue").fetchall()
+        assert rows == []
 
+    @pytest.mark.usefixtures("disk_verified")
     def test_re_run_is_dedup_safe(self, tmp_path: Path) -> None:
         """Two successive enqueue runs with the same findings produce the same row count.
 
@@ -485,7 +504,8 @@ class TestReconcileOrchestrator:
         the second run should report ``0`` net new rows.
         """
         conn = _make_db(tmp_path)
-        item_id = _seed_item(conn)  # orphan item
+        disk_id = _seed_disk(conn, mount_path=str(tmp_path))
+        path_id = _seed_path(conn, disk_id, "category/Gone Show")  # a treated finding
 
         first = reconcile(conn, enqueue_repairs=True)
         assert first.enqueued_repairs >= 1
@@ -494,8 +514,8 @@ class TestReconcileOrchestrator:
         assert second.enqueued_repairs == 0
 
         rows = conn.execute(
-            "SELECT COUNT(*) FROM repair_queue WHERE status='pending' AND scope='item' AND scope_id=?",
-            (item_id,),
+            "SELECT COUNT(*) FROM repair_queue WHERE status='pending' AND scope='path' AND scope_id=?",
+            (path_id,),
         ).fetchone()
         assert rows[0] == 1
 
@@ -521,12 +541,14 @@ class TestReconcileOrchestrator:
         # Item-only finding skipped:
         assert report.items_without_files == []
 
+    @pytest.mark.usefixtures("disk_verified")
     def test_payload_carries_detector_label(self, tmp_path: Path) -> None:
         """Each enqueued repair row's payload_json names the detector that fired."""
         conn = _make_db(tmp_path)
-        _seed_item(conn)
-        reconcile(conn, scopes=["item"], enqueue_repairs=True)
-        rows = conn.execute("SELECT payload_json FROM repair_queue WHERE reason = 'reconcile.item.no_files'").fetchall()
+        disk_id = _seed_disk(conn, mount_path=str(tmp_path))
+        _seed_path(conn, disk_id, "category/Gone Show")
+        reconcile(conn, scopes=["path_missing"], enqueue_repairs=True)
+        rows = conn.execute("SELECT payload_json FROM repair_queue WHERE reason = 'reconcile.path.missing'").fetchall()
         assert len(rows) == 1
         payload = json.loads(rows[0][0])
-        assert payload.get("detector") == "item"
+        assert payload.get("detector") == "path_missing"

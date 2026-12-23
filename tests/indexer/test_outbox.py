@@ -1018,13 +1018,12 @@ def test_drain_defer_with_nonexistent_disk_marks_row_failed(conn: sqlite3.Connec
     assert r["status"] == "failed", f"Expected 'failed', got {r['status']!r}"
 
 
-def test_drain_move_with_none_size_bytes_marks_row_done(conn: sqlite3.Connection) -> None:
-    """drain() marks a 'move' row 'done' when size_bytes/mtime_ns are None.
+def test_drain_move_with_none_size_bytes_marks_row_failed(conn: sqlite3.Connection) -> None:
+    """drain() marks a 'move' row 'failed' when size_bytes/mtime_ns are None.
 
-    Bug 2: _apply_move previously called int(payload["size_bytes"]) which
-    raised TypeError on None, causing the row to be marked 'failed'.  After
-    the fix, missing size_bytes/mtime_ns skip the media_file UPSERT and return
-    normally; the caller marks the row 'done'.  Next scan reconciles.
+    Its apply cannot write the file row, and it used to return normally so the row went
+    'done' having written nothing — a treatment that did nothing (the X-7 family). The
+    row now fails and stays counted until a completed walk of its disk retires it.
     """
     disk_id = _insert_disk(conn)
     rel_path = "movies/NullFields (2021)"
@@ -1047,14 +1046,13 @@ def test_drain_move_with_none_size_bytes_marks_row_done(conn: sqlite3.Connection
 
     stats = drain(conn, _make_config())
 
-    # Row must be 'done', not 'failed'.
-    assert stats.applied == 1
-    assert stats.failed == 0
+    assert stats.applied == 0
+    assert stats.failed == 1
 
     conn.row_factory = sqlite3.Row
     r = conn.execute("SELECT status FROM index_outbox WHERE id = ?", (row_id,)).fetchone()
     assert r is not None
-    assert r["status"] == "done", f"Expected 'done', got {r['status']!r}"
+    assert r["status"] == "failed", f"Expected 'failed', got {r['status']!r}"
 
     # No media_file row should have been created (size_bytes was None).
     mf = conn.execute("SELECT id FROM media_file WHERE filename = 'nullfields.mkv'").fetchone()

@@ -72,16 +72,19 @@ def _apply_move(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
 
     Idempotent: replaying with the same payload produces the same row.
 
-    ``size_bytes`` and ``mtime_ns`` are best-effort: if either is absent/None,
-    the media_file UPSERT is skipped and the caller still marks the row
-    ``'done'``.  The next scan reconciles the missing file row via the
-    dir-mtime walk (DESIGN §17.1).
+    A move this function cannot write (a field missing, ``size_bytes`` or ``mtime_ns``
+    absent) raises, so the drain marks the row ``failed``: it used to return and the row
+    went ``done`` having written nothing — a treatment that did nothing, the X-7 family.
+    The one producer of such rows (the dispatch's folder publish) is gone; a failed row
+    stays counted by ``library-doctor`` until a completed walk of its disk retires it.
 
     Args:
         conn: Open SQLite connection.
         payload: Parsed JSON payload with keys:
             ``disk_id``, ``dst_rel_path``, ``filename``, ``size_bytes``, ``mtime_ns``.
-            ``size_bytes`` and ``mtime_ns`` may be ``None`` (best-effort).
+
+    Raises:
+        ValueError: The payload lacks a field the write needs.
     """
     disk_id_raw = payload.get("disk_id")
     dst_rel_path_raw = payload.get("dst_rel_path")
@@ -95,27 +98,22 @@ def _apply_move(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
         return
 
     # disk_id, dst_rel_path, filename are required for any meaningful update.
-    if disk_id_raw is None or dst_rel_path_raw is None or filename_raw is None:
+    if (
+        disk_id_raw is None
+        or dst_rel_path_raw is None
+        or filename_raw is None
+        or size_bytes_raw is None
+        or mtime_ns_raw is None
+    ):
         log.warning(
             "indexer.outbox.move.fields_missing",
             disk_id=disk_id_raw,
             dst_rel_path=dst_rel_path_raw,
             filename=filename_raw,
+            size_bytes=size_bytes_raw,
+            mtime_ns=mtime_ns_raw,
         )
-        return
-
-    # size_bytes / mtime_ns are best-effort; if missing, defer file-row
-    # materialisation to the next scan (DESIGN §17.1: silent miss reconciled
-    # by walk).  The row is still marked 'done' by the caller.
-    if size_bytes_raw is None or mtime_ns_raw is None:
-        log.info(
-            "indexer.outbox.move.fields_missing",
-            disk_id=disk_id_raw,
-            dst_rel_path=dst_rel_path_raw,
-            filename=filename_raw,
-            reason="size_bytes_or_mtime_ns_none",
-        )
-        return
+        raise ValueError("move row lacks a field its write needs; nothing written")
 
     disk_id: int = int(disk_id_raw)
     dst_rel_path: str = str(dst_rel_path_raw)

@@ -64,8 +64,6 @@ from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_METADATA_REFRESH,
 )
-from personalscraper.indexer.outbox._disk import disk_id_for_path
-from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -294,6 +292,37 @@ def _supersedes_payload(spec: DispatchSpec, source: Path, dest: Path) -> bool:
     if spec.existing_action == "replaced":
         return True
     return _classify_merge_impact(source, dest) == "overwrite"
+
+
+def _adds_media(spec: DispatchSpec, source: Path, dest: Path, held: frozenset[EpisodeKey] = frozenset()) -> bool:
+    """Tell whether filing ``source`` over ``dest`` puts in the library media it did not hold (row 820).
+
+    A replace (a movie) puts back the film already filed: nothing arrives. A merge adds an episode
+    when the staged show carries one its folder in the library does not; a merge of episodes already
+    there (a re-dispatch, an upgrade) or of sidecars alone adds nothing. The episodes a later choice
+    holds (``held``) are set aside before the merge and never filed by it: they are not counted.
+    Read before the intent row and the transfer.
+
+    Args:
+        spec: The family being dispatched.
+        source: Staging directory (the new version).
+        dest: Existing on-disk directory.
+        held: The staged episodes a later choice holds, which the merge leaves out (``kept_newer``).
+
+    Returns:
+        True when the filing brings at least one episode the library did not hold; True too when a
+        folder cannot be read or parsed: the reading never raises into the filing, and an arrival is not
+        silenced on a guess.
+    """
+    if spec.existing_action == "replaced":
+        return False
+    try:
+        return bool(set(_episodes_of(source)) - held - set(_episodes_of(dest)))
+    except Exception as exc:
+        # Any fault, not only an unreadable folder: the library folder may hold names nothing parses,
+        # and this reading must never stand between the filing and its transfer.
+        log.warning("dispatch.adds_media_unread", item=source.name, error=str(exc), error_type=type(exc).__name__)
+        return True
 
 
 def _is_library_content(rel: Path) -> bool:
@@ -959,6 +988,8 @@ def _dispatch_item_holding(
     )
 
     result = DispatchResult(source=src)
+    # A medium moved new adds itself; a supersede says below what it adds (row 820).
+    adds_media = True
 
     if spec.media_type != "movie" and not dispatcher.dry_run:
         # Episodes set aside for a merge that never began go back first, whatever this dispatch then does.
@@ -1103,6 +1134,9 @@ def _dispatch_item_holding(
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
         acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
+        # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
+        # nothing new stands between the intent and the transfer; the reading never raises.
+        adds_media = _adds_media(spec, src, dest, kept_newer)
         # §7 / row 645 — the intent row BEFORE the destructive call: a stop mid-transfer leaves it open,
         # the trace of an act begun. The act's own row (below), or a row saying it destroyed nothing, closes it.
         journal = dispatcher._destruction
@@ -1232,58 +1266,12 @@ def _dispatch_item_holding(
             )
         )
 
-    # Best-effort outbox publish for the indexer (DESIGN §9.1).
-    if result.action in (spec.existing_action, "moved") and result.destination is not None:
-        _db_path = dispatcher.config.indexer.db_path
-        assert _db_path is not None, "indexer.db_path must be resolved"
-        resolved = disk_id_for_path(result.destination, _db_path)
-        if resolved is not None:
-            disk_id, rel_path = resolved
-            # ``size_bytes`` / ``mtime_ns`` are deliberately NULL, and that is the
-            # whole contract on this branch. ``result.destination`` is the media
-            # FOLDER, while the move op keys a ``media_file`` row on
-            # ``(dst_rel_path, filename)`` — a FILE (indexer-json-shapes.md
-            # documents ``"Inception (2010).mkv"``). Publishing metrics for a
-            # directory makes ``_apply_move`` materialise a row at
-            # ``<folder>/<folder>``: a path that has never existed, carrying the
-            # folder's entire recursive size.
-            #
-            # This IS what the original write-through published; a later refactor
-            # filled the two fields from ``_transfer.dir_stats`` and, by doing so,
-            # flipped ``_apply_move`` from its best-effort skip to an insert. The
-            # cost was 46 phantom rows in production, one per dispatched folder,
-            # double-counting 973 GiB across the analytics totals, the top-largest
-            # ranking and /index/health. Nothing retired them: ``miss_strikes`` is
-            # only raised by a ``full`` scan, and none is scheduled — and even a
-            # full scan could not win, because the ON CONFLICT clause clears
-            # ``deleted_at`` and resets the strikes on the next dispatch.
-            #
-            # The row still ships, and the drain still records its ``scan_event``:
-            # ``_apply_move`` RETURNS on the skip rather than raising, so the event
-            # is written exactly as on a full apply. (That event is inert for the
-            # quick-mode paranoia branch, which reads the payload's path as a FILE
-            # and so looks the row up under a key nothing ever wrote — as true
-            # before this change as after it.)
-            #
-            # The FILES are indexed by the post-dispatch incremental scan. That
-            # scan is the mechanism which was doing this work all along, but it is
-            # NOT unconditional: ``--no-post-maintenance``, the
-            # ``post_dispatch_maintenance`` toggle and a scan that simply fails all
-            # skip it. What the publish contributed in those cases was never a real
-            # file — one row for a path that does not exist.
-            publish_event(
-                disk_id,
-                op="move",
-                payload={
-                    "src_rel_path": "",
-                    "dst_rel_path": rel_path,
-                    "filename": result.destination.name,
-                    "size_bytes": None,
-                    "mtime_ns": None,
-                },
-                db_path=_db_path,
-                source="dispatch",
-            )
+    # No outbox row for the indexer here. The ``move`` op keys a ``media_file`` row — a
+    # FILE — while a dispatch hands a FOLDER: filled with the folder's sizes it
+    # materialised 46 phantom rows in production, and published without them its apply
+    # wrote nothing and the row was marked done (a treatment that did nothing, the X-7
+    # family). The dispatched FILES are indexed by the post-dispatch incremental scan.
+    # A folder's deletion keeps its own ``move`` row (indexer/deletion.py).
 
     # Bus emit — only on real completed transfers. Dry-run is excluded because
     # the catalog defines ItemDispatched as the record of completed transfers;
@@ -1316,6 +1304,7 @@ def _dispatch_item_holding(
                 # Which medium, by provider id: the destination's NFO
                 # first (what the index will see), the staging source's second.
                 media_ref=media_ref_from_nfo(spec.media_type, result.destination, src),
+                adds_media=adds_media,
             ),
         )
 

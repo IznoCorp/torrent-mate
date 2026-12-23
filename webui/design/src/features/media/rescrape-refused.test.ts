@@ -1,0 +1,72 @@
+// A rescrape the server refuses for a reason of its own is said with that reason (row 718).
+//
+// WHAT MAKES THIS NON-VACUOUS. The verb is the one the tap registry holds; the layer is made to refuse as the
+// server does — a problem carrying the code `media.outside_sandbox` — and what the toast is handed is read. Before
+// row 718 every refusal read the verb's generic « n'a pas abouti »: the first case goes red on it. A refusal with
+// no code the interface words keeps the verb's own sentence (the second case).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
+
+const world = vi.hoisted(() => ({
+  verbs: new Map<string, (subject: string) => void>(),
+  said: [] as string[],
+  refusal: null as unknown,
+}));
+
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (subject: string) => void) => world.verbs.set(name, act),
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: { show: ({ message }: { message: string }) => world.said.push(message) },
+  panel: { redraw: () => undefined }, screens: undefined,
+}));
+vi.mock("../../app/popover-host", () => ({ popover: undefined }));
+vi.mock("./popover-episode", () => ({ episodeSaying: () => null }));
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol("held"),
+  send: async () => {
+    throw world.refusal;
+  },
+}));
+vi.mock("../../lib/held-identity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
+  heldIdentity: () => ({ title: TITLE, ids: { tmdb: "9101" }, kind: "movie" }),
+}));
+
+const TITLE = "Invented Film (2031)";
+const { installMediaVerbs } = await import("./media-verbs");
+installMediaVerbs({ refetchQueries: async () => undefined } as never);
+
+/** Taps « Re-scraper les métadonnées » and lets the refused ask settle. */
+async function rescrape(): Promise<void> {
+  world.verbs.get("rescrape")?.(TITLE);
+  await new Promise((settled) => setTimeout(settled, 0));
+}
+
+beforeEach(async () => {
+  world.said.length = 0;
+  await i18next.changeLanguage("fr");
+});
+
+describe("a refused rescrape", () => {
+  it("says a medium outside this environment's folders in its own words", async () => {
+    world.refusal = {
+      status: 403, title: "Forbidden", detail: "outside", code: "media.outside_sandbox",
+      params: { provider: "tmdb", providerId: "9101" },
+    };
+    await rescrape();
+    expect(world.said).toEqual([i18next.t("refusals.media.outside_sandbox")]);
+  });
+
+  it("keeps the verb's own sentence for a refusal that carries no code", async () => {
+    world.refusal = new Error("network down");
+    await rescrape();
+    expect(world.said).toEqual([i18next.t("verbs.media.rescrapeRefused", { title: TITLE })]);
+  });
+
+  it("keeps the verb's own sentence for a coded refusal the interface has no words for", async () => {
+    world.refusal = { status: 403, title: "Forbidden", detail: "unworded", code: "media.invented_refusal", params: {} };
+    await rescrape();
+    expect(world.said).toEqual([i18next.t("verbs.media.rescrapeRefused", { title: TITLE })]);
+  });
+});

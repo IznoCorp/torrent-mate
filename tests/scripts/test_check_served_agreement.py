@@ -1238,3 +1238,79 @@ def test_counter_without_a_catalogue_the_ceiling_is_capped_by_the_aired_count(
     world.put("/api/v1/library/incomplete", incomplete_of(4))
     _code, out = world.run(capsys)
     assert any("(at most owned among aired) = 3" in line for line in _incomplete_lines(out, "counter")), out
+
+
+def test_the_served_tally_of_scattered_aired_numbers_agrees_with_the_incomplete_row(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Row 801's shape: 27 aired numbers scattered between 1 and 98, held 1..41, read 0 disagreements.
+
+    The seasons read serves the tally the incomplete list prints (13 of 27); the meter rebuilds the server's
+    intersection from the catalogue and finds the two equal.
+    """
+    low = [1, 3, 5, 7, 9, 12, 15, 19, 22, 26, 30, 33, 40]
+    high = [44, 47, 50, 53, 57, 60, 64, 68, 71, 75, 80, 86, 91, 98]
+    world = World()
+    world.put("/api/v1/acquisition/followed", [])
+    catalogue(world, {1: [(number, PAST) for number in low + high] + [(2, FUTURE)]})
+    world.put(
+        "/api/v1/media/tvdb/100/seasons",
+        {
+            "seasons": [{"number": 1, "episodes": 28, "offCatalogue": []}],
+            "owned": {"1": list(range(1, 42))},
+            "aired": {"1": 27},
+            "tally": {"aired": 27, "owned": 13},
+            "heldAired": {"1": 13},
+            "missing": {"1": high},
+        },
+    )
+    membership = dict(world.routes["/api/v1/library/membership?tvdb:100"], incomplete=True)
+    world.put("/api/v1/library/membership?tvdb:100", membership)
+    world.put(
+        "/api/v1/library/incomplete",
+        [
+            {
+                "title": "Silo",
+                "owned": 13,
+                "aired": 27,
+                "ids": {"tvdb": 100},
+                "kind": "show",
+                "category": "tv_shows",
+                "year": 2023,
+            }
+        ],
+    )
+    code, out = world.run(capsys)
+    assert not [line for line in out.splitlines() if line.startswith("[")], out
+    assert code == 0, out
+
+
+def test_a_served_tally_that_differs_from_the_incomplete_row_is_a_counter(capsys: pytest.CaptureFixture[str]) -> None:
+    """With the seasons read serving its tally, one rule counts both: a difference is a ``counter``, not ``owned-rule``.
+
+    The meter still reports a real difference: never 0 by construction.
+    """
+    world = World()
+    world.put("/api/v1/acquisition/followed", [])
+    world.put(
+        "/api/v1/media/tvdb/100/seasons",
+        {
+            "seasons": [{"number": 1, "episodes": 2, "offCatalogue": []}],
+            "owned": {"1": [1, 2]},
+            "aired": {"1": 2},
+            "tally": {"aired": 2, "owned": 2},
+            "heldAired": {"1": 2},
+            "missing": {"1": []},
+        },
+    )
+    world.put(
+        "/api/v1/library/incomplete",
+        [{"title": "Silo", "owned": 1, "aired": 2, "ids": {"tvdb": 100}, "kind": "show", "category": "tv_shows"}],
+    )
+    code, out = world.run(capsys)
+    assert code == 1
+    assert any(
+        "readLibraryIncomplete.owned = 1" in line and "readMediaSeasons.tally.owned = 2" in line
+        for line in _lines(out, "counter")
+    ), out
+    assert not _lines(out, "owned-rule"), out

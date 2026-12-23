@@ -79,6 +79,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.PASSWORD_RESET_OWN: "An Admin changes its own password with its current one.",
     RefusalCode.MEDIA_NOT_FOUND: "No medium answers this provider identity.",
     RefusalCode.MEDIA_AMBIGUOUS: "Several library rows or folders hold this provider identity.",
+    RefusalCode.MEDIA_OUTSIDE_SANDBOX: "The medium's folders lie outside this environment's own roots.",
     RefusalCode.PROVIDER_UNAVAILABLE: "A metadata provider did not answer.",
     RefusalCode.LIBRARY_LOCKED: "The pipeline holds the library.",
     RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE: "The seed obligations cannot be read.",

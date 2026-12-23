@@ -438,7 +438,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // ONE FIGURE (row 754, § 13): the sheet's, Incomplets' — held among what aired, over what aired. A season with no
   // aired count adds to neither side; what is held outside the count is said apart (`apart`), never added to it. With
   // no season dated anywhere there is no denominator, and the held count is said alone, in words (row 628).
-  const { owned: held, aired } = seasonTally(seasons);
+  // A medium nobody follows prints the seasons read's own tally, the server's « Incomplets » figure (row 801).
+  const { owned: held, aired } = seasonTally(seasons, isFollowed ? null : seasonsAnswer?.tally);
   const apart = apartOf(seasonsAnswer).total;
   return {
     follow,

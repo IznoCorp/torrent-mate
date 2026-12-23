@@ -48,7 +48,7 @@ type ByTitle = Record<string, unknown>;
  */
 function titlesFor(provider: string, identifier: string, kind?: string | null): string[] {
   const found: string[] = [];
-  for (const [title, sheet] of Object.entries(MEDIA_SHEETS as Sheets)) {
+  for (const [title, sheet] of Object.entries({ ...(MEDIA_SHEETS as Sheets), ...(mockState().inventedSheets as Sheets) })) {
     const identifiers = sheet.ids as Record<string, unknown> | undefined;
     if (kind && sheet.kind !== kind) continue;
     if (identifiers && String(identifiers[provider] ?? "") === identifier) {
@@ -253,7 +253,7 @@ function yearOf(written: unknown): number | null {
 function sheet(request: MockRequest): unknown {
   const kind = kindOf(request);
   const titles = titlesFor(request.parameters.provider, request.parameters.providerId, kind);
-  const found = underAnyTitle(MEDIA_SHEETS as ByTitle, titles) as
+  const found = underAnyTitle({ ...(MEDIA_SHEETS as ByTitle), ...(mockState().inventedSheets as ByTitle) }, titles) as
     | Record<string, unknown>
     | undefined;
   if (found === undefined) return candidateSheet(request.parameters.provider, request.parameters.providerId, kind);
@@ -433,14 +433,81 @@ export function seasonsAnswer(titles: string[]) {
   // A SEASON SHELVED BY ITS RECOVERY is held whole from then on.
   const owned = { ...(underAnyTitle(OWNED_EPISODES as ByTitle, titles) ?? {}), ...shelvedEpisodes(titles) } as Record<string, number[]>;
   // A SHOW NEVER CATALOGUED lists the seasons held, with nothing known of them.
-  if (uncatalogued(titles)) return heldSeasonsOnly(owned);
+  if (uncatalogued(titles)) return untallied(heldSeasonsOnly(owned));
   const answer = {
     // Each season says the held numbers its catalogue does not list (BK7).
     seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned) })),
     owned,
     aired: airedBySeason(found, counted),
   };
-  return titles.some((title) => mockState().heldBeyondCountShows.includes(title)) ? heldBeyondCount(answer) : answer;
+  const beyond = titles.some((title) => mockState().heldBeyondCountShows.includes(title));
+  return withTally(beyond ? heldBeyondCount(answer) : answer, beyond && found ? withLaterSeasonsUndated(found).episodes : found?.episodes);
+}
+
+/**
+ * The seasons read of a show never catalogued, with the tally fields the server serves it: no tally, no count per
+ * season, nothing missing.
+ *
+ * @param answer The held seasons (`heldSeasonsOnly`).
+ * @returns The same read with its tally fields.
+ */
+function untallied<Answer extends { aired: Record<string, number | null> }>(answer: Answer) {
+  return {
+    ...answer,
+    tally: null,
+    heldAired: Object.fromEntries(Object.keys(answer.aired).map((season): [string, number | null] => [season, null])),
+    missing: Object.fromEntries(Object.keys(answer.aired).map((season): [string, number[]] => [season, []])),
+  };
+}
+
+/**
+ * The aired episode numbers of one season, at the layer's frozen clock.
+ *
+ * THE SHEET'S OWN DATES when they account for the season's aired count; a seed that gives a count and no list (or a
+ * list whose dates the posed state rewrote) aired its first `aired` episodes. Specials never air.
+ *
+ * @param season The season number.
+ * @param aired The season's aired count, or null.
+ * @param episodes The sheet's episodes, keyed by season number, when it has a list.
+ * @returns The aired numbers, ascending.
+ */
+function airedNumbers(season: number, aired: number | null, episodes: unknown): number[] {
+  if (aired === null || season === 0) return [];
+  const today = scenario().now;
+  const list = ((episodes ?? {}) as Record<string, { number: number; airDate?: string | null }[]>)[String(season)] ?? [];
+  const dated = list.filter((episode) => Boolean(episode.airDate) && String(episode.airDate) <= today).map((one) => one.number);
+  return dated.length === aired ? [...new Set(dated)].sort((left, right) => left - right)
+    : Array.from({ length: aired }, (ignored, index) => index + 1);
+}
+
+/**
+ * The seasons read with the tally the server serves (row 801): per season, the aired episodes held and those missing,
+ * and for the show the aired total and the held among it — ONE crossing of the aired numbers with the held ones, the
+ * server's `completeness()`, never « held number <= aired count ».
+ *
+ * @param answer The seasons read without its tally.
+ * @param episodes The sheet's episodes, keyed by season number, when it has a list.
+ * @returns The same read with `tally`, `heldAired` and `missing`.
+ */
+function withTally<Answer extends { seasons: { number: number }[]; owned: Record<string, number[]>; aired: Record<string, number | null> }>(
+  answer: Answer,
+  episodes: unknown,
+) {
+  const heldAired: Record<string, number | null> = {};
+  const missing: Record<string, number[]> = {};
+  let aired = 0;
+  let owned = 0;
+  for (const { number } of answer.seasons) {
+    const count = answer.aired[String(number)] ?? null;
+    const held = new Set(answer.owned[String(number)] ?? []);
+    const numbers = airedNumbers(number, count, episodes);
+    const holds = numbers.filter((one) => held.has(one)).length;
+    heldAired[String(number)] = count === null ? null : holds;
+    missing[String(number)] = numbers.filter((one) => !held.has(one));
+    aired += numbers.length;
+    owned += holds;
+  }
+  return { ...answer, tally: { aired, owned }, heldAired, missing };
 }
 
 /**
@@ -525,6 +592,8 @@ const FALLBACK_PROVIDER = "tmdb";
 /* The layer holds no library folder: every sheet it seeds names its poster by
    URL, so no medium has a folder poster to answer. */
 const NOT_FOUND = 404;
+const FORBIDDEN = 403;
+const OUTSIDE_SANDBOX = "the medium's folders lie outside this sandbox's own roots";
 const NO_FOLDER_POSTER = "the layer holds no library folder poster";
 
 /**
@@ -588,6 +657,12 @@ export function mediaRoutes(): MockRoute[] {
         // success here would be the « said, not done » defect this operation
         // exists to end, wearing the layer's clothes instead of the verb's.
         if (titles.length === 0) return null;
+        // A SANDBOX'S GUARD REFUSES A MEDIUM OUTSIDE ITS OWN FOLDERS (row 718): nothing is asked, nothing moves.
+        if (mockState().rescrapeOutsideSandbox)
+          return refused(FORBIDDEN, OUTSIDE_SANDBOX, "media.outside_sandbox", {
+            provider: request.parameters.provider,
+            providerId: request.parameters.providerId,
+          });
         // THE STATE THE ANSWER IS ABOUT MOVES, and it moves for EVERY title the
         // identity names — the sheets are keyed by title and twenty identities
         // carry two keys each (B-088), so writing under the first would leave

@@ -6,10 +6,11 @@ import json
 import sqlite3
 import time
 from collections.abc import Collection
+from pathlib import Path
 from typing import Any, cast
 
 from personalscraper.indexer.config import IndexerConfig
-from personalscraper.indexer.outbox._apply import _OP_HANDLERS
+from personalscraper.indexer.outbox._apply import _OP_HANDLERS, _apply_trailer_download
 from personalscraper.indexer.outbox._disk import _disk_is_mounted
 from personalscraper.indexer.outbox._types import DrainStats
 from personalscraper.indexer.repos import log_repo, outbox_repo
@@ -42,6 +43,8 @@ def _dedup_key(row: IndexOutboxRow) -> tuple[int, str, str] | None:
     """Extract ``(disk_id, rel_path, filename)`` dedup key from an outbox row.
 
     Rows that do not carry all three fields are not deduplicated (key is ``None``).
+    A move is keyed on its source and its destination together; a folder's deletion
+    (empty destination) on its source.
 
     Args:
         row: Outbox row to inspect.
@@ -64,6 +67,12 @@ def _dedup_key(row: IndexOutboxRow) -> tuple[int, str, str] | None:
             # A folder's deletion names its folder in ``src_rel_path``: two deleted folders of one name
             # are two changes, never one superseding the other.
             rel_path = payload.get("src_rel_path")
+        elif rel_path is not None:
+            # A move is keyed on BOTH its paths: two moves into one destination from two
+            # sources are two changes, and keyed on the destination alone the older was
+            # marked done unapplied — its source's row never left (X-group outbox, row 663).
+            # The NUL separator cannot occur in a path, so no move key equals another op's.
+            rel_path = f"{payload.get('src_rel_path') or ''}\x00{rel_path}"
     else:
         rel_path = payload.get("rel_path")
 
@@ -421,6 +430,7 @@ def retire_lost_rows(
     completed_disk_ids: Collection[int],
     *,
     walk_started_at: int,
+    every_disk_completed: bool = False,
 ) -> int:
     """Mark ``done`` the lost rows a completed walk has made moot.
 
@@ -428,37 +438,57 @@ def retire_lost_rows(
     index. A walk of its disk that went to its end re-read that disk from the
     filesystem, so the index holds the truth the row was about: the row is retired.
     The walk must have STARTED after the row was written, or it may have read the
-    file before the change. Only the ops in :data:`_WALK_REWRITTEN_OPS` are retired;
-    a row of another op, or one whose payload names no disk, stays lost and counted.
+    file before the change. Three exits:
 
-    Without this exit a lost row stayed failed for ever: ``library-doctor`` warned
-    after its own remedy had run, and every drain read every row since it.
+    * a row of an op in :data:`_WALK_REWRITTEN_OPS` whose disk the walk completed;
+    * such a row whose payload names NO disk, when the walk completed every disk the
+      configuration lists (*every_disk_completed*): whichever disk it was about, the
+      walk re-read it;
+    * a ``trailer_download`` row whose disk the walk completed: a walk never writes
+      ``trailer_found``, so the trailer file is read here. Present, the row's fact is
+      written (:func:`_apply_trailer_download`) and the row retires once the index holds
+      it; listed absent, there is nothing left to record. A file that cannot be read,
+      or a fact the index cannot attach to an item, keeps the row lost and counted.
+
+    Only index rows go: nothing on a disk is touched, and a trailer fact is written,
+    never removed. Without these exits a lost row stayed failed for ever:
+    ``library-doctor`` named a remedy that could not retire it, and every drain read
+    every row since it.
 
     Args:
         conn: Open SQLite connection to ``library.db``.
         completed_disk_ids: Disks whose walk of this run went to its end.
         walk_started_at: Epoch seconds the run's walk started at.
+        every_disk_completed: ``True`` when the run was asked to walk every disk the
+            configuration lists and completed each one.
 
     Returns:
         Number of rows retired.
     """
     retired = []
+    trailers = []
     for row in lost_failed_rows(conn, int(time.time())):
         if row.created_at >= walk_started_at:
             continue
         disk_id = _payload_disk_id(row)
-        if row.op in _WALK_REWRITTEN_OPS and disk_id is not None and disk_id in completed_disk_ids:
-            retired.append(row)
-    if not retired:
+        if row.op in _WALK_REWRITTEN_OPS:
+            if (disk_id is not None and disk_id in completed_disk_ids) or (disk_id is None and every_disk_completed):
+                retired.append(row)
+        elif row.op == "trailer_download" and disk_id is not None and disk_id in completed_disk_ids:
+            trailers.append(row)
+    if not retired and not trailers:
         return 0
     conn.execute("BEGIN IMMEDIATE")
     try:
+        retired.extend(row for row in trailers if _trailer_row_settled(conn, row))
         for row in retired:
             outbox_repo.mark_done(conn, row.id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
+    if not retired:
+        return 0
     log.info(
         "indexer.outbox.lost_rows_retired",
         count=len(retired),
@@ -466,6 +496,46 @@ def retire_lost_rows(
         disk_ids=sorted(completed_disk_ids),
     )
     return len(retired)
+
+
+def _trailer_row_settled(conn: sqlite3.Connection, row: IndexOutboxRow) -> bool:
+    """Read a lost ``trailer_download`` row's trailer file and settle the row if the disk answers.
+
+    Called inside the caller's transaction, after a completed walk of the row's disk.
+
+    Args:
+        conn: Open SQLite connection, inside a transaction.
+        row: The lost ``trailer_download`` row.
+
+    Returns:
+        ``True`` when the index now holds the row's ``trailer_found`` fact, or when the
+        trailer file is listed absent (nothing left to record); ``False`` when the file
+        cannot be read or the fact cannot be attached to an item.
+    """
+    from personalscraper.core.listed_absent import listed_absent  # noqa: PLC0415
+
+    try:
+        payload: dict[str, Any] = json.loads(row.payload_json)
+        rel_path = str(payload["rel_path"])
+        trailer_path = str(payload["trailer_path"])
+    except (json.JSONDecodeError, ValueError, KeyError, TypeError):
+        return False
+    found = conn.execute("SELECT mount_path FROM disk WHERE id = ?", (payload.get("disk_id"),)).fetchone()
+    if found is None or not found[0]:
+        return False
+    mount = Path(found[0])
+    trailer = mount / rel_path
+    try:
+        present = trailer.is_file()
+    except OSError:
+        return False
+    if not present:
+        return listed_absent(trailer, mount)
+    _apply_trailer_download(conn, payload)
+    held = conn.execute(
+        "SELECT 1 FROM item_attribute WHERE key = 'trailer_found' AND value = ? LIMIT 1", (trailer_path,)
+    ).fetchone()
+    return held is not None
 
 
 def _requeue_failed_rows(conn: sqlite3.Connection, now: int) -> int:

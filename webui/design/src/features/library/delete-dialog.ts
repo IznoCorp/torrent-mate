@@ -127,6 +127,8 @@ function leaveTheSheetOf(gone: Doomed[]): void {
  */
 function keptReason(medium: LibraryDeletion): string {
   if (medium.reason === "disk_unreachable") return say("keptDiskUnreachable");
+  // A SANDBOX'S GUARD REFUSED IT (row 718): its own words, never « a folder failed » — nothing was tried.
+  if (medium.reason === "outside_sandbox") return say("keptOutsideSandbox");
   if (medium.reason === "seed_owed") {
     if (medium.owedUntil === null) return say("keptSeedOwedUndated");
     const until = new Date(medium.owedUntil * 1000);

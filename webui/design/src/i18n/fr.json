@@ -1328,6 +1328,7 @@
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
+      "dispatchOutsideSandbox": "Rangement sur les disques refusé : le dossier ou sa destination est hors des dossiers de cet environnement.",
       "errors": {
         "queue_timeout": "Délai d'attente dépassé : le verrou du pipeline est resté tenu pendant {{seconds}} s. Action abandonnée, relancez-la.",
         "requeue_timeout": "Délai d'attente dépassé : le verrou est resté occupé pendant {{seconds}} s de tentatives. Action abandonnée.",
@@ -2841,7 +2842,6 @@
       "resumeSeries": "Reprendre",
       "removeFilm": "Retirer de la liste",
       "removeSeries": "Retirer le suivi",
-      "deleteFromLibrary": "Supprimer de la médiathèque",
       "plexConfirm": "Confirmer le match Plex",
       "plexCorrect": "Corriger le match Plex",
       "plexRecheck": "Revérifier dans Plex",
@@ -2923,13 +2923,15 @@
         "keptSeedOwedUndated": "Partage encore dû au tracker",
         "keptDiskUnreachable": "Son disque n'est pas branché",
         "keptFailed": "La suppression d'un de ses dossiers a échoué",
+        "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement",
         "keptSeparator": " — ",
         "keptText": "Ce qui est gardé reste entier : ses fichiers, sa ligne de la médiathèque et son entrée Plex."
       },
       "deletedOne": "{{count}} média supprimé.",
       "deletedMany": "{{count}} médias supprimés.",
       "deleteRefused": "La suppression a été refusée : rien n'a été supprimé.",
-      "deleteHeld": "La suppression partira dès que le serveur répondra."
+      "deleteHeld": "La suppression partira dès que le serveur répondra.",
+      "deleteUnidentified": "« {{title}} » n'a aucune identité dans la médiathèque : il ne peut pas être supprimé d'ici."
     },
     "acquisition": {
       "taken": "« {{title}} » récupéré — suivez-le dans « En vol ».",
@@ -3430,7 +3432,8 @@
     },
     "media": {
       "not_found": "Ce média est inconnu : la médiathèque ne le tient plus, ou son fournisseur ne le connaît pas.",
-      "ambiguous": "Un même identifiant désigne plusieurs lignes de la médiathèque : réglez le doublon avant de supprimer."
+      "ambiguous": "Un même identifiant désigne plusieurs lignes de la médiathèque : réglez le doublon avant de supprimer.",
+      "outside_sandbox": "Re-scrape refusé : ce média est hors des dossiers de cet environnement."
     },
     "provider": {
       "unavailable": "Le fournisseur de métadonnées ne répond pas : réessayez dans un instant."
@@ -3925,7 +3928,7 @@
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
-        "destination_refused": "{{name}} : destination refusée",
+        "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
         "failed": "{{name}} : rangement échoué",
         "orphans_cleaned_one": "{{count}} reste temporaire retiré",
         "orphans_cleaned_other": "{{count}} restes temporaires retirés",
