@@ -51,6 +51,7 @@
       "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
       "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
       "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
+      "merge_identity_unverified": "{{name}}: not merged into {{newName}}, their identity could not be verified",
       "deduplicated_one": "{{name}}: {{count}} duplicate removed",
       "deduplicated_other": "{{name}}: {{count}} duplicates removed",
       "dedup_failed_one": "{{name}}: {{count}} duplicate could not be removed",

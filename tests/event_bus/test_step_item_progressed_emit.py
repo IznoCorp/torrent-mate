@@ -32,6 +32,7 @@ import pytest
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus, event_to_envelope
 from personalscraper.pipeline_events import ItemProgressed
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.event_bus import CollectingSubscriber
 
 
@@ -144,7 +145,7 @@ def test_run_clean_emits_item_progressed_per_category(
         lambda *_a, **_k: MagicMock(success_count=0, skip_count=0, error_count=0, details=[], warnings=[], renames={}),
     )
 
-    run_clean(MagicMock(), config, dry_run=True, event_bus=bus)
+    run_clean(MagicMock(), config, dry_run=True, event_bus=bus, journal=RecordingJournal())
 
     assert sub.received, "clean emitted no ItemProgressed"
     assert all(e.step == "clean" for e in sub.received)
@@ -169,7 +170,7 @@ def test_run_cleanup_emits_item_progressed_per_category(
         lambda *_a, **_k: MagicMock(success_count=0, details=[]),
     )
 
-    run_cleanup(MagicMock(), config, dry_run=True, event_bus=bus)
+    run_cleanup(MagicMock(), config, dry_run=True, event_bus=bus, journal=RecordingJournal())
 
     assert sub.received, "cleanup emitted no ItemProgressed"
     assert all(e.step == "cleanup" for e in sub.received)

@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.conf.models.config import Config
-from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.process.cleanup import cleanup_empty_dirs
@@ -17,6 +16,8 @@ from personalscraper.process.reclean import reclean_folder, reclean_folders
 from personalscraper.process.run import clean_item, run_clean, run_cleanup, run_process
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
+from tests._destruction_journal import RecordingJournal
+from tests._provider_ids import same_identity
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _RELEASE = "Movie.Alpha.2024.1080p.BluRay.x264-GROUP"
@@ -59,21 +60,6 @@ def movies(config: Config) -> Path:
     directory = config.paths.staging_dir / "001-MOVIES"
     directory.mkdir(parents=True)
     return directory
-
-
-@pytest.fixture
-def disk_category(tmp_path: Path) -> Path:
-    """A category directory on the disk, holding the release under its old name.
-
-    Args:
-        tmp_path: The test's directory.
-
-    Returns:
-        The disk's category directory.
-    """
-    category = tmp_path / "disk_a" / "films"
-    (category / _RELEASE).mkdir(parents=True)
-    return category
 
 
 def _fake_rar(*, video: bool = True, error: Exception | None = None) -> type:
@@ -138,9 +124,9 @@ def test_a_sample_that_cannot_be_removed_is_counted_and_named(config: Config, mo
     refusal = PermissionError("secret")
     with patch("shutil.rmtree", side_effect=refusal), patch.object(Path, "unlink", side_effect=refusal):
         if kernel == "run_clean":
-            report = run_clean(MagicMock(), config, event_bus=EventBus())
+            report = run_clean(MagicMock(), config, event_bus=EventBus(), journal=RecordingJournal())
         else:
-            report = clean_item(folder, config, event_bus=EventBus()).report
+            report = clean_item(folder, config, event_bus=EventBus(), journal=RecordingJournal()).report
 
     assert report.error_count == 2
     assert report.warnings == []
@@ -171,7 +157,7 @@ def test_an_extraction_gives_its_code(movies: Path, fake: type, dry_run: bool, r
     _archive(movies)
 
     with patch("rarfile.RarFile", fake):
-        report = extract_release_archives(movies, dry_run=dry_run)
+        report = extract_release_archives(movies, dry_run=dry_run, journal=RecordingJournal())
 
     assert report.reasons == [reason]
 
@@ -187,7 +173,9 @@ def test_a_sample_is_named_inside_the_staging(
     (movies / _CLEAN / "Sample").mkdir(parents=True)
     (movies / _CLEAN / "movie-sample.mkv").write_bytes(b"\x00")
 
-    report = strip_sample_artifacts(movies, dry_run=dry_run, staging_dir=config.paths.staging_dir)
+    report = strip_sample_artifacts(
+        movies, dry_run=dry_run, staging_dir=config.paths.staging_dir, journal=RecordingJournal()
+    )
 
     assert report.reasons == [
         StepReason(code, {"path": f"001-MOVIES/{_CLEAN}/Sample"}),
@@ -196,71 +184,17 @@ def test_a_sample_is_named_inside_the_staging(
 
 
 @pytest.mark.parametrize(
-    ("dry_run", "code", "propagated"),
-    [
-        (False, StepReasonCode.CLEAN_RENAMED, StepReasonCode.CLEAN_RENAME_PROPAGATED),
-        (True, StepReasonCode.CLEAN_WOULD_RENAME, StepReasonCode.CLEAN_WOULD_PROPAGATE_RENAME),
-    ],
+    ("dry_run", "code"),
+    [(False, StepReasonCode.CLEAN_RENAMED), (True, StepReasonCode.CLEAN_WOULD_RENAME)],
 )
-def test_a_reclean_and_its_propagation_give_their_codes(
-    config: Config,
-    movies: Path,
-    disk_category: Path,
-    dry_run: bool,
-    code: StepReasonCode,
-    propagated: StepReasonCode,
-) -> None:
-    """The staging rename, then the disks that follow it, by their ids."""
+def test_a_reclean_and_its_propagation_give_their_codes(movies: Path, dry_run: bool, code: StepReasonCode) -> None:
+    """The staging rename, by its old and new names; no disk follows it (N-4)."""
     (movies / _RELEASE).mkdir()
 
-    with patch("personalscraper.process.reclean.is_mounted", return_value=True):
-        report = reclean_folders(movies, dry_run=dry_run, config=config)
+    report = reclean_folders(movies, dry_run=dry_run, journal=RecordingJournal(), media_type="movie")
 
-    assert report.reasons == [
-        StepReason(code, {"name": _RELEASE, "newName": _CLEAN}),
-        StepReason(propagated, {"disks": ["disk_a"]}),
-    ]
+    assert report.reasons == [StepReason(code, {"name": _RELEASE, "newName": _CLEAN})]
     assert report.details == []
-
-
-def test_a_disk_holding_the_new_name_is_a_refused_rename(config: Config, movies: Path, disk_category: Path) -> None:
-    """The disk is left as it was: no propagation is claimed."""
-    (movies / _RELEASE).mkdir()
-    (disk_category / _CLEAN).mkdir()
-
-    with patch("personalscraper.process.reclean.is_mounted", return_value=True):
-        report = reclean_folders(movies, config=config)
-
-    assert report.reasons[1:] == [
-        StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": _RELEASE, "errorClass": "FileExistsError"}),
-    ]
-
-
-def test_a_failed_disk_rename_gives_the_exception_s_class_only(
-    tmp_path: Path, config: Config, movies: Path, disk_category: Path
-) -> None:
-    """One disk follows, the other fails: both are said, never the exception's message."""
-    config.disks.append(DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["movies"]))
-    (tmp_path / "disk_b" / "films" / _RELEASE).mkdir(parents=True)
-    (movies / _RELEASE).mkdir()
-    rename = Path.rename
-
-    def _rename(path: Path, target: Path) -> Path:
-        """Fail on the second disk alone."""
-        if "disk_b" in path.parts:
-            raise PermissionError("secret")
-        return rename(path, target)
-
-    with (
-        patch("personalscraper.process.reclean.is_mounted", return_value=True),
-        patch("pathlib.Path.rename", _rename),
-    ):
-        report = reclean_folders(movies, config=config)
-
-    assert report.reasons[1:] == [
-        StepReason(StepReasonCode.CLEAN_RENAME_PROPAGATED, {"disks": ["disk_a"]}),
-        StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": _RELEASE, "errorClass": "PermissionError"}),
-    ]
 
 
 @pytest.mark.parametrize(
@@ -280,9 +214,10 @@ def test_a_merge_gives_its_counts(movies: Path, failed: int, reasons: list[StepR
     """The moved items, and those the merge could not move."""
     (movies / _RELEASE).mkdir()
     (movies / _CLEAN).mkdir()
+    same_identity("movie", movies / _RELEASE, movies / _CLEAN)  # row 660: a merge needs a proven identity
 
     with patch("personalscraper.scraper.scraper._merge_dirs", return_value=(3, failed)):
-        report = reclean_folder(movies / _RELEASE, NameCleaner()).report
+        report = reclean_folder(movies / _RELEASE, NameCleaner(), journal=RecordingJournal(), media_type="movie").report
 
     assert report.reasons == reasons
 
@@ -293,7 +228,7 @@ def test_a_failed_rename_gives_the_exception_s_class(movies: Path, error: Except
     (movies / _RELEASE).mkdir()
 
     with patch("pathlib.Path.rename", side_effect=error):
-        report = reclean_folder(movies / _RELEASE, NameCleaner()).report
+        report = reclean_folder(movies / _RELEASE, NameCleaner(), journal=RecordingJournal(), media_type="movie").report
 
     assert report.reasons == [
         StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": _RELEASE, "errorClass": type(error).__name__}),
@@ -310,7 +245,7 @@ def test_the_batch_clean_merges_every_report_s_reasons(config: Config, movies: P
         patch("rarfile.RarFile", _fake_rar()),
         patch("personalscraper.process.dedup.dedup_folders", side_effect=[(1, 2), (0, 0)]),
     ):
-        report = run_clean(MagicMock(), config, event_bus=EventBus())
+        report = run_clean(MagicMock(), config, event_bus=EventBus(), journal=RecordingJournal())
 
     assert report.reasons == [
         StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": "release.rar"}),
@@ -331,7 +266,7 @@ def test_one_medium_s_clean_merges_every_report_s_reasons(config: Config, movies
     (folder / "release.rar").write_bytes(b"\x00")
 
     with patch("rarfile.RarFile", _fake_rar()):
-        report = clean_item(folder, config, event_bus=EventBus()).report
+        report = clean_item(folder, config, event_bus=EventBus(), journal=RecordingJournal()).report
 
     assert [reason.code for reason in report.reasons] == [
         StepReasonCode.CLEAN_EXTRACTED,
@@ -350,7 +285,7 @@ def test_the_batch_cleanup_merges_its_reasons(
     """A removed directory is named by its path under the staging root."""
     (movies / "Empty").mkdir()
 
-    report = run_cleanup(MagicMock(), config, dry_run=dry_run, event_bus=EventBus())
+    report = run_cleanup(MagicMock(), config, dry_run=dry_run, event_bus=EventBus(), journal=RecordingJournal())
 
     assert report.reasons == [StepReason(code, {"path": "001-MOVIES/Empty"})]
 
@@ -360,7 +295,7 @@ def test_a_failed_removal_gives_the_exception_s_class(movies: Path) -> None:
     (movies / "Empty").mkdir()
 
     with patch("pathlib.Path.rmdir", side_effect=PermissionError("secret")):
-        report = cleanup_empty_dirs(movies)
+        report = cleanup_empty_dirs(movies, journal=RecordingJournal())
 
     assert report.reasons == [
         StepReason(StepReasonCode.CLEANUP_REMOVE_FAILED, {"path": "001-MOVIES/Empty", "errorClass": "PermissionError"}),
@@ -385,7 +320,9 @@ def test_a_crashed_sub_step_says_so(config: Config, target: str, index: int) -> 
     for patcher in patches:
         patcher.start()
     try:
-        reports = run_process(MagicMock(), config, event_bus=EventBus(), registry=MagicMock())
+        reports = run_process(
+            MagicMock(), config, event_bus=EventBus(), registry=MagicMock(), journal=RecordingJournal()
+        )
     finally:
         patch.stopall()
 

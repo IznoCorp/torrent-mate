@@ -36,4 +36,24 @@ class DestructionPort(Protocol):
         ...
 
 
-__all__ = ["DestructionPort"]
+def require_destruction(port: DestructionPort | None) -> DestructionPort:
+    """Return the journal a destroying step must be given, refusing to run without one (R-5).
+
+    A step that deletes or overwrites records each act before it does it: with no journal wired, it
+    does not start rather than destroy untraced.
+
+    Args:
+        port: The composition root's journal (``AppContext.destruction``).
+
+    Returns:
+        The journal.
+
+    Raises:
+        RuntimeError: No journal was wired.
+    """
+    if port is None:
+        raise RuntimeError("no destructive journal is wired: a destroying step does not run untraced")
+    return port
+
+
+__all__ = ["DestructionPort", "require_destruction"]

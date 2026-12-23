@@ -29,6 +29,7 @@ from personalscraper.process.extract import (
     extract_release_archives,
     strip_sample_artifacts,
 )
+from tests._destruction_journal import RecordingJournal
 
 _RAR = shutil.which("rar")
 _UNRAR = shutil.which("unrar")
@@ -103,7 +104,7 @@ class TestStripSampleArtifacts:
         _write(rel / "Sample" / "show.s01e01-grp-sample.mkv", b"\0" * 1024)
         _write(rel / "show.s01e01-grp.mkv", b"\0" * 4096)  # real video stays
 
-        report = strip_sample_artifacts(tmp_path, dry_run=False)
+        report = strip_sample_artifacts(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert not (rel / "Sample").exists()
         assert (rel / "show.s01e01-grp.mkv").exists()
@@ -115,7 +116,7 @@ class TestStripSampleArtifacts:
         _write(rel / "movie.2026-sample.mkv", b"\0" * 1024)
         _write(rel / "movie.2026.mkv", b"\0" * 4096)
 
-        report = strip_sample_artifacts(tmp_path, dry_run=False)
+        report = strip_sample_artifacts(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert not (rel / "movie.2026-sample.mkv").exists()
         assert (rel / "movie.2026.mkv").exists()
@@ -128,7 +129,7 @@ class TestStripSampleArtifacts:
         _write(rel / "release.rar", b"RARARCHIVE")
         _write(rel / "release.r00", b"RARVOLUME")
 
-        strip_sample_artifacts(tmp_path, dry_run=False)
+        strip_sample_artifacts(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert (rel / "release.rar").exists()
         assert (rel / "release.r00").exists()
@@ -139,7 +140,7 @@ class TestStripSampleArtifacts:
         rel = tmp_path / "Show" / "Show.S01E01-GRP"
         _write(rel / "Sample" / "x-sample.mkv", b"\0" * 1024)
 
-        report = strip_sample_artifacts(tmp_path, dry_run=True)
+        report = strip_sample_artifacts(tmp_path, dry_run=True, journal=RecordingJournal())
 
         assert (rel / "Sample").exists()
         assert report.success_count == 1
@@ -153,7 +154,7 @@ class TestExtractFailSoftAndDryRun:
         rel = tmp_path / "Show" / "Show.S01E01-GRP"
         _write(rel / "release.rar", b"not a real rar file")
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert (rel / "release.rar").exists()  # preserved for manual recovery
         assert report.error_count == 1
@@ -164,7 +165,7 @@ class TestExtractFailSoftAndDryRun:
         rel = tmp_path / "Show" / "Show.S01E01-GRP"
         _write(rel / "release.rar", b"anything")
 
-        report = extract_release_archives(tmp_path, dry_run=True)
+        report = extract_release_archives(tmp_path, dry_run=True, journal=RecordingJournal())
 
         assert (rel / "release.rar").exists()
         assert report.success_count == 1
@@ -178,7 +179,7 @@ class TestExtractFailSoftAndDryRun:
         rel = tmp_path / "Show" / "Show.S01E01-GRP"
         _write(rel / "show.s01e01.mkv", b"\0" * 4096)  # already extracted, no archives
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert report.success_count == 0
         assert report.error_count == 0
@@ -197,7 +198,7 @@ class TestExtractRealRar:
         _make_rar(rel, "movie.2026.mkv", video_bytes=payload)
         assert (rel / "release.rar").exists()
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         extracted = rel / "movie.2026.mkv"
         assert extracted.exists()
@@ -218,8 +219,8 @@ class TestExtractRealRar:
         # sanity: more than one archive volume was produced
         assert len(list(rel.glob("release.*"))) >= 2
 
-        extract_report = extract_release_archives(tmp_path, dry_run=False)
-        strip_report = strip_sample_artifacts(tmp_path, dry_run=False)
+        extract_report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
+        strip_report = strip_sample_artifacts(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert (rel / "rafa.s01e01.mkv").read_bytes() == payload
         assert not (rel / "Sample").exists()
@@ -261,7 +262,7 @@ class TestExtractMultiSetAndPartial:
         _make_rar(rel, "cd1.mkv", video_bytes=a, arc_name="cd1.rar")
         _make_rar(rel, "cd2.mkv", video_bytes=b, arc_name="cd2.rar")
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert (rel / "cd1.mkv").read_bytes() == a
         assert (rel / "cd2.mkv").read_bytes() == b  # would be GONE before the fix
@@ -281,7 +282,7 @@ class TestExtractMultiSetAndPartial:
         assert len(volumes) >= 2
         volumes[-1].unlink()  # drop a continuation volume → incomplete set
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert report.error_count >= 1
         assert report.success_count == 0
@@ -324,7 +325,7 @@ class TestExtractSymlinkRejection:
 
         monkeypatch.setattr(rarfile, "RarFile", _FakeRar)
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert report.error_count == 1
         assert (rel / "release.rar").exists()  # archive retained
@@ -350,7 +351,7 @@ class TestExtractGoldenFixture:
         rel.mkdir(parents=True)
         shutil.copy(_GOLDEN_RAR, rel / "golden_single.rar")
 
-        report = extract_release_archives(tmp_path, dry_run=False)
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
 
         assert (rel / "movie.2020.mkv").exists()
         assert not (rel / "golden_single.rar").exists()

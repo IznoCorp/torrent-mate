@@ -17,6 +17,7 @@ from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import PipelineReport
 from personalscraper.pipeline import Pipeline
+from tests._destruction_journal import RecordingJournal
 from tests.integration.conftest import FakeQBitClient, FakeTMDB, FakeTorrent, FakeTVDB
 
 # ---------------------------------------------------------------------------
@@ -181,6 +182,7 @@ def test_dry_run_three_torrents(
             event_bus=EventBus(),
             provider_registry=MagicMock(spec=ProviderRegistry),
             torrent_client=fake_qbit,
+            destruction=RecordingJournal(),  # row 660: the clean and cleanup steps require a journal
         )
     )
     report: PipelineReport = pipeline.run(

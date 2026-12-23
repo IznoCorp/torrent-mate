@@ -17,6 +17,7 @@ from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.process import reclean as reclean_module
 from personalscraper.process import run as run_module
 from personalscraper.process.run import clean_item, cleanup_item, run_clean, run_cleanup
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -62,7 +63,7 @@ def test_clean_on_one_medium_leaves_the_other_untouched(tmp_path: Path) -> None:
     items: list[str] = []
     bus.subscribe(ItemProgressed, lambda event: items.append(event.item))
 
-    cleaned = clean_item(first, _config(tmp_path), dry_run=False, event_bus=bus)
+    cleaned = clean_item(first, _config(tmp_path), dry_run=False, event_bus=bus, journal=RecordingJournal())
 
     assert not first.exists()
     assert cleaned.folder.parent == first.parent
@@ -80,7 +81,9 @@ def test_the_batch_reclean_calls_the_kernel_once_per_medium(tmp_path: Path) -> N
     second = _polluted_movie(tmp_path, "Movie.Beta.2023.1080p.BluRay.x264-GROUP")
 
     with patch.object(reclean_module, "reclean_folder", wraps=reclean_module.reclean_folder) as spy:
-        report = run_clean(MagicMock(), _config(tmp_path), dry_run=False, event_bus=EventBus())
+        report = run_clean(
+            MagicMock(), _config(tmp_path), dry_run=False, event_bus=EventBus(), journal=RecordingJournal()
+        )
 
     assert [call.args[0] for call in spy.call_args_list] == [first, second]
     assert report.renames == {"Movie Alpha (2024)": first.name, "Movie Beta (2023)": second.name}
@@ -94,7 +97,9 @@ def test_cleanup_on_one_medium_leaves_the_other_untouched(tmp_path: Path) -> Non
         (folder / "empty" / "deeper").mkdir(parents=True)
         (folder / "movie.mkv").write_bytes(b"\x00")
 
-    report = cleanup_item(first, config=_config(tmp_path), dry_run=False, event_bus=EventBus())
+    report = cleanup_item(
+        first, config=_config(tmp_path), dry_run=False, event_bus=EventBus(), journal=RecordingJournal()
+    )
 
     assert report.success_count == 2
     assert not (first / "empty").exists()
@@ -107,7 +112,7 @@ def test_the_batch_cleanup_calls_the_kernel_once_per_swept_directory(tmp_path: P
     config = _config(tmp_path)
 
     with patch.object(run_module, "cleanup_item", wraps=run_module.cleanup_item) as spy:
-        run_cleanup(MagicMock(), config, dry_run=False, event_bus=EventBus())
+        run_cleanup(MagicMock(), config, dry_run=False, event_bus=EventBus(), journal=RecordingJournal())
 
     swept = [
         folder_name(find_by_file_type(config, FileType.MOVIE)),

@@ -21,6 +21,7 @@ from personalscraper.reports import STEP_REPORT_CONTRACT
 from personalscraper.reports.ingest import IngestDetails
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
+from tests._destruction_journal import RecordingJournal
 
 
 @pytest.fixture
@@ -31,6 +32,7 @@ def orch_app(orch_config, orch_settings):
         settings=orch_settings,
         event_bus=EventBus(),
         provider_registry=MagicMock(spec=ProviderRegistry),
+        destruction=RecordingJournal(),  # row 660: the clean and cleanup steps require a journal
     )
 
 

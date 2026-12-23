@@ -15,6 +15,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_steps import DEFAULT_STEPS
 from personalscraper.scraper.run import run_scrape
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -144,7 +145,7 @@ class TestCleanFastSkipContract:
         clean_show.mkdir()
 
         with caplog.at_level(logging.INFO, logger="process.run"):
-            report = run_clean(settings, dry_run=False, config=config, event_bus=EventBus())
+            report = run_clean(settings, dry_run=False, config=config, event_bus=EventBus(), journal=RecordingJournal())
 
         # Fast-skip: no polluted folders detected → reclean not called.
         assert not _has_polluted_folders(movies_dir)
@@ -186,7 +187,7 @@ class TestCleanFastSkipContract:
         assert _has_polluted_folders(movies_dir), "polluted folder must be detected BEFORE reclean runs"
 
         with caplog.at_level(logging.INFO, logger="process.run"):
-            report = run_clean(settings, dry_run=False, config=config, event_bus=EventBus())
+            report = run_clean(settings, dry_run=False, config=config, event_bus=EventBus(), journal=RecordingJournal())
 
         # After reclean: folder was renamed, pollution is gone.
         assert not _has_polluted_folders(movies_dir), "reclean must clean the polluted folder"
