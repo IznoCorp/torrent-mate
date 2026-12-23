@@ -18,7 +18,7 @@ from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.process._identity import merge_refusal
-from personalscraper.process._journal import journaled
+from personalscraper.process._journal import journaled, merge_failure
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import fuzzy_match_score
 
@@ -174,6 +174,7 @@ def dedup_folders(
                         actor="clean",
                         detail=_MERGE_DETAIL.format(source.name),
                         act=lambda: _merge_dirs(source, target),  # noqa: B023 — called at once
+                        failure=merge_failure(source),
                     )
                     log.info(
                         "process_dedup_merged",

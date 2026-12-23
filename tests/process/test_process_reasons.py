@@ -12,7 +12,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.process.cleanup import cleanup_empty_dirs
 from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
-from personalscraper.process.reclean import reclean_folder
+from personalscraper.process.reclean import reclean_folder, reclean_folders
 from personalscraper.process.run import clean_item, run_clean, run_cleanup, run_process
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
@@ -181,6 +181,20 @@ def test_a_sample_is_named_inside_the_staging(
         StepReason(code, {"path": f"001-MOVIES/{_CLEAN}/Sample"}),
         StepReason(code, {"path": f"001-MOVIES/{_CLEAN}/movie-sample.mkv"}),
     ]
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "code"),
+    [(False, StepReasonCode.CLEAN_RENAMED), (True, StepReasonCode.CLEAN_WOULD_RENAME)],
+)
+def test_a_reclean_and_its_propagation_give_their_codes(movies: Path, dry_run: bool, code: StepReasonCode) -> None:
+    """The staging rename, by its old and new names; no disk follows it (N-4)."""
+    (movies / _RELEASE).mkdir()
+
+    report = reclean_folders(movies, dry_run=dry_run, journal=RecordingJournal(), media_type="movie")
+
+    assert report.reasons == [StepReason(code, {"name": _RELEASE, "newName": _CLEAN})]
+    assert report.details == []
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,7 @@ left on disk (report-audit4-destroying-paths.md N-1, N-2, N-4, N-7, N-9).
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -225,6 +226,75 @@ def test_tunnel_clean_merges_a_show_into_its_clean_name_on_its_tvshow_nfo(tmp_pa
 def test_a_release_written_name_with_one_source_word_is_debris(name: str, polluted: bool) -> None:
     """N-4: a source word in a dotted release name is debris; a dotted name with no release token is not."""
     assert is_title_polluted(name) is polluted
+
+
+@pytest.mark.parametrize(
+    ("name", "clean_name"),
+    [
+        # Releases written with spaces: the source word stands after the year, debris.
+        ("Dune 2021 BluRay", "Dune (2021)"),
+        ("Film (2020) WEB", "Film (2020)"),
+        ("Dune 2021 BluRay WEB", "Dune (2021)"),
+        # Real titles: a film, a film, a 2018 film, a series — never judged polluted.
+        ("Charlotte's Web", None),
+        ("Extra Ordinary (2019)", None),
+        ("Cam.2018", None),
+        ("Web_Therapy", None),
+    ],
+)
+def test_reclean_tells_a_release_s_source_word_from_a_title_word(
+    tmp_path: Path, name: str, clean_name: str | None
+) -> None:
+    """N-4 and its review: a source word after the year is debris, however written; before it, a title word."""
+    movies = tmp_path / "001-MOVIES"
+    folder = _staged_film(movies, name, "movie.mkv")
+
+    result = reclean_folder(folder, NameCleaner(), journal=RecordingJournal(), media_type="movie")
+
+    assert is_title_polluted(name) is (clean_name is not None)
+    assert result.folder == (folder if clean_name is None else movies / clean_name)
+    assert (result.folder / "movie.mkv").is_file()
+
+
+@pytest.mark.parametrize(
+    ("step", "source_name", "target_name"),
+    [("dedup", "Shrinking", "Shrinking (2023)"), ("reclean", "Shrinking.S01.1080p.WEB.x264-GRP", "Shrinking S01")],
+)
+def test_a_merge_whose_second_move_fails_is_journaled_failed_and_loses_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, source_name: str, target_name: str
+) -> None:
+    """R-5 and its review: the move comes before any unlink; a partial merge closes its intent ``failed``."""
+    tvshows = tmp_path / "002-TVSHOWS"
+    source = _staged_film(tvshows, source_name, "a.mkv")
+    (source / "b.mkv").write_bytes(b"new b")
+    target = _staged_film(tvshows, target_name, "b.mkv")  # the target's own copy, which the merge replaces
+    (target / "poster.jpg").write_bytes(b"poster")
+    (target / "fanart.jpg").write_bytes(b"fanart")
+    same_identity("show", source, target)
+    journal = RecordingJournal()
+    move = shutil.move
+
+    def refuse_b(src: str, dst: str) -> object:
+        """Move every item but ``b.mkv``, whose move the filesystem refuses."""
+        if Path(src).name == "b.mkv":
+            raise PermissionError(f"refused: {src}")
+        return move(src, dst)
+
+    monkeypatch.setattr(shutil, "move", refuse_b)
+
+    if step == "dedup":
+        dedup_folders(tvshows, journal=journal, media_type="tvshow")
+    else:
+        reclean_folder(source, NameCleaner(), journal=journal, media_type="tvshow")
+
+    assert (target / "a.mkv").is_file()
+    assert (source / "b.mkv").read_bytes() == b"new b"
+    assert (target / "b.mkv").read_bytes() == b"video"
+    detail = f"{step} merge of {source_name}"
+    assert [row["detail"] for row in journal.rows] == [
+        f"{INTENT_PREFIX}{detail}",
+        f"{FAILED_PREFIX}{detail}: moved a.mkv, tvshow.nfo; stayed b.mkv",
+    ]
 
 
 def test_a_sample_named_file_whose_size_cannot_be_read_is_not_a_clip(tmp_path: Path) -> None:

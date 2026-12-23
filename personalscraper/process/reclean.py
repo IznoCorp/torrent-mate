@@ -8,16 +8,16 @@ new name is a title guess with no id, and the library has one
 writer, the dispatch (N-4).
 """
 
-import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 from personalscraper.process._identity import merge_refusal
-from personalscraper.process._journal import journaled
+from personalscraper.process._journal import journaled, merge_failure
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.text_utils import sanitize_filename
@@ -44,12 +44,8 @@ _POLLUTION_KEYS = frozenset(
 
 
 #: The guessit keys a real title word can carry (« Charlotte's Web », « Cam », « VHS », « Dolby »): they
-#: flag a name only when it is written as a release.
+#: flag a name only when they stand after its year, where a title never reaches.
 _TITLE_WORD_KEYS = frozenset({"source", "audio_codec"})
-
-#: Two word characters joined by a dot or an underscore: a release name's separator, never a title
-#: someone wrote with spaces (« Mr. Robot » keeps a space after its dot).
-_RELEASE_SEPARATOR = re.compile(r"\w[._]\w")
 
 
 def _has_polluted_folders(category_dir: Path) -> bool:
@@ -82,8 +78,10 @@ def is_title_polluted(title: str) -> bool:
     Clean titles like "Scream 7" or "2001 A Space Odyssey" only
     contain title/year tokens and are not flagged. Nor is a title holding
     one word guessit reads as a source or an audio codec ("Charlotte's Web",
-    "Cam", "Dolby"): such tokens flag a name only when it is written as a
-    release (dot- or underscore-separated), never on a title word alone (N-4).
+    "Cam.2018", "Web_Therapy", "Dolby"): such a token is debris only when it
+    stands after the name's year ("Dune 2021 BluRay", "Movie.2020.WEB"),
+    however the name is written; before the year, or in a name with no year,
+    it is a title word (N-4).
 
     Args:
         title: Extracted title from folder name.
@@ -93,11 +91,31 @@ def is_title_polluted(title: str) -> bool:
     """
     import guessit
 
-    parsed = guessit.guessit(title)
+    parsed = guessit.guessit(title, {"advanced": True})
     tokens = _POLLUTION_KEYS & set(parsed.keys())
     if tokens - _TITLE_WORD_KEYS:
         return True
-    return bool(tokens) and _RELEASE_SEPARATOR.search(title) is not None
+    years = _matches(parsed, "year")
+    if not years:
+        return False
+    year_end = min(match.end for match in years)
+    return any(match.start >= year_end for key in tokens for match in _matches(parsed, key))
+
+
+def _matches(parsed: Mapping[str, Any], key: str) -> list[Any]:
+    """Return guessit's matches for one key as a list (it gives one match or several).
+
+    Args:
+        parsed: guessit's advanced result, whose values carry their position in the name.
+        key: The guessit key.
+
+    Returns:
+        The key's matches, empty when guessit found none.
+    """
+    value = parsed.get(key)
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
 
 
 def _format_clean_name(title: str, year: int | None) -> str:
@@ -256,6 +274,7 @@ def reclean_folder(
                 actor="clean",
                 detail=_MERGE_DETAIL.format(folder.name),
                 act=lambda: _merge_dirs(folder, target),
+                failure=merge_failure(folder),
             )
             log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
             report.reasons.append(

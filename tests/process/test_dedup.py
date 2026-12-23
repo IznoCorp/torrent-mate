@@ -71,6 +71,16 @@ class TestDedupFolders:
 
         assert merged == 0
 
+    def test_a_pair_the_fuzzy_match_never_paired_asks_nothing(self, movies_dir):
+        """Two films with no id and unlike titles are no duplicate candidates: no identity question."""
+        (movies_dir / "Inception (2010)").mkdir()
+        (movies_dir / "Interstellar (2014)").mkdir()
+        reasons = []
+
+        dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie", reasons=reasons)
+
+        assert reasons == []
+
     def test_dry_run_no_merge(self, movies_dir):
         """Dry-run detects but does not merge."""
         dup = movies_dir / "Shrinking"

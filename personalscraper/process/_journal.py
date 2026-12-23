@@ -15,7 +15,16 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
 
 
-def journaled[T](journal: DestructionPort, *, op: str, path: Path, actor: str, detail: str, act: Callable[[], T]) -> T:
+def journaled[T](
+    journal: DestructionPort,
+    *,
+    op: str,
+    path: Path,
+    actor: str,
+    detail: str,
+    act: Callable[[], T],
+    failure: Callable[[T], str | None] | None = None,
+) -> T:
     """Run one destroying act between its intent row and its closing row.
 
     Args:
@@ -25,6 +34,8 @@ def journaled[T](journal: DestructionPort, *, op: str, path: Path, actor: str, d
         actor: The step acting (``clean``, ``cleanup``).
         detail: What the act is, the same words on every row.
         act: The destroying call.
+        failure: Reads what ``act`` returned: what it left undone, or ``None`` when it is done. An act
+            left undone closes its intent with a ``failed`` row carrying those words.
 
     Returns:
         What ``act`` returns.
@@ -38,5 +49,50 @@ def journaled[T](journal: DestructionPort, *, op: str, path: Path, actor: str, d
     except BaseException:
         journal.record(op=op, path=path, actor=actor, detail=f"{FAILED_PREFIX}{detail}")
         raise
-    journal.record(op=op, path=path, actor=actor, detail=detail)
+    undone = failure(outcome) if failure is not None else None
+    closing = detail if undone is None else f"{FAILED_PREFIX}{detail}: {undone}"
+    journal.record(op=op, path=path, actor=actor, detail=closing)
     return outcome
+
+
+def merge_failure(source: Path) -> Callable[[tuple[int, int]], str | None]:
+    """Read a folder merge's ``(moved, failed)``: a merge that left items in ``source`` is not done.
+
+    ``_merge_dirs`` moves what it can and leaves each item it cannot move in ``source``; the words name
+    both, so the journal says what reached the target and what stayed.
+
+    Args:
+        source: The folder merged away, listed now, before the merge.
+
+    Returns:
+        The ``failure`` reader of :func:`journaled` for that merge.
+    """
+    listed = _files(source)
+
+    def undone(outcome: tuple[int, int]) -> str | None:
+        """Name what moved and what stayed, or ``None`` when nothing failed.
+
+        Args:
+            outcome: The merge's ``(moved, failed)``.
+
+        Returns:
+            The words of the ``failed`` row, or ``None``.
+        """
+        if not outcome[1]:
+            return None
+        stayed = _files(source)
+        return f"moved {', '.join(sorted(listed - stayed))}; stayed {', '.join(sorted(stayed))}"
+
+    return undone
+
+
+def _files(folder: Path) -> set[str]:
+    """List a folder's files by their path inside it.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Each file's POSIX path relative to ``folder``; empty when the folder is gone.
+    """
+    return {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
