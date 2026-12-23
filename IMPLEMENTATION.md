@@ -145,7 +145,7 @@ Carried, not started:
 
 ## 5. Known defects
 
-`BUGS.md` holds each open defect with its reporter's words and its dispatch row, in four tables: 34 with
+`BUGS.md` holds each open defect with its reporter's words and its dispatch row, in four tables: 35 with
 no fix merged, 25 whose fix is merged or in flight and whose reading is owed, 15 that wait for a case
 production has not produced or for a date, 5 awaiting their reporter's confirmation. What a reader of this
 page needs:
@@ -161,7 +161,7 @@ page needs:
   R-616, R-632, R-633, R-628) on the rehearsal once `staging` moves.
 - The defects the operator reported on 2026-12-22 (« Comment un truc "En vol" peut-être non suivi ? »,
   the five captures of Acquisition and Trackers) are read corrected and wait for his confirmation.
-- Open with no fix, besides R-646, R-649 to R-653, R-659 to R-668 and R-670 to R-682: R-582 and R-583 (`served-state`), R-370,
+- Open with no fix, besides R-646, R-649 to R-653, R-659 to R-668 and R-670 to R-684: R-582 and R-583 (`served-state`), R-370,
   R-212, R-575b, B-154, B-319.
 
 ## 6. Before the switchover
@@ -170,6 +170,10 @@ page needs:
    writers on one folder.
 1. The `served-state` phases the audit placed before the switchover (§ 3): his answer of 2026-12-22 makes
    the switchover wait until he sees nothing incoherent, and this lot is the remedy of that incoherence.
+1. Every served answer agrees for every medium, proved against the real server on the rehearsal's data (the
+   tab a card belongs to, each counter equal to its list's length, followed, held and rung the same on every
+   operation that serves them): a read-only walk of the API, a phase of the `served-state` lot whose text the
+   auditor reads first. The harness cannot prove it: it reads the mock only (R-684).
 1. His word moves `staging`; the rehearsal is read a third time, every page at 390 and 1440.
 1. `library-relink --dry-run` on the rehearsal, its per-show list read, then the apply (step D7 of the day).
 1. His trial of the rehearsal; what he finds enters the lot in flight.
@@ -190,7 +194,8 @@ page needs:
   remove on evidence: `_is_aired`, `remint_absorbed_episodes`, `mark_done_by_hash`. The maquette's dials left
   in served code and in the contract (`scenario`, `state.fault`, `state.phase`) share the harness's fate.
 - **`app/reprise/`** (the reprise tool and its scripts), after P22.
-- **The harness and the mocks**: no new rule and no new mock for a served operation until the
+- **The harness and the mocks**: the rules that cannot fail or contradict each other (R-684) are fixed or
+  removed first; no new rule and no new mock for a served operation until the
   switchover; what becomes of them is his decision after it. Its planner rule compares the drawn
   schedulers to v0's mechanism and passes on nothing (row 623).
 - **The query cache** (B-154): refetch or resync after a reconnect gap or on focus, frontend only.

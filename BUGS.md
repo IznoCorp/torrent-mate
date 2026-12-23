@@ -23,7 +23,8 @@
    tables = the open defect and fix rows of the record, the rows left out under rule 1 named; (b) the rows
    still `to open`; (c) the TM Bugs reports received since the last reading, each entered here; (d) rows with a
    status other than the three of rule 3 = 0. At this writing (record read 2026-12-23, `develop` at
-   `28bef5ee4`): (a) 76 = 77 open defect and fix rows less the one left out (608, a harness rule); R-575b
+   `28bef5ee4`): (a) 77 = 78 open defect and fix rows less the one left out (608, a harness timing rule; R-684, a
+   harness row too, is entered on the auditor's order because it is the method's blind spot); R-575b
    is a second entry of row 575, R-578 carries rows 578 and 595, R-556 rows 556 and 571, R-647 rows 647 and
    658; apart, 5 entries `to confirm` whose record rows are closed; (b) 0; (c) 0
    received since 2026-11-22 (store read 2026-12-22; it keeps closed reports 30 days); (d) 0.
@@ -87,6 +88,7 @@ folder (R-660).
 | R-680 | Ingest: a cross-volume move that fails midway leaves a partial destination that the next run takes as already ingested (a worker's word, to be established by a red test first). Before the switchover. | audit | `open` — after torrent-mate#1403 | row 680 |
 | R-681 | The Transmission client does not hold the torrent client contract (TC-6 to TC-11, `report-audit9-torrent-client-trackers.md`, a reader's word). Keep it or remove it is the operator's word, asked. | audit | `open` — waits on the operator | row 681 |
 | R-682 | The structure check deletes on a name or a failed read (`enforce/structure_validator.py`): an extra NFO that cannot be read is deleted as residual, losing a manual identification; a file whose name holds an artwork marker anywhere (« Film-landscape.mkv ») is deleted as duplicate artwork whatever its extension; a season poster is deleted when its season folder is named « Season NN » rather than « Saison NN », and a « seasonNN-… » file of any extension when no such folder exists. Before the switchover. | audit | `open` — after torrent-mate#1403 | row 682 |
+| R-684 | The harness, the interface's quality control, cannot see two screens disagreeing about one real medium: its 296 rules read the mock build only, never the real v1 server, and a backend pull request runs none of them; some rules only print, some waits return at their ceiling unread, some rules duplicate or contradict each other, and two cite rule files that do not exist (HX-8 to HX-14, HX-17, HX-20 to HX-24, `report-audit10-harness-rules.md`; HX-10, HX-13, HX-24 probed). After the switchover; before it, the served-state lot proves the agreement against the real server. | audit | `open` | row 684 |
 | R-582 | « Épisodes diffusés » has two derivations, the follow's `aired_episode` through completeness and the library's `catalogue_episode` through `read_seasons`, against `product-intent.md` § 13: on the operator's real data every followed show read zero season until #1383 made completeness fall back to the catalogue. One source is owed; it belongs to the `served-state` lot. | audit | `open` | row 582 |
 | R-583 | `RescrapeAccepted.queued` is true on every fresh ask (`app/supervisor/service.py`), contradicting the contract's « waiting on the pipeline »; the re-scrape toast says « en file — pipeline en cours » when nothing runs. | review | `open` | row 583 |
 | R-370 | Torrent panel: an adopted pair's line says « injecté le … » although nothing injected it. | review | `open` | row 370 |
