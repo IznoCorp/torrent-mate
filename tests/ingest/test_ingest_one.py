@@ -5,6 +5,7 @@ release. The outcome names what happened: transferred (with its destination),
 deferred (with its :class:`DeferralReason`) or skipped.
 """
 
+import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -15,7 +16,7 @@ import pytest
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import ProductionScope
+from personalscraper.conf.models.api_config import ProductionScope, TrackerEconomyConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest import deferral
 from personalscraper.ingest.ingest import IngestContext, ingest_one, run_ingest
@@ -342,6 +343,41 @@ def test_a_paused_origin_of_a_running_cross_seed_is_copied(
     assert outcome.kind is OutcomeKind.TRANSFERRED
     assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()
     assert (source / "movie.mkv").exists() is kept
+
+
+@pytest.mark.parametrize("reading", ["no_row", "store_unreadable", "no_store"])
+def test_a_paused_torrent_whose_tracker_declares_a_rule_is_copied_unless_its_obligation_is_read(
+    tmp_path: Path, acquire_store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, reading: str
+) -> None:
+    """Audit A1: its tracker declares a seed rule, no obligation is read, the torrent is paused: a copy, never a move.
+
+    A missing grab-time row or an unreadable store is not « nothing owed »: moving would remove the torrent
+    from the client before its seed time, a hit-and-run.
+    """
+    if reading == "store_unreadable":
+
+        def _locked(info_hash: str) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(acquire_store.seed, "find_active_by_hash", _locked)
+    source = _source(tmp_path, "Movie (2024)")
+    client = _client({"Movie (2024)": source})
+    client.is_seeding.return_value = False
+    authority = DeleteAuthority(
+        store=None if reading == "no_store" else acquire_store,
+        economy={"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)},
+        event_bus=EventBus(),
+    )
+    ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=authority)
+    torrent = _torrent("Movie (2024)", "hash_owing")
+    torrent.tags = ["c411"]
+
+    outcome = ingest_one(torrent, ctx)
+
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+    assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()
+    assert (source / "movie.mkv").exists()
+    client.delete.assert_not_called()
 
 
 # -- production's scope: a torrent added by hand is marked when it is taken ----------------------

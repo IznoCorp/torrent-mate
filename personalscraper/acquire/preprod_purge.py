@@ -34,6 +34,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.acquire.delete_authority import read_files
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.api.torrent._base import scoped
 from personalscraper.conf.environment import current_environment, is_sandboxed
@@ -188,20 +189,6 @@ def _tracker_of(item: TorrentItem, config: Config) -> TrackerProviderConfig | No
     return None
 
 
-def _in_running_cross_seed(store: AcquireStore, info_hash: str) -> bool:
-    """Say whether a torrent is the origin or the entry of a running cross-seed pair.
-
-    Args:
-        store: The preprod's acquire store.
-        info_hash: The torrent's info-hash.
-
-    Returns:
-        ``True`` when deleting its files would take another entry's.
-    """
-    pairs = store.cross_seed_pairs
-    return any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
-
-
 def _guard_content_path(config: Config, item: TorrentItem, scope: TorrentScope) -> Path | None:
     """Return the torrent's content path when the purge may destroy it, else ``None`` (logged).
 
@@ -327,13 +314,14 @@ def _decide(
     if not _in_scope(item, scope):
         return _kept(PurgeVerdict.KEPT_OUT_OF_SCOPE)
 
-    try:
-        if _in_running_cross_seed(store, item.hash) or store.publications.keeps_files(item.hash):
-            return _kept(PurgeVerdict.KEPT_CROSS_SEED)
-        obligation = store.seed.find_active_by_hash(item.hash.lower())
-    except Exception as exc:  # noqa: BLE001 — fail-closed: a store that cannot answer keeps the torrent
-        log.warning("acquire.preprod_purge.store_unreadable", info_hash=item.hash, error=str(exc))
+    # The one reading ingest's copy-or-move decides on too (audit A1): unknown keeps.
+    reading = read_files(store, item.hash.lower())
+    if reading.shared:
+        return _kept(PurgeVerdict.KEPT_CROSS_SEED)
+    if not reading.readable:
+        log.warning("acquire.preprod_purge.store_unreadable", info_hash=item.hash)
         return _kept(PurgeVerdict.KEPT_UNKNOWN)
+    obligation = reading.obligation
     obligation_id = obligation.id if obligation is not None else None
     if obligation is None:
         if not _purgeable_without_obligation(_tracker_of(item, config)):

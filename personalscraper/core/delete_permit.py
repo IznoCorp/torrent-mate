@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     # Type-only import (no runtime coupling): record_dispatch returns opaque
     # bus events for the dispatch layer to emit — the events are constructed by
     # the concrete acquire/ recorder, so dispatch/ never references acquire/.
@@ -174,6 +176,21 @@ class SeedObligationChecker(Protocol):
         """
         ...
 
+    def files_free(self, info_hash: str, tags: Iterable[str]) -> bool:
+        """Return ``True`` only when *info_hash*'s files are positively known to owe nothing.
+
+        Ingest moves a torrent that is not seeding only on this answer: an unreadable store, or a
+        tracker that declares a seed rule with no obligation read, is unknown, and unknown copies.
+
+        Args:
+            info_hash: The torrent info-hash to check.
+            tags: The torrent's tags, which name the tracker it came from.
+
+        Returns:
+            ``True`` when moving the files breaks no seed the implementation knows of.
+        """
+        ...
+
 
 class AllowAllPermit:
     """Fail-open no-op DeletePermit — always returns ALLOW.
@@ -193,6 +210,18 @@ class AllowAllPermit:
             Always ``False`` (ingest then relies on its live seeding probe).
         """
         return False
+
+    def files_free(self, info_hash: str, tags: Iterable[str]) -> bool:
+        """No-op checker — knows of no seed, so every file is free.
+
+        Args:
+            info_hash: Ignored.
+            tags: Ignored.
+
+        Returns:
+            Always ``True``.
+        """
+        return True
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Always permit the deletion.

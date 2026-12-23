@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -35,6 +36,9 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
@@ -54,6 +58,56 @@ if TYPE_CHECKING:
 
 
 log = get_logger("acquire.delete_authority")
+
+
+@dataclass(frozen=True)
+class FilesReading:
+    """What the acquire store says of a torrent's files: the one reading ingest and the purge decide on.
+
+    Attributes:
+        obligation: The torrent's unreleased seed obligation, or ``None`` when none was read.
+        shared: ``True`` when a running cross-seed (the torrent its origin or its entry) or a
+            publication that is out, or may be, keeps its files.
+        readable: ``False`` when the store is absent or a lookup failed: what that lookup would have
+            said is unknown, and neither caller may read the reading as « nothing owed ».
+    """
+
+    obligation: SeedObligation | None
+    shared: bool
+    readable: bool
+
+
+def read_files(store: AcquireStore | None, info_hash: str) -> FilesReading:
+    """Read what the store says of *info_hash*'s files, an unreadable store answering « unknown ».
+
+    Each lookup answers on its own: an obligation or a running cross-seed read before another
+    lookup fails stays known, and the files are kept whatever else the store cannot say.
+
+    Args:
+        store: The acquire store, or ``None`` when there is none.
+        info_hash: The torrent's info hash, as the caller looks it up.
+
+    Returns:
+        The reading.
+    """
+    if store is None:
+        return FilesReading(obligation=None, shared=False, readable=False)
+    obligation: SeedObligation | None = None
+    shared = False
+    readable = True
+    try:
+        obligation = store.seed.find_active_by_hash(info_hash)
+    except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: each caller keeps on it
+        log.warning("acquire.delete_authority.files_unreadable", info_hash=info_hash, error=str(exc))
+        readable = False
+    try:
+        pairs = store.cross_seed_pairs
+        shared = any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
+        shared = shared or store.publications.keeps_files(info_hash)
+    except Exception as exc:  # noqa: BLE001 — as above
+        log.warning("acquire.delete_authority.files_unreadable", info_hash=info_hash, error=str(exc))
+        readable = False
+    return FilesReading(obligation=obligation, shared=shared, readable=readable)
 
 
 class DeleteAuthority:
@@ -104,16 +158,15 @@ class DeleteAuthority:
     def has_active_obligation(self, info_hash: str) -> bool:
         """Return ``True`` when *info_hash*'s files are owed to a seed.
 
-        Owed: the hash has an unreleased seed obligation, it is the origin of a running cross-seed,
-        whose entry seeds the very same files, or a publication of them is out, or may be, with no
-        running pair, or their tracker keeps a draft of them.
+        Owed: the hash has an unreleased seed obligation, it is the origin or the entry of a running
+        cross-seed, which seed the very same files, or a publication of them is out, or may be, with
+        no running pair, or their tracker keeps a draft of them (:func:`read_files`).
 
         Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
-        for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup
-        error, or when the store is absent, return ``False`` — ingest then
-        relies on its live seeding probe instead of asserting a phantom
-        obligation. A positive ``True`` (obligation active, released_at NULL)
-        makes ingest COPY, preserving a paused-but-owing torrent's seed.
+        for ingest's fail-safe copy-vs-move decision. A positive ``True`` makes ingest
+        COPY, preserving a paused-but-owing torrent's seed. An unreadable store answers
+        ``False`` here (no positive obligation): :meth:`files_free` is the answer that
+        reads it as unknown, and ingest moves nothing on it.
 
         Args:
             info_hash: The torrent info-hash to check.
@@ -121,17 +174,30 @@ class DeleteAuthority:
         Returns:
             ``True`` when a positively-known active obligation or running cross-seed exists.
         """
-        if self._store is None:
+        reading = read_files(self._store, info_hash)
+        return reading.obligation is not None or reading.shared
+
+    def files_free(self, info_hash: str, tags: Iterable[str]) -> bool:
+        """Return ``True`` only when *info_hash*'s files are positively known to owe nothing.
+
+        Ingest moves a torrent that is not seeding only on this answer (audit A1). Known free: the
+        store was read, holds no unreleased obligation, no running cross-seed nor open publication
+        keeps the files, and no tag names a tracker whose configuration declares a seed rule (an
+        ``economy`` block). A tracker that declares a rule with no row read — the grab-time write
+        failed, the store is absent or unreadable — is unknown, never free.
+
+        Args:
+            info_hash: The torrent info-hash to check.
+            tags: The torrent's tags; the tracker it came from is one of them.
+
+        Returns:
+            ``True`` when moving the files breaks no seed this application knows of.
+        """
+        reading = read_files(self._store, info_hash)
+        if not reading.readable or reading.obligation is not None or reading.shared:
             return False
-        try:
-            if self._store.seed.find_active_by_hash(info_hash) is not None:
-                return True
-            if any(pair.state == "active" for pair in self._store.cross_seed_pairs.of_source(info_hash)):
-                return True
-            return self._store.publications.keeps_files(info_hash)
-        except Exception as exc:  # noqa: BLE001 — fail-safe: unknown → no positive obligation
-            log.warning("acquire.delete_authority.obligation_check_failed", info_hash=info_hash, error=str(exc))
-            return False
+        economy = self._economy or {}
+        return not any(tag in economy for tag in tags)
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult persisted seed obligations before permitting a deletion.
