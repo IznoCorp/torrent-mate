@@ -110,6 +110,11 @@ log = get_logger("app.tunnels.arrivals")
 #: The staging categories whose folders are parked for good (filing there IS the resolution).
 _PARKED_FILE_TYPES: Final = frozenset({"ebook", "audio", "app"})
 
+#: The closures a torrent listed among the completed, and not skipped by the triage, is back from (:func:`_free`).
+_BACK_WHEN_LISTED: Final = frozenset(
+    {ClosureReason.TORRENT_REMOVED, ClosureReason.KEPT_FOR_SEEDING, ClosureReason.NOT_OWN}
+)
+
 
 class CompletedTorrents(Protocol):
     """The one read of the torrent client an arrival makes."""
@@ -326,7 +331,10 @@ def _free(tunnel: Tunnel | None, torrent: TorrentItem) -> bool:
 
     A tunnel closed ``torrent_removed`` is back with its torrent completed in the client again, which
     it is when listed among the completed. One closed ``files_absent`` is back once its content path
-    exists again: one stat, while its torrent stays completed, until its new tunnel holds the hash. A
+    exists again: one stat, while its torrent stays completed, until its new tunnel holds the hash. One
+    closed by the triage (``kept_for_seeding``, ``not_own``) is back once the triage no longer skips its
+    torrent, which it does not when asked here (:meth:`ArrivalWatch._arrived` passes a skipped one by
+    first): a torrent still marked never reaches this, so its closed tunnel is never reopened. A
     tunnel on its way or done, or closed ``superseded`` (a later choice holds the place), keeps it.
 
     Args:
@@ -340,7 +348,7 @@ def _free(tunnel: Tunnel | None, torrent: TorrentItem) -> bool:
         return True
     if tunnel.state is not TunnelState.CLOSED:
         return False
-    if tunnel.closure_reason is ClosureReason.TORRENT_REMOVED:
+    if tunnel.closure_reason in _BACK_WHEN_LISTED:
         return True
     if tunnel.closure_reason is not ClosureReason.FILES_ABSENT or torrent.content_path is None:
         return False

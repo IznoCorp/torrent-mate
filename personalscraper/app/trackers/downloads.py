@@ -51,7 +51,7 @@ log = get_logger("app.trackers.downloads")
 type DownloadKind = Literal["movie", "episode", "season"]
 
 #: Where an entry comes from (the contract's ``Download.provenance``).
-type Provenance = Literal["downloaded", "crossSeed", "published", "draft"]
+type Provenance = Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
 
 
 class DownloadState(StrEnum):
@@ -130,7 +130,9 @@ class Download:
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
         provenance: ``"published"``, built here and taken by its tracker; ``"draft"``, the same while
-            the tracker only keeps it as a draft; else ``"downloaded"`` or ``"crossSeed"``.
+            the tracker only keeps it as a draft; ``"seedOnly"``, grabbed here then kept for seeding only (its
+            triage tag, no cross-seed pair naming it): it will not be filed; else ``"downloaded"`` or
+            ``"crossSeed"``.
         ratio: The entry's own ratio, the client's.
         deadline: When its obligation is met by seed time, ``None`` when none is owed or it is met.
         deferral: Why the finished torrent is not taken in, ``None`` when nothing defers it.
@@ -296,6 +298,11 @@ class DownloadsRead:
                 owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
             cross_seed = self._pairs.read(self._switches(), store, client.entries)
             marks = _publication_marks(store)
+            # An entry the cross-seed read leaves out for its tag alone (no pair names it), which an acquisition
+            # grabbed itself: a download kept for seeding (``seed mark``), never a cross-seed (row 866).
+            for info_hash in held:
+                if info_hash not in cross_seed and info_hash not in origins and info_hash in wanted:
+                    marks.setdefault(info_hash, "seedOnly")
             rows = tuple(
                 self._download(store, item, source, wanted.get(source.hash.lower()), owed, deferrals, cross_seed, marks)
                 for item in client.entries

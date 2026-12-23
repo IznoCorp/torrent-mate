@@ -441,7 +441,7 @@
       },
       "ClosureModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.",
+        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.",
         "properties": {
           "at": {
             "title": "At",
@@ -462,7 +462,9 @@
             "enum": [
               "torrent_removed",
               "files_absent",
-              "superseded"
+              "superseded",
+              "kept_for_seeding",
+              "not_own"
             ],
             "title": "Reason",
             "type": "string"
@@ -1760,7 +1762,7 @@
       },
       "DownloadModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.",
+        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.",
         "properties": {
           "addedAt": {
             "anyOf": [
@@ -1926,6 +1928,7 @@
             "enum": [
               "downloaded",
               "crossSeed",
+              "seedOnly",
               "published",
               "draft"
             ],

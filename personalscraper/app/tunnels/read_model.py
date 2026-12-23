@@ -222,9 +222,12 @@ class Download:
 
     Attributes:
         progress: The fraction downloaded, ``0.0`` to ``1.0``.
+        kept: Why the instance's own triage leaves it alone (``triage_skip_reason``: ``seed_only``,
+            ``seed_pure``, ``not_own``), ``None`` when it takes it: a torrent kept is never filed.
     """
 
     progress: float
+    kept: str | None = None
 
 
 class AcquisitionFacts(Protocol):
@@ -544,6 +547,9 @@ _MOVING: Final = frozenset({StageState.NOW, StageState.WAITING})
 
 #: The tunnel states still on their way.
 _OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
+
+#: The tunnel states at their end: no rung runs again.
+_ENDED: Final = frozenset({TunnelState.CLOSED, TunnelState.DONE})
 
 #: The rungs from which a staged medium is filed and waits its Plex check.
 _SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
@@ -966,6 +972,26 @@ def _pending_shelf() -> Stage:
     return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
 
 
+def _not_coming(stage: Stage) -> Stage:
+    """Lay a rung of an ended journey: one it never reached will not come, ``skipped``, never « à venir ».
+
+    A closed or done tunnel runs no rung again (a closure that reopens opens a NEW tunnel): its rungs and
+    steps still ``pending`` are not applicable. What it passed, the rung its block was named on and the rung
+    it was set aside on keep their state.
+
+    Args:
+        stage: The rung, or a step it carries.
+
+    Returns:
+        It, ``skipped`` where it was ``pending``, its steps likewise.
+    """
+    state = StageState.SKIPPED if stage.state is StageState.PENDING else stage.state
+    steps = tuple(_not_coming(step) for step in stage.steps)
+    if state is stage.state and steps == stage.steps:
+        return stage
+    return replace(stage, state=state, steps=steps)
+
+
 def _waiting_on_medium(stage: Stage) -> Stage:
     """Lay a rung, and the step it stands on, waiting for the media folder a sibling tunnel holds.
 
@@ -1233,12 +1259,12 @@ class CardReads:
         held: Counter[str] = Counter()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
-            bucket = _bucket_of(acquisition)
-            if bucket is None and self._holds_a_live_fallback(acquisition, tunneled):
-                bucket = _Bucket.IN_FLIGHT
-            if acquisition.wanted_id in carried or bucket is None:
+            if acquisition.wanted_id in carried:
                 continue
-            card = self._acquisition_card(acquisition, tunnels, down)
+            bucket, download = self._placed(acquisition, tunneled)
+            if bucket is None:
+                continue
+            card = self._acquisition_card(acquisition, tunnels, down, download)
             if self._readable(actor, card):
                 buckets[bucket].append(card)
                 # Counted only where its own card says it waits: a search running now, or an episode a
@@ -1258,7 +1284,42 @@ class CardReads:
             ),
         )
 
-    def _holds_a_live_fallback(self, acquisition: Acquisition, tunneled: set[str]) -> bool:
+    def _placed(self, acquisition: Acquisition, tunneled: set[str]) -> tuple[_Bucket | None, Download | None]:
+        """Place an acquisition no open tunnel carries in its bucket, its torrent read once.
+
+        A row whose torrent the triage keeps (kept for seeding, or no longer this instance's) is in none: no
+        tunnel will ever carry it, nothing is in flight (row 866), and Trackers → Torrents says it is kept.
+
+        Args:
+            acquisition: The acquisition.
+            tunneled: The hashes, lowercase, some tunnel holds.
+
+        Returns:
+            Its bucket, ``None`` for none; and its torrent as the client holds it (:meth:`_held_download`).
+        """
+        download = self._held_download(acquisition)
+        if download is not None and download.kept is not None:
+            return None, download
+        bucket = _bucket_of(acquisition)
+        if bucket is None and self._holds_a_live_fallback(acquisition, tunneled, download):
+            bucket = _Bucket.IN_FLIGHT
+        return bucket, download
+
+    def _held_download(self, acquisition: Acquisition) -> Download | None:
+        """Read the torrent an acquisition holds, once per card: its grabbed one, while it holds one.
+
+        Args:
+            acquisition: The acquisition.
+
+        Returns:
+            Its download; ``None`` for a row that holds no torrent (not grabbed, nor a season fallen back on its
+            pack), or one the client does not hold.
+        """
+        if acquisition.status not in (_GRABBED, _FALLBACK) or acquisition.grabbed_hash is None:
+            return None
+        return self._downloads.download(acquisition.grabbed_hash)
+
+    def _holds_a_live_fallback(self, acquisition: Acquisition, tunneled: set[str], download: Download | None) -> bool:
         """Say whether a season fallen back to its episodes still holds a torrent the client has (row 588).
 
         The row is at its end, its torrent is not: until the client lets it go, the acquisition is
@@ -1272,6 +1333,7 @@ class CardReads:
         Args:
             acquisition: The acquisition.
             tunneled: The hashes, lowercase, some tunnel holds.
+            download: Its grabbed torrent as the client holds it (:meth:`_held_download`).
 
         Returns:
             Whether it is a ``fallback_episodes`` row whose grabbed torrent no tunnel holds, its pack not
@@ -1282,7 +1344,7 @@ class CardReads:
             and not acquisition.dispatched
             and acquisition.grabbed_hash is not None
             and acquisition.grabbed_hash.lower() not in tunneled
-            and self._downloads.download(acquisition.grabbed_hash) is not None
+            and download is not None
         )
 
     @requires("readJourney")
@@ -1486,7 +1548,8 @@ class CardReads:
             episode=grabbed.episode if grabbed is not None else tunnel.episode,
             release=tunnel.release_name,
             plex_match=self._plex_match(tunnel),
-            failed_step=tunnel.failed_step,
+            # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
+            failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns else None,
@@ -1689,6 +1752,9 @@ class CardReads:
             _carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)),
             _verified(tunnel),
         )
+        if tunnel.state in _ENDED:
+            # An ended journey goes no further: what it never reached will not come (row 866).
+            return tuple(_not_coming(stage) for stage in ladder)
         if not self._waits_on_medium(tunnel):
             return ladder
         # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.
@@ -1745,7 +1811,11 @@ class CardReads:
         return tuple(sorted(kept, key=lambda unit: (unit.season or 0, unit.episode or 0)))
 
     def _acquisition_card(
-        self, acquisition: Acquisition, tunnels: Sequence[Tunnel], down: Sequence[TrackerDown] = ()
+        self,
+        acquisition: Acquisition,
+        tunnels: Sequence[Tunnel],
+        down: Sequence[TrackerDown] = (),
+        download: Download | None = None,
     ) -> Card:
         """Build the card of an acquisition no open tunnel carries.
 
@@ -1755,12 +1825,13 @@ class CardReads:
             acquisition: The acquisition.
             tunnels: Every tunnel, oldest first.
             down: The trackers that do not answer: a search they left inconclusive says so on its card.
+            download: Its grabbed torrent as the client holds it (:meth:`_held_download`), read once.
 
         Returns:
             Its card.
         """
         absorbed_by: TunnelId | None = None
-        ladder = self._acquisition_ladder(acquisition, down)
+        ladder = self._acquisition_ladder(acquisition, down, download)
         if acquisition.status == _ABSORBED and acquisition.absorbed_by is not None:
             season = self._acquisitions.acquisition(acquisition.absorbed_by)
             season_tunnel = self._journey_of(acquisition.absorbed_by, tunnels)
@@ -1806,7 +1877,9 @@ class CardReads:
         chosen = current or own
         return chosen[-1] if chosen else None
 
-    def _acquisition_ladder(self, acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> tuple[Stage, ...]:
+    def _acquisition_ladder(
+        self, acquisition: Acquisition, down: Sequence[TrackerDown] = (), download: Download | None = None
+    ) -> tuple[Stage, ...]:
         """Lay the ladder of an acquisition before a tunnel: the wanted row and the client.
 
         A search its trackers left inconclusive waits on « cherché » while a tracker that held it does not
@@ -1815,6 +1888,7 @@ class CardReads:
         Args:
             acquisition: The acquisition.
             down: The trackers that do not answer.
+            download: Its grabbed torrent, when the caller read it (:meth:`_held_download`); read here otherwise.
 
         Returns:
             The ladder, « arrivé » and after not reached.
@@ -1838,7 +1912,8 @@ class CardReads:
             searched = Stage(LadderRung.SEARCHED, StageState.PENDING)
         downloading = Stage(LadderRung.DOWNLOADING, StageState.PENDING)
         if grabbed and acquisition.grabbed_hash is not None:
-            download = self._downloads.download(acquisition.grabbed_hash)
+            if download is None:
+                download = self._downloads.download(acquisition.grabbed_hash)
             if download is not None:
                 state = StageState.DONE if download.progress >= 1.0 else StageState.NOW
                 downloading = Stage(LadderRung.DOWNLOADING, state)

@@ -2741,7 +2741,7 @@ export interface components {
          */
         RunOutcome: "success" | "error" | "killed" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`; a failure adds `reasonCode`, the ingest's own step reason code, and that reason's facts, e.g. `name`, `path`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
          * @enum {string}
          */
         RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium";
@@ -3026,10 +3026,10 @@ export interface components {
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
             tracker: string | null;
             /**
-             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
+             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
              * @enum {string}
              */
-            provenance: "downloaded" | "crossSeed" | "published" | "draft";
+            provenance: "downloaded" | "crossSeed" | "seedOnly" | "published" | "draft";
             /** @description the entry's ratio on THIS tracker, computed on the torrent's own size — so a cross-seed never divides by zero */
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
@@ -3543,10 +3543,10 @@ export interface components {
         /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */
         Closure: {
             /**
-             * @description why it closed: the torrent removed from the client, its files gone from a volume still present, or a later-chosen release in place
+             * @description why it closed: the torrent removed from the client, its files gone from a volume still present, a later-chosen release in place, or the instance's own triage leaving the torrent alone for good: `kept_for_seeding` (kept for seeding only) or `not_own` (no longer this instance's), never filed (row 866)
              * @enum {string}
              */
-            reason: "torrent_removed" | "files_absent" | "superseded";
+            reason: "torrent_removed" | "files_absent" | "superseded" | "kept_for_seeding" | "not_own";
             /** @description when it closed, epoch seconds */
             at: number;
             /** @description for `superseded`, the release line of the file in place */

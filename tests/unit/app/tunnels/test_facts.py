@@ -21,6 +21,7 @@ from personalscraper.app.tunnels.read_model import CardRequester, Download, Requ
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_PURE
 
 _HASH = "d" * 40
 _OWNER = AccountId("account-owner")
@@ -423,13 +424,16 @@ class TestAcquisition:
 class _Client:
     """A torrent client holding one torrent, or failing."""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, tags: list[str] | None = None) -> None:
         """Hold the failure, if any.
 
         Args:
             error: What every call raises; ``None`` answers.
+            tags: The held torrent's tags.
         """
         self._error = error
+        self._tags = tags or []
+        self.calls = 0
 
     def get_by_hashes(self, hashes: set[str]) -> list[Any]:
         """Answer the held torrent among *hashes*.
@@ -443,9 +447,10 @@ class _Client:
         Raises:
             Exception: The failure held.
         """
+        self.calls += 1
         if self._error is not None:
             raise self._error
-        return [SimpleNamespace(hash=_HASH, progress=0.5)] if _HASH in hashes else []
+        return [SimpleNamespace(hash=_HASH, progress=0.5, tags=self._tags, category=None)] if _HASH in hashes else []
 
 
 def _borrowing(monkeypatch: pytest.MonkeyPatch, client: object | None) -> None:
@@ -471,6 +476,16 @@ class TestSharedTorrentClient:
         _borrowing(monkeypatch, _Client())
 
         assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5)
+
+    def test_a_torrent_the_triage_keeps_says_why_off_the_same_answer(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 866: the triage's reason read off the one answer; no second call to the client."""
+        client = _Client(tags=[SEED_PURE])
+        _borrowing(monkeypatch, client)
+
+        assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5, kept="seed_pure")
+        assert client.calls == 1
 
     def test_a_torrent_not_held_is_none(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
         """The client does not hold it: ``None``."""

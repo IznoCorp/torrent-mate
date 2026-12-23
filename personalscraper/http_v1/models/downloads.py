@@ -214,7 +214,7 @@ class DownloadModel(ContractModel):
         error_code: Why the client refuses it, as a closed code the interface words.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
-        provenance: Where the entry comes from.
+        provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.
         ratio: The entry's own ratio.
         deadline: When its obligation is met by seed time (epoch seconds).
         deferral: Why the finished torrent is not taken in.
@@ -243,7 +243,7 @@ class DownloadModel(ContractModel):
     error_code: TorrentErrorCode | None
     ids: ProviderIdsOrNull
     tracker: str | None
-    provenance: Literal["downloaded", "crossSeed", "published", "draft"]
+    provenance: Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
     ratio: float
     deadline: float | None
     deferral: DownloadDeferralModel | None

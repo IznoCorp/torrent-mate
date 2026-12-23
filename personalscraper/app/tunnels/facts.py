@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.cadence import Cadence, next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
@@ -412,7 +412,9 @@ class SharedTorrentClient:
             raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
 
     def download(self, info_hash: str) -> Download | None:
-        """Read one torrent's progress.
+        """Read one torrent's progress, and whether the instance's own triage leaves it alone.
+
+        The triage is read off the same answer (its tags, its category): no second call to the client.
 
         Args:
             info_hash: Its hash.
@@ -425,4 +427,7 @@ class SharedTorrentClient:
         except ApiError:
             return None
         progress = getattr(held[0], "progress", None) if held else None
-        return Download(progress=float(progress)) if isinstance(progress, int | float) else None
+        if not isinstance(progress, int | float):
+            return None
+        kept = triage_skip_reason(held[0], self._torrent.active_scope())  # type: ignore[arg-type]  # a client item
+        return Download(progress=float(progress), kept=kept)
