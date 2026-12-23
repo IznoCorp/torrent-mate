@@ -315,7 +315,9 @@ def _duration(row: RunRow) -> float | None:
     """How long a run lasted: a tunnel's passage, the time spent on its rungs.
 
     Between two rungs a tunnel waits, on its sibling's medium lock or in the queue: that wait is not
-    its work, so a passage whose every step holds its times lasts their sum (row 414 D21).
+    its work, so a passage whose every step holds its times lasts their sum (row 414 D21). A step read
+    as it ended after the passage (row 882) counts up to the passage's recorded end: what happened after
+    the run never rewrites it (row 904).
 
     Args:
         row: The run.
@@ -327,7 +329,7 @@ def _duration(row: RunRow) -> float | None:
         return None
     stays = [(step.started_at, step.ended_at) for step in row.steps]
     if row.command == TUNNEL_COMMAND and stays and all(start is not None and end is not None for start, end in stays):
-        return sum(end - start for start, end in stays if start is not None and end is not None)
+        return sum(min(end, row.ended_at) - start for start, end in stays if start is not None and end is not None)
     return row.ended_at - row.started_at
 
 

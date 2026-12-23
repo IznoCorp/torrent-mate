@@ -881,6 +881,7 @@ def test_a_plex_check_settled_after_its_passage_reads_done_when_it_ended(world: 
     assert ended is not None
 
     page, listed = _plex_step(_served(world), first)
+    listed_run = next(row for row in _served(world).page().runs if row.run_uid == first)
 
     assert (page.status, page.success_count, page.ended_at) == ("success", 1, ended)
     assert (listed.status, listed.success_count) == ("success", 1)
@@ -889,6 +890,8 @@ def test_a_plex_check_settled_after_its_passage_reads_done_when_it_ended(world: 
     run = _served(world).run(first)
     assert run is not None
     assert run.ended_at is not None and run.ended_at < ended
+    # The headline stays the recorded passage's: its dispatch's ten seconds, never the Plex wait after it.
+    assert (run.duration_s, listed_run.duration_s) == (10.0, 10.0)
 
 
 @pytest.mark.parametrize(
