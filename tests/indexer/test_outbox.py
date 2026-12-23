@@ -1831,3 +1831,78 @@ def test_two_drains_holding_one_fetched_batch_apply_each_row_once_and_never_an_o
     assert (stats.applied, stats.failed) == (0, 0)
     first.close()
     second.close()
+
+
+def test_drain_library_drains_on_its_own_connection_with_the_indexers_pragmas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 885: the public drain opens ``library.db`` as ``publish_event`` does, busy_timeout 5 s, and closes it."""
+    from personalscraper.indexer.outbox import _drain as drain_module
+    from personalscraper.indexer.outbox import drain_library
+
+    db_path = tmp_path / "library.db"
+    seeded = sqlite3.connect(str(db_path), isolation_level=None)
+    apply_migrations(seeded, MIGRATIONS_DIR)
+    seeded.close()
+    seen: list[sqlite3.Connection] = []
+    timeouts: list[int] = []
+    modes: list[str] = []
+
+    def watched(conn: sqlite3.Connection, config: IndexerConfig | None = None) -> int:
+        seen.append(conn)
+        timeouts.append(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+        modes.append(conn.execute("PRAGMA journal_mode").fetchone()[0])
+        return 0
+
+    monkeypatch.setattr(drain_module, "drain_if_present", watched)
+
+    assert drain_library(db_path) == 0
+    assert (timeouts, modes) == ([5000], ["wal"])
+    with pytest.raises(sqlite3.ProgrammingError):
+        seen[0].execute("SELECT 1")
+
+
+def test_drain_library_refuses_a_store_newer_than_its_code(tmp_path: Path) -> None:
+    """Row 885: a ``library.db`` migrated past this code is refused before any row is applied."""
+    from personalscraper.core.sqlite.errors import SqliteSchemaNewerError
+    from personalscraper.indexer.outbox import drain_library
+
+    db_path = tmp_path / "library.db"
+    seeded = sqlite3.connect(str(db_path), isolation_level=None)
+    apply_migrations(seeded, MIGRATIONS_DIR)
+    seeded.execute("PRAGMA user_version = 9999")
+    seeded.close()
+
+    with pytest.raises(SqliteSchemaNewerError):
+        drain_library(db_path)
+
+
+def test_drain_a_folder_deletion_whose_sibling_spelling_cannot_be_listed_fails_its_row(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 885: a stored spelling whose parent will not list is matched as the event's folder, its files unknown.
+
+    The index stores the folder decomposed, the event names it composed. The category folder refuses its
+    listing (EACCES): nothing tells whether the decomposed folder is another one, so it is matched, its file
+    is asked its own listing, which answers nothing, and the row fails with nothing retired.
+    """
+    from personalscraper.core import listed_absent
+
+    mount = tmp_path / "Disk"
+    mount.mkdir()
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _seed_linked_item(conn, disk_id, unicodedata.normalize("NFD", _ACCENTED), "Gone.mkv")
+
+    def refused(path: object) -> list[str]:
+        if str(path) == str(mount / "movies"):
+            raise PermissionError(13, "Permission denied", str(path))
+        raise FileNotFoundError(2, "No such file or directory", str(path))
+
+    monkeypatch.setattr(listed_absent.os, "listdir", refused)
+    _deletion_row(conn, disk_id, unicodedata.normalize("NFC", _ACCENTED))
+
+    drain(conn, _make_config())
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
+    assert [row[0] for row in conn.execute("SELECT status FROM index_outbox")] == ["failed"]

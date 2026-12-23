@@ -63,14 +63,12 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_
 from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.listed_absent import listed_absent
-from personalscraper.core.sqlite import SqliteLockError, refuse_newer_schema
-from personalscraper.indexer.db import _apply_pragmas
+from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
-from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
-from personalscraper.indexer.outbox._drain import drain_if_present
+from personalscraper.indexer.outbox import drain_library
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
 from personalscraper.run_reaper import pid_alive
@@ -1006,20 +1004,15 @@ class LibraryDeletion:
 
         Each folder's deletion publishes the event that retires its files gone from the disk, and nothing
         else on the web path drains it: the System page counted it pending until the next dispatch, rescrape or scan.
-        Every pending event is applied, as the dispatch's drain does. On its own connection, opened once the
+        Every pending event is applied, as the dispatch's drain does, by
+        :func:`~personalscraper.indexer.outbox.drain_library` on a connection of its own, opened once the
         deletion's index writes are committed and closed (``remove_items``, ``forget_copy_files``), so no
         transaction of the deletion is open on ``library.db``. A drain that fails is logged and changes nothing
         of the deletion's answer: its events stay pending, counted, for the next drain.
         """
         started = self._monotonic()
         try:
-            conn = sqlite3.connect(str(self._index_db), isolation_level=None, check_same_thread=False)
-            try:
-                refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
-                _apply_pragmas(conn)
-                applied = drain_if_present(conn, None if self._config is None else self._config.indexer)
-            finally:
-                conn.close()
+            applied = drain_library(self._index_db, None if self._config is None else self._config.indexer)
         except Exception:  # the folders are gone and answered for; the events wait for the next drain
             log.warning("app.library.delete_outbox_drain_failed", exc_info=True)
             return

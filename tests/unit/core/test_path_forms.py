@@ -148,3 +148,30 @@ def test_a_byte_exact_disk_holding_both_forms_is_walked_through_each(
     monkeypatch.setattr(path_forms, "_listdir", _exact_listdir)
 
     assert exists_in_any_form(tmp_path / TITLE_NFC / "movie.mkv")
+
+
+def test_a_child_found_as_spelt_whose_parent_will_not_list_is_still_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder is there as spelt, its parent refuses its listing (EACCES): the walk goes on, nothing raised.
+
+    The file is asked composed and listed decomposed, so the walk runs component by component; every
+    folder above it answers its stat but refuses its listing, save the one holding the file.
+    """
+    folder = tmp_path / TITLE_NFC
+    listed = f"{TITLE_NFD}.mkv"
+    there = {str(folder / listed), str(folder), *(str(one) for one in folder.parents)}
+
+    def _exact_stat(path: str) -> None:
+        if path not in there:
+            raise FileNotFoundError(errno.ENOENT, "byte-exact disk", path)
+
+    def _refused(path: str) -> list[str]:
+        if path == str(folder):
+            return [listed]
+        raise PermissionError(errno.EACCES, "listing refused", path)
+
+    monkeypatch.setattr(path_forms, "_stat", _exact_stat)
+    monkeypatch.setattr(path_forms, "_listdir", _refused)
+
+    assert exists_in_any_form(folder / f"{TITLE_NFC}.mkv")

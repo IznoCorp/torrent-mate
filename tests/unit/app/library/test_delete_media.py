@@ -1506,10 +1506,10 @@ def test_a_drain_that_fails_leaves_the_answer_and_the_event_counted(
     caplog.set_level(logging.WARNING)
     item, folder = shelf.movie("Undrained (2031)", "73")
 
-    def broken(conn: sqlite3.Connection, config: object = None) -> int:
+    def broken(db_path: Path, config: object = None) -> int:
         raise sqlite3.OperationalError("disk I/O error")
 
-    monkeypatch.setattr(deleting, "drain_if_present", broken)
+    monkeypatch.setattr(deleting, "drain_library", broken)
 
     report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=73)])
 
