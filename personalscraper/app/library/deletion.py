@@ -88,7 +88,12 @@ class PlexOutcome(StrEnum):
 
 
 class KeptReason(StrEnum):
-    """Why a medium was kept (operator ruling R2): the first that holds, in this order."""
+    """Why a medium was kept (operator ruling R2).
+
+    The first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:
+    ``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then
+    ``failed`` for whatever else kept it.
+    """
 
     SEED_RULES_UNWRITTEN = "seed_rules_unwritten"
     """The deletion authority kept one of its folders: its tracker's seeding rules are not written,
@@ -98,7 +103,10 @@ class KeptReason(StrEnum):
     DISK_UNREACHABLE = "disk_unreachable"
     """One of its folders is on a disk the index says is not mounted."""
     FAILED = "failed"
-    """A folder's removal failed or was refused, or its index rows could not be removed."""
+    """A folder's removal failed or was refused for its own state, or its index rows could not be removed."""
+    OUTSIDE_SANDBOX = "outside_sandbox"
+    """In a sandbox, the guard refused one of its folders: it lies outside the sandbox's own marked roots
+    (prod's library, copied into the preprod's index), so this environment never removes it (row 718)."""
 
 
 class TrashKept(StrEnum):
@@ -164,8 +172,7 @@ class MediaDeletion:
         ref: The medium, as the request named it.
         folders_deleted: Its media folders deleted.
         folders_vetoed: Its media folders the deletion authority kept (a seed obligation).
-        folders_failed: Its media folders whose removal failed, that the sandbox guard
-            refused (in a sandbox, a folder outside its roots), that do not
+        folders_failed: Its media folders whose removal failed, that do not
             resolve inside their disk (reached through a symlink, or absent without its category
             listing it as absent), or whose disk
             root is on no mounted volume though the index says it is mounted.
@@ -180,6 +187,9 @@ class MediaDeletion:
             know it.
         rules_unwritten_tracker: The first tracker whose seeding rules are not written among its
             vetoed folders' (row 832), ``None`` when none is.
+        folders_refused: Its media folders the sandbox guard refused: in a sandbox, a folder
+            outside its own marked roots. Counted apart from ``folders_failed``: nothing was
+            tried on them, and the medium is kept for its own reason (row 718).
     """
 
     ref: MediaRef
@@ -193,6 +203,7 @@ class MediaDeletion:
     plex_steps: PlexSteps | None = None
     owed_until: int | None = None
     rules_unwritten_tracker: str | None = None
+    folders_refused: int = 0
 
     @property
     def deleted(self) -> bool:
@@ -201,12 +212,16 @@ class MediaDeletion:
         Folders deleted whose rows an index write failed to remove are gone all the same (HR-7): the
         rows left live are removed by the identical call, which finds the folders already gone.
         """
-        kept = self.folders_vetoed + self.folders_failed + self.folders_unreachable
+        kept = self.folders_vetoed + self.folders_failed + self.folders_unreachable + self.folders_refused
         return kept == 0 and (self.rows_removed > 0 or self.folders_deleted > 0)
 
     @property
     def kept_reason(self) -> KeptReason | None:
-        """Why the medium was kept, ``None`` when it went: the first of :class:`KeptReason` that holds."""
+        """Why the medium was kept, ``None`` when it went: the first of :class:`KeptReason` that holds.
+
+        A folder whose removal failed outranks one the sandbox guard refused: the failure is what the
+        operator must hear, and the refusal's reason never covers it.
+        """
         if self.deleted:
             return None
         if self.folders_vetoed:
@@ -214,6 +229,8 @@ class MediaDeletion:
             return KeptReason.SEED_RULES_UNWRITTEN if self.rules_unwritten_tracker else KeptReason.SEED_OWED
         if self.folders_unreachable:
             return KeptReason.DISK_UNREACHABLE
+        if self.folders_refused and not self.folders_failed:
+            return KeptReason.OUTSIDE_SANDBOX
         return KeptReason.FAILED
 
 

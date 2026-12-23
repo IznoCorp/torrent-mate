@@ -27,6 +27,7 @@ import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
+import { refusalCode, refusalKey, refusalWords } from "../../lib/refusal";
 import { panel, screens, toast } from "../../lib/shell-doors";
 import { popover } from "../../app/popover-host";
 import { episodeSaying } from "./popover-episode";
@@ -108,10 +109,17 @@ async function rescrapeMedia(client: QueryClient, title: string): Promise<void> 
     // subscribes to this key while the panel is open, so a refetch that moves
     // the cache tells everyone except the person who acted.
     panel?.redraw();
-  } catch {
+  } catch (failure) {
     // SAID AS A REFUSAL. Swallowing it leaves the operator looking at a medium
     // whose metadata never moved, with no reason given (NE-DOIT-PAS-5).
-    toast?.show({ message: say("rescrapeRefused", { title }) });
+    // A REFUSAL THE INTERFACE HAS WORDS FOR is said with them — a sandbox's medium outside its own folders
+    // (row 718) — and any other with the verb's own.
+    const refused = refusalCode(failure);
+    toast?.show({
+      message: refused !== undefined && i18next.exists(refusalKey(refused))
+        ? refusalWords(failure, "verbs.media.rescrapeRefused")
+        : say("rescrapeRefused", { title }),
+    });
   } finally {
     inFlight.delete(address);
   }

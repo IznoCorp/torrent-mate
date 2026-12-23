@@ -282,6 +282,14 @@ describe("the library's delete flow", () => {
       expect(reasons(await confirm(rows("Silo"))).Silo).toBe(i18next.t("verbs.library.delete.keptFailed"));
     });
 
+    // ROW 718: a sandbox's guard refused one of its folders — its own words, never « a folder would not go ».
+    it("says the medium lies outside this environment's folders", async () => {
+      kept = { "tmdb:9101": { reason: "outside_sandbox", owedUntil: null } };
+      const said = reasons(await confirm([row("Invented Film (2031)", "9101", "tmdb")]));
+      expect(said["Invented Film (2031)"]).toBe(i18next.t("verbs.library.delete.keptOutsideSandbox"));
+      expect(said["Invented Film (2031)"]).not.toBe(i18next.t("verbs.library.delete.keptFailed"));
+    });
+
     it("counts what went against what was asked, and names only what stayed", async () => {
       kept = { "tvdb:id-Earl": { reason: "disk_unreachable", owedUntil: null } };
       const after = await confirm(rows("Les Animaniacs", "Earl", "Silo"));

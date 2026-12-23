@@ -156,11 +156,12 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         return Membership(in_library=False, rows=0, incomplete=False, ids=None, kind=None)
 
     def delete_media(self: LibraryDeletion, actor: object, refs: Sequence[MediaRef]) -> DeletionReport:
-        """Every medium deleted, but the four refused ids and the three kept ones.
+        """Every medium deleted, but the four refused ids and the four kept ones.
 
         ``tmdb/503`` is refused as unreadable seed obligations; ``tmdb/601`` is kept for a
         seeding owed until :data:`_OWED_UNTIL`, ``tmdb/602`` for an unplugged disk,
-        ``tmdb/603`` for a folder that would not go.
+        ``tmdb/603`` for a folder that would not go, ``tmdb/604`` for a folder outside the
+        sandbox's roots.
         """
         calls.append(("delete_media", list(refs)))
         for ref in refs:
@@ -173,7 +174,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
                 raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
             if ref.tmdb_id == 503:
                 raise AppUnavailable("Unreadable.", code=RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE)
-        kept = {601: (1, 0, 0, _OWED_UNTIL), 602: (0, 0, 1, None), 603: (0, 1, 0, None)}
+        kept = {601: (1, 0, 0, _OWED_UNTIL), 602: (0, 0, 1, None), 603: (0, 1, 0, None), 604: (0, 0, 0, None)}
         done = tuple(
             MediaDeletion(
                 ref=ref,
@@ -185,6 +186,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
                 rows_removed=0 if ref.tmdb_id in kept else 1,
                 plex=PlexOutcome.NOT_CONFIGURED,
                 owed_until=kept.get(ref.tmdb_id or 0, (0, 0, 0, None))[3],
+                folders_refused=int(ref.tmdb_id == 604),
             )
             for ref in refs
         )
@@ -560,10 +562,13 @@ class TestDeleteLibraryItems:
     def test_a_kept_medium_is_answered_with_its_reason(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]]
     ) -> None:
-        """Kept for a seeding owed (with its date), an unplugged disk, a failed folder; the fourth went (R2)."""
+        """Kept for a seeding owed (with its date), an unplugged disk, a failed folder, a folder outside its roots.
+
+        The fourth is the sandbox's refusal (row 718); the fifth went (R2).
+        """
         response = _delete(
             v1_client(rights=_DELETE),
-            [{"provider": "tmdb", "providerId": provider_id} for provider_id in ("601", "602", "603", "949")],
+            [{"provider": "tmdb", "providerId": provider_id} for provider_id in ("601", "602", "603", "604", "949")],
         )
 
         assert response.status_code == 200
@@ -571,6 +576,7 @@ class TestDeleteLibraryItems:
             ("kept", "seed_owed", _OWED_UNTIL),
             ("kept", "disk_unreachable", None),
             ("kept", "failed", None),
+            ("kept", "outside_sandbox", None),
             ("deleted", None, None),
         ]
 

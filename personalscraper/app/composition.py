@@ -1496,7 +1496,7 @@ def _build_library_services(
         view,
         LibraryReads(index=index, view=view, sheets=sheets),
         sheets,
-        LibraryRescrape(index=index, runs=runs),
+        LibraryRescrape(index=index, runs=runs, config=config),
         LibraryDeletion(
             index=index,
             index_db=index_db,

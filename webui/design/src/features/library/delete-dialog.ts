@@ -130,6 +130,8 @@ function keptReason(medium: LibraryDeletion): string {
   // Its tracker's seeding rules are not written (row 832): kept for its seeding, with no date to
   // name. Its own sentence, naming the tracker, is row 862's; until then it reads as an undated seed owed.
   if (medium.reason === "seed_rules_unwritten") return say("keptSeedOwedUndated");
+  // A SANDBOX'S GUARD REFUSED IT (row 718): its own words, never « a folder failed » — nothing was tried.
+  if (medium.reason === "outside_sandbox") return say("keptOutsideSandbox");
   if (medium.reason === "seed_owed") {
     if (medium.owedUntil === null) return say("keptSeedOwedUndated");
     const until = new Date(medium.owedUntil * 1000);
