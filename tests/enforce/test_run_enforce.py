@@ -134,6 +134,81 @@ def test_no_later_step_removes_a_file_a_name_collision_kept(
     assert any(w.startswith("[sanitize:name_collision] Film?-poster.jpg") for w in report.warnings)
 
 
+def test_a_poster_a_collision_kept_stays_when_its_folder_is_renamed_in_the_same_pass(
+    tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
+) -> None:
+    """The kept poster of a folder the sanitizer renames in the same pass stays (correction 1, finding 1).
+
+    The collision is recorded under ``Film? (2025)``, the folder is then renamed ``Film (2025)``: on the round-1
+    head ``kept`` held the old folder's paths and the structure step removed ``Film?-poster.jpg``.
+    """
+    movie = tmp_path / "001-MOVIES" / "Film? (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Film-poster.jpg").write_bytes(b"canonical")
+    (movie / "Film?-poster.jpg").write_bytes(b"the other release's poster")
+
+    run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    renamed = tmp_path / "001-MOVIES" / "Film (2025)"
+    assert sorted(p.name for p in renamed.iterdir()) == ["Film-poster.jpg", "Film?-poster.jpg"]
+    assert (renamed / "Film?-poster.jpg").read_bytes() == b"the other release's poster"
+
+
+def test_the_collision_target_a_collision_kept_stays_when_it_is_not_the_canonical_poster(
+    tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
+) -> None:
+    """The sanitized-name side of a collision (``Film-poster.jpg``) stays beside the canonical poster.
+
+    Pins the second half of ``kept``: the collision's target name, which the duplicate-artwork removal would
+    otherwise take for a duplicate of ``Movie-poster.jpg``.
+    """
+    movie = tmp_path / "001-MOVIES" / "Movie (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Movie-poster.jpg").write_bytes(b"canonical")
+    (movie / "Film-poster.jpg").write_bytes(b"target")
+    (movie / "Film?-poster.jpg").write_bytes(b"source")
+
+    run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    assert (movie / "Film-poster.jpg").read_bytes() == b"target"
+    assert (movie / "Film?-poster.jpg").read_bytes() == b"source"
+
+
+def test_an_extra_nfo_a_collision_kept_stays(tmp_path: Path, settings: MagicMock, enforce_config: MagicMock) -> None:
+    """An extra NFO a sanitized-name collision of the same pass kept is never removed (correction 1, finding 4).
+
+    On the round-1 head the extra-NFO removal unlinked ``Film?.nfo``, a sheet with no id the collision kept.
+    """
+    movie = tmp_path / "001-MOVIES" / "Film (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Film.nfo").write_text("<movie><title>Film</title></movie>")
+    (movie / "Film?.nfo").write_text("<movie><title>Other</title></movie>")
+
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    assert (movie / "Film?.nfo").read_text() == "<movie><title>Other</title></movie>"
+    assert any("Extra NFO Film?.nfo kept: a name collision of this pass kept it" in w for w in report.warnings)
+
+
+def test_a_season_poster_a_collision_kept_stays_without_its_season(
+    tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
+) -> None:
+    """An orphan season poster a sanitized-name collision of the same pass kept is never removed (correction 1).
+
+    On the round-1 head the orphan-season-poster removal unlinked ``season03-poster.jpg``, the collision's target.
+    """
+    show = tmp_path / "002-TVSHOWS" / "Show (2024)"
+    (show / "Saison 01").mkdir(parents=True)
+    (show / "season03-poster.jpg").write_bytes(b"target")
+    (show / "season03?-poster.jpg").write_bytes(b"source")
+
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    assert (show / "season03-poster.jpg").read_bytes() == b"target"
+    assert (show / "season03?-poster.jpg").read_bytes() == b"source"
+    assert any("Season poster season03-poster.jpg kept" in w for w in report.warnings)
+
+
 def test_a_duplicate_artwork_removal_says_what_it_removes_and_keeps(
     tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
 ) -> None:

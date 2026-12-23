@@ -7,10 +7,13 @@ and the OSError guard branches. Safe: ``tmp_path`` only, no network.
 
 from __future__ import annotations
 
+import logging
 import shutil
 import time
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from personalscraper.dispatch.crash_recovery import (
     ARTIFACT_TABLE,
@@ -97,6 +100,24 @@ class TestMediaTreeSweep:
         assert cleaned == 0
         assert (backup / "old.mkv").exists()
         assert left == [backup]
+
+    def test_the_backups_left_are_counted_in_one_warning(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """One ``merge_backups_left`` warning counts every backup the sweep left and names each path."""
+        backups = [tmp_path / "tv_shows" / name / MERGE_BACKUP_NAME for name in ("A (2024)", "B (2024)")]
+        for backup in backups:
+            backup.mkdir(parents=True)
+
+        with caplog.at_level(logging.WARNING):
+            sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+
+        events = [
+            r.msg for r in caplog.records if isinstance(r.msg, dict) and r.msg.get("event") == "merge_backups_left"
+        ]
+        assert len(events) == 1
+        assert events[0]["count"] == 2
+        assert sorted(events[0]["paths"]) == sorted(str(b) for b in backups)
 
     def test_safety_never_touches_non_marker_dirs(self, tmp_path: Path) -> None:
         """A normal media dir with no marker is left completely untouched."""

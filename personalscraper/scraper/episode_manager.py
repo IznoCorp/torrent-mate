@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
 
 log = get_logger("episode_manager")
 
@@ -617,6 +617,10 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, new_video_path: Path,
     for suffix in (".nfo", "-thumb.jpg"):
         candidate = parent / f"{old_stem}{suffix}"
         if not candidate.exists():
+            continue
+        if is_merge_landing(candidate):
+            # An interrupted merge's landing may hold the only copy: said, never removed (wave 3, W3).
+            log.warning("episode_sibling_merge_landing_kept", path=str(candidate))
             continue
         counterpart = new_video_path.parent / f"{new_video_path.stem}{suffix}"
         identity = _sidecar_identity(candidate, counterpart)

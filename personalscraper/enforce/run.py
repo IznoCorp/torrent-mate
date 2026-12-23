@@ -8,11 +8,13 @@ Executes three sub-components in order:
 Each component works on the state left by the previous one.
 """
 
+from pathlib import Path
+
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce.coherence_checker import check_coherence
-from personalscraper.enforce.file_sanitizer import sanitize_files
+from personalscraper.enforce.file_sanitizer import SanitizeResult, sanitize_files
 from personalscraper.enforce.structure_validator import validate_structure
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
@@ -20,6 +22,35 @@ from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.enforce import EnforceDetails
 
 log = get_logger("enforce.run")
+
+
+def _kept_by_collisions(sanitize_results: list[SanitizeResult]) -> frozenset[Path]:
+    """Every path a sanitized-name collision of this pass kept, as listed before AND after the pass's renames.
+
+    The sanitizer records a collision under the folder's name of the moment, then renames the folders
+    bottom-up: a kept file of a folder renamed in the same pass is listed by the later steps under the new
+    folder name. Both spellings are kept, so a failed folder rename still protects the file (wave 3).
+
+    Args:
+        sanitize_results: The sanitizer's results for this pass.
+
+    Returns:
+        Both sides of each collision, under the old and the renamed parent chain.
+    """
+    collided = [r for r in sanitize_results if r.action == "name_collision"]
+    if not collided:
+        return frozenset()
+    renamed = {r.path: r.path.parent / r.new_name for r in sanitize_results if r.action == "renamed" and r.new_name}
+    sides = [r.path for r in collided] + [r.path.parent / r.new_name for r in collided if r.new_name]
+    kept: set[Path] = set(sides)
+    for side in sides:
+        # Rebuild the path component by component, each folder under the name the pass gave it.
+        old, new = Path(side.anchor), Path(side.anchor)
+        for part in side.parts[1:]:
+            old = old / part
+            new = new / (renamed[old].name if old in renamed else part)
+        kept.add(new)
+    return frozenset(kept)
 
 
 def run_enforce(
@@ -60,9 +91,9 @@ def run_enforce(
     # below from the returned results.
     sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus)
     # Both sides of a sanitized-name collision were kept on purpose: no later step of this pass removes one.
-    collided = [r for r in sanitize_results if r.action == "name_collision"]
-    kept = frozenset([r.path for r in collided] + [r.path.parent / r.new_name for r in collided if r.new_name])
-    structure_results = validate_structure(settings, config, dry_run, bus=event_bus, kept=kept)
+    structure_results = validate_structure(
+        settings, config, dry_run, bus=event_bus, kept=_kept_by_collisions(sanitize_results)
+    )
     coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus)
 
     success = 0

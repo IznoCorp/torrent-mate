@@ -15,6 +15,7 @@ from personalscraper.api.metadata._contracts import MovieDetailsProvider
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import is_merge_landing
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
 from personalscraper.scraper._match import run_chain
@@ -496,6 +497,11 @@ class MovieServiceMixin:
                     # A flat movie trailer ({name}-trailer.{ext}) legitimately lives
                     # at the movie root (Plex Local Media Assets) — never unlink it.
                     if is_trailer_filename(entry.name):
+                        continue
+                    if is_merge_landing(entry):
+                        # An interrupted merge's landing may hold the only copy: said, never removed (wave 3, W3).
+                        log.warning("movie_merge_landing_kept", filename=entry.name, parent=movie_dir.name)
+                        result.warnings.append(f"Merge landing kept, to check by hand: {entry}")
                         continue
                     # By name key: on HFS+ the rename to the NFC title keeps the stored
                     # NFD spelling, so the canonical video is listed under a name that

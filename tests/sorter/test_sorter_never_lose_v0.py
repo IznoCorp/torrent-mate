@@ -13,7 +13,7 @@ import pytest
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.sorter.cleaner import NameCleaner
-from personalscraper.sorter.sorter import REPLACE_UNPROVEN, Sorter
+from personalscraper.sorter.sorter import REPLACE_MERGE_LANDING, REPLACE_UNPROVEN, Sorter
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -106,4 +106,22 @@ def test_unreadable_nfo_keeps_the_staged_film(config: Config) -> None:
 
     assert result.status == "skipped"
     assert (dest / "Movie Title.mkv").read_bytes() == b"staged film, the only copy"
+    assert (src / "movie.mkv").exists()
+
+
+def test_a_proven_replace_keeps_a_staged_film_holding_a_merge_landing(config: Config) -> None:
+    """A staged film holding a ``.merging-`` landing is never replaced whole, even on a proven identity.
+
+    The landing an interrupted merge left may hold the only copy (wave 3, correction 1). On the round-1 head the
+    replace removed the old folder with it.
+    """
+    nfo = '<movie><uniqueid type="tmdb">7</uniqueid></movie>'
+    src, dest = _staged_pair(config, nfo, nfo)
+    (dest / ".merging-Movie Title.mkv").write_bytes(b"landing")
+
+    result = Sorter(config=config).sort_item(src, config.paths.staging_dir)
+
+    assert result.status == "skipped"
+    assert result.message == REPLACE_MERGE_LANDING
+    assert (dest / ".merging-Movie Title.mkv").read_bytes() == b"landing"
     assert (src / "movie.mkv").exists()

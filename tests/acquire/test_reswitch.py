@@ -629,3 +629,35 @@ def test_a_whole_listing_without_the_dead_torrent_keeps_its_files(tmp_path: Path
         assert summary.reswitched == 1 and client.deleted == [info_hash], whole
         assert client.files_deleted == [], whole
         store.wanted.set_status(rowid, "done")  # out of the next loop's way
+
+
+def test_a_broken_grab_with_progress_and_no_seed_is_not_switched_on_one_reading(store: ConcreteAcquireStore) -> None:
+    """A broken grab 30 % done with no seed is no dead swarm: one reading only marks it (W1, correction 1)."""
+    _grab_row(store, "br0ken30")
+    client = _FakeClient([_torrent("br0ken30", state="error", error_reason="boom", swarm_seeds=0, progress=0.3)])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 0 and client.deleted == []
+
+
+def test_a_young_broken_grab_with_no_progress_nor_seed_is_not_switched_on_one_reading(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A broken 0 % grab with no seed younger than the dead-swarm grace is no dead swarm yet (W1, correction 1)."""
+    _grab_row(store, "y0ung001")
+    client = _FakeClient(
+        [
+            _torrent(
+                "y0ung001",
+                state="error",
+                error_reason="boom",
+                swarm_seeds=0,
+                added_on_ts=_NOW - DEAD_SWARM_MIN_AGE_S + 60,
+            )
+        ]
+    )
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 0 and client.deleted == []

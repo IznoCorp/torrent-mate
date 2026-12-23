@@ -117,3 +117,83 @@ def test_the_purge_still_moves_a_file_the_staged_show_covers_whole(tmp_path: Pat
     _tv.purge_episode_conflicts(source, dest, backup)
 
     assert (backup / "Saison 01" / "S01E01E02 - Old.mkv").read_bytes() == b"two episodes"
+
+
+def test_the_purge_keeps_a_season_pack_the_staged_show_only_starts(tmp_path: Path) -> None:
+    """A library season pack ``S02E01-E10`` met by a staged ``S02E01`` alone stays (correction 1, span)."""
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 02/S02E01 - New.mkv": b"new"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 02/S02E01-E10 - Pack.mkv": b"ten episodes"})
+    backup = dest / ".merge_backup"
+
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert (dest / "Saison 02" / "S02E01-E10 - Pack.mkv").read_bytes() == b"ten episodes"
+    assert not backup.exists()
+
+
+@pytest.mark.parametrize(
+    "library_name",
+    ["S01E01-02 - Old.mkv", "S01E01-S01E02 - Old.mkv", "1x01-1x02 - Old.mkv", "S01E01.E02 - Old.mkv"],
+    ids=["indexer-span", "full-second-marker", "x-form-span", "dotted-chain"],
+)
+def test_the_purge_keeps_every_double_episode_form_a_single_staged_episode_meets(
+    tmp_path: Path, library_name: str
+) -> None:
+    """A library double episode in any form stays when the staged show brings only its first half.
+
+    ``S01E01-02`` is read (the indexer's span); the other forms are read by no v0 parser: their coverage is
+    unknown, so the file stays (on a doubt, keep). On the round-1 head each was moved into the backup.
+    """
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E01 - New.mkv": b"new"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {f"Saison 01/{library_name}": b"two episodes"})
+    backup = dest / ".merge_backup"
+
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert (dest / "Saison 01" / library_name).read_bytes() == b"two episodes"
+    assert not backup.exists()
+
+
+def test_the_purge_still_moves_an_indexer_span_the_staged_show_covers_whole(tmp_path: Path) -> None:
+    """A library ``S01E01-02`` the staged show brings whole (``S01E01`` and ``S01E02``) is still moved aside."""
+    source = _tree(
+        tmp_path / "staging" / "Show (2024)",
+        {"Saison 01/S01E01 - New.mkv": b"1", "Saison 01/S01E02 - New.mkv": b"2"},
+    )
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/S01E01-02 - Old.mkv": b"two episodes"})
+    backup = dest / ".merge_backup"
+
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert (backup / "Saison 01" / "S01E01-02 - Old.mkv").read_bytes() == b"two episodes"
+
+
+@pytest.mark.parametrize(
+    ("staged", "library_name"),
+    [
+        (["S01E10 - New.mkv"], "S01E10-05 - Old.mkv"),
+        (["S01E01 - New.mkv", "S02E01 - New.mkv"], "1x01 Recap S02E01 - Old.mkv"),
+    ],
+    ids=["reversed-span", "two-seasons"],
+)
+def test_the_purge_keeps_a_file_whose_markers_disagree(tmp_path: Path, staged: list[str], library_name: str) -> None:
+    """A reversed span or two markers of two seasons leave the coverage unknown: the library file stays."""
+    source = _tree(tmp_path / "staging" / "Show (2024)", {f"Saison 01/{name}": b"new" for name in staged})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {f"Saison 01/{library_name}": b"old"})
+    backup = dest / ".merge_backup"
+
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert (dest / "Saison 01" / library_name).read_bytes() == b"old"
+    assert not backup.exists()
+
+
+def test_the_purge_still_moves_an_x_form_episode_the_staged_show_brings(tmp_path: Path) -> None:
+    """A library ``1x01`` the staged show brings as ``S01E01`` is still moved aside (the x form's season read)."""
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E01 - New.mkv": b"new"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/1x01 - Old.mkv": b"old"})
+    backup = dest / ".merge_backup"
+
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert (backup / "Saison 01" / "1x01 - Old.mkv").read_bytes() == b"old"
