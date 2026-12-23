@@ -449,10 +449,36 @@ def test_an_unmounted_library_disk_is_pushed_once_per_outage(
 def test_several_unmounted_disks_are_one_plural_push_naming_them(
     test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two disks gone are named together under the plural code; a third going is a change, pushed again."""
+    """Two disks gone are named together under the plural code; the third going is a change, told again."""
     config, roots = _mounted(test_config, tmp_path, monkeypatch)
     roots -= {str(config.disks[0].path.parent), str(config.disks[2].path.parent)}
 
     assert _run(config, tmp_path / "absent") == 1
-
     assert _said(push) == [("system.service_down.disks_unmounted", {"disk": "drive_a, drive_c"}, "/system")]
+
+    roots.remove(str(config.disks[1].path.parent))
+    assert _run(config, tmp_path / "absent") == 1
+
+    assert _said(push) == [
+        ("system.service_down.disks_unmounted", {"disk": "drive_a, drive_c"}, "/system"),
+        ("system.service_down.disks_unmounted", {"disk": "drive_a, drive_b, drive_c"}, "/system"),
+    ]
+
+
+def test_another_disk_gone_instead_is_told_without_a_healthy_pass_between(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The set of unmounted disks changing is a new finding: told again, though the outage never ended."""
+    config, roots = _mounted(test_config, tmp_path, monkeypatch)
+    drive_a, drive_b = (str(disk.path.parent) for disk in config.disks[:2])
+
+    roots.remove(drive_b)
+    assert _run(config, tmp_path / "absent") == 1
+    roots.add(drive_b)
+    roots.remove(drive_a)
+    assert _run(config, tmp_path / "absent") == 1
+
+    assert _said(push) == [
+        ("system.service_down.disk_unmounted", {"disk": "drive_b"}, "/system"),
+        ("system.service_down.disk_unmounted", {"disk": "drive_a"}, "/system"),
+    ]
