@@ -1309,6 +1309,7 @@
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
+      "dispatchOutsideSandbox": "Rangement sur les disques refusé : sa destination est hors des dossiers de cet environnement.",
       "errors": {
         "queue_timeout": "Délai d'attente dépassé : le verrou du pipeline est resté tenu pendant {{seconds}} s. Action abandonnée, relancez-la.",
         "requeue_timeout": "Délai d'attente dépassé : le verrou est resté occupé pendant {{seconds}} s de tentatives. Action abandonnée.",

@@ -74,6 +74,8 @@ async def main():
             return await page.evaluate("([k, p])=>window.__i18n.t(k, p)", [key, params])
 
         async def go(state):
+            # A TOAST AN EARLIER STATE LEFT is dismissed first: only what this state says is read.
+            await page.evaluate("()=>document.querySelector('#toastx')?.click()")
             await page.evaluate("(id)=>window.__go(id)", state)
             await page.wait_for_timeout(SETTLED + ACTED + SETTLED)
 

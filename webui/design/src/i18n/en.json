@@ -1309,6 +1309,7 @@
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
+      "dispatchOutsideSandbox": "Filing on the disks refused: its destination is outside this environment's folders.",
       "errors": {
         "queue_timeout": "Timed out: the pipeline lock stayed held for {{seconds}} s. Action abandoned, run it again.",
         "requeue_timeout": "Timed out: the lock stayed busy through {{seconds}} s of retries. Action abandoned.",
