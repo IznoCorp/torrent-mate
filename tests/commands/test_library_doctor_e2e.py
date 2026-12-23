@@ -12,6 +12,9 @@ import sqlite3
 import time
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.indexer.merkle import DiskMountStatus
 from tests.commands._e2e_helpers import (
     assert_json_schema,
     assert_no_python_traceback,
@@ -24,6 +27,20 @@ from tests.commands._e2e_helpers import (
 )
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
+
+
+@pytest.fixture
+def _disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand the ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    The path-missing detector behind ``phantom_paths`` and the repair drain read a disk
+    only once ``verify_disk_mounted`` says its volume is there (X-1); a ``tmp_path``
+    folder has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -154,6 +171,7 @@ def test_doctor_reports_repair_queue_backlog_above_threshold(tmp_path, test_conf
 # ── 3. Closure-of-loop (THE BD-D PATTERN) ─────────────────────────────────────
 
 
+@pytest.mark.usefixtures("_disk_verified")
 def test_doctor_after_phantom_paths_then_repair_closes_warning(tmp_path, test_config) -> None:
     """Seed phantom → doctor WARNs → reconcile+repair → doctor OK.
 
