@@ -20,7 +20,7 @@ from personalscraper.app.acquisition.completeness import (
     EpisodeCompleteness,
     SeasonCompleteness,
 )
-from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView, RefusalCause, SearchRefusals
+from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView, RefusalCause, RefusedSearch
 from personalscraper.app.acquisition.model import QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
@@ -118,27 +118,45 @@ class SearchRefusalsModel(ContractModel):
             is counted in ``raw_count`` alone.
         accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the
             sentence that names the language cause says what the profile accepts.
+        season: The season of the row searched; left out for a film.
+        episode: The episode of the row searched; left out for a film or a season row.
+        searched_at: When the search ran, epoch seconds; left out when the row holds no date.
     """
 
     raw_count: int
     causes: list[RefusalCountModel]
     accepted_audio: list[AudioTierName]
+    season: int | None = None
+    episode: int | None = None
+    searched_at: int | None = None
 
     @classmethod
-    def from_refusals(cls, refusals: SearchRefusals) -> SearchRefusalsModel:
-        """Map a stored refusal.
+    def from_refusals(cls, refused: RefusedSearch) -> SearchRefusalsModel:
+        """Map a refused search.
 
         Args:
-            refusals: What the item's last concluded search stored.
+            refused: The follow's latest refused search, with its row and hour.
 
         Returns:
-            The body; an audio tier this contract does not name is left out.
+            The body; an audio tier this contract does not name is left out, and so is a row or an hour
+            the search does not hold.
         """
+        refusals = refused.refusals
+        placed = {
+            name: value
+            for name, value in (
+                ("season", refused.season),
+                ("episode", refused.episode),
+                ("searched_at", refused.searched_at),
+            )
+            if value is not None
+        }
         accepted: list[AudioTierName] = [tier for tier in refusals.accepted_audio if tier in _AUDIO_TIERS]  # type: ignore[misc]  # narrowed by the membership test
         return cls(
             raw_count=refusals.raw,
             causes=[RefusalCountModel(cause=cause, count=count) for cause, count in refusals.causes.items()],
             accepted_audio=accepted,
+            **placed,
         )
 
 

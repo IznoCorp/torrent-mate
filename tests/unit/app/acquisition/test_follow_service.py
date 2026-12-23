@@ -31,7 +31,13 @@ from personalscraper.app.accounts.events import AccountRightsChanged, RightsChan
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
-from personalscraper.app.acquisition.follows import AskCounts, FollowService, RefusalCause, SearchRefusals
+from personalscraper.app.acquisition.follows import (
+    AskCounts,
+    FollowService,
+    RefusalCause,
+    RefusedSearch,
+    SearchRefusals,
+)
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.model import RunTrigger
@@ -574,7 +580,7 @@ class TestSearchRefusals:
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
-        assert view.search_refusals == latest
+        assert view.search_refusals == RefusedSearch(refusals=latest, season=2, episode=None, searched_at=NOW - 3_600)
 
     def test_a_row_no_longer_waiting_does_not_speak(self, world: FollowWorld) -> None:
         """A grabbed row keeps its old refusal, but the follow waits on its download: no cause served."""

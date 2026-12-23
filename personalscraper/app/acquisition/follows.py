@@ -94,6 +94,7 @@ __all__ = [
     "FollowView",
     "Reassigned",
     "RefusalCause",
+    "RefusedSearch",
     "SearchRefusals",
     "account_rights",
     "prime",
@@ -137,6 +138,26 @@ class AccountRef:
 
     id: AccountId
     name: str
+
+
+@dataclass(frozen=True)
+class RefusedSearch:
+    """The latest concluded search of a follow's waiting rows that found releases and kept none (row 857).
+
+    On a show the follow's rows are many: the search names its own row (season, episode) and its hour, so a
+    screen never lets it pass for the search of the row it shows.
+
+    Attributes:
+        refusals: What it found and which demand of the quality profile refused it.
+        season: The season of its row; ``None`` for a film.
+        episode: The episode of its row; ``None`` for a film or a season row.
+        searched_at: When it ran, epoch seconds; ``None`` when the row holds no date.
+    """
+
+    refusals: SearchRefusals
+    season: int | None
+    episode: int | None
+    searched_at: int | None
 
 
 @dataclass(frozen=True)
@@ -209,7 +230,7 @@ class FollowView:
     all_filtered: bool
     search_inconclusive: bool
     ask_counts: AskCounts | None
-    search_refusals: SearchRefusals | None
+    search_refusals: RefusedSearch | None
     aired: int | None
     owned: int | None
     ids: MediaRef
@@ -1100,7 +1121,7 @@ class FollowService:
             for item in self._rows(store, row, kind)
         )
 
-    def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> SearchRefusals | None:
+    def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
         """What the latest concluded search of a waiting row found and why it kept none (row 857).
 
         Only a row still waiting on a search speaks, and only one whose last search concluded: the refusal is
@@ -1112,7 +1133,7 @@ class FollowService:
             row: The follow's row.
 
         Returns:
-            The refusals, ``None`` when no waiting row holds one.
+            The refused search with its row and hour, ``None`` when no waiting row holds one.
         """
         stored = [
             item
@@ -1123,7 +1144,14 @@ class FollowService:
             and item.last_search_refusals is not None
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
-        return None if latest is None else latest.last_search_refusals
+        if latest is None or latest.last_search_refusals is None:
+            return None
+        return RefusedSearch(
+            refusals=latest.last_search_refusals,
+            season=latest.season,
+            episode=latest.episode,
+            searched_at=latest.last_search_at,
+        )
 
     def _ask_counts(self, store: AcquireStore, row: FollowedSeries) -> AskCounts | None:
         """A follow's waiting rows counted per outcome of their last search.

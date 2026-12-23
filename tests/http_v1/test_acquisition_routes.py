@@ -446,11 +446,11 @@ def test_a_follow_serves_how_many_of_its_asks_stand_at_each_outcome(
 
 
 def test_a_follow_serves_what_refused_its_last_search(v1_client: ClientFactory, test_config: Config) -> None:
-    """Row 857: ``searchRefusals`` reaches the wire in camelCase with the accepted set, and is left out without one."""
+    """Row 857: ``searchRefusals`` reaches the wire with the accepted set, its row and hour; left out without one."""
     client = v1_client()
     _follow(client)
     assert "searchRefusals" not in client.get("/acquisition/followed").json()[0]
-    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    _, searched_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
     store = build_acquire_store(test_config.acquire)
     try:
         (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
@@ -468,6 +468,8 @@ def test_a_follow_serves_what_refused_its_last_search(v1_client: ClientFactory, 
         "rawCount": 4,
         "causes": [{"cause": "language", "count": 4}],
         "acceptedAudio": ["VF"],
+        "season": 1,
+        "searchedAt": searched_at,
     }
 
 

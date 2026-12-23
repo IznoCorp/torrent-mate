@@ -12938,7 +12938,7 @@
       },
       "SearchRefusals": {
         "type": "object",
-        "description": "what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client (row 857)",
+        "description": "what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client; on a show, the row it searched (season, episode) and its hour, so the screen never lets it pass for the search of the row it shows (row 857)",
         "properties": {
           "rawCount": {
             "type": "integer",
@@ -12962,6 +12962,18 @@
               ]
             },
             "description": "the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version)"
+          },
+          "season": {
+            "type": "integer",
+            "description": "the season of the row searched; left out for a film"
+          },
+          "episode": {
+            "type": "integer",
+            "description": "the episode of the row searched; left out for a film or a season row"
+          },
+          "searchedAt": {
+            "type": "integer",
+            "description": "when the search ran, epoch seconds; left out when the row holds no date"
           }
         },
         "required": [

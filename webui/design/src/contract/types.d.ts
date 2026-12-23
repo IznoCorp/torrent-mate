@@ -3358,7 +3358,7 @@ export interface components {
             /** @description how many it refused */
             count: number;
         };
-        /** @description what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client (row 857) */
+        /** @description what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client; on a show, the row it searched (season, episode) and its hour, so the screen never lets it pass for the search of the row it shows (row 857) */
         SearchRefusals: {
             /** @description how many releases the trackers returned for the query that stood, before any filter */
             rawCount: number;
@@ -3366,6 +3366,12 @@ export interface components {
             causes: components["schemas"]["RefusalCount"][];
             /** @description the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version) */
             acceptedAudio: ("VF" | "VOSTFR" | "VO")[];
+            /** @description the season of the row searched; left out for a film */
+            season?: number;
+            /** @description the episode of the row searched; left out for a film or a season row */
+            episode?: number;
+            /** @description when the search ran, epoch seconds; left out when the row holds no date */
+            searchedAt?: number;
         };
         /** @description An account named by another answer — a requester, a chooser's row. */
         AccountRef: {
