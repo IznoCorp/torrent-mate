@@ -7,6 +7,9 @@ and the OSError guard branches. Safe: ``tmp_path`` only, no network.
 
 from __future__ import annotations
 
+import contextlib
+import logging
+import os
 import shutil
 import time
 from pathlib import Path
@@ -14,6 +17,7 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.dispatch._transfer import force_rmtree, restore_merge_backup
 from personalscraper.dispatch.crash_recovery import (
     ARTIFACT_TABLE,
     DISPATCH_TMP_PREFIX,
@@ -358,3 +362,180 @@ class TestStageMediumName:
     def test_an_entry_inside_a_category_drops_only_its_marker(self, entry: str, prefix: str, name: str) -> None:
         """A legacy stage and an ingest copy carry no category: only the marker goes."""
         assert stage_medium_name(entry, prefix) == name
+
+
+class _RecordingJournal:
+    """A destruction port that records each row and whether its path existed when it was written."""
+
+    def __init__(self) -> None:
+        """Start with no row."""
+        self.rows: list[tuple[str, str, str | None, bool]] = []
+
+    def record(
+        self,
+        *,
+        op: str,
+        path: Path | str,
+        actor: str,
+        detail: str | None = None,
+        run_uid: str | None = None,
+    ) -> None:
+        """Keep ``(op, path, detail, path existed)``.
+
+        Args:
+            op: The operation kind.
+            path: The path acted on.
+            actor: What acted.
+            detail: The row's sentence.
+            run_uid: The run, unused.
+        """
+        self.rows.append((op, str(path), detail, Path(path).exists()))
+
+    def reachable(self) -> bool:
+        """Answer always.
+
+        Returns:
+            True.
+        """
+        return True
+
+
+def _rmtree_that_always_works(path: Path) -> None:
+    """Remove a tree whatever its modes: a removal that never fails.
+
+    Args:
+        path: The tree.
+    """
+    for folder, dirs, _files in os.walk(path):
+        for name in dirs:
+            os.chmod(os.path.join(folder, name), 0o700)
+    os.chmod(path, 0o700)
+    for folder, dirs, _files in os.walk(path):
+        for name in dirs:
+            os.chmod(os.path.join(folder, name), 0o700)
+    shutil.rmtree(path)
+
+
+class TestMergeBackupNeverLost:
+    """A ``.merge_backup`` may hold the only copy of a library episode: the sweep never deletes it (row 645, 1a)."""
+
+    def test_backup_episode_restored_into_its_free_place(self, tmp_path: Path) -> None:
+        """An episode the purge moved aside before a crash goes back into the library."""
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        parked = media / MERGE_BACKUP_NAME / "Saison 01" / "S01E01 - Old.mkv"
+        parked.parent.mkdir(parents=True)
+        parked.write_bytes(b"only copy")
+
+        sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+
+        assert (media / "Saison 01" / "S01E01 - Old.mkv").read_bytes() == b"only copy"
+        assert not (media / MERGE_BACKUP_NAME).exists()
+
+    def test_backup_kept_when_its_place_is_taken(self, tmp_path: Path) -> None:
+        """A backed-up file whose place holds another file is left in the backup, never deleted."""
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        (media / "Saison 01").mkdir(parents=True)
+        (media / "Saison 01" / "S01E01.mkv").write_bytes(b"new")
+        parked = media / MERGE_BACKUP_NAME / "Saison 01" / "S01E01.mkv"
+        parked.parent.mkdir(parents=True)
+        parked.write_bytes(b"old")
+
+        sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+
+        assert parked.read_bytes() == b"old"
+        assert (media / "Saison 01" / "S01E01.mkv").read_bytes() == b"new"
+
+    def test_backup_behind_an_unreadable_folder_is_left_and_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A backup folder the sweep cannot list is not proven empty: left, reported, never removed (finding 2).
+
+        The removal is made to succeed whatever it is handed, so nothing rests on it failing.
+        """
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        hidden = media / MERGE_BACKUP_NAME / "Saison 01"
+        hidden.mkdir(parents=True)
+        (hidden / "S01E01.mkv").write_bytes(b"only copy")
+        monkeypatch.setattr("personalscraper.dispatch.crash_recovery.force_rmtree", _rmtree_that_always_works)
+        monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree_that_always_works)
+        hidden.chmod(0)
+        try:
+            with caplog.at_level(logging.ERROR):
+                swept = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+        finally:
+            hidden.chmod(0o700)
+
+        assert swept == 0
+        assert (hidden / "S01E01.mkv").read_bytes() == b"only copy"
+        assert "merge_backup_left" in [
+            dict(record.msg).get("event") for record in caplog.records if isinstance(record.msg, dict)
+        ]
+
+    def test_restore_after_a_failed_merge_keeps_a_backup_it_cannot_list(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed merge's restore leaves a backup holding a folder it cannot read (finding 2)."""
+        dest = tmp_path / "Show (2024)"
+        backup = dest / MERGE_BACKUP_NAME
+        hidden = backup / "Saison 01"
+        hidden.mkdir(parents=True)
+        (hidden / "S01E01.mkv").write_bytes(b"only copy")
+        monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree_that_always_works)
+        hidden.chmod(0)
+        try:
+            restore_merge_backup(dest, backup)
+        finally:
+            hidden.chmod(0o700)
+
+        assert (hidden / "S01E01.mkv").read_bytes() == b"only copy"
+
+    def test_a_tree_holding_an_unreadable_folder_raises_os_error_only(self, tmp_path: Path) -> None:
+        """``force_rmtree`` over a folder it cannot list ends in an OSError, never a TypeError (finding 2)."""
+        tree = tmp_path / f"{DISPATCH_TMP_PREFIX}Movie (2024)"
+        hidden = tree / "sub"
+        hidden.mkdir(parents=True)
+        (hidden / "f.mkv").write_bytes(b"x")
+        hidden.chmod(0)
+        try:
+            with contextlib.suppress(OSError):
+                force_rmtree(tree)
+        finally:
+            if hidden.exists():
+                hidden.chmod(0o700)
+
+    def test_a_partly_taken_backup_gives_back_the_free_file_and_keeps_the_other(self, tmp_path: Path) -> None:
+        """One place free, one taken: the free file goes back with a move row, the other stays (finding 9)."""
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        (media / "Saison 01").mkdir(parents=True)
+        (media / "Saison 01" / "S01E02.mkv").write_bytes(b"new e2")
+        backup = media / MERGE_BACKUP_NAME / "Saison 01"
+        backup.mkdir(parents=True)
+        (backup / "S01E01.mkv").write_bytes(b"old e1")
+        (backup / "S01E02.mkv").write_bytes(b"old e2")
+        journal = _RecordingJournal()
+
+        swept = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False, destruction=journal)
+
+        assert swept == 0
+        assert (media / "Saison 01" / "S01E01.mkv").read_bytes() == b"old e1"
+        assert (media / "Saison 01" / "S01E02.mkv").read_bytes() == b"new e2"
+        assert (backup / "S01E02.mkv").read_bytes() == b"old e2"
+        parked = backup / "S01E01.mkv"
+        assert [(op, path, detail) for op, path, detail, _existed in journal.rows] == [
+            ("move", str(parked), f"{parked} -> {media / 'Saison 01' / 'S01E01.mkv'}")
+        ]
+
+    def test_sweep_journals_its_removal_before_and_after(self, tmp_path: Path) -> None:
+        """A swept stage has an intent row written while it still exists, then a closing row (1b)."""
+        orphan = tmp_path / f"{DISPATCH_TMP_PREFIX}Movie (2024)"
+        orphan.mkdir(parents=True)
+        journal = _RecordingJournal()
+
+        sweep_orphans([_media_tree_root(tmp_path)], dry_run=False, destruction=journal)
+
+        assert not orphan.exists()
+        assert [(op, path, existed) for op, path, _detail, existed in journal.rows] == [
+            ("delete", str(orphan), True),
+            ("delete", str(orphan), False),
+        ]
+        assert journal.rows[0][2] is not None and journal.rows[0][2].startswith("intent: ")

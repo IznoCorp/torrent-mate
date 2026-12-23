@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -95,6 +96,8 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
+from personalscraper.dispatch import run as dispatch_run
+from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.lock import (
     acquire_scrape_resolve_lock,
@@ -104,6 +107,7 @@ from personalscraper.lock import (
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
 )
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
@@ -1700,7 +1704,8 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
 
     The real watch dates the tunnel, the real scrape kernel names its medium from the NFO the scrape
     left, and the real dispatch asks the precedence: ``superseded``, nothing moved. A medium the
-    scrape never identified has no key and is filed as the batch files it.
+    scrape never identified has no key and no id: the identity guard blocks it over the film in place
+    (row 645).
 
     Args:
         store: The store.
@@ -1725,6 +1730,8 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
     in_place = disk / config.category(CID.MOVIES).folder_name / name
     in_place.mkdir(parents=True)
     (in_place / f"{name}.mkv").write_bytes(b"in-place")
+    # The film in place carries its id: the identity guard proves an identified staged copy the same film (row 645).
+    (in_place / f"{name}.nfo").write_text(_FILM_NFO)
     assert config.indexer.db_path is not None
     with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
         index.add(IndexEntry(name=name, disk="disk_a", category=CID.MOVIES, path=str(in_place), media_type="movie"))
@@ -1765,6 +1772,23 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         acquire=None,
         filings=store.tunnels,
     )
+    dispatched: list[DispatchResult] = []
+    real_dispatch_one = dispatch_run.dispatch_one
+
+    def dispatch_one(*args: Any, **kwargs: Any) -> DispatchResult:
+        """Dispatch, keeping the result.
+
+        Args:
+            *args: The dispatch's arguments.
+            **kwargs: Its keyword arguments.
+
+        Returns:
+            The result.
+        """
+        dispatched.append(real_dispatch_one(*args, **kwargs))
+        return dispatched[-1]
+
+    monkeypatch.setattr(dispatch_run, "dispatch_one", dispatch_one)
     kernels = {
         Rung.INGEST: lambda tunnel, medium: _stage(config, "001-MOVIES", name),
         Rung.SCRAPE: engine.scrape,
@@ -1787,9 +1811,13 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         )
         assert (in_place / f"{name}.mkv").read_bytes() == b"in-place"
     else:
-        assert outcome is TunnelRunOutcome.DONE
+        # Row 645 (1c): a staged copy with no id cannot be proven the film in place: blocked, nothing replaced.
+        assert outcome is TunnelRunOutcome.BLOCKED
+        assert [r.step_reason.code for r in dispatched if r.step_reason is not None] == [
+            StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED
+        ]
         assert tunnel.media_key is None
-        assert (in_place / f"{name}.mkv").read_bytes() != b"in-place"
+        assert (in_place / f"{name}.mkv").read_bytes() == b"in-place"
 
 
 _SHOW_NFO = '<tvshow><uniqueid type="tvdb" default="true">371572</uniqueid></tvshow>'
@@ -1935,8 +1963,9 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     (in_place / "Season 01").mkdir(parents=True)
     holder = TunnelId("t-in-place")
     store.tunnels.save(Tunnel(id=holder, created_at=1, updated_at=1, state=TunnelState.DONE))
+    # The show folder in place carries its id: the identity guard proves the staged show the same (row 645).
+    (in_place / "tvshow.nfo").write_text(_SHOW_NFO)
     if shared.in_place:
-        (in_place / "tvshow.nfo").write_text(_SHOW_NFO)
         assert config.indexer.db_path is not None
         with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
             index.add(

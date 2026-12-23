@@ -127,6 +127,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_NO_DISK_WITH_ROOM = "step.dispatch.no_disk_with_room"  # name, category
     DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
+    DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
     DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
     DISPATCH_FAILED = "step.dispatch.failed"  # name
@@ -194,6 +195,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM,
         StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT,
         StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT,
+        StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,
     }

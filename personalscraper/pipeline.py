@@ -253,7 +253,13 @@ class Pipeline:
 
         # Boot recovery always applies real cleanup (guarded to non-dry-run runs
         # by the caller); dry_run=False.
-        cleaned = sweep_orphans(roots, dry_run=False, config=self.config, resumable_from=self.config.paths.staging_dir)
+        cleaned = sweep_orphans(
+            roots,
+            dry_run=False,
+            config=self.config,
+            resumable_from=self.config.paths.staging_dir,
+            destruction=self._app.destruction,
+        )
         if cleaned:
             self._log.info("crash_recovery_done", cleaned=cleaned)
         return cleaned

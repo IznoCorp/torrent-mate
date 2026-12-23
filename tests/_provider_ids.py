@@ -62,6 +62,21 @@ def write_id_nfo(media_dir: Path, kind: str = "movie", provider_id: str | None =
     return media_dir
 
 
+def same_identity(kind: str, *folders: Path) -> None:
+    """Give every folder the same provider id, so the dispatch identity guard proves them one medium.
+
+    Since row 645 a replace or a merge files only after an identity check (§7): a fixture that
+    supersedes a library folder needs both sides to carry the same id.
+
+    Args:
+        kind: ``"movie"`` or ``"show"``, as :func:`write_id_nfo`.
+        *folders: The staged folder and the library folder (the id comes from the first one's name).
+    """
+    provider_id = str(_fixture_id(folders[0].name))
+    for folder in folders:
+        write_id_nfo(folder, kind, provider_id)
+
+
 def seed_entry(index: MediaIndex, entry: IndexEntry) -> None:
     """Add *entry* with the provider id the index requires, leaving the filesystem as it was.
 

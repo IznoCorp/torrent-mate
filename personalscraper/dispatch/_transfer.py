@@ -110,6 +110,10 @@ def force_rmtree(path: Path) -> None:
             func(fpath)
         except OSError as e:
             errors.append((fpath, e))
+        except TypeError as e:
+            # A failed listing (``os.open``, ``os.scandir``) cannot be retried with the path alone:
+            # counted like any other leftover, so the caller gets the OSError below.
+            errors.append((fpath, OSError(str(e))))
 
     # Python 3.12 uses onexc; earlier versions use onerror.
     if sys.version_info >= (3, 12):
@@ -121,6 +125,54 @@ def force_rmtree(path: Path) -> None:
         for fpath, err in errors[:5]:
             log.warning("rmtree_partial_failure", path=fpath, error=str(err))
         raise OSError(f"force_rmtree incomplete for {path}: {len(errors)} file(s) could not be removed")
+
+
+def list_tree_entries(root: Path) -> tuple[list[Path], int]:
+    """List every entry of *root* that is not a folder, and count the folders that could not be read.
+
+    A plain ``rglob`` skips the contents of a folder it cannot read without a word; a caller about to
+    remove a tree it believes emptied needs to know.
+
+    Args:
+        root: The tree.
+
+    Returns:
+        ``(files and symlinks, folders that could not be listed)``; a symlink to a folder is an entry,
+        never followed.
+    """
+    entries: list[Path] = []
+    errors: list[OSError] = []
+    for folder, dirs, files in os.walk(root, onerror=errors.append):
+        base = Path(folder)
+        entries.extend(base / name for name in files)
+        entries.extend(base / name for name in dirs if (base / name).is_symlink())
+    return entries, len(errors)
+
+
+def remove_emptied_tree(root: Path) -> bool:
+    """Remove *root*'s folders bottom-up with ``rmdir`` alone, so nothing they still hold is deleted.
+
+    Args:
+        root: A tree whose entries were all moved out.
+
+    Returns:
+        ``True`` once *root* is gone; ``False`` when a folder could not be read or still holds anything
+        (the tree is then left, its contents intact).
+    """
+    errors: list[OSError] = []
+    for folder, dirs, _files in os.walk(root, topdown=False, onerror=errors.append):
+        for name in dirs:
+            try:
+                (Path(folder) / name).rmdir()
+            except OSError as e:
+                errors.append(e)
+    if errors:
+        return False
+    try:
+        root.rmdir()
+    except OSError:
+        return False
+    return True
 
 
 def drop_overlong_files(source: Path, stage: Path) -> int:
@@ -256,8 +308,10 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
     """Restore overwritten files from merge backup.
 
     Copies files from backup_dir back to their original locations
-    within dest, then removes the backup directory. Continues
-    restoring remaining files even if one file fails.
+    within dest, dropping each backed-up copy once restored, then
+    removes the emptied backup directory. Continues restoring
+    remaining files even if one file fails. A backup holding a folder
+    that cannot be listed, or anything left, is kept (row 645).
 
     Args:
         dest: Destination directory to restore into.
@@ -270,15 +324,14 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
         return 0
 
     restored = 0
-    failed = 0
-    for backup_file in backup_dir.rglob("*"):
-        if not backup_file.is_file():
-            continue
+    backup_files, failed = list_tree_entries(backup_dir)
+    for backup_file in backup_files:
         rel = backup_file.relative_to(backup_dir)
         original = dest / rel
         try:
             original.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(backup_file, original)
+            backup_file.unlink()
             restored += 1
             log.info("backup_file_restored", rel=str(rel))
         except OSError as e:
@@ -287,12 +340,9 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
 
     if failed:
         log.error("merge_backup_restore_partial", restored=restored, failed=failed)
-    else:
-        # All files restored -- safe to remove backup
-        try:
-            force_rmtree(backup_dir)
-        except OSError as e:
-            log.warning("backup_dir_cleanup_failed", path=str(backup_dir), error=str(e))
+    elif not remove_emptied_tree(backup_dir):
+        # Never a forced removal: what the listing could not see may be the only copy of an episode.
+        log.warning("backup_dir_cleanup_failed", path=str(backup_dir))
 
     return restored
 

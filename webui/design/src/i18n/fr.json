@@ -3837,6 +3837,7 @@
         "no_disk_with_room": "{{name}} : aucun disque n'a la place ({{categorySaid}})",
         "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
+        "identity_unverified": "{{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : destination refusée",
         "failed": "{{name}} : rangement échoué",

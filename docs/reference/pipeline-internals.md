@@ -90,26 +90,35 @@ the reasons are in [`storage.md`](storage.md#capability-table).
   `.tmp_replace_*` folders.
 - **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
   name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
-  destination's copy under another name goes to the backup. Then rsync runs with `--backup --backup-dir=.merge_backup/`
-  inside the destination, and on any failure `restore_merge_backup` puts the originals back one file at a time, going on
-  past an individual error. The backup is removed once the merge is verified; the orphan sweep removes a left one.
+  destination's copy under another name goes to the backup, only when the staged files cover every episode it covers
+  (a double episode `S01E01E02` or a pack `S02E01-E10` met by a single `S01E01` stays). Then rsync runs with
+  `--backup --backup-dir=.merge_backup/` inside the destination, and on any failure `restore_merge_backup` puts the
+  originals back one file at a time, going on past an individual error. The backup is removed once the merge is
+  verified; a cleanup that fails then is logged, the merge stays a success. A merge refuses to start over a
+  `.merge_backup/` already there: an earlier merge's, which may hold the only copy of a library episode.
 - **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
   destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
   still requires to be seeded is not destroyed), refuses a positive identity conflict, transfers with the family's
   strategy, writes the index and the outbox through, and emits `ItemDispatched`. A destruction (an overwrite, a purge) is
-  journalled once in the destructive journal, by the template, from the strategy's `TransferOutcome`.
+  journalled by the template: an intent row (`intent: …`) before the transfer, then the act's row from the strategy's
+  `TransferOutcome`, or a `failed: …` / `nothing destroyed: …` row when the act destroyed nothing. An intent with no
+  later row on the same op, path and actor is an act the process stopped in the middle of; the served journal
+  (`read_page`) shows the acts and the open intents, never a closed intent nor an act that destroyed nothing.
 - **The identity guard.** A destructive overwrite is permitted only after a check by provider id: the right film by its
   id, not by its name. `_identity.py` compares the staged NFO's ids with the NFO already on the disk (the movie's
-  `<title>.nfo`; the show's `tvshow.nfo`, TVDB first) and blocks on a **positive** mismatch only: a provider present on
-  both sides whose ids differ. When a side has no verifiable id (a folder scraped before NFOs existed) the check
-  **fails open**, since it cannot prove the folders differ, and logs the absence.
+  `<title>.nfo`; the show's `tvshow.nfo`, TVDB first) and allows only a **proven** identity: at least one provider on
+  both sides, equal on every provider they share. It blocks on a mismatch, and also when the identity cannot be proven:
+  a side with no id, an NFO that cannot be read (never taken for « no id »), or no provider in common
+  (`step.dispatch.identity_unverified`). The medium stays staged.
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The
   lock order is in [`architecture.md`](architecture.md#concurrency-the-writer-hold-and-the-lease).
 - **Crash recovery.** `crash_recovery.py` owns the single orphan sweep: `.tmp_dispatch_*` stages and their older
   `_tmp_dispatch_*` form, `.merge_backup/` snapshots, `.ingest_tmp_*` copy stages and a stale torrent-client lockout
-  file. A standalone `personalscraper dispatch` runs it itself; in a full run the pipeline's boot-time recovery owns it.
+  file. A `.merge_backup/` is never deleted with what it holds: each file goes back to its free place in the library;
+  one whose place is taken stays, and the backup is left and reported (`merge_backup_left`). Each removal is journalled,
+  intent first. A standalone `personalscraper dispatch` runs it itself; in a full run the pipeline's boot-time recovery owns it.
 
 ### Disk selection
 

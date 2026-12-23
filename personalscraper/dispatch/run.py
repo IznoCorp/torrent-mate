@@ -47,6 +47,7 @@ def _sweep_dispatch_orphans(
     *,
     dry_run: bool,
     recover_orphans: bool,
+    destruction: DestructionPort | None = None,
 ) -> int:
     """Sweep dispatch orphans via the single-owner crash-recovery sweep.
 
@@ -67,6 +68,7 @@ def _sweep_dispatch_orphans(
         staging_dir: Absolute path to the staging area (from ``Config.paths``).
         dry_run: Whether the dispatch step is a preview.
         recover_orphans: When False, boot already swept — do nothing.
+        destruction: The destructive journal the sweep writes, or ``None``.
 
     Returns:
         Number of orphan directories removed (or counted in dry-run REPORT).
@@ -75,7 +77,7 @@ def _sweep_dispatch_orphans(
         return 0
     roots = [SweepRoot(staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP)]
     roots.extend(SweepRoot(disk.path, RootKind.MEDIA_TREE, DryRunPolicy.REPORT) for disk in get_disk_configs(config))
-    return sweep_orphans(roots, dry_run=dry_run, config=config, resumable_from=staging_dir)
+    return sweep_orphans(roots, dry_run=dry_run, config=config, resumable_from=staging_dir, destruction=destruction)
 
 
 def run_dispatch(
@@ -128,7 +130,9 @@ def run_dispatch(
     # Crash-recovery orphan sweep (single owner). Standalone dispatch owns its
     # own sweep; inside a full pipeline run boot already swept
     # (``recover_orphans=False`` ⇒ no double-execution).
-    cleaned = _sweep_dispatch_orphans(config, staging_dir, dry_run=dry_run, recover_orphans=recover_orphans)
+    cleaned = _sweep_dispatch_orphans(
+        config, staging_dir, dry_run=dry_run, recover_orphans=recover_orphans, destruction=destruction
+    )
 
     report = StepReport(name="dispatch")
 
