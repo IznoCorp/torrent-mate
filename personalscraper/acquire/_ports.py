@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
     from personalscraper.acquire._provenance_store import ProvenanceRow
+    from personalscraper.acquire._stall_watch import StallMark
     from personalscraper.acquire._watch_store import PendingRun
 
 from personalscraper.acquire.domain import (
@@ -560,6 +561,27 @@ class WatchSubStore(Protocol):
 
 
 @runtime_checkable
+class StallWatchSubStore(Protocol):
+    """Writer + reader for the ``stall_watch`` table: the reswitch's stall marks (row 647)."""
+
+    def get(self, info_hash: str) -> StallMark | None:
+        """Return the mark of *info_hash*, or ``None``."""
+        ...
+
+    def mark(self, info_hash: str, stalled_since: int, progress: float) -> None:
+        """Write *info_hash*'s mark, replacing the one it had."""
+        ...
+
+    def clear(self, info_hash: str) -> None:
+        """Delete *info_hash*'s mark (none is a no-op)."""
+        ...
+
+    def prune(self, kept_hashes: Iterable[str]) -> int:
+        """Delete the marks whose hash is not in *kept_hashes*; return the count."""
+        ...
+
+
+@runtime_checkable
 class CrossSeedSubStore(Protocol):
     """Writer + reader for ``cross_seed_history``, ``cross_seed_quota`` and ``cross_seed_clock``."""
 
@@ -964,6 +986,11 @@ class AcquireStore(Protocol):
         ...
 
     @property
+    def stall_watch(self) -> StallWatchSubStore:
+        """``stall_watch`` sub-store: the reswitch's stall marks (opens on access)."""
+        ...
+
+    @property
     def aired(self) -> AiredSubStore:
         """``aired_episode`` catalog-cache sub-store (opens on access)."""
         ...
@@ -1209,6 +1236,7 @@ __all__ = [
     "PublicationSubStore",
     "RatioSubStore",
     "SeedSubStore",
+    "StallWatchSubStore",
     "SuggestionSubStore",
     "TrackerHealthSubStore",
     "TrackerObservationSubStore",

@@ -10,6 +10,8 @@ commands run these on their direct path; the worker runs the same ones around a 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rich.console import Console
@@ -27,6 +29,9 @@ if TYPE_CHECKING:
 
 grab_log = get_logger("cli.grab")
 search_log = get_logger("cli.search")
+
+#: The destruction journal's actor for the files a reswitch deletes.
+_RESWITCH_ACTOR = "reswitch"
 
 
 def reconcile_before_run(
@@ -119,8 +124,36 @@ def reconcile_before_run(
     return summary
 
 
+def _reswitch_journal(app_db: Path) -> Callable[[Path], None]:
+    """Build the reswitch's destruction journal over the environment's ``app`` store.
+
+    Args:
+        app_db: The environment's ``app`` store (``Config.app_db_path``).
+
+    Returns:
+        A callable recording one ``delete`` row, actor ``reswitch``, per content path.
+    """
+    from personalscraper.core.event_bus import current_run_uid
+    from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+
+    run_uid = current_run_uid()
+
+    def journal(path: Path) -> None:
+        if not app_db.is_file():
+            grab_log.warning("cli.grab.reswitch_journal_unavailable", db_path=str(app_db), path=str(path))
+            return
+        record_destruction(app_db, op=OP_DELETE, path=path, actor=_RESWITCH_ACTOR, run_uid=run_uid)
+
+    return journal
+
+
 def reswitch_before_run(
-    acquire: AcquireContext, event_bus: EventBus, console: Console, *, scope: ClientScope | None
+    acquire: AcquireContext,
+    event_bus: EventBus,
+    console: Console,
+    app_db: Path | None = None,
+    *,
+    scope: ClientScope | None,
 ) -> None:
     """Switch every dead-stalled grabbed release to another one before grabbing (reswitch #342).
 
@@ -134,6 +167,9 @@ def reswitch_before_run(
         acquire: The live :class:`AcquireContext` (store + client).
         event_bus: The app event bus (a ``GrabReswitched`` is a visible trace).
         console: Rich console for the operator line.
+        app_db: The environment's ``app`` store (``Config.app_db_path``): the files
+            a switch deletes are journaled there (§ 7, audit A3); ``None`` journals
+            nothing.
         scope: What this instance owns in a shared client, or ``None``; a hash held
             in another category is never switched nor deleted.
     """
@@ -144,7 +180,14 @@ def reswitch_before_run(
     if store is None or torrent_client is None:
         return
     try:
-        summary = reswitch_stalled(store, torrent_client, time.time(), event_bus=event_bus, scope=scope)
+        summary = reswitch_stalled(
+            store,
+            torrent_client,
+            time.time(),
+            event_bus=event_bus,
+            scope=scope,
+            journal=_reswitch_journal(app_db) if app_db is not None else None,
+        )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))
         return

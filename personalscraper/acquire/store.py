@@ -69,6 +69,7 @@ from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
+from personalscraper.acquire._stall_watch import _StallWatchSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
@@ -1509,6 +1510,7 @@ class ConcreteAcquireStore:
         cross_seed_pairs: ``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (lazy).
         publications: ``cross_seed_publication`` sub-store (what was asked to be published, lazy).
         watch: ``watch_state`` KV sub-store (watcher daemon state, lazy).
+        stall_watch: ``stall_watch`` sub-store (the reswitch's stall marks, lazy).
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
         candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
@@ -1538,6 +1540,7 @@ class ConcreteAcquireStore:
         self._cross_seed_pairs: _CrossSeedPairSubStore | None = None
         self._publications: _PublicationSubStore | None = None
         self._watch: _WatchSubStore | None = None
+        self._stall_watch: _StallWatchSubStore | None = None
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
         self._requesters: _RequesterSubStore | None = None
@@ -1657,6 +1660,13 @@ class ConcreteAcquireStore:
         if self._watch is None:
             self._watch = _WatchSubStore(self._ensure_open(), _write_tx)
         return self._watch
+
+    @property
+    def stall_watch(self) -> _StallWatchSubStore:
+        """``stall_watch`` sub-store: the reswitch's stall marks (ensures open)."""
+        if self._stall_watch is None:
+            self._stall_watch = _StallWatchSubStore(self._ensure_open(), _write_tx)
+        return self._stall_watch
 
     @property
     def provenance(self) -> _ProvenanceSubStore:

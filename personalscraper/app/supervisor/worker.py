@@ -496,7 +496,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                         acquire, context.event_bus, console, scope=scope, vanished=vanished
                     )
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
-            surroundings.reswitch_before_run(acquire, context.event_bus, console, scope=scope)
+            surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)
             return reconciled
 
         with _streaming(context.event_bus, config):
