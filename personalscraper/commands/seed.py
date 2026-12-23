@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.console import Console
@@ -34,6 +34,7 @@ from rich.table import Table
 from personalscraper import cli_helpers
 from personalscraper.acquire.preprod_purge import PurgeDecision, purge_preprod_downloads
 from personalscraper.api.torrent._base import lookup_scoped, scoped, tags_to_take, triage_skip_reason
+from personalscraper.api.torrent._contracts import CategoryLister
 from personalscraper.api.tracker._factory import build_tracker_client
 from personalscraper.app.jobs import seed_purge as seed_purge_job
 from personalscraper.app.jobs import seed_sweep as seed_sweep_job
@@ -49,7 +50,7 @@ from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.commands import run_follow
 from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.conf.environment import store_path
-from personalscraper.conf.models.api_config import ProductionScope
+from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 from personalscraper.i18n import t
@@ -70,15 +71,37 @@ console = Console()
 
 
 def _seed_tag(scope: object) -> str:
-    """Return the tag ``seed`` writes and lists: the one the instance's triage skips.
+    """Return the tag ``seed`` writes and lists: the one the instance's own triage skips.
+
+    A scoped instance, production or a sandbox, never reads ``seed-pure``: every torrent a
+    sandbox adds may carry it for v0. Its triage skips ``seed-only`` beside its instance tags
+    (``api.torrent._base.triage_skip_reason``), so that is the tag a scoped ``seed mark`` writes.
 
     Args:
         scope: The active client's scope.
 
     Returns:
-        ``seed-only`` under production's scope, else ``seed-pure``.
+        ``seed-only`` under a scope (production's or a sandbox's), else ``seed-pure``.
     """
-    return SEED_ONLY if isinstance(scope, ProductionScope) else SEED_PURE
+    return SEED_ONLY if isinstance(scope, (ProductionScope, TorrentScope)) else SEED_PURE
+
+
+def _instance_torrents(client: Any, scope: ClientScope | None) -> list[TorrentItem]:
+    """Return the torrents ``seed list`` reads its marks from.
+
+    A sandbox's own torrents are listed in any state, so a mark on a download in progress
+    shows; elsewhere the completed ones, as before.
+
+    Args:
+        client: The torrent client.
+        scope: The instance's scope.
+
+    Returns:
+        The instance's torrents to look the mark up on.
+    """
+    if isinstance(scope, TorrentScope) and isinstance(client, CategoryLister):
+        return scoped(client.get_by_category(scope.category), scope)
+    return scoped(client.get_completed(), scope)
 
 
 def _own_torrent(client: HashLookup, info_hash: str, scope: ClientScope) -> TorrentItem:
@@ -116,9 +139,10 @@ def seed_mark(
 ) -> None:
     """Mark a torrent already in the client as seeded only, never triaged.
 
-    The tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, written with the
-    instance tag it is read with. Under any scope it is refused on a torrent that is not the
-    instance's. Idempotent: tagging a torrent that already carries them is a no-op at the client level.
+    The tag is ``seed-pure``; under a scope (production's or a sandbox's) it is ``seed-only``,
+    the one that instance's triage skips, written with the instance tag it is read with. Under
+    any scope it is refused on a torrent that is not the instance's. Idempotent: tagging a torrent
+    that already carries them is a no-op at the client level.
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
@@ -158,8 +182,8 @@ def seed_unmark(
 ) -> None:
     """Remove the seeded-only mark from a torrent in the client.
 
-    The tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, the instance tag
-    staying. Under any scope it is refused on a torrent that is not the instance's.
+    The tag is ``seed-pure``; under a scope (production's or a sandbox's) it is ``seed-only``,
+    the instance tag staying. Under any scope it is refused on a torrent that is not the instance's.
     Idempotent: removing the tag from a torrent that does not carry it is a no-op at the
     client level.
 
@@ -194,11 +218,11 @@ def seed_unmark(
 @seed_app.command("list", help=t("cli_acquisition.seed.list.help"))
 @handle_cli_errors
 def seed_list(ctx: typer.Context) -> None:
-    """List all completed torrents currently marked as seeded only.
+    """List the torrents currently marked as seeded only.
 
-    Queries the torrent client for completed torrents and filters those whose
-    ``tags`` list contains ``seed-pure``; under ``production_scope``, those whose
-    ``seed-only`` production reads. Output is a Rich table with columns: Hash,
+    Unscoped, the completed torrents whose ``tags`` hold ``seed-pure``. Under a scope, the
+    instance's torrents its own triage skips for their ``seed-only`` mark; a sandbox's are
+    read in any state, so a mark on a download in progress shows. Output is a Rich table with columns: Hash,
     Name, Tags, State.
 
     Args:
@@ -218,8 +242,8 @@ def seed_list(ctx: typer.Context) -> None:
             raise typer.Exit(code=1)
         scope = config.torrent.active_scope()
         marker = _seed_tag(scope)
-        torrents = scoped(app_context.torrent_client.get_completed(), scope)
-        if isinstance(scope, ProductionScope):
+        torrents = _instance_torrents(app_context.torrent_client, scope)
+        if isinstance(scope, (ProductionScope, TorrentScope)):
             marked = [x for x in torrents if triage_skip_reason(x, scope) == "seed_only"]
         else:
             marked = [x for x in torrents if SEED_PURE in (getattr(x, "tags", None) or [])]
