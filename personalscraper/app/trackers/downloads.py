@@ -13,12 +13,14 @@ configuration and ``cross_seed_quota``.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
+from personalscraper.acquire.obligations import rules_unwritten
+from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
@@ -31,12 +33,14 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
     from personalscraper.app.tunnels.model import Tunnel
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
 
 __all__ = [
     "CrossSeedQuota",
     "Download",
+    "DeadlineState",
     "DownloadDeferral",
     "DownloadState",
     "Downloads",
@@ -51,6 +55,14 @@ type DownloadKind = Literal["movie", "episode", "season"]
 
 #: Where an entry comes from (the contract's ``Download.provenance``).
 type Provenance = Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
+
+#: What an entry's deadline is (the contract's ``Download.deadlineState``): dated; owed with no
+#: obligation recorded yet; a tracker's seeding rules not written, or not known (no configured
+#: tracker to read them from); met; broken; released; owed but the client reports no seed time.
+#: Unknown is never free: only ``met`` and ``released`` read as nothing owed.
+type DeadlineState = Literal[
+    "dated", "owedUndated", "rulesUnwritten", "rulesUnknown", "met", "breached", "released", "seedTimeUnknown"
+]
 
 
 class DownloadState(StrEnum):
@@ -135,6 +147,10 @@ class Download:
             ``"crossSeed"``.
         ratio: The entry's own ratio, the client's.
         deadline: When its obligation is met by seed time, ``None`` when none is owed or it is met.
+        deadline_state: What the deadline is (:data:`DeadlineState`): ``dated`` only when
+            ``deadline`` is the whole of what is owed, so a missing date never reads as nothing owed.
+        rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written,
+            which may not be the entry's own; ``None`` for every other state.
         deferral: Why the finished torrent is not taken in, ``None`` when nothing defers it.
         added_at: When the client added it.
         swarm_seeds: Complete sources, ``None`` when unknown.
@@ -164,6 +180,8 @@ class Download:
     provenance: Provenance
     ratio: float
     deadline: int | None
+    deadline_state: DeadlineState
+    rules_tracker: str | None
     deferral: DownloadDeferral | None
     added_at: float | None
     swarm_seeds: int | None
@@ -241,6 +259,21 @@ class _Medium:
     folder: str | None
 
 
+@dataclass(frozen=True)
+class _Owed:
+    """What the obligations say of the client's entries, read once per listing.
+
+    Attributes:
+        unreleased: The unreleased obligations by lower-case hash.
+        released: The lower-case hashes that have released obligations.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+    """
+
+    unreleased: dict[str, list[SeedObligation]]
+    released: frozenset[str]
+    economies: Mapping[str, TrackerEconomyConfig]
+
+
 class DownloadsRead:
     """The download client's entries, each with what the engine knows of it."""
 
@@ -294,8 +327,13 @@ class DownloadsRead:
             held = {item.hash.lower(): item for item in client.entries}
             origins = self._pairs.origins(store)
             owed: dict[str, list[SeedObligation]] = {}
-            for obligation in store.seed.list_unreleased():
-                owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
+            released: set[str] = set()
+            for record in store.seed.list_records():
+                obligation = record.obligation
+                if obligation.released_at is None:
+                    owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
+                else:
+                    released.add(obligation.info_hash.lower())
             cross_seed = self._pairs.read(self._switches(), store, client.entries)
             marks = _publication_marks(store)
             # An entry the cross-seed read leaves out for its tag alone (no pair names it), which an acquisition
@@ -303,8 +341,18 @@ class DownloadsRead:
             for info_hash in held:
                 if info_hash not in cross_seed and info_hash not in origins and info_hash in wanted:
                     marks.setdefault(info_hash, "seedOnly")
+            economies = tracker_economies(self._config.tracker.providers)
             rows = tuple(
-                self._download(store, item, source, wanted.get(source.hash.lower()), owed, deferrals, cross_seed, marks)
+                self._download(
+                    store,
+                    item,
+                    source,
+                    wanted.get(source.hash.lower()),
+                    _Owed(owed, frozenset(released), economies),
+                    deferrals,
+                    cross_seed,
+                    marks,
+                )
                 for item in client.entries
                 # A copy whose origin left the client is read as what it holds itself.
                 for source in (held.get(origins.get(item.hash.lower(), ""), item),)
@@ -334,7 +382,7 @@ class DownloadsRead:
         item: TorrentItem,
         source: TorrentItem,
         wanted: WantedItem | None,
-        owed: dict[str, list[SeedObligation]],
+        owed: _Owed,
         deferrals: dict[str, DownloadDeferral],
         cross_seed: dict[str, TorrentCrossSeed],
         marks: dict[str, Provenance],
@@ -346,7 +394,7 @@ class DownloadsRead:
             item: The client's entry.
             source: The entry whose medium it carries: itself, or a copy's origin.
             wanted: The acquisition that grabbed *source*, if any.
-            owed: The unreleased obligations by hash.
+            owed: The obligations: the unreleased ones by hash, the released hashes, the economies.
             deferrals: The deferrals by hash.
             cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
             marks: The entries a publication names, by hash.
@@ -356,6 +404,11 @@ class DownloadsRead:
         """
         info_hash = item.hash.lower()
         medium = self._medium(store, source, wanted)
+        tracker = self._entry_tracker.of(item)
+        obligations = owed.unreleased.get(info_hash, [])
+        deadline_state, rules_tracker = self._deadline_state(
+            item, tracker, obligations, released=info_hash in owed.released, economies=owed.economies
+        )
         return Download(
             info_hash=info_hash,
             name=item.name,
@@ -371,10 +424,12 @@ class DownloadsRead:
             eta_seconds=item.eta_seconds,
             error_code=item.error_code,
             ids=medium.ids,
-            tracker=self._entry_tracker.of(item),
+            tracker=tracker,
             provenance=marks.get(info_hash, "downloaded" if info_hash in cross_seed else "crossSeed"),
             ratio=item.ratio,
-            deadline=self._deadline(item, owed.get(info_hash, [])),
+            deadline=self._deadline(item, obligations),
+            deadline_state=deadline_state,
+            rules_tracker=rules_tracker,
             deferral=deferrals.get(info_hash),
             added_at=None if item.added_on is None else item.added_on.timestamp(),
             swarm_seeds=item.swarm_seeds,
@@ -441,6 +496,50 @@ class DownloadsRead:
         if seeded is None or not unmet:
             return None
         return int(self._clock()) + max(max(0, row.min_seed_time_s - seeded) for row in unmet)
+
+    def _deadline_state(
+        self,
+        item: TorrentItem,
+        tracker: str | None,
+        obligations: Sequence[SeedObligation],
+        *,
+        released: bool,
+        economies: Mapping[str, TrackerEconomyConfig],
+    ) -> tuple[DeadlineState, str | None]:
+        """Say what the entry's deadline is, so a missing date never reads as nothing owed.
+
+        Unknown is never free: an entry with no obligation row at all still owes its tracker's
+        rules, and an open row whose rules are not written (``acquire.obligations.rules_unwritten``)
+        is said even beside a dated one — a date would read as the end of what is owed.
+
+        Args:
+            item: The client's entry.
+            tracker: The configured tracker it runs on, ``None`` when none.
+            obligations: Its unreleased obligations.
+            released: Whether it has released obligations (the only ones it has when *obligations*
+                is empty).
+            economies: Each tracker's economy now.
+
+        Returns:
+            The state, ``dated`` only when :meth:`_deadline`'s date is the whole of what is owed;
+            and for ``rulesUnwritten`` the tracker whose rules are not written, else ``None``.
+        """
+        providers = self._config.tracker.providers
+        if not obligations:
+            if released:
+                return "released", None
+            if tracker is None:
+                return "rulesUnknown", None
+            return ("owedUndated", None) if tracker in economies else ("rulesUnwritten", tracker)
+        unmet = [row for row in obligations if row.satisfied_at is None and row.breached_at is None]
+        if not unmet:
+            return ("met" if any(row.satisfied_at is not None for row in obligations) else "breached"), None
+        unwritten = [row.source_tracker for row in unmet if rules_unwritten(row, economies)]
+        if unwritten:
+            # The tracker whose rules are missing is the row's, which need not be the entry's own.
+            named = [name for name in unwritten if name in providers]
+            return ("rulesUnwritten", named[0]) if named else ("rulesUnknown", None)
+        return ("seedTimeUnknown" if item.seeding_time_s is None else "dated"), None
 
     def _deferrals(self, entries: Sequence[TorrentItem]) -> dict[str, DownloadDeferral]:
         """Classify the finished entries the ingest leaves for later.

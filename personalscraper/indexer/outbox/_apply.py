@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.drift import soft_delete_live_files_under
 from personalscraper.indexer.outbox._disk import _ensure_path_id, _resolve_path_id
@@ -36,11 +38,25 @@ _ALLOWED_ARTWORK_KINDS: frozenset[str] = frozenset(
 _FOLDER_DELETED_REASON = "folder_deleted"
 
 
+class RemovalUnanswered(RuntimeError):
+    """A folder's deletion event met files no listing could answer for: nothing is retired, the row fails.
+
+    A failed row is retried by the drains of :data:`~personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S`;
+    marked ``done``, the files left unread would stay live for good.
+    """
+
+
 def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) -> None:
     """Retire the live files of a deleted folder that are gone from the disk, each tombstoned.
 
-    A file still on the disk (a removal stopped part-way) or one the disk cannot answer for stays
-    live. Nothing is retired while the disk is not mounted, read live by the shared predicate
+    The folder is found under every spelling the index stores it in whose
+    :func:`~personalscraper.core.path_forms.fold_text` is the event's (row 885): a row composed, an event
+    decomposed, or the reverse. A stored spelling other than the event's whose parent still lists it, byte
+    for byte, is another folder of a byte-exact disk, still there: it is left out.
+
+    A file still on the disk (a removal stopped part-way) stays live. A file no listing answers for
+    raises :class:`RemovalUnanswered`, so nothing is retired and the row fails, to be retried. Nothing is
+    retired while the disk is not mounted, read live by the shared predicate
     (:func:`~personalscraper.core.sqlite.is_mounted`) as well as by the index's flag, which lags: a
     dropped disk leaves a plain folder of the system root under its mount path, where every file
     reads gone. The next scan reconciles it.
@@ -49,6 +65,9 @@ def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) ->
         conn: Open SQLite connection.
         disk_id: PK of the disk holding the folder.
         src_rel_path: The folder deleted, relative to the disk's mount point.
+
+    Raises:
+        RemovalUnanswered: A file's folder could not be listed.
     """
     found = conn.execute("SELECT mount_path FROM disk WHERE id = ? AND is_mounted = 1", (disk_id,)).fetchone()
     if found is None or found[0] is None:
@@ -57,10 +76,81 @@ def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) ->
     if not is_mounted(found[0]):
         log.info("indexer.outbox.removal.mount_path_unmounted", disk_id=disk_id, src_rel_path=src_rel_path)
         return
+    mount = Path(found[0])
+    spellings = _stored_spellings(conn, disk_id, src_rel_path, mount)
+    unknown: list[Path] = []
     retired = soft_delete_live_files_under(
-        conn, disk_id, {src_rel_path}, reason=_FOLDER_DELETED_REASON, gone_from=Path(found[0])
+        conn, disk_id, spellings, reason=_FOLDER_DELETED_REASON, gone_from=mount, unknown=unknown
     )
+    if unknown:
+        raise RemovalUnanswered(f"{len(unknown)} file(s) under {src_rel_path!r} could not be read; nothing retired")
     log.info("indexer.outbox.applied.removal", disk_id=disk_id, src_rel_path=src_rel_path, retired=retired)
+    left = _live_files_under(conn, disk_id, spellings)
+    if not retired and left:
+        log.warning("indexer.outbox.removal.nothing_retired", disk_id=disk_id, src_rel_path=src_rel_path, left=left)
+
+
+def _stored_spellings(conn: sqlite3.Connection, disk_id: int, src_rel_path: str, mount: Path) -> set[str]:
+    """The spellings of a deleted folder the index stores its rows under: the event's, and those of its fold.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: PK of the disk holding the folder.
+        src_rel_path: The folder, as the event names it.
+        mount: The disk's mount point.
+
+    Returns:
+        The event's spelling, with every stored spelling of the same fold whose parent does not list it as spelt.
+    """
+    depth = len(PurePosixPath(src_rel_path).parts)
+    wanted = fold_text(src_rel_path)
+    stored = {
+        str(PurePosixPath(*PurePosixPath(row[0]).parts[:depth]))
+        for row in conn.execute("SELECT rel_path FROM path WHERE disk_id = ?", (disk_id,))
+        if len(PurePosixPath(row[0]).parts) >= depth
+    }
+    return {src_rel_path} | {
+        spelling
+        for spelling in stored
+        if fold_text(spelling) == wanted and spelling != src_rel_path and not _listed_as_spelt(mount / spelling)
+    }
+
+
+def _listed_as_spelt(path: Path) -> bool:
+    """Whether *path*'s parent lists its name byte for byte; a listing that fails says no.
+
+    Args:
+        path: The folder.
+
+    Returns:
+        ``True`` when the parent's listing holds the exact name.
+    """
+    try:
+        return path.name in os.listdir(path.parent)
+    except OSError:
+        return False
+
+
+def _live_files_under(conn: sqlite3.Connection, disk_id: int, spellings: set[str]) -> int:
+    """Count the live files of a disk under any of *spellings*.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: PK of the disk.
+        spellings: The folder's spellings, relative to the disk's mount point.
+
+    Returns:
+        How many ``media_file`` rows are live there.
+    """
+    clauses = " OR ".join("(p.rel_path = ? OR substr(p.rel_path, 1, ?) = ?)" for _ in spellings)
+    params: list[object] = [disk_id]
+    for spelling in sorted(spellings):
+        params.extend([spelling, len(spelling) + 1, spelling + "/"])
+    query = (
+        "SELECT COUNT(*) FROM media_file mf JOIN path p ON p.id = mf.path_id"  # noqa: S608 — only placeholders
+        f" WHERE p.disk_id = ? AND mf.deleted_at IS NULL AND ({clauses})"
+    )
+    return int(conn.execute(query, params).fetchone()[0])
 
 
 def _apply_move(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:

@@ -221,13 +221,40 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
   if (done) {
     marks.push({ label: say("obligationDone"), tone: "success", attributes: { "data-part": "torrents/obligation-done" } });
   }
-  marks.push({
-    // NO DEADLINE AND NO OBLIGATION ROW is not known, never « aucune échéance » (row 833).
-    label: entry.deadline !== null ? say("deadline", { date: dayOf(entry.deadline) })
-      : say(obligation === undefined ? "deadlineNotKnown" : "noDeadline"),
-    attributes: { "data-part": "torrents/deadline" },
-  });
+  // MET, BROKEN OR RELEASED: the obligation's own mark says it, with its date — no second word for it.
+  const deadline = deadlineOf(entry);
+  if (deadline !== null) {
+    marks.push({
+      label: deadline.date === null ? deadline.words : say("deadline", { date: deadline.date }),
+      attributes: { "data-part": "torrents/deadline", "data-deadline-state": entry.deadlineState },
+    });
+  }
   return marks;
+}
+
+/** The states whose obligation is closed: its own line or mark already says it, with its date. */
+const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met", "breached", "released"]);
+
+/**
+ * What an entry's deadline says, as the server states it — a missing date is never read as
+ * nothing owed: unknown is said unknown, and only a closed obligation says nothing here.
+ *
+ * @param entry The download client's entry.
+ * @returns Its day when the deadline is dated, else the words of its state; `null` when its
+ *   obligation is closed (met, broken or released), which its obligation's own line says.
+ */
+export function deadlineOf(entry: Download): { date: string | null; words: string } | null {
+  if (CLOSED_DEADLINES.has(entry.deadlineState)) return null;
+  if (entry.deadlineState === "dated" && entry.deadline !== null) {
+    const date = dayOf(entry.deadline);
+    return { date, words: date };
+  }
+  // A DATE THE SERVER SERVED NONE FOR is unknown, never « dated » with no day.
+  const state = entry.deadlineState === "dated" ? "seedTimeUnknown" : entry.deadlineState;
+  return {
+    date: null,
+    words: i18next.t(`screens.torrents.deadlineStates.${state}`, { tracker: entry.rulesTracker ?? "" }),
+  };
 }
 
 /**

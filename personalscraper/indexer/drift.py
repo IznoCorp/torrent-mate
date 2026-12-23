@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
-from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.listed_absent import absence, listed_absent
 from personalscraper.indexer import repair as _repair_mod
 from personalscraper.indexer.fingerprint import is_racy, xxh3_partial
 from personalscraper.indexer.merkle import DiskMountStatus
@@ -582,6 +582,7 @@ def soft_delete_live_files_under(
     reason: str,
     unseen_before: int | None = None,
     gone_from: Path | None = None,
+    unknown: list[Path] | None = None,
 ) -> int:
     """Soft-delete every live file of a disk subtree, whatever the scanner's strike count.
 
@@ -601,6 +602,7 @@ def soft_delete_live_files_under(
             (:func:`~personalscraper.core.listed_absent.listed_absent`: their folder lists and
             lacks them): a file still there, a ghost its folder still lists, or one whose folder
             cannot be listed (unknown) stays live.
+        unknown: When given with *gone_from*, receives every file no listing could answer for.
 
     Returns:
         Number of ``media_file`` rows soft-deleted.
@@ -629,7 +631,11 @@ def soft_delete_live_files_under(
     finally:
         conn.row_factory = None
     if gone_from is not None:
-        rows = [row for row in rows if listed_absent(gone_from / row["rel_path"] / row["filename"], gone_from)]
+        answers = [(row, gone_from / row["rel_path"] / row["filename"]) for row in rows]
+        read = [(row, path, absence(path, gone_from)) for row, path in answers]
+        if unknown is not None:
+            unknown.extend(path for _row, path, gone in read if gone is None)
+        rows = [row for row, _path, gone in read if gone is True]
     for row in rows:
         _soft_delete_file_row(conn, row, now_seconds, reason)
     return len(rows)

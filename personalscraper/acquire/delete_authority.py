@@ -37,6 +37,7 @@ from personalscraper.core.delete_permit import (
     veto,
 )
 from personalscraper.core.event_bus import current_run_uid
+from personalscraper.core.path_forms import exists_in_any_form
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
@@ -825,9 +826,10 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
 
     for obligation in obligations:
         # Path-exists guard: a stale obligation (crash before move,
-        # dispatched_path for a file that was never created) is inert.
+        # dispatched_path for a file that was never created) is inert. Asked in any Unicode spelling
+        # (row 879): a disk that keeps the other form's bytes still holds the folder.
         dp = obligation.dispatched_path
-        if dp is not None and not Path(dp).exists():
+        if dp is not None and not exists_in_any_form(dp):
             log.debug(
                 "acquire.delete_authority.stale_obligation_inert",
                 path=str(path),

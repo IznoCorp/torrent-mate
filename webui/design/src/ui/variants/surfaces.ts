@@ -252,7 +252,10 @@ export const keyValueRow = cva(
     "[&_span:last-child]:flex [&_span:last-child]:items-center [&_span:last-child]:gap-3 " +
     // A VALUE IS NEVER CUT (§ 12): a release name has no space to break at, so it
     // breaks anywhere and the row grows, rather than running out of the panel.
-    "[&>span:last-child]:min-w-0 [&>span:last-child]:[overflow-wrap:anywhere]",
+    "[&>span:last-child]:min-w-0 [&>span:last-child]:[overflow-wrap:anywhere] " +
+    // A WRAPPED VALUE STAYS AT THE RIGHT EDGE with its neighbours: once it wraps it fills the row, and
+    // without these its lines would start beside the caption (review 1457 c1).
+    "[&>span:last-child]:justify-end [&>span:last-child]:text-end",
   {
     variants: {
       withPip: {

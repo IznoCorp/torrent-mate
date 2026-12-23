@@ -48,6 +48,11 @@ LOCKED_CAPABILITIES: frozenset[type] = frozenset(
 )
 DIRECT_CAPABILITIES: frozenset[type] = frozenset({IDValidator})
 
+#: Locked capabilities never served per match: their consumers read every listed provider through
+#: ``providers_for`` (the suggestions refresh asks each recommender by IMDb id), never through
+#: ``locked(capability, match)``. A chain provider absent from their section is therefore no orphan.
+UNMATCHED_LOCKED_CAPABILITIES: frozenset[type] = frozenset({RecommendationProvider})
+
 ALL_CAPABILITIES: frozenset[type] = (
     CHAIN_CAPABILITIES | FAN_OUT_CAPABILITIES | LOCKED_CAPABILITIES | DIRECT_CAPABILITIES
 )

@@ -40,11 +40,11 @@ import hashlib
 import math
 import os
 import time
-import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from personalscraper.core.path_forms import path_key
 from personalscraper.core.sqlite import SqliteLockError, db_lock
 from personalscraper.logger import get_logger
 
@@ -574,8 +574,9 @@ def _library_folder_key(folder: Path) -> str:
     """Return the name, without extension, of the lock file of one library folder.
 
     The key is the sha1 of the folder's absolute path, normalised so that two spellings of one folder
-    share a lock: ``.`` and ``..`` collapsed, the Unicode form composed (NFC) and the case folded, the
-    library's disks being case-insensitive and macOS spelling accents in either form. A path is not
+    share a lock: :func:`~personalscraper.core.path_forms.path_key`, ``.`` and ``..`` collapsed, the
+    Unicode form composed (NFC) and the case folded, the library's disks being case-insensitive and
+    macOS spelling accents in either form. A path is not
     resolved through symlinks: the disk may be unmounted, and every caller names the folder as the
     index and the dispatch do. Folding the case merges two folders that differ only by it on a
     case-sensitive disk, which only makes them wait for each other.
@@ -586,7 +587,8 @@ def _library_folder_key(folder: Path) -> str:
     Returns:
         The hex digest naming its lock file.
     """
-    normalised = unicodedata.normalize("NFC", os.path.normpath(os.path.abspath(folder))).casefold()
+    # The guards' one spelling (row 879): the seed-obligation lookups compare the same key.
+    normalised = path_key(folder)
     return hashlib.sha1(normalised.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 

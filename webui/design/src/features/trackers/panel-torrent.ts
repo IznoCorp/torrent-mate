@@ -20,7 +20,7 @@ import { read } from "../../lib/query-client";
 import { sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
 import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
-import { ORIGIN_MARK, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
+import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
 import { messageOf } from "./obligation-outcome";
 // The cross-seed block an origin's panel draws, declared to the panel as it evaluates.
@@ -42,17 +42,30 @@ function say(key: string, values: Record<string, string> = {}): string {
 // Seconds in an hour: the seed time is served in seconds and said in hours.
 const SECONDS_PER_HOUR = 3600;
 
+// With no obligation row bound, what the « Obligation » line says from the served deadline state, word for
+// word with the card (row 913): never « aucune » beside a deadline saying seeding is owed (row 880), nor
+// where nothing tells that nothing is owed (rows 833, 836 L7); a closed one without the date no row gives.
+const UNBOUND_OBLIGATION: Record<Download["deadlineState"], string> = {
+  dated: "obligationRunning",
+  seedTimeUnknown: "obligationRunning",
+  owedUndated: "obligationUnrecorded",
+  rulesUnwritten: "obligationRulesUnwritten",
+  rulesUnknown: "obligationUnknown",
+  met: "obligationMetUndated",
+  breached: "obligationBrokenUndated",
+  released: "obligationReleasedUndated",
+};
+
 /**
- * What an obligation says on the panel: running, met (and by which arm), broken, released, or not known.
- *
- * NO ROW IS NOT « NONE » (rows 833, 836 L7): a torrent from a tracker whose rules are not written gets no
- * obligation row, and the client cannot tell that from a torrent that owes nothing — so it never says « aucune ».
+ * What an obligation says on the panel: running, met (and by which arm), broken, released, or — with no
+ * row bound — what the served deadline state says of it.
  *
  * @param obligation The obligation the entry owes, when it owes one.
+ * @param state The entry's served deadline state, read when no obligation is bound.
  * @returns The obligation in words.
  */
-function obligationOf(obligation: Obligation | undefined): string {
-  if (obligation === undefined) return say("notKnown");
+function obligationOf(obligation: Obligation | undefined, state?: Download["deadlineState"]): string {
+  if (obligation === undefined) return say((state && UNBOUND_OBLIGATION[state]) ?? "obligationUnknown");
   if (obligation.releasedAt !== null) return say("obligationReleased", { date: dayOf(obligation.releasedAt) });
   if (obligation.breachedAt !== null) return say("obligationBroken", { date: dayOf(obligation.breachedAt) });
   if (obligation.satisfiedAt !== null)
@@ -73,14 +86,40 @@ function hoursOf(seconds: number): string {
 }
 
 /**
+ * A ratio floor or margin in as few decimals as it holds, one at least: 1,0, 0,1, 0,75.
+ *
+ * @param value The figure.
+ * @returns The figure in words.
+ */
+function floorWritten(value: number): string {
+  return written(value, Number.isInteger(Math.round(value * 100) / 10) ? 1 : 2);
+}
+
+/**
+ * The ratio that frees an obligation, with what makes it: the tracker's minimum plus the margin, from the
+ * served figures (« 1,10 = minimum du tracker 1,0 + marge 0,1 »).
+ *
+ * @param obligation The obligation.
+ * @param required The ratio that frees it, served.
+ * @returns The line's value.
+ */
+function ratioFrees(obligation: Obligation, required: number): string {
+  // Rounded so that 1.1 - 1.0 reads 0.1, not a float's 0.10000000000000009.
+  const margin = Math.round((required - obligation.minimumRatio) * 1e9) / 1e9;
+  return say("ratioFreesValue", {
+    ratio: written(required, 2), floor: floorWritten(obligation.minimumRatio), margin: floorWritten(margin),
+  });
+}
+
+/**
  * What an obligation OWES and what the torrent has done towards it (row 836, L7): the seed time owed, the ratio
  * that frees it, and the torrent's own ratio and seed time as the sweep last read them.
  *
- * THE RATIO LINE IS ALWAYS DRAWN, with the ratio the obligation serves: the contract serves no rule saying an
- * obligation is freed by its seed time alone, so none is assumed here.
+ * THE RATIO LINE IS DRAWN ONLY WHERE A RATIO FREES IT (row 907): a time-only or unknown rule is served no
+ * `requiredRatio`, and a figure that frees nothing is never said. Where drawn, it says its margin.
  *
  * @param obligation The obligation the entry owes.
- * @returns The three lines.
+ * @returns The lines: the seed time owed, the ratio that frees it where one does, what the torrent has done.
  */
 function owedLines(obligation: Obligation): FactLine[] {
   const observed = [
@@ -90,7 +129,7 @@ function owedLines(obligation: Obligation): FactLine[] {
   ].filter((part): part is string => part !== null);
   return [
     { c: say("seedOwed"), v: hoursOf(obligation.minimumSeedTimeSeconds) },
-    { c: say("ratioFrees"), v: written(obligation.requiredRatio, 2) },
+    ...(obligation.requiredRatio === null ? [] : [{ c: say("ratioFrees"), v: ratioFrees(obligation, obligation.requiredRatio) }]),
     { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },
   ];
 }
@@ -104,6 +143,7 @@ function owedLines(obligation: Obligation): FactLine[] {
  */
 export function factsOf(entry: Download, obligation: Obligation | undefined): FactLine[] {
   const code = episodeCode(entry);
+  const deadline = deadlineOf(entry);
   const medium = entry.ids === null ? say("unknown") : code === "" ? entry.title : `${entry.title} · ${code}`;
   const lines: FactLine[] = [
     { c: say("name"), v: entry.name, dotted: true },
@@ -126,15 +166,11 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("added"), v: entry.addedAt === null ? say("unknown") : dayOf(entry.addedAt) },
     // « SUR CE TRACKER » only where there is one.
     { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
-    { c: say("obligation"), v: obligationOf(obligation) },
+    { c: say("obligation"), v: obligationOf(obligation, entry.deadlineState) },
     ...(obligation === undefined ? [] : owedLines(obligation)),
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
-    {
-      c: say("deadline"),
-      // NO DEADLINE AND NO OBLIGATION ROW is not known, never « aucune échéance » (row 833).
-      v: entry.deadline !== null ? dayOf(entry.deadline)
-        : say(obligation === undefined ? "notKnown" : "none"),
-    },
+    // A CLOSED OBLIGATION HAS NO DEADLINE LINE: the « Obligation » line above says it, with its date.
+    ...(deadline === null ? [] : [{ c: say("deadline"), v: deadline.words }]),
   );
   return lines;
 }
