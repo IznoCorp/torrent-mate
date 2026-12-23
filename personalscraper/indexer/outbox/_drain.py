@@ -536,7 +536,12 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
             _replay_pending_ops(conn, disk_id, stats)
 
     # --- Retry the failed rows still inside their window ---
-    _requeue_failed_rows(conn, int(time.time()))
+    # Best-effort: a store busy right now leaves them failed for the next drain,
+    # and must not stop this one from draining what is pending.
+    try:
+        _requeue_failed_rows(conn, int(time.time()))
+    except sqlite3.Error as exc:
+        log.warning("indexer.outbox.requeue_failed", error=str(exc), error_type=type(exc).__name__)
 
     # --- Fetch pending outbox rows (in batches of 100 to bound memory) ---
     while True:
