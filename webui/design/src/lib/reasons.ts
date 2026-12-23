@@ -82,19 +82,17 @@ export function reasonInWords(reason: StepReason): string {
 // The refusal whose facts may name the failure's own reason, and the fact that names it (row 864).
 const INGEST_REFUSED = "ingest_refused";
 const REASON_CODE = "reasonCode";
-// The facts that word the refusal itself, never its failure's own reason.
-const REFUSAL_FACTS: ReadonlySet<string> = new Set([REASON_CODE, "kind", "reason"]);
 
 /**
  * The failure's own reason a refused ingest recorded among its facts (row 864).
  *
  * @param params The passage's facts.
- * @returns The reason, its facts without the refusal's own; undefined where none is named.
+ * @returns The reason and its facts; undefined where none is named.
  */
 function ownReason(params: RunDetail["errorParams"]): StepReason | undefined {
   const code = params?.[REASON_CODE];
   if (typeof code !== "string" || params == null) return undefined;
-  const facts = Object.fromEntries(Object.entries(params).filter(([name]) => !REFUSAL_FACTS.has(name)));
+  const facts = Object.fromEntries(Object.entries(params).filter(([name]) => name !== REASON_CODE));
   return { code, params: facts } as StepReason;
 }
 

@@ -692,6 +692,18 @@ def test_the_journey_is_the_cards_ladder(
             {"name": "Glass.Harbour.2031", "path": "/staging/x", "reasonCode": "step.ingest.transfer_refused"},
             StepReason(StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": "Glass.Harbour.2031", "path": "/staging/x"}),
         ),
+        (
+            {
+                "name": "Glass.Harbour.2031",
+                "path": "/downloads/a.mkv",
+                "kind": "file",
+                "reasonCode": "step.ingest.symlink_refused",
+            },
+            StepReason(
+                StepReasonCode.INGEST_SYMLINK_REFUSED,
+                {"name": "Glass.Harbour.2031", "path": "/downloads/a.mkv", "kind": "file"},
+            ),
+        ),
         ({"kind": "failed", "reason": "copy failed"}, None),
         ({"reasonCode": "no.such.code"}, None),
     ],
@@ -713,7 +725,7 @@ def test_a_refused_ingest_names_its_own_reason_and_facts(
     details = {
         "error": "ingest failed",
         "error_code": "ingest_refused",
-        "error_params": json.dumps({"kind": "failed", "reason": "transfer refused", **params}),
+        "error_params": json.dumps(params),
     }
     tunnel.block(BlockReason.STEP_ERROR, details, 130)
     repository.save(tunnel)

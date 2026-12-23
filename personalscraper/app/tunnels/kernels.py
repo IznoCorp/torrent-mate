@@ -1282,7 +1282,7 @@ def _no_response_names() -> frozenset[str]:
 
 
 def _ingest_refusal_params(outcome: IngestOutcome, reasons: list[StepReason]) -> dict[str, ReasonParam]:
-    """The facts an ingest refusal names: its kind and reason, and for a failure the ingest's own reason.
+    """The facts an ingest refusal names: its kind and reason, or for a failure the ingest's own reason.
 
     A failed ingest records why in its tally (``step.ingest.transfer_refused`` with the path refused,
     ``step.ingest.dest_collision`` with the paths that differ, ``step.ingest.transfer_failed``): the
@@ -1294,15 +1294,14 @@ def _ingest_refusal_params(outcome: IngestOutcome, reasons: list[StepReason]) ->
         reasons: The reasons the ingest recorded in its tally, in order.
 
     Returns:
-        ``kind`` and ``reason``, plus the failure's last reason code and its facts when it recorded one.
+        For a failure that recorded a reason, its last reason's facts and ``reasonCode``, and nothing of the
+        refusal's own: that reason's facts may use the same names (``step.ingest.symlink_refused`` names the
+        link's ``kind``), and its sentence replaces the refusal's. Else ``kind`` and ``reason``.
     """
-    params: dict[str, ReasonParam] = {}
     if outcome.kind is OutcomeKind.FAILED and reasons:
         last = reasons[-1]
-        params.update(last.params)
-        params[PARAM_REASON_CODE] = last.code.value
-    params.update({"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)})
-    return params
+        return {**last.params, PARAM_REASON_CODE: last.code.value}
+    return {"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)}
 
 
 def _problems(reasons: list[StepReason]) -> str:

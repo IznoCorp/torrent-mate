@@ -285,6 +285,11 @@ _CLOSURE_OF = {"seed_only": ClosureReason.KEPT_FOR_SEEDING, "not_own": ClosureRe
     [
         (StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": "Invented.Film", "path": "/downloads/Invented.Film/a.mkv"}),
         (StepReasonCode.INGEST_TRANSFER_FAILED, {"name": "Invented.Film"}),
+        # Its link's ``kind`` keeps its own name: the refusal's own ``kind`` never overwrites it (torrent-mate#1450).
+        (
+            StepReasonCode.INGEST_SYMLINK_REFUSED,
+            {"name": "Invented.Film", "path": "/downloads/Invented.Film/a.mkv", "kind": "file"},
+        ),
     ],
 )
 def test_a_failed_ingest_names_its_own_reason_and_facts(
@@ -302,7 +307,7 @@ def test_a_failed_ingest_names_its_own_reason_and_facts(
         _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
 
     assert refused.value.code is RunErrorCode.INGEST_REFUSED
-    assert refused.value.params == {**params, "reasonCode": code.value, "kind": "failed", "reason": "transfer failed"}
+    assert refused.value.params == {**params, "reasonCode": code.value}
 
 
 # ---------------------------------------------------------------------------

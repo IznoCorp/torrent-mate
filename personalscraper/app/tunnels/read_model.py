@@ -978,10 +978,6 @@ def _pending_shelf() -> Stage:
     return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
 
 
-#: The facts of a refused ingest that word the refusal itself, not its failure's own reason (row 864).
-_REFUSAL_FACTS: Final = frozenset({PARAM_REASON_CODE, "kind", "reason"})
-
-
 def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     """The failing step's own reason, as its step error's block recorded it (row 864).
 
@@ -1004,7 +1000,7 @@ def _failed_reason(tunnel: Tunnel) -> StepReason | None:
         return None
     if code is None:
         return None
-    return StepReason(code, {name: value for name, value in params.items() if name not in _REFUSAL_FACTS})
+    return StepReason(code, {name: value for name, value in params.items() if name != PARAM_REASON_CODE})
 
 
 def _not_coming(stage: Stage) -> Stage:
