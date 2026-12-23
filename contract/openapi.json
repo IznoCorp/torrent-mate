@@ -10940,6 +10940,10 @@
             "type": "string",
             "description": "how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it)"
           },
+          "endedAfterRun": {
+            "type": "boolean",
+            "description": "it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step"
+          },
           "successCount": {
             "type": [
               "integer",
@@ -11001,6 +11005,10 @@
           "status": {
             "type": "string",
             "description": "how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it)"
+          },
+          "endedAfterRun": {
+            "type": "boolean",
+            "description": "it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step"
           },
           "startedAt": {
             "type": [
