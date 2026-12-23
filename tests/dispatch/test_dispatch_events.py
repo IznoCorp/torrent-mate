@@ -59,6 +59,7 @@ def _make_dispatcher(
     )
 
 
+@pytest.mark.usefixtures("config_disks_present")
 def test_dispatch_movie_emits_item_dispatched_moved(test_config, tmp_path: Path) -> None:
     """A new movie placement emits exactly one ``ItemDispatched`` with action="moved"."""
     bus = EventBus()
@@ -213,6 +214,7 @@ def test_dispatch_tv_emits_item_dispatched_merged(test_config, tmp_path: Path) -
     assert collector.received[0].target_path == existing_path
 
 
+@pytest.mark.usefixtures("config_disks_present")
 def test_dispatch_dry_run_does_not_emit(test_config, tmp_path: Path) -> None:
     """Dry-run dispatch never emits ``ItemDispatched`` — only real transfers do."""
     bus = EventBus()

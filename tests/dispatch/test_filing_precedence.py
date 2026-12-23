@@ -11,6 +11,7 @@ is « older than anything ». ``precedence=None`` is today's path, which the res
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import threading
 import time
@@ -581,6 +582,73 @@ def test_an_aside_whose_removal_fails_closes_its_intent_as_failed(
     assert aside.exists()
 
 
+def _rmtree_that_always_works(path: Path) -> None:
+    """Remove a tree whatever its modes: a removal that never fails.
+
+    Args:
+        path: The tree.
+    """
+    os.chmod(path, 0o700)
+    for folder, dirs, _files in os.walk(path):
+        for name in dirs:
+            os.chmod(os.path.join(folder, name), 0o700)
+    shutil.rmtree(path)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
+def test_a_put_back_leaves_what_it_cannot_list_or_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An aside episode behind an unreadable folder, and one whose place is taken, stay in the aside (row 659).
+
+    The removal is made to succeed whatever it is handed, so nothing rests on it failing.
+    """
+    show = tmp_path / "staging" / "Silo (2023)"
+    (show / _SEASON).mkdir(parents=True)
+    (show / _SEASON / "Silo S01E02.mkv").write_bytes(b"staged-e2")
+    aside = _aside(show)
+    (aside / _SEASON).mkdir(parents=True)
+    (aside / _SEASON / "Silo S01E02.mkv").write_bytes(b"aside-e2")
+    hidden = aside / "Season 02"
+    hidden.mkdir()
+    (hidden / "Silo S02E01.mkv").write_bytes(b"aside-s2e1")
+    journal = _Journal()
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree_that_always_works)
+
+    hidden.chmod(0)
+    try:
+        with caplog.at_level(logging.ERROR, logger="dispatcher.item"):
+            _item._put_back(aside, show, journal)
+    finally:
+        if hidden.exists():
+            hidden.chmod(0o700)
+
+    assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"aside-e2"
+    assert (hidden / "Silo S02E01.mkv").read_bytes() == b"aside-s2e1"
+    assert (show / _SEASON / "Silo S01E02.mkv").read_bytes() == b"staged-e2"
+    assert "dispatch.kept_newer_aside_left" in [
+        dict(record.msg).get("event") for record in caplog.records if isinstance(record.msg, dict)
+    ]
+
+
+def test_a_put_back_journals_the_removal_of_the_emptied_aside(tmp_path: Path) -> None:
+    """Every episode goes back: the emptied aside is removed, an intent row first, then its act (row 659)."""
+    show = tmp_path / "staging" / "Silo (2023)"
+    (show / _SEASON).mkdir(parents=True)
+    aside = _aside(show)
+    (aside / _SEASON).mkdir(parents=True)
+    (aside / _SEASON / "Silo S01E02.mkv").write_bytes(b"aside-e2")
+    journal = _Journal()
+
+    _item._put_back(aside, show, journal)
+
+    assert (show / _SEASON / "Silo S01E02.mkv").read_bytes() == b"aside-e2"
+    assert not aside.exists()
+    rows = [(op, detail, existed) for op, path, detail, existed in journal.rows if path == str(aside)]
+    assert [(op, existed) for op, _detail, existed in rows] == [(OP_DELETE, True), (OP_DELETE, False)]
+    assert rows[0][1] is not None and rows[0][1].startswith(INTENT_PREFIX)
+
+
 def test_a_raising_merge_keeps_its_error_when_the_put_back_fails_too(
     config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -591,7 +659,7 @@ def test_a_raising_merge_keeps_its_error_when_the_put_back_fails_too(
     def _merge(*args: object, **kwargs: object) -> bool:
         raise RuntimeError("rsync died")
 
-    def _put_back(aside: Path, show: Path) -> None:
+    def _put_back(aside: Path, show: Path, journal: object = None) -> None:
         raise OSError("Read-only file system")
 
     monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", _merge)
