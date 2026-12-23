@@ -1185,6 +1185,9 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
     )
     save_path_raw = getattr(t, "save_path", "")
     save_path = save_path_raw if isinstance(save_path_raw, str) else ""
+    # The incomplete folder: where an incomplete torrent writes (row 717). Anything but a path is not stated.
+    download_path_raw = getattr(t, "download_path", "")
+    download_path = download_path_raw if isinstance(download_path_raw, str) else ""
     # qBittorrent signals a broken torrent through its state string, not a
     # separate error field: "error" (generic) or "missingFiles" (the payload
     # vanished on disk). Surface a code so the download panel shows it as errored
@@ -1249,6 +1252,7 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
         tags=tags,
         added_on=datetime.fromtimestamp(t.added_on) if t.added_on else None,
         save_path=save_path,
+        download_path=download_path,
         completion_on=completion_on,
         error_code=error_code,
         swarm_seeds=swarm_seeds,

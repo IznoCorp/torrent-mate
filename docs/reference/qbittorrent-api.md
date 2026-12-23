@@ -215,6 +215,9 @@ Useful for incremental polling (feed `rid` from the last response to get only ch
 The reswitch pass reads it twice: `QBitClient.connection_status()` (the word) and `QBitClient.transfer_rate()`
 (`dl_info_speed + up_info_speed`, `None` unless both are whole numbers). A stall is judged only when the word is
 `connected`/`firewalled` AND the rate is above zero: a client that moves bytes has a working network.
+An incomplete torrent writes to its `download_path` (`torrents/info`, the incomplete folder when
+`temp_path_enabled` is on), not its `save_path`: the reswitch reads the mount and the free space there, and leaves
+in place a dead grab whose `download_path` the client does not state.
 
 ## Categories (`/api/v2/torrents/categories`)
 

@@ -37,7 +37,8 @@ more than the deadline apart with no progress between them, or a dead swarm
 case a single reading switches. The age since the grab is never a stall.
 
 A pass switches nothing at all ([d95a32] point 2, audit 12 RS-3 and RS-4, row 717) unless what a switch needs
-is read POSITIVELY: the save folder of every incomplete grab said, present, on a mounted volume
+is read POSITIVELY: the save folder of every incomplete grab said, and the folder it writes to (the client's
+stated download path) present, on a mounted volume
 (:func:`~personalscraper.core.sqlite.is_mounted`) with more free space than the torrent still has to receive
 (a torrent in error is then the release's fault, not a full or absent disk's); not every one of two incomplete
 grabs or more broken (:func:`~personalscraper.core.source_absent.every_content_missing`); the client readable,
@@ -50,7 +51,8 @@ switched only after a FULL deadline without progress counted from the last withh
 outage deletes nothing. A pass withheld for the download root or the broken grabs deletes the marks, as the
 time it could not judge is no stall time. The first pass that reads the client connected after a silence longer
 than :data:`MAX_PASS_GAP_S`, or with no such pass recorded, dates every mark now and switches nothing
-(``pass_gap``, R1). A grab judged dead whose size the client does not say stays, named in ``size_unknown``.
+(``pass_gap``, R1). A grab judged dead whose size, or whose download path, the client does not say stays,
+counted and named in ``size_unknown`` / ``download_path_unknown``; the others are judged.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -221,6 +223,8 @@ class ReswitchSummary:
             class (compared by no equality, as ``kept``).
         size_unknown: The name of each incomplete grab judged dead but left in place because the client does not
             say its size, so the room on its disk cannot be read (compared by no equality, as ``kept``).
+        download_path_unknown: The name of each incomplete grab judged dead but left in place because the client
+            does not state the folder it writes to, so that volume cannot be read (compared by no equality).
     """
 
     checked: int = 0
@@ -229,6 +233,7 @@ class ReswitchSummary:
     kept: tuple[KeptBecause, ...] = field(default=(), compare=False)
     delete_raised: tuple[tuple[str, str], ...] = field(default=(), compare=False)
     size_unknown: tuple[str, ...] = field(default=(), compare=False)
+    download_path_unknown: tuple[str, ...] = field(default=(), compare=False)
 
 
 def _grabbed_age_s(item: TorrentItem, fallback_ts: int | None, now: float) -> float:
@@ -309,11 +314,13 @@ def _free_bytes(path: str) -> int:
 def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
     """Say why the download root of an incomplete torrent cannot be read as able to receive it (RS-4 a b).
 
-    A torrent in error is the release's fault only when its root is positively read: its save folder said,
-    present, on a mounted volume (:func:`~personalscraper.core.sqlite.is_mounted`: a folder left on the system
-    disk under an unmounted volume's path is not one), with more free space than the torrent still has to
-    receive (its size times what is left; a size the client does not say yet counts nothing, so any free space
-    above zero answers). A free-space reading that raises is no reading.
+    A torrent in error is the release's fault only when its root is positively read: its save folder said, and
+    the folder it WRITES to while incomplete (the client's stated download path, auditor ruling 2: qBittorrent's
+    incomplete folder sits apart from the save folder) present, on a mounted volume
+    (:func:`~personalscraper.core.sqlite.is_mounted`: a folder left on the system disk under an unmounted
+    volume's path is not one), with more free space than the torrent still has to receive (its size times what
+    is left). A free-space reading that raises is no reading. A download path the client does not state is not
+    read here: that grab alone stays, said by the pass (``download_path_unknown``).
 
     Args:
         item: An incomplete torrent as the client reported it.
@@ -324,12 +331,15 @@ def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
     """
     if not item.save_path:
         return "download_root_unknown"
-    if not os.path.isdir(item.save_path):
+    written = item.download_path
+    if not written:
+        return None
+    if not os.path.isdir(written):
         return "download_root_absent"
-    if not is_mounted(item.save_path):
+    if not is_mounted(written):
         return "download_root_unmounted"
     try:
-        free = _free_bytes(item.save_path)
+        free = _free_bytes(written)
     except Exception as exc:  # noqa: BLE001 — a volume that cannot be read is not read roomy
         log.warning("acquire.reswitch.free_space_unreadable", info_hash=item.hash, error=type(exc).__name__)
         return "free_space_unreadable"
@@ -646,6 +656,7 @@ def reswitch_stalled(
     kept: list[KeptBecause] = []
     delete_raised: list[tuple[str, str]] = []
     size_unknown: list[str] = []
+    download_path_unknown: list[str] = []
     for read in readings:
         item, verdict, dead_reason, stalled_for = read.item, read.verdict, read.reason, read.stalled_for
         checked += 1
@@ -657,6 +668,12 @@ def reswitch_stalled(
             if stalled_for is None:
                 # The first reading of this stall (or progress since the last): it starts now.
                 store.stall_watch.mark(info_hash, int(now), item.progress)
+            continue
+        if item.progress < 1.0 and not item.download_path:
+            # The volume an incomplete torrent writes to is its stated download path (auditor ruling 2): one the
+            # client does not state is no reading. This grab stays, said; the others are judged.
+            log.info("acquire.reswitch.download_path_unknown", info_hash=info_hash)
+            download_path_unknown.append(item.name)
             continue
         if item.progress < 1.0 and item.size_bytes <= 0:
             # A size the client does not say is no reading of room on the disk (round 1 finding 2): this grab
@@ -719,4 +736,5 @@ def reswitch_stalled(
         kept=tuple(kept),
         delete_raised=tuple(delete_raised),
         size_unknown=tuple(size_unknown),
+        download_path_unknown=tuple(download_path_unknown),
     )

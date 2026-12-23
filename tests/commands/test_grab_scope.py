@@ -84,6 +84,7 @@ def _dead(info_hash: str, category: str) -> TorrentItem:
         swarm_seeds=0,
         content_path=Path("/srv/downloads/Show.S01E01.mkv"),
         save_path="/",  # a folder that exists, read mounted by the autouse readings (row 717)
+        download_path="/",  # the folder it writes to while incomplete, stated by the client (row 717 round 2)
         # Added long past the reswitch grace for a fresh torrent (torrent-mate#1256).
         added_on=datetime(2026, 1, 1, tzinfo=UTC),
     )
@@ -276,3 +277,47 @@ def test_a_gap_pass_says_so_on_the_operator_line(tmp_path: Path) -> None:
         assert t("cli_acquisition.grab.reswitch_withheld_pass_gap", downloads=1) in console.export_text()
     finally:
         gapped.close()
+
+
+def test_grabs_of_unknown_size_are_counted_and_named_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Row 717 round 2, auditor's condition: the report COUNTS the grabs left for an unknown size, names each."""
+    hashes = {"c" * 40: "Show.S01E01.mkv", "d" * 40: "Show.S01E02.mkv"}
+    items = []
+    for tvdb_id, (info_hash, name) in enumerate(hashes.items(), start=10):
+        _grab_row(store, info_hash, tvdb_id)
+        _owed(store, tmp_path, info_hash)
+        unsized = _dead(info_hash, "tm-dev")
+        unsized.name = name
+        unsized.size_bytes = 0
+        items.append(unsized)
+    client = _client(*items)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_size_unknown_count", releases=2) in said
+    for name in hashes.values():
+        assert t("cli_acquisition.grab.reswitch_size_unknown", name=name) in said
+
+
+def test_a_grab_whose_download_path_is_not_stated_is_counted_and_named(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Row 717 round 2, auditor ruling 2: an unstated write folder: the grab stays, counted, named."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    unstated = _dead(_OWN_HASH, "tm-dev")
+    unstated.download_path = ""
+    client = _client(unstated)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_download_path_unknown_count", releases=1) in said
+    assert t("cli_acquisition.grab.reswitch_download_path_unknown", name="Show.S01E01.mkv") in said

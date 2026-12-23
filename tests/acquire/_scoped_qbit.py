@@ -46,6 +46,7 @@ def raw_torrent(
         state=state,
         content_path=content_path,
         save_path="/",  # a folder that exists: the download volume is mounted
+        download_path="/",  # the incomplete folder the shared client states (row 717 round 2)
         category=category,
         ratio=0.0,
         added_on=1_700_000_000,

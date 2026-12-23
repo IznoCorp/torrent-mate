@@ -107,6 +107,7 @@ def _torrent(
         error_code=error_code,
         added_on=datetime.fromtimestamp(added_on_ts),
         save_path="/",  # a folder that exists, read mounted by the autouse readings (row 717)
+        download_path="/",  # the folder it writes to while incomplete, stated by the client (row 717 round 2)
     )
 
 
@@ -207,6 +208,7 @@ def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore
         tags="",
         added_on=int(_NOW) - 5,
         save_path=str(tmp_path),  # an existing download root ([d95a32] point 2 withholds on an absent one)
+        download_path=str(tmp_path),  # the incomplete folder the client states (row 717 round 2)
         completion_on=0,
         tracker="",
         num_complete=0,
@@ -664,6 +666,7 @@ def test_a_download_root_absent_switches_nothing(store: ConcreteAcquireStore, tm
     store.stall_watch.mark("gone0001", int(_NOW - 3 * _HOUR), 0.4)
     item = _stalled("gone0001", progress=0.4, added_on_ts=_NOW - 6 * _HOUR)
     item.save_path = str(tmp_path / "unmounted")
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     client = _FakeClient([item])
     bus, seen = _bus_capturing()
 
@@ -831,6 +834,7 @@ def test_a_lone_broken_grab_is_switched_once_its_mark_passed_the_deadline(
         "lone0001", state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
     )
     item.save_path = str(tmp_path)
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     client = _FakeClient([item])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=None)
@@ -883,6 +887,7 @@ def test_a_withheld_pass_restarts_the_stall_clock(store: ConcreteAcquireStore, t
         added_on_ts=_NOW - 48 * _HOUR,
     )
     item.save_path = str(folder)
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     client = _FakeClient([item])
 
     withheld = reswitch_stalled(store, client, _NOW - 12 * _HOUR, event_bus=EventBus(), scope=None, journal=None)
@@ -934,6 +939,7 @@ def _stalled_alive(info_hash: str, *, progress: float = 0.4) -> TorrentItem:
     """A stalled download with a live swarm, saved under a folder that exists, with a content path of its own."""
     item = _stalled(info_hash, progress=progress, added_on_ts=_OLD)
     item.save_path = "/"
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     return item
 
 
@@ -990,6 +996,7 @@ def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_is_judged_on_positive
         "brok0001", state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
     )
     broken.save_path = "/"
+    broken.download_path = broken.save_path  # written where it is saved (row 717 round 2)
     client = _ListingClient([fresh, broken])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
@@ -1340,6 +1347,7 @@ def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStor
         _owe(store, h)
         item = _torrent(h, swarm_seeds=0, added_on_ts=_OLD)
         item.save_path = "/"
+        item.download_path = item.save_path  # written where it is saved (row 717 round 2)
         item.content_path = Path("/downloads") / f"{h}.mkv"
         items.append(item)
     client = _ListingClient(items)
@@ -1696,3 +1704,96 @@ def test_a_pass_that_judged_is_a_read_pass_for_the_next(store: ConcreteAcquireSt
 
     assert summary.reswitched == 1 and client.deleted == ["judg0001"]
     assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]
+
+
+def test_a_raise_inside_the_judging_loop_records_no_read_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2 finding 1: the read pass is recorded AFTER the loop: a raise inside it leaves the record unchanged."""
+    _grab_row(store, "loop0001")
+    _owe(store, "loop0001")
+    item = _torrent("loop0001", swarm_seeds=0)
+    item.content_path = Path("/downloads/loop0001.mkv")
+    before = store.stall_watch.read_pass()
+
+    def _raises(*_args: object, **_kwargs: object) -> bool:
+        raise OSError("file listing refused")
+
+    monkeypatch.setattr("personalscraper.acquire.file_footprint.FileFootprints.held_elsewhere", _raises)
+
+    with pytest.raises(OSError, match="file listing refused"):
+        reswitch_stalled(store, _ListingClient([item]), _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert before == int(_NOW - 12 * _HOUR)
+    assert store.stall_watch.read_pass() == before
+
+
+def _written_apart(tmp_path: Path, info_hash: str) -> tuple[TorrentItem, str]:
+    """An incomplete download in error, past its deadline, saved to one folder and written to another."""
+    complete, incomplete = tmp_path / "complete", tmp_path / "incomplete"
+    complete.mkdir()
+    incomplete.mkdir()
+    item = _torrent(info_hash, state="error", progress=0.5, error_code=TorrentErrorCode.CLIENT_ERROR, added_on_ts=_OLD)
+    item.size_bytes = 10_000
+    item.content_path = incomplete / f"{info_hash}.mkv"
+    item.save_path = str(complete)
+    item.download_path = str(incomplete)
+    return item, str(incomplete)
+
+
+def test_an_incomplete_download_written_to_a_full_volume_is_not_replaced(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2 (a), auditor ruling 2: the room read is the volume the torrent WRITES to, not its save folder's."""
+    rowid = _grab_row(store, "dlfl0001")
+    _owe(store, "dlfl0001")
+    store.stall_watch.mark("dlfl0001", int(_NOW - 3 * _HOUR), 0.5)
+    item, written = _written_apart(tmp_path, "dlfl0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda path: 0 if path == written else 10**15)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "disk_full" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_an_incomplete_download_written_to_an_unmounted_volume_is_not_replaced(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2 (b), auditor ruling 2: the mount read is the volume the torrent WRITES to, not its save folder's."""
+    rowid = _grab_row(store, "dlum0001")
+    _owe(store, "dlum0001")
+    store.stall_watch.mark("dlum0001", int(_NOW - 3 * _HOUR), 0.5)
+    item, written = _written_apart(tmp_path, "dlum0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda path: path != written)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "download_root_unmounted" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_an_incomplete_grab_whose_download_path_is_not_stated_is_not_switched_and_the_others_are_judged(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Round 2, auditor ruling 2: no stated download path is no reading of the volume written to; others go on."""
+    unstated_row, unstated = _lone_broken_past_deadline(store, "nodl0001")
+    unstated.download_path = ""
+    _grab_row(store, "dead0002", tvdb_id=43)
+    _owe(store, "dead0002")
+    store.stall_watch.mark("dead0002", int(_NOW - 3 * _HOUR), 0.4)
+    judged = _stalled_alive("dead0002")
+    judged.content_path = Path("/downloads/dead0002.mkv")
+    judged.download_path = "/"
+    client = _ListingClient([unstated, judged])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 1
+    assert client.deleted == ["dead0002"]
+    assert summary.download_path_unknown == ("Show.S03E09.mkv",)
+    assert store.wanted.get(unstated_row).tried_hashes == ()  # type: ignore[union-attr]

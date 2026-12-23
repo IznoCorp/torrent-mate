@@ -306,10 +306,18 @@ def reswitch_before_run(
         # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
         raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)
         console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + raised)
+    # A grab judged dead whose size or write folder the client does not say stays: the operator reads how
+    # many, then which ones (row 717, the auditor's condition).
+    label = "[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] "
+    if summary.size_unknown:
+        console.print(label + t("cli_acquisition.grab.reswitch_size_unknown_count", releases=len(summary.size_unknown)))
     for name in summary.size_unknown:
-        # A grab judged dead whose size the client does not say stays, and the operator reads which one.
-        unsized = t("cli_acquisition.grab.reswitch_size_unknown", name=name)
-        console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + unsized)
+        console.print(label + t("cli_acquisition.grab.reswitch_size_unknown", name=name))
+    if summary.download_path_unknown:
+        unstated = len(summary.download_path_unknown)
+        console.print(label + t("cli_acquisition.grab.reswitch_download_path_unknown_count", releases=unstated))
+    for name in summary.download_path_unknown:
+        console.print(label + t("cli_acquisition.grab.reswitch_download_path_unknown", name=name))
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)

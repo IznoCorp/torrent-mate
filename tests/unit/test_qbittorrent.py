@@ -52,6 +52,32 @@ class TestTorrentItemMapping:
         assert item.category == "movies"
         assert item.added_on == datetime.fromtimestamp(1712345678)
 
+    def test_download_path_is_mapped_beside_the_save_path(self) -> None:
+        """Row 717 round 2 (c): the incomplete folder the client states is read, beside the save path."""
+        mock = MagicMock()
+        mock.state = "downloading"
+        mock.content_path = "/x"
+        mock.category = ""
+        mock.added_on = 0
+        mock.save_path = "/ssd/torrents/complete"
+        mock.download_path = "/ssd/torrents/incomplete"
+
+        item = _torrent_item(mock)
+
+        assert (item.save_path, item.download_path) == ("/ssd/torrents/complete", "/ssd/torrents/incomplete")
+
+    @pytest.mark.parametrize("raw", ["", None, 7], ids=["empty", "absent", "not-text"])
+    def test_a_download_path_not_stated_as_text_is_empty(self, raw: object) -> None:
+        """Row 717 round 2: a download path the client does not state as a path is empty, never a guess."""
+        mock = MagicMock()
+        mock.state = "downloading"
+        mock.content_path = "/x"
+        mock.category = ""
+        mock.added_on = 0
+        mock.download_path = raw
+
+        assert _torrent_item(mock).download_path == ""
+
     def test_healthy_state_has_no_error_code(self) -> None:
         """A normal torrent carries error_code=None."""
         mock = MagicMock()

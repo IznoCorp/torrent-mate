@@ -69,6 +69,11 @@ class TorrentItem:
             ``save_path`` field in ``torrents/info``, and by the Transmission
             mapper from ``t.download_dir`` (falling back to ``""`` when the
             daemon returns no download directory).
+        download_path: The folder the client writes the torrent's data to while it is
+            incomplete (qBittorrent's incomplete folder, ``download_path`` in
+            ``torrents/info``), or ``""`` when the client does not state one (default
+            ``""``). The Transmission mapper leaves it ``""``: its RPC states no
+            per-torrent incomplete location.
         completion_on: Unix timestamp of completion, or ``None`` if never
             completed (default ``None``). qBittorrent returns 0 or -1 for
             never-completed — the mapper normalizes values ≤ 0 to ``None``.
@@ -125,6 +130,7 @@ class TorrentItem:
     added_on: datetime | None = None
     ratio: float = 0.0
     save_path: str = ""
+    download_path: str = ""
     completion_on: int | None = None
     error_code: TorrentErrorCode | None = None
     swarm_seeds: int | None = None
