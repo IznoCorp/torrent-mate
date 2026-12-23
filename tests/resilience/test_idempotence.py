@@ -67,6 +67,8 @@ class TestMergePartialRecovery:
         (target / "movie.mkv").write_text("video")
         (target / "movie.nfo").write_text("nfo")
 
+        for folder in (polluted, target):
+            (folder / "identity.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
         # Reclean should merge polluted into target
         report = reclean_folders(movies)
         assert report.success_count >= 1

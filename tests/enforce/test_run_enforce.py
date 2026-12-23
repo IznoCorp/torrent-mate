@@ -4,6 +4,7 @@ Verifies that run_enforce() correctly chains sanitize → structure → coherenc
 and produces a valid StepReport.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -92,3 +93,22 @@ def test_warnings_collected_from_coherence(tmp_path, settings, enforce_config):
     report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
     assert len(report.warnings) > 0
     assert any("missing" in w.lower() for w in report.warnings)
+
+
+def test_name_collision_is_warned_and_counted_skipped(
+    tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
+) -> None:
+    """A ``:``-named file next to its sanitized name: both kept, one collision warning, counted skipped (row 646)."""
+    movie = tmp_path / "001-MOVIES" / "Film (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Film De feu.fr.srt").write_bytes(b"good")
+    baseline = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    (movie / "Film : De feu.fr.srt").write_bytes(b"legacy")
+
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    collisions = [w for w in report.warnings if w.startswith("[sanitize:name_collision] ")]
+    assert collisions == ["[sanitize:name_collision] Film : De feu.fr.srt → Film De feu.fr.srt is taken, both kept"]
+    assert report.skip_count == baseline.skip_count + 1
+    assert (movie / "Film : De feu.fr.srt").read_bytes() == b"legacy"
+    assert (movie / "Film De feu.fr.srt").read_bytes() == b"good"

@@ -5,6 +5,12 @@ import pytest
 from personalscraper.process.dedup import dedup_folders
 
 
+def _proven_same(*folders):
+    """Give each folder the same film's NFO, so a merge between them is proven by its provider id."""
+    for folder in folders:
+        (folder / "identity.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
+
+
 @pytest.fixture
 def movies_dir(tmp_path):
     """Create a category directory for dedup tests."""
@@ -29,6 +35,7 @@ class TestDedupFolders:
         (canonical / "movie.mkv").write_text("video")
         (canonical / "movie.nfo").write_text("nfo")
 
+        _proven_same(dup, canonical)
         merged, failed = dedup_folders(movies_dir)
 
         assert merged == 1
@@ -78,6 +85,7 @@ class TestDedupFolders:
         canonical.mkdir()
         (canonical / "movie.mkv").write_text("video")
 
+        _proven_same(dup, canonical)
         merged, _failed = dedup_folders(movies_dir, dry_run=True)
 
         assert merged == 1
@@ -105,6 +113,7 @@ class TestDedupFolders:
 
         monkeypatch.setattr("personalscraper.scraper.scraper._merge_dirs", _raise_permission_denied)
 
+        _proven_same(dup, canonical)
         merged, failed = dedup_folders(movies_dir)
 
         assert merged == 0
@@ -130,6 +139,7 @@ class TestDedupFolders:
 
         monkeypatch.setattr("personalscraper.scraper.scraper._merge_dirs", _partial_failure)
 
+        _proven_same(dup, canonical)
         merged, failed = dedup_folders(movies_dir)
 
         assert merged == 1
@@ -149,6 +159,7 @@ class TestDedupFolders:
         (rich / "movie.nfo").write_text("nfo")
         (rich / "movie-poster.jpg").write_text("poster")
 
+        _proven_same(sparse, rich)
         merged, failed = dedup_folders(movies_dir)
 
         assert merged == 1

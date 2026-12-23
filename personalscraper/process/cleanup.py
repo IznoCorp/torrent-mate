@@ -67,6 +67,9 @@ def cleanup_empty_dirs(
             continue
 
         try:
+            # Listed once: the removal below unlinks only these entries, judged junk (row 660). A file that
+            # lands after the listing makes ``rmdir`` fail and stays.
+            listed = list(directory.iterdir())
             if not _is_effectively_empty(directory):
                 continue
         except OSError as exc:
@@ -81,8 +84,9 @@ def cleanup_empty_dirs(
         else:
             try:
                 # Remove junk files first, then the directory
-                for junk in directory.iterdir():
-                    junk.unlink()
+                for junk in listed:
+                    if junk.name in _JUNK_FILES:
+                        junk.unlink()
                 directory.rmdir()
                 log.info("process_cleanup_removed", rel_path=str(rel_path))
                 report.success_count += 1

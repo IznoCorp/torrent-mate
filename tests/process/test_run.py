@@ -1,5 +1,6 @@
 """Tests for process/run.py — run_process assembler."""
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from personalscraper.core.event_bus import EventBus
@@ -205,6 +206,29 @@ class TestRunCleanFastSkip:
 
         # Polluted folder was processed (re-cleaned)
         assert report.success_count >= 1
+
+
+class TestRunCleanTellsUnprovenDedup:
+    """The clean step tells and counts a fuzzy pair the dedup leaves apart for want of a proven identity."""
+
+    def test_unproven_dedup_pair_is_warned_and_counted_skipped(self, tmp_path: Path) -> None:
+        """Two fuzzy-matched folders with no NFO: one warning naming the pair, and the pair counted skipped."""
+        movies = tmp_path / "001-MOVIES"
+        (movies / "Shrinking").mkdir(parents=True)
+        (movies / "Shrinking (2023)").mkdir()
+        (tmp_path / "002-TVSHOWS").mkdir()
+        config = MagicMock()
+        config.staging_dirs = CANONICAL_STAGING_DIRS
+        config.paths.staging_dir = tmp_path
+        config.fuzzy_match = None
+
+        report = run_clean(MagicMock(), config, event_bus=EventBus())
+
+        dedup_warnings = [w for w in report.warnings if w.startswith("Dedup: identity not proven, kept apart: ")]
+        assert len(dedup_warnings) == 1
+        assert "Shrinking" in dedup_warnings[0]
+        assert report.skip_count == 1
+        assert (movies / "Shrinking").is_dir() and (movies / "Shrinking (2023)").is_dir()
 
 
 class TestRevertUnmatchedRecleans:

@@ -207,7 +207,7 @@ def run_clean(
     stripped_total = 0
     extract_failed_total = 0
 
-    for category_dir in (movies_dir, tvshows_dir):
+    for category_dir, media_type in ((movies_dir, "movie"), (tvshows_dir, "tvshow")):
         event_bus.emit(ItemProgressed(step="clean", item=str(category_dir.name), status="started"))
 
         # DEV #1: extract scene RAR sets + strip sample clips BEFORE scrape so
@@ -225,7 +225,7 @@ def run_clean(
 
         # Only run reclean if polluted folders exist
         if has_polluted:
-            reclean_report = reclean_folders(category_dir, dry_run=dry_run, config=config)
+            reclean_report = reclean_folders(category_dir, dry_run=dry_run, config=config, media_type=media_type)
             clean_report.success_count += reclean_report.success_count
             clean_report.skip_count += reclean_report.skip_count
             clean_report.error_count += reclean_report.error_count
@@ -235,7 +235,17 @@ def run_clean(
             clean_report.renames.update(reclean_report.renames)
 
         # Always run dedup (lightweight fuzzy comparison)
-        dedup_merged, dedup_failed = dedup_folders(category_dir, dry_run=dry_run, fuzzy_config=config.fuzzy_match)
+        dedup_unproven: list[str] = []
+        dedup_merged, dedup_failed = dedup_folders(
+            category_dir,
+            dry_run=dry_run,
+            fuzzy_config=config.fuzzy_match,
+            media_type=media_type,
+            unproven=dedup_unproven,
+        )
+        # A pair kept apart for want of a proven identity is told and counted skipped, never silently left.
+        clean_report.skip_count += len(dedup_unproven)
+        clean_report.warnings.extend(f"Dedup: identity not proven, kept apart: {pair}" for pair in dedup_unproven)
         if dedup_merged:
             clean_report.success_count += dedup_merged
             clean_report.details.append(f"Dedup: {dedup_merged} duplicates merged in {category_dir.name}")

@@ -31,6 +31,7 @@ import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -205,6 +206,8 @@ class TestCrashWindowRecovery:
         """The add never landed: the hash is cleared and the row is searchable again."""
         rowid = _searching_row(store)
         store.wanted.record_grab_intent(rowid, _HASH)
+        # An earlier sweep, past the confirmation delay, already read it absent (row 705: one reading is no removal).
+        store.watch.set_marks("absent_since:", {_HASH: time.time() - DEFAULT_CONFIRM_ABSENT_AFTER_S - 60})
 
         summary = reconcile_wanted(store, _ownership(owns=False), client_items={}, event_bus=_BUS)
 

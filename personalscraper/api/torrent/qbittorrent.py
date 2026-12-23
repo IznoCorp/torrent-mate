@@ -174,6 +174,43 @@ class QBitClient(
             _raise_neutral_torrent_error("get_all_hashes", exc)
         return {t.hash for t in raw if not _is_sandbox(t)}
 
+    def list_whole(self) -> list[TorrentItem]:
+        """List every torrent the client holds, the sandboxes' included (for reading, never for acting on).
+
+        The reswitch asks « does another entry hold these files » before it deletes them: a sandbox's
+        entry on the same files counts, so this listing leaves nothing out.
+
+        Returns:
+            Every torrent of the whole client.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            raw = self._client.torrents_info()
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("list_whole", exc)
+        return [_torrent_item(t) for t in raw]
+
+    def connection_status(self) -> str:
+        """Read the client's own network connection from its transfer info.
+
+        Returns:
+            qBittorrent's ``connection_status`` word (``connected``, ``firewalled``, ``disconnected``),
+            or ``""`` when the transfer info carries none.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            info = self._client.transfer_info()
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("connection_status", exc)
+        status = info.get("connection_status") if hasattr(info, "get") else None
+        return status if isinstance(status, str) else ""
+
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the :class:`TorrentItem` records for a specific hash set.
 

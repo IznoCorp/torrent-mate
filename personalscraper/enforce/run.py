@@ -73,7 +73,13 @@ def run_enforce(
 
     # Sanitize actions (``started`` already emitted by ``sanitize_files``, F8)
     for sanitize_result in sanitize_results:
-        if sanitize_result.action not in ("skipped",):
+        if sanitize_result.action == "name_collision":
+            # Neither file is touched: the sanitized name is taken. Told with both names, counted as skipped.
+            warnings_list.append(
+                f"[sanitize:name_collision] {sanitize_result.old_name} → {sanitize_result.new_name} is taken, both kept"
+            )
+            event_bus.emit(ItemProgressed(step="enforce", item=sanitize_result.old_name or "", status="skipped"))
+        elif sanitize_result.action not in ("skipped",):
             success += 1
             if sanitize_result.action == "error":
                 failed.append((sanitize_result.old_name or "", "error"))
@@ -100,7 +106,7 @@ def run_enforce(
                 old_name=sanitize_result.old_name,
                 new_name=sanitize_result.new_name,
             )
-            if sanitize_result.action in ("renamed", "deleted_duplicate"):
+            if sanitize_result.action == "renamed":
                 log.info(
                     "enforce_sanitize_filename",
                     action=sanitize_result.action,
@@ -162,7 +168,7 @@ def run_enforce(
             warnings_list.append(f"[coherence] {item_name}: {w}")
             log.warning("enforce_coherence_warning", item=item_name, warning=w)
 
-    skip_count = sum(1 for sr in sanitize_results if sr.action == "skipped") + sum(
+    skip_count = sum(1 for sr in sanitize_results if sr.action in ("skipped", "name_collision")) + sum(
         1 for sr in structure_results if sr.action == "validated"
     )
 

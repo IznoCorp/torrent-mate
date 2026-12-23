@@ -116,6 +116,30 @@ def _first_provider_conflict(staging_ids: dict[str, Any], target_ids: dict[str, 
     return None
 
 
+def identity_proven(media_type: str, first: Path, second: Path) -> bool:
+    """Say whether two folders are PROVEN one medium, for a step that would replace or merge one into the other.
+
+    Strict, unlike the dispatch guards' fail-open doctrine: a staging step that destroys a folder on a name
+    alone has nothing else to go by, so an identity it cannot read is not proven. Both NFOs must be read, share
+    at least one provider, and agree on every shared one.
+
+    Args:
+        media_type: ``"tvshow"`` reads each ``tvshow.nfo``; anything else reads the movie ``<title>.nfo``.
+        first: One folder.
+        second: The other folder.
+
+    Returns:
+        True only when both folders' provider ids are read and equal on a shared provider, with no conflict.
+    """
+    reader = _tvshow_nfo_ids if media_type == "tvshow" else _movie_nfo_ids
+    first_ids = reader(first)
+    second_ids = reader(second)
+    if first_ids is None or second_ids is None:
+        return False
+    shared = [p for p in _PROVIDERS if first_ids.get(p) and second_ids.get(p)]
+    return bool(shared) and _first_provider_conflict(first_ids, second_ids) is None
+
+
 def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
     """Return a French reason when a REPLACE would overwrite a DIFFERENT media.
 
@@ -222,4 +246,4 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
     return None
 
 
-__all__ = ["merge_identity_conflict", "replace_identity_conflict"]
+__all__ = ["identity_proven", "merge_identity_conflict", "replace_identity_conflict"]

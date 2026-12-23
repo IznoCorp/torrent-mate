@@ -41,17 +41,17 @@ def test_renames_colon_file(tmp_path, settings, config):
     assert (movies / "Avatar De feu-poster.jpg").exists()
 
 
-def test_deletes_duplicate_when_sanitized_exists(tmp_path, settings, config):
-    """Legacy file with : deleted when sanitized version already exists."""
+def test_keeps_both_files_when_sanitized_name_exists(tmp_path, settings, config):
+    """Legacy file with : next to its sanitized name: nothing is deleted, the collision is reported (row 646)."""
     movies = tmp_path / "001-MOVIES" / "Avatar (2025)"
     movies.mkdir(parents=True)
     (movies / "Avatar De feu-poster.jpg").write_bytes(b"good")
     (movies / "Avatar : De feu-poster.jpg").write_bytes(b"legacy")
 
     results = sanitize_files(settings, config, dry_run=False, bus=EventBus())
-    deleted = [r for r in results if r.action == "deleted_duplicate"]
-    assert len(deleted) == 1
-    assert not (movies / "Avatar : De feu-poster.jpg").exists()
+    collisions = [r for r in results if r.action == "name_collision"]
+    assert len(collisions) == 1
+    assert (movies / "Avatar : De feu-poster.jpg").read_bytes() == b"legacy"
     assert (movies / "Avatar De feu-poster.jpg").read_bytes() == b"good"
 
 

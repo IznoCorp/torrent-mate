@@ -11,11 +11,16 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.process.reclean import (
     _format_clean_name,
-    _propagate_rename_to_disks,
     is_title_polluted,
     reclean_folders,
 )
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+
+def _proven_same(*folders):
+    """Give each folder the same film's NFO, so a merge between them is proven by its provider id."""
+    for folder in folders:
+        (folder / "identity.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
 
 
 class TestIsTitlePolluted:
@@ -104,6 +109,7 @@ class TestRecleanFolders:
         polluted.mkdir()
         (polluted / "movie.mkv").write_text("video")
 
+        _proven_same(existing, polluted)
         report = reclean_folders(movies_dir)
 
         assert report.success_count == 1
@@ -208,102 +214,6 @@ class TestFormatCleanName:
         assert _format_clean_name("Foo", None) == "Foo"
 
 
-class TestPropagateRenameToDisks:
-    """Direct tests for _propagate_rename_to_disks covering all branches."""
-
-    def test_disk_not_mounted_skipped(self, tmp_path: Path) -> None:
-        """Unmounted disk (path missing) is silently skipped."""
-        ghost = tmp_path / "ghost"  # never created
-        config = _make_config_with_disks(tmp_path, [ghost])
-        touched = _propagate_rename_to_disks(config, "old", "new", dry_run=True)
-        assert touched == []
-
-    def test_disk_iterdir_oserror_logged(self, tmp_path: Path) -> None:
-        """OSError on disk.iterdir is caught and the disk is skipped."""
-        disk = tmp_path / "disk"
-        disk.mkdir()
-        config = _make_config_with_disks(tmp_path, [disk])
-
-        original_iterdir = Path.iterdir
-
-        def selective_iterdir(self):
-            if self == disk:
-                raise OSError("permission denied")
-            return original_iterdir(self)
-
-        with patch.object(Path, "iterdir", selective_iterdir):
-            touched = _propagate_rename_to_disks(config, "old", "new", dry_run=False)
-        assert touched == []
-
-    def test_target_exists_skipped_with_warning(self, tmp_path: Path) -> None:
-        """When dst already exists, propagation skips and records 'skipped'."""
-        disk = tmp_path / "disk"
-        cat = disk / "001-MOVIES"
-        cat.mkdir(parents=True)
-        (cat / "old").mkdir()
-        (cat / "new").mkdir()  # target already exists
-
-        config = _make_config_with_disks(tmp_path, [disk])
-        touched = _propagate_rename_to_disks(config, "old", "new", dry_run=False)
-
-        assert any("skipped" in t for t in touched)
-        # Source still exists since we did not rename
-        assert (cat / "old").is_dir()
-
-    def test_dry_run_logs_without_renaming(self, tmp_path: Path) -> None:
-        """dry_run=True records intent but does not rename."""
-        disk = tmp_path / "disk"
-        cat = disk / "001-MOVIES"
-        cat.mkdir(parents=True)
-        (cat / "old").mkdir()
-
-        config = _make_config_with_disks(tmp_path, [disk])
-        touched = _propagate_rename_to_disks(config, "old", "new", dry_run=True)
-
-        assert (cat / "old").is_dir()
-        assert not (cat / "new").exists()
-        assert any("dry-run" in t for t in touched)
-
-    def test_actual_rename(self, tmp_path: Path) -> None:
-        """dry_run=False successfully renames the folder."""
-        disk = tmp_path / "disk"
-        cat = disk / "001-MOVIES"
-        cat.mkdir(parents=True)
-        (cat / "old").mkdir()
-
-        config = _make_config_with_disks(tmp_path, [disk])
-        touched = _propagate_rename_to_disks(config, "old", "new", dry_run=False)
-
-        assert not (cat / "old").exists()
-        assert (cat / "new").is_dir()
-        assert any(t == "disk_0:001-MOVIES" for t in touched)
-
-    def test_rename_oserror_recorded(self, tmp_path: Path) -> None:
-        """OSError from rename is caught, captured in touched details."""
-        disk = tmp_path / "disk"
-        cat = disk / "001-MOVIES"
-        cat.mkdir(parents=True)
-        (cat / "old").mkdir()
-
-        config = _make_config_with_disks(tmp_path, [disk])
-
-        with patch.object(Path, "rename", side_effect=OSError("perm denied")):
-            touched = _propagate_rename_to_disks(config, "old", "new", dry_run=False)
-
-        assert any("failed" in t for t in touched)
-
-    def test_no_matching_folder(self, tmp_path: Path) -> None:
-        """If old_name does not exist on disk, nothing is touched."""
-        disk = tmp_path / "disk"
-        cat = disk / "001-MOVIES"
-        cat.mkdir(parents=True)
-        # No 'old' subdir
-
-        config = _make_config_with_disks(tmp_path, [disk])
-        touched = _propagate_rename_to_disks(config, "old", "new", dry_run=False)
-        assert touched == []
-
-
 class TestRecleanFoldersBranches:
     """Cover the remaining branches of reclean_folders."""
 
@@ -330,8 +240,8 @@ class TestRecleanFoldersBranches:
         assert report.success_count == 0
         assert polluted.exists()
 
-    def test_dry_run_with_config_propagates(self, tmp_path: Path) -> None:
-        """dry_run=True and a config: propagation runs in dry mode."""
+    def test_dry_run_with_config_never_touches_a_disk(self, tmp_path: Path) -> None:
+        """dry_run=True and a config: no disk rename is even planned (row 660)."""
         # Staging
         staging = tmp_path / "staging" / "001-MOVIES"
         staging.mkdir(parents=True)
@@ -350,11 +260,11 @@ class TestRecleanFoldersBranches:
         # Staging not renamed, disk not renamed (dry-run)
         assert (staging / polluted_name).exists()
         assert (disk_cat / polluted_name).exists()
-        # disk-propagate detail line is appended
-        assert any("disk-propagate" in d for d in report.details)
+        assert not any("disk-propagate" in d for d in report.details)
+        assert any("library folder kept under its name" in w for w in report.warnings)
 
-    def test_rename_with_config_propagates(self, tmp_path: Path) -> None:
-        """Real rename with a config: propagation also renames on disks."""
+    def test_rename_with_config_never_renames_a_library_folder(self, tmp_path: Path) -> None:
+        """Real rename with a config: staging is renamed, the same-named library folder on a disk is not (row 660)."""
         staging = tmp_path / "staging" / "001-MOVIES"
         staging.mkdir(parents=True)
         polluted_name = "Movie.Title.2024.1080p.BluRay.x264-GROUP"
@@ -370,14 +280,15 @@ class TestRecleanFoldersBranches:
         report = reclean_folders(staging, dry_run=False, config=config)
 
         assert report.success_count == 1
-        # Source gone, target exists on both staging and disk
+        # Staging renamed; the library folder on the disk keeps its name
         assert not (staging / polluted_name).exists()
-        assert not (disk_cat / polluted_name).exists()
         new_name = "Movie Title (2024)"
         assert (staging / new_name).is_dir()
-        assert (disk_cat / new_name).is_dir()
+        assert (disk_cat / polluted_name).is_dir()
+        assert not (disk_cat / new_name).exists()
         assert report.renames.get(new_name) == polluted_name
-        assert any("disk-propagate" in d for d in report.details)
+        assert not any("disk-propagate" in d for d in report.details)
+        assert any("library folder kept under its name" in w for w in report.warnings)
 
     def test_merge_failed_warning_recorded(self, tmp_path: Path) -> None:
         """When _merge_dirs reports failures, they appear as warnings."""
@@ -390,6 +301,7 @@ class TestRecleanFoldersBranches:
         clean_name = "Movie Title (2024)"
         (category / clean_name).mkdir()  # target exists -> merge path
 
+        _proven_same(polluted, category / clean_name)
         # Patch _merge_dirs to report 1 moved + 2 failed.
         with patch(
             "personalscraper.scraper.scraper._merge_dirs",

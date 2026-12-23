@@ -7,6 +7,7 @@ lets a short file pass when another file is longer; a rename onto a taken place 
 """
 
 import errno
+import inspect
 import os
 import shutil
 from pathlib import Path
@@ -314,3 +315,95 @@ class TestPartialDestinationNotDone:
         mock_client.delete.assert_not_called()
         assert sorted(p.name for p in src.iterdir()) == ["a.mkv", "b.srt"]
         assert dest.is_dir()
+
+
+def _ingest_client(torrents: list[MagicMock], sources: dict[str, Path], *, seeding: bool) -> MagicMock:
+    """A torrent client mock listing *torrents*, each resolved to its source.
+
+    Args:
+        torrents: The completed torrents.
+        sources: Torrent hash to its content path.
+        seeding: What ``is_seeding`` answers.
+
+    Returns:
+        The client mock, usable as a context manager.
+    """
+    client = MagicMock()
+    client.get_completed.return_value = torrents
+    client.get_all_hashes.return_value = set(sources)
+    client.get_content_path.side_effect = lambda torrent: sources[torrent.hash]
+    client.is_seeding.return_value = seeding
+    client.__enter__ = MagicMock(return_value=client)
+    client.__exit__ = MagicMock(return_value=False)
+    return client
+
+
+class TestAuditorNotesOnFileSizes:
+    """What an unreadable single file and a symlink inside a release do to the ingest step (wave 2, auditor)."""
+
+    @patch("personalscraper.ingest.ingest.IngestTracker")
+    def test_a_stat_error_on_a_single_file_source_fails_that_torrent_only(
+        self, mock_tracker_cls: MagicMock, tmp_path: Path
+    ) -> None:
+        """The stat of _file_sizes raises outside its try: the torrent is kept, counted and named; the next one runs."""
+        settings = MagicMock()
+        settings.ingest_dir = tmp_path / "097-TEMP"
+        complete = tmp_path / "complete"
+        complete.mkdir()
+        unreadable = complete / "Single.mkv"
+        unreadable.write_bytes(b"s" * 64)
+        (tmp_path / "097-TEMP").mkdir()
+        (tmp_path / "097-TEMP" / "Single.mkv").write_bytes(b"s" * 64)  # the dest-exists branch verifies
+        healthy = complete / "Other.mkv"
+        healthy.write_bytes(b"o" * 64)
+        client = _ingest_client(
+            [_make_torrent("Single.mkv", "hash-stat"), _make_torrent("Other.mkv", "hash-ok")],
+            {"hash-stat": unreadable, "hash-ok": healthy},
+            seeding=True,
+        )
+        mock_tracker = MagicMock()
+        mock_tracker.is_ingested.return_value = False
+        mock_tracker_cls.return_value = mock_tracker
+        real_stat = Path.stat
+
+        def stat(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+            frame = inspect.currentframe()
+            caller = frame.f_back if frame is not None else None
+            if self == unreadable and caller is not None and caller.f_code.co_name == "_file_sizes":
+                raise PermissionError(errno.EACCES, "Permission denied", str(self))
+            return real_stat(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(Path, "stat", stat):
+            report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=client)
+
+        assert (report.error_count, report.success_count) == (1, 1)
+        assert any(d.startswith("Single.mkv: PermissionError") for d in report.details)
+        assert unreadable.read_bytes() == b"s" * 64
+        assert [c.args[0] for c in mock_tracker.mark_ingested.call_args_list] == ["hash-ok"]
+        client.delete.assert_not_called()
+
+    @patch("personalscraper.ingest.ingest.IngestTracker")
+    def test_a_symlink_inside_a_release_is_a_refusal_that_is_said(
+        self, mock_tracker_cls: MagicMock, tmp_path: Path
+    ) -> None:
+        """A symlink in a release is copied as a file the listing skips: the copy never verifies, and it is said."""
+        settings = MagicMock()
+        settings.ingest_dir = tmp_path / "097-TEMP"
+        (tmp_path / "097-TEMP").mkdir()
+        src = _release(tmp_path)
+        outside = tmp_path / "outside.nfo"
+        outside.write_bytes(b"n" * 32)
+        (src / "link.nfo").symlink_to(outside)
+        client = _ingest_client([_make_torrent("Release", "hash-link")], {"hash-link": src}, seeding=True)
+        mock_tracker = MagicMock()
+        mock_tracker.is_ingested.return_value = False
+        mock_tracker_cls.return_value = mock_tracker
+
+        report = run_ingest(settings, config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=client)
+
+        assert report.error_count == 1
+        assert report.details == ["Release: transfer failed"]
+        mock_tracker.mark_ingested.assert_not_called()
+        assert sorted(p.name for p in src.iterdir()) == ["a.mkv", "b.srt", "link.nfo"]
+        assert (src / "link.nfo").is_symlink()
+        assert list((tmp_path / "097-TEMP").iterdir()) == []

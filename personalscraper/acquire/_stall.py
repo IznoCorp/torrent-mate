@@ -82,6 +82,11 @@ def classify_stall(
     Returns:
         The :class:`StallVerdict`.
     """
+    # A torrent the client reads complete has nothing left to download: it is HEALTHY whatever its state. A
+    # stalledDL or metaDL reading of a complete torrent is no stall, and the reswitch deletes files (F1).
+    if item.progress >= 1.0:
+        return StallVerdict.HEALTHY
+
     # A broken torrent (data vanished, tracker error) never recovers on its own —
     # switch it, UNLESS it already completed. A 100 %-done torrent is the
     # pipeline's / reconciliation's business and may be seeding under a min-seed

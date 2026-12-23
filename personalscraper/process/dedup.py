@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.dispatch._identity import identity_proven
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.text_utils import fuzzy_match_score
@@ -60,6 +61,9 @@ def dedup_folders(
     category_dir: Path,
     dry_run: bool = False,
     fuzzy_config: FuzzyMatchConfig | None = None,
+    *,
+    media_type: str = "movie",
+    unproven: list[str] | None = None,
 ) -> tuple[int, int]:
     """Find and merge fuzzy duplicate folders within a category.
 
@@ -72,6 +76,9 @@ def dedup_folders(
         dry_run: If True, log without merging.
         fuzzy_config: Optional thresholds from ``Config.fuzzy_match``.
             Defaults applied when None.
+        media_type: ``"tvshow"`` proves a pair by its ``tvshow.nfo``, anything else by the movie NFO.
+        unproven: When given, receives ``"<source> / <target>"`` for each pair left apart because its
+            identity is not proven, so the caller can count and tell it.
 
     Returns:
         Tuple of (merged_count, failed_count).
@@ -126,6 +133,14 @@ def dedup_folders(
                 source, target = folder_a, folder_b
             else:
                 source, target = folder_b, folder_a
+
+            if not identity_proven(media_type, source, target):
+                # A fuzzy title alone matches the two parts of a film; their merge overwrites one with the other.
+                # Folders are merged only once both provider ids are read and equal (row 660, N-1).
+                log.warning("process_dedup_identity_unproven", source=source.name, target=target.name)
+                if unproven is not None:
+                    unproven.append(f"{source.name} / {target.name}")
+                continue
 
             if dry_run:
                 log.info(

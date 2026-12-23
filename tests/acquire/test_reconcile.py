@@ -9,6 +9,7 @@ red-on-old case against a REAL temp store.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import SeasonFellBackToEpisodes
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
@@ -54,6 +56,14 @@ def _items(*hashes: str, progress: float = 0.5) -> dict[str, TorrentItem]:
         h: TorrentItem(hash=h, name=f"release-{h}", size_bytes=1024, progress=progress, state="downloading")
         for h in hashes
     }
+
+
+def _absent_long_ago(store: ConcreteAcquireStore, *hashes: str) -> None:
+    """Record that an earlier sweep, past the confirmation delay, already read *hashes* absent (row 705).
+
+    One reading lacking a torrent is no removal: a requeue needs a later reading past the delay.
+    """
+    store.watch.set_marks("absent_since:", dict.fromkeys(hashes, time.time() - DEFAULT_CONFIRM_ABSENT_AFTER_S - 60))
 
 
 @pytest.fixture
@@ -94,6 +104,7 @@ def test_owned_grabbed_row_closes_done(store: ConcreteAcquireStore) -> None:
 def test_vanished_torrent_unowned_requeues_pending(store: ConcreteAcquireStore) -> None:
     """Grabbed + hash absent from the client + unowned → back to pending, hash cleared."""
     wanted_id = _grabbed(store, season=3, episode=2, info_hash="deadbeef")
+    _absent_long_ago(store, "deadbeef")
 
     summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
 
@@ -305,6 +316,7 @@ def test_vanished_crash_window_row_requeues_pending(store: ConcreteAcquireStore)
     outlives the status.
     """
     wanted_id = _crash_window(store, season=3, episode=8, info_hash="c0ffee02")
+    _absent_long_ago(store, "c0ffee02")
 
     summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
 
@@ -361,6 +373,7 @@ def test_legacy_pending_row_with_a_stale_hash_is_requeued(store: ConcreteAcquire
     """
     wanted_id = _grabbed(store, season=4, episode=1, info_hash="c0ffee04")
     store.wanted.set_status(wanted_id, "pending")  # the legacy shape
+    _absent_long_ago(store, "c0ffee04")
 
     summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
 
@@ -588,6 +601,7 @@ def test_grabbed_season_vanished_torrent_requeues_pending(store: ConcreteAcquire
         now=1_750_000_000,
     )
     wanted_id = _season_row(store, followed_id=followed_id, season=3, info_hash="5ea50e03")
+    _absent_long_ago(store, "5ea50e03")
 
     summary = reconcile_wanted(store, _StubOwnership({(3, 1)}), client_items={}, event_bus=_BUS)
 
@@ -1080,3 +1094,71 @@ def test_only_the_pass_that_WINS_the_transition_announces_it(store: ConcreteAcqu
     assert (first.claimed, first.reenqueued) == (True, 1)
     assert (second.claimed, second.reenqueued) == (False, 0)
     assert len(seen) == 1
+
+
+# ---------------------------------------------------------------------------
+# Row 705 — one reading lacking a torrent is no removal (v0 never-lose, wave 2).
+# ---------------------------------------------------------------------------
+
+
+def test_torrent_absent_from_one_reading_is_not_requeued(store: ConcreteAcquireStore) -> None:
+    """A hash missing from ONE listing is marked, not requeued: the row keeps its hash and its status."""
+    wanted_id = _grabbed(store, season=5, episode=1, info_hash="0ne0read")
+
+    summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+
+    assert summary.requeued_missing == 0
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.status == "grabbed" and row.grabbed_hash == "0ne0read"
+    assert set(store.watch.get_marks("absent_since:")) == {"0ne0read"}
+
+
+def test_absent_once_then_present_requeues_nothing(store: ConcreteAcquireStore) -> None:
+    """Absent once (a client restoring its list), present at the next reading: nothing requeued, mark gone."""
+    wanted_id = _grabbed(store, season=5, episode=2, info_hash="back0001")
+
+    first = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+    second = reconcile_wanted(store, _StubOwnership(set()), client_items=_items("back0001"), event_bus=_BUS)
+
+    assert (first.requeued_missing, second.requeued_missing) == (0, 0)
+    assert store.wanted.get(wanted_id).status == "grabbed"  # type: ignore[union-attr]
+    assert store.watch.get_marks("absent_since:") == {}
+
+
+def test_second_absent_reading_before_the_delay_requeues_nothing(store: ConcreteAcquireStore) -> None:
+    """Absent again, but sooner than the confirmation delay after the first reading: still in flight."""
+    wanted_id = _grabbed(store, season=5, episode=3, info_hash="s00n0001")
+
+    reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+    second = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+
+    assert second.requeued_missing == 0 and second.still_in_flight == 1
+    assert store.wanted.get(wanted_id).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_confirmed_absence_requeues_and_drops_the_mark(store: ConcreteAcquireStore) -> None:
+    """Absent at a reading past the delay after the first: requeued, and its mark removed."""
+    wanted_id = _grabbed(store, season=5, episode=4, info_hash="g0ne0001")
+    _absent_long_ago(store, "g0ne0001")
+
+    summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+
+    assert summary.requeued_missing == 1
+    assert store.wanted.get(wanted_id).status == "pending"  # type: ignore[union-attr]
+    assert store.watch.get_marks("absent_since:") == {}
+
+
+def test_unreadable_absence_marks_requeue_nothing(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``watch_state`` that cannot be read is no second reading: nothing is requeued (condition ii)."""
+    wanted_id = _grabbed(store, season=5, episode=5, info_hash="l0cked01")
+    _absent_long_ago(store, "l0cked01")
+
+    def _boom(prefix: str) -> dict[str, float]:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(store.watch, "get_marks", _boom)
+
+    summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+
+    assert summary.requeued_missing == 0
+    assert store.wanted.get(wanted_id).status == "grabbed"  # type: ignore[union-attr]

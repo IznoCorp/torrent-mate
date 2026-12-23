@@ -28,7 +28,7 @@ class SanitizeResult:
     """Result of sanitizing a single file or directory."""
 
     path: Path
-    action: str  # "renamed", "deleted_duplicate", "deleted_ds_store",
+    action: str  # "renamed", "name_collision", "deleted_ds_store",
     #              "deleted_resource_fork", "skipped"
     old_name: str | None = None
     new_name: str | None = None
@@ -147,34 +147,10 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
             sanitized = sanitize_filename(f.name)
             target = f.parent / sanitized
             if target.exists():
-                # Sanitized name already present — legacy file is the duplicate
-                if not dry_run:
-                    try:
-                        f.unlink()
-                    except OSError as exc:
-                        log.warning(
-                            "enforce_sanitize_delete_duplicate_failed",
-                            name=f.name,
-                            exc_info=True,
-                            error=str(exc),
-                        )
-                        results.append(
-                            SanitizeResult(
-                                path=f,
-                                action="error",
-                                old_name=f.name,
-                                new_name=sanitized,
-                            )
-                        )
-                        continue
-                results.append(
-                    SanitizeResult(
-                        path=f,
-                        action="deleted_duplicate",
-                        old_name=f.name,
-                        new_name=sanitized,
-                    )
-                )
+                # The sanitized name is taken: a collision to report, never a file to delete. Two files of one
+                # name may hold two different releases (row 646, R6).
+                log.warning("enforce_sanitize_name_collision", name=f.name, sanitized=sanitized)
+                results.append(SanitizeResult(path=f, action="name_collision", old_name=f.name, new_name=sanitized))
             else:
                 if not dry_run:
                     try:
