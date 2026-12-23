@@ -33,8 +33,8 @@ from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.sorter import Sorter
 
 if TYPE_CHECKING:
-    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 
 log = get_logger("sorter.run")

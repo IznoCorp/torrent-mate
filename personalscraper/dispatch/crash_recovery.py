@@ -25,6 +25,10 @@ may hold the only copy of a library episode (row 645). Each file it holds goes b
 to its place in the library when that place is free; a file whose place is taken
 stays in the backup, which is then left and reported. Every removal is journaled
 when a destruction port is given: an intent row before, a closing row after.
+
+A ``<Title (Year)>.old.tmp`` is the staged film the sorter parked while it replaced it (row 646): after a
+kill between the move and the removal it may be the only copy. It is renamed back when its place is free,
+else left and reported (``old_tmp_left``); the sweep never deletes it.
 """
 
 from __future__ import annotations

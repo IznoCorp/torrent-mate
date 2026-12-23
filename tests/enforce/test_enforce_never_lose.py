@@ -41,10 +41,13 @@ def test_a_root_episode_never_replaces_the_one_of_its_season_folder(
     assert (show / "Saison 01" / "Show S01E01.mkv").read_bytes() == b"SEASON"
     result = next(r for r in results if r.path == show)
     assert result.action != "repaired"
-    assert StepReason(
-        StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
-        {"name": show.name, "file": "Show S01E01.mkv", "errorClass": "FileExistsError"},
-    ) in result.reasons
+    assert (
+        StepReason(
+            StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
+            {"name": show.name, "file": "Show S01E01.mkv", "errorClass": "FileExistsError"},
+        )
+        in result.reasons
+    )
 
 
 def test_a_root_episode_with_a_free_place_is_still_moved(tmp_path: Path, config: MagicMock) -> None:

@@ -16,7 +16,6 @@ import pytest
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
-from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.crash_recovery import DryRunPolicy, RootKind, SweepRoot, sweep_orphans
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
 from personalscraper.reports.reasons import StepReasonCode
