@@ -797,7 +797,6 @@
       "unreadFeminine": "non lue",
       "seasonWaitingOnPipeline": "En file — pipeline en cours",
       "seasonRequested": "Demandée",
-      "seasonRequestedAutomatic": "Demandée · auto",
       "seasonOnItsWay": "En route",
       "episodeState": {
         "in_library": "En médiathèque",
@@ -2400,8 +2399,6 @@
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
-      "automatic": "{{line}} · auto",
-      "automaticAlone": "auto",
       "freshTag": "Nouveau",
       "stages": [
         "pris",

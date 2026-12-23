@@ -47,9 +47,6 @@ type Rung = {
   resumes?: "auto" | "hand" | null;
 };
 /** A medium as an acquisition list holds one, in the engine's field names. */
-// The contract's token for an acquisition the engine launched on its own.
-const AUTOMATIC = "automatic";
-
 export type MediumCard = {
   title: string;
   /**
@@ -459,15 +456,10 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // title (two episodes, two shows of one name, a closed tunnel beside a fresh one) each open
     // their own (served-state P2).
     body: { "data-panel": cardBodyAddress(medium) },
-    // AN AUTOMATIC RECOVERY SAYS SO in its subtitle, « S03 · auto » (Q19,
-    // DECIDED 8 = A): a word, never a second chip beside the rung's. A manual
-    // one reads nothing more; an unknown trigger draws nothing, never a guess.
-    // With no line before it (a film), the word stands alone, never after a dangling separator.
-    subtitle: medium.trigger === AUTOMATIC
-      ? line === undefined
-        ? i18next.t("surfaces.card.automaticAlone")
-        : i18next.t("surfaces.card.automatic", { line })
-      : line,
+    // WHO STARTED IT IS NOT DRAWN (operator, 2026-12-23, answer A of row 867: « plus de « auto » sur
+    // les cartes »): an automatic acquisition's subtitle is its line, as a manual one's; the card
+    // keeps « demandé par … ». The served `trigger` stays a fact the card does not say.
+    subtitle: line,
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
     reason: medium.closure
