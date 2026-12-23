@@ -3,8 +3,9 @@
 One pass asks the torrent client ONCE about every unreleased obligation
 (``released_at`` NULL, met or not):
 
-* a torrent the client still holds, whose floor is reached (:func:`met_by`),
-  gets ``satisfied_at`` and ``satisfied_by``, the arm that was met (an obligation already
+* a torrent the client still holds, whose floor is reached under the row's own rule
+  (:func:`rule_of`, then :func:`met_by`: a ``time_only`` row is never met by ratio, an
+  ``unknown`` one never at all), gets ``satisfied_at`` and ``satisfied_by``, the arm that was met (an obligation already
   satisfied is never re-stamped); the torrent's own ratio and seeding time are kept as
   ``observed_*`` on every pass that reads it (O-12);
 * a torrent the client does not hold is marked absent at the first pass and
@@ -31,7 +32,7 @@ Import direction: acquire/ only; the client arrives through the narrow
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
@@ -39,12 +40,12 @@ from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Mapping, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation
+    from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation, SeedRuleName
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.conf.models.api_config import ClientScope
+    from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig, TrackerProviderConfig
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.obligations")
@@ -86,6 +87,108 @@ class SeedRule:
 #: ratio arm counts, no grace is added to the seed-time floor, and the ratio
 #: needs a 0.1 margin over the tracker's floor.
 DEFAULT_SEED_RULE = SeedRule(count_ratio=True, grace_s=0, ratio_margin=0.1)
+
+
+def written_rule(economy: TrackerEconomyConfig | None) -> SeedRuleName:
+    """The rule an obligation written now snapshots from its tracker's economy (migration 041).
+
+    Args:
+        economy: The tracker's ``economy`` block, ``None`` when it declares none.
+
+    Returns:
+        ``"unknown"`` with no economy (the rules are not written, operator ruling O-3 B);
+        ``"time_only"`` when the economy says ``seed_time_only``; else ``"time_or_ratio"``.
+    """
+    if economy is None:
+        return "unknown"
+    return "time_only" if economy.seed_time_only else "time_or_ratio"
+
+
+def rule_of(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig]) -> SeedRuleName:
+    """Read the rule that meets *obligation*: THE one resolver, the sweep's and the screen's.
+
+    A row carries the rule it was written under. A row written before the rule was recorded
+    (``seed_rule`` NULL, migration 041) has none to contradict: it is read from its tracker's
+    economy now — ``time_only`` when it says so, ``time_or_ratio`` otherwise, and ``unknown`` when
+    its tracker declares no economy any more (the rules are not written, operator ruling O-3 B).
+
+    Args:
+        obligation: The obligation row.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+
+    Returns:
+        ``"time_or_ratio"``, ``"time_only"`` or ``"unknown"``.
+    """
+    if obligation.seed_rule is not None:
+        return obligation.seed_rule
+    return written_rule(economies.get(obligation.source_tracker))
+
+
+def met_under(
+    obligation: SeedObligation, item: TorrentItem, rule: SeedRule, economies: Mapping[str, TrackerEconomyConfig]
+) -> SatisfiedBy | None:
+    """Say which arm *obligation* is met by under its own rule (:func:`rule_of`).
+
+    Args:
+        obligation: The obligation, carrying its snapshot floors and rule.
+        item: The client's view of the torrent.
+        rule: The margins of « met » (see :class:`SeedRule`).
+        economies: Each tracker's economy now.
+
+    Returns:
+        ``None`` for an ``unknown`` row (nothing meets a rule that is not written); for a
+        ``time_only`` row, :func:`met_by` with the ratio arm off; else :func:`met_by`.
+    """
+    kind = rule_of(obligation, economies)
+    if kind == "unknown":
+        return None
+    if kind == "time_only":
+        rule = replace(rule, count_ratio=False)
+    return met_by(obligation, item, rule)
+
+
+def _adopt_written_rules(
+    store: AcquireStore, obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig]
+) -> SeedObligation:
+    """Give an ``unknown`` row its tracker's rule and floors, once that tracker's rules are written.
+
+    A row written while its tracker declared no economy (a cross-seed's, migration 041) is met by
+    nothing; it is not stuck for ever: the first pass that finds an economy for its tracker writes
+    that rule and those floors on the row, ONCE (the store only rewrites an ``unknown`` row), and
+    the row carries them from then on.
+
+    Args:
+        store: The acquire store.
+        obligation: An unreleased row read at the start of the pass, with an id.
+        economies: Each tracker's economy now.
+
+    Returns:
+        The row as the pass must judge it: with the adopted rule and floors when they were written
+        by this call, else unchanged.
+    """
+    economy = economies.get(obligation.source_tracker)
+    if obligation.seed_rule != "unknown" or economy is None or obligation.id is None:
+        return obligation
+    adopted = replace(
+        obligation,
+        seed_rule=written_rule(economy),
+        min_seed_time_s=economy.min_seed_time,
+        min_ratio=economy.min_ratio,
+    )
+    if not store.seed.adopt_rule(obligation.id, adopted.seed_rule, adopted.min_seed_time_s, adopted.min_ratio):
+        return obligation
+    log.info(
+        "acquire.obligations.rule_adopted",
+        info_hash=obligation.info_hash,
+        tracker=obligation.source_tracker,
+        rule_before=obligation.seed_rule,
+        rule_after=adopted.seed_rule,
+        min_seed_time_s_before=obligation.min_seed_time_s,
+        min_seed_time_s_after=adopted.min_seed_time_s,
+        min_ratio_before=obligation.min_ratio,
+        min_ratio_after=adopted.min_ratio,
+    )
+    return adopted
 
 
 def met_by(obligation: SeedObligation, item: TorrentItem, rule: SeedRule) -> SatisfiedBy | None:
@@ -237,6 +340,7 @@ def sweep_obligations(
     rule: SeedRule,
     event_bus: EventBus,
     scope: ClientScope | None,
+    economies: Mapping[str, TrackerEconomyConfig],
     confirm_absent_after_s: int = 1800,
 ) -> ObligationSweepReport:
     """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.
@@ -245,7 +349,7 @@ def sweep_obligations(
         store: The acquire store (``store.seed`` and ``store.cross_seed_pairs`` are read and written).
         client: A torrent client answering ``get_by_hashes``.
         now: Unix epoch seconds stamped on every write of this pass.
-        rule: The reading of « met ».
+        rule: The margins of « met »; each row is read under its own rule (:func:`met_under`).
         event_bus: Bus the ``SeedObligationSatisfied`` / ``SeedObligationReleased``
             events are emitted on, one per write that changed a row.
         confirm_absent_after_s: How long a torrent must stay absent before its
@@ -255,6 +359,9 @@ def sweep_obligations(
             cannot silently act unscoped. Under a scope an obligation whose torrent sits in
             another category is left alone — neither settled, marked absent nor
             released — because that torrent is not ours to judge.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``): read for a
+            row that records no rule (:func:`rule_of`), and to give an ``unknown`` row the rules its
+            tracker has since written (:func:`_adopt_written_rules`).
 
     Returns:
         The :class:`ObligationSweepReport` of the pass.
@@ -287,7 +394,9 @@ def sweep_obligations(
             # report a seeding time leaves the previous read: 0 would be a false figure.
             if item.seeding_time_s is not None:
                 store.seed.record_observed(obligation.id, item.ratio, item.seeding_time_s, now)
-            by = met_by(obligation, item, rule) if obligation.satisfied_at is None else None
+            if obligation.satisfied_at is None:
+                obligation = _adopt_written_rules(store, obligation, economies)
+            by = met_under(obligation, item, rule, economies) if obligation.satisfied_at is None else None
             if by is not None and store.seed.mark_satisfied(obligation.id, now, by):
                 satisfied += 1
                 event_bus.emit(

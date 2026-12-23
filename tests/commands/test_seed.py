@@ -279,7 +279,9 @@ def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_
     from personalscraper.conf.models.acquire import AcquireConfig
 
     seed_store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
-    seed_store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5))
+    # A row written under the time-or-ratio rule (migration 041): the test config writes no c411 economy, so
+    # a row recording no rule would read « unknown » and be met by nothing.
+    seed_store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5, seed_rule="time_or_ratio"))
     seed_store.close()
 
     item = _make_torrent_item("Movie", "aaaa", [])

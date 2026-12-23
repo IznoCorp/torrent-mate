@@ -206,8 +206,8 @@ def test_the_space_reading_carries_the_floors_the_config_holds_now(
     assert reading.min_free_staging_gb == 7
 
 
-def test_the_ratio_floor_is_the_trackers_own_else_the_global_one_the_config_holds_now(tmp_path: Path) -> None:
-    """A tracker that sets its ``min_ratio`` reads it; one that sets none, or no tracker, reads ``ingest.min_ratio``."""
+def test_the_ratio_floor_is_the_global_one_the_config_holds_now_whatever_the_tracker(tmp_path: Path) -> None:
+    """Every lift reads ``ingest.min_ratio`` alone: a tracker's ``min_ratio`` is its obligations' floor (rows 826/832)."""
     config = Config.model_validate(
         {
             "paths": {
@@ -231,7 +231,7 @@ def test_the_ratio_floor_is_the_trackers_own_else_the_global_one_the_config_hold
     )
     probes = _probes(config)
 
-    assert probes.ratio_floor("own") == 2.0
+    assert probes.ratio_floor("own") == 0.25
     assert probes.ratio_floor("default") == 0.25
     assert probes.ratio_floor("gone") == 0.25
     assert probes.ratio_floor(None) == 0.25

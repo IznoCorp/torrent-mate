@@ -1,8 +1,8 @@
 """Unit tests for the classified blocks of a tunnel (K4b P9, DESIGN § 2.5, BK1).
 
 A rung that cannot pass for an external cause blocks its tunnel on that cause, ``resumes`` auto, the
-block's details naming what it waits on: an ingest deferral (the ratio under the tracker's own
-threshold, else the global one — O-15 A; the content's volume absent; the staging full), a dispatch
+block's details naming what it waits on: an ingest deferral (the ratio under the global
+``ingest.min_ratio``, never a tracker's own — rows 826, 832; the content's volume absent; the staging full), a dispatch
 with no disk to file on (``library_full``), a client or provider that does not answer. The engine's
 steps are faked at their module, as in ``test_kernels.py``; the ratio threshold is read by the real
 ``ingest_one``.
@@ -25,12 +25,11 @@ from personalscraper.api.metadata.registry._types import AttemptOutcome
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.torrent.transmission import TransmissionClient
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.tunnels.blocks import RungBlocked, ratio_threshold, volume_of
+from personalscraper.app.tunnels.blocks import RungBlocked, volume_of
 from personalscraper.app.tunnels.events import TunnelBlocked
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
-from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.config import Settings
@@ -50,7 +49,7 @@ _TRACKER = "c411"
 
 
 def _config(
-    tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | None = 2.0, economy_sets_min: bool = True
+    tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | None = 2.0
 ) -> Config:
     """A config whose staging is under ``tmp_path``, with a global ratio floor and a tracker's own.
 
@@ -58,8 +57,6 @@ def _config(
         tmp_path: The test's directory.
         global_min: ``ingest.min_ratio``.
         tracker_min: The tracker's ``economy.min_ratio``; ``None`` declares no economy.
-        economy_sets_min: Whether the tracker's economy sets ``min_ratio``; ``False`` leaves it to
-            the schema's default.
 
     Returns:
         The config.
@@ -67,8 +64,6 @@ def _config(
     tracker: dict[str, Any] = {"enabled": True}
     if tracker_min is not None:
         tracker["economy"] = {"target_ratio": max(tracker_min, 1.0), "min_ratio": tracker_min, "min_seed_time": "72h"}
-        if not economy_sets_min:
-            del tracker["economy"]["min_ratio"]
     return Config.model_validate(
         {
             "paths": {
@@ -176,22 +171,8 @@ def _block(call: Any) -> RungBlocked:
 
 
 # ---------------------------------------------------------------------------
-# the ratio threshold (O-15 A)
+# the ratio threshold: the global ``ingest.min_ratio`` alone (rows 826, 832)
 # ---------------------------------------------------------------------------
-
-
-def test_the_trackers_own_threshold_is_read_before_the_global_one(config: Config) -> None:
-    """A torrent tagged with a tracker that declares an economy waits on that tracker's floor."""
-    economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_ratio": 2.0, "min_seed_time": "72h"})
-
-    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 0.5) == (_TRACKER, 2.0)
-
-
-def test_a_torrent_of_no_tracker_with_an_economy_waits_on_the_global_threshold() -> None:
-    """No tag names a tracker with an economy: the global ``ingest.min_ratio`` holds."""
-    economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_ratio": 2.0, "min_seed_time": "72h"})
-
-    assert ratio_threshold(["manual"], {_TRACKER: economy}, 0.5) == (None, 0.5)
 
 
 def test_a_sandbox_ingest_creates_no_folder_outside_its_marked_roots(
@@ -206,12 +187,36 @@ def test_a_sandbox_ingest_creates_no_folder_outside_its_marked_roots(
     assert not config.paths.staging_dir.exists()
 
 
-def test_the_ingest_defers_on_the_trackers_own_threshold(config: Config) -> None:
-    """Ratio 1.0, the global floor 0.5, the tracker's 2.0: the real ingest defers, on the tracker's floor."""
-    block = _block(lambda: _kernels(config, _client(ratio=1.0)).ingest(_tunnel(), None))
+def test_the_ingest_defers_on_the_global_threshold_whatever_the_trackers_min_ratio(config: Config) -> None:
+    """Ratio 0.2, the global floor 0.5, the tracker's ``min_ratio`` 2.0: deferred on 0.5, no tracker named.
+
+    Assertion changed by rows 826/832 (it asserted the tracker's 2.0 and named the tracker): a tracker's
+    ``economy.min_ratio`` is its obligations' floor, never the ingest's.
+    """
+    block = _block(lambda: _kernels(config, _client(ratio=0.2)).ingest(_tunnel(), None))
 
     assert block.reason is BlockReason.RATIO_BELOW_THRESHOLD
-    assert block.details == {"tracker": _TRACKER, "threshold": 2.0, "ratio": 1.0}
+    assert block.details == {"tracker": None, "threshold": 0.5, "ratio": 0.2}
+
+
+def test_a_ratio_between_the_global_floor_and_the_trackers_is_not_deferred(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ratio 1.0, the global floor 0.5, the tracker's 2.0: the real ingest is not deferred on the tracker's floor."""
+    config = _config(tmp_path, global_min=0.5, tracker_min=2.0)
+    config.paths.data_dir.mkdir(parents=True)
+    staged = tmp_path / "staging" / "release-aaaa"
+    contexts: list[Any] = []
+
+    def _transfer(torrent: object, ctx: Any) -> IngestOutcome:
+        contexts.append(ctx)
+        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=staged)
+
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _transfer)
+
+    assert _kernels(config, _client(ratio=1.0)).ingest(_tunnel(), None) == staged
+    # No floor of its own handed to the ingest: it reads ``ingest.min_ratio``.
+    assert [ctx.min_ratio for ctx in contexts] == [None]
 
 
 def test_the_ingest_defers_on_the_global_threshold_for_a_tracker_with_no_economy(tmp_path: Path) -> None:
@@ -225,57 +230,19 @@ def test_the_ingest_defers_on_the_global_threshold_for_a_tracker_with_no_economy
     assert block.details == {"tracker": None, "threshold": 0.5, "ratio": 0.2}
 
 
-def test_the_trackers_own_threshold_wins_below_the_global_one_too() -> None:
-    """The tracker sets 0.3 under a global 1.0: its own floor holds, not the higher of the two."""
-    economy = TrackerEconomyConfig.model_validate({"target_ratio": 1.0, "min_ratio": 0.3, "min_seed_time": "72h"})
+def test_a_tracker_writing_min_ratio_zero_does_not_lift_the_global_floor(tmp_path: Path) -> None:
+    """Red a: the tracker WRITES ``min_ratio`` 0.0 under a global 1.0; ratio 0.5 is deferred on 1.0.
 
-    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 1.0) == (_TRACKER, 0.3)
-
-
-def test_the_ingest_waits_on_the_trackers_floor_under_the_global_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Ratio 0.5, the tracker's floor 0.3, the global 1.0: the ingest runs on 0.3, so it is not deferred."""
-    config = _config(tmp_path, global_min=1.0, tracker_min=0.3)
+    At origin/develop the tracker's written 0.0 was the ingest's floor: the torrent was filed at once
+    (and its obligation snapshotted 0.0, met at ratio 0.1 — the trap of row 826).
+    """
+    config = _config(tmp_path, global_min=1.0, tracker_min=0.0)
     config.paths.data_dir.mkdir(parents=True)
-    staged = tmp_path / "staging" / "release-aaaa"
-    floors: list[float | None] = []
 
-    def _ingest_one(torrent: object, ctx: Any) -> IngestOutcome:
-        floors.append(ctx.min_ratio)
-        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=staged)
+    block = _block(lambda: _kernels(config, _client(ratio=0.5)).ingest(_tunnel(), None))
 
-    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _ingest_one)
-
-    assert _kernels(config, _client(ratio=0.5)).ingest(_tunnel(), None) == staged
-    assert floors == [0.3]
-
-
-def test_a_tracker_economy_with_no_min_ratio_of_its_own_waits_on_the_global_threshold() -> None:
-    """The economy leaves ``min_ratio`` to the schema's default: not the tracker's own, the global holds."""
-    economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_seed_time": "72h"})
-
-    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 0.0) == (_TRACKER, 0.0)
-
-
-def test_no_deferral_when_the_tracker_sets_no_min_ratio_and_the_global_floor_is_zero(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The tracker's economy sets no ``min_ratio``, ``ingest.min_ratio`` is 0: the ingest is not deferred."""
-    config = _config(tmp_path, global_min=0.0, tracker_min=2.0, economy_sets_min=False)
-    config.paths.data_dir.mkdir(parents=True)
-    floors: list[float | None] = []
-
-    def _ingest_one(torrent: object, ctx: Any) -> IngestOutcome:
-        floors.append(ctx.min_ratio)
-        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=tmp_path / "staging" / "release-aaaa")
-
-    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _ingest_one)
-
-    dest = _kernels(config, _client(ratio=0.2)).ingest(_tunnel(), None)
-
-    assert floors == [0.0]
-    assert dest == tmp_path / "staging" / "release-aaaa"
+    assert block.reason is BlockReason.RATIO_BELOW_THRESHOLD
+    assert block.details == {"tracker": None, "threshold": 1.0, "ratio": 0.5}
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +267,8 @@ def test_a_ratio_deferral_blocks_ratio_below_threshold_resuming_on_its_own(
 
     assert block.reason is BlockReason.RATIO_BELOW_THRESHOLD
     assert block.reason.resumes is Resumes.AUTO
-    assert block.details == {"tracker": _TRACKER, "threshold": 2.0, "ratio": 1.2}
+    # The threshold is the one the deferral names; no tracker's own floor (rows 826, 832).
+    assert block.details == {"tracker": None, "threshold": 2.0, "ratio": 1.2}
 
 
 def test_content_missing_on_an_absent_volume_blocks_content_missing(

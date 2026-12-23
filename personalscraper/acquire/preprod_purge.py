@@ -10,8 +10,9 @@ one, saying why. A torrent is purged only when all of these hold:
 * it is neither the origin nor the entry of a running cross-seed, which share their files, nor of a
   publication that is out, or may be, with no running pair;
 * its hash has an unreleased obligation in the preprod's acquire store whose
-  ``satisfied_at`` is set — no obligation row keeps it (a tracker with no economy
-  block keeps its downloads until its block is written, operator ruling O-3 B);
+  ``satisfied_at`` is set — no obligation row keeps it, and so does a tracker with no
+  economy block whatever its row says (its downloads are kept until its block is written,
+  operator ruling O-3 B), both read by the one shared predicate ``obligation_state``;
 * its content path passes the sandbox guard (under the scope's download root, which
   is a marked, mounted preprod root, and not that root itself);
 * fewer than ``max_purged`` torrents were purged before it in this run.
@@ -35,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.delete_authority import obligation_state
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.api.torrent._base import scoped
 from personalscraper.conf.environment import current_environment, is_sandboxed
@@ -46,7 +48,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.conf.models.api_config import TorrentScope, TrackerProviderConfig
+    from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
@@ -93,26 +95,6 @@ class _PurgeClient(Protocol):
     def delete(self, hash: str, *, delete_files: bool = False) -> None:  # the client's own signature
         """Remove a torrent, and its files when *delete_files*."""
         ...
-
-
-def _purgeable_without_obligation(tracker_cfg: TrackerProviderConfig | None) -> bool:
-    """Say whether a completed torrent with no obligation row may be purged.
-
-    Operator ruling O-3 B: never. A tracker with no ``economy`` block records no
-    obligation at grab, and its downloads are kept until the block is written; a purge
-    of a torrent whose obligation is not known is a possible hit-and-run on the
-    tracker account. (Reading A would return ``tracker_cfg is not None and
-    tracker_cfg.economy is None``.)
-
-    Args:
-        tracker_cfg: The configuration of the tracker the torrent came from, or
-            ``None`` when no tag names a configured tracker.
-
-    Returns:
-        ``False``, whatever the tracker.
-    """
-    del tracker_cfg
-    return False
 
 
 def _require_sandbox() -> None:
@@ -171,23 +153,6 @@ def _in_scope(item: TorrentItem, scope: TorrentScope) -> bool:
     save = Path(os.path.realpath(item.save_path))
     root = Path(os.path.realpath(scope.download_root))
     return save == root or save.is_relative_to(root)
-
-
-def _tracker_of(item: TorrentItem, config: Config) -> TrackerProviderConfig | None:
-    """Return the configuration of the first tag that names a configured tracker.
-
-    Args:
-        item: The torrent.
-        config: The loaded configuration.
-
-    Returns:
-        That tracker's configuration, or ``None``.
-    """
-    for tag in item.tags:
-        tracker_cfg = config.tracker.providers.get(tag)
-        if tracker_cfg is not None:
-            return tracker_cfg
-    return None
 
 
 def _guard_content_path(config: Config, item: TorrentItem, scope: TorrentScope) -> Path | None:
@@ -256,12 +221,21 @@ def purge_preprod_downloads(
     _require_sandbox()
     scope = _require_scope(config)
     items = scoped(client.get_completed(), scope)
+    entry_tracker = EntryTracker(config)
 
     decisions: list[PurgeDecision] = []
     purged = 0
     for item in items:
         decision = _decide(
-            store, client, config, item, scope, now=now, dry_run=dry_run, cap_reached=purged >= max_purged
+            store,
+            client,
+            config,
+            item,
+            scope,
+            rule_unknown=entry_tracker.rule_unknown(item),
+            now=now,
+            dry_run=dry_run,
+            cap_reached=purged >= max_purged,
         )
         decisions.append(decision)
         log.info(
@@ -289,6 +263,7 @@ def _decide(
     item: TorrentItem,
     scope: TorrentScope,
     *,
+    rule_unknown: bool,
     now: int,
     dry_run: bool,
     cap_reached: bool,
@@ -301,6 +276,7 @@ def _decide(
         config: The loaded preprod configuration.
         item: The torrent.
         scope: The preprod's scope.
+        rule_unknown: Whether the torrent's tracker declares no economy (the shared predicate's tracker arm).
         now: Unix epoch seconds of the run (logged on a failed delete).
         dry_run: When ``True``, the client is never asked to delete.
         cap_reached: ``True`` once the run purged ``max_purged`` torrents.
@@ -316,7 +292,7 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_OUT_OF_SCOPE)
 
     # The one predicate ingest's copy-or-move decides on too (audit A1): only FREE purges.
-    reading = obligation_state(store, item.hash.lower(), added_on=item.added_on)
+    reading = obligation_state(store, item.hash.lower(), added_on=item.added_on, rule_unknown=rule_unknown)
     obligation_id = reading.obligation.id if reading.obligation is not None else None
     if reading.shared:
         return _kept(PurgeVerdict.KEPT_CROSS_SEED)
@@ -326,8 +302,9 @@ def _decide(
         # Fail-closed: a store that cannot answer keeps the torrent.
         log.warning("acquire.preprod_purge.store_unreadable", info_hash=item.hash)
         return _kept(PurgeVerdict.KEPT_UNKNOWN, obligation_id)
-    if reading.state is ObligationState.UNKNOWN and not _purgeable_without_obligation(_tracker_of(item, config)):
-        return _kept(PurgeVerdict.KEPT_UNKNOWN)
+    if reading.state is ObligationState.UNKNOWN:
+        # No row, or a tracker whose rules are not written (operator ruling O-3 B): never purged.
+        return _kept(PurgeVerdict.KEPT_UNKNOWN, obligation_id)
 
     if _guard_content_path(config, item, scope) is None:
         return _kept(PurgeVerdict.KEPT_OUTSIDE_ROOT, obligation_id)

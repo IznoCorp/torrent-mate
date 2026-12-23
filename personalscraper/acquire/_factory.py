@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.delete_authority import build_delete_authority
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import RatioStanding, tracker_economies
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._factory import build_tracker_registry
@@ -238,6 +239,8 @@ def build_acquire_context(
         economy=economy,
         scope=config.torrent.active_scope(),
         event_bus=event_bus,
+        # The tracker arm of « unknown »: a torrent of a tracker with no economy is never free.
+        entry_tracker=EntryTracker(config),
     )
 
     # GrabCore is the single grab handle (orchestrator + service). It is built

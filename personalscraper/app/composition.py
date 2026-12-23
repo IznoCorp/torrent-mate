@@ -1075,6 +1075,7 @@ def _build_tracker_services(
         The bundle.
     """
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
     from personalscraper.acquire.title_ids import AcquireTitleIds  # noqa: PLC0415 — idem
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
     from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
@@ -1128,7 +1129,12 @@ def _build_tracker_services(
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(
         DownloadsRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
-        ObligationsRead(open_store, torrent=config.torrent, session=session),
+        ObligationsRead(
+            open_store,
+            economies=tracker_economies(config.tracker.providers),
+            torrent=config.torrent,
+            session=session,
+        ),
         MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
         config=config,
         session=session,

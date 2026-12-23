@@ -1,0 +1,656 @@
+"""The rules a seed obligation is met by, and « unknown is never free » (rows 826, 832, 647 A1).
+
+One key serves one rule: ``economy.min_ratio`` is the obligation's per-torrent floor only; the account's
+standing floor is ``economy.account_min_ratio``; ``economy.seed_time_only`` makes an obligation met by seed
+time alone, snapshotted on its row (``seed_rule``, migration 041). A row records ``unknown`` when its
+tracker's rules are not written (a cross-seed to a tracker with no economy): nothing meets it, the delete
+permit keeps its files, and it takes its tracker's rule and floors once they are written. A torrent whose
+tracker declares no economy is never FREE, in the one predicate every decider shares.
+
+Real store over a temp ``acquire.db``, real file trees under ``tmp_path``, fake torrent clients.
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import sqlite3
+import time
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from personalscraper.acquire import store as store_module
+from personalscraper.acquire.delete_authority import DeleteAuthority, obligation_state
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.entry_tracker import EntryTracker
+from personalscraper.acquire.errors import AcquireMigrationError
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, rule_of, sweep_obligations, written_rule
+from personalscraper.acquire.standing import RatioStanding, tracker_economies
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.core.delete_permit import ALLOW, ObligationState
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite import apply_migrations
+from personalscraper.ingest.ingest import IngestContext, ingest_one
+from personalscraper.ingest.outcome import OutcomeKind
+from personalscraper.ingest.tracker import IngestTracker
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+_NOW = 1_800_000_000
+_HOUR = 3600
+_FLOOR_48H = 48 * _HOUR
+#: Invented tracker names: one whose rule is seed time only, one meeting by time or ratio, one with no economy.
+_TIME_ONLY = "tracker-time"
+_TIME_OR_RATIO = "tracker-either"
+_UNWRITTEN = "tracker-bare"
+
+
+def _economy(**fields: object) -> TrackerEconomyConfig:
+    """Build an economy block from its file form."""
+    return TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_seed_time": "48h", **fields})
+
+
+def _providers(**overrides: TrackerProviderConfig) -> dict[str, TrackerProviderConfig]:
+    """The three trackers: seed time only, time or ratio, and one with no economy block."""
+    providers = {
+        _TIME_ONLY: TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=1.0, seed_time_only=True)),
+        _TIME_OR_RATIO: TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=1.0)),
+        _UNWRITTEN: TrackerProviderConfig(enabled=True),
+    }
+    providers.update(overrides)
+    return providers
+
+
+def _entry_tracker(providers: dict[str, TrackerProviderConfig]) -> EntryTracker:
+    """The resolver of a torrent's tracker over *providers* (it reads ``tracker.providers`` only)."""
+    return EntryTracker(SimpleNamespace(tracker=TrackerConfig(providers=providers)))  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """Yield a real acquire store on a temp ``acquire.db``, closed afterwards."""
+    s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield s
+    finally:
+        s.close()
+
+
+def _oblige(
+    store: ConcreteAcquireStore,
+    info_hash: str,
+    tracker: str,
+    *,
+    rule: str | None,
+    min_seed_time_s: int = _FLOOR_48H,
+    min_ratio: float = 1.0,
+    added_at: int = _NOW - 10 * _HOUR,
+    path: str | None = None,
+    satisfied_at: int | None = None,
+    cross_seed_of: str | None = None,
+) -> int:
+    """Insert an obligation row and return its id; ``rule`` ``None`` is a row written before migration 041."""
+    return store.seed.add(
+        SeedObligation(
+            info_hash=info_hash,
+            source_tracker=tracker,
+            min_seed_time_s=min_seed_time_s,
+            min_ratio=min_ratio,
+            added_at=added_at,
+            dispatched_path=path,
+            satisfied_at=satisfied_at,
+            cross_seed_of=cross_seed_of,
+            seed_rule=rule,  # type: ignore[arg-type]
+        )
+    )
+
+
+def _row(store: ConcreteAcquireStore, obligation_id: int) -> sqlite3.Row:
+    """Read one seed_obligation row back."""
+    conn = sqlite3.connect(store._db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute("SELECT * FROM seed_obligation WHERE id = ?", (obligation_id,)).fetchone()  # type: ignore[no-any-return]
+    finally:
+        conn.close()
+
+
+class _Client:
+    """A torrent client answering ``get_by_hashes`` from fixed torrents."""
+
+    def __init__(self, *items: SimpleNamespace) -> None:
+        """Hold the torrents."""
+        self.items = list(items)
+
+    def get_by_hashes(self, hashes: set[str]) -> list[SimpleNamespace]:
+        """Return the torrents of *hashes*."""
+        return [item for item in self.items if item.hash in hashes]
+
+
+def _seeded(info_hash: str, *, hours: float, ratio: float) -> SimpleNamespace:
+    """A torrent the sweep reads, seeded *hours* at *ratio*."""
+    return SimpleNamespace(hash=info_hash, seeding_time_s=int(hours * _HOUR), ratio=ratio)
+
+
+def _sweep(store: ConcreteAcquireStore, client: _Client, providers: dict[str, TrackerProviderConfig]) -> None:
+    """Run one sweep pass with the configured economies."""
+    sweep_obligations(
+        store,  # type: ignore[arg-type]
+        client,  # type: ignore[arg-type]
+        now=_NOW,
+        rule=DEFAULT_SEED_RULE,
+        event_bus=EventBus(),
+        scope=None,
+        economies=tracker_economies(providers),
+    )
+
+
+# -- the economy keys -----------------------------------------------------------------------------
+
+
+def test_the_new_keys_default_to_todays_rules() -> None:
+    """No ``account_min_ratio`` (no account floor written) and ``seed_time_only`` false (time OR ratio)."""
+    economy = _economy()
+    assert economy.account_min_ratio is None
+    assert economy.seed_time_only is False
+    assert written_rule(economy) == "time_or_ratio"
+    assert written_rule(_economy(seed_time_only=True)) == "time_only"
+    assert written_rule(None) == "unknown"
+
+
+@pytest.mark.parametrize("value", [-0.1, float("nan"), float("inf"), 2.5])
+def test_an_account_floor_must_be_finite_non_negative_and_under_the_target(value: float) -> None:
+    """``account_min_ratio`` is refused negative, non-finite, or above ``target_ratio`` (2.0)."""
+    with pytest.raises(ValueError, match="account_min_ratio"):
+        _economy(account_min_ratio=value)
+
+
+# -- b: the account's standing floor ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("account_floor", "observed", "expected"),
+    [
+        (None, 0.6, "under_target"),
+        (None, 0.1, "under_target"),
+        (None, 2.0, "comfortable"),
+        (0.5, 0.6, "under_target"),
+        (0.5, 2.5, "comfortable"),
+        (0.5, 0.4, "under_floor"),
+    ],
+)
+def test_the_account_standing_reads_its_own_floor_never_min_ratio(
+    account_floor: float | None, observed: float, expected: str
+) -> None:
+    """Red b: with no account floor written there is no ``under_floor``; ``min_ratio`` is never read.
+
+    At origin/develop an account at 0.6 with ``min_ratio`` absent read ``under_floor`` against the
+    schema's default 1.0, a floor nobody wrote.
+    """
+    fields: dict[str, object] = {} if account_floor is None else {"account_min_ratio": account_floor}
+    assert RatioStanding.classify(observed, _economy(**fields)) == expected
+
+
+def test_a_per_torrent_floor_says_nothing_of_the_account() -> None:
+    """``min_ratio`` 1.5 written, no account floor: an account at 0.6 is under its target, not its floor."""
+    assert RatioStanding.classify(0.6, _economy(min_ratio=1.5)) == "under_target"
+
+
+# -- c: met by seed time only ----------------------------------------------------------------------
+
+
+def test_a_seed_time_only_row_is_not_met_by_ratio_and_a_time_or_ratio_row_is(store: ConcreteAcquireStore) -> None:
+    """Red c: ratio 3.0 at 10 h of 48 h: the seed-time-only row stays unmet, the time-or-ratio one is met by ratio."""
+    only = _oblige(store, "aaaa", _TIME_ONLY, rule="time_only")
+    either = _oblige(store, "bbbb", _TIME_OR_RATIO, rule="time_or_ratio")
+
+    _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0), _seeded("bbbb", hours=10, ratio=3.0)), _providers())
+
+    assert (_row(store, only)["satisfied_at"], _row(store, only)["satisfied_by"]) == (None, None)
+    assert (_row(store, either)["satisfied_at"], _row(store, either)["satisfied_by"]) == (_NOW, "ratio")
+
+
+def test_a_seed_time_only_row_is_met_by_seed_time_at_its_floor(store: ConcreteAcquireStore) -> None:
+    """At 48 h the seed-time-only row is met, by seed time."""
+    only = _oblige(store, "aaaa", _TIME_ONLY, rule="time_only")
+
+    _sweep(store, _Client(_seeded("aaaa", hours=48, ratio=0.2)), _providers())
+
+    assert (_row(store, only)["satisfied_at"], _row(store, only)["satisfied_by"]) == (_NOW, "seedTime")
+
+
+def test_a_row_keeps_the_rule_it_was_written_under(store: ConcreteAcquireStore) -> None:
+    """A time-or-ratio row of a tracker now seed-time-only is still met by ratio: its rule is snapshotted."""
+    either = _oblige(store, "aaaa", _TIME_ONLY, rule="time_or_ratio")
+
+    _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0)), _providers())
+
+    assert _row(store, either)["satisfied_by"] == "ratio"
+
+
+def test_a_seed_time_only_row_is_vetoed_by_the_permit_before_its_seed_time(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """``_decide`` reads the wall clock, never the ratio: at 10 h of 48 h it vetoes the library folder."""
+    folder = tmp_path / "library" / "Film (2001)"
+    folder.mkdir(parents=True)
+    _oblige(store, "aaaa", _TIME_ONLY, rule="time_only", added_at=int(time.time()) - 10 * _HOUR, path=str(folder))
+    _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0)), _providers())
+
+    decision = DeleteAuthority(store=store, event_bus=EventBus()).may_delete(folder)
+
+    assert decision is not ALLOW
+
+
+# -- rows written before migration 041 (seed_rule NULL) -------------------------------------------
+
+
+def test_a_row_with_no_recorded_rule_reads_its_trackers_rule_now(store: ConcreteAcquireStore) -> None:
+    """The auditor's addition: an unmet NULL row of a tracker now seed-time-only is read time only.
+
+    The NULL row of a time-or-ratio tracker is met by ratio as before; neither row is rewritten.
+    """
+    only = _oblige(store, "aaaa", _TIME_ONLY, rule=None)
+    either = _oblige(store, "bbbb", _TIME_OR_RATIO, rule=None)
+
+    _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0), _seeded("bbbb", hours=10, ratio=3.0)), _providers())
+
+    assert _row(store, only)["satisfied_at"] is None
+    assert _row(store, either)["satisfied_by"] == "ratio"
+    assert (_row(store, only)["seed_rule"], _row(store, either)["seed_rule"]) == (None, None)
+
+
+def test_a_row_with_no_recorded_rule_of_a_tracker_with_no_economy_reads_unknown(store: ConcreteAcquireStore) -> None:
+    """A NULL row whose tracker declares no economy now reads ``unknown``: not met, even past its floor, not rewritten."""
+    oid = _oblige(store, "aaaa", _UNWRITTEN, rule=None)
+    row = store.seed.find_active_by_hash("aaaa")
+    assert row is not None
+
+    assert rule_of(row, tracker_economies(_providers())) == "unknown"
+    _sweep(store, _Client(_seeded("aaaa", hours=100, ratio=3.0)), _providers())
+
+    assert (_row(store, oid)["satisfied_at"], _row(store, oid)["seed_rule"]) == (None, None)
+
+
+def test_a_satisfied_row_stays_satisfied_under_a_stricter_rule(store: ConcreteAcquireStore) -> None:
+    """A NULL row met by ratio before its tracker turned seed-time-only keeps its ``satisfied_at``."""
+    oid = _oblige(store, "aaaa", _TIME_ONLY, rule=None, satisfied_at=_NOW - 100)
+    store.seed.mark_satisfied(oid, _NOW - 100, "ratio")  # no-op: the row is already satisfied
+
+    _sweep(store, _Client(_seeded("aaaa", hours=1, ratio=0.0)), _providers())
+
+    assert _row(store, oid)["satisfied_at"] == _NOW - 100
+
+
+# -- an 'unknown' row: never met, adopted once its tracker's rules are written --------------------
+
+
+def test_a_cross_seed_row_of_a_tracker_with_no_economy_is_never_met(store: ConcreteAcquireStore) -> None:
+    """Red: an ``unknown`` cross-seed row at floors 0 / 0.0 is not met at its first sweep.
+
+    At origin/develop the same row (no rule recorded) was met at the first sweep that read any seeding
+    time, by seed time ``>= 0``, and then read FREE by every decider.
+    """
+    oid = _oblige(store, "aaaa", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0, cross_seed_of="ffff")
+
+    _sweep(store, _Client(_seeded("aaaa", hours=1, ratio=0.5)), _providers())
+
+    assert _row(store, oid)["satisfied_at"] is None
+
+
+def test_an_unknown_row_adopts_its_trackers_rules_once_they_are_written(
+    store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first sweep that finds the tracker's economy writes its rule AND floors once, logged before/after.
+
+    The pass judges the row under them at once (48 h seeded: met by seed time); a second sweep writes
+    nothing more, and rules removed again later leave the adopted row as it is.
+    """
+    oid = _oblige(store, "aaaa", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0, cross_seed_of="ffff")
+    written = _providers(**{_UNWRITTEN: TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=0.7, seed_time_only=True))})
+
+    with caplog.at_level(logging.INFO):
+        _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0)), written)
+    adopted = _row(store, oid)
+    assert (adopted["seed_rule"], adopted["min_seed_time_s"], adopted["min_ratio"]) == ("time_only", _FLOOR_48H, 0.7)
+    assert adopted["satisfied_at"] is None  # 10 h of 48 h, ratio 3.0 frees nothing under seed time only
+    assert caplog.text.count("acquire.obligations.rule_adopted") == 1
+    assert "rule_before" in caplog.text and "min_ratio_after" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        _sweep(store, _Client(_seeded("aaaa", hours=11, ratio=3.0)), written)
+    assert "acquire.obligations.rule_adopted" not in caplog.text
+
+    _sweep(store, _Client(_seeded("aaaa", hours=12, ratio=3.0)), _providers())  # the economy removed again
+    again = _row(store, oid)
+    assert (again["seed_rule"], again["min_seed_time_s"], again["min_ratio"]) == ("time_only", _FLOOR_48H, 0.7)
+
+
+def test_adoption_never_touches_a_met_a_released_or_a_known_row(store: ConcreteAcquireStore) -> None:
+    """Only an open, unmet ``unknown`` row is adopted; the store's guard refuses every other."""
+    met = _oblige(store, "aaaa", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0, satisfied_at=_NOW - 5)
+    released = _oblige(store, "bbbb", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0)
+    store.seed.release(released, _NOW - 5, "removedHere")
+    known = _oblige(store, "cccc", _UNWRITTEN, rule="time_or_ratio", min_ratio=0.3)
+
+    assert store.seed.adopt_rule(met, "time_only", _FLOOR_48H, 0.7) is False
+    assert store.seed.adopt_rule(released, "time_only", _FLOOR_48H, 0.7) is False
+    assert store.seed.adopt_rule(known, "time_only", _FLOOR_48H, 0.7) is False
+    assert [(_row(store, i)["seed_rule"], _row(store, i)["min_ratio"]) for i in (met, released, known)] == [
+        ("unknown", 0.0),
+        ("unknown", 0.0),
+        ("time_or_ratio", 0.3),
+    ]
+
+
+# -- the one predicate: the tracker arm -----------------------------------------------------------
+
+
+def _client_torrent(info_hash: str, *, tags: list[str], tracker_url: str | None = None) -> TorrentItem:
+    """A completed, paused torrent of the client, added before any row was released."""
+    return TorrentItem(
+        hash=info_hash,
+        name="Release.2001",
+        size_bytes=64,
+        progress=1.0,
+        state="pausedUP",
+        tags=tags,
+        tracker_url=tracker_url,
+        added_on=datetime.fromtimestamp(_NOW - 20 * _HOUR),
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "tracker", "tags", "url"),
+    [
+        # A cross-seed's entry carries no tracker tag: its tracker is its announce host's.
+        ("cross_seed_row_met_on_zero_floors", "draupnirr", ["seed-pure"], "https://draupnirr.xyz/announce/x"),
+        ("met_row_whose_economy_was_removed", _UNWRITTEN, [_UNWRITTEN], None),
+    ],
+)
+def test_a_met_row_of_a_tracker_with_no_economy_is_unknown_never_free(
+    store: ConcreteAcquireStore, case: str, tracker: str, tags: list[str], url: str | None
+) -> None:
+    """Red: the row alone reads FREE (as origin/develop answered); its tracker's rules unwritten make it UNKNOWN."""
+    floors = {"min_seed_time_s": 0, "min_ratio": 0.0} if case.startswith("cross_seed") else {}
+    _oblige(store, "aaaa", tracker, rule=None, satisfied_at=_NOW - 5, **floors)  # type: ignore[arg-type]
+    providers = _providers(draupnirr=TrackerProviderConfig(enabled=True))
+    item = _client_torrent("aaaa", tags=tags, tracker_url=url)
+    resolver = _entry_tracker(providers)
+
+    assert obligation_state(store, "aaaa", added_on=item.added_on).state is ObligationState.FREE
+    assert resolver.rule_unknown(item) is True
+    reading = obligation_state(store, "aaaa", added_on=item.added_on, rule_unknown=resolver.rule_unknown(item))
+    assert reading.state is ObligationState.UNKNOWN
+    authority = DeleteAuthority(store=store, event_bus=EventBus(), entry_tracker=resolver)
+    assert authority.obligation_state(item) is ObligationState.UNKNOWN
+
+
+def test_a_met_row_of_a_tracker_with_an_economy_is_free(store: ConcreteAcquireStore) -> None:
+    """The control: a met row of a tracker whose economy is written reads FREE through the authority."""
+    _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", satisfied_at=_NOW - 5)
+    authority = DeleteAuthority(store=store, event_bus=EventBus(), entry_tracker=_entry_tracker(_providers()))
+
+    assert authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.FREE
+
+
+def test_an_authority_built_with_no_tracker_resolver_never_reads_free(store: ConcreteAcquireStore) -> None:
+    """Wired with no ``EntryTracker`` the tracker arm cannot be read: a met row reads UNKNOWN, never FREE."""
+    _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", satisfied_at=_NOW - 5)
+
+    authority = DeleteAuthority(store=store, event_bus=EventBus())
+
+    assert authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.UNKNOWN
+
+
+def test_the_composition_wires_the_tracker_resolver_into_the_delete_authority(store: ConcreteAcquireStore) -> None:
+    """``build_acquire_context`` hands the authority its resolver: a met row of a tracker with an economy moves.
+
+    Wired with nothing, the same torrent would read UNKNOWN (the test above) and every met torrent would be
+    copied.
+    """
+    from personalscraper.acquire._factory import build_acquire_context  # noqa: PLC0415 — the composition under test
+
+    _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", satisfied_at=_NOW - 5)
+    config = MagicMock()
+    config.tracker = TrackerConfig(providers=_providers())
+    with patch("personalscraper.acquire._factory.build_tracker_registry", return_value=MagicMock()):
+        ctx = build_acquire_context(config, MagicMock(), event_bus=EventBus(), cb_policy=MagicMock(), store=store)
+
+    assert ctx.delete_authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.FREE
+    assert ctx.delete_authority.obligation_state(_client_torrent("aaaa", tags=[_UNWRITTEN])) is ObligationState.UNKNOWN
+
+
+# -- the ingest copies what is unknown (d, and the tracker arm) on a real tree --------------------
+
+
+def _ingest_config(tmp_path: Path) -> MagicMock:
+    """The minimal config ``ingest_one`` reads (no ratio floor)."""
+    config = MagicMock()
+    config.staging_dirs = CANONICAL_STAGING_DIRS
+    config.paths.staging_dir = tmp_path
+    config.paths.data_dir = tmp_path / "data"
+    config.ingest.min_ratio = 0.0
+    config.ingest.force_copy = False
+    config.thresholds.min_free_space_staging_gb = 0
+    config.torrent.active_scope.return_value = None
+    return config
+
+
+def _ingest(tmp_path: Path, store: ConcreteAcquireStore, item: TorrentItem, providers: dict[str, TrackerProviderConfig]) -> Path:
+    """Ingest *item* (paused, not seeding) from a real download tree; return its source folder."""
+    source = tmp_path / "complete" / item.name
+    source.mkdir(parents=True)
+    (source / "movie.mkv").write_bytes(b"\x01" * 64)
+    client = MagicMock()
+    client.get_content_path.side_effect = lambda torrent: source
+    client.is_seeding.return_value = False
+    ingest_dir = tmp_path / "097-TEMP"
+    ingest_dir.mkdir()
+    authority = DeleteAuthority(store=store, event_bus=EventBus(), entry_tracker=_entry_tracker(providers))
+    ctx = IngestContext(
+        config=_ingest_config(tmp_path),
+        client=client,
+        tracker=IngestTracker(tmp_path / "data" / "ingested_torrents.json"),
+        event_bus=EventBus(),
+        scope=None,
+        ingest_dir=ingest_dir,
+        staging_dir=tmp_path,
+        dry_run=False,
+        seed_checker=authority,
+    )
+    outcome = ingest_one(item, ctx)
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+    assert (ingest_dir / item.name / "movie.mkv").read_bytes() == b"\x01" * 64
+    return source
+
+
+def test_a_paused_torrent_of_a_tracker_with_no_economy_and_no_row_is_copied(
+    tmp_path: Path, store: ConcreteAcquireStore
+) -> None:
+    """d, a pinning test: already COPIED at origin/develop (row 647 A1): no row is UNKNOWN; the payload stays."""
+    source = _ingest(tmp_path, store, _client_torrent("aaaa", tags=[_UNWRITTEN]), _providers())
+
+    assert (source / "movie.mkv").read_bytes() == b"\x01" * 64
+
+
+def test_a_paused_torrent_with_a_met_row_of_a_tracker_with_no_economy_is_copied(
+    tmp_path: Path, store: ConcreteAcquireStore
+) -> None:
+    """Red: a met row whose tracker has no economy: MOVED at origin/develop, COPIED now, payload byte for byte."""
+    _oblige(store, "aaaa", _UNWRITTEN, rule=None, satisfied_at=_NOW - 5)
+
+    source = _ingest(tmp_path, store, _client_torrent("aaaa", tags=[_UNWRITTEN]), _providers())
+
+    assert (source / "movie.mkv").read_bytes() == b"\x01" * 64
+
+
+def test_a_paused_torrent_with_a_met_row_of_a_tracker_with_an_economy_is_moved(
+    tmp_path: Path, store: ConcreteAcquireStore
+) -> None:
+    """The control: a met row of a tracker whose economy is written is FREE, so the paused torrent is moved."""
+    _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", satisfied_at=_NOW - 5)
+
+    source = _ingest(tmp_path, store, _client_torrent("aaaa", tags=[_TIME_OR_RATIO]), _providers())
+
+    assert not (source / "movie.mkv").exists()
+
+
+# -- f: the delete permit keeps the seeded payload of an 'unknown' row ----------------------------
+
+
+def test_the_permit_keeps_the_seeded_payload_of_an_unknown_cross_seed_row(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Red f: the cross-seed row's ``dispatched_path`` is the seeded payload itself; its rules unwritten: VETO.
+
+    At origin/develop the same row (floors 0 / 0.0) was ALLOWED at once by the wall-clock fallback.
+    """
+    payload = tmp_path / "downloads" / "Release.2001"
+    payload.mkdir(parents=True)
+    _oblige(store, "aaaa", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0, path=str(payload), cross_seed_of="ffff")
+
+    decision = DeleteAuthority(store=store, event_bus=EventBus()).may_delete(payload)
+
+    assert decision is not ALLOW
+    assert decision.owed_until is None  # type: ignore[union-attr]
+    assert "seeding rules not written" in decision.reason  # type: ignore[union-attr]
+
+
+def test_the_permit_is_unchanged_for_a_library_copy(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A grab row backfilled with its library folder, past its seed time: ALLOW, as before."""
+    folder = tmp_path / "library" / "Film (2001)"
+    folder.mkdir(parents=True)
+    _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", added_at=int(time.time()) - 100 * _HOUR, path=str(folder))
+
+    assert DeleteAuthority(store=store, event_bus=EventBus()).may_delete(folder) is ALLOW
+
+
+def test_a_cross_seed_row_written_before_the_rule_was_recorded_keeps_todays_permit(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """A stated case: the permit reads no configuration, so a NULL-rule cross-seed row at 0 / 0.0 is still ALLOWED.
+
+    Its torrent is UNKNOWN for the ingest and the purge (the tracker arm), which are the deleters of a
+    download-root payload; the permit is asked library folders.
+    """
+    payload = tmp_path / "downloads" / "Release.2001"
+    payload.mkdir(parents=True)
+    _oblige(
+        store,
+        "aaaa",
+        _UNWRITTEN,
+        rule=None,
+        min_seed_time_s=0,
+        min_ratio=0.0,
+        added_at=int(time.time()) - _HOUR,
+        path=str(payload),
+        cross_seed_of="ffff",
+    )
+
+    assert DeleteAuthority(store=store, event_bus=EventBus()).may_delete(payload) is ALLOW
+
+
+# -- migration 041 --------------------------------------------------------------------------------
+
+
+def _store_at_40(tmp_path: Path) -> Path:
+    """Build an ``acquire.db`` migrated to 40 holding one obligation row; return its path."""
+    scripts = tmp_path / "migrations-40"
+    scripts.mkdir()
+    for script in Path(store_module.__file__).parent.joinpath("migrations").glob("*.sql"):
+        if not script.name.startswith("041"):
+            shutil.copy(script, scripts / script.name)
+    db = tmp_path / "old" / "acquire.db"
+    db.parent.mkdir()
+    conn = sqlite3.connect(db)
+    apply_migrations(conn, scripts)
+    conn.execute(
+        "INSERT INTO seed_obligation (info_hash, source_tracker, min_seed_time_s, min_ratio, added_at, satisfied_at) "
+        "VALUES ('aaaa', 'tracker-either', 172800, 0.0, 1, 2)"
+    )
+    conn.commit()
+    conn.close()
+    return db
+
+
+def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Path) -> None:
+    """An existing store at 40 opens at 41: its rows keep their floors and ``satisfied_at``, rule NULL."""
+    db = _store_at_40(tmp_path)
+
+    store = build_acquire_store(AcquireConfig(db_path=db))
+    try:
+        rows = store.seed.list_unreleased()
+    finally:
+        store.close()
+
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 41
+        row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
+    finally:
+        conn.close()
+    assert row == (172800, 0.0, 2, None)
+    assert [r.seed_rule for r in rows] == [None]
+
+
+def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
+    """Reopening a store at 41 runs nothing: the column exists once, the row keeps its rule."""
+    db = tmp_path / "acquire.db"
+    first = build_acquire_store(AcquireConfig(db_path=db))
+    try:
+        _oblige(first, "aaaa", _TIME_ONLY, rule="time_only")
+    finally:
+        first.close()
+
+    second = build_acquire_store(AcquireConfig(db_path=db))
+    try:
+        assert [r.seed_rule for r in second.seed.list_unreleased()] == ["time_only"]
+    finally:
+        second.close()
+    conn = sqlite3.connect(db)
+    try:
+        columns = [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
+        assert columns.count("seed_rule") == 1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 41
+    finally:
+        conn.close()
+
+
+def test_a_migration_failing_midway_leaves_the_store_at_40(tmp_path: Path) -> None:
+    """041 failing (its column already there) is refused: the store is restored at 40, its row intact."""
+    db = _store_at_40(tmp_path)
+    conn = sqlite3.connect(db)
+    conn.execute("ALTER TABLE seed_obligation ADD COLUMN seed_rule TEXT")
+    conn.commit()
+    conn.close()
+
+    store = build_acquire_store(AcquireConfig(db_path=db))
+    with pytest.raises(AcquireMigrationError):
+        store.seed.list_unreleased()
+    store.close()
+
+    conn = sqlite3.connect(db)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 40
+        assert conn.execute("SELECT info_hash, min_ratio, satisfied_at FROM seed_obligation").fetchall() == [("aaaa", 0.0, 2)]
+    finally:
+        conn.close()
+
+
+def test_a_written_rule_survives_a_round_trip(store: ConcreteAcquireStore) -> None:
+    """Each rule a writer snapshots reads back as written."""
+    for info_hash, rule in (("aaaa", "time_or_ratio"), ("bbbb", "time_only"), ("cccc", "unknown")):
+        _oblige(store, info_hash, _TIME_ONLY, rule=rule)
+
+    rules = {row.info_hash: row.seed_rule for row in store.seed.list_unreleased()}
+
+    assert rules == {"aaaa": "time_or_ratio", "bbbb": "time_only", "cccc": "unknown"}

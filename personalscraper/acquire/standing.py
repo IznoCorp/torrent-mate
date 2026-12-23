@@ -75,13 +75,16 @@ class RatioStanding:
             economy: The tracker's economy block, or ``None`` when it declares none.
 
         Returns:
-            ``"under_floor"`` below ``min_ratio``; ``"under_target"`` from ``min_ratio`` up to
-            below ``target_ratio``; ``"comfortable"`` from ``target_ratio`` up; ``None`` when there
-            is no economy (no policy) or no observed ratio (no fact).
+            ``"under_floor"`` below the account's floor ``account_min_ratio``; ``"under_target"``
+            from it up to below ``target_ratio``; ``"comfortable"`` from ``target_ratio`` up; ``None``
+            when there is no economy (no policy) or no observed ratio (no fact). With no
+            ``account_min_ratio`` written there is no floor to be under: below ``target_ratio`` reads
+            ``"under_target"``. ``min_ratio`` is never read here: it is each obligation's per-torrent
+            floor, not the account's (rows 826, 832).
         """
         if economy is None or observed is None or math.isnan(observed):
             return None
-        if observed < economy.min_ratio:
+        if economy.account_min_ratio is not None and observed < economy.account_min_ratio:
             return "under_floor"
         if observed < economy.target_ratio:
             return "under_target"

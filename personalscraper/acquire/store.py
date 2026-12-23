@@ -92,6 +92,7 @@ from personalscraper.acquire.domain import (
     ReleasedBy,
     SatisfiedBy,
     SeedObligation,
+    SeedRuleName,
 )
 from personalscraper.acquire.errors import (
     AcquireCorruptError,
@@ -951,8 +952,8 @@ class _SeedSubStore:
                 INSERT INTO seed_obligation
                   (info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, cross_seed_of)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   satisfied_at, breached_at, released_at, absent_since, cross_seed_of, seed_rule)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     obligation.info_hash,
@@ -966,6 +967,7 @@ class _SeedSubStore:
                     obligation.released_at,
                     obligation.absent_since,
                     obligation.cross_seed_of,
+                    obligation.seed_rule,
                 ),
             )
             row_id = cur.lastrowid
@@ -990,7 +992,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             LIMIT 1
@@ -1016,7 +1018,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL AND satisfied_at IS NULL
             ORDER BY id
@@ -1043,7 +1045,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NOT NULL
             ORDER BY released_at DESC, id DESC
@@ -1114,7 +1116,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE dispatched_path = ?
               AND satisfied_at IS NULL
@@ -1151,7 +1153,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE (dispatched_path = ? OR dispatched_path LIKE ? ESCAPE '\\')
               AND released_at IS NULL
@@ -1171,7 +1173,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE satisfied_at IS NULL AND released_at IS NULL
             ORDER BY id
@@ -1193,7 +1195,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
             WHERE released_at IS NULL
             ORDER BY id
@@ -1214,7 +1216,7 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since,
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
                    cross_seed_of, satisfied_by, released_by, breach_seen_at,
                    observed_ratio, observed_seed_time_s
             FROM seed_obligation
@@ -1247,6 +1249,29 @@ class _SeedSubStore:
                 (satisfied_at, by, obligation_id),
             )
             return cur.rowcount
+
+    def adopt_rule(self, obligation_id: int, seed_rule: SeedRuleName, min_seed_time_s: int, min_ratio: float) -> bool:
+        """Write a tracker's rule and floors on an ``unknown`` row, once its rules are written (migration 041).
+
+        Guarded so only an open, unmet ``unknown`` row is rewritten: a row's rule and floors, once
+        known, are never rewritten.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            seed_rule: The rule the tracker's economy now says.
+            min_seed_time_s: The tracker's seed-time floor.
+            min_ratio: The tracker's per-torrent ratio floor.
+
+        Returns:
+            ``True`` when the row was rewritten by this call.
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET seed_rule = ?, min_seed_time_s = ?, min_ratio = ? "
+                "WHERE id = ? AND seed_rule = 'unknown' AND satisfied_at IS NULL AND released_at IS NULL",
+                (seed_rule, min_seed_time_s, min_ratio, obligation_id),
+            )
+            return cur.rowcount == 1
 
     def mark_absent(self, obligation_id: int, seen_at: int) -> int:
         """Record the first pass that did not find the torrent in the client.
@@ -1434,7 +1459,7 @@ class _SeedSubStore:
                   AND breached_at IS NULL
                 RETURNING id, info_hash, source_tracker, dispatched_path,
                           min_seed_time_s, min_ratio, added_at,
-                          satisfied_at, breached_at, released_at, absent_since
+                          satisfied_at, breached_at, released_at, absent_since, seed_rule
                 """,
                 (breached_at, path_str, like_pattern),
             ).fetchall()

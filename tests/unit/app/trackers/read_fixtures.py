@@ -14,6 +14,7 @@ from personalscraper.acquire.domain import (
     CrossSeedPublicationState,
     FollowedSeries,
     SeedObligation,
+    SeedRuleName,
     WantedItem,
 )
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -343,6 +344,7 @@ class Stores:
         min_ratio: float = 1.0,
         dispatched_path: str | None = None,
         cross_seed_of: str | None = None,
+        seed_rule: SeedRuleName | None = None,
     ) -> int:
         """Add a seed obligation.
 
@@ -354,6 +356,7 @@ class Stores:
             min_ratio: The ratio floor.
             dispatched_path: Where the files went.
             cross_seed_of: The origin's hash of a cross-seed copy.
+            seed_rule: The rule it was written under; ``None`` for a row written before migration 041.
 
         Returns:
             The obligation's id.
@@ -367,6 +370,7 @@ class Stores:
                 added_at=added_at,
                 dispatched_path=dispatched_path,
                 cross_seed_of=cross_seed_of,
+                seed_rule=seed_rule,
             )
         )
 

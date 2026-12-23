@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
+from personalscraper.acquire.obligations import written_rule
 from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.entry_tracker import EntryTracker
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
@@ -81,7 +83,9 @@ class FilesReading:
     unreadable: bool = False
 
 
-def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: datetime | None) -> FilesReading:
+def obligation_state(
+    store: AcquireStore | None, info_hash: str, *, added_on: datetime | None, rule_unknown: bool = False
+) -> FilesReading:
     """Read what is known of the seed *info_hash*'s files owe: THE one predicate (audit A1).
 
     Ingest's copy-or-move, the sandbox purge and the reswitch all decide on it. FREE only on a
@@ -93,12 +97,17 @@ def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: da
     leaves none), a row released before the torrent was added (an earlier life of the same hash,
     [d95a32] point 5), a released row with no add time to tell the life by, an absent store, a
     lookup that failed. The economy model cannot declare « nothing owed » today, so a tracker's
-    configuration never frees a torrent with no row.
+    configuration never frees a torrent with no row. The tracker arm (rows 832, 647): a torrent whose
+    tracker declares no economy block is UNKNOWN where its row alone would read FREE (a cross-seed's
+    row met on its 0/0.0 floors, a row met before its tracker's economy was removed) — its rules are
+    not written, so nothing is known to be owed or not.
 
     Args:
         store: The acquire store, or ``None`` when there is none.
         info_hash: The torrent's info hash, as the caller's store rows carry it.
         added_on: When the client added the torrent, ``None`` when it does not say.
+        rule_unknown: Whether the torrent's tracker declares no economy
+            (:meth:`~personalscraper.acquire.entry_tracker.EntryTracker.rule_unknown`).
 
     Returns:
         The reading; its ``obligation`` is the row it was read from.
@@ -132,6 +141,8 @@ def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: da
     if obligation is None:
         return FilesReading(ObligationState.UNKNOWN)
     if active is None and not _released_in_this_life(obligation, added_on):
+        return FilesReading(ObligationState.UNKNOWN, obligation=obligation)
+    if rule_unknown:
         return FilesReading(ObligationState.UNKNOWN, obligation=obligation)
     return FilesReading(ObligationState.FREE, obligation=obligation)
 
@@ -180,6 +191,7 @@ class DeleteAuthority:
         scope: ClientScope | None = None,
         *,
         event_bus: EventBus,
+        entry_tracker: EntryTracker | None = None,
     ) -> None:
         """Initialise with the acquire store, torrent client, and economy map.
 
@@ -194,8 +206,12 @@ class DeleteAuthority:
                 then correlates only the torrents of its category; ``None`` =
                 the whole client.
             event_bus: The bus ``SeedObligationRecorded`` and ``SeedObligationBreached`` are emitted on.
+            entry_tracker: The resolver of a torrent's tracker, for the tracker arm of
+                :meth:`obligation_state`; ``None`` cannot read that arm, so :meth:`obligation_state`
+                never answers FREE (a met or released row reads UNKNOWN: the ingest copies).
         """
         self._store = store
+        self._entry_tracker = entry_tracker
         self._torrent_client = torrent_client
         self._economy = economy
         self._scope = scope
@@ -217,7 +233,10 @@ class DeleteAuthority:
         Returns:
             OWED, FREE or UNKNOWN.
         """
-        return obligation_state(self._store, torrent.hash, added_on=torrent.added_on).state
+        # Built with no resolver, the tracker arm cannot be read: what the row alone would free is
+        # UNKNOWN (copied), never FREE.
+        rule_unknown = self._entry_tracker is None or self._entry_tracker.rule_unknown(torrent)
+        return obligation_state(self._store, torrent.hash, added_on=torrent.added_on, rule_unknown=rule_unknown).state
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult persisted seed obligations before permitting a deletion.
@@ -583,6 +602,7 @@ class DeleteAuthority:
                         min_ratio=economy.min_ratio,
                         added_at=int(time.time()),
                         dispatched_path=str(dispatched_dest),
+                        seed_rule=written_rule(economy),
                     )
                 )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
@@ -662,6 +682,7 @@ class DeleteAuthority:
                     min_ratio=economy.min_ratio,
                     added_at=int(time.time()),
                     dispatched_path=None,
+                    seed_rule=written_rule(economy),
                 )
             )
         except Exception as exc:  # noqa: BLE001 — fail-soft: the sweep must survive
@@ -754,7 +775,8 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
     dispatched_path still exists on disk (the path-exists guard makes stale
     obligations inert). An obligation the sweep marked met (``satisfied_at`` set, by seed time or
     by ratio) is met; one it has not judged yet falls back to the wall-clock seed-time floor,
-    ``added_at + min_seed_time_s`` (K5 O-13). The veto names
+    ``added_at + min_seed_time_s`` (K5 O-13). A row whose rule is ``unknown`` (its tracker's rules
+    not written, migration 041) is unmet whatever its floors: it vetoes with no ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
     any of them is met (``added_at + min_seed_time_s``).
 
@@ -784,6 +806,11 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
             )
             continue
 
+        # A row whose tracker's rules are not written (``seed_rule`` 'unknown': a cross-seed's, whose
+        # dispatched_path is the seeded payload itself) is met by nothing: it keeps its files.
+        if obligation.seed_rule == "unknown":
+            unmet.append(obligation)
+            continue
         # The sweep's judgement first (K5 O-13): it reads the torrent's own seed time AND ratio, so a
         # row it marked met is met whichever rule it met, before the wall-clock floor.
         if obligation.satisfied_at is not None:
@@ -797,6 +824,20 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
         return ALLOW
 
     # Positively-known unmet obligation → VETO.
+    unknown = [one for one in unmet if one.seed_rule == "unknown"]
+    if unknown:
+        first = unknown[0]
+        log.warning(
+            "acquire.delete_authority.veto_rules_not_written",
+            path=str(path),
+            info_hash=first.info_hash,
+            source_tracker=first.source_tracker,
+        )
+        # Owed until its tracker's rules are written: no instant can be named.
+        return veto(
+            f"seeding rules not written: tracker={first.source_tracker} info_hash={first.info_hash[:8]}...",
+            owed_until=None,
+        )
     first = unmet[0]
     seed_time_elapsed = now - first.added_at
     reason = (
@@ -875,6 +916,7 @@ def build_delete_authority(
     scope: ClientScope | None = None,
     *,
     event_bus: EventBus,
+    entry_tracker: EntryTracker | None = None,
 ) -> DeleteAuthority:
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
@@ -885,12 +927,18 @@ def build_delete_authority(
         economy: Tracker-name → TrackerEconomyConfig map, or None.
         scope: The instance's scope in a shared client, or None for the whole client.
         event_bus: The bus a breach is announced on.
+        entry_tracker: The resolver of a torrent's tracker (the tracker arm of ``obligation_state``).
 
     Returns:
         A DeleteAuthority ready for injection into dispatch/maintenance.
     """
     return DeleteAuthority(
-        store=store, torrent_client=torrent_client, economy=economy, scope=scope, event_bus=event_bus
+        store=store,
+        torrent_client=torrent_client,
+        economy=economy,
+        scope=scope,
+        event_bus=event_bus,
+        entry_tracker=entry_tracker,
     )
 
 

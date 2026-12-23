@@ -24,7 +24,6 @@ from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.acquire.preprod_purge import (
     PurgeDecision,
     PurgeVerdict,
-    _purgeable_without_obligation,
     purge_preprod_downloads,
 )
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -348,34 +347,54 @@ def test_torrent_without_obligation_is_kept_unknown(
     assert run.journal == []
 
 
-def test_a_tracker_without_economy_is_not_purgeable_without_obligation() -> None:
-    """The one predicate reads O-3 B: no tracker, with or without an economy block, waives the obligation."""
-    economy = TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)
-    assert _purgeable_without_obligation(None) is False
-    assert _purgeable_without_obligation(TrackerProviderConfig(enabled=True)) is False
-    assert _purgeable_without_obligation(TrackerProviderConfig(enabled=True, economy=economy)) is False
-
-
-def test_the_predicate_is_the_one_switch_for_a_torrent_without_obligation(
-    roots: Roots,
-    mounted: None,
-    staging: Callable[[], None],
-    store: ConcreteAcquireStore,
-    run: Run,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_met_row_of_a_tracker_without_economy_is_kept_unknown(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
 ) -> None:
-    """Were the predicate to read O-3 A, a completed draupnirr torrent would be purged with no row to release."""
+    """Red (rows 832, 647): a MET row whose tracker declares no economy is kept, through the shared predicate.
+
+    Replaces the two tests of ``_purgeable_without_obligation`` (removed: the purge reads « unknown » from
+    ``obligation_state`` alone). At origin/develop this torrent was PURGED with its files: its row alone read
+    FREE (an economy removed since the row was met, or a cross-seed's row met on its 0 / 0.0 floors).
+    """
     config = _config(roots)
-    monkeypatch.setattr(
-        preprod_purge, "_purgeable_without_obligation", lambda cfg: cfg is not None and cfg.economy is None
+    oid = store.seed.add(
+        SeedObligation(
+            info_hash="aaaa",
+            source_tracker="draupnirr",
+            min_seed_time_s=0,
+            min_ratio=0.0,
+            added_at=_NOW - 400_000,
+            satisfied_at=_NOW - 10,
+        )
     )
-    item = _item(roots, "aaaa", tags=["draupnirr", "tm-preprod", SEED_PURE])
-    client = FakeClient([item, _item(roots, "bbbb")])
+    client = FakeClient([_item(roots, "aaaa", tags=["draupnirr", "tm-preprod", SEED_PURE])])
     staging()
     decisions = run(store, client, config)
-    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.PURGED, "bbbb": PurgeVerdict.KEPT_UNKNOWN}
-    assert client.deleted == [("aaaa", True)]
-    assert run.journal == [item.content_path]
+    assert decisions == [PurgeDecision("aaaa", "Release.aaaa", PurgeVerdict.KEPT_UNKNOWN, oid)]
+    assert client.deleted == []
+    assert _released_at(store, oid) is None
+    assert run.journal == []
+
+
+def test_a_seed_time_only_row_met_by_nothing_yet_is_kept_unmet(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Red c: a seed-time-only row at 10 h of 48 h, whatever the ratio, is unmet: the purge keeps it."""
+    config = _config(roots)
+    oid = store.seed.add(
+        SeedObligation(
+            info_hash="aaaa",
+            source_tracker="c411",
+            min_seed_time_s=172_800,
+            min_ratio=1.0,
+            added_at=_NOW - 36_000,
+            seed_rule="time_only",
+        )
+    )
+    staging()
+    decisions = run(store, FakeClient([_item(roots, "aaaa")]), config)
+    assert decisions[0].verdict is PurgeVerdict.KEPT_UNMET
+    assert _released_at(store, oid) is None
 
 
 def test_unreadable_store_keeps_the_torrent(

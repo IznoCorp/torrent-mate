@@ -9,6 +9,7 @@ import pytest
 
 from personalscraper.acquire.domain import TrackerObservation
 from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation, ObligationsRead
+from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import UNSCOPED_TORRENT_CONFIG
 from tests.unit.app.trackers.read_fixtures import (
@@ -17,11 +18,18 @@ from tests.unit.app.trackers.read_fixtures import (
     HASH_C,
     HASH_D,
     NOW,
+    FLOOR_S,
     FakeClient,
     Session,
     Stores,
     entry,
 )
+
+#: c411 meets by seed time or ratio; ``tracker-time`` (invented) by seed time only.
+_ECONOMIES = {
+    "c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=FLOOR_S),
+    "tracker-time": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=FLOOR_S, seed_time_only=True),
+}
 
 
 @pytest.fixture
@@ -50,7 +58,7 @@ def _read(stores: Stores) -> dict[str, Obligation]:
     Returns:
         Hash to obligation.
     """
-    return {row.info_hash: row for row in ObligationsRead(stores.open).read()}
+    return {row.info_hash: row for row in ObligationsRead(stores.open, economies=_ECONOMIES).read()}
 
 
 def test_every_obligation_newest_first(stores: Stores) -> None:
@@ -60,7 +68,7 @@ def test_every_obligation_newest_first(stores: Stores) -> None:
     stores.obligation(HASH_C, added_at=NOW - 200)
     stores.seeding.seed.release(newest, NOW, "removedHere")
 
-    rows = ObligationsRead(stores.open).read()
+    rows = ObligationsRead(stores.open, economies=_ECONOMIES).read()
 
     assert [row.info_hash for row in rows] == [HASH_B, HASH_C, HASH_A]
 
@@ -162,9 +170,30 @@ def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores
 
     rows = {
         row.info_hash: row
-        for row in ObligationsRead(stores.open, torrent=UNSCOPED_TORRENT_CONFIG, session=Session(client)).read()
+        for row in ObligationsRead(stores.open, economies=_ECONOMIES, torrent=UNSCOPED_TORRENT_CONFIG, session=Session(client)).read()
     }
 
     assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(
         info_hash=HASH_D, title="Origin.Show.S01E02.1080p-GRP", media=None
     )
+
+
+def test_a_row_no_ratio_meets_says_so_through_the_sweeps_own_resolver(stores: Stores) -> None:
+    """``seedTimeOnly``: false for a time-or-ratio row; true for a time-only, an unknown, and a NULL row of a
+    tracker whose economy now says seed time only. ``requiredRatio`` is still served (a required number) and
+    frees nothing on those rows.
+    """
+    stores.obligation(HASH_A, seed_rule="time_or_ratio")
+    stores.obligation(HASH_B, "tracker-time")
+    stores.obligation(HASH_C, "tracker-bare", seed_rule="unknown")
+    stores.obligation(HASH_D, "tracker-time", seed_rule="time_only")
+
+    rows = _read(stores)
+
+    assert {h: rows[h].seed_time_only for h in (HASH_A, HASH_B, HASH_C, HASH_D)} == {
+        HASH_A: False,
+        HASH_B: True,
+        HASH_C: True,
+        HASH_D: True,
+    }
+    assert rows[HASH_B].required_ratio == 1.1

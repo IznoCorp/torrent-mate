@@ -26,6 +26,7 @@ import time
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -34,10 +35,12 @@ import pytest
 from personalscraper.acquire import delete_authority
 from personalscraper.acquire.delete_authority import StrictDeletePermit, build_delete_authority, obligation_state
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, ObligationState, ObligationsUnreadable
 from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
@@ -825,6 +828,13 @@ def _completed(info_hash: str, added_on: datetime | None) -> TorrentItem:
     )
 
 
+def _c411_resolver() -> EntryTracker:
+    """The tracker resolver of a configuration where c411 declares its economy."""
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time="72h")
+    providers = {"c411": TrackerProviderConfig(enabled=True, economy=economy)}
+    return EntryTracker(SimpleNamespace(tracker=TrackerConfig(providers=providers)))  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize("met_first", [True, False])
 def test_any_unmet_active_row_owes(store: ConcreteAcquireStore, met_first: bool) -> None:
     """Auditor 8: two active rows for one hash, one met and one unmet, in either insertion order: OWED."""
@@ -855,7 +865,8 @@ def test_a_released_row_frees_only_the_life_it_was_released_in(
     """
     row_id = store.seed.add(_obligation(dispatched_path=None, info_hash="hashBack", added_at=1_799_000_000))
     store.seed.release(row_id, 1_800_000_100, "removedHere")
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    # Wired as the composition wires it: with no tracker resolver nothing reads FREE (rows 832, 647).
+    auth = build_delete_authority(store=store, event_bus=EventBus(), entry_tracker=_c411_resolver())
     torrent = _completed("hashBack", datetime.fromtimestamp(added_on) if added_on is not None else None)
 
     assert auth.obligation_state(torrent) is state
