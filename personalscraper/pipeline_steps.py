@@ -143,6 +143,7 @@ class SortStep:
             event_bus=ctx.app.event_bus,
             torrent_client=torrent_client,
             provenance=provenance,
+            destruction=ctx.app.destruction,
         )
 
 

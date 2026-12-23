@@ -67,6 +67,10 @@ REPLACE_NEW_PREFIX = ".tmp_replace_new_"
 REPLACE_OLD_PREFIX = ".tmp_replace_old_"
 #: Prefix of the copy-stage temp directory created during ingest transfers.
 INGEST_TMP_PREFIX = ".ingest_tmp_"
+#: Suffix of the folder the sorter parks a staged film in while it replaces it
+#: (``<Title (Year)>.old.tmp``, beside the film). A kill between the move and the removal leaves
+#: the old film only there: the sweep puts it back when its place is free, else leaves and reports it.
+REPLACE_BACKUP_SUFFIX = ".old.tmp"
 #: Name of the merge-backup snapshot directory left inside a media folder.
 MERGE_BACKUP_NAME = ".merge_backup"
 #: A qBittorrent auth-lockout file is considered stale after this age (seconds).
@@ -95,6 +99,8 @@ class Shape(Enum):
     MEDIA_DIR = "media_dir"
     #: The marker is a subdirectory inside each media dir (``<media>/<marker>``).
     MEDIA_SUBDIR = "media_subdir"
+    #: The marker ends the name of a media directory (``<category>/<media><marker>``): a parked original.
+    MEDIA_DIR_SUFFIX = "media_dir_suffix"
     #: The marker names a directory directly under the root (``<root>/<marker>*``).
     TOP_LEVEL_DIR = "top_level_dir"
     #: The root itself is a stale file removed once past its age threshold.
@@ -136,6 +142,7 @@ ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
     OrphanArtifact(DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.TOP_LEVEL_DIR),
     OrphanArtifact(LEGACY_DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR),
     OrphanArtifact(MERGE_BACKUP_NAME, RootKind.MEDIA_TREE, Shape.MEDIA_SUBDIR),
+    OrphanArtifact(REPLACE_BACKUP_SUFFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR_SUFFIX),
     OrphanArtifact(INGEST_TMP_PREFIX, RootKind.INGEST_DIR, Shape.TOP_LEVEL_DIR),
     OrphanArtifact("", RootKind.LOCKOUT_FILE, Shape.STALE_FILE),
 )
@@ -382,6 +389,51 @@ def _recover_merge_backup(
     return 1
 
 
+def _recover_replace_backup(
+    backup: Path, suffix: str, root: SweepRoot, *, dry_run: bool, destruction: DestructionPort | None = None
+) -> int:
+    """Give a parked staged film (``<media>.old.tmp``) back to its place; never delete it.
+
+    The sorter parks the film it replaces beside it. After a kill the parked film may be the only copy.
+    When its place is free it is renamed back; when the place is taken (the new film landed, or
+    something else did) it is left and reported (``old_tmp_left``): which of the two to keep is for a hand.
+
+    Args:
+        backup: The parked film folder, ``<category>/<media><suffix>``.
+        suffix: The parking suffix.
+        root: The owning sweep root (supplies the dry-run policy).
+        dry_run: Whether the sweep is in dry-run mode.
+        destruction: The destructive journal (one move row for a restore), or ``None``.
+
+    Returns:
+        1 when the film was put back (or counted in dry-run REPORT mode); 0 otherwise.
+    """
+    original = backup.with_name(backup.name.removesuffix(suffix))
+    try:
+        taken = original.exists() or original.is_symlink()
+    except OSError as exc:
+        log.error("old_tmp_left", path=str(backup), reason="its place cannot be read", error=str(exc))
+        return 0
+    if taken:
+        # Reported, never removed: this may be the only copy of the film the sort replaced.
+        log.error("old_tmp_left", path=str(backup), reason="its place is taken")
+        return 0
+    if dry_run:
+        if root.dry_run is DryRunPolicy.SKIP:
+            return 0
+        log.info("orphan_would_restore", path=str(backup), kind="old_tmp")
+        return 1
+    try:
+        backup.rename(original)
+    except OSError as exc:
+        log.error("old_tmp_left", path=str(backup), reason="it cannot be put back", error=str(exc))
+        return 0
+    log.warning("old_tmp_restored", path=str(original))
+    if destruction is not None:
+        destruction.record(op=OP_MOVE, path=backup, actor=JOURNAL_ACTOR, detail=f"{backup} -> {original}")
+    return 1
+
+
 def _staged_media_names(staging: Path) -> frozenset[str]:
     """Name the media folders sitting in a staging tree, ``<staging>/<category>/<name>``.
 
@@ -459,6 +511,8 @@ def _sweep_media_tree(
                     subdir = media / rule.marker
                     if subdir.exists():
                         count += _recover_merge_backup(media, subdir, root, dry_run=dry_run, destruction=destruction)
+                elif rule.shape is Shape.MEDIA_DIR_SUFFIX and media.name.endswith(rule.marker):
+                    count += _recover_replace_backup(media, rule.marker, root, dry_run=dry_run, destruction=destruction)
     return count
 
 
@@ -533,6 +587,7 @@ __all__ = [
     "LEGACY_DISPATCH_TMP_PREFIX",
     "LOCKOUT_STALE_AGE_S",
     "MERGE_BACKUP_NAME",
+    "REPLACE_BACKUP_SUFFIX",
     "REPLACE_NEW_PREFIX",
     "REPLACE_OLD_PREFIX",
     "DryRunPolicy",

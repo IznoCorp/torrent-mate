@@ -15,8 +15,12 @@ from types import MappingProxyType
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import folder_name
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.dispatch._identity import replace_identity_conflict
+from personalscraper.dispatch.crash_recovery import REPLACE_BACKUP_SUFFIX
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
 from personalscraper.pipeline_events import ItemProgressed
@@ -34,6 +38,9 @@ log = get_logger("sorter")
 
 #: The types the name markers decide between, the only ones a grab's kind may correct.
 _VIDEO_TYPES = frozenset({FileType.MOVIE, FileType.TVSHOW})
+
+#: The actor of the sort's destructive journal rows.
+_JOURNAL_ACTOR = "sort"
 
 #: The message of a move its ``admit`` refused: the destination is not the one the caller holds.
 DESTINATION_REFUSED = "destination refused: not the folder held"
@@ -73,19 +80,30 @@ class Sorter:
         cleaner: NameCleaner instance for filename parsing.
         dry_run: If True, log actions without moving files.
         config: Loaded Config for staging_dirs and path resolution.
+        destruction: The destructive journal a replace's removal of the old staged film is traced in.
     """
 
-    def __init__(self, config: Config, cleaner: NameCleaner | None = None, dry_run: bool = False) -> None:
+    def __init__(
+        self,
+        config: Config,
+        cleaner: NameCleaner | None = None,
+        dry_run: bool = False,
+        *,
+        destruction: DestructionPort | None = None,
+    ) -> None:
         """Initialize the sorter.
 
         Args:
             config: Loaded Config instance (required) for staging_dirs lookup.
             cleaner: NameCleaner instance. Created if not provided.
             dry_run: If True, simulate moves without actually moving.
+            destruction: The destructive journal: a replace's removal of the old film is recorded intent
+                first, then closed. ``None`` records nothing.
         """
         self.config = config
         self.cleaner = cleaner or NameCleaner()
         self.dry_run = dry_run
+        self._destruction = destruction
 
     def process(
         self,
@@ -281,6 +299,59 @@ class Sorter:
                 error_class=type(exc).__name__,
             )
 
+    def _replace(self, item: Path, dest_path: Path) -> None:
+        """Replace the staged film at *dest_path* by *item*, crash-safe: park the old, move the new, remove the old.
+
+        The old film is parked beside it as ``<name>.old.tmp`` (:data:`REPLACE_BACKUP_SUFFIX`). A move that
+        fails puts it back when its place is free; when the move left a partial folder there, the old film
+        stays parked and the crash-recovery sweep reports it, so neither copy is ever deleted. The
+        removal of the parked film runs after the move succeeded, and its failure leaves it parked: the
+        film is in place, the sort is done.
+
+        Args:
+            item: The proven-identical folder to move into place.
+            dest_path: The staged film folder it replaces.
+
+        Raises:
+            OSError: The old film could not be parked, or the move failed (the old film is then back in
+                place, or left parked beside a partial destination).
+        """
+        backup = dest_path.parent / f"{dest_path.name}{REPLACE_BACKUP_SUFFIX}"
+        os.rename(dest_path, backup)
+        try:
+            shutil.move(str(item), str(dest_path))
+        except OSError:
+            if not dest_path.exists():
+                os.rename(backup, dest_path)
+            else:
+                log.error("sort_replace_backup_left", backup=str(backup), dest=str(dest_path))
+            raise
+        self._remove_backup(backup, dest_path.name)
+
+    def _remove_backup(self, backup: Path, name: str) -> None:
+        """Remove the parked old film once the new one is in place, journaled intent first.
+
+        Args:
+            backup: The parked old film.
+            name: The film folder's name, for the journal.
+        """
+        detail = f"replaced staged film {name}"
+        if self._destruction is not None:
+            self._destruction.record(op=OP_DELETE, path=backup, actor=_JOURNAL_ACTOR, detail=f"{INTENT_PREFIX}{detail}")
+        try:
+            shutil.rmtree(backup)
+        except OSError as exc:
+            # The new film is in place: the sort succeeded. What is left of the old one is reported
+            # by the next crash-recovery sweep (``old_tmp_left``).
+            log.error("sort_replace_backup_removal_failed", backup=str(backup), error=str(exc))
+            if self._destruction is not None:
+                self._destruction.record(
+                    op=OP_DELETE, path=backup, actor=_JOURNAL_ACTOR, detail=f"{FAILED_PREFIX}{detail}"
+                )
+            return
+        if self._destruction is not None:
+            self._destruction.record(op=OP_DELETE, path=backup, actor=_JOURNAL_ACTOR, detail=detail)
+
     def _place_item(
         self, item: Path, dest_root: Path, file_type: FileType, *, admit: Callable[[Path], bool] | None = None
     ) -> SortResult:
@@ -353,6 +424,25 @@ class Sorter:
                 code=StepReasonCode.SORT_ALREADY_EXISTS,
             )
 
+        if is_movie_dir_replace:
+            # A staged film may be the only copy of a download: it is replaced only when both folders'
+            # provider ids are read and equal, the dispatch guard's own readers (§7), never on a name.
+            unproven = replace_identity_conflict(item, dest_path)
+            if unproven is not None:
+                log.warning("sort_replace_refused", source=str(item), dest=str(dest_path), reason=unproven)
+                return SortResult(
+                    source=item,
+                    destination=dest_path,
+                    media_type=file_type.value,
+                    title=title,
+                    year=year,
+                    season=season,
+                    episode=episode,
+                    status="skipped",
+                    message=f"Already exists at destination: {unproven}",
+                    code=StepReasonCode.SORT_ALREADY_EXISTS,
+                )
+
         if self.dry_run:
             action = "replace" if is_movie_dir_replace else "move"
             log.info("sort_dry_run", action=action, source=str(item), dest=str(dest_path))
@@ -373,16 +463,7 @@ class Sorter:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
 
         if is_movie_dir_replace:
-            # Crash-safe replace: backup old, move new, cleanup
-            backup = dest_path.parent / f"{dest_path.name}.old.tmp"
-            try:
-                os.rename(dest_path, backup)
-                shutil.move(str(item), str(dest_path))
-                shutil.rmtree(backup)
-            except OSError:
-                if backup.exists() and not dest_path.exists():
-                    os.rename(backup, dest_path)
-                raise
+            self._replace(item, dest_path)
         else:
             shutil.move(str(item), str(dest_path))
 

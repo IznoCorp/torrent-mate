@@ -33,6 +33,7 @@ from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.sorter import Sorter
 
 if TYPE_CHECKING:
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 
@@ -116,6 +117,7 @@ def run_sort(
     event_bus: EventBus,
     torrent_client: "TorrentLister | None" = None,
     provenance: "StagingProvenanceWriter | None" = None,
+    destruction: "DestructionPort | None" = None,
 ) -> StepReport:
     """Sort all items from the ingest directory into type subdirectories.
 
@@ -151,6 +153,8 @@ def run_sort(
             category dir, so the scrape can resolve identity by path (#30).
             Best-effort + no-op for an untracked (manual/direct) item; ``None`` ⇒
             neither read nor recorded.
+        destruction: The destructive journal the removal of a replaced staged film is traced in
+            (``None`` records nothing).
 
     Returns:
         StepReport with counts and per-item details.
@@ -169,7 +173,7 @@ def run_sort(
         return StepReport(name="sort")
 
     cleaner = NameCleaner()
-    sorter = Sorter(config=config, cleaner=cleaner, dry_run=dry_run)
+    sorter = Sorter(config=config, cleaner=cleaner, dry_run=dry_run, destruction=destruction)
 
     # Seed-pure sort guard (opt-in): genuinely exclude the completed torrents the
     # triage leaves alone from the sort. Guarded by config.sort.verify_seed_pure and the
@@ -268,6 +272,7 @@ def sort_one(
     event_bus: EventBus,
     provenance: "StagingProvenanceWriter | None" = None,
     admit: Callable[[Path], bool] | None = None,
+    destruction: "DestructionPort | None" = None,
 ) -> SortResult:
     """Sort one item out of the ingest directory: the sort step's kernel for a tunnel.
 
@@ -283,6 +288,7 @@ def sort_one(
         event_bus: The bus the item's events go to.
         provenance: Optional advisory provenance writer, kept on the item's live folder.
         admit: Judges the destination before anything moves (:meth:`Sorter.sort_item`).
+        destruction: The destructive journal a replaced staged film's removal is traced in, or ``None``.
 
     Returns:
         The item's sort result; a ``moved`` one's media folder is
@@ -296,7 +302,7 @@ def sort_one(
     ingest_dir = staging_path(config, find_ingest_dir(config))
     # Sandbox guard (a no-op in prod): a tunnel bypasses run_sort's, so the kernel judges its item.
     assert_all_within_sandbox(config, staging_dir, item)
-    sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
+    sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run, destruction=destruction)
     event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
     # The kind the item's grab recorded types it before its name does, as ``run_sort`` does for a batch.
     known_type = provenance_type_hint(provenance)(item) if provenance is not None else None

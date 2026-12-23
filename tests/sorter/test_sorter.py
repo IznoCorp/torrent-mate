@@ -37,6 +37,15 @@ def staging(config, tmp_path):
     return staging_root
 
 
+def _same_film_nfos(*folders) -> None:
+    """Give each folder an NFO naming the same TMDB id: the identity a replace of a staged film needs."""
+    for folder in folders:
+        (folder / "movie.nfo").write_text(
+            '<movie><title>Movie Title</title><uniqueid type="tmdb" default="true">603</uniqueid></movie>',
+            encoding="utf-8",
+        )
+
+
 # --- process() ---
 
 
@@ -283,6 +292,7 @@ class TestEdgeBranches:
         existing_dest = movies_root / cleaned_folder
         existing_dest.mkdir()
         (existing_dest / "old.mkv").write_text("OLD")
+        _same_film_nfos(src, existing_dest)
 
         sorter = Sorter(config=config, dry_run=False)
         result = sorter.sort_item(src, staging)
@@ -307,6 +317,7 @@ class TestEdgeBranches:
         existing_dest = movies_root / cleaned_folder
         existing_dest.mkdir()
         (existing_dest / "keep.mkv").write_text("OLD")
+        _same_film_nfos(src, existing_dest)
 
         import personalscraper.sorter.sorter as sorter_mod
 
@@ -336,6 +347,7 @@ class TestEdgeBranches:
         existing_dest = movies_root / cleaned_folder
         existing_dest.mkdir()
         (existing_dest / "keep.mkv").write_text("OLD")
+        _same_film_nfos(src, existing_dest)
 
         import personalscraper.sorter.sorter as sorter_mod
 
