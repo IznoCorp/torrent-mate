@@ -26,7 +26,7 @@ scope) and the Plex server (each with its own sections).
 | Secrets file | `~/.torrentmate/.env-prod` | `~/.torrentmate/.env-staging` | its own |
 | Web | `torrentmate-app`, port 8710 | `torrentmate-web-staging`, port 8711 | `web`, default port 8713 |
 | Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | none by default; `personalscraper supervise` by hand when a session needs one |
-| Moves | by hand, on the operator's word | by hand, on the operator's word | `develop` moves on every merge |
+| Moves | by hand, on the operator's word | at each green `develop`, after `main`, without his word | `develop` moves on every merge |
 
 Rules that make the separation real:
 
@@ -139,7 +139,7 @@ feature ──PR──▶ develop ──promote main──▶ main ──promote
 The flow is `docs/features/git-flow/DESIGN.md`; the day-to-day rules are in [`method.md`](method.md). What matters here:
 
 - **`main`, `staging` and `prod` move only through `scripts/promote.sh`**, by fast-forward of an existing commit, never
-  forced. `main` moves when a lot is validated; `staging` and `prod` on the operator's word only. `promote.sh prod` also
+  forced. `main` then `staging` move at each green `develop`, without the operator's word; `prod` on his word only. `promote.sh prod` also
   tags `v<__version__>` and refuses a version that is already tagged (`promote.sh release` opens the one PR that raises it).
   `--dry-run` runs every check and pushes nothing.
 - **A hotfix** is cut from `prod`, merged by PR into `prod`, then `promote.sh tag` and `promote.sh backport <name>` merge it
