@@ -473,6 +473,29 @@ class ScanVisitor:
         raise NotImplementedError
 
 
+def _shelter_unstatable(visitor: ScanVisitor, entry: os.DirEntry[str], mount: str, dir_abs: str) -> None:
+    """Shelter an entry whose ``stat`` failed, as a directory or as a file.
+
+    The entry's type comes from the directory listing when it carries one; an entry
+    whose type cannot be read either is sheltered both ways, the wrong one matching
+    no row.
+
+    Args:
+        visitor: The walk's visitor, which owns the shelter writes.
+        entry: The entry whose ``stat`` failed.
+        mount: The disk mount the relative paths are computed from.
+        dir_abs: The absolute path of the directory listing *entry*.
+    """
+    try:
+        is_dir: bool | None = entry.is_dir(follow_symlinks=False)
+    except OSError:
+        is_dir = None
+    if is_dir is not False:
+        visitor.skip_unreadable_dir(_relpath(mount, entry.path))
+    if is_dir is not True:
+        visitor.skip_unreadable_file(_relpath(mount, dir_abs), entry.name)
+
+
 def walk(
     root: str,
     visitor: ScanVisitor,
@@ -552,7 +575,10 @@ def _walk_subtree(
         try:
             st = entry.stat(follow_symlinks=False)
         except OSError as exc:
+            # Not stat'ed is not gone: shelter the entry (no strike, no soft-delete)
+            # like an unreadable directory or file, then go on with its siblings.
             _log_stat_failed(entry.path, exc)
+            _shelter_unstatable(visitor, entry, mount, dir_abs)
             continue
 
         if entry.is_dir(follow_symlinks=False):

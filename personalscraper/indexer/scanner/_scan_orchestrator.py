@@ -298,6 +298,9 @@ class _ScanState:
     files_since_checkpoint: list[int] = field(default_factory=lambda: [0])
     budget_exhausted: list[bool] = field(default_factory=lambda: [False])
     emit_raised: list[bool] = field(default_factory=lambda: [False])
+    # Disks whose walk ran to its end; ``list.append`` is atomic, so the parallel
+    # workers share it without a lock.
+    completed_disk_ids: list[int] = field(default_factory=list)
     started_at_monotonic: float = 0.0
     emit_started_monotonic: float = 0.0
 
@@ -484,7 +487,8 @@ def _scan_one_disk(
     Args:
         worker_conn: SQLite connection owned by the calling thread.
         disk: :class:`DiskRow` to scan.
-        state: Shared :class:`_ScanState` (read-only here).
+        state: Shared :class:`_ScanState`; a disk whose walk completed is
+            appended to its ``completed_disk_ids``.
         ctx: Read-only walk parameters bundled in :class:`_DiskWalkContext`.
         finalize_after_walk: Callback that persists ``merkle_root`` /
             ``last_seen_at`` / ``scan_event`` for the disk after a clean walk.
@@ -495,8 +499,6 @@ def _scan_one_disk(
         local_resume_from: Per-disk crash-resume path.
         local_files_since_ckpt: Per-disk checkpoint counter.
     """
-    del state  # currently unused — kept for forward extensibility
-
     # Deferred import so tests that patch ``scanner.guard_disk_mounted``,
     # ``scanner.verify_disk_mounted`` or any mode dispatcher (``_scan_disk_full``
     # etc.) keep working — every callable that has a re-export in the scanner
@@ -619,12 +621,19 @@ def _scan_one_disk(
         )
         return
     except OSError as io_exc:
-        # I/O error: roll back, mark unmounted, increment unreachable strikes,
-        # let the circuit breaker decide whether to open. Scan continues on
-        # remaining disks.
+        # I/O error: roll back, increment unreachable strikes, let the circuit
+        # breaker decide whether to open. Scan continues on remaining disks, and
+        # this disk is left out of ``state.completed_disk_ids`` so nothing after
+        # the walk reads its unwalked files as gone.
         if io_exc.errno in (errno.EIO, errno.ENOENT, errno.ENOTCONN, errno.ETIMEDOUT):
             worker_conn.rollback()
-            disk_repo.update_is_mounted(worker_conn, disk.id, is_mounted=0)
+            # The walk failing is not the volume going away: a folder replaced by a
+            # dispatch mid-scan raises ENOENT on a disk that is still there. Only a
+            # volume that no longer verifies is marked unmounted (and the next scan
+            # restores it once it verifies again).
+            volume_gone = _scanner_pkg.verify_disk_mounted(disk) is not DiskMountStatus.MOUNTED_AND_VERIFIED
+            if volume_gone:
+                disk_repo.update_is_mounted(worker_conn, disk.id, is_mounted=0)
             new_strikes = disk.unreachable_strikes + 1
             disk_repo.update_unreachable_strikes(worker_conn, disk.id, new_strikes)
             ctx.breaker.record_failure(disk.uuid)
@@ -635,6 +644,7 @@ def _scan_one_disk(
                 errno=io_exc.errno,
                 error=str(io_exc),
                 unreachable_strikes=new_strikes,
+                volume_gone=volume_gone,
             )
             return
         raise
@@ -663,6 +673,10 @@ def _scan_one_disk(
         local_dirs[0],
         disk_capability,
     )
+
+    # The walk covered the whole disk only when the budget did not stop it.
+    if not local_exhausted[0]:
+        state.completed_disk_ids.append(disk.id)
 
 
 # ----------------------------------------------------------------------------
@@ -782,6 +796,7 @@ def _finalize_ok_scan_run(
     state: _ScanState,
     *,
     budget_seconds: float | None,
+    disk_ids: frozenset[int] = frozenset(),
 ) -> ScanRunResult:
     """Mark ``scan_run`` ok, persist stats, return the :class:`ScanRunResult`.
 
@@ -789,7 +804,20 @@ def _finalize_ok_scan_run(
     completion paths. Enrich mode also triggers
     :func:`recompute_season_episode_counts` here so per-show counters reflect
     the just-finished pass.
+
+    Args:
+        conn: Open SQLite connection.
+        mode: Active :class:`ScanMode`.
+        scan_run_id: PK of the ``scan_run`` row to close.
+        state: The run's counters and per-disk outcomes.
+        budget_seconds: The run's wall-clock ceiling, for the log line.
+        disk_ids: Ids of every disk the run was asked to walk; those absent from
+            ``state.completed_disk_ids`` are reported unfinished.
+
+    Returns:
+        The run's :class:`ScanRunResult`.
     """
+    unfinished = disk_ids - frozenset(state.completed_disk_ids)
     if state.budget_exhausted[0]:
         if mode == ScanMode.enrich:
             recompute_season_episode_counts(conn)
@@ -816,6 +844,7 @@ def _finalize_ok_scan_run(
             status="ok",
             disks_skipped=state.disks_skipped[0],
             budget_exhausted=True,
+            unfinished_disk_ids=unfinished,
         )
 
     # All disks processed — mark scan_run ok via the repo helper so all status
@@ -841,6 +870,7 @@ def _finalize_ok_scan_run(
         dirs_visited=state.dirs_visited[0],
         status="ok",
         disks_skipped=state.disks_skipped[0],
+        unfinished_disk_ids=unfinished,
     )
 
 
