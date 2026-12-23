@@ -50,7 +50,7 @@ STATES = (
     ("owed-undated", "owedUndated", None, "obligationUnrecorded"),
     ("rules-unwritten", "rulesUnwritten", INVENTED_TRACKER, "obligationRulesUnwritten"),
     ("rules-unknown", "rulesUnknown", None, "obligationUnknown"),
-    ("seed-time-unknown", "seedTimeUnknown", None, "obligationUnknown"),
+    ("seed-time-unknown", "seedTimeUnknown", None, "obligationRunning"),
 )
 WIDTHS = {"390": {"width": 390, "height": 844}, "desktop": None}
 
