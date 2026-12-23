@@ -1,10 +1,11 @@
 // The hero of a media sheet — the banner, the title, the metadata line, the
 // rating — and the trailer row beneath it, or the sentence that says there is
 // none. The element carrying `data-part="hero"` is this one and no other.
-import { useEngineDrawing } from "../../lib/engine-drawing";
+import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
 import { Icon } from "../../ui/icon";
+import { PosterArtwork } from "../../ui/poster";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import { type MediaSheet, type Trailer } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
@@ -15,7 +16,8 @@ export function MediaHero({
   title,
   sheet,
   isFilm,
-  artwork,
+  backdrop,
+  poster,
   trailer,
   inFlight,
   failed,
@@ -24,7 +26,10 @@ export function MediaHero({
   sheet: (MediaSheet & MediaSheetFields) | null;
   /** True for a film, false for a series, null while the kind is in flight. */
   isFilm: boolean | null;
-  artwork: string | null;
+  /** The wide visual: a background, which has no error event and keeps the role it had. */
+  backdrop: string | null;
+  /** The vertical poster, drawn when there is no backdrop: the tiles' own `PosterArtwork`, fallback included. */
+  poster: string | null;
   trailer: Trailer | null;
   /** Whether the sheet's read is still out — a missing part is then a skeleton, never an answer. */
   inFlight: boolean;
@@ -33,6 +38,10 @@ export function MediaHero({
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
+  // THE BANNER PREFERS THE WIDE VISUAL AND FALLS BACK TO THE VERTICAL POSTER (row 641). The
+  // poster is the tile's component, so a poster that fails draws the tile's fallback here
+  // too; a background picture cannot, it has no error event. One path per picture, no second.
+  const artwork = backdrop ?? poster;
   return (
     <>
       <div
@@ -45,9 +54,13 @@ export function MediaHero({
           data-part="hero/background"
           aria-hidden="true"
           style={
-            artwork ? { backgroundImage: `url('${artwork}')` } : undefined
+            backdrop ? { backgroundImage: `url('${backdrop}')` } : undefined
           }
-        ></div>
+        >
+          {!backdrop && poster ? (
+            <PosterArtwork artwork={posterArtwork(icons, poster, title.split(" (")[0], isFilm === null ? undefined : isFilm ? "movie" : "show")} />
+          ) : null}
+        </div>
         <div className={heroText()} data-part="hero/content">
           <h2 className={heroTitle()} data-part="hero/title">
             {/* A TYPED ADDRESS WHOSE READ FAILED has no title to print: it says the

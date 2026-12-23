@@ -58,6 +58,10 @@ export const heroImage = cva(
   // every other element on a cold load does. An entry conditioned on that
   // arrival would be new design and is not invented here.
   "herobg relative bg-cover bg-muted [background-position:center_16%] " +
+    // THE VERTICAL POSTER, when the sheet has no wide visual, is the tiles' `PosterArtwork` (row 641):
+    // its picture and its fallback fill the banner the way the background did, from the same 16%.
+    "[&>img]:absolute [&>img]:inset-0 [&>img]:w-full [&>img]:h-full [&>img]:object-cover " +
+    "[&>img]:[object-position:center_16%] [&>.pfall]:absolute [&>.pfall]:inset-0 [&>.pfall]:text-[64px] " +
     // THE MELT: the image gives itself fully at the top, then dissolves into
     // the body colour. No edge, no seam — that is the whole effect.
     //
