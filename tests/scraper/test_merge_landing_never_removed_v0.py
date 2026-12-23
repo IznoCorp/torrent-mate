@@ -199,7 +199,7 @@ def test_the_dispatch_replace_refuses_a_disk_folder_holding_a_landing(tmp_path: 
     with patch.object(_movie, "replace_identity_conflict", return_value=None):
         reason = _movie._replace_guard(staged, target)
 
-    assert reason == f"Not replaced: {target} holds a merge landing, to check by hand"
+    assert reason == f"Not replaced: {target} holds a merge landing, to check by hand: {target / '.merging-Film.mkv'}"
 
 
 @pytest.mark.parametrize("locked", ["top", "below"])
@@ -233,7 +233,7 @@ def test_the_dispatch_replace_refuses_a_disk_folder_with_a_folder_it_cannot_list
     finally:
         (target / "sub").chmod(0o755)
 
-    assert reason == f"Not replaced: {target} holds a merge landing, to check by hand"
+    assert reason == f"Not replaced: {target} cannot be listed, what it holds is unknown"
 
 
 def test_the_release_dir_cleanup_keeps_a_folder_it_cannot_list_whole(tmp_path: Path) -> None:

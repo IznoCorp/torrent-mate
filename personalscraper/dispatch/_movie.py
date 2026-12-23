@@ -56,9 +56,12 @@ def _replace_guard(staging_dir: Path, target_dir: Path) -> str | None:
         The reason the replace is refused, or ``None`` when it may proceed.
     """
     landings = merge_landings_in(target_dir)
-    if landings != []:
-        log.warning("dispatch.replace_merge_landing", target=str(target_dir), landings=[str(p) for p in landings or []])
-        return f"Not replaced: {target_dir} holds a merge landing, to check by hand"
+    if landings is None:
+        log.warning("dispatch.replace_unlisted", target=str(target_dir))
+        return f"Not replaced: {target_dir} cannot be listed, what it holds is unknown"
+    if landings:
+        log.warning("dispatch.replace_merge_landing", target=str(target_dir), landings=[str(p) for p in landings])
+        return f"Not replaced: {target_dir} holds a merge landing, to check by hand: {', '.join(map(str, landings))}"
     return replace_identity_conflict(staging_dir, target_dir)
 
 

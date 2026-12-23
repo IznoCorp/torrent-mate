@@ -13,7 +13,7 @@ import pytest
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.sorter.cleaner import NameCleaner
-from personalscraper.sorter.sorter import REPLACE_MERGE_LANDING, REPLACE_UNPROVEN, Sorter
+from personalscraper.sorter.sorter import REPLACE_MERGE_LANDING, REPLACE_UNLISTED, REPLACE_UNPROVEN, Sorter
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -144,5 +144,5 @@ def test_a_proven_replace_keeps_a_staged_film_with_a_folder_it_cannot_list(confi
         locked.chmod(0o755)
 
     assert result.status == "skipped"
-    assert result.message == REPLACE_MERGE_LANDING
+    assert result.message == REPLACE_UNLISTED
     assert (locked / ".merging-Movie Title.mkv").read_bytes() == b"landing"
