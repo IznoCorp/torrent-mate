@@ -131,7 +131,7 @@ CATALOGUE = """(id) => {
   // A DURATION IS SAID IN WORDS (row 836, L15): the catalogue's « 72h » (or its seconds) is read in the
   // catalogue's own duration words, « 72 heures », as the panel says it — never the raw text.
   const UNITS = [['w', 604800], ['d', 86400], ['h', 3600], ['m', 60], ['s', 1]];
-  const written = /^(\d+)\s*([smhdw])$/i.exec(String(one.raw).trim());
+  const written = /^(\\d+)\\s*([smhdw])$/i.exec(String(one.raw).trim());
   const seconds = typeof one.raw === 'number' && Number.isInteger(one.raw) && one.raw >= 0
     ? UNITS.find(([, length]) => one.raw % length === 0 && one.raw >= length) ?? ['s', 1] : null;
   const duration = one.type !== 'duration' ? null
