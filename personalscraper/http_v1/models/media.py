@@ -9,8 +9,9 @@ while every required property, null included, is always assigned.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 from urllib.parse import quote
 
 from pydantic import Field, WithJsonSchema
@@ -49,6 +50,40 @@ def poster_route_url(provider: Provider, provider_id: str, kind: Literal["movie"
         ``/api/v1/media/{provider}/{providerId}/poster?kind={kind}``.
     """
     return f"{V1_PREFIX}/media/{provider.value}/{quote(provider_id, safe='')}/poster?kind={kind}"
+
+
+#: The order a film's ids name it, as the interface's ``MOVIE_ORDER`` does: TMDB first.
+_MOVIE_ORDER: Final[tuple[Provider, ...]] = (Provider.TMDB, Provider.TVDB, Provider.IMDB)
+
+#: The order a show's ids name it: TVDB first.
+_SHOW_ORDER: Final[tuple[Provider, ...]] = (Provider.TVDB, Provider.TMDB, Provider.IMDB)
+
+
+def poster_of_medium(
+    kind: Literal["movie", "show"], ids: Mapping[str, int | str], folder_poster: bool, provider_url: str | None
+) -> str | None:
+    """The poster of a held medium: the ONE derivation the library's tile and the media sheet share.
+
+    A held medium has two sources for one image, the poster file of its library folder and the
+    provider's URL. The folder's wins: it is the library's own and is served from the page's origin,
+    while a provider host the page's policy does not list (``www.thetvdb.com``, ``static.tvmaze.com``)
+    is blocked by the browser. The folder's address is asked at the id the interface names the medium
+    by, so the tile and the sheet ask one address and the browser keeps one copy.
+
+    Args:
+        kind: What the medium is.
+        ids: The ids of the row holding it, at least one when ``folder_poster``.
+        folder_poster: Whether the library folder holds a poster file for it.
+        provider_url: The provider's poster URL, or ``None``.
+
+    Returns:
+        ``readMediaPoster``'s URL when the folder holds a poster (a film's id TMDB first, then TVDB; a
+        show's TVDB first, then TMDB; IMDb last); else the provider URL, or ``None``.
+    """
+    if not folder_poster:
+        return provider_url
+    provider = next(known for known in (_MOVIE_ORDER if kind == "movie" else _SHOW_ORDER) if known.value in ids)
+    return poster_route_url(provider, str(ids[provider.value]), kind)
 
 
 class CastMemberModel(ContractModel):
@@ -200,16 +235,15 @@ class MediaSheet(ContractModel):
     trailer_filed: bool = False
 
     @classmethod
-    def from_facts(cls, facts: MediaSheetFacts, local_poster_url: str) -> MediaSheet:
+    def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:
         """Map a sheet's facts; a film's sheet leaves the show-only properties unassigned.
 
-        A poster the library folder alone holds (``local_poster``) is served by
-        ``readMediaPoster``: ``poster`` is that route's URL. ``posterHighDefinition`` stays
-        the provider's alone.
+        A poster the library folder holds (``local_poster``) is served by ``readMediaPoster``:
+        ``poster`` is that route's URL, derived as the library's tile derives it
+        (:func:`poster_of_medium`). ``posterHighDefinition`` stays the provider's alone.
 
         Args:
             facts: The service's facts.
-            local_poster_url: ``readMediaPoster``'s URL for the medium the sheet was asked by.
 
         Returns:
             The body.
@@ -252,7 +286,7 @@ class MediaSheet(ContractModel):
             ids=dict(facts.ids),
             status=facts.status,
             owned=facts.owned,
-            poster=local_poster_url if facts.local_poster else facts.poster_url,
+            poster=poster_of_medium(facts.kind, facts.held_ids or facts.ids, facts.local_poster, facts.poster_url),
             poster_high_definition=facts.poster_high_definition_url,
             hero=facts.hero_url,
             metadata_refreshed_at=facts.metadata_refreshed_at,

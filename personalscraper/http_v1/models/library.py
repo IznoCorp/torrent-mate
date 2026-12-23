@@ -4,14 +4,14 @@ The contract's ``LibraryItem``, ``LibraryRow``, ``LibraryCategory``, ``Incomplet
 ``LibraryMembership`` and ``MediaRef``, and the inline answers of ``readLibraryItems`` and
 ``deleteLibraryItems``.
 
-Every entry carries its provider identity (``LibraryIds``) and a poster: the provider's
-URL, else ``readMediaPoster``'s URL when only the library folder holds one, else null.
+Every entry carries its provider identity (``LibraryIds``) and a poster: ``readMediaPoster``'s URL when
+the library folder holds one, else the provider's URL, else null.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Final, Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
@@ -19,7 +19,7 @@ from personalscraper.app.library.deletion import DeletionReport, KeptReason, Med
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.reads import CategoryCount, IncompleteEntry, LibraryEntry, LibraryPage, Membership
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.http_v1.models.media import ProviderIdValue, poster_route_url
+from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
 
 #: The contract's ``LibraryIds``: its ``ProviderIds`` (a map of ids, each an integer or a
 #: string) with at least one id, written as the contract writes it, a one-member ``allOf``.
@@ -34,34 +34,16 @@ LibraryIds = Annotated[
 ]
 
 
-#: The order a film's ids name it, as the interface's ``MOVIE_ORDER`` does: TMDB first.
-_MOVIE_ORDER: Final[tuple[Provider, ...]] = (Provider.TMDB, Provider.TVDB, Provider.IMDB)
-
-#: The order a show's ids name it: TVDB first.
-_SHOW_ORDER: Final[tuple[Provider, ...]] = (Provider.TVDB, Provider.TMDB, Provider.IMDB)
-
-
 def _poster(entry: LibraryEntry) -> str | None:
-    """The poster an entry is shown with: the folder's through ``readMediaPoster``, else the provider's.
-
-    A held medium has two sources for one image, the NFO's provider URL and the poster file of
-    its folder. The folder's wins: it is the library's own, it is served from the page's origin,
-    and a provider host the page's policy does not list (``www.thetvdb.com``, ``static.tvmaze.com``)
-    is blocked by the browser, which then draws a broken image.
+    """The poster an entry is shown with: :func:`poster_of_medium`, the derivation the sheet shares.
 
     Args:
         entry: The service's entry.
 
     Returns:
-        When the folder holds a poster, ``readMediaPoster``'s URL at the entry's first id as the
-        interface names the medium (a film TMDB first, then TVDB; a show TVDB first, then TMDB;
-        IMDb last); else the provider URL, or ``None``.
+        The folder's poster through ``readMediaPoster`` when it holds one, else the provider URL, or ``None``.
     """
-    if not entry.local_poster:
-        return entry.poster_url
-    order = _MOVIE_ORDER if entry.kind == "movie" else _SHOW_ORDER
-    provider = next(known for known in order if known.value in entry.ids)
-    return poster_route_url(provider, str(entry.ids[provider.value]), entry.kind)
+    return poster_of_medium(entry.kind, entry.ids, entry.local_poster, entry.poster_url)
 
 
 def _ids(ids: Mapping[str, int | str]) -> dict[str, int | str]:

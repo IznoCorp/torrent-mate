@@ -4,23 +4,27 @@ The contract files them under its ``media`` tag. Each route parses the wire iden
 with :func:`~personalscraper.app.library.identity.parse_media_ref` and makes ONE
 service call (the cross-seed's is the trackers', the rest the library's); the sheet answers any identity
 the provider knows, held or not.
-The poster route answers the library folder's own poster file, the one a sheet points
-at when no provider names a poster.
+The poster route answers the library folder's own poster file, the one the library's tiles and
+a held medium's sheet point at, with validators and a short private cache; its provider URL when
+the file cannot be read.
 """
 
 from __future__ import annotations
 
+from email.utils import formatdate, parsedate_to_datetime
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi.responses import RedirectResponse
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.library.identity import MediaKind, Provider, parse_media_ref
+from personalscraper.app.library.sheets import LocalPoster, ProviderPoster
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.cross_seed import MediaCrossSeedModel
-from personalscraper.http_v1.models.media import MediaFiles, MediaSeasons, MediaSheet, RescrapeQueued, poster_route_url
+from personalscraper.http_v1.models.media import MediaFiles, MediaSeasons, MediaSheet, RescrapeQueued
 
 router = APIRouter()
 
@@ -42,6 +46,13 @@ _FILES_RESPONSES = _POSTER_RESPONSES
 #: ``readMediaPoster``'s answer: the file's bytes, under the media type its extension names.
 _POSTER_IMAGE: Final = {"schema": {"type": "string", "format": "binary"}}
 
+#: How long a browser keeps a poster without asking again, in seconds: short, so a replaced file shows
+#: within minutes, and ``private`` because the answer follows the signed-in session.
+POSTER_MAX_AGE_SECONDS: Final = 300
+
+#: A poster the browser keeps for ``POSTER_MAX_AGE_SECONDS``, then revalidates by its validators.
+_POSTER_CACHE_CONTROL: Final = f"private, max-age={POSTER_MAX_AGE_SECONDS}"
+
 ProviderParam = Annotated[Provider, Path(description="the provider the identifier belongs to")]
 ProviderIdParam = Annotated[str, Path(alias="providerId", description="the identifier at that provider")]
 KindParam = Annotated[
@@ -54,6 +65,51 @@ KindParam = Annotated[
         )
     ),
 ]
+
+
+def _poster_headers(poster: LocalPoster) -> dict[str, str]:
+    """The headers a poster is answered with: the cache policy and, from its stat, its two validators.
+
+    Args:
+        poster: The folder's poster.
+
+    Returns:
+        ``Cache-Control``, and ``ETag`` (weak, from the file's modification time and size) with
+        ``Last-Modified`` when the poster comes from a file.
+    """
+    headers = {"Cache-Control": _POSTER_CACHE_CONTROL}
+    if poster.mtime_ns is not None and poster.size is not None:
+        headers["ETag"] = f'W/"{poster.mtime_ns:x}-{poster.size:x}"'
+        headers["Last-Modified"] = formatdate(poster.mtime_ns / 1e9, usegmt=True)
+    return headers
+
+
+def _still_fresh(request: Request, headers: dict[str, str]) -> bool:
+    """Whether the browser's copy is the file's current one (RFC 9110 § 13.1.3, § 13.1.4).
+
+    ``If-None-Match`` decides when sent (weak comparison); ``If-Modified-Since`` only otherwise.
+
+    Args:
+        request: The request.
+        headers: The validators the poster is answered with.
+
+    Returns:
+        True when the answer is a 304.
+    """
+    etag = headers.get("ETag")
+    if etag is None:
+        return False
+    sent = request.headers.get("If-None-Match")
+    if sent is not None:
+        weak = etag.removeprefix("W/")
+        return sent.strip() == "*" or any(tag.strip().removeprefix("W/") == weak for tag in sent.split(","))
+    since = request.headers.get("If-Modified-Since")
+    if since is None:
+        return False
+    try:
+        return parsedate_to_datetime(headers["Last-Modified"]) <= parsedate_to_datetime(since)
+    except (TypeError, ValueError):
+        return False
 
 
 @router.get(
@@ -88,7 +144,7 @@ def read_media_sheet(
     """
     ref = parse_media_ref(provider.value, provider_id)
     facts = app_services.sheets.read_sheet(signed_in, ref, kind)
-    return MediaSheet.from_facts(facts, local_poster_url=poster_route_url(provider, provider_id, facts.kind))
+    return MediaSheet.from_facts(facts)
 
 
 @router.get(
@@ -104,21 +160,29 @@ def read_media_sheet(
 def read_media_poster(
     provider: ProviderParam,
     provider_id: ProviderIdParam,
+    request: Request,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
     kind: KindParam = None,
 ) -> Response:
     """The poster file the medium's library folder holds, resolved on its disk now.
 
+    The answer carries a weak ``ETag`` and a ``Last-Modified`` drawn from the file's modification time
+    and size, and ``Cache-Control: private, max-age=300``: a browser asks again after five minutes, with
+    its validator, and a file unchanged is answered 304 without being read. A held medium whose file cannot
+    be read (disk unmounted, file gone) is answered a 302 to its provider's poster URL when its NFO names
+    one (never cached); the browser then draws the interface's fallback if that fails too.
+
     Args:
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
+        request: The request, for its validators.
         signed_in: The signed-in actor.
         app_services: The application services.
         kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
-        The image, under its media type.
+        The image, under its media type; a 304 when the browser's copy is current; a 302 to the provider's URL.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or
@@ -129,7 +193,12 @@ def read_media_poster(
     """
     ref = parse_media_ref(provider.value, provider_id)
     poster = app_services.sheets.read_local_poster(signed_in, ref, kind)
-    return Response(content=poster.content, media_type=poster.media_type)
+    if isinstance(poster, ProviderPoster):
+        return RedirectResponse(poster.url, status_code=302, headers={"Cache-Control": "no-store"})
+    headers = _poster_headers(poster)
+    if _still_fresh(request, headers):
+        return Response(status_code=304, headers=headers)
+    return Response(content=poster.content, media_type=poster.media_type, headers=headers)
 
 
 @router.get(

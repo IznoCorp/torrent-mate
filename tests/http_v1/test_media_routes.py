@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable
 from datetime import date
+from email.utils import formatdate
 from pathlib import Path
 
 import pytest
@@ -32,11 +33,13 @@ from personalscraper.app.library.facts import (
 )
 from personalscraper.app.library.files import MediumFiles, VideoFile
 from personalscraper.app.library.identity import Provider
-from personalscraper.app.library.reads import LibraryReads, SeasonFacts, SeasonsFacts
+from personalscraper.app.library.reads import LibraryEntry, LibraryReads, SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccepted
 from personalscraper.app.library.sheets import LocalPoster, MediaSheets
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
+from personalscraper.http_v1.models.library import LibraryRow
+from personalscraper.http_v1.models.media import MediaSheet
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = MediaSheetFacts(
@@ -325,6 +328,38 @@ class TestReadMediaSheet:
         assert body["poster"] == "/api/v1/media/tvdb/79168/poster?kind=show"
         assert body["posterHighDefinition"] is None
 
+    def test_the_sheet_and_the_tile_serve_one_source_for_one_medium(self) -> None:
+        """The same held medium, a provider poster beside its folder's: the tile and the sheet say one address.
+
+        The sheet's ids carry what the provider filled (a TVDB id the row lacks), which sorts before the
+        row's TMDB id for a show: the address must be asked at the row's id, as the tile asks it.
+        """
+        provider_url = "https://www.thetvdb.com/banners/posters/79168-1.jpg"
+        entry = LibraryEntry(
+            title="Heat",
+            year=1995,
+            kind="show",
+            category_id="tv_shows",
+            overview=None,
+            ids={"tmdb": 113985},
+            poster_url=provider_url,
+            local_poster=True,
+        )
+        facts = dataclasses.replace(
+            _SHOW,
+            owned=True,
+            ids={"tvdb": 79168, "tmdb": 113985},
+            held_ids={"tmdb": 113985},
+            poster_url=provider_url,
+            local_poster=True,
+        )
+
+        tile = LibraryRow.from_entry(entry).poster
+        sheet = MediaSheet.from_facts(facts).poster
+
+        assert tile == "/api/v1/media/tmdb/113985/poster?kind=show"
+        assert sheet == tile
+
     def test_no_poster_anywhere_is_null(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
     ) -> None:
@@ -388,6 +423,98 @@ class TestReadMediaPoster:
         assert response.status_code == 200
         assert response.headers["content-type"] == "image/png"
         assert response.content == b"\x89PNG\r\n\x1a\nposter"
+
+    @pytest.fixture
+    def held_heat(self, test_config: Config, tmp_path: Path) -> Path:
+        """« Heat », held on a mounted disk with its ``poster.png`` and an NFO poster URL; return the file.
+
+        Args:
+            test_config: The synthetic config; its ``library.db`` is the fixture index.
+            tmp_path: Pytest's temporary directory.
+
+        Returns:
+            The poster file.
+        """
+        library_db = Path(test_config.indexer.db_path)
+        library_db.parent.mkdir(parents=True, exist_ok=True)
+        index = FixtureIndex(library_db)
+        index.mount(1, tmp_path / "disk1")
+        movie = index.item("Heat", tmdb="949", poster_url="https://image.tmdb.org/heat.jpg", poster_file=True)
+        index.movie_file(movie, "films/Heat (1995)")
+        folder = tmp_path / "disk1" / "films" / "Heat (1995)"
+        folder.mkdir(parents=True)
+        poster = folder / "poster.png"
+        poster.write_bytes(b"\x89PNG\r\n\x1a\nposter")
+        index.conn.close()
+        return poster
+
+    def test_the_poster_answers_with_its_validators_and_a_short_private_max_age(
+        self, v1_client: Callable[..., TestClient], held_heat: Path
+    ) -> None:
+        """200 carries an ETag and a Last-Modified drawn from the file's stat, privately cached for minutes."""
+        stat = held_heat.stat()
+
+        response = v1_client(rights=_READ).get("/media/tmdb/949/poster")
+
+        assert response.status_code == 200
+        assert response.headers["etag"] == f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        assert response.headers["last-modified"] == formatdate(stat.st_mtime_ns / 1e9, usegmt=True)
+        assert response.headers["cache-control"] == "private, max-age=300"
+
+    def test_a_matching_etag_is_answered_304_and_the_file_is_not_read(
+        self, v1_client: Callable[..., TestClient], held_heat: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A revalidation that still holds costs no body and no disk read."""
+        client = v1_client(rights=_READ)
+        etag = client.get("/media/tmdb/949/poster").headers["etag"]
+        reads: list[Path] = []
+        real_read_bytes = Path.read_bytes
+        monkeypatch.setattr(Path, "read_bytes", lambda self: reads.append(self) or real_read_bytes(self))
+
+        response = client.get("/media/tmdb/949/poster", headers={"If-None-Match": etag})
+
+        assert response.status_code == 304
+        assert response.content == b""
+        assert response.headers["etag"] == etag
+        assert response.headers["cache-control"] == "private, max-age=300"
+        assert reads == []
+
+    def test_an_unmodified_since_date_is_answered_304(
+        self, v1_client: Callable[..., TestClient], held_heat: Path
+    ) -> None:
+        """Without an ETag, ``If-Modified-Since`` at the file's date: 304."""
+        client = v1_client(rights=_READ)
+        modified = client.get("/media/tmdb/949/poster").headers["last-modified"]
+
+        response = client.get("/media/tmdb/949/poster", headers={"If-Modified-Since": modified})
+
+        assert response.status_code == 304
+
+    def test_a_changed_file_is_answered_whole_again(
+        self, v1_client: Callable[..., TestClient], held_heat: Path
+    ) -> None:
+        """The poster was replaced since the validator was given: 200, the new bytes, a new ETag."""
+        client = v1_client(rights=_READ)
+        etag = client.get("/media/tmdb/949/poster").headers["etag"]
+        held_heat.write_bytes(b"\x89PNG\r\n\x1a\na longer, replaced poster")
+
+        response = client.get("/media/tmdb/949/poster", headers={"If-None-Match": etag})
+
+        assert response.status_code == 200
+        assert response.content == b"\x89PNG\r\n\x1a\na longer, replaced poster"
+        assert response.headers["etag"] != etag
+
+    def test_a_file_that_cannot_be_read_redirects_to_the_providers_url(
+        self, v1_client: Callable[..., TestClient], held_heat: Path
+    ) -> None:
+        """The disk answers no file (unmounted, vanished): the NFO's provider URL, which the browser follows."""
+        held_heat.unlink()
+
+        response = v1_client(rights=_READ).get("/media/tmdb/949/poster", follow_redirects=False)
+
+        assert response.status_code == 302
+        assert response.headers["location"] == "https://image.tmdb.org/heat.jpg"
+        assert response.headers["cache-control"] == "no-store"
 
     def test_no_poster_is_not_found(self, v1_client: Callable[..., TestClient], posters: list[MediaRef]) -> None:
         """No medium, no mounted folder or no poster in it: 404 ``media.not_found``."""

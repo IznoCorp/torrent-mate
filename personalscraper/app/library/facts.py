@@ -15,7 +15,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
 from typing import Final, Literal, Protocol, runtime_checkable
@@ -249,13 +249,17 @@ class MediaSheetFacts:
         seasons: A show's seasons as the provider knows them; ``None`` for a movie.
         tmdb_television_id: A show's TMDB id, or ``None`` (always for a movie).
         poster_url: The provider's poster URL, else the one the library's NFO names, or ``None``.
-        local_poster: Whether the poster to show is the library folder's own file (no URL known).
+        local_poster: Whether the library folder holds a poster file for the held medium: the poster to show
+            is then the folder's own, whatever provider URL is also known.
         poster_high_definition_url: The provider's poster URL at gallery definition, or ``None``.
         hero_url: The provider's wide visual (backdrop) URL, or ``None``.
         metadata_refreshed_at: The local date the library last read the provider data (the
             NFO's write), or ``None`` when the library holds none.
         trailer_filed: Whether the library folder holds a trailer file while the provider
             answered none — the engine found it where the sheet's read does not look.
+        held_ids: The ids of the library row holding the medium, as the library's listing names it
+            (empty when the library does not hold it): the identity the folder's poster is asked at,
+            so the sheet and the tile ask the same address. ``ids`` also carries what the provider filled.
     """
 
     title: str
@@ -284,6 +288,7 @@ class MediaSheetFacts:
     hero_url: str | None
     metadata_refreshed_at: date | None
     trailer_filed: bool = False
+    held_ids: Mapping[str, int | str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

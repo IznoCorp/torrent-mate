@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.errors import AppNotFound, RefusalCode
-from personalscraper.app.library.sheets import POSTER_MAX_BYTES, _folder_poster
+from personalscraper.app.library.sheets import POSTER_MAX_BYTES, ProviderPoster, _folder_poster
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import mounted_media_folders
 from tests.unit.app.library.world import World
@@ -251,3 +251,25 @@ def test_a_film_and_a_show_of_one_number_have_each_their_own_poster(world: World
     show_poster = world.sheets.read_local_poster(world.actor, MediaRef(tmdb_id=949), "show")
 
     assert (movie_poster.content, show_poster.content) == (_JPEG, _SHOW_JPEG)
+
+
+def test_a_held_medium_whose_file_cannot_be_read_falls_back_to_the_providers_url(world: World, tmp_path: Path) -> None:
+    """The index says a poster is there, the disk is gone: the NFO's provider URL, not a refusal."""
+    root = tmp_path / "disk1"
+    world.index.mount(1, root)
+    movie = world.index.item("Heat", tmdb="949", poster_url="https://image.tmdb.org/heat.jpg", poster_file=True)
+    world.index.movie_file(movie, "films/Heat (1995)")
+
+    poster = world.sheets.read_local_poster(world.actor, MediaRef(tmdb_id=949))
+
+    assert poster == ProviderPoster(url="https://image.tmdb.org/heat.jpg")
+
+
+def test_a_poster_file_carries_its_stamp_without_being_read(world: World, tmp_path: Path) -> None:
+    """The file's size and modification time come from its stat: a caller that finds it fresh never reads it."""
+    folder = _held_show(world, tmp_path / "disk1")
+    (folder / "poster.jpg").write_bytes(_JPEG)
+
+    poster = world.sheets.read_local_poster(world.actor, MediaRef(tvdb_id=391101))
+
+    assert (poster.size, poster.mtime_ns) == (len(_JPEG), (folder / "poster.jpg").stat().st_mtime_ns)

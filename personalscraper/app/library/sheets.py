@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from pathlib import Path
 from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
@@ -48,24 +49,72 @@ from personalscraper.logger import get_logger
 
 log = get_logger("app.library.sheets")
 
-__all__ = ["POSTER_MAX_BYTES", "LocalPoster", "MediaSheets"]
+__all__ = ["POSTER_MAX_BYTES", "LocalPoster", "MediaSheets", "ProviderPoster"]
 
 #: The largest poster file served, in bytes: a request reads it whole into memory, so a
 #: file above this (no real poster is) is refused before it is read.
 POSTER_MAX_BYTES: Final[int] = 20 * 1024 * 1024
 
 
-@dataclass(frozen=True)
 class LocalPoster:
-    """The poster file a medium's library folder holds, read at request time.
+    """The poster file a medium's library folder holds, its bytes read only when asked for.
+
+    The file's stamp (size, modification time) comes from its stat, so a caller whose own copy is
+    still fresh answers without ``content`` ever touching the disk.
 
     Attributes:
-        content: The file's bytes.
         media_type: Its media type, from its extension (``image/jpeg``, ``image/png``).
+        size: The file's size in bytes, or ``None`` when the poster was not read from a file.
+        mtime_ns: The file's modification time in nanoseconds, or ``None`` likewise.
     """
 
-    content: bytes
-    media_type: str
+    def __init__(
+        self,
+        media_type: str,
+        content: bytes | None = None,
+        *,
+        path: Path | None = None,
+        size: int | None = None,
+        mtime_ns: int | None = None,
+    ) -> None:
+        """Hold a poster, given its bytes or the file they are read from.
+
+        Args:
+            media_type: Its media type.
+            content: The bytes, when the caller already holds them.
+            path: The file the bytes are read from on first use, when ``content`` is absent.
+            size: The file's size in bytes.
+            mtime_ns: The file's modification time in nanoseconds.
+        """
+        self.media_type = media_type
+        self.size = size
+        self.mtime_ns = mtime_ns
+        self._content = content
+        self._path = path
+
+    @property
+    def content(self) -> bytes:
+        """The file's bytes, read now from the disk when they were not given.
+
+        Raises:
+            OSError: When the file can no longer be read.
+        """
+        if self._content is not None:
+            return self._content
+        if self._path is None:
+            return b""
+        return self._path.read_bytes()
+
+
+@dataclass(frozen=True)
+class ProviderPoster:
+    """The provider's poster, answered when the folder's own file cannot be read.
+
+    Attributes:
+        url: The https poster URL the library's NFO names.
+    """
+
+    url: str
 
 
 def _folder_poster(mount_path: str, folder: str) -> LocalPoster | None:
@@ -80,9 +129,9 @@ def _folder_poster(mount_path: str, folder: str) -> LocalPoster | None:
         folder: The media folder below it, as the index names it.
 
     Returns:
-        The poster, or ``None`` when the disk, the folder or the poster is not there, when
-        a path escapes, when a symlink loops, or when the poster exceeds
-        ``POSTER_MAX_BYTES``.
+        The poster (its bytes not yet read), or ``None`` when the disk, the folder or the poster is
+        not there or cannot be opened, when a path escapes, when a symlink loops, or when the poster
+        exceeds ``POSTER_MAX_BYTES``.
     """
     resolved = resolve_media_folder(mount_path, folder)
     if resolved is None:
@@ -95,14 +144,19 @@ def _folder_poster(mount_path: str, folder: str) -> LocalPoster | None:
         poster = (directory / name).resolve(strict=True)
         if poster.parent != directory or not poster.is_file():
             return None
-        if poster.stat().st_size > POSTER_MAX_BYTES:
+        stat = poster.stat()
+        if stat.st_size > POSTER_MAX_BYTES:
             return None
-        content = poster.read_bytes()
+        # Opened, never read: the file is proved readable now, its bytes are read only if a caller asks.
+        with poster.open("rb"):
+            pass
     except (OSError, RuntimeError):
         # Python 3.12's strict resolve raises RuntimeError, not OSError, on a symlink loop.
         return None
     media_type, _ = mimetypes.guess_type(poster.name)
-    return LocalPoster(content=content, media_type=media_type or "application/octet-stream")
+    return LocalPoster(
+        media_type=media_type or "application/octet-stream", path=poster, size=stat.st_size, mtime_ns=stat.st_mtime_ns
+    )
 
 
 def _folder_trailer(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> bool:
@@ -283,7 +337,7 @@ class MediaSheets:
             seasons=self._season_summaries(details, episodes) if is_show else None,
             tmdb_television_id=str(tmdb_tv) if tmdb_tv is not None else None,
             poster_url=poster_url,
-            local_poster=poster_url is None and held is not None and held.has_local_poster,
+            local_poster=held is not None and held.has_local_poster,
             poster_high_definition_url=provider_poster,
             hero_url=hero_of(details),
             metadata_refreshed_at=datetime.fromtimestamp(refreshed).date() if refreshed is not None else None,
@@ -291,15 +345,19 @@ class MediaSheets:
             # languages this read does not ask, so « no trailer from the provider » was
             # said over a folder holding one. Read on disk only when the provider gave none.
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
+            held_ids=dict(held.ids) if held is not None else {},
         )
 
     @requires("readMediaPoster")
-    def read_local_poster(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> LocalPoster:
+    def read_local_poster(
+        self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None
+    ) -> LocalPoster | ProviderPoster:
         """Read the poster file of the library folder holding a medium.
 
         The folder is the index's (the row the sheet reads: the lowest holding row with
         live files), on a disk the index says is mounted; the file is resolved now, never
-        named by the request.
+        named by the request. A held medium whose file cannot be read (disk unmounted, file
+        gone) is answered its provider's poster URL when its NFO names one.
 
         Args:
             actor: Who reads; authorised by ``@requires`` (``library.read``).
@@ -307,11 +365,12 @@ class MediaSheets:
             kind: ``"movie"`` or ``"show"`` when the caller knows it: only a row of that kind is read.
 
         Returns:
-            The poster's bytes and media type.
+            The folder's poster (its bytes read on demand) and media type; else the provider's URL.
 
         Raises:
             AppNotFound: ``media.not_found`` when no row holding the id has a live file, or
-                when none of its folders holds a poster that can be read inside it.
+                when none of its folders holds a poster that can be read inside it and the NFO
+                names no provider URL.
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
         provider, _ = ref_key(ref)
@@ -323,6 +382,10 @@ class MediaSheets:
             poster = _folder_poster(mount_path, folder)
             if poster is not None:
                 return poster
+        provider_url = https_url(live[0].poster_url) if live else None
+        # Only an https address is handed to a browser as a redirect: the NFO is a file, not a trusted input.
+        if provider_url is not None and provider_url.startswith("https://"):
+            return ProviderPoster(url=provider_url)
         raise refuse_not_found(provider.value)
 
     # ------------------------------------------------------------------ the sheet's parts
