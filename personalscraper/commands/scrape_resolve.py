@@ -25,6 +25,7 @@ from personalscraper.app.supervisor import hold
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
+from personalscraper.core.destruction_port import require_destruction
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.i18n import t
 from personalscraper.lock import (
@@ -255,6 +256,7 @@ def scrape_resolve(
                     config=config,
                     event_bus=app_context.event_bus,
                     registry=app_context.provider_registry,
+                    journal=require_destruction(app_context.destruction),
                 )
                 if media_kind == "movie":
                     scrape_result = scraper.scrape_movie_forced(staging_path, provider_id)

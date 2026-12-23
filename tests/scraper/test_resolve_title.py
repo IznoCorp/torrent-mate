@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.core.event_bus import EventBus
 from personalscraper.scraper.scraper import Scraper
+from tests._destruction_journal import RecordingJournal
 
 
 def _make_scraper(prefer_local: bool = True) -> Scraper:
@@ -46,6 +47,7 @@ def _make_scraper(prefer_local: bool = True) -> Scraper:
             interactive=False,
             event_bus=EventBus(),
             registry=MagicMock(spec=ProviderRegistry),
+            journal=RecordingJournal(),
         )
 
 

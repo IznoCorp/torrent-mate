@@ -39,6 +39,7 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -120,6 +121,7 @@ def _kernels(
         torrent_client=client,  # type: ignore[arg-type]  # a fake listing completed torrents
         acquire=None,
         mounted=lambda volume: mounted,
+        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
     )
 
 

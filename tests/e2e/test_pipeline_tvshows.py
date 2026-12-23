@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.core.event_bus import EventBus
+from tests._destruction_journal import RecordingJournal
 from tests.e2e.assertions import (
     assert_ingest_complete,
     assert_scrape_complete,
@@ -118,6 +119,7 @@ class TestTVShowFullPipeline:
                 tvshows_only=True,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
             )
             print(f"  V3 Scrape: {scrape_report.success_count} scraped")
             assert_scrape_complete(staging / "001-MOVIES", tvshows_dir, expected)

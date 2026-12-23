@@ -19,6 +19,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.scraper.run import run_scrape
+from tests._destruction_journal import RecordingJournal
 from tests.integration.conftest import FakeTMDB
 
 # ---------------------------------------------------------------------------
@@ -108,7 +109,13 @@ def test_scrape_writes_nfo_on_tmdb_hit(
         },
     )
 
-    run_scrape(_make_settings(), config=integration_config, event_bus=EventBus(), registry=mock_registry)
+    run_scrape(
+        _make_settings(),
+        config=integration_config,
+        event_bus=EventBus(),
+        registry=mock_registry,
+        journal=RecordingJournal(),
+    )
 
     # After a successful scrape the scraper may rename the folder to match the
     # resolved API title; locate the NFO by scanning for any .nfo file.
@@ -171,7 +178,13 @@ def test_scrape_leaves_folder_on_tmdb_miss(
     video_file.write_bytes(b"\x00" * 64)
 
     # Do NOT seed search/movie — default stub returns {"results": []}.
-    run_scrape(_make_settings(), config=integration_config, event_bus=EventBus(), registry=mock_registry)
+    run_scrape(
+        _make_settings(),
+        config=integration_config,
+        event_bus=EventBus(),
+        registry=mock_registry,
+        journal=RecordingJournal(),
+    )
 
     # No NFO should have been written.
     nfo_files = list(movies_dir.rglob("*.nfo"))

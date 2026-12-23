@@ -47,6 +47,7 @@ from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import _write_decisions
 from personalscraper.scraper.scraper import ScrapeResult
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _SYSTEM = Actor.system(
@@ -751,6 +752,7 @@ def _kernels(config: Config) -> EngineKernels:
         torrent_client=None,
         acquire=None,
         decisions=DecisionWriter(config.app_db_path),
+        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
     )
 
 

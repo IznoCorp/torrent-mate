@@ -279,7 +279,8 @@ class EngineKernels:
         again at each « Relancer ». The tunnel model has two words for it, the ingest's own: the folder's
         volume not mounted is the ``content_missing`` block, which the lift watch resumes at the remount;
         the volume there, nothing brings the folder back, and the tunnel closes ``files_absent``. A
-        filed tunnel runs in the library, whose folder is not this check's.
+        filed tunnel's library folder is checked the same way (K-9): « Corriger » on a disk that is
+        not mounted would otherwise recreate the folder under the mount point.
 
         Args:
             tunnel: The tunnel.
@@ -294,7 +295,7 @@ class EngineKernels:
             RungVanished: ``files_absent``: the folder is gone from a volume that is there.
         """
         folder = _required(medium)
-        if tunnel.filed or folder.exists():
+        if folder.exists():
             return folder
         volume = volume_of(str(folder))
         if volume is not None and not self.mounted(volume):
@@ -653,6 +654,7 @@ class EngineKernels:
             RungRefused: No medium, or its scrape failed otherwise.
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
+        from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
         from personalscraper.scraper.run import (  # noqa: PLC0415
             is_enqueued,
             open_scrape_context,
@@ -671,7 +673,12 @@ class EngineKernels:
         token = self.event_bus.subscribe(ProviderExhaustedEvent, exhausted.append)
         try:
             with open_scrape_context(
-                self.settings, self.config, event_bus=self.event_bus, registry=self.registry, decisions=self.decisions
+                self.settings,
+                self.config,
+                event_bus=self.event_bus,
+                registry=self.registry,
+                journal=require_destruction(self.destruction),
+                decisions=self.decisions,
             ) as context:
                 if chosen is not None:
                     result = scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)

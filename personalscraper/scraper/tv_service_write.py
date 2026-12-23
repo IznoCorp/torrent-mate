@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.confidence import MatchResult
@@ -65,6 +66,7 @@ class TvServiceWriteMixin:
     dry_run: bool
     config: Config | None
     _registry: ProviderRegistry
+    _journal: DestructionPort
     _imdb: Any
     _rotten_tomatoes: Any
     _scraper_language: str
@@ -138,7 +140,9 @@ class TvServiceWriteMixin:
         # + case-only-rename trap live in that helper; see
         # ``verify_tvshow_scrape_drift`` for the matching normalization on the
         # read side.
-        renamed = apply_canonical_dir_rename(show_dir, canonical, dry_run=self.dry_run, result=result)
+        renamed = apply_canonical_dir_rename(
+            show_dir, canonical, dry_run=self.dry_run, result=result, media_type="tvshow", journal=self._journal
+        )
         if result.error is not None:
             return result
         if renamed != show_dir:
@@ -284,7 +288,11 @@ class TvServiceWriteMixin:
             # Clean empty release-group subdirectories left after episode moves
             if not self.dry_run:
                 try:
-                    _cleanup_empty_release_dirs(show_dir)
+                    _cleanup_empty_release_dirs(
+                        show_dir,
+                        staging_dir=self.config.paths.staging_dir if self.config is not None else None,
+                        journal=self._journal,
+                    )
                 except OSError as exc:
                     log.warning("show_clean_release_dirs_failed", show=show_dir.name, error=str(exc))
 

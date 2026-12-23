@@ -288,7 +288,7 @@ def test_run_scrape_refuses_an_unmarked_staging_tree(preprod: SimpleNamespace, m
 
     _staging(monkeypatch)
     with pytest.raises(SandboxGuardError):
-        run_scrape(MagicMock(), preprod.config, event_bus=EventBus(), registry=MagicMock())
+        run_scrape(MagicMock(), preprod.config, event_bus=EventBus(), registry=MagicMock(), journal=RecordingJournal())
     assert sorted(p.name for p in preprod.media.iterdir()) == [JUNK_NAME]
 
 
@@ -498,7 +498,14 @@ def _forced_scraper(preprod: SimpleNamespace) -> Any:
 
     registry = MagicMock()
     registry.get.return_value.get_movie.side_effect = RuntimeError("provider down")
-    scraper = Scraper(MagicMock(), NamingPatterns(), config=preprod.config, event_bus=EventBus(), registry=registry)
+    scraper = Scraper(
+        MagicMock(),
+        NamingPatterns(),
+        config=preprod.config,
+        event_bus=EventBus(),
+        registry=registry,
+        journal=RecordingJournal(),
+    )
     registry.get.reset_mock()  # drop the construction-time lookups; keeps the configured side effect
     return scraper
 

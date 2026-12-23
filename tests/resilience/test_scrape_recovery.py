@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.scraper.scraper import _is_nfo_complete
+from tests._destruction_journal import RecordingJournal
 
 from .conftest import make_valid_movie_dir
 
@@ -68,7 +69,13 @@ class TestNfoCorruptRecovery:
         ]
         mock_scraper.process_tvshows.return_value = []
 
-        run_scrape(resilience_settings, config=resilience_config, event_bus=EventBus(), registry=MagicMock())
+        run_scrape(
+            resilience_settings,
+            config=resilience_config,
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            journal=RecordingJournal(),
+        )
 
         # Scraper was called (not skipped) because NFO is corrupt
         mock_scraper.process_movies.assert_called_once()

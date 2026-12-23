@@ -22,6 +22,7 @@ from personalscraper.scraper.rename_service import (
     _merge_dirs,
     _rename_dir_case_safe,
 )
+from tests._destruction_journal import RecordingJournal
 
 # ── _merge_dirs ──────────────────────────────────────────────────────────────
 
@@ -104,7 +105,7 @@ class TestMergeDirs:
         assert (target / "ep.mkv").read_bytes() == b"new"
 
     def test_replace_existing_directory_when_source_is_file(self, tmp_path: Path) -> None:
-        """When source item is a file but dest is a directory, rmtree is invoked."""
+        """A source file meeting a target directory replaces nothing (R-2): the directory stays, the item fails."""
         source = tmp_path / "src"
         target = tmp_path / "dst"
         source.mkdir()
@@ -115,9 +116,10 @@ class TestMergeDirs:
 
         moved, failed = _merge_dirs(source, target)
 
-        assert moved == 1
-        assert failed == 0
-        assert (target / "name").is_file()
+        assert moved == 0
+        assert failed == 1
+        assert (target / "name" / "leftover.txt").is_file()
+        assert (source / "name").read_bytes() == b"file"
 
     def test_oserror_during_move_increments_failed_count(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -340,7 +342,7 @@ class TestCleanupEmptyReleaseDirs:
         (tmp_path / "Saison 01").mkdir()
         (tmp_path / "release-group").mkdir()  # empty, removable
 
-        removed = _cleanup_empty_release_dirs(tmp_path)
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 1
         assert (tmp_path / ".actors").exists()
@@ -353,7 +355,7 @@ class TestCleanupEmptyReleaseDirs:
         sub.mkdir()
         (sub / "ep.mkv").write_bytes(b"x")
 
-        removed = _cleanup_empty_release_dirs(tmp_path)
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 0
         assert sub.exists()
@@ -365,7 +367,7 @@ class TestCleanupEmptyReleaseDirs:
         (sub / "info.nfo").write_text("x", encoding="utf-8")
 
         with patch("personalscraper.scraper.rename_service.log") as mock_log:
-            removed = _cleanup_empty_release_dirs(tmp_path)
+            removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 1
         # The residual-files warning was emitted with the file list.
@@ -379,7 +381,7 @@ class TestCleanupEmptyReleaseDirs:
 
         with patch("shutil.rmtree", side_effect=OSError(errno.EACCES, "denied")):
             with caplog.at_level("WARNING"):
-                removed = _cleanup_empty_release_dirs(tmp_path)
+                removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 0
         assert "release_dir_remove_failed" in caplog.text
@@ -390,7 +392,7 @@ class TestCleanupEmptyReleaseDirs:
         sub = tmp_path / "release-group"
         sub.mkdir()
 
-        removed = _cleanup_empty_release_dirs(tmp_path)
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 1
         assert (tmp_path / "stray.txt").exists()
@@ -405,7 +407,7 @@ class TestCleanupReleaseDirsArchiveAndSample:
         (sub / "Sample").mkdir(parents=True)
         (sub / "Sample" / "show.s01e01-sample.mkv").write_bytes(b"x")
 
-        removed = _cleanup_empty_release_dirs(tmp_path)
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 1
         assert not sub.exists()
@@ -417,7 +419,7 @@ class TestCleanupReleaseDirsArchiveAndSample:
         (sub / "release.rar").write_bytes(b"RAR")
         (sub / "release.r00").write_bytes(b"VOL")
 
-        removed = _cleanup_empty_release_dirs(tmp_path)
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 0
         assert sub.exists()

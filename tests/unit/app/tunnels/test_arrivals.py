@@ -1774,6 +1774,7 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         torrent_client=None,
         acquire=None,
         filings=store.tunnels,
+        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
     )
     dispatched: list[DispatchResult] = []
     real_dispatch_one = dispatch_run.dispatch_one
@@ -1861,6 +1862,10 @@ class _SharedFolder:
     carried: dict[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
 
 
+#: Spelled-out release names, whose coverage the dispatch reads as unknown (row 792).
+_SPELLED_1_2 = "Silo Saison 1 Episode 1 & Episode 2"  # french-ok: a spelled-out French release name under test
+_SPELLED_3_4 = "Silo Saison 1 Episode 3 & Episode 4"  # french-ok: a spelled-out French release name under test
+
 _A_EPISODE, _B_EPISODE = ("a", "Silo.S01E01.1080p.a", 100), ("b", "Silo.S01E02.1080p.b", 400)
 
 _SHARED_FOLDERS = {
@@ -1909,6 +1914,20 @@ _SHARED_FOLDERS = {
     # with it and its tunnel ends done, instead of finding no record over the vanished folder.
     "two-packs-on-one-folder": _SharedFolder(
         (("a", "Silo.S01.1080p.a", 100), ("b", "Silo.S01.2160p.b", 400)),
+        (1, 2, 3, 4),
+        "a",
+        (),
+        {1: ("a", 100), 2: ("a", 100), 3: ("b", 400), 4: ("b", 400)},
+        ends=("b",),
+        carried={"a": (1, 2), "b": (3, 4)},
+    ),
+    # Row 792 (kernels.py `_owners_in_folder`): a spelled-out name's coverage is unknown (None), so the episodes
+    # its sort read (carried) say whose they are: episode 4 is the newer release's, not the filing one's.
+    "spelled-out-name-falls-back-to-carried": _SharedFolder(
+        (
+            ("a", "Silo.S01.1080p.a", 100),
+            ("b", _SPELLED_3_4, 400),
+        ),
         (1, 2, 3, 4),
         "a",
         (),
@@ -2063,6 +2082,7 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         torrent_client=None,
         acquire=None,
         filings=store.tunnels,
+        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
     )
     kernels = {
         Rung.INGEST: lambda tunnel, medium: show,
@@ -2232,6 +2252,15 @@ _HELD_ON_A_FILED_FOLDER = {
     # A pack sorted again into a folder re-created under the path of a filed tunnel: the copy in place is older.
     "a-fresh-pack-on-a-re-created-folder": _HeldOnAFiledFolder(
         "Silo.S01.1080p.a", 100, {1: 30}, closes=False, folder_back=True, carried=(1,)
+    ),
+    # Row 792 (steps.py `_held_by_sibling_filing`): a spelled-out name's coverage is unknown (None), so its carried
+    # episodes judge it: episode 2 has no record, it still has one to file.
+    "a-spelled-out-name-falls-back-to-carried": _HeldOnAFiledFolder(
+        _SPELLED_1_2,
+        100,
+        {1: 250},
+        closes=False,
+        carried=(1, 2),
     ),
     # A pack whose sort read no episode (none learned yet): nothing to judge it by, it runs on as before.
     "a-pack-that-carries-nothing-known": _HeldOnAFiledFolder("Silo.S01.1080p.a", 100, {1: 250}, closes=False),

@@ -9,6 +9,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.run import run_scrape
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.event_bus import CollectingSubscriber
 
 
@@ -40,7 +41,14 @@ class TestScrapeProgress:
             patch("personalscraper.scraper.run._has_unscraped_items", return_value=False),
             patch("personalscraper.scraper.run._needs_repair", return_value=False),
         ):
-            report = run_scrape(MagicMock(), config=_base_config(), dry_run=True, event_bus=bus, registry=MagicMock())
+            report = run_scrape(
+                MagicMock(),
+                config=_base_config(),
+                dry_run=True,
+                event_bus=bus,
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+            )
 
         assert report.name == "scrape"
         assert collector.received == []
@@ -69,7 +77,14 @@ class TestScrapeProgress:
             patch("personalscraper.scraper.run.Scraper", return_value=mock_scraper),
             patch("pathlib.Path.exists", return_value=True),
         ):
-            run_scrape(MagicMock(), config=_base_config(), dry_run=True, event_bus=bus, registry=MagicMock())
+            run_scrape(
+                MagicMock(),
+                config=_base_config(),
+                dry_run=True,
+                event_bus=bus,
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+            )
 
         statuses = [e.status for e in collector.received]
         assert statuses.count("started") == 6

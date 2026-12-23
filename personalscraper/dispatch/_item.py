@@ -425,7 +425,7 @@ _EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
 _MAX_BARE_SPAN = 60
 
 
-def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...]:
+def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...] | None:
     """Every episode one file covers, read from its name.
 
     A single episode (``S01E04``, ``1x04``) covers one; a double (``S01E01E02``) both; a span
@@ -438,14 +438,21 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
             reads a resolution (``1920x1080``) as an episode.
 
     Returns:
-        The episodes, in order; empty when the name carries no episode.
+        The episodes, in order; empty when the name carries no episode; ``None`` when only the spelled-out
+        pattern reads it (« Saison 1 Episode 1 & Episode 2 »): it names its first episode only, so what it
+        covers is unknown and no step may take it as covered by a single episode (row 783).
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
+    from personalscraper.scraper.episode_manager import (  # noqa: PLC0415 — as the purge
+        _SPELLED_SE_RE,
+        _extract_season_episode,
+    )
 
     match = _COVERED_RE.search(name)
     if match is None:
         if marked_only:
             return ()
+        if _SPELLED_SE_RE.search(name) is not None:
+            return None
         season, episode = _extract_season_episode(name)
         return () if season is None or episode is None else ((season, episode),)
     season = int(match.group(1))

@@ -9,18 +9,17 @@ from typing import TYPE_CHECKING, Any, cast
 
 import requests
 
-from personalscraper._fs_utils import name_key
 from personalscraper.api.metadata._base import MediaDetails, Notations
 from personalscraper.api.metadata._contracts import MovieDetailsProvider
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
+from personalscraper.scraper._root_videos import rename_video, settle_root_videos
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file
 from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.classifier import _parse_folder_name
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.confidence import MatchResult
@@ -65,6 +65,7 @@ class MovieServiceMixin:
     patterns: NamingPatterns
     dry_run: bool
     _registry: ProviderRegistry
+    _journal: DestructionPort
     # Class default: a scraper built without the acquire store queues every tie.
     _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
     _artwork: ArtworkDownloader
@@ -433,7 +434,9 @@ class MovieServiceMixin:
         # old title first so stale artwork/NFO from before the rename can be
         # cleaned once the new directory exists.
         old_title = title
-        renamed = apply_canonical_dir_rename(movie_dir, clean_name, dry_run=self.dry_run, result=result)
+        renamed = apply_canonical_dir_rename(
+            movie_dir, clean_name, dry_run=self.dry_run, result=result, media_type="movie", journal=self._journal
+        )
         if result.error is not None:
             return result
         if renamed != movie_dir:
@@ -447,6 +450,17 @@ class MovieServiceMixin:
             except OSError as exc:
                 log.warning("stale_cleanup_failed", directory=movie_dir.name, error=str(exc))
 
+        # R-1: a second root video goes only after this pass's proven merge, never a part file; with
+        # several left, none is renamed (which one is « the film » is not known).
+        staging = self.config.paths.staging_dir if self.config is not None else None
+        single_root_video = settle_root_videos(
+            movie_dir,
+            result,
+            staged=staging is None or movie_dir.is_relative_to(staging),
+            journal=self._journal,
+            dry_run=self.dry_run,
+        )
+
         # Rename video file to clean title and extract stream info
         video_file = _find_video_file(movie_dir)
         stream_info = None
@@ -458,87 +472,12 @@ class MovieServiceMixin:
                 )
                 + video_file.suffix
             )
-            if video_file.name != clean_video_name:
+            if single_root_video and video_file.name != clean_video_name:
                 new_video = movie_dir / clean_video_name
                 if not self.dry_run:
-                    try:
-                        video_file.rename(new_video)
-                        log.info("movie_video_renamed", source=video_file.name, dest=clean_video_name)
-                        video_file = new_video
-                    except OSError as exc:
-                        log.warning(
-                            "movie_video_rename_failed",
-                            source=video_file.name,
-                            dest=clean_video_name,
-                            directory=movie_dir.name,
-                            error=str(exc),
-                        )
-                        result.warnings.append(f"Video rename failed: {video_file.name}: {exc}")
-                        result.reasons.append(
-                            StepReason(
-                                StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
-                                {"file": video_file.name, "errorClass": type(exc).__name__},
-                            )
-                        )
+                    video_file = rename_video(video_file, new_video, result)
                 else:
                     log.info("movie_video_would_rename", source=video_file.name, dest=clean_video_name)
-
-            # Remove non-canonical video files left at the movie root. When two
-            # distinct staged folders resolve to the same TMDB id, _merge_dirs
-            # folds both into one folder, so several video files can coexist at
-            # the root. _find_video_file picked the most-recently-modified one as
-            # canonical (above); every other root-level video is an orphan from
-            # the merged source and must go. Iterate non-recursively so videos in
-            # Trailers/ or Extras/ sub-folders are never touched (movies are flat
-            # at the root).
-            #
-            # Scope-consistency guard: _find_video_file selects RECURSIVELY
-            # (rglob), so the canonical may legitimately live in a sub-dir (e.g.
-            # an Extras/ video that was the newest). The cleanup below is
-            # root-only and skips by-name comparison against the canonical; if
-            # the canonical is NOT itself at the root, that name-based skip
-            # cannot protect it and the loop would delete every root video.
-            # Only run the cleanup when selection and cleanup share the same
-            # scope — i.e. the canonical sits at the movie root. Otherwise skip;
-            # VERIFY's no_duplicate_videos check still backstops residual roots.
-            if video_file.parent == movie_dir:
-                for entry in sorted(movie_dir.iterdir()):
-                    if not entry.is_file() or entry.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
-                        continue
-                    # A flat movie trailer ({name}-trailer.{ext}) legitimately lives
-                    # at the movie root (Plex Local Media Assets) — never unlink it.
-                    if is_trailer_filename(entry.name):
-                        continue
-                    # By name key: on HFS+ the rename to the NFC title keeps the stored
-                    # NFD spelling, so the canonical video is listed under a name that
-                    # differs from ``video_file.name`` by normalization only.
-                    if name_key(entry.name) == name_key(video_file.name):
-                        continue
-                    if self.dry_run:
-                        log.info("movie_video_orphan_would_remove", filename=entry.name, parent=movie_dir.name)
-                        continue
-                    try:
-                        entry.unlink()
-                        log.info("movie_video_orphan_removed", filename=entry.name, parent=movie_dir.name)
-                    except OSError as exc:
-                        log.warning(
-                            "movie_video_orphan_remove_failed",
-                            filename=entry.name,
-                            parent=movie_dir.name,
-                            error=str(exc),
-                        )
-                        # Surface the residual duplicate so the scrape result does
-                        # not self-report clean success while an orphan persists
-                        # (mirrors the rename-failure branch above). Fail-soft: the
-                        # ``continue`` semantics are preserved — one failing orphan
-                        # must not abort cleanup of the others.
-                        result.warnings.append(f"Orphan video not removed: {entry.name}: {exc}")
-                        result.reasons.append(
-                            StepReason(
-                                StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
-                                {"file": entry.name, "errorClass": type(exc).__name__},
-                            )
-                        )
 
             from personalscraper.scraper import scraper as scraper_api  # noqa: PLC0415
 

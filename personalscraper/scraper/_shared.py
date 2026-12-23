@@ -54,6 +54,8 @@ class ScrapeResult:
             "mid_band" (confidence between LOW and HIGH, replaces
             auto-accept), or "ambiguous" (>= HIGH_CONFIDENCE but top two
             candidates within AMBIGUITY_DELTA). None for clean matches.
+        merged: Whether this pass merged the folder into another whose NFO ids were read and
+            equal (R-2): the only case in which a second root video may be removed (R-1).
     """
 
     media_path: Path
@@ -71,6 +73,7 @@ class ScrapeResult:
     reasons: list[StepReason] = field(default_factory=list)
     decision_candidates: list[DecisionCandidate] | None = None
     decision_trigger: str | None = None
+    merged: bool = False
 
 
 def _find_video_file(directory: Path) -> Path | None:

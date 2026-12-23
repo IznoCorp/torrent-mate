@@ -33,6 +33,7 @@ from personalscraper.scraper.run import (
     _needs_repair,
     run_scrape,
 )
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -265,7 +266,12 @@ class TestRunScrapeRepairCheckOsError:
             MockScraper.return_value.process_movies.return_value = []
             MockScraper.return_value.process_tvshows.return_value = []
             report = run_scrape(
-                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+                settings,
+                config=config,
+                event_bus=EventBus(),
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+                decisions=_decisions_of(config),
             )
 
         # The fast-skip was bypassed because needs_movie_repair=True.
@@ -290,7 +296,12 @@ class TestRunScrapeRepairCheckOsError:
             MockScraper.return_value.process_movies.return_value = []
             MockScraper.return_value.process_tvshows.return_value = []
             run_scrape(
-                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+                settings,
+                config=config,
+                event_bus=EventBus(),
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+                decisions=_decisions_of(config),
             )
 
         MockScraper.assert_called_once()
@@ -312,7 +323,12 @@ class TestRunScrapeMissingDirBranches:
         ):
             MockScraper.return_value.process_tvshows.return_value = []
             run_scrape(
-                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+                settings,
+                config=config,
+                event_bus=EventBus(),
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+                decisions=_decisions_of(config),
             )
 
         MockScraper.return_value.process_movies.assert_not_called()
@@ -331,7 +347,12 @@ class TestRunScrapeMissingDirBranches:
         ):
             MockScraper.return_value.process_movies.return_value = []
             run_scrape(
-                settings, config=config, event_bus=EventBus(), registry=MagicMock(), decisions=_decisions_of(config)
+                settings,
+                config=config,
+                event_bus=EventBus(),
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+                decisions=_decisions_of(config),
             )
 
         MockScraper.return_value.process_movies.assert_called_once()
@@ -450,6 +471,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
                 decisions=_decisions_of(config),
             )
 
@@ -536,6 +558,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
                 decisions=_decisions_of(config),
             )
 
@@ -615,6 +638,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
                 decisions=_decisions_of(config),
             )
 
@@ -683,6 +707,7 @@ class TestDecisionEnqueue:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
                 decisions=_decisions_of(config),
             )
 
@@ -872,7 +897,14 @@ class TestQueuedForDecisionReporting:
         ):
             MockScraper.return_value.process_movies.return_value = [result]
             MockScraper.return_value.process_tvshows.return_value = []
-            run_scrape(settings, config=config, event_bus=bus, registry=MagicMock(), decisions=_decisions_of(config))
+            run_scrape(
+                settings,
+                config=config,
+                event_bus=bus,
+                registry=MagicMock(),
+                journal=RecordingJournal(),
+                decisions=_decisions_of(config),
+            )
 
         queued_events = [e for e in captured if e.status == "queued_for_decision"]
         assert len(queued_events) == 1, f"Expected 1 queued_for_decision event, got {len(queued_events)}"
@@ -927,6 +959,7 @@ class TestQueuedForDecisionReporting:
                 config=config,
                 event_bus=EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
                 decisions=_decisions_of(config),
             )
 
@@ -956,6 +989,7 @@ class TestEnqueueCoherenceFixes:
                 dry_run=dry_run,
                 event_bus=bus or EventBus(),
                 registry=MagicMock(),
+                journal=RecordingJournal(),
                 decisions=_decisions_of(config),
             )
 
