@@ -39,14 +39,26 @@ function say(key: string, values: Record<string, string> = {}): string {
   return i18next.t(`screens.torrents.panel.${key}`, values);
 }
 
+// With no obligation row bound, what the « Obligation » line says from the served deadline state, so it
+// never reads « aucune » beside a deadline line saying seeding is owed (row 880).
+const UNBOUND_OBLIGATION: Partial<Record<Download["deadlineState"], string>> = {
+  dated: "obligationRunning",
+  owedUndated: "obligationUnrecorded",
+  rulesUnwritten: "obligationRulesUnwritten",
+  rulesUnknown: "obligationUnknown",
+  seedTimeUnknown: "obligationUnknown",
+};
+
 /**
- * What an obligation says on the panel: running, met, broken, released, or none.
+ * What an obligation says on the panel: running, met, broken, released, or — with no row bound —
+ * what the served deadline state says is owed, « none » only where it says nothing is.
  *
  * @param obligation The obligation the entry owes, when it owes one.
+ * @param state The entry's served deadline state, read when no obligation is bound.
  * @returns The obligation in words.
  */
-function obligationOf(obligation: Obligation | undefined): string {
-  if (obligation === undefined) return say("none");
+function obligationOf(obligation: Obligation | undefined, state?: Download["deadlineState"]): string {
+  if (obligation === undefined) return say((state && UNBOUND_OBLIGATION[state]) ?? "none");
   if (obligation.releasedAt !== null) return say("obligationReleased", { date: dayOf(obligation.releasedAt) });
   if (obligation.breachedAt !== null) return say("obligationBroken", { date: dayOf(obligation.breachedAt) });
   if (obligation.satisfiedAt !== null) return say("obligationMet", { date: dayOf(obligation.satisfiedAt) });
@@ -85,7 +97,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("added"), v: entry.addedAt === null ? say("unknown") : dayOf(entry.addedAt) },
     // « SUR CE TRACKER » only where there is one.
     { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
-    { c: say("obligation"), v: obligationOf(obligation) },
+    { c: say("obligation"), v: obligationOf(obligation, entry.deadlineState) },
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     // A CLOSED OBLIGATION HAS NO DEADLINE LINE: the « Obligation » line above says it, with its date.
     ...(deadline === null ? [] : [{ c: say("deadline"), v: deadline.words }]),

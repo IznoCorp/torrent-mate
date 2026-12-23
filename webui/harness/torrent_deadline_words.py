@@ -10,16 +10,28 @@ tracker nor figure):
 
 1. `torrent-card-deadline-<state>` — the card's deadline mark says the state's own words, the served
    tracker named where the rules are missing, and carries the served state;
-2. `torrent-panel-deadline-<state>` — the panel's « Échéance » line says the same words;
+2. `torrent-panel-deadline-<state>` — the panel's « Échéance » line says the same words, and its
+   « Obligation » line follows the same state, never « aucune » beside it;
 3. no card nor panel reads the old « none » words, whose key is gone.
 
 A capture of each state is written for the pull request (`torrent-deadline-<width>-<state>`).
 """
+
 import asyncio
 import json
 import pathlib
 
-from common import PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page, read_at, shot
+from common import (
+    PANEL_IN,
+    SETTLED,
+    Journal,
+    browser_channel,
+    chrome_launch_args,
+    open_desktop,
+    open_page,
+    read_at,
+    shot,
+)
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -27,14 +39,16 @@ SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["scr
 TORRENT_WORDS = SCREENS["torrents"]
 STATE_WORDS = TORRENT_WORDS.get("deadlineStates", {})
 DEADLINE_LABEL = TORRENT_WORDS["panel"]["deadline"]
+OBLIGATION_LABEL = TORRENT_WORDS["panel"]["obligation"]
 # The invented tracker the named states pose (`INVENTED_TRACKER` of `harness/states/trackers.ts`).
 INVENTED_TRACKER = "rivertrack"
-# Each named state's id part, the served state it poses, the tracker its words name.
+# Each named state's id part, the served state it poses, the tracker its words name, the panel key of
+# its « Obligation » line (no obligation row is bound to the invented entry).
 STATES = (
-    ("owed-undated", "owedUndated", None),
-    ("rules-unwritten", "rulesUnwritten", INVENTED_TRACKER),
-    ("rules-unknown", "rulesUnknown", None),
-    ("seed-time-unknown", "seedTimeUnknown", None),
+    ("owed-undated", "owedUndated", None, "obligationUnrecorded"),
+    ("rules-unwritten", "rulesUnwritten", INVENTED_TRACKER, "obligationRulesUnwritten"),
+    ("rules-unknown", "rulesUnknown", None, "obligationUnknown"),
+    ("seed-time-unknown", "seedTimeUnknown", None, "obligationUnknown"),
 )
 WIDTHS = {"390": {"width": 390, "height": 844}, "desktop": None}
 
@@ -42,12 +56,12 @@ CARD = """() => {
   const mark = document.querySelector('#view [data-part="torrents/row"] [data-part="torrents/deadline"]');
   return mark ? {text: mark.textContent.trim(), state: mark.dataset.deadlineState ?? null} : null;
 }"""
-PANEL = """(label) => {
+PANEL = """([label, owed]) => {
   const sheet = document.querySelector('#sheet');
   if (!sheet || !sheet.hasAttribute('data-open')) return null;
   const facts = Object.fromEntries([...sheet.querySelectorAll('[data-part="key-value"]')]
     .map(row => [...row.children].map(cell => cell.textContent.trim())));
-  return {line: facts[label] ?? null, text: sheet.textContent};
+  return {line: facts[label] ?? null, obligation: facts[owed] ?? null};
 }"""
 
 
@@ -72,20 +86,37 @@ async def main():
         for width, viewport in WIDTHS.items():
             context, page = await (open_desktop(browser) if viewport is None else open_page(browser, viewport=viewport))
             page.on("pageerror", lambda error: errors.append(str(error)))
-            for part, state, tracker in STATES:
+            for part, state, tracker, owed_key in STATES:
                 said = words_of(state, tracker)
                 card = await read_at(page, f"torrent-card-deadline-{part}", CARD, wait=SETTLED)
                 await shot(page, f"torrent-deadline-{width}-card-{part}")
-                journal.check(f"{width} · card {part}: its deadline mark says « {said} », state {state}",
-                              card == {"text": said, "state": state}, repr(card))
-                panel = await read_at(page, f"torrent-panel-deadline-{part}", PANEL, DEADLINE_LABEL, wait=PANEL_IN)
+                journal.check(
+                    f"{width} · card {part}: its deadline mark says « {said} », state {state}",
+                    card == {"text": said, "state": state},
+                    repr(card),
+                )
+                panel = await read_at(
+                    page, f"torrent-panel-deadline-{part}", PANEL, [DEADLINE_LABEL, OBLIGATION_LABEL], wait=PANEL_IN
+                )
                 await shot(page, f"torrent-deadline-{width}-panel-{part}")
-                journal.check(f"{width} · panel {part}: its « {DEADLINE_LABEL} » line says « {said} »",
-                              panel is not None and panel["line"] == said, repr(panel and panel["line"]))
+                journal.check(
+                    f"{width} · panel {part}: its « {DEADLINE_LABEL} » line says « {said} »",
+                    panel is not None and panel["line"] == said,
+                    repr(panel and panel["line"]),
+                )
+                owed = TORRENT_WORDS["panel"].get(owed_key, "<no copy>")
+                journal.check(
+                    f"{width} · panel {part}: its « {OBLIGATION_LABEL} » line says « {owed} », never « aucune »",
+                    panel is not None and panel["obligation"] == owed,
+                    repr(panel and panel["obligation"]),
+                )
             await context.close()
         await browser.close()
-    journal.check("the old « none » words are gone from the catalogue", "noDeadline" not in TORRENT_WORDS,
-                  repr(TORRENT_WORDS.get("noDeadline")))
+    journal.check(
+        "the old « none » words are gone from the catalogue",
+        "noDeadline" not in TORRENT_WORDS,
+        repr(TORRENT_WORDS.get("noDeadline")),
+    )
     journal.summary(errors)
 
 

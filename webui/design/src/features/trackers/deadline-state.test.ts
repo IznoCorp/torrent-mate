@@ -24,6 +24,7 @@ const invented: Download = {
   ids: null, poster: null, crossSeed: null, deadline: null, rulesTracker: null,
 };
 const DEADLINE_LABEL = () => i18next.t("screens.torrents.panel.deadline");
+const OBLIGATION_LABEL = () => i18next.t("screens.torrents.panel.obligation");
 
 /**
  * The words the card's deadline mark draws, or null when it draws none.
@@ -50,10 +51,10 @@ function panelDeadline(entry: Download): string | null {
 
 describe("an entry's deadline, as the server states it", () => {
   it.each([
-    ["owedUndated", null, "Partage dû, échéance non enregistrée"],
-    ["rulesUnwritten", TRACKER, "Règles de partage de rivertrack non renseignées"],
-    ["rulesUnknown", null, "Règles de partage inconnues"],
-    ["seedTimeUnknown", null, "Échéance inconnue"],
+    ["owedUndated", null, "Partage dû, échéance non enregistrée"], // french-ok: rendered output the card and panel draw
+    ["rulesUnwritten", TRACKER, "Règles de partage de rivertrack non renseignées"], // french-ok: rendered output the card and panel draw
+    ["rulesUnknown", null, "Règles de partage inconnues"], // french-ok: rendered output the card and panel draw
+    ["seedTimeUnknown", null, "Échéance inconnue"], // french-ok: rendered output the card and panel draw
   ] as const)("%s is said on the card and the panel alike", (state, rulesTracker, words) => {
     const entry: Download = { ...invented, deadlineState: state, rulesTracker };
 
@@ -64,7 +65,7 @@ describe("an entry's deadline, as the server states it", () => {
   it("names the tracker whose rules are missing, the served one, not the entry's", () => {
     const entry: Download = { ...invented, deadlineState: "rulesUnwritten", rulesTracker: "quietshelf" };
 
-    expect(cardDeadline(entry)).toBe("Règles de partage de quietshelf non renseignées");
+    expect(cardDeadline(entry)).toBe("Règles de partage de quietshelf non renseignées"); // french-ok: rendered output the card and panel draw
   });
 
   it("dates a dated deadline, the day alone on the panel", () => {
@@ -79,7 +80,7 @@ describe("an entry's deadline, as the server states it", () => {
   it("reads a « dated » state served with no day as unknown, never as a blank day", () => {
     const entry: Download = { ...invented, deadlineState: "dated", deadline: null };
 
-    expect(cardDeadline(entry)).toBe("Échéance inconnue");
+    expect(cardDeadline(entry)).toBe("Échéance inconnue"); // french-ok: rendered output the card and panel draw
   });
 
   it.each(["met", "breached", "released"] as const)("%s draws no deadline mark and no « Échéance » line", (state) => {
@@ -87,6 +88,21 @@ describe("an entry's deadline, as the server states it", () => {
 
     expect(cardDeadline(entry)).toBeNull();
     expect(panelDeadline(entry)).toBeNull();
+  });
+
+  // THE PANEL'S TWO LINES NEVER CONTRADICT: with no obligation row bound, « Obligation » follows the
+  // same served state as « Échéance », never « aucune » beside a deadline saying seeding is owed.
+  it.each([
+    ["owedUndated", null, "non enregistrée"], // french-ok: rendered output the card and panel draw
+    ["rulesUnwritten", TRACKER, "règles non renseignées"], // french-ok: rendered output the card and panel draw
+    ["rulesUnknown", null, "inconnue"],
+    ["seedTimeUnknown", null, "inconnue"],
+  ] as const)("%s: the « Obligation » line follows the deadline's state", (state, rulesTracker, words) => {
+    const entry: Download = { ...invented, deadlineState: state, rulesTracker };
+    const obligation = factsOf(entry, undefined).find((line) => line.c === OBLIGATION_LABEL())?.v;
+
+    expect(obligation).toBe(words);
+    expect(panelDeadline(entry)).not.toBeNull();
   });
 
   it("never says « Aucune échéance » again: the key is gone", () => {
