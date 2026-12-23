@@ -86,6 +86,26 @@ Apply function: `_apply_move` — UPSERTs a `media_file` row.
 is left to be reconciled by the next dir-mtime walk (DESIGN §17.1) and
 the outbox row is still marked `'done'`.
 
+A folder's deletion (`indexer/deletion.py`) sends an empty `dst_rel_path`
+and the folder in `src_rel_path`:
+
+```json
+{
+  "disk_id": 1,
+  "src_rel_path": "films/Inception (2010)",
+  "dst_rel_path": "",
+  "filename": "Inception (2010)",
+  "size_bytes": null,
+  "mtime_ns": null
+}
+```
+
+`_apply_removal` then retires, each with its `deleted_item` tombstone
+(reason `folder_deleted`), the live `media_file` rows under that folder
+whose file the mounted disk answers « no such file » for; a file still
+there, or one whose stat answers another error, stays live. Such a row is
+deduplicated on its `src_rel_path`.
+
 ### `op: "nfo_write"`
 
 Apply function: `_apply_nfo_write` — UPDATEs `media_item.nfo_status`,
