@@ -683,6 +683,22 @@ class TestCheckFunctions:
         names = [c.name for c in report.checks]
         assert "nfo_missing" in names
 
+    def test_index_outbox_failed_registered_in_run_doctor(self, tmp_path: Path) -> None:
+        """The index_outbox_failed check is wired into run_doctor and warns on a row lost past its window."""
+        from personalscraper.commands.library.doctor import CheckStatus, run_doctor  # noqa: PLC0415
+
+        conn = self._open_migrated_conn(tmp_path)
+        try:
+            conn.execute(
+                "INSERT INTO index_outbox (source, op, payload_json, created_at, status) "
+                "VALUES ('dispatch', 'move', '{}', 0, 'failed')"
+            )
+            report = run_doctor(conn)
+        finally:
+            conn.close()
+        by_name = {c.name: c for c in report.checks}
+        assert by_name["index_outbox_failed"].status == CheckStatus.WARN
+
 
 # ── 7. DoctorReport model ─────────────────────────────────────────────────────
 

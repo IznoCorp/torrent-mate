@@ -131,6 +131,9 @@ class ScanRunResult:
         budget_exhausted: ``True`` when the scan was stopped early because
             ``budget_seconds`` was reached before all files were visited.
         error: Human-readable error message; ``None`` on success.
+        unfinished_disk_ids: Ids of the requested disks whose walk did not run to its
+            end (skipped unmounted or behind an open breaker, aborted on an I/O error,
+            stopped by the budget). Nothing may read their unwalked files as gone.
     """
 
     scan_run_id: int
@@ -140,6 +143,7 @@ class ScanRunResult:
     disks_skipped: int = 0
     budget_exhausted: bool = field(default=False)
     error: str | None = None
+    unfinished_disk_ids: frozenset[int] = field(default_factory=frozenset)
 
 
 # ---------------------------------------------------------------------------
