@@ -63,26 +63,6 @@ def _is_tmdb(provider: object) -> bool:
     return getattr(provider, "provider_name", None) == "tmdb"
 
 
-def _id_for_provider(provider: object, media_ref: MediaRef) -> int | None:
-    """Return the id of *media_ref* in *provider*'s own namespace.
-
-    The chains hold TVDB and TMDB, whose ids are unrelated numbers: a TVDB id
-    handed to TMDB reads as another show's TMDB id (a 404 at best, foreign
-    episodes at worst). Anything that is not the ``"tmdb"`` provider keeps
-    reading the TVDB id, as every chain provider did before TMDB joined it.
-
-    Args:
-        provider: A provider of a chain.
-        media_ref: The followed show's identifiers.
-
-    Returns:
-        The show's id for that provider, ``None`` when the show has none there.
-    """
-    if getattr(provider, "provider_name", None) == "tmdb":
-        return media_ref.tmdb_id
-    return media_ref.tvdb_id
-
-
 # ---------------------------------------------------------------------------
 # Predicate helpers (phase 1)
 # ---------------------------------------------------------------------------

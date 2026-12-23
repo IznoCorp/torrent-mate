@@ -134,3 +134,35 @@ def test_a_complete_poll_in_the_right_numbering_still_replaces_the_cache(store: 
 
     assert [(s, e) for s, e, _t, _d in _cache(store, fid)] == [(1, 1), (2, 1), (2, 2)]
     assert tmdb.calls == []
+
+
+def test_a_one_off_request_whose_poll_lost_a_season_keeps_its_cache(store: ConcreteAcquireStore) -> None:
+    """The request arm of the partial filter: a request (no follow of the show) is held to the same rule."""
+    fid = _follow_seeded(store, MediaRef(tvdb_id=468000))
+    store._ensure_open().execute(  # noqa: SLF001 — no public writer of the request scope exists
+        "UPDATE followed_series SET scope = 'request' WHERE id = ?", (fid,)
+    )
+    assert [r.id for r in store.follow.list_requests()] == [fid] and store.follow.list_active() == []
+    tvdb = _Provider(
+        "tvdb",
+        {1: [(1, "2026-03-01")], 2: ApiError(provider="tvdb", http_status=500, message="season 2 down")},
+    )
+
+    _detect(store, _registry(tvdb))
+
+    assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
+
+
+def test_a_season_read_with_no_tvdb_numbered_fetcher_left_is_unread_not_empty(store: ConcreteAcquireStore) -> None:
+    """TVDB's circuit opens during the poll: a season with no TVDB-numbered fetcher left is unread, not empty."""
+    fid = _follow_seeded(store, MediaRef(tvdb_id=468000, tmdb_id=777))
+    tvdb = _Provider("tvdb", {1: [(1, "2026-03-01")], 2: [(1, "2026-04-01")]})
+    tmdb = _Provider("tmdb", {1: [(9, "2026-09-09")], 2: [(9, "2026-09-09")]})
+    episode_chains = iter([[tvdb], [tmdb]])  # season 1 reads through TVDB, then its circuit is open
+    registry = MagicMock()
+    registry.chain.side_effect = lambda cap: [tvdb] if cap is TvDetailsProvider else next(episode_chains)
+
+    _detect(store, registry)
+
+    assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
+    assert not any(call[0] == "get_episodes" for call in tmdb.calls)

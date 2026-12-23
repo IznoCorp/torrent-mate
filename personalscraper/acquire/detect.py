@@ -230,7 +230,12 @@ class DetectService:
             # it held, the episodes read still feed the enqueue below.
             partial_refs = {c.media_ref for c in catalogs if not c.complete}
             for ref in partial_refs:
-                log.warning("acquire.detect.aired_cache_kept", reason=REASON_SEASON_UNREAD, tvdb_id=ref.tvdb_id)
+                log.warning(
+                    "acquire.detect.aired_cache_kept",
+                    reason=REASON_SEASON_UNREAD,
+                    tvdb_id=ref.tvdb_id,
+                    tmdb_id=ref.tmdb_id,
+                )
             self._persist_aired_cache([ep for ep in known if ep.media_ref not in partial_refs], by_ref, now=now)
             self._persist_aired_cache(
                 [ep for ep in request_known if ep.media_ref not in partial_refs], request_by_ref, now=now
