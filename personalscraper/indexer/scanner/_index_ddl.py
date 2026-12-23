@@ -51,9 +51,13 @@ def _declared_index_ddl() -> list[tuple[str, str]]:
     Returns:
         ``(index_name, create_sql)`` pairs, as :func:`_capture_index_ddl` returns them.
     """
+    from personalscraper.indexer.db import _apply_pragmas  # noqa: PLC0415
     from personalscraper.indexer.migrations import MIGRATIONS_DIR  # noqa: PLC0415
 
     scratch = sqlite3.connect(":memory:")
+    # The canonical set, as every store connection: the migrations run here as they do
+    # on the real store (an in-memory database keeps its own journal mode).
+    _apply_pragmas(scratch)
     try:
         for script in sorted(MIGRATIONS_DIR.glob("*.sql")):
             scratch.executescript(script.read_text(encoding="utf-8"))
