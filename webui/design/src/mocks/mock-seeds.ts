@@ -39,7 +39,7 @@ import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKept
 import { sameItem } from "./handlers/same-item";
 import {
   SEARCHING, poseAutomatic, poseBeforeAsk, poseSeasonArrived, poseSeasonAt, poseSeasonBlocked, poseSeasonEnded,
-  poseSeasonShelved, poseReleaseTried, poseUncatalogued,
+  poseSeasonShelved, poseReleaseTried, poseUncatalogued, poseHeldBeyondCount,
 } from "./handlers/season-recovery";
 import { poseKeepsItsFiles } from "./handlers/staged-folders";
 import { confirmInPlex, placeAtPlexCheck, placeInEnrichment } from "./handlers/ladder";
@@ -133,6 +133,7 @@ export type MockSeeds = {
     shelved: typeof poseSeasonShelved;
     releaseTried: typeof poseReleaseTried;
     uncatalogued: typeof poseUncatalogued;
+    heldBeyondCount: typeof poseHeldBeyondCount;
   };
   /** Whether two queue cards stand for one item — the layer's own rapprochement (R238). */
   sameItem: typeof sameItem;
@@ -237,6 +238,7 @@ export const mockSeeds: MockSeeds = {
     shelved: poseSeasonShelved,
     releaseTried: poseReleaseTried,
     uncatalogued: poseUncatalogued,
+    heldBeyondCount: poseHeldBeyondCount,
   },
   sameItem,
   placeAtPlexCheck,

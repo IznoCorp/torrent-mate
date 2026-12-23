@@ -16,7 +16,7 @@
 // answers to one question, and they part company on the first change (§13).
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery, type Membership } from "../../lib/membership";
-import { completenessHeld, completenessQuery, heldOverTotal, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
+import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { currentRung, rungName } from "../../lib/current-rung";
@@ -50,6 +50,11 @@ export type FollowFacts = {
   follow: FollowSubject;
   /** Number, episodes aired (null when the answer gives no count), episodes held. */
   seasons: [number, number | null, number][];
+  /**
+   * How many held episodes the fraction does not count — past the catalogue, or with no air date (row 754): said
+   * apart in a note, never added to the fraction's numerator.
+   */
+  apart: number;
   /** The medium has an identity and its seasons read has not landed yet. */
   seasonsPending: boolean;
   isFilm: boolean;
@@ -420,15 +425,15 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
   const setAsideCard = answer ? setAsideCards(answer).find(subject.own) : undefined;
-  const held = seasons.reduce((total, season) => total + season[2], 0);
-  // A TOTAL IS KNOWN ONLY WHEN EVERY SEASON'S IS: an unknown summed as zero printed « 5/0 » (row 628), and a
-  // partial sum is no total either — the held count is then said alone.
-  const aired = seasons.some((season) => season[1] == null)
-    ? null
-    : seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
+  // ONE FIGURE (row 754, § 13): the sheet's, Incomplets' — held among what aired, over what aired. A season with no
+  // aired count adds to neither side; what is held outside the count is said apart (`apart`), never added to it. With
+  // no season dated anywhere there is no denominator, and the held count is said alone, in words (row 628).
+  const { owned: held, aired } = seasonTally(seasons);
+  const apart = apartOf(seasonsAnswer).total;
   return {
     follow,
     seasons,
+    apart,
     seasonsPending: (address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined),
     isFilm,
     kindKnown: known,

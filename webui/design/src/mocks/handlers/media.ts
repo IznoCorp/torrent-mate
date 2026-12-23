@@ -360,13 +360,39 @@ export function seasonsAnswer(titles: string[]) {
   const owned = { ...(underAnyTitle(OWNED_EPISODES as ByTitle, titles) ?? {}), ...shelvedEpisodes(titles) } as Record<string, number[]>;
   // A SHOW NEVER CATALOGUED lists the seasons held, with nothing known of them.
   if (uncatalogued(titles)) return heldSeasonsOnly(owned);
-  return {
+  const answer = {
     // Each season says the held numbers its catalogue does not list (BK7).
     seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned) })),
     owned,
     aired: airedBySeason(found, counted),
   };
+  return titles.some((title) => mockState().heldBeyondCountShows.includes(title)) ? heldBeyondCount(answer) : answer;
 }
+
+/**
+ * The seasons read with held files outside its count, as the server answers one (row 754): every season after the
+ * first has no dated episode (its aired count is null), and a held file sits in a season the catalogue lists with no
+ * episode — `offCatalogue` names it.
+ *
+ * @param answer The seasons read as the seeds give it.
+ * @returns The same read with the later seasons undated and an unlisted season held.
+ */
+function heldBeyondCount<Answer extends { seasons: { number: number }[]; owned: Record<string, number[]>; aired: Record<string, number | null> }>(
+  answer: Answer,
+): Answer {
+  const [first] = answer.seasons;
+  const aired = Object.fromEntries(Object.entries(answer.aired).map(([season, count]) =>
+    [season, Number(season) === first?.number ? count : null]));
+  return {
+    ...answer,
+    seasons: [...answer.seasons, { number: UNLISTED_SEASON, episodes: 0, airDate: null, offCatalogue: [1] }],
+    owned: { ...answer.owned, [String(UNLISTED_SEASON)]: [1] },
+    aired: { ...aired, [String(UNLISTED_SEASON)]: null },
+  };
+}
+
+/* The season a held file sits in that no catalogue lists (« Club Dorothée »'s S1988). */
+const UNLISTED_SEASON = 1988;
 
 /**
  * The seasons read of a show never catalogued, as the server answers it.

@@ -50,6 +50,8 @@ export function MediaLibraryFacts({
   seasons,
   owned,
   offCatalogue,
+  undated,
+  apart = 0,
   own,
   aired,
   pct,
@@ -98,6 +100,10 @@ export function MediaLibraryFacts({
   owned: MediaSeasons["owned"] | undefined;
   /** How many held numbers each season's catalogue does not list — handed to the season list. */
   offCatalogue: Record<string, number>;
+  /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
+  undated?: Record<string, number>;
+  /** Every held episode the figures above do not count: past the catalogue, or with no air date (row 754). */
+  apart?: number;
   own: number;
   aired: number;
   pct: number | null;
@@ -252,6 +258,15 @@ export function MediaLibraryFacts({
                 )}
               </span>
             </div>
+            {/* WHAT IS HELD AND NOT COUNTED, said apart (row 754, § 13): the figures above count what aired and is
+                held; files past the catalogue or with no air date are never added to « Possédés ». Drawn only
+                when there are some. */}
+            {apart > 0 && !seasonsInFlight && !seasonsFailed ? (
+              <div className={keyValueRow()} data-part="key-value" data-line="apart">
+                <span>{t("screens.media.apart")}</span>
+                <span>{apart}</span>
+              </div>
+            ) : null}
           </>
         )
       )}
@@ -266,6 +281,7 @@ export function MediaLibraryFacts({
         seasons={seasons}
         owned={owned}
         offCatalogue={offCatalogue}
+        undated={undated}
         owns={owns}
         catalog={catalog}
         title={title}

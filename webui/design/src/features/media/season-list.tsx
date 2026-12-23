@@ -13,7 +13,7 @@ import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
 import { useSettlingSeasons } from "./season-settling";
-import { SeasonOffCatalogue } from "./season-off-catalogue";
+import { SeasonOffCatalogue, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
 import { askForSeason, useAskedInFlight } from "./season-grab";
@@ -41,6 +41,7 @@ export function SeasonList({
   seasons,
   owned,
   offCatalogue,
+  undated = {},
   owns,
   catalog,
   title,
@@ -84,6 +85,8 @@ export function SeasonList({
    * number (BK7) — the line under the row, never the fraction.
    */
   offCatalogue: Record<string, number>;
+  /** How many held episodes of each season carry no air date and are not past its catalogue — drawn apart, never in the fraction. */
+  undated?: Record<string, number>;
   owns: boolean;
   catalog: CatalogSeason[];
   title: string;
@@ -359,6 +362,7 @@ export function SeasonList({
               {/* WHAT IS HELD BEYOND THE CATALOGUE (§ 1.10), the panel's own line;
                   ownership first: a count of what one holds waits for it. */}
               <SeasonOffCatalogue count={ownershipKnown && owns ? offCatalogue[String(row.n)] : 0} />
+              <SeasonUndated count={ownershipKnown && owns ? undated[String(row.n)] : 0} />
             </>}>
             {missingNums.length && !settling.has(row.n) ? (
               <p className={missingList()} data-part="season/missing-list">
