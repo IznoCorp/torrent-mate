@@ -49,6 +49,7 @@ export function MediaLibraryFacts({
   followTitle,
   seasons,
   owned,
+  missing,
   offCatalogue,
   undated,
   uncounted,
@@ -99,6 +100,8 @@ export function MediaLibraryFacts({
   seasons: [number, number | null, number][];
   /** The episode numbers held, season by season — handed to the season list. */
   owned: MediaSeasons["owned"] | undefined;
+  /** The aired episodes not held, season by season, as the server serves them — handed to the season list. */
+  missing?: MediaSeasons["missing"];
   /** How many held numbers each season's catalogue does not list — handed to the season list. */
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
@@ -283,6 +286,7 @@ export function MediaLibraryFacts({
         sheet={sheet}
         seasons={seasons}
         owned={owned}
+        missing={missing}
         offCatalogue={offCatalogue}
         undated={undated}
         uncounted={uncounted}

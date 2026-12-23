@@ -40,6 +40,7 @@ export function SeasonList({
   ownershipKnown,
   seasons,
   owned,
+  missing: servedMissing = {},
   offCatalogue,
   undated = {},
   uncounted = {},
@@ -81,6 +82,12 @@ export function SeasonList({
   seasons: [number, number | null, number][];
   /** The episode numbers held, season by season, as the seasons read answered them. */
   owned: MediaSeasons["owned"] | undefined;
+  /**
+   * The numbers of each season's aired episodes the library does not hold, as the seasons read serves them (row 801):
+   * what « Manquants » names. Never « 1..aired minus held », which named E01 of a season whose one aired episode is
+   * the seventeenth.
+   */
+  missing?: MediaSeasons["missing"];
   /**
    * How many held numbers each season's catalogue does not list, by season
    * number (BK7) — the line under the row, never the fraction.
@@ -170,13 +177,10 @@ export function SeasonList({
         // falls back to « Épisodes non détaillés pour cette saison », which
         // asserts nothing.
         const held = ownershipKnown && owns ? ownedSeason(owned, row.n) : null;
-        /* The count is DERIVED from the owned numbers when they are known;
-           a total that does not say where the holes are is no longer
-           trusted. */
-        const nbOwn = held
-          ? [...held].filter((element) => !row.aired || element <= row.aired)
-              .length
-          : row.own;
+        /* THE COUNT IS THE ROW'S OWN, the server's: what is held of what aired (`heldAired`, or the followed show's
+           completeness). Re-derived here as « held number <= aired count », it counted a held episode as aired
+           whenever a season's aired episodes are not numbered 1..N (row 801). */
+        const nbOwn = row.own;
         /* WITH WHAT AIRED UNKNOWN, THE PROVIDER'S COUNT DECIDES FULLNESS (row 409, D9):
            a filed show whose library row has no catalogue yet reads « 18/? », and as
            « incomplete because unknown » every season offered its take — a press
@@ -211,13 +215,8 @@ export function SeasonList({
             : held && held.size
               ? (row.aired ?? Math.max(...held))
               : row.aired || 0;
-        const missingNums =
-          owns && held && row.aired
-            ? Array.from(
-                { length: row.aired },
-                (ignored, index) => index + 1,
-              ).filter((from) => !held.has(from))
-            : [];
+        // WHICH AIRED EPISODES ARE MISSING is the server's answer, by number (row 801).
+        const missingNums = owns && held && row.aired ? servedMissing[String(row.n)] ?? [] : [];
         const body = list ? (
           <div className={`${factsPanel()} ${noInfoPlace()}`} data-part="panel">
             {list.map((episode) => {
