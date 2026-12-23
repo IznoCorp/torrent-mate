@@ -698,8 +698,9 @@ def _merge_beside(
     """Run the family's transfer while the held episodes wait aside, then settle the aside.
 
     Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
-    never raised: the medium is filed. Not filed, the episodes go back into the show; a transfer
-    that raised keeps its own exception, a put-back failing on top of it noted on it. The aside holds
+    never raised: the medium is filed. Not filed (the transfer returned a failure, its restore done), the
+    episodes go back into the show. A transfer that raised may have filed first: the aside stays, without
+    its proof, so the next pass holds the show (row 677), and the exception is noted with it. The aside holds
     the only copy of the episodes a later choice holds: its removal is journaled, an intent row before
     and its closing row after (row 645).
 
@@ -715,20 +716,15 @@ def _merge_beside(
         The transfer's outcome.
 
     Raises:
-        BaseException: Whatever the transfer raised, once the episodes are put back.
-        OSError: A failed transfer's episodes could not be put back, or the aside's proof could not be removed
-            (the merge then never begins).
+        BaseException: Whatever the transfer raised, noted with the aside left in place.
+        OSError: The aside's proof could not be removed (the merge then never begins).
     """
     # From here the merge may file: the aside is no longer proven unmerged.
     (aside / _NOT_MERGED_MARK).unlink()
     try:
         outcome = spec.transfer_fn(src, dest, cap)
     except BaseException as transfer_error:
-        try:
-            _put_back(aside, src, journal)
-        except OSError as put_back_error:
-            log.error("dispatch.kept_newer_put_back_failed", item=src.name, aside=str(aside), exc_info=True)
-            transfer_error.add_note(f"the episodes set aside in {aside} were not put back: {put_back_error}")
+        transfer_error.add_note(f"the episodes set aside in {aside} were left there: the merge may have filed")
         raise
     if not outcome.success:
         _put_back(aside, src, journal)

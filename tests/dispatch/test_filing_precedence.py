@@ -842,6 +842,39 @@ def test_the_aside_of_a_merge_that_never_began_is_put_back_and_filed(
     assert not (in_place / _item._NOT_MERGED_MARK).exists()
 
 
+class _Stop(BaseException):
+    """A stop raised as an exception (SystemExit, KeyboardInterrupt, a cancellation)."""
+
+
+def test_a_stop_after_the_merge_filed_leaves_its_aside_held(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A's merge files, a stop is raised while its staged copy is removed: the aside stays, the next pass holds."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _aside(source)
+    real_rmtree = _transfer.force_rmtree
+
+    def _rmtree(path: Path) -> None:
+        real_rmtree(path)
+        if path == source:
+            raise _Stop("stopped while the filed merge cleaned its staged copy")
+
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree)
+    with pytest.raises(_Stop) as raised:
+        _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", real_rmtree)
+    assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert any(str(aside) in note for note in getattr(raised.value, "__notes__", []))
+    later = _folder(tmp_path / "staging", "Silo (2023)", {"tvshow.nfo": b"<tvshow/>"})
+
+    result = _dispatch(config, later, CID.TV_SHOWS, None)
+
+    _assert_waits_on(result, aside)
+    assert (in_place / _SEASON / "Silo S01E02 - The Newer.mkv").read_bytes() == b"newer-e2"
+    assert not (in_place / _SEASON / "Silo S01E02.mkv").exists()
+
+
 def test_an_aside_nothing_proves_unmerged_is_held_untouched(config: Config, disk: Path, tmp_path: Path) -> None:
     """An aside whose episode could go back, but no proof its merge did not complete: held, nothing put back."""
     in_place = _show_in_place(config, disk)
