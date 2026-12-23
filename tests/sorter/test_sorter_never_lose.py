@@ -12,14 +12,19 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 
+from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.model import Tunnel, TunnelId
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.staging import folder_name
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.dispatch.crash_recovery import (
@@ -32,11 +37,15 @@ from personalscraper.dispatch.crash_recovery import (
 )
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.enforce._items import media_folders
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_MOVE
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
+from personalscraper.models import StepReport
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.pipeline_protocol import StepContext
+from personalscraper.pipeline_steps import SortStep
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.run import _needs_repair
 from personalscraper.sorter.cleaner import NameCleaner
+from personalscraper.sorter.run import run_sort, sort_one
 from personalscraper.sorter.sorter import REPLACE_UNPROVEN, Sorter
 from personalscraper.verify.verifier import Verifier
 from tests._provider_ids import write_id_nfo
@@ -524,3 +533,106 @@ class TestTheSortNeverChoosesAParkedFilm:
     def test_a_release_named_with_a_leading_dot_gets_a_visible_folder(self, release: str, folder: str) -> None:
         """The filter rests on this: the folder name the sort gives a film never starts with a dot."""
         assert NameCleaner().clean_for_folder(release) == folder
+
+
+class TestTheJournalReachesTheSorter:
+    """Finding 6 of the review round: each entry point hands its destructive journal to the sorter."""
+
+    @staticmethod
+    def _replace_waiting(staging: Path) -> tuple[Path, Path]:
+        """Build a staged film and, in the ingest directory, the same film by id, waiting to replace it.
+
+        Args:
+            staging: The staging root.
+
+        Returns:
+            The staged film and the ingested release.
+        """
+        staged = _staged(staging, tmdb=603)
+        release = staging / "097-TEMP" / _RELEASE
+        release.mkdir(parents=True)
+        (release / "new.mkv").write_text("NEW")
+        _nfo(release, 603)
+        return staged, release
+
+    @staticmethod
+    def _assert_journaled(journal: _Journal, staged: Path) -> None:
+        """Check the replaced film's removal left its intent row and its closing row.
+
+        Args:
+            journal: The recording journal.
+            staged: The replaced staged film.
+        """
+        assert (staged / "new.mkv").read_text() == "NEW"
+        assert [(op, path) for op, path, _detail in journal.rows] == [(OP_DELETE, _parked(staged))] * 2
+        details = [detail or "" for _op, _path, detail in journal.rows]
+        assert details[0].startswith(INTENT_PREFIX)
+        assert not details[1].startswith((INTENT_PREFIX, FAILED_PREFIX))
+
+    def test_run_sort_hands_its_journal_to_the_sorter(self, staging: Path, config: Config) -> None:
+        """The batch sort's replace of a staged film is journaled in the port it was given."""
+        staged, _release = self._replace_waiting(staging)
+        journal = _Journal()
+
+        run_sort(MagicMock(), staging, config, event_bus=EventBus(), destruction=journal)
+
+        self._assert_journaled(journal, staged)
+
+    def test_sort_one_hands_its_journal_to_the_sorter(self, staging: Path, config: Config) -> None:
+        """A tunnel's sort of one item journals its replace in the port it was given."""
+        staged, release = self._replace_waiting(staging)
+        journal = _Journal()
+
+        sort_one(release, config, event_bus=EventBus(), destruction=journal)
+
+        self._assert_journaled(journal, staged)
+
+    def test_the_tunnel_kernel_hands_its_journal_to_the_sort(self, staging: Path, config: Config) -> None:
+        """The engine's sort rung journals a replace in the kernels' own port."""
+        staged, release = self._replace_waiting(staging)
+        journal = _Journal()
+        kernels = EngineKernels(
+            config=config,
+            settings=Settings(),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            torrent_client=None,
+            acquire=None,
+            destruction=journal,
+        )
+
+        kernels.sort(Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash=None), release)
+
+        self._assert_journaled(journal, staged)
+
+    def test_the_pipeline_sort_step_hands_the_app_journal_to_run_sort(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The pipeline's sort step forwards the composition root's journal unchanged."""
+        captured: dict[str, object] = {}
+
+        def _fake_run_sort(settings: object, **kwargs: object) -> StepReport:
+            """Keep the arguments the step passes."""
+            captured.update(kwargs)
+            return StepReport(name="sort")
+
+        monkeypatch.setattr("personalscraper.sorter.run.run_sort", _fake_run_sort)
+        app = SimpleNamespace(
+            settings=MagicMock(),
+            config=MagicMock(),
+            event_bus=MagicMock(),
+            torrent_client=None,
+            destruction=_Journal(),
+            acquire=None,
+        )
+        ctx = StepContext(
+            app=app,  # type: ignore[arg-type]
+            run_id=uuid4(),
+            dry_run=False,
+            interactive=False,
+            verbose=False,
+            upstream={},
+            extras={},
+        )
+
+        SortStep()(ctx)
+
+        assert captured["destruction"] is app.destruction
