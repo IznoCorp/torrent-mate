@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.delete_permit import ObligationState
 from personalscraper.ingest.ingest import (
     STAGING_TMP_PREFIX,
@@ -426,6 +427,27 @@ class TestASourceLeftAfterAVerifiedMove:
         assert cast_client(ctx).delete.call_count == 1
         assert ctx.tracker.get_entry("hash_left")["action"] == "moved"  # type: ignore[index]
         assert not [code for code, _ in _reasons(ctx) if code == "step.ingest.source_left"]
+
+    def test_a_left_source_outside_the_sandbox_is_kept_and_said(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The retry's path is read again from the shared client: outside the sandbox's roots it is never removed."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        with monkeypatch.context() as refusing:
+            _refuse_removal_of(refusing, source)
+            ingest_one(_torrent(NAME, "hash_left"), ctx)
+        ctx.tally.report.reasons.clear()
+
+        def refuse(_config: object, *paths: Path) -> None:
+            raise SandboxGuardError(f"{paths[0]} is outside the sandbox")
+
+        monkeypatch.setattr("personalscraper.ingest.ingest.assert_all_within_sandbox", refuse)
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert _tree(source) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
 
     def test_a_destination_that_no_longer_covers_the_source_removes_nothing(
         self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch

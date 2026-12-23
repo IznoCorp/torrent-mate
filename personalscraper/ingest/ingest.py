@@ -25,7 +25,7 @@ from personalscraper.api.torrent._errors import (
     TorrentUnreachableError,
 )
 from personalscraper.conf.models.config import Config
-from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
@@ -667,12 +667,21 @@ def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[st
     source = ctx.client.get_content_path(torrent)
     recorded = entry.get("dest_path")
     dest = Path(recorded) if isinstance(recorded, str) and recorded else None
-    if (
+    removable = (
         not ctx.dry_run
         and os.path.lexists(source)
         and dest is not None
         and _tree_mismatch(source, dest, allow_extra=True) is None
-    ):
+    )
+    if removable:
+        try:
+            # The path is read again from the shared client, which may have moved the files since: a purge is
+            # judged against the sandbox's roots like the first move (a no-op in prod).
+            assert_all_within_sandbox(ctx.config, source)
+        except SandboxGuardError as exc:
+            log.warning("transfer_source_left_outside_sandbox", source=str(source), error=str(exc))
+            removable = False
+    if removable:
         try:
             shutil.rmtree(source) if source.is_dir() else source.unlink()
         except OSError as exc:
