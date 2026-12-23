@@ -807,6 +807,25 @@ class TestQBitNeutralErrorTranslation:
         with pytest.raises(TorrentUnreachableError):
             client.is_seeding(torrent)
 
+    def test_connection_status_reads_the_transfer_info_word(self) -> None:
+        """The client's own network connection is the word of its transfer info."""
+        client = self._client()
+        client._client.transfer_info.return_value = {"connection_status": "firewalled", "dl_info_speed": 0}
+        assert client.connection_status() == "firewalled"
+
+    def test_connection_status_without_a_word_is_empty(self) -> None:
+        """A transfer info that carries no status says nothing (the reswitch reads it as unknown)."""
+        client = self._client()
+        client._client.transfer_info.return_value = {"dl_info_speed": 0}
+        assert client.connection_status() == ""
+
+    def test_connection_status_connection_error_maps_to_unreachable(self) -> None:
+        """APIConnectionError on the transfer info → TorrentUnreachableError."""
+        client = self._client()
+        client._client.transfer_info.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
+        with pytest.raises(TorrentUnreachableError):
+            client.connection_status()
+
 
 class TestQBitProviderErrorMap:
     """One consolidated ``_map_qbit_api_error`` table for the mutation methods.

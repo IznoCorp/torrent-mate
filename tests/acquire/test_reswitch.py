@@ -1291,3 +1291,21 @@ def test_a_pass_whose_real_intent_cannot_be_written_keeps_the_files(
     assert client.deleted_with_files == [("lock0001", False)]
     assert payload.exists()
     assert _journal_rows(app_db) == []
+
+
+def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStore) -> None:
+    """RS-3: a tracker-confirmed 0-seed swarm is evidence of its own: it is not read as a shared cause."""
+    hashes = ["swrm0001", "swrm0002"]
+    items = []
+    for i, h in enumerate(hashes):
+        _grab_row(store, h, tvdb_id=80 + i)
+        _owe(store, h)
+        item = _torrent(h, swarm_seeds=0, added_on_ts=_OLD)
+        item.save_path = "/"
+        item.content_path = Path("/downloads") / f"{h}.mkv"
+        items.append(item)
+    client = _ListingClient(items)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 2
