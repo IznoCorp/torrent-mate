@@ -27,7 +27,8 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
     """Merge contents of source directory into target, then remove source.
 
     Files in source that already exist in target are replaced
-    (source always wins). Subdirectories are merged recursively.
+    (source always wins), once the source's item has moved in beside
+    them: a refused move destroys nothing. Subdirectories are merged recursively.
     Per-item errors are logged and skipped — the merge continues
     with remaining items. Source is only removed if fully emptied.
 
@@ -64,13 +65,19 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 sub_moved, sub_failed = _merge_dirs(item, dest)
                 moved += sub_moved
                 failed += sub_failed
+            elif dest.exists():
+                # Move first, beside what it replaces: a refused move leaves both where they were.
+                # The landing name never starts with « ._ »: an item named « _… » would otherwise land
+                # as an AppleDouble sidecar, which every listing filters out and enforce removes.
+                landing = dest.with_name(f".merging-{dest.name}")
+                _shutil.move(str(item), str(landing))
+                if dest.is_dir():
+                    _shutil.rmtree(dest)
+                else:
+                    dest.unlink()
+                landing.rename(dest)
+                moved += 1
             else:
-                # Move file/dir, replacing if exists
-                if dest.exists():
-                    if dest.is_dir():
-                        _shutil.rmtree(dest)
-                    else:
-                        dest.unlink()
                 _shutil.move(str(item), str(dest))
                 moved += 1
         except (OSError, _shutil.Error) as exc:

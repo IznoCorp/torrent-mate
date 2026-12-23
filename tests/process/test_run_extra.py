@@ -24,6 +24,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.process.run import _revert_unmatched_recleans, run_clean, run_process
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -158,7 +159,7 @@ class TestRunCleanDedupFailures:
         """Failed dedup merges land in error_count and a reason."""
         mock_reclean.return_value = StepReport(name="reclean")
         mock_dedup.return_value = (0, 3)  # 0 merged, 3 failed
-        report = run_clean(_make_settings(), _make_config(tmp_path), event_bus=EventBus())
+        report = run_clean(_make_settings(), _make_config(tmp_path), event_bus=EventBus(), journal=RecordingJournal())
 
         # 3 failures per category × 2 categories.
         assert report.error_count == 3 + 3
@@ -190,7 +191,11 @@ class TestRunProcessErrorIsolation:
         mock_cleanup.return_value = StepReport(name="cleanup")
 
         clean, scrape, cleanup = run_process(
-            _make_settings(), config=_make_config(tmp_path), event_bus=EventBus(), registry=MagicMock()
+            _make_settings(),
+            config=_make_config(tmp_path),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            journal=RecordingJournal(),
         )
 
         assert clean.name == "clean"
@@ -215,7 +220,11 @@ class TestRunProcessErrorIsolation:
         mock_cleanup.return_value = StepReport(name="cleanup")
 
         clean, scrape, cleanup = run_process(
-            _make_settings(), config=_make_config(tmp_path), event_bus=EventBus(), registry=MagicMock()
+            _make_settings(),
+            config=_make_config(tmp_path),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            journal=RecordingJournal(),
         )
 
         assert scrape.name == "scrape"
@@ -239,7 +248,11 @@ class TestRunProcessErrorIsolation:
         mock_scrape.return_value = StepReport(name="scrape")
 
         _clean, _scrape, cleanup = run_process(
-            _make_settings(), config=_make_config(tmp_path), event_bus=EventBus(), registry=MagicMock()
+            _make_settings(),
+            config=_make_config(tmp_path),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            journal=RecordingJournal(),
         )
 
         assert cleanup.name == "cleanup"
@@ -271,7 +284,12 @@ class TestRunProcessRevertWiring:
         mock_cleanup.return_value = StepReport(name="cleanup")
 
         run_process(
-            _make_settings(), config=_make_config(tmp_path), dry_run=True, event_bus=EventBus(), registry=MagicMock()
+            _make_settings(),
+            config=_make_config(tmp_path),
+            dry_run=True,
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            journal=RecordingJournal(),
         )
 
         assert mock_revert.called
@@ -298,7 +316,13 @@ class TestRunProcessRevertWiring:
         mock_scrape.return_value = StepReport(name="scrape", unmatched_paths=["Foo"])
         mock_cleanup.return_value = StepReport(name="cleanup")
 
-        run_process(_make_settings(), config=_make_config(tmp_path), event_bus=EventBus(), registry=MagicMock())
+        run_process(
+            _make_settings(),
+            config=_make_config(tmp_path),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            journal=RecordingJournal(),
+        )
 
         assert not mock_revert.called
 
@@ -331,7 +355,13 @@ class TestCleanupSweepsArtifactDirs:
         keep.mkdir()
         (keep / "data.bin").write_bytes(b"\x01" * 32)
 
-        report = run_cleanup(_make_settings(), config=_make_config(tmp_path), dry_run=False, event_bus=EventBus())
+        report = run_cleanup(
+            _make_settings(),
+            config=_make_config(tmp_path),
+            dry_run=False,
+            event_bus=EventBus(),
+            journal=RecordingJournal(),
+        )
 
         assert not (tmp_path / "097-TEMP" / "MOVIES").exists()
         assert not tv_shows.exists()
@@ -346,7 +376,13 @@ class TestCleanupSweepsArtifactDirs:
         for name in ("001-MOVIES", "002-TVSHOWS", "097-TEMP", "098-AUTRES"):
             (tmp_path / name).mkdir()
 
-        run_cleanup(_make_settings(), config=_make_config(tmp_path), dry_run=False, event_bus=EventBus())
+        run_cleanup(
+            _make_settings(),
+            config=_make_config(tmp_path),
+            dry_run=False,
+            event_bus=EventBus(),
+            journal=RecordingJournal(),
+        )
 
         for name in ("001-MOVIES", "002-TVSHOWS", "097-TEMP", "098-AUTRES"):
             assert (tmp_path / name).is_dir()

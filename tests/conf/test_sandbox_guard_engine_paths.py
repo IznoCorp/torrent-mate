@@ -30,6 +30,7 @@ from personalscraper.dispatch.crash_recovery import (
     SweepRoot,
     sweep_orphans,
 )
+from tests._destruction_journal import RecordingJournal
 from tests.conf.test_sandbox_guard import _config, _root
 
 JUNK_NAME = ".DS_Store"
@@ -242,7 +243,7 @@ def test_run_clean_refuses_an_unmarked_staging_tree(preprod: SimpleNamespace, mo
 
     _staging(monkeypatch)
     with pytest.raises(SandboxGuardError):
-        run_clean(MagicMock(), preprod.config, event_bus=EventBus())
+        run_clean(MagicMock(), preprod.config, event_bus=EventBus(), journal=RecordingJournal())
     assert (preprod.media / JUNK_NAME).exists()
 
 
@@ -254,7 +255,7 @@ def test_run_cleanup_refuses_an_unmarked_staging_tree(
 
     _staging(monkeypatch)
     with pytest.raises(SandboxGuardError):
-        run_cleanup(MagicMock(), preprod.config, event_bus=EventBus())
+        run_cleanup(MagicMock(), preprod.config, event_bus=EventBus(), journal=RecordingJournal())
     assert (preprod.movies / "Empty Folder").exists()
 
 
@@ -266,7 +267,7 @@ def test_cleanup_item_refuses_a_folder_outside_preprod(
 
     _staging(monkeypatch)
     with pytest.raises(SandboxGuardError):
-        cleanup_item(preprod.movies, config=preprod.config, event_bus=EventBus())
+        cleanup_item(preprod.movies, config=preprod.config, event_bus=EventBus(), journal=RecordingJournal())
     assert (preprod.movies / "Empty Folder").exists()
 
 
@@ -274,7 +275,7 @@ def test_run_cleanup_is_unchanged_outside_staging(preprod: SimpleNamespace) -> N
     """Environment unset: the same cleanup removes the empty directory."""
     from personalscraper.process.run import run_cleanup
 
-    run_cleanup(MagicMock(), preprod.config, event_bus=EventBus())
+    run_cleanup(MagicMock(), preprod.config, event_bus=EventBus(), journal=RecordingJournal())
     assert not (preprod.movies / "Empty Folder").exists()
 
 

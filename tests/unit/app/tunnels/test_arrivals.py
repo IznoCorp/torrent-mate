@@ -111,6 +111,7 @@ from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
+from tests._destruction_journal import RecordingJournal
 from tests._follows import follow_of
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -1443,6 +1444,7 @@ def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: Ap
         torrent_client=None,
         acquire=None,
         filings=store.tunnels,
+        destruction=RecordingJournal(),  # row 660: the clean and cleanup steps require a journal
     )
     context = TunnelRunContext(
         store.tunnels, kernels.by_rung(), config.paths.data_dir, EventBus(), writer_running=lambda: False

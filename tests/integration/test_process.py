@@ -18,6 +18,8 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.process.run import run_clean
+from tests._destruction_journal import RecordingJournal
+from tests._provider_ids import same_identity
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -73,7 +75,7 @@ def test_reclean_removes_pollution(staging_tree: Path, integration_config: Confi
     polluted.mkdir(parents=True, exist_ok=True)
     (polluted / "video.mkv").write_bytes(b"\x00" * 16)
 
-    run_clean(_make_settings(), config=integration_config, event_bus=EventBus())
+    run_clean(_make_settings(), config=integration_config, event_bus=EventBus(), journal=RecordingJournal())
 
     clean_folder = movies_dir / "The Matrix (1999)"
     assert clean_folder.exists(), (
@@ -122,7 +124,8 @@ def test_dedup_merges_fuzzy_duplicates(staging_tree: Path, integration_config: C
         encoding="utf-8",
     )
 
-    run_clean(_make_settings(), config=integration_config, event_bus=EventBus())
+    same_identity("movie", sparse, complete)  # row 660: a merge needs a proven identity
+    run_clean(_make_settings(), config=integration_config, event_bus=EventBus(), journal=RecordingJournal())
 
     # Complete folder (the merge target) must survive.
     assert complete.exists(), "'Shrinking (2023)' should still exist after dedup"
@@ -173,7 +176,7 @@ def test_dedup_preserves_distinct_years(staging_tree: Path, integration_config: 
     matrix_2003.mkdir(parents=True, exist_ok=True)
     (matrix_2003 / "matrix2.mkv").write_bytes(b"\x02" * 32)
 
-    run_clean(_make_settings(), config=integration_config, event_bus=EventBus())
+    run_clean(_make_settings(), config=integration_config, event_bus=EventBus(), journal=RecordingJournal())
 
     # Both folders must survive — the year-guard blocks the merge.
     assert matrix_1999.exists(), (

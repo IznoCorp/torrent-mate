@@ -51,6 +51,7 @@ from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -115,6 +116,7 @@ def _kernels(config: Config, client: object | None = None) -> EngineKernels:
         registry=MagicMock(),
         torrent_client=client,  # type: ignore[arg-type]  # a fake listing completed torrents
         acquire=None,
+        destruction=RecordingJournal(),  # row 660: the clean and cleanup steps require a journal
     )
 
 

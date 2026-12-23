@@ -65,6 +65,7 @@ class StepReasonCode(StrEnum):
     CLEAN_WOULD_PROPAGATE_RENAME = "step.clean.would_propagate_rename"  # disks: list
     CLEAN_MERGED = "step.clean.merged"  # name, newName, count
     CLEAN_MERGE_INCOMPLETE = "step.clean.merge_incomplete"  # name, count
+    CLEAN_MERGE_IDENTITY_UNVERIFIED = "step.clean.merge_identity_unverified"  # name, newName
     CLEAN_RENAME_FAILED = "step.clean.rename_failed"  # name, errorClass
     CLEAN_DEDUPLICATED = "step.clean.deduplicated"  # name: the category folder, count
     CLEAN_DEDUP_FAILED = "step.clean.dedup_failed"  # name: the category folder, count
@@ -131,6 +132,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
+    DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
     DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
     DISPATCH_FAILED = "step.dispatch.failed"  # name
@@ -164,6 +166,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,
+        StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.CLEAN_RENAME_FAILED,
         StepReasonCode.CLEAN_DEDUP_FAILED,
         StepReasonCode.SCRAPE_UNMATCHED,
@@ -202,6 +205,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT,
         StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED,
         StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN,
+        StepReasonCode.DISPATCH_ASIDE_LEFT,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,
     }

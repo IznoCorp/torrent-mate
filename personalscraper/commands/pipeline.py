@@ -527,6 +527,7 @@ def clean(
     the full process step). The full pipeline still invokes ``run_clean``
     internally via ``run_process`` — this command does not alter that flow.
     """
+    from personalscraper.core.destruction_port import require_destruction
     from personalscraper.process.run import run_clean
 
     config = ctx.obj.config  # Guaranteed non-None by callback.
@@ -539,6 +540,7 @@ def clean(
             config=config,
             dry_run=dry_run,
             event_bus=app_context.event_bus,
+            journal=require_destruction(app_context.destruction),
         )
     except Exception as exc:
         console.print(
@@ -571,6 +573,7 @@ def cleanup(
     ``run_cleanup`` internally via ``run_process`` — this command does not
     alter that flow.
     """
+    from personalscraper.core.destruction_port import require_destruction
     from personalscraper.process.run import run_cleanup
 
     config = ctx.obj.config  # Guaranteed non-None by callback.
@@ -583,6 +586,7 @@ def cleanup(
             config=config,
             dry_run=dry_run,
             event_bus=app_context.event_bus,
+            journal=require_destruction(app_context.destruction),
         )
     except Exception as exc:
         console.print(
@@ -611,6 +615,7 @@ def process(
     bundle: CommandContext,
 ) -> None:
     """Run process phase only (reclean + dedup + scrape + cleanup)."""
+    from personalscraper.core.destruction_port import require_destruction
     from personalscraper.process.run import run_process
 
     config = ctx.obj.config  # Guaranteed non-None by callback.
@@ -625,6 +630,7 @@ def process(
             config=config,
             event_bus=app_context.event_bus,
             registry=app_context.provider_registry,
+            journal=require_destruction(app_context.destruction),
             decisions=app_context.decisions,
         )
     except Exception as exc:

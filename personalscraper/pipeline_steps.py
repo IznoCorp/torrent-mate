@@ -161,6 +161,7 @@ class CleanStep:
         Returns:
             A ``StepReport`` with per-item cleaning outcomes.
         """
+        from personalscraper.core.destruction_port import require_destruction
         from personalscraper.process.run import run_clean
 
         return run_clean(
@@ -168,6 +169,7 @@ class CleanStep:
             dry_run=ctx.dry_run,
             config=ctx.app.config,
             event_bus=ctx.app.event_bus,
+            journal=require_destruction(ctx.app.destruction),
         )
 
 
@@ -232,6 +234,7 @@ class CleanupStep:
         Returns:
             A ``StepReport`` with per-item cleanup outcomes.
         """
+        from personalscraper.core.destruction_port import require_destruction
         from personalscraper.process.run import run_cleanup
 
         return run_cleanup(
@@ -239,6 +242,7 @@ class CleanupStep:
             dry_run=ctx.dry_run,
             config=ctx.app.config,
             event_bus=ctx.app.event_bus,
+            journal=require_destruction(ctx.app.destruction),
         )
 
 
