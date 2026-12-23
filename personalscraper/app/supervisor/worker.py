@@ -483,7 +483,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
             """Reconcile the open rows, then switch the dead-stalled grabs, before grabbing.
 
             Returns:
-                The reconcile's numbers.
+                The reconcile's numbers (a blind one is returned before the reswitch).
             """
             scope = config.torrent.active_scope()
             # With the tunnels on, a vanished torrent closes its tunnel before its row is requeued (K4b P10);
@@ -495,6 +495,10 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                     reconciled = surroundings.reconcile_before_run(
                         acquire, context.event_bus, console, scope=scope, vanished=vanished
                     )
+            if reconciled.blind:
+                # The sweep closed no owned row and the pass is refused (``_reconciled_or_blind``): a reswitch
+                # would requeue rows, burn a release and delete a torrent on a pass that touches nothing.
+                return reconciled
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
             surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)
             return reconciled

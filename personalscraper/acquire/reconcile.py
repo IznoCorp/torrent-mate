@@ -444,10 +444,11 @@ def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedI
 
     Per-file ownership has no season-level answer, so a season row's ownership
     is derived from the aired catalog: non-empty for the season AND every aired
-    episode owned. Any blind spot (no followed_id, empty/unreadable catalog, a
-    lookup that raised) reads not owned and the row falls through to the hash
-    paths — a season is never mis-closed, nor declared finished, on missing
-    knowledge.
+    episode owned. A blind spot of the catalog (no followed_id, empty/unreadable
+    catalog) reads not owned and the row falls through to the hash paths — a
+    season is never mis-closed, nor declared finished, on missing knowledge. A
+    lookup that raised (``OwnershipUnknown``) is no answer at all: it propagates
+    and the row is left as it is.
 
     Args:
         store: The acquire store (a season's aired catalog).

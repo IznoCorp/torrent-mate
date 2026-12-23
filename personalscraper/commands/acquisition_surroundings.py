@@ -10,6 +10,7 @@ commands run these on their direct path; the worker runs the same ones around a 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 

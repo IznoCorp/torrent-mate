@@ -421,6 +421,7 @@ def _opened(
     context: _Context | None = None,
     settings: object | None = None,
     handed: _Handed | None = None,
+    reconciled: ReconcileSummary | None = None,
 ) -> Iterator[AcquisitionEngine]:
     """The default opener over a fake CLI boundary, its surroundings replaced by recorders.
 
@@ -431,6 +432,7 @@ def _opened(
         context: The boundary's context; a fresh one when ``None``.
         settings: The settings the opener is given.
         handed: Receives what each stand-in is handed, when a test reads it.
+        reconciled: What the reconcile stand-ins answer; one closed row when ``None``.
 
     Yields:
         The engine.
@@ -466,7 +468,7 @@ def _opened(
 
     context = context if context is not None else _Context(_Acquire(grab=_GrabCore()))
     surroundings = "personalscraper.commands.acquisition_surroundings"
-    reconciled = ReconcileSummary(closed_owned=1)
+    reconciled = reconciled if reconciled is not None else ReconcileSummary(closed_owned=1)
     with (
         patch("personalscraper.cli_helpers.per_step_boundary", kind.TestOpenEngine._boundary(context, [])),
         patch("personalscraper.acquire.build_search_service", lambda *_: _Fake([])),
@@ -512,6 +514,21 @@ class TestOpenEngineSurroundings:
             assert engine.before_grab() == ReconcileSummary(closed_owned=1)
 
         assert order == ["redis_built", "reconcile_before_run", "reswitch_before_run", "redis_closed"]
+
+    @pytest.mark.parametrize("kind_", [JobKind.GRAB, JobKind.PRIME])
+    def test_a_blind_reconcile_is_not_followed_by_the_reswitch(self, test_config: Config, kind_: JobKind) -> None:
+        """A grab (or a prime's grab) whose reconcile could not read the library reswitches nothing.
+
+        The reconcile closed no owned row, so a reswitch would requeue rows, burn a release and delete a
+        torrent on a pass that opens, closes and requeues nothing. The CLI exits before its reswitch; the
+        supervised pass answers the blind sweep the same way.
+        """
+        order: list[str] = []
+        blind = ReconcileSummary(unknown=1, unknown_reason="never_scanned")
+        with _opened(test_config, AcquisitionJob(kind_, followed_id=7), order, reconciled=blind) as engine:
+            assert engine.before_grab() is blind
+
+        assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
 
     def test_the_redis_publisher_is_closed_when_the_pass_raises(self, test_config: Config) -> None:
         """The publisher streams every event of the pass and is closed whatever happens."""

@@ -8,11 +8,12 @@ Exercises the full RP6 wiring end-to-end, the way ``build_app_context`` does:
 Three load-bearing cases:
 - a seeded ``library.db`` on disk → ``ctx.ownership`` is an
   ``IndexerOwnershipChecker`` that returns the real booleans (owned → True,
-  unknown → False);
+  absent from the index → False);
 - NO ``library.db`` → the engine's checker answers ``OwnershipUnknown`` (``index_missing``): an
   index nobody built is no proof that the library owns nothing;
-- a broken/unopenable ``library.db`` path → ``owns`` is fail-soft (False, no
-  raise), so building the app context never crashes a command.
+- a broken/unopenable ``library.db`` path → ``owns`` raises ``OwnershipUnknown``
+  (``unreadable``), never « not owned »; building the app context itself still
+  never crashes a command.
 
 It also pins the lock-free invariant: building the context opens NO connection
 (``_conn is None`` until the first ``owns()``), so the shared composition root

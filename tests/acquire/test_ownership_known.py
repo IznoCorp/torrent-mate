@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.detect import DetectOutcome, DetectService
-from personalscraper.acquire.domain import FollowedSeries, SeriesCatalog
+from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.composition import build_ownership_checker
 from personalscraper.commands.acquisition_surroundings import reason_words
@@ -338,6 +338,59 @@ def test_the_pass_says_the_disk_and_the_remedy(tmp_path: Path, store: ConcreteAc
     assert "disk_b" in words
     assert "full scan" in words
     assert "remove it from the config" in words
+
+
+def test_a_partial_catalogue_is_withheld_and_an_unknown_ownership_opens_nothing(
+    tmp_path: Path, store: ConcreteAcquireStore
+) -> None:
+    """Both rules of one detect pass: a show whose poll lost a season is withheld, the rest meets an unreadable index.
+
+    Row 712 withholds the partial show (its own outcome and reason). Row 703 leaves every other medium
+    untouched while the library cannot answer. Neither rule may eat the other: the partial show is still
+    reported ``SKIPPED_PARTIAL`` and counted, the complete show and the film are ``OWNERSHIP_UNKNOWN``, and
+    nothing is enqueued.
+    """
+    whole, partial = MediaRef(tvdb_id=100), MediaRef(tvdb_id=200)
+    store.follow.add(FollowedSeries(media_ref=whole, title="Whole show", added_at=1))
+    store.follow.add(FollowedSeries(media_ref=partial, title="Partial show", added_at=1))
+    store.follow.add(FollowedSeries(media_ref=_FILM, title="Film", added_at=1, kind="movie"))
+    aired = date(2026, 5, 1)
+    catalogs = [
+        SeriesCatalog(
+            followed_id=None,
+            media_ref=whole,
+            series_status=None,
+            episodes=[AiredEpisode(media_ref=whole, season=1, episode=1, air_date=aired)],
+        ),
+        SeriesCatalog(
+            followed_id=None,
+            media_ref=partial,
+            series_status=None,
+            episodes=[AiredEpisode(media_ref=partial, season=1, episode=1, air_date=aired)],
+            unread_seasons=(2,),
+        ),
+    ]
+    service = DetectService(
+        store=store,
+        ownership=engine_checker(make_index(tmp_path / "library.db")),  # a fresh schema: never scanned
+        registry=MagicMock(),
+        event_bus=EventBus(),
+        config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
+    )
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=catalogs):
+        result = service.run(series=None, dry_run=False, today=date(2026, 6, 1), now=1_000)
+
+    assert store.wanted.list_pending() == []
+    assert result.summary.enqueued == 0
+    assert result.summary.skipped_partial == 1
+    assert result.summary.ownership_unknown >= 2
+    assert result.summary.ownership_unknown_reason == "never_scanned"
+    by_title = {(a.title, a.outcome) for a in result.actions}
+    assert ("Partial show", DetectOutcome.SKIPPED_PARTIAL) in by_title
+    assert ("Whole show", DetectOutcome.OWNERSHIP_UNKNOWN) in by_title
+    assert ("Film", DetectOutcome.OWNERSHIP_UNKNOWN) in by_title
+    assert not any(a.title == "Partial show" and a.outcome is DetectOutcome.OWNERSHIP_UNKNOWN for a in result.actions)
 
 
 def test_an_unconfigured_index_is_unknown_too() -> None:
