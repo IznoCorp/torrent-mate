@@ -280,12 +280,13 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
         if taken is not None:
             # ``rename`` replaces a file in place on POSIX: a name already in the season folder is a
             # collision to report, never a file to overwrite (two releases of one episode may both be staged).
+            # Told as the sanitizer tells one, both paths named; a place that cannot be read is taken too.
             log.warning("enforce.orphan_episode_name_collision", src=str(f), dst=str(dst), error=str(taken))
             result.warnings.append(_EPISODE_COLLISION.format(name=f.name, folder=season_dir.name))
             result.reasons.append(
                 StepReason(
-                    StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
-                    {"name": show_dir.name, "file": f.name, "errorClass": type(taken).__name__},
+                    StepReasonCode.ENFORCE_NAME_COLLISION,
+                    {"name": f.name, "newName": f"{season_dir.name}/{f.name}"},
                 )
             )
             continue

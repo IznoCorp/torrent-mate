@@ -33,7 +33,11 @@ def config(tmp_path: Path) -> MagicMock:
 def test_a_root_episode_never_replaces_the_one_of_its_season_folder(
     tmp_path: Path, config: MagicMock, dry_run: bool
 ) -> None:
-    """``Show S01E01.mkv`` at the root and in ``Saison 01/``: neither is replaced, the collision is reported."""
+    """``Show S01E01.mkv`` at the root and in ``Saison 01/``: neither is replaced, the collision is reported.
+
+    Ruling (a) of the auditor: the collision is told as the sanitizer tells one, ``name_collision`` naming
+    both paths, not as a failed move.
+    """
     show = tmp_path / "002-TVSHOWS" / "Show (2025)"
     (show / "Saison 01").mkdir(parents=True)
     (show / "Show S01E01.mkv").write_bytes(b"ROOT")
@@ -45,13 +49,53 @@ def test_a_root_episode_never_replaces_the_one_of_its_season_folder(
     assert (show / "Saison 01" / "Show S01E01.mkv").read_bytes() == b"SEASON"
     result = next(r for r in results if r.path == show)
     assert result.action != "repaired"
-    assert (
-        StepReason(
-            StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
-            {"name": show.name, "file": "Show S01E01.mkv", "errorClass": "FileExistsError"},
-        )
-        in result.reasons
+    _assert_told_as_a_collision(result.reasons)
+
+
+def _assert_told_as_a_collision(reasons: list[StepReason]) -> None:
+    """Check that a root episode whose place in ``Saison 01/`` is taken is told as a name collision, not a failed move.
+
+    Args:
+        reasons: The show's structure reasons.
+    """
+    collision = StepReason(
+        StepReasonCode.ENFORCE_NAME_COLLISION, {"name": "Show S01E01.mkv", "newName": "Saison 01/Show S01E01.mkv"}
     )
+    assert collision in reasons
+    assert StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED not in {reason.code for reason in reasons}
+
+
+def test_a_dangling_link_in_the_season_folder_is_a_taken_place(tmp_path: Path, config: MagicMock) -> None:
+    """``exists()`` follows the link and answers False: the move would replace the link. The place is taken."""
+    show = tmp_path / "002-TVSHOWS" / "Show (2025)"
+    (show / "Saison 01").mkdir(parents=True)
+    (show / "Show S01E01.mkv").write_bytes(b"ROOT")
+    (show / "Saison 01" / "Show S01E01.mkv").symlink_to(show / "gone.mkv")
+
+    results = validate_structure(MagicMock(), config, dry_run=False, bus=EventBus())
+
+    assert (show / "Show S01E01.mkv").read_bytes() == b"ROOT"
+    assert (show / "Saison 01" / "Show S01E01.mkv").is_symlink()
+    _assert_told_as_a_collision(next(r for r in results if r.path == show).reasons)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_a_season_folder_that_cannot_be_read_is_a_taken_place(tmp_path: Path, config: MagicMock) -> None:
+    """``Saison 01/`` answers EACCES: its entry cannot be told free, so the root episode stays and is reported."""
+    show = tmp_path / "002-TVSHOWS" / "Show (2025)"
+    season = show / "Saison 01"
+    season.mkdir(parents=True)
+    (show / "Show S01E01.mkv").write_bytes(b"ROOT")
+    (season / "Show S01E01.mkv").write_bytes(b"SEASON")
+    season.chmod(0)
+    try:
+        results = validate_structure(MagicMock(), config, dry_run=False, bus=EventBus())
+    finally:
+        season.chmod(0o700)
+
+    assert (show / "Show S01E01.mkv").read_bytes() == b"ROOT"
+    assert (season / "Show S01E01.mkv").read_bytes() == b"SEASON"
+    _assert_told_as_a_collision(next(r for r in results if r.path == show).reasons)
 
 
 def test_a_root_episode_with_a_free_place_is_still_moved(tmp_path: Path, config: MagicMock) -> None:
