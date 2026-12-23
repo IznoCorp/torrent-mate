@@ -63,9 +63,12 @@ export function ReleasesScreen() {
   const { t } = useTranslation();
   // FROM THE CACHE (invariant 4). A SERIES IS ASKED BY THE ITEMS ITS LIVE CARDS SERVE (row 836, L11).
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
-  const { data: queue } = useAcquisitionQueue(scenario);
+  const { data: queue, isError: queueFailed } = useAcquisitionQueue(scenario);
   const items = openItemsOf(queue, baseTitle(title));
-  const { data: answered, isError: searchFailed } = useReleases(baseTitle(title), items);
+  const { data: answered, isError: releasesFailed } = useReleases(baseTitle(title), items);
+  // THE SEARCH WAITS ON THE QUEUE'S READ: it is not asked until the queue answers, so a failed queue read leaves it
+  // unasked for good, and « Recherche des releases… » would be said for ever. Either read failing is the search failing.
+  const searchFailed = releasesFailed || queueFailed;
   // NOTHING IS SAID OF THE PROFILE BEFORE THE ANSWER LANDS (row 903): « 0 candidats retenus par le profil de
   // qualité » and the empty note were drawn while the search was still out, a false sentence on every
   // « Chercher une autre release ». Pending, the screen says it is searching; failed, that the search did not answer.

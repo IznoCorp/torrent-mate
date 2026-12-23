@@ -1281,7 +1281,9 @@
         "queued": "waiting",
         "blocked": "blocked",
         "lateFailure": "succeeded, then {{step}} failed",
-        "lateFailureAt": "succeeded, then {{step}} failed, {{time}}"
+        "lateFailureAt": "succeeded, then {{step}} failed, {{time}}",
+        "lateBlocked": "succeeded, then {{step}} got blocked",
+        "lateBlockedAt": "succeeded, then {{step}} got blocked, {{time}}"
       },
       "triggeredBy": "trigger: {{trigger}}",
       "dryRun": "dry run",

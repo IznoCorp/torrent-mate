@@ -375,6 +375,15 @@ export function systemStates(): NamedState[] {
       },
     ],
     [
+      "run-detail-late-blocked",
+      "Un passage réussi, puis sa vérification Plex bloquée après lui : l'issue dit les deux, avec l'heure",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("blocked", LATE_SUBJECT);
+        openRun();
+      },
+    ],
+    [
       "run-detail-log",
       "Un passage — le journal brut déplié",
       () => {

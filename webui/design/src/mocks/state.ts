@@ -448,7 +448,7 @@ export type MockDials = {
   setRunTimedOut: (timedOut: boolean) => void;
   setRunRefusedForNfo: (folder: string | null) => void;
   setRunRefusedOutsideSandbox: (refused: boolean) => void;
-  setRunPlexEndedAfter: (ended: "verified" | "failed" | null, subject: string) => void;
+  setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -637,13 +637,13 @@ export const mockDials: MockDials = {
       run.subject = subject;
       // ITS MEDIUM WAS FILED: no earlier step held it back, so only the Plex check says what the passage left.
       for (const step of run.steps) if (step.counts) delete step.counts.blocked;
+      const status = { verified: "success", failed: "error", blocked: "blocked" }[ended];
       const plex: Schemas["RunDetail"]["steps"][number] = {
-        name: "plex", status: verified ? "success" : "error", startedAt: at(-5), endedAt: at(LATE_PLEX_S),
+        name: "plex", status, startedAt: at(-5), endedAt: at(LATE_PLEX_S), endedAfterRun: true,
         elapsedS: LATE_PLEX_S + 5, successCount: verified ? 1 : 0, skipCount: 0, errorCount: 0, unmatchedCount: 0,
         counts: verified ? {} : { blocked: 1 }, reasons: [],
       };
-      // THE FIELD torrent-mate#1456 SERVES, set apart while this build's contract types do not hold it.
-      run.steps = [...run.steps, Object.assign(plex, { endedAfterRun: true })];
+      run.steps = [...run.steps, plex];
     }
     mockState().pipelineRuns = runs;
   },

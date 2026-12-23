@@ -28,36 +28,36 @@ export function outcomeWord(outcome: RunOutcome | null | undefined): string {
 }
 
 /** One step of a passage, as far as saying how and when it ended needs it. */
-export type PassageStep = { name: string; status?: string | null; endedAt?: string | null };
+export type PassageStep = { name: string; status?: string | null; endedAt?: string | null; endedAfterRun?: boolean };
 
 /** A medium's passage, as far as saying whether it stayed blocked, or failed after it ended, needs it. */
 type Passage = { outcome?: RunOutcome | null; endedAt?: string | null; steps?: PassageStep[] };
-
-/** What a step that failed is. */
-const FAILED = "error";
 
 /**
  * Whether a step ended after its passage was recorded as ended (row 882): one medium's Plex check that settled
  * from its tunnel stay, the server's `endedAfterRun`.
  *
- * READ THROUGH ONE DOOR, because the field is served by torrent-mate#1456 and this build's contract types do not
- * hold it yet: the widened read is removed here when they do.
- *
  * @param step The step, as the history or the run answers it.
- * @returns True only when the server says so.
+ * @returns True only when the server says so; absent reads as false.
  */
-export function endedAfterRun(step: object): boolean {
-  return (step as { endedAfterRun?: unknown }).endedAfterRun === true;
+export function endedAfterRun(step: { endedAfterRun?: boolean }): boolean {
+  return step.endedAfterRun === true;
 }
 
 /**
- * The step that failed after a passage ended, when one did.
+ * The words of a passage that succeeded, then whose step ended badly after it, by that step's status: failed, or
+ * blocked (row 904, the auditor's ruling). A late success says nothing more than the passage's own word.
+ */
+const LATE_WORDS: Record<string, string> = { error: "lateFailure", blocked: "lateBlocked" };
+
+/**
+ * The step that failed, or stayed blocked, after a passage ended, when one did.
  *
  * @param run The passage.
  * @returns The step, or null.
  */
 export function lateFailure(run: Passage): PassageStep | null {
-  return run.steps?.find((step) => step.status === FAILED && endedAfterRun(step)) ?? null;
+  return run.steps?.find((step) => Object.hasOwn(LATE_WORDS, step.status ?? "") && endedAfterRun(step)) ?? null;
 }
 
 /**
@@ -111,14 +111,15 @@ export function passageOutcome(run: Passage):
     { word: string; tone: (typeof OUTCOME_TONE)[RunOutcome]; params?: Record<string, string> } | undefined {
   if (!run.outcome) return undefined;
   // THE OUTCOME IS NOT REWRITTEN BY WHAT CAME AFTER IT (row 904, the auditor's ruling), and it is not said bare
-  // either: a passage that succeeded and whose step failed later reads both, with that end's hour where it is served.
+  // either: a passage that succeeded and whose step failed, or stayed blocked, later reads both, with that end's hour where it is served.
   const late = run.outcome === "success" ? lateFailure(run) : null;
   if (late !== null) {
     const time = lateMoment(late, run);
     const step = stepSubject(late.name);
+    const word = `screens.run.outcome.${LATE_WORDS[late.status as string]}`;
     return time === null
-      ? { word: "screens.run.outcome.lateFailure", tone: "warning", params: { step } }
-      : { word: "screens.run.outcome.lateFailureAt", tone: "warning", params: { step, time } };
+      ? { word, tone: "warning", params: { step } }
+      : { word: `${word}At`, tone: "warning", params: { step, time } };
   }
   if (run.outcome === "success" && blockedStep(run) !== null) {
     return { word: `screens.run.outcome.${BLOCKED}`, tone: "warning" };

@@ -91,6 +91,8 @@ RUN_BODY = '[data-region="run/body"]'
 LEFT_RUN = '[data-run="2b598104071b470fb27ea0dd2c357a0f"]'
 # The newest row of the list: a maintenance command whose passage left nothing.
 NEWEST_RUN = '[data-run]'
+# What only the passage's own body draws: the region around it is drawn while pending, missing or failed too.
+RUN_OUTCOME = f'{RUN_BODY} [data-part="run/outcome"]'
 PROFILE_BODY = '[data-region="screen-profile/body"]'
 TEXT = "(selector)=>(document.querySelector(selector)||{}).innerText || ''"
 LINKS = """(selector)=>[...document.querySelectorAll(selector + ' [data-go]')]
@@ -233,19 +235,49 @@ async def cold_run(browser, journal):
     await context.close()
 
 
-async def nothing_left(browser, journal):
-    """Holds that a passage which left nothing offers no « Ce que ce passage a laissé » (row 882)."""
+async def crossings_on(browser, journal, row):
+    """Walks to one passage's page, proves RunBody drew it, and counts its cross-references.
+
+    THE PAGE IS PROVEN ARRIVED FIRST (row 901): the run's region is drawn while its read is pending, on a missing
+    run and on a failed read, so a count of cross-references read off it alone holds on a page that never drew the
+    passage. Only RunBody draws the passage's outcome; the count is read once it is there and the page is ready.
+
+    Args:
+        browser: The browser.
+        journal: The rule's journal.
+        row: The selector of the passage's row in Système's list.
+
+    Returns:
+        The number of cross-references the passage's page draws, or None when the page did not arrive.
+    """
     context, page = await open_page(browser)
-    for selector in (*TO_SYSTEM, NEWEST_RUN):
-        if not await step(page, journal, "the newest passage, read", selector):
-            await context.close()
-            return
-    await ready(page)
-    body = await page.locator(RUN_BODY).count()
-    crossings = await page.locator(f'{RUN_BODY} [data-part="cross-reference"]').count()
+    try:
+        for selector in (*TO_SYSTEM, row):
+            if not await step(page, journal, f"the passage {row}, read", selector):
+                return None
+        try:
+            await page.locator(RUN_OUTCOME).wait_for(timeout=10000)
+        except Exception as error:  # the page never drew the passage: a named failure, never an absence
+            journal.check(f"the passage {row}: its page draws the passage", False, str(error).splitlines()[0])
+            return None
+        await ready(page)
+        return await page.locator(f'{RUN_BODY} [data-part="cross-reference"]').count()
+    finally:
+        await context.close()
+
+
+async def nothing_left(browser, journal):
+    """Holds that a passage which left nothing offers no « Ce que ce passage a laissé » (row 882).
+
+    The same reading is held first on a passage that left something, where it must count the cross-reference: the
+    absence below is then a reading that can fall, not a page that drew nothing.
+    """
+    left = await crossings_on(browser, journal, LEFT_RUN)
+    journal.check("a passage that left something (verify counts one medium blocked) draws its cross-reference",
+                  left == 1, f"cross-references {left}")
+    newest = await crossings_on(browser, journal, NEWEST_RUN)
     journal.check("a passage that left nothing (the newest row, a maintenance command) draws no cross-reference",
-                  body == 1 and crossings == 0, f"body {body}, cross-references {crossings}")
-    await context.close()
+                  newest == 0, f"cross-references {newest}")
 
 
 async def maintenance_toast(page, journal):

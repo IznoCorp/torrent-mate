@@ -1281,7 +1281,9 @@
         "queued": "en attente",
         "blocked": "bloqué",
         "lateFailure": "réussi, puis {{step}} a échoué",
-        "lateFailureAt": "réussi, puis {{step}} a échoué, {{time}}"
+        "lateFailureAt": "réussi, puis {{step}} a échoué, {{time}}",
+        "lateBlocked": "réussi, puis {{step}} s'est bloquée",
+        "lateBlockedAt": "réussi, puis {{step}} s'est bloquée, {{time}}"
       },
       "triggeredBy": "déclenchement : {{trigger}}",
       "dryRun": "à blanc",

@@ -1,5 +1,5 @@
 // A step that ended after its passage (rows 882, 904): one medium's Plex check that settled from its tunnel stay
-// once the passage had ended, served with its real end and `endedAfterRun` (torrent-mate#1456).
+// once the passage had ended, served with its real end and the contract's `endedAfterRun`.
 //
 // WHAT MAKES THIS NON-VACUOUS. Each sentence is read off what the list and the page draw from one served passage,
 // and set beside the same passage with the step ended inside it: the late words appear only for the late step, the
@@ -22,7 +22,7 @@ const say = i18next.t.bind(i18next) as unknown as (key: string, options?: Record
 const RUN_END = "2026-08-14T05:10:06+00:00";
 const PLEX_END = "2026-08-14T05:35:06+00:00";
 
-type Step = Schemas["StepTiming"] & { endedAfterRun?: boolean };
+type Step = Schemas["StepTiming"];
 
 /**
  * One medium's passage, its last step the Plex check.
@@ -57,7 +57,7 @@ function summary(run: Schemas["RunDetail"]): Schemas["RunSummary"] {
 
 /** The visible text of the run's page. */
 function page(run: Schemas["RunDetail"]): string {
-  return renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+  return renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 }
 
 const LATE_TIME = timeOfDay(Date.parse(PLEX_END) / 1000);
@@ -102,6 +102,31 @@ describe("a passage that succeeded, then whose Plex check failed (row 904)", () 
 
   it("keeps the passage's own word for a failure inside it", () => {
     expect(passageOutcome({ ...late, outcome: "error" })?.word).toBe("screens.run.outcome.error");
+  });
+});
+
+describe("a passage that succeeded, then whose Plex check got blocked (row 904, the auditor's ruling)", () => {
+  const late = passage({ endedAfterRun: true, status: "blocked", counts: { blocked: 1 } });
+
+  it("says both on its page's head, with the hour of that end, never « bloqué » alone", () => {
+    expect(passageOutcome(late)).toEqual({ word: "screens.run.outcome.lateBlockedAt", tone: "warning", params: { step: PLEX, time: LATE_TIME } });
+    expect(page(late)).toContain(say("screens.run.outcome.lateBlockedAt", { step: PLEX, time: LATE_TIME }));
+  });
+
+  it("says on its step that it got blocked after the passage, with its hour", () => {
+    expect(page(late)).toContain(say("screens.run.endedAfterRun.blocked", { time: LATE_TIME }));
+  });
+
+  it("keeps « bloqué » for a passage whose own step stayed blocked", () => {
+    expect(passageOutcome(passage({ status: "blocked" }))?.word).toBe("screens.run.outcome.blocked");
+  });
+});
+
+describe("a step served late in a status the run's page has no late words for", () => {
+  it("draws no late line, rather than a missing key", () => {
+    const html = renderToStaticMarkup(createElement(RunBody, { run: passage({ endedAfterRun: true, status: "running" }) }));
+    expect(html).not.toContain("run/step-late");
+    expect(html).not.toContain("screens.run.endedAfterRun");
   });
 });
 

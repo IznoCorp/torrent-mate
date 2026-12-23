@@ -10,12 +10,12 @@ import i18next from "../../i18n";
 import type { Release } from "./types";
 
 // The candidates the read answers with, set per test.
-const reads = vi.hoisted(() => ({ releases: [] as unknown[] | undefined, failed: false }));
+const reads = vi.hoisted(() => ({ releases: [] as unknown[] | undefined, failed: false, queueFailed: false }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ title: "Dune" }) }));
 vi.mock("./queries", () => ({ useReleases: () => ({ data: reads.releases, isError: reads.failed }) }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
-vi.mock("../../lib/queue", () => ({ useAcquisitionQueue: () => ({ data: undefined }) }));
+vi.mock("../../lib/queue", () => ({ useAcquisitionQueue: () => ({ data: undefined, isError: reads.queueFailed }) }));
 vi.mock("../../lib/store-access", () => ({ useStoreContent: () => ({ state: { scen: "" } }) }));
 vi.mock("../../lib/mock-sample", () => ({ readsTheMocksSample: () => false }));
 
@@ -67,6 +67,21 @@ describe("the release list before its answer lands", () => {
     expect(text).toContain(i18next.t("screens.releases.searchFailed"));
     expect(text).not.toContain(i18next.t("screens.releases.searching"));
     expect(text).not.toContain(COUNT());
+  });
+
+  it("says the search did not answer when the queue it waits on failed, never « searching » for ever", async () => {
+    // The search is asked only once the queue answered: on a failed queue read it is never asked, so its own read
+    // neither lands nor fails.
+    reads.releases = undefined;
+    reads.failed = false;
+    reads.queueFailed = true;
+    try {
+      const text = await screenText();
+      expect(text).toContain(i18next.t("screens.releases.searchFailed"));
+      expect(text).not.toContain(i18next.t("screens.releases.searching"));
+    } finally {
+      reads.queueFailed = false;
+    }
   });
 
   it("counts 0 candidates on a landed empty answer, and says nothing of searching", async () => {
