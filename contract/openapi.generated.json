@@ -3163,7 +3163,7 @@
         "type": "string"
       },
       "KeptReason": {
-        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then\n``failed`` for whatever else kept it.",
+        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``,\n``failed`` for a folder whose removal failed, ``outside_sandbox``, then ``failed`` for\nwhatever else kept it.",
         "enum": [
           "seed_rules_unwritten",
           "seed_owed",
