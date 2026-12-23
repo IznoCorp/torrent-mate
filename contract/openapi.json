@@ -14194,6 +14194,13 @@
               "null"
             ],
             "description": "when it was last looked at, epoch seconds; null before the first look"
+          },
+          "restriction": {
+            "type": "string",
+            "enum": [
+              "sign_in_only"
+            ],
+            "description": "`sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`): the interface says so in place of a state; absent otherwise"
           }
         },
         "required": [

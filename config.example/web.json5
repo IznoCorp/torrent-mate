@@ -13,5 +13,6 @@
     cookie_secure: true,
     dev_mode: false, // true = allow boot without a built SPA (Vite dev proxy)
     plex_forward_url: null, // the interface's public address: plex.tv sends the Plex sign-in window there. `web` needs it in prod and staging
+    plex_sign_in_only: false, // true = PLEX_TOKEN serves the Plex sign-in ONLY: no section refresh, deletion refresh, match write nor probe (a rehearsal sharing the production Plex server)
   },
 }

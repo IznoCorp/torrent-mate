@@ -220,6 +220,7 @@
       "vapid_key": "Notification public key (VAPID)",
       "v1_enabled": "New interface enabled",
       "plex_forward_url": "Public address Plex sends back to after sign-in",
+      "plex_sign_in_only": "Plex for the sign-in only",
       "max_parallel": "Most at once",
       "settle_s": "Wait after a download completes (seconds)"
     },
@@ -1106,6 +1107,7 @@
       "since": "since {{time}}",
       "unknownSeen": "last seen: {{time}}",
       "unknownNever": "never checked",
+      "signInOnly": "sign-in only",
       "disk": {
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"

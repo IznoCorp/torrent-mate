@@ -429,6 +429,7 @@ def dispatch(
     bundle: CommandContext,
 ) -> None:
     """Move media to storage disks."""
+    from personalscraper.conf.plex_scope import library_settings
     from personalscraper.dispatch.run import run_dispatch
     from personalscraper.pipeline_steps import resolve_dispatch_authority
     from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
@@ -452,7 +453,7 @@ def dispatch(
     # this command is a dispatch composition root too, and a dispatch that
     # happens here must land in Plex exactly like one from ``run`` (the
     # Margin Call bug reproduces verbatim on this path otherwise).
-    plex_subscriber = build_plex_subscriber(app_context.event_bus, bundle.settings)
+    plex_subscriber = build_plex_subscriber(app_context.event_bus, library_settings(config, bundle.settings))
     try:
         # F2 parity: resolve the SAME permit/recorder the full-run
         # DispatchStep injects, via the shared single owner.

@@ -5,6 +5,7 @@
     "item_id_help": "Ne vérifie que cet élément, par identifiant en base (répétable), sans passer par le balayage.",
     "no_indexer_db": "Base de l'indexeur introuvable ; lancez d'abord `library-index`.",
     "no_token": "Aucun jeton Plex configuré — rien à comparer.",
+    "sign_in_only": "Plex est réservé à la connexion (web.plex_sign_in_only) — rien à comparer.",
     "mode_dry_run": "DRY-RUN",
     "mode_repair": "RÉPARATION",
     "heading": "Cohérence des associations Plex ({{mode}})...",

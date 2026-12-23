@@ -54,6 +54,7 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import EnvironmentIsolationError, assert_isolated, assert_prod_scoped
 from personalscraper.conf.loader import resolve_config_path
+from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
 from personalscraper.indexer.db import ensure_library_schema
@@ -287,6 +288,21 @@ def vanished_tunnels(services: AppServices, config: Config, event_bus: EventBus)
     )
 
 
+def library_plex_factory(config: Config, settings: Settings) -> Callable[[], PlexClient] | None:
+    """The builder of the Plex client the supervisor's lift probes and dependency probe ask.
+
+    Args:
+        config: The typed configuration (``web.plex_sign_in_only``).
+        settings: The process's settings, with the real ``PLEX_TOKEN``.
+
+    Returns:
+        A builder of a fresh client of the server ``PLEX_URL`` names; ``None`` without a ``PLEX_TOKEN``, and
+        under ``web.plex_sign_in_only``, where only the sign-in door may use the token and no probe asks Plex.
+    """
+    library = library_settings(config, settings)
+    return partial(PlexClient, library.plex_url, library.plex_token) if library.plex_token else None
+
+
 def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable[[str], bool]:
     """Build the lift probes' « does this tracker answer » read over the engine's health record.
 
@@ -446,7 +462,7 @@ def supervise(ctx: typer.Context) -> None:
                 event_bus=app_context.event_bus,
             )
 
-    plex = partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None
+    plex = library_plex_factory(config, settings)
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), asks

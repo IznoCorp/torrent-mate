@@ -23,6 +23,7 @@ from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
 )  # re-exported: the CLI and the tests import it from here
+from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite import SqliteMigrationError
 from personalscraper.i18n import t
@@ -213,7 +214,7 @@ def _build_subscribers(
     # gate, deliberately OUTSIDE ``--headless``: this one makes the
     # dispatched media visible in Plex rather than producing operator
     # output, so a cron run needs it exactly as much.
-    subs.plex = build_plex_subscriber(event_bus, settings)
+    subs.plex = build_plex_subscriber(event_bus, library_settings(config, settings))
     if verbose:
         subs.debug = DebugLogSubscriber(event_bus)
     if not headless and not no_console and console is not None:

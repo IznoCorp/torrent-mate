@@ -61,6 +61,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
+from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
@@ -247,8 +248,8 @@ class EngineKernels:
         """The kernel of each rung the engine runs.
 
         Returns:
-            Every rung's kernel; the Plex rung's only with a ``PLEX_TOKEN``, else the runner passes
-            that rung by.
+            Every rung's kernel; the Plex rung's only with a ``PLEX_TOKEN`` that ``web.plex_sign_in_only``
+            does not keep to the sign-in, else the runner passes that rung by.
         """
         kernels: dict[Rung, RungKernel] = {
             Rung.INGEST: self.ingest,
@@ -261,11 +262,13 @@ class EngineKernels:
             Rung.TRAILERS: self.trailers,
             Rung.DISPATCH: self.dispatch,
         }
-        if self.settings.plex_token:
+        # The match rung writes into the Plex server: ``web.plex_sign_in_only`` leaves it no token.
+        plex = library_settings(self.config, self.settings)
+        if plex.plex_token:
             from personalscraper.api.plex import PlexClient  # noqa: PLC0415
             from personalscraper.app.tunnels.plex import PlexMatchRung  # noqa: PLC0415
 
-            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(self.settings.plex_url, self.settings.plex_token))
+            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(plex.plex_url, plex.plex_token))
         return kernels
 
     def _staged(self, tunnel: Tunnel, medium: Path | None) -> Path:

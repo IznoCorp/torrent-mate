@@ -5,6 +5,7 @@
     "item_id_help": "Check only this item by DB id (repeatable), bypassing the sweep.",
     "no_indexer_db": "Indexer DB not found; run `library-index` first.",
     "no_token": "No Plex token configured — nothing to compare against.",
+    "sign_in_only": "Plex is kept to the sign-in (web.plex_sign_in_only) — nothing to compare against.",
     "mode_dry_run": "DRY-RUN",
     "mode_repair": "REPAIR",
     "heading": "Plex match coherence ({{mode}})...",

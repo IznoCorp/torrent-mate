@@ -93,13 +93,20 @@ export const serviceRow = (fact: ServiceFact): FactRow =>
   componentRow(fact, i18next.t(`screens.system.service.${fact.id}`));
 
 /**
- * One dependency's row.
+ * One dependency's row: its name, its state, or « sign-in only » for a Plex that serves nothing else.
  *
  * @param fact The dependency.
  * @returns The row.
  */
-export const dependencyRow = (fact: DependencyFact): FactRow =>
-  componentRow(fact, i18next.t(`screens.system.dependency.${fact.id}`));
+export function dependencyRow(fact: DependencyFact): FactRow {
+  const label = i18next.t(`screens.system.dependency.${fact.id}`);
+  // SERVING THE SIGN-IN ALONE IS NEITHER « JOIGNABLE » NOR A FAULT: nothing asks that Plex here
+  // (`web.plex_sign_in_only`), so no state is claimed and no tone is worn.
+  if (fact.restriction === "sign_in_only") {
+    return { label, value: i18next.t("screens.system.signInOnly"), tone: "neutral" };
+  }
+  return componentRow(fact, label);
+}
 
 /**
  * A disk's name, the same wherever it is named: a configured disk as its

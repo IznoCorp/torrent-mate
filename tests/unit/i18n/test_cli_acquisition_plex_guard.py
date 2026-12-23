@@ -19,7 +19,11 @@ def test_no_token_line_comes_from_the_catalogue(monkeypatch: pytest.MonkeyPatch,
     """The « no Plex token » refusal is the catalogue's text, each language shows its own text."""
     buffer = io.StringIO()
     monkeypatch.setitem(state, "console", Console(file=buffer, width=200, color_system=None))
-    bundle = SimpleNamespace(indexer_conn=object(), settings=SimpleNamespace(plex_token=""))
+    bundle = SimpleNamespace(
+        indexer_conn=object(),
+        config=SimpleNamespace(web=SimpleNamespace(plex_sign_in_only=False)),
+        settings=SimpleNamespace(plex_token=""),
+    )
     command = inspect.unwrap(plex_guard)
 
     with use_language(language), pytest.raises(Exception) as stopped:

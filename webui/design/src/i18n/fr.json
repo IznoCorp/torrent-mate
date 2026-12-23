@@ -220,6 +220,7 @@
       "vapid_key": "Clé publique des notifications (VAPID)",
       "v1_enabled": "Nouvelle interface activée",
       "plex_forward_url": "Adresse publique de retour après connexion Plex",
+      "plex_sign_in_only": "Plex réservé à la connexion",
       "max_parallel": "En parallèle au maximum",
       "settle_s": "Attente après un téléchargement terminé (secondes)"
     },
@@ -1106,6 +1107,7 @@
       "since": "depuis {{time}}",
       "unknownSeen": "vu pour la dernière fois : {{time}}",
       "unknownNever": "jamais vérifié",
+      "signInOnly": "connexion uniquement",
       "disk": {
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
