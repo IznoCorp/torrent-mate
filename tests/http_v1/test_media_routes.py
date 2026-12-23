@@ -23,6 +23,7 @@ from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.library.catalogue import Completeness
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -105,6 +106,9 @@ _SEASONS = SeasonsFacts(
     ),
     owned={1: (1, 2), 2: (25,)},
     aired={1: 24, 2: None},
+    tally=Completeness(aired=24, owned=2),
+    held_aired={1: 2, 2: None},
+    missing={1: tuple(range(3, 25)), 2: ()},
 )
 
 _FILES = MediumFiles(
@@ -625,6 +629,9 @@ class TestReadMediaSeasons:
             ],
             "owned": {"1": [1, 2], "2": [25]},
             "aired": {"1": 24, "2": None},
+            "tally": {"aired": 24, "owned": 2},
+            "heldAired": {"1": 2, "2": None},
+            "missing": {"1": list(range(3, 25)), "2": []},
         }
         assert asked == [("read_seasons", MediaRef(tvdb_id=79168))]
 

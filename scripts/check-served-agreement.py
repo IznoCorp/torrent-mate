@@ -25,7 +25,8 @@ The checks today's contract allows (PLAN P33 « What », DESIGN § 13):
   difference it cannot tell from a gap in the catalogue. P7 settles it. A count served ABOVE what the
   rule can ever give for those seasons stays a ``counter``.
 - ``owned-rule`` — two operations that count « owned » by two rules (among aired, or every held pair) and
-  serve two numbers for one show: P7 settles which rule is right, the meter keeps the line.
+  serve two numbers for one show: P7 settles which rule is right, the meter keeps the line. A seasons read
+  that serves its ``tally`` (row 801) counts by the follows' rule: its difference is a ``counter``.
 - ``one-tab`` — each acquisition sits in exactly ONE tab, the same on every list and on its
   journey. The tab is today's client derivation (``arrival-slots.ts``), ported here until the
   server serves it (P5).
@@ -665,8 +666,15 @@ def _owned_rule_line(
         sheet: The ``readMediaSeasons`` answer of the same show.
 
     Returns:
-        One ``owned-rule`` disagreement when the numbers differ, else none.
+        One ``owned-rule`` disagreement when the numbers differ, else none. When the seasons read serves its
+        ``tally`` (row 801: owned among aired, the very ``completeness()`` the follows and the incomplete list
+        count by), the two operations count by ONE rule, and a difference is a ``counter`` against it.
     """
+    tally = (sheet or {}).get("tally")
+    if isinstance(tally, Mapping) and isinstance(tally.get("owned"), int):
+        if tally["owned"] == value:
+            return []
+        return [Disagreement("counter", title, label, op, value, "readMediaSeasons.tally.owned", tally["owned"])]
     held = every_held(sheet)
     if held is None or held == value:
         return []

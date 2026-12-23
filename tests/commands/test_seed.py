@@ -412,14 +412,140 @@ def _seed_list_over_shared_client(monkeypatch, scope):
     return result.output
 
 
-def test_seed_list_under_scope_shows_only_its_own_torrents(monkeypatch):
-    """Under a scope the other instance's seed-pure torrent is not listed."""
+def test_seed_list_under_scope_lists_no_torrent_for_its_seed_pure_tag(monkeypatch):
+    """Under a sandbox's scope ``seed-pure`` is no mark: every torrent it adds carries it for v0."""
     from tests.fixtures.torrent_scope import SCOPE
 
     output = _seed_list_over_shared_client(monkeypatch, SCOPE)
-    assert "Movie.bb" in output
+    assert "Movie.bb" not in output
     assert "Movie.aa" not in output
     assert "Movie.cc" not in output
+
+
+def _invoke_under_scope(monkeypatch, scope, client, args):
+    """Run a ``seed`` sub-command with a real ``TorrentConfig`` resolving to *scope*.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        scope: The scope the active client resolves to.
+        client: The torrent client the command reaches.
+        args: The arguments after ``seed``.
+
+    Returns:
+        The typer.testing.Result.
+    """
+    from personalscraper.cli_state import AppCtx
+    from personalscraper.conf.models.api_config import TorrentConfig
+
+    monkeypatch.setattr(TorrentConfig, "active_scope", lambda self: scope)
+    obj_config = MagicMock()
+    obj_config.torrent = TorrentConfig()
+    mock_app_context = MagicMock()
+    mock_app_context.torrent_client = client
+    with (
+        patch("personalscraper.commands.seed.per_step_boundary") as mock_boundary,
+        patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=MagicMock()),
+    ):
+        mock_boundary.return_value.__enter__ = MagicMock(return_value=mock_app_context)
+        mock_boundary.return_value.__exit__ = MagicMock(return_value=False)
+        return runner.invoke(_make_app(), ["seed", *args], obj=AppCtx(config=obj_config, config_override=None))
+
+
+def _tagging_client(*, progress: float = 1.0):
+    """Build the shared client with ``add_tags`` and ``remove_tags`` acting on its torrents.
+
+    Args:
+        progress: Progress of every torrent (below ``1.0`` they are still downloading).
+
+    Returns:
+        The client; its torrents carry what the command wrote.
+    """
+    from tests.fixtures.torrent_scope import shared_client
+
+    client = shared_client(progress=progress)
+    items = {item.hash: item for item in client.get_by_hashes(client.get_all_hashes.return_value)}
+
+    def add_tags(info_hash, tags):
+        items[info_hash].tags = [*items[info_hash].tags, *(tag for tag in tags if tag not in items[info_hash].tags)]
+
+    def remove_tags(info_hash, tags):
+        items[info_hash].tags = [tag for tag in items[info_hash].tags if tag not in tags]
+
+    client.add_tags.side_effect = add_tags
+    client.remove_tags.side_effect = remove_tags
+    client.by_hash = items
+    return client
+
+
+def test_a_sandbox_seed_mark_makes_its_own_triage_skip_the_torrent(monkeypatch):
+    """Under a sandbox's scope the mark is ``seed-only``: the one tag that instance's triage reads.
+
+    ``seed-pure`` rides on every torrent a sandbox adds and its triage never reads it, so a mark
+    written as ``seed-pure`` left the torrent to the ingest, the watcher, the sort guard and the
+    cross-seed source selection, which all ask ``triage_skip_reason``.
+    """
+    from personalscraper.api.torrent._base import triage_skip_reason
+    from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+    from tests.fixtures.torrent_scope import PREPROD_HASH, SCOPE
+
+    client = _tagging_client()
+    client.by_hash[PREPROD_HASH].tags = [*SCOPE.instance_tags, SEED_PURE]
+    assert triage_skip_reason(client.by_hash[PREPROD_HASH], SCOPE) is None
+
+    result = _invoke_under_scope(monkeypatch, SCOPE, client, ["mark", PREPROD_HASH])
+
+    assert result.exit_code == 0, result.output
+    client.add_tags.assert_called_once_with(PREPROD_HASH, [SEED_ONLY])
+    assert triage_skip_reason(client.by_hash[PREPROD_HASH], SCOPE) == "seed_only"
+
+
+def test_a_sandbox_seed_unmark_hands_the_torrent_back_to_its_triage(monkeypatch):
+    """Unmark removes ``seed-only`` alone: the instance tags stay and the triage reads the torrent again."""
+    from personalscraper.api.torrent._base import triage_skip_reason
+    from personalscraper.core.tags import SEED_ONLY
+    from tests.fixtures.torrent_scope import PREPROD_HASH, SCOPE
+
+    client = _tagging_client()
+    client.by_hash[PREPROD_HASH].tags = [*SCOPE.instance_tags, SEED_ONLY]
+
+    result = _invoke_under_scope(monkeypatch, SCOPE, client, ["unmark", PREPROD_HASH])
+
+    assert result.exit_code == 0, result.output
+    client.remove_tags.assert_called_once_with(PREPROD_HASH, [SEED_ONLY])
+    assert client.by_hash[PREPROD_HASH].tags == list(SCOPE.instance_tags)
+    assert triage_skip_reason(client.by_hash[PREPROD_HASH], SCOPE) is None
+
+
+@pytest.mark.parametrize("verb", ["mark", "unmark"])
+def test_a_sandbox_seed_mark_refuses_another_instances_torrent(monkeypatch, verb):
+    """A sandbox never tags nor untags a torrent it does not own."""
+    from tests.fixtures.torrent_scope import PROD_HASH, SCOPE
+
+    client = _tagging_client()
+
+    result = _invoke_under_scope(monkeypatch, SCOPE, client, [verb, PROD_HASH])
+
+    assert result.exit_code == 1
+    client.add_tags.assert_not_called()
+    client.remove_tags.assert_not_called()
+
+
+def test_a_sandbox_seed_list_names_a_marked_download_in_progress(monkeypatch):
+    """The list reads the sandbox's torrents in any state: a mark on an unfinished download shows."""
+    from tests.fixtures.torrent_scope import PREPROD_HASH, SCOPE
+
+    client = _tagging_client(progress=0.4)
+    assert client.get_completed.return_value == []
+    before = _invoke_under_scope(monkeypatch, SCOPE, client, ["list"])
+    assert PREPROD_HASH not in before.output
+
+    marked = _invoke_under_scope(monkeypatch, SCOPE, client, ["mark", PREPROD_HASH])
+    assert marked.exit_code == 0, marked.output
+    listed = _invoke_under_scope(monkeypatch, SCOPE, client, ["list"])
+
+    assert listed.exit_code == 0, listed.output
+    assert PREPROD_HASH in listed.output
+    assert "seed-only" in listed.output
 
 
 def test_seed_list_without_scope_shows_every_seed_pure_torrent(monkeypatch):

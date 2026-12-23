@@ -2629,6 +2629,11 @@ export interface components {
             /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
             offCatalogue: number[];
         };
+        /** @description a show's aired episodes (specials excluded) and, of those, the held ones, as the server counts them once for the « Incomplets » row and the seasons read alike */
+        ShowTally: {
+            aired: number;
+            owned: number;
+        };
         /** @description one video of a medium, as it is filed on its disk */
         VideoFile: {
             /** @description the file's own name, with no folder */
@@ -3572,8 +3577,8 @@ export interface components {
          *     - `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`
          *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
          *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
-         *     - `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>?kind=<kind>`
-         *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`
+         *     - `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id
+         *     - `acquisition.to_handle` — right `acquisition.todo.view`; meant for an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); no code sends it yet, so the served switches leave it out until its sender exists; lands on `/acquisition?tab=todo`
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
          *     - `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`
@@ -4577,6 +4582,16 @@ export interface operations {
                         /** @description how many episodes of each season have AIRED at the server's today, keyed by season number — derived from the catalogue's own episode air dates, never from its total, which counts announced episodes too. A « manquant » is an episode that has aired and is not held, so this is the denominator of every season row. Null when the catalogue gives a total and no episode dates to count. */
                         aired: {
                             [key: string]: number | null;
+                        };
+                        /** @description the show's aired episodes and, of those, the held ones — the server's one count (`completeness()`), the very figure the « Incomplets » row prints; every figure the panel and the sheet draw from the seasons read (« Possédés », « Complétude », « À récupérer ») reads it, never a client count. Null when the show was never catalogued. Specials (season 0) are never counted. */
+                        tally: components["schemas"]["ShowTally"] | null;
+                        /** @description how many of each season's AIRED episodes are held, keyed by season number — the same count as `tally`, per season: the aired (season, episode) pairs held, never « held number <= aired count », which counts a held episode as aired whenever a season's aired episodes are not numbered 1..N. Null where `aired` is null. */
+                        heldAired: {
+                            [key: string]: number | null;
+                        };
+                        /** @description the numbers of each season's aired episodes the library does not hold, ascending, keyed by season number — what the row's « Manquants » names and its « n manquants » counts; empty for a season with nothing aired, the specials and a show never catalogued. */
+                        missing: {
+                            [key: string]: number[];
                         };
                     };
                 };

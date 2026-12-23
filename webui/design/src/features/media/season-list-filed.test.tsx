@@ -51,6 +51,8 @@ async function drawn(): Promise<string> {
         ownershipKnown: true,
         seasons: [[2, 6, 0]],
         owned: { "2": [] },
+        // What the seasons read serves as missing of the season: its six aired episodes (row 801).
+        missing: { "2": [1, 2, 3, 4, 5, 6] },
         offCatalogue: {},
         owns: true,
         catalog: [{ number: 2, episodes: 6, airDate: "2016-01-04" }],

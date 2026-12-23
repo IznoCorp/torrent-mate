@@ -23,7 +23,13 @@ from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
-from personalscraper.app.library.catalogue import aired_of_season, off_catalogue
+from personalscraper.app.library.catalogue import (
+    Completeness,
+    aired_of_season,
+    completeness,
+    missing_pairs,
+    off_catalogue,
+)
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.facts import https_url, refuse_not_found
 from personalscraper.app.library.files import MediumFiles, measure_folders
@@ -175,11 +181,20 @@ class SeasonsFacts:
         seasons: The catalogued seasons and the held ones, by number.
         owned: The held episode numbers per season.
         aired: The aired count per season; ``None`` when nothing dated says.
+        tally: The show's aired episodes and, of those, the held ones — ``completeness()``, the very
+            figure the « Incomplets » row prints; ``None`` when the show was never catalogued.
+        held_aired: Per season, how many of its aired episodes are held (``completeness()`` on the
+            season); ``None`` where ``aired`` is ``None``.
+        missing: Per season, the numbers of the aired episodes not held, ascending (empty for a season
+            with nothing aired, the specials, and a show never catalogued).
     """
 
     seasons: tuple[SeasonFacts, ...]
     owned: Mapping[int, tuple[int, ...]]
     aired: Mapping[int, int | None]
+    tally: Completeness | None
+    held_aired: Mapping[int, int | None]
+    missing: Mapping[int, tuple[int, ...]]
 
 
 def _entry(row: IndexItem) -> LibraryEntry:
@@ -513,6 +528,8 @@ class LibraryReads:
         today = self._today()
         seasons: list[SeasonFacts] = []
         aired: dict[int, int | None] = {}
+        held_aired: dict[int, int | None] = {}
+        missing: dict[int, tuple[int, ...]] = {}
         for number in sorted(set(catalogued) | set(owned)):
             listed = catalogued.get(number, [])
             dates = [ep.air_date for ep in listed if ep.air_date is not None]
@@ -529,4 +546,16 @@ class LibraryReads:
                 )
             )
             aired[number] = aired_of_season(listed, today)
-        return SeasonsFacts(seasons=tuple(seasons), owned=owned, aired=aired)
+            # THE LIST ROW'S RULE, per season: the aired pairs held, never « held number <= aired count »,
+            # which counts a held episode as aired whenever the aired ones are not numbered 1..N (row 801).
+            counted = completeness(listed, owned_pairs, today)
+            held_aired[number] = counted.owned if counted is not None and aired[number] is not None else None
+            missing[number] = tuple(sorted(episode for _, episode in missing_pairs(listed, owned_pairs, today)))
+        return SeasonsFacts(
+            seasons=tuple(seasons),
+            owned=owned,
+            aired=aired,
+            tally=completeness(episodes, owned_pairs, today),
+            held_aired=held_aired,
+            missing=missing,
+        )

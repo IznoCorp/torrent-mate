@@ -50,6 +50,11 @@ class ItemDispatched(Event):
             existing emitters and subscribers are unaffected. Lets the library
             services and live updates name WHICH medium a dispatch touched
             without re-reading the folder.
+        adds_media: Whether the filing put in the library media it did not hold: a medium
+            ``moved`` new, or a show ``merged`` with at least one episode its folder did not
+            hold; ``False`` for a film ``replaced`` in place and for a merge that only re-filed
+            episodes already there. Additive with a ``True`` default; the dispatcher computes
+            it before the transfer. The push relay announces an arrival on it alone (row 820).
     """
 
     item: str
@@ -58,6 +63,7 @@ class ItemDispatched(Event):
     action: Literal["moved", "merged", "replaced"]
     target_path: Path | None = None
     media_ref: MediaRef | None = None
+    adds_media: bool = True
 
 
 __all__ = ["ItemDispatched"]

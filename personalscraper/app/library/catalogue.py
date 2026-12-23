@@ -96,6 +96,22 @@ def completeness(
     return Completeness(aired=len(aired), owned=len(aired & owned))
 
 
+def missing_pairs(
+    episodes: Sequence[CatalogueEpisode], owned: set[tuple[int, int]], today: date
+) -> set[tuple[int, int]]:
+    """The aired ``(season, episode)`` pairs the library does not hold: what ``completeness`` counts as missing.
+
+    Args:
+        episodes: A show's catalogue, or one season of it.
+        owned: The ``(season, episode)`` pairs the library holds.
+        today: The reference date.
+
+    Returns:
+        The aired pairs not held, specials excluded.
+    """
+    return aired_pairs(episodes, today) - owned
+
+
 def aired_of_season(episodes: Sequence[CatalogueEpisode], today: date) -> int | None:
     """How many episodes of ONE season have aired.
 
