@@ -91,8 +91,9 @@ class KeptReason(StrEnum):
     """Why a medium was kept (operator ruling R2).
 
     The first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:
-    ``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then
-    ``failed`` for whatever else kept it.
+    ``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``,
+    ``failed`` for a folder whose removal failed, ``outside_sandbox``, then ``failed`` for
+    whatever else kept it.
     """
 
     SEED_RULES_UNWRITTEN = "seed_rules_unwritten"
