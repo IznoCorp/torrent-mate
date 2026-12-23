@@ -513,7 +513,12 @@ class LibraryDeletion:
                 seen.add(key)
                 provider, provider_id = key
                 params = {"provider": provider.value, "providerId": provider_id}
-                holders, folders = held_of(reader, ref)
+                # The wire names no kind, and a TMDB number is two ids (a film's, a show's): every row
+                # of either kind holding it counts, so a show and a film sharing it are ambiguous, never
+                # the film preferred.
+                movies, movie_folders = held_of(reader, ref, "movie")
+                shows, show_folders = held_of(reader, ref, "show")
+                holders, folders = [*movies, *shows], {**movie_folders, **show_folders}
                 if not holders:
                     raise AppNotFound("No library row holds this id.", code=RefusalCode.MEDIA_NOT_FOUND, params=params)
                 holdings = sum(max(1, len(folders.get(row.item_id, ()))) for row in holders)
@@ -598,13 +603,16 @@ class LibraryDeletion:
             log.error("app.library.delete_without_permit")
             raise AppInternalError("No deletion authority is wired.", code=RefusalCode.INTERNAL)
         with open_reader(self._index) as reader:
-            judged = [
-                self._judge(reader, group, ranking) for group in reader.duplicate_groups() if len(group.rows) == 1
-            ]
+            groups = [group for group in reader.duplicate_groups() if len(group.rows) == 1]
+            judged = [self._judge(reader, group, ranking) for group in groups]
         plans = [plan for _report, plan in judged if plan is not None]
         with ExitStack() as held:
             if apply:
                 self._hold(held, plans)
+                # The folders are held now: what was filed into them while the locks were awaited
+                # (a dispatch the wait was for, a batch ended meanwhile) is judged before anything goes.
+                judged = self._judged_again(groups, judged, ranking)
+                plans = [plan for _report, plan in judged if plan is not None]
             decided = _Decided.read(permit, plans)
             judged = [self._held_back(report, plan, decided) for report, plan in judged]
             if not apply:
@@ -697,6 +705,37 @@ class LibraryDeletion:
             for index, one in enumerate(reports)
         )
         return replace(report, copies=verdicts), plan
+
+    def _judged_again(
+        self,
+        groups: Sequence[DuplicateGroup],
+        judged: Sequence[tuple[GroupReport, _CopyPlan | None]],
+        ranking: RankingConfig,
+    ) -> list[tuple[GroupReport, _CopyPlan | None]]:
+        """Judge again, once their folders are held, the groups a copy was chosen in.
+
+        Args:
+            groups: The groups, in the order of *judged*.
+            judged: Their first judgement, read before the folder locks were taken.
+            ranking: The configured acquisition ranking.
+
+        Returns:
+            Each group's judgement as its folders stand now. A group judged again to delete
+            other folders than those held is kept whole (``files_differ``): only the held
+            folders may go.
+        """
+        again: list[tuple[GroupReport, _CopyPlan | None]] = []
+        with open_reader(self._index) as reader:
+            for group, (report, plan) in zip(groups, judged, strict=True):
+                if plan is None:
+                    again.append((report, plan))
+                    continue
+                report, replan = self._judge(reader, group, ranking)
+                if replan is not None and replan.targets != plan.targets:
+                    kept = tuple(replace(one, verdict=CopyVerdict.KEPT) for one in report.copies)
+                    report, replan = replace(report, reason=KeptWhole.FILES_DIFFER, copies=kept), None
+                again.append((report, replan))
+        return again
 
     def _held_back(
         self, report: GroupReport, plan: _CopyPlan | None, permit: _Decided

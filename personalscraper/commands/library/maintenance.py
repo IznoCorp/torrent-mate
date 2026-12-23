@@ -269,6 +269,10 @@ def library_clean(
                 # console would wrap a long path and read a bracketed name as markup.
                 for line in result.details:
                     typer.echo(line)
+            # An entry the permit could not answer for is refused, not listed: named here, or a dry
+            # run reads « 0 items » for a folder whose seeding is unknown.
+            for err in result.errors:
+                typer.echo(err)
             echo_unread(result.unread)
         else:
             console.print(
@@ -298,39 +302,42 @@ def library_clean(
                 for err in result.errors:
                     console.print("  " + str(err))
 
-    # Build the fail-open deletion authority from the acquisition lobe
-    # (DESIGN §7.4 / §9), then run clean_library WHILE the store is still open.
+    # Build the deletion authority from the acquisition lobe (DESIGN §7.4), then run
+    # clean_library WHILE the store is still open.
     #
     # C2 fix: ``permit.may_delete`` reads the acquire store, so the store must
     # stay OPEN for the whole clean_library run. The boundary's ``finally``
     # closes ``app_context.acquire`` on exit — so clean_library MUST execute
     # INSIDE the ``with`` block (a previous version derived the permit inside,
-    # then ran clean_library after the block had already closed the store →
-    # may_delete hit "AcquireStore is closed" → fail-open ALLOW swallowed the
-    # hard-skip). On a build/enter failure (store absent, unreadable, migration
-    # error) we fall through to the AllowAllPermit path so cleanup still runs
-    # (fail-open, DESIGN §9). clean_library's OWN exceptions are NOT swallowed:
-    # the ``cleaned`` flag flips to True the instant we hand control to
-    # ``_run_and_report``, so an exception after that point re-raises instead of
-    # being mistaken for an authority-build failure.
+    # then ran clean_library after the block had already closed the store).
+    #
+    # An authority that is absent, or whose build or entry raises (store unreadable,
+    # migration error), refuses (row 662, auditor ruling Q1): an ``--apply`` names the
+    # cause and deletes nothing; a dry run still lists, under a permit that allows, since
+    # it deletes nothing. clean_library's OWN exceptions are NOT taken for a build
+    # failure: the ``cleaned`` flag flips to True the instant control goes to
+    # ``_run_and_report``, so an exception after that point re-raises.
     settings = cli_helpers.get_settings()
     cleaned = False
     try:
         with per_step_boundary(config, settings) as app_context:
             acquire = getattr(app_context, "acquire", None)
             authority = getattr(acquire, "delete_authority", None) if acquire is not None else None
-            permit: DeletePermit = authority if authority is not None else AllowAllPermit()
+            if authority is None:
+                raise RuntimeError("no deletion authority is wired")
             # Run + report INSIDE the boundary so the store is alive for
             # every may_delete consult.
             cleaned = True
-            _run_and_report(permit)
-    except Exception:
+            _run_and_report(authority)
+    except Exception as exc:
         if cleaned:
             # The failure came from clean_library / reporting (not the
-            # authority build) — do NOT swallow it as fail-open.
+            # authority build): it propagates.
             raise
-        # Fail-open: building/entering the authority failed → cleanup still
-        # proceeds with an always-ALLOW permit (DESIGN §9).
+        # ``typer.echo``: the cause may hold brackets the console would read as markup.
+        typer.echo(t("cli_library.maintenance.authority_unreadable", reason=str(exc) or type(exc).__name__))
+        if apply:
+            raise typer.Exit(1) from exc
         _run_and_report(AllowAllPermit())
 
 

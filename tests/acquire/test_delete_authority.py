@@ -1,7 +1,8 @@
-"""Adversarial fail-open + descendant-boundary mutation tests for DeleteAuthority.
+"""Adversarial unknown-refusal + descendant-boundary mutation tests for DeleteAuthority.
 
 Verifies the DESIGN §7.2 contract:
-- Fail-open: store absent / unreadable / no-obligation → ALLOW.
+- No store (none configured) / no obligation → ALLOW; a lookup that fails RAISES
+  ``ObligationsUnreadable`` (row 662, auditor ruling Q1: unknown is refused, never allowed).
 - Mutation-proof: same setup with patched-away guard → VETO (proves guard works).
 - Seed-time: unmet → VETO with reason naming tracker + info_hash; met → ALLOW.
 - Released obligation → ALLOW (excluded at SQL level by find_active_under).
@@ -167,14 +168,14 @@ def test_a_pair_that_does_not_run_is_not_owed(store: ConcreteAcquireStore, state
     assert auth.obligation_state(_completed("hashorigin", None)) is not ObligationState.OWED
 
 
-def test_lookup_exception_fail_open_with_mutation_proof(
+def test_lookup_exception_refuses_with_mutation_proof(
     store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Store lookup raises → ALLOW (fail-open), AND mutation-proof.
+    """Store lookup raises → ObligationsUnreadable, AND mutation-proof.
 
-    Proves the fail-open is doing real work: the SAME obligation that would
-    VETO when the store works normally returns ALLOW when the store is
-    unreadable.  Also asserts a warning is logged.
+    Reversed by row 662 (auditor ruling Q1): this pinned « lookup error ⇒ ALLOW », so the SAME
+    obligation that vetoes with a working store let the folder go when the store could not be read.
+    Unknown is refused: the consult raises and every deleter refuses on it. A warning is logged.
     """
     path = tmp_path / "movie.mkv"
     path.write_text("fake content")
@@ -184,10 +185,11 @@ def test_lookup_exception_fail_open_with_mutation_proof(
 
     auth = build_delete_authority(store=store, event_bus=EventBus())
 
-    # Mutation: patch find_active_under to raise → ALLOW (fail-open guard).
-    with patch.object(store.seed, "find_active_under", side_effect=RuntimeError("DB locked")):
-        decision = auth.may_delete(path)
-    assert decision is ALLOW
+    with (
+        patch.object(store.seed, "find_active_under", side_effect=RuntimeError("DB locked")),
+        pytest.raises(ObligationsUnreadable, match="DB locked"),
+    ):
+        auth.may_delete(path)
     assert "acquire.delete_authority.lookup_failed" in caplog.text
     assert "DB locked" in caplog.text
 
@@ -196,20 +198,19 @@ def test_lookup_exception_fail_open_with_mutation_proof(
     assert decision is not ALLOW
 
 
-def test_path_exists_oserror_fail_open_with_mutation_proof(
+def test_path_exists_oserror_refuses_with_mutation_proof(
     store: ConcreteAcquireStore,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F1: a dispatched_path raising OSError on .exists() → ALLOW, never raises.
+    """F1: a dispatched_path raising OSError on .exists() → ObligationsUnreadable, never ALLOW.
 
-    The fail-open guard must span the WHOLE obligation loop, not just
-    find_active_under. ``Path.exists()`` re-raises an OSError whose errno is not
-    benign (ENAMETOOLONG / EACCES), so without the widened guard may_delete
-    would propagate the error into the deleter and fail CLOSED (DESIGN §9
-    requires ALLOW on any error). Mutation-proof: the SAME active unmet
-    obligation VETOes once .exists() stops raising.
+    Reversed by row 662 (auditor ruling Q1): this pinned ALLOW. The guard still spans the WHOLE
+    obligation loop, not just find_active_under: ``Path.exists()`` re-raises an OSError whose errno
+    is not benign (ENAMETOOLONG / EACCES), and an obligation that cannot be checked is unknown, so
+    the consult raises the typed unknown rather than a bare OSError. Mutation-proof: the SAME active
+    unmet obligation VETOes once .exists() stops raising.
     """
     path = tmp_path / "movie.mkv"
     path.write_text("fake content")
@@ -230,9 +231,9 @@ def test_path_exists_oserror_fail_open_with_mutation_proof(
 
     monkeypatch.setattr(Path, "exists", _boom)
 
-    # OSError in the loop → ALLOW (fail-open), no propagation.
-    decision = auth.may_delete(path)
-    assert decision is ALLOW
+    # OSError in the loop → the typed unknown, raised.
+    with pytest.raises(ObligationsUnreadable):
+        auth.may_delete(path)
     assert "acquire.delete_authority.lookup_failed" in caplog.text
 
     # Mutation proof: drop the raise → the same obligation now VETOes.

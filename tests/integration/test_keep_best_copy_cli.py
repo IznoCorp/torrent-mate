@@ -672,3 +672,85 @@ def test_a_tunnel_filing_into_the_lesser_copys_folder_under_the_index_spelling_i
 
     assert refused.exit_code == 1, refused.output
     assert best.exists() and lesser.exists() and shelf.journal() == []
+
+
+def test_the_lesser_copys_files_leave_the_index_with_their_tombstones(shelf: Shelf) -> None:
+    """Each file of a deleted lesser copy is retired as the scanner retires one: ``deleted_at`` and its tombstone.
+
+    Row 662 (IX-17): the copy's files were marked deleted with no ``deleted_item`` row, the one soft-delete
+    of the index that left no trace of what it retired.
+    """
+    _best, lesser = _two_copies_to_settle(shelf)
+    (lesser_id,) = shelf.conn.execute(
+        "SELECT f.id FROM media_file f JOIN path p ON p.id = f.path_id WHERE p.disk_id = 2"
+    ).fetchone()
+
+    assert shelf.payload("--apply")["deleted"] == 1
+
+    tombstones = shelf.conn.execute("SELECT kind, original_id, reason, payload_json FROM deleted_item").fetchall()
+    assert [(kind, original, reason) for kind, original, reason, _payload in tombstones] == [
+        ("file", lesser_id, "lesser_copy_deleted")
+    ]
+    assert json.loads(tombstones[0][3])["filename"] == lesser.name
+    (deleted_at,) = shelf.conn.execute("SELECT deleted_at FROM media_file WHERE id = ?", (lesser_id,)).fetchone()
+    assert deleted_at is not None
+
+
+def test_a_file_filed_into_the_lesser_copy_before_its_lock_is_taken_keeps_the_group_whole(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The copies are judged again once their folders are held: a file filed after the first judgement is kept.
+
+    Row 662 (N-5): the deletion judged the copies, then took their folder locks (waiting out a dispatch
+    filing into the lesser one), then deleted on the first judgement, the new file with it.
+    """
+    best, lesser = _two_copies_to_settle(shelf)
+    filed = lesser.with_name("Film.eng.mka")
+    hold = deleting.LibraryDeletion._hold
+
+    def filed_then_held(self: deleting.LibraryDeletion, held: Any, plans: Any) -> None:
+        # A dispatch files into the lesser copy and lets go of its folder just before the lock is taken.
+        filed.write_bytes(b"x")
+        hold(self, held, plans)
+
+    monkeypatch.setattr(deleting.LibraryDeletion, "_hold", filed_then_held)
+
+    done = shelf.payload("--apply")
+
+    [group] = done["groups"]
+    assert (group["reason"], group["detail"]) == ("other_files", f"Disk2:{_FOLDER}/Film.eng.mka")
+    assert [copy["verdict"] for copy in group["copies"]] == ["kept", "kept"]
+    assert done["deleted"] == 0
+    assert filed.is_file() and lesser.is_file() and best.is_file()
+    assert shelf.journal() == []
+
+
+def test_a_group_judged_again_to_delete_a_folder_not_held_is_kept_whole(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index changed while the locks were awaited and the other copy is now the lesser: neither goes.
+
+    Only the folders held may be deleted; the copy chosen anew was not held (row 662, N-5).
+    """
+    best, lesser = _two_copies_to_settle(shelf)
+    hold = deleting.LibraryDeletion._hold
+
+    def swapped_then_held(self: deleting.LibraryDeletion, held: Any, plans: Any) -> None:
+        # A rescan, meanwhile, recorded each copy's facts as the other's: the kept copy becomes the lesser.
+        streams = dict(shelf.conn.execute("SELECT file_id, codec FROM media_stream WHERE kind = 'video'").fetchall())
+        (first, codec_first), (second, codec_second) = sorted(streams.items())
+        shelf.conn.execute("UPDATE media_stream SET file_id = -1 WHERE file_id = ?", (first,))
+        shelf.conn.execute("UPDATE media_stream SET file_id = ? WHERE file_id = ?", (first, second))
+        shelf.conn.execute("UPDATE media_stream SET file_id = ? WHERE file_id = -1", (second,))
+        hold(self, held, plans)
+
+    monkeypatch.setattr(deleting.LibraryDeletion, "_hold", swapped_then_held)
+
+    done = shelf.payload("--apply")
+
+    [group] = done["groups"]
+    assert group["reason"] == "files_differ"
+    assert [copy["verdict"] for copy in group["copies"]] == ["kept", "kept"]
+    assert done["deleted"] == 0
+    assert best.is_file() and lesser.is_file()
+    assert shelf.journal() == []

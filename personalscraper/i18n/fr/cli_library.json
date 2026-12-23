@@ -364,6 +364,7 @@
   "maintenance": {
     "and_more": "… et {{items}} de plus",
     "api_issues": "{{items}} éléments ont des problèmes qui dépendent des API.",
+    "authority_unreadable": "L'autorité de suppression est illisible ({{reason}}) : rien de ce qu'elle garde n'est supprimé.",
     "apply_requires_fix": "--apply exige --fix",
     "check_help": "Exécuter uniquement le ou les contrôles nommés ; répétable",
     "clean_apply_help": "Supprimer réellement (par défaut : essai à blanc)",

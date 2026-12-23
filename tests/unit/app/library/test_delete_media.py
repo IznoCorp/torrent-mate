@@ -266,6 +266,30 @@ def test_an_ambiguous_id_touches_nothing(shelf: Shelf, shape: str) -> None:
     assert shelf.plex.calls == []
 
 
+def test_a_tmdb_id_a_show_and_a_film_both_hold_is_ambiguous_and_touches_nothing(shelf: Shelf) -> None:
+    """A show and a film hold one TMDB number (two id spaces): 409 ``media.ambiguous``, neither deleted.
+
+    Row 662 (N-6): the wire names no kind, and the film was preferred, so confirming the show's
+    deletion deleted the film's folder and left the show.
+    """
+    show = shelf.index.item("Show", kind="show", tmdb="5")
+    shelf.index.episodes(show, 1, [1], folder="series/Show/Saison 01")
+    season = shelf.root / "series" / "Show" / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "s1e1.mkv").write_bytes(b"x")
+    film, folder = shelf.movie("Film (2020)", "5")
+
+    with pytest.raises(AppConflict) as refused:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)])
+
+    assert refused.value.code is RefusalCode.MEDIA_AMBIGUOUS
+    assert refused.value.params == {"provider": "tmdb", "providerId": "5"}
+    assert (folder / "movie.mkv").is_file() and (season / "s1e1.mkv").is_file()
+    assert shelf.rows() == [show, film]
+    assert shelf.journal() == []
+    assert shelf.plex.calls == []
+
+
 def test_every_ref_is_checked_before_anything_goes(shelf: Shelf) -> None:
     """A valid medium then an unknown id: 404 ``media.not_found`` naming it, the valid one untouched."""
     item, folder = shelf.movie("Movie (2020)", "11")

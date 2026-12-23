@@ -343,7 +343,10 @@ def test_clean_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -
 def test_clean_orphans_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -> None:
     """An orphan release the runner's clean removes is journaled under the run's uid."""
     cfg, actors_dir, db_path = _setup_movie_with_actors(tmp_path, test_config)
-    orphan = actors_dir.parent  # its only video is a few bytes: no main video, an orphan release
+    orphan = actors_dir.parent
+    # No video left: an orphan release. A video of a few bytes no longer makes one: size decides
+    # nothing (row 662, auditor ruling Q2).
+    (orphan / "test.mkv").unlink()
     monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "orphanrun")
 
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
@@ -469,3 +472,60 @@ def test_clean_library_error_propagates_not_swallowed_by_fail_open(tmp_path, tes
         f"Expected RuntimeError in result.exception, got {type(result.exception).__name__}: {result.exception}"
     )
     assert "boom" in str(result.exception), f"Expected 'boom' in exception message, got: {result.exception}"
+
+
+# ── 11. An authority that cannot be built refuses (row 662) ──
+
+
+def test_clean_apply_whose_authority_cannot_be_built_deletes_nothing(tmp_path, test_config) -> None:
+    """The deletion authority cannot be built: ``--apply`` names the cause, exits 1 and deletes nothing.
+
+    Before row 662 (auditor ruling of Q1's fourth site) the whole clean fell back to an always-ALLOW
+    permit and deleted folders whose seeding owed was unknown.
+    """
+    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
+
+    with (
+        patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+        patch("personalscraper.app.composition.build_app_context", side_effect=RuntimeError("acquire.db migration")),
+    ):
+        result = run_cli(["library-clean", "--apply"])
+
+    assert result.exit_code == 1, result.output
+    assert "acquire.db migration" in _ansi_clean(result.output)
+    assert (actors_dir / "dummy.txt").is_file(), "nothing that needs the permit is deleted"
+
+
+def test_clean_dry_run_whose_authority_cannot_be_built_still_lists(tmp_path, test_config) -> None:
+    """The deletion authority cannot be built: a dry run still lists what it would delete, and names the cause."""
+    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
+
+    with (
+        patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+        patch("personalscraper.app.composition.build_app_context", side_effect=RuntimeError("acquire.db migration")),
+    ):
+        result = run_cli(["library-clean"])
+
+    clean = _ansi_clean(result.output)
+    assert result.exit_code == 0, result.output
+    assert "acquire.db migration" in clean
+    assert str(actors_dir) in clean.replace("\n", "")
+    assert (actors_dir / "dummy.txt").is_file()
+
+
+def test_clean_whose_obligations_cannot_be_read_refuses_each_entry_and_names_it(tmp_path, test_config) -> None:
+    """``acquire.db`` cannot be read at the consult: each entry is refused and named, in a dry run as in ``--apply``."""
+    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
+    assert cfg.acquire.db_path is not None
+    cfg.acquire.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    for args in (["library-clean"], ["library-clean", "--apply"]):
+        # The store quarantines a corrupt file at its first open: each run meets a fresh one.
+        cfg.acquire.db_path.write_bytes(b"this is not a sqlite database" * 100)
+        with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+            result = run_cli(args)
+
+        clean = _ansi_clean(result.output).replace("\n", "")
+        assert result.exit_code == 0, result.output
+        assert "Refused to delete" in clean and str(actors_dir) in clean, clean
+        assert (actors_dir / "dummy.txt").is_file()

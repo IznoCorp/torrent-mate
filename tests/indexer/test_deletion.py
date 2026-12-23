@@ -77,6 +77,31 @@ def test_veto_keeps_folder(tmp_path: Path) -> None:
     assert folder.exists()
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_permit_that_cannot_answer_refuses_and_touches_nothing(tmp_path: Path, dry_run: bool) -> None:
+    """A raised consult is an unknown, refused (row 662, ruling Q1): FAILED and ``refused``, nothing touched.
+
+    The permit is the web deletion's own ``_Decided`` asked for a folder whose decision it never
+    read: its ``KeyError`` is no longer read as ALLOW.
+    """
+    from personalscraper.app.library.deleting import _Decided
+
+    folder = _folder(tmp_path)
+    res = delete_media_folder(
+        folder,
+        db_path=tmp_path / "x.db",
+        journal=AppDestructionJournal(tmp_path / "x.db"),
+        actor="t",
+        label="l",
+        permit=_Decided({}),
+        dry_run=dry_run,
+    )
+    assert (res.outcome, res.refused, res.deleted_count) == (DeleteOutcome.FAILED, True, 0)
+    assert res.error is not None and str(folder) in res.error
+    assert (folder / "a.nfo").is_file()
+    assert list_recent(tmp_path / "x.db", limit=10) == []
+
+
 def test_failure_reports_error(tmp_path: Path) -> None:
     """A removal that raises is reported as FAILED with its error."""
     res = delete_media_folder(

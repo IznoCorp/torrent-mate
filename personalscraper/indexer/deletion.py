@@ -1,7 +1,7 @@
 """The one folder-deletion primitive: consult the permit, delete, journal, publish.
 
 Extracted from the disk cleaner's ``_delete_dir`` so that every folder deletion
-shares the same trail: a deletion-authority consult (fail-open), an
+shares the same trail: a deletion-authority consult (a consult that raises refuses), an
 NTFS-tolerant recursive removal, one ``destructive_op`` journal row and one
 best-effort outbox event the indexer drains to reconcile the removed subtree.
 
@@ -28,6 +28,7 @@ from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.destructive_journal import OP_DELETE
+from personalscraper.indexer.drift import _soft_delete_file_row
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH
@@ -38,6 +39,9 @@ if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
 
 log = get_logger("library.disk_cleaner")
+
+#: ``deleted_item.reason`` of a file retired with the lesser copy of a medium it belonged to.
+COPY_TOMBSTONE_REASON = "lesser_copy_deleted"
 
 
 class DeleteOutcome(StrEnum):
@@ -57,7 +61,9 @@ class DeleteResult:
         size_bytes: Bytes under the folder before deletion (0 when vetoed).
         deleted_count: 1 when the folder was deleted (or would be, in dry-run), else 0.
         ghosts: Paths of entries that blocked the removal (NTFS NFC/NFD ghost dirents).
-        error: The OS error text when *outcome* is ``FAILED``.
+        error: The OS error text when *outcome* is ``FAILED``, or the permit's failure.
+        refused: ``True`` when *outcome* is ``FAILED`` because the permit could not answer:
+            nothing was touched.
     """
 
     outcome: DeleteOutcome
@@ -65,6 +71,7 @@ class DeleteResult:
     deleted_count: int = 0
     ghosts: tuple[str, ...] = ()
     error: str | None = None
+    refused: bool = False
 
 
 def _dir_size(path: Path) -> int:
@@ -208,10 +215,12 @@ def delete_media_folder(
 ) -> DeleteResult:
     """Consult *permit*, delete the folder, journal it and publish the outbox event.
 
-    The permit consult is fail-open (DESIGN §7.3 / §9): a permit whose
-    ``may_delete`` raises is treated as ALLOW and logged, so a faulty authority
-    never fails a clean run closed. It runs in dry-run too, so a preview shows
-    what would be skipped. Never raises on a journal or outbox failure.
+    A permit whose ``may_delete`` raises refuses the deletion (row 662, auditor
+    ruling Q1): what a folder's seeding owes is unknown, and unknown is never
+    deleted. The failure is logged and answered ``FAILED`` with ``refused`` set,
+    so the caller reports an error and goes on. The consult runs in dry-run too,
+    so a preview shows what would be skipped or refused. Never raises on a
+    journal or outbox failure.
 
     Args:
         path: Folder to delete.
@@ -219,7 +228,7 @@ def delete_media_folder(
         journal: The destructive journal, given by the composition root, that records it.
         actor: Who deletes (``"disk-clean"``, …), written to the journal.
         label: Human label for logs and the journal (e.g. ``".actors"``).
-        permit: Deletion authority (fail-open default: ``AllowAllPermit``).
+        permit: Deletion authority (default: ``AllowAllPermit``, for a caller with no seed to guard).
         run_uid: Optional correlating ``pipeline_run`` uid for the journal row.
         dry_run: Consult the permit and measure the folder; delete, journal and
             publish nothing.
@@ -228,7 +237,8 @@ def delete_media_folder(
 
     Returns:
         A :class:`DeleteResult`: ``VETOED`` when the permit refused, ``FAILED``
-        when the removal raised an ``OSError`` (``ghosts`` and ``error`` filled),
+        when the permit raised (``refused`` and ``error`` filled, nothing touched)
+        or the removal raised an ``OSError`` (``ghosts`` and ``error`` filled),
         otherwise ``DELETED`` with the folder's size.
 
     Raises:
@@ -241,9 +251,9 @@ def delete_media_folder(
         assert_within_sandbox(config, path)
     try:
         decision: PermitDecision = permit.may_delete(path)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — any failure of the consult is an unknown, refused
         log.warning("disk_cleaner.permit_error", path=str(path), label=label, error=str(exc))
-        decision = ALLOW
+        return DeleteResult(DeleteOutcome.FAILED, error=str(exc) or type(exc).__name__, refused=True)
     if decision is not ALLOW:
         log.info(
             "disk_cleaner.skipped_by_obligation",
@@ -356,6 +366,9 @@ def forget_copy_files(
 ) -> int:
     """Tombstone the files a medium's lesser copies lost and point its dispatch folder at the copy kept.
 
+    Each file is retired as the scanner retires one: ``deleted_at`` and its ``deleted_item``
+    tombstone (reason :data:`COPY_TOMBSTONE_REASON`), together.
+
     The medium's row stays. Its ``dispatch_disk`` / ``dispatch_path`` attributes, when it
     has them, are repointed in the same transaction: left on a deleted folder, the next
     dispatch would file the medium somewhere new.
@@ -379,10 +392,20 @@ def forget_copy_files(
         apply_pragmas(conn)
         conn.execute("BEGIN IMMEDIATE")
         try:
-            forgotten = conn.executemany(
-                "UPDATE media_file SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
-                [(now, file_id) for file_id in file_ids],
-            ).rowcount
+            conn.row_factory = sqlite3.Row
+            live = [
+                row
+                for file_id in file_ids
+                for row in conn.execute(
+                    "SELECT id, path_id, filename, oshash, size_bytes, mtime_ns, miss_strikes"
+                    " FROM media_file WHERE id = ? AND deleted_at IS NULL",
+                    (file_id,),
+                )
+            ]
+            conn.row_factory = None
+            for row in live:
+                _soft_delete_file_row(conn, row, now, COPY_TOMBSTONE_REASON)
+            forgotten = len(live)
             conn.executemany(
                 "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
                 [(kept_disk, item_id, _ATTR_DISPATCH_DISK), (str(kept_folder), item_id, _ATTR_DISPATCH_PATH)],
@@ -391,7 +414,6 @@ def forget_copy_files(
         except Exception:
             conn.execute("ROLLBACK")
             raise
-    forgotten = max(forgotten, 0)  # ``executemany`` over no row reports -1
     log.info("app.library.delete_copy_files_forgotten", item_id=item_id, files=forgotten)
     return forgotten
 

@@ -426,8 +426,12 @@ class TestCleanOrphans:
         assert show.exists()
         assert result.deleted_count == 0
 
-    def test_orphan_too_small_video_is_orphan(self, tmp_path: Path) -> None:
-        """Sub-50 MB videos don't count as main, so the dir is an orphan."""
+    def test_orphan_small_video_is_kept(self, tmp_path: Path) -> None:
+        """A small video is still the folder's film: size decides nothing, the folder stays.
+
+        Reversed by row 662 (auditor ruling Q2): this pinned a 1 KB video as « no main video »,
+        so a short film, or a low-bitrate episode, made its folder an orphan to delete.
+        """
         disk_path = tmp_path / "medias"
         movie = disk_path / "films" / "Tiny (2024)"
         movie.mkdir(parents=True)
@@ -437,8 +441,85 @@ class TestCleanOrphans:
         config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
         result = clean_library(config, apply=True, only="orphans")
 
+        assert (movie / "tiny.mkv").is_file()
+        assert result.deleted_count == 0
+
+    @pytest.mark.parametrize(
+        ("folder", "video"),
+        [("Extraction (2020)", "Extraction.mkv"), ("Extra Ordinary (2019)", "Extra Ordinary (2019).mkv")],
+    )
+    def test_a_film_whose_name_holds_a_marker_inside_a_word_is_kept(
+        self, tmp_path: Path, folder: str, video: str
+    ) -> None:
+        """A marker counts only as the whole stem or its final token: « Extraction » holds its film."""
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / folder
+        movie.mkdir(parents=True)
+        (movie / video).write_bytes(b"\x00" * 1024)
+        (movie / "movie.nfo").write_text("<movie/>")
+
+        config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+
+        assert (movie / video).is_file()
+        assert result.deleted_count == 0
+
+    def test_a_folder_holding_only_a_sample_is_an_orphan(self, tmp_path: Path) -> None:
+        """A video whose whole stem is a marker (« sample.mkv ») is no main video: the folder is an orphan."""
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / "Sample Only (2024)"
+        movie.mkdir(parents=True)
+        (movie / "sample.mkv").write_bytes(b"\x00" * 1024)
+        (movie / "movie.nfo").write_text("<movie/>")
+
+        config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+
         assert not movie.exists()
         assert result.deleted_count == 1
+
+    def test_a_small_trailer_beside_its_nfo_alone_is_still_an_orphan(self, tmp_path: Path) -> None:
+        """« …-trailer.mp4 » ends on its marker: with no size floor, a small one beside an NFO is still no film."""
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / "Trailer Only (2024)"
+        movie.mkdir(parents=True)
+        (movie / "Trailer Only (2024)-trailer.mp4").write_bytes(b"\x00" * 1024)
+        (movie / "movie.nfo").write_text("<movie/>")
+
+        config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+
+        assert not movie.exists()
+        assert result.deleted_count == 1
+
+    @pytest.mark.parametrize("where", ["root", "season"])
+    def test_a_video_whose_type_cannot_be_read_keeps_its_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+    ) -> None:
+        """A listed video whose stat fails (a macFUSE ghost dirent) is unknown, and unknown is never orphan (T-4)."""
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        disk_path = tmp_path / "medias"
+        show = disk_path / "series" / "Show (2024)"
+        folder = show / "Saison 01" if where == "season" else show
+        folder.mkdir(parents=True)
+        video = folder / "S01E01.mkv"
+        video.write_bytes(b"\x00" * 1024)
+        (show / "tvshow.nfo").write_text("<tvshow/>")
+        original_stat = Path.stat
+
+        def ghost_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+            if self == video:
+                raise FileNotFoundError(2, "No such file or directory", str(self))
+            return original_stat(self, *args, **kwargs)
+
+        monkeypatch.setattr(_dc.Path, "stat", ghost_stat)
+        config = _make_v15_config(disk_path, "disk1", "series", "tv_shows", tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+        monkeypatch.undo()
+
+        assert video.is_file()
+        assert result.deleted_count == 0
 
     def test_orphan_skip_audiobook_category(self, tmp_path: Path) -> None:
         """Audiobook category is skipped by orphan mode (no video = expected)."""
@@ -753,8 +834,12 @@ class TestInternalHelpers:
         write_placeholder_media(f, 60 * 1024 * 1024)
         assert _dc._looks_like_main_video(f) is False
 
-    def test_looks_like_main_video_stat_oserror_returns_false(self, tmp_path: Path, monkeypatch) -> None:
-        """``stat()`` failure means we cannot confirm size — treat as non-main."""
+    def test_looks_like_main_video_reads_no_size(self, tmp_path: Path, monkeypatch) -> None:
+        """A video's name alone says it is main: no size is read, so a failing ``stat()`` changes nothing.
+
+        Reversed by row 662 (T-4, auditor ruling Q2): this pinned a failed stat as « not main », so the
+        orphan clean deleted the folder of a video it could not stat.
+        """
         from personalscraper.maintenance import disk_cleaner as _dc
 
         f = tmp_path / "movie.mkv"
@@ -764,7 +849,7 @@ class TestInternalHelpers:
             raise OSError("stat failed")
 
         monkeypatch.setattr(_dc.Path, "stat", boom)
-        assert _dc._looks_like_main_video(f) is False
+        assert _dc._looks_like_main_video(f) is True
 
     def test_publish_deleted_no_disk_match_silent(self, tmp_path: Path, monkeypatch) -> None:
         """When ``disk_id_for_path`` returns None, publish is skipped without error."""
@@ -961,23 +1046,22 @@ class TestDeletePermitHardSkip:
 
 
 class _RaisingPermit:
-    """A DeletePermit whose may_delete always raises (F2 fail-open consult)."""
+    """A DeletePermit whose may_delete always raises: the seed obligations cannot be read."""
 
     def may_delete(self, path: Path):
         raise RuntimeError("permit boom")
 
 
-class TestDeletePermitConsultFailOpen:
-    """F2: a raising permit consult is fail-open — deletion PROCEEDS + logs.
+class TestDeletePermitConsultRefuses:
+    """A raising permit consult refuses the deletion, counted as an error; the run goes on.
 
-    DESIGN §7.3 / §9: ``permit.may_delete`` may raise (DB locked, corrupt
-    store, etc.). The consult must never abort cleanup — the deleter treats
-    the error as ALLOW and logs ``disk_cleaner.permit_error``. Pre-fix the
-    exception propagated and failed the clean run CLOSED.
+    Reversed by row 662 (auditor ruling Q1): these pinned the consult as fail-open (DESIGN §7.3 / §9),
+    a raised ``may_delete`` read as ALLOW, so a folder whose seeding owed was unknown was deleted.
+    Unknown is refused: an error naming the path and the cause, never ``skipped_by_obligation``.
     """
 
-    def test_delete_dir_raising_permit_deletes_and_logs(self, tmp_path: Path, monkeypatch, caplog) -> None:
-        """``_delete_dir`` with a raising permit DELETES (ALLOW) + logs permit_error."""
+    def test_delete_dir_raising_permit_refuses_and_logs(self, tmp_path: Path, monkeypatch, caplog) -> None:
+        """``_delete_dir`` with a raising permit deletes nothing and counts an error naming path and cause."""
         from personalscraper.maintenance import disk_cleaner as _dc
 
         d = tmp_path / "medias" / ".actors"
@@ -998,15 +1082,16 @@ class TestDeletePermitConsultFailOpen:
                 permit=_RaisingPermit(),
             )
 
-        # Real deletion happened (fail-open ALLOW), NOT skipped, NOT aborted.
-        assert not d.exists(), "Raising permit MUST fail OPEN → dir deleted"
-        assert result.deleted_count == 1
-        assert result.skipped_by_obligation == 0
+        assert (d / "thumb.jpg").is_file(), "a permit that cannot answer refuses the deletion"
+        assert (result.deleted_count, result.skipped_by_obligation, result.error_count) == (0, 0, 1)
+        [error] = result.errors
+        assert str(d) in error and "permit boom" in error
+        assert error.startswith("Refused to delete")
         assert "disk_cleaner.permit_error" in caplog.text
         assert "permit boom" in caplog.text
 
-    def test_delete_file_raising_permit_deletes_and_logs(self, tmp_path: Path, monkeypatch, caplog) -> None:
-        """``_delete_file`` with a raising permit DELETES (ALLOW) + logs permit_error."""
+    def test_delete_file_raising_permit_refuses_and_logs(self, tmp_path: Path, monkeypatch, caplog) -> None:
+        """``_delete_file`` with a raising permit deletes nothing and counts an error naming path and cause."""
         from personalscraper.maintenance import disk_cleaner as _dc
 
         f = tmp_path / ".DS_Store"
@@ -1025,27 +1110,30 @@ class TestDeletePermitConsultFailOpen:
                 permit=_RaisingPermit(),
             )
 
-        assert not f.exists(), "Raising permit MUST fail OPEN → file deleted"
-        assert result.deleted_count == 1
-        assert result.skipped_by_obligation == 0
+        assert f.is_file(), "a permit that cannot answer refuses the deletion"
+        assert (result.deleted_count, result.skipped_by_obligation, result.error_count) == (0, 0, 1)
+        [error] = result.errors
+        assert str(f) in error and "permit boom" in error
+        assert error.startswith("Refused to delete")
         assert "disk_cleaner.permit_error" in caplog.text
         assert "permit boom" in caplog.text
 
     def test_clean_library_raising_permit_does_not_abort(self, tmp_path: Path) -> None:
-        """End-to-end: ``clean_library`` with a raising permit completes (deletes)."""
+        """End-to-end: ``clean_library`` with a raising permit completes, deleting nothing the permit guards."""
         disk = tmp_path / "medias"
         movie = disk / "films" / "Movie (2024)"
         actors = movie / ".actors"
         actors.mkdir(parents=True)
         (actors / "thumb.jpg").write_bytes(b"\x00" * 100)
+        other = disk / "films" / "Other (2024)" / ".actors"
+        other.mkdir(parents=True)
 
         config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
-        # No raise propagates out of clean_library → the run completes.
+        # No raise propagates out of clean_library → the run completes, each folder refused.
         result = clean_library(config, apply=True, only="actors", permit=_RaisingPermit())
 
-        assert not actors.exists(), "Raising permit MUST NOT abort cleanup"
-        assert result.deleted_count == 1
-        assert result.skipped_by_obligation == 0
+        assert (actors / "thumb.jpg").is_file() and other.is_dir()
+        assert (result.deleted_count, result.skipped_by_obligation, result.error_count) == (0, 0, 2)
 
 
 class TestCleanFrozenDisk:

@@ -21,6 +21,8 @@ Moved from the legacy library disk-cleaner module during lib-fold Phase 5.
 
 from __future__ import annotations
 
+import re
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,15 +56,14 @@ log = get_logger("library.disk_cleaner")
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS  # noqa: E402
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES  # noqa: E402
 
-# A "main" video must be at least this large. Trailers and shorts under this
-# threshold do not count, even if their filename does not match the trailer
-# pattern. 50 MB filters out lyric clips while still accepting low-bitrate
-# 30-min episodes (~30 MB / min × 30 ≈ a comfortable margin).
-_MAIN_VIDEO_MIN_BYTES: int = 50 * 1024 * 1024
+# Filename markers that demote a video file to "trailer / extra" status — matched
+# case-insensitively against the WHOLE stem or its final token only (``movie-trailer``,
+# ``sample``), never inside a word: « Extraction.mkv » is a film. No size is read: a short
+# film or a low-bitrate episode is still the folder's film (row 662, auditor ruling Q2).
+_TRAILER_MARKERS: frozenset[str] = frozenset({"trailer", "teaser", "sample", "extra"})
 
-# Filename markers that demote a video file to "trailer / extra" status —
-# matched case-insensitively against the basename.
-_TRAILER_MARKERS: tuple[str, ...] = ("trailer", "teaser", "sample", "extra")
+# What separates the final token of a stem from the rest: ``-``, ``.``, ``_`` or a space.
+_STEM_TOKEN_SEPARATORS = re.compile(r"[-._ ]")
 
 # TV-show season folder names — canonical SSOT from naming_patterns.
 from personalscraper.naming_patterns import SEASON_DIR_RE as _TV_SEASON_DIR_RE  # noqa: E402
@@ -149,7 +150,8 @@ def _delete_dir(
         db_path: Resolved ``Config.indexer.db_path`` forwarded to
             :func:`delete_media_folder` for the outbox (DESIGN §9.4).
         journal: The destructive journal, given by the composition root, that records it.
-        permit: Deletion authority (fail-open default: AllowAllPermit).
+        permit: Deletion authority (default: AllowAllPermit, for a caller with no seed to guard);
+            a consult that raises refuses.
         config: Loaded configuration forwarded to :func:`delete_media_folder`, whose
             sandbox guard needs it in a sandbox.
         run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
@@ -178,6 +180,12 @@ def _delete_dir(
         return
     if outcome.outcome is DeleteOutcome.VETOED:
         result.skipped_by_obligation += 1
+        return
+    if outcome.refused:
+        result.error_count += 1
+        result.errors.append(
+            t("cli_maintenance.clean.refused", kind=_kind_in_words(label), entry=str(path), reason=str(outcome.error))
+        )
         return
     if outcome.outcome is DeleteOutcome.DELETED:
         result.deleted_count += outcome.deleted_count
@@ -249,7 +257,8 @@ def _delete_file(
         db_path: Resolved ``Config.indexer.db_path`` forwarded to
             :func:`_publish_deleted` (DESIGN §9.4).
         journal: The destructive journal, given by the composition root, that records it.
-        permit: Deletion authority (fail-open default: AllowAllPermit).
+        permit: Deletion authority (default: AllowAllPermit, for a caller with no seed to guard);
+            a consult that raises refuses.
         config: Loaded configuration naming the sandbox's roots. Only read in
             a sandbox, where it is required: a file outside the marked, mounted
             roots (or any file when no *config* is given) is refused and counted as
@@ -267,14 +276,23 @@ def _delete_file(
                 t("cli_maintenance.clean.refused", kind=_kind_in_words(label), entry=str(path), reason=str(exc))
             )
             return
-    # F2: the consult itself is fail-open (DESIGN §7.3 / §9). A permit whose
-    # may_delete raises must NOT abort cleanup — treat the error as ALLOW (the
-    # deletion proceeds) and log it.
+    # A permit whose may_delete raises refuses this deletion (row 662, auditor ruling Q1): what
+    # the file's seeding owes is unknown, and unknown is never deleted. The error is counted and
+    # the clean goes on.
     try:
         decision: PermitDecision = permit.may_delete(path)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — any failure of the consult is an unknown, refused
         log.warning("disk_cleaner.permit_error", path=str(path), label=label, error=str(exc))
-        decision = ALLOW
+        result.error_count += 1
+        result.errors.append(
+            t(
+                "cli_maintenance.clean.refused",
+                kind=_kind_in_words(label),
+                entry=str(path),
+                reason=str(exc) or type(exc).__name__,
+            )
+        )
+        return
     if decision is not ALLOW:
         log.info(
             "disk_cleaner.skipped_by_obligation",
@@ -335,23 +353,21 @@ def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -
 def _has_main_video(directory: Path) -> bool:
     """Return True if *directory* contains at least one main video file.
 
-    A "main" video is any file whose extension is in :data:`_VIDEO_EXTENSIONS`,
-    whose size is at least :data:`_MAIN_VIDEO_MIN_BYTES`, and whose basename
-    does not contain a trailer / extra marker (``trailer``, ``teaser``,
-    ``sample``, ``extra``). For TV shows, ``Saison NN/`` and ``Season NN/``
-    sub-folders are descended into one level — the orphan check must consider
-    episodes, not just files at the show root.
+    A "main" video is any file whose extension is in :data:`_VIDEO_EXTENSIONS` and whose
+    stem is not a trailer / extra marker, nor ends on one (:func:`_looks_like_main_video`);
+    its size is never read. For TV shows, ``Saison NN/`` and ``Season NN/`` sub-folders are
+    descended into one level — the orphan check must consider episodes, not just files at
+    the show root.
 
-    The function returns on the first match (short-circuit). On any OSError
-    listing the directory it conservatively returns True, because we never
-    want to delete a directory we cannot inspect.
+    The function returns on the first match (short-circuit). It conservatively returns
+    True on any OSError listing the directory or reading the type of an entry (a macFUSE
+    ghost dirent): a folder holding something it cannot read is never an orphan.
 
     Args:
         directory: Absolute path to the release / show root to inspect.
 
     Returns:
-        True if a main video is present (or the directory is unreadable),
-        False otherwise.
+        True if a main video is present (or something could not be read), False otherwise.
     """
     try:
         entries = list(directory.iterdir())
@@ -359,12 +375,16 @@ def _has_main_video(directory: Path) -> bool:
         return True
 
     for entry in entries:
-        if entry.is_file() and _looks_like_main_video(entry):
+        try:
+            mode = entry.stat().st_mode
+        except OSError:
             return True
-        if entry.is_dir() and _TV_SEASON_DIR_RE.match(entry.name):
+        if stat.S_ISREG(mode) and _looks_like_main_video(entry):
+            return True
+        if stat.S_ISDIR(mode) and _TV_SEASON_DIR_RE.match(entry.name):
             try:
                 for sub in entry.iterdir():
-                    if sub.is_file() and _looks_like_main_video(sub):
+                    if stat.S_ISREG(sub.stat().st_mode) and _looks_like_main_video(sub):
                         return True
             except OSError:
                 return True
@@ -372,16 +392,18 @@ def _has_main_video(directory: Path) -> bool:
 
 
 def _looks_like_main_video(path: Path) -> bool:
-    """Return True if *path* is a substantial video file (not a trailer/sample)."""
+    """Return True if *path* is named as a video that is not a trailer / sample / extra.
+
+    Args:
+        path: A file's path; nothing is read from the disk.
+
+    Returns:
+        True when its extension is a video's and neither its whole stem nor its final token
+        (after ``-``, ``.``, ``_`` or a space) is a marker of :data:`_TRAILER_MARKERS`.
+    """
     if path.suffix.lower().lstrip(".") not in _VIDEO_EXTENSIONS:
         return False
-    stem_lower = path.stem.lower()
-    if any(marker in stem_lower for marker in _TRAILER_MARKERS):
-        return False
-    try:
-        return path.stat().st_size >= _MAIN_VIDEO_MIN_BYTES
-    except OSError:
-        return False
+    return _STEM_TOKEN_SEPARATORS.split(path.stem.lower())[-1] not in _TRAILER_MARKERS
 
 
 def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
@@ -443,8 +465,8 @@ def clean_library(
         category_filter: Only clean this category_id. None = all.
         permit: Deletion authority consulted before each deletion.
             Defaults to :class:`~personalscraper.core.delete_permit.AllowAllPermit`
-            (fail-open — always ALLOW). Inject a real ``DeletePermit``
-            via the command boundary when seed-safety is desired.
+            (always ALLOW); the command boundary injects the real one. A consult that
+            raises refuses that deletion, counted as an error, and the clean goes on.
         run_uid: The ``pipeline_run`` uid of the run that asked the clean, written on every journal
             row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
         journal: The destructive journal, given by the composition root, that every deletion is recorded in.
@@ -578,7 +600,7 @@ def _clean_media_dir(
             helpers for write-through outbox publish (DESIGN §9.4).
         journal: The destructive journal, given by the composition root, that records it.
         permit: Deletion authority forwarded to ``_delete_dir`` / ``_delete_file``
-            (fail-open default: AllowAllPermit).
+            (default: AllowAllPermit).
         config: Loaded configuration forwarded to ``_delete_dir`` / ``_delete_file`` for the sandbox guard.
         run_uid: The ``pipeline_run`` uid forwarded to ``_delete_dir`` / ``_delete_file`` for the journal.
     """

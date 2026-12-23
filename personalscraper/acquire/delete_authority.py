@@ -5,10 +5,12 @@ match + descendants via :meth:`_SeedSubStore.find_active_under`).  Does NOT
 use torrent-client content_path — those two trees never overlap after ingest
 (DESIGN §7.2).
 
-Fail-open contract: store absent / unreadable / lock-timeout / no-obligation
-/ any lookup error → ALLOW. VETO only on positively-known unmet obligation.
-:class:`StrictDeletePermit` makes the same decision for the library's deletion
-from the interface, and RAISES where this one allows (operator ruling R1).
+Contract: no store / no obligation → ALLOW; VETO only on a positively-known
+unmet obligation; any lookup error (store unreadable, lock-timeout, a check that
+raises) RAISES :class:`ObligationsUnreadable`, which every deleter refuses on
+(row 662, auditor ruling Q1). :class:`StrictDeletePermit` makes the same decision
+for the library's deletion from the interface over its own read-only connection,
+and raises as well when ``acquire.db`` is absent (operator ruling R1).
 
 Logging: personalscraper.logger.get_logger (NOT structlog.get_logger).
 """
@@ -214,10 +216,11 @@ class DeleteAuthority:
         resolver finds that obligation.  The LIKE is boundary-safe so D does
         NOT match D-other or Dx.
 
-        Fail-open: any error anywhere in the lookup — the store query OR the
+        Any error anywhere in the lookup — the store query OR the
         per-obligation seed-time / path-exists checks (a pathological
         ``dispatched_path`` raising ENAMETOOLONG/EACCES on ``Path.exists()``) —
-        → ALLOW (DESIGN §9).  VETO only when a positively-known unmet obligation
+        raises :class:`ObligationsUnreadable`: unknown is refused, never allowed
+        (row 662, auditor ruling Q1).  VETO only when a positively-known unmet obligation
         exists AND the dispatched_path still exists on disk (path-exists guard
         makes stale obligations inert).  A row the sweep marked met (``satisfied_at``) is met; an
         unjudged one falls back to the wall-clock seed-time floor (K5 O-13).
@@ -227,31 +230,32 @@ class DeleteAuthority:
 
         Returns:
             ALLOW if permitted, veto(reason) if a live unmet obligation exists.
+
+        Raises:
+            ObligationsUnreadable: The lookup failed; what the path's seeding owes is unknown.
         """
         if self._store is None:
             log.debug("acquire.delete_authority.no_store", path=str(path))
             return ALLOW
 
-        # Fail-open guard spans the ENTIRE lookup: find_active_under AND the
-        # per-obligation seed-time / path-exists checks (F1). Path.exists()
-        # re-raises an OSError whose errno is not benign (ENAMETOOLONG on a
-        # >255-byte path, EACCES on an unreadable parent), so a pathological
-        # dispatched_path must NOT make may_delete raise into the deleter —
-        # DESIGN §9 requires ALLOW on any error (fail CLOSED is forbidden).
+        # The guard spans the ENTIRE lookup: find_active_under AND the per-obligation
+        # seed-time / path-exists checks (F1). Path.exists() re-raises an OSError whose
+        # errno is not benign (ENAMETOOLONG on a >255-byte path, EACCES on an unreadable
+        # parent): whatever fails, the deleter is handed one typed unknown, which it refuses.
         try:
             return self._evaluate_obligations(path)
-        except Exception as exc:  # noqa: BLE001 — fail-open: any error → ALLOW
+        except Exception as exc:
             log.warning(
                 "acquire.delete_authority.lookup_failed",
                 path=str(path),
                 error=str(exc),
             )
-            return ALLOW
+            raise ObligationsUnreadable(f"seed obligations unreadable: {type(exc).__name__}: {exc}") from exc
 
     def _evaluate_obligations(self, path: Path) -> PermitDecision:
         """Return the permit decision for *path* (raises propagate to the guard).
 
-        Extracted from :meth:`may_delete` so the fail-open ``try/except`` wraps
+        Extracted from :meth:`may_delete` so its ``try/except`` wraps
         BOTH the store lookup and the per-obligation loop (find_active_under +
         seed-time + path-exists). The VETO/ALLOW logic is :func:`_decide`'s.
 
@@ -795,10 +799,10 @@ _READ_TIMEOUT_S: Final[float] = 5.0
 class StrictDeletePermit:
     """The library deletion's permit: the seed obligations read, or the deletion refused (operator ruling R1).
 
-    The same decision as :class:`DeleteAuthority` (:func:`_decide`), with the opposite
-    answer to what cannot be read: where the pipeline's deleters ALLOW (DESIGN § 9,
-    fail-open), a deletion started from the interface is refused, since a medium still
-    owed to a tracker cannot be told apart. ``acquire.db`` is opened READ-ONLY for each
+    The same decision as :class:`DeleteAuthority` (:func:`_decide`), and the same refusal
+    of what cannot be read (row 662, auditor ruling Q1), since a medium still owed to a
+    tracker cannot be told apart; it also refuses an absent ``acquire.db``, which the
+    pipeline's authority would create. ``acquire.db`` is opened READ-ONLY for each
     decision and closed after it: the web process never creates it, never migrates it,
     never quarantines it, and holds no connection between two decisions.
     """
