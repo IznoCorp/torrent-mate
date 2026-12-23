@@ -435,7 +435,9 @@ def test_the_dispatch_after_the_sweep_writes_no_second_row(store: ConcreteAcquir
     staging = tmp_path / "staging" / "Invented Film (2031)"
     staging.mkdir(parents=True)
     (staging / "film.mkv").write_bytes(b"x")
-    store.provenance.upsert_grab("bdbd3333", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=7)
+    store.provenance.upsert_grab(
+        "bdbd3333", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=7
+    )
     store.provenance.set_ingest("bdbd3333", ingest_path=str(staging), ingested_at=8)
     dest = tmp_path / "library" / "Invented Film (2031)"
     auth = DeleteAuthority(

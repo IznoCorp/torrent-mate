@@ -418,20 +418,26 @@ def sweep_obligations(
     pairs = _running_pairs(store)
     obliged = {o.info_hash.lower() for o in open_rows}
     wanted = obliged | {p.entry_hash for p in pairs if p.entry_hash is not None}
-    counts = {
-        "backfilled": backfill.backfilled,
-        "written_absent": backfill.written_absent,
-        "backfill_skipped": backfill.skipped,
-        "backfill_error": backfill_error,
-    }
+    # The back-fill's counts, carried by every report the pass returns.
+    tally = ObligationSweepReport(
+        0,
+        0,
+        0,
+        0,
+        client_error=False,
+        backfilled=backfill.backfilled,
+        written_absent=backfill.written_absent,
+        backfill_skipped=backfill.skipped,
+        backfill_error=backfill_error,
+    )
     if not wanted:
-        return ObligationSweepReport(0, 0, 0, 0, client_error=False, **counts)
+        return tally
 
     try:
         items, foreign = lookup_scoped(client, wanted, scope)
     except Exception:  # fail-soft: a client failure ends the pass with no write, the next tick retries
         log.warning("acquire.obligations.client_error", open=len(open_rows), exc_info=True)
-        return ObligationSweepReport(len(open_rows), 0, 0, 0, client_error=True, **counts)
+        return replace(tally, open=len(open_rows), client_error=True)
     by_hash = {i.hash.lower(): i for i in items}
 
     satisfied = marked_absent = released = 0
@@ -491,6 +497,9 @@ def sweep_obligations(
         satisfied=satisfied,
         marked_absent=marked_absent,
         released=released,
-        **counts,
+        backfilled=tally.backfilled,
+        written_absent=tally.written_absent,
+        backfill_skipped=tally.backfill_skipped,
+        backfill_error=tally.backfill_error,
     )
-    return ObligationSweepReport(len(open_rows), satisfied, marked_absent, released, client_error=False, **counts)
+    return replace(tally, open=len(open_rows), satisfied=satisfied, marked_absent=marked_absent, released=released)

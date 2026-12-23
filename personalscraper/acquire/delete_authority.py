@@ -839,8 +839,8 @@ class DeleteAuthority:
         The supersede replaces a library folder, and the library is a copy while seeding is owed (the
         ingest copies a torrent that is not free): the torrent's own files are untouched, so its row is
         not breached. A torrent gone from the client, in error (``error_code``: its files missing, a
-        client error), or whose content path lies at *path* or below it, is breached as before. A client that cannot answer spares nothing: the breach is recorded as
-        before, never lost.
+        client error), or whose content path lies at *path* or below it, is breached as before. A
+        client that cannot answer spares nothing: the breach is recorded as before, never lost.
 
         Args:
             path: The library folder the supersede replaces.

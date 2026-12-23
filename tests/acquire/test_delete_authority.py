@@ -1311,9 +1311,7 @@ def test_a_provenance_read_error_refuses_never_allows(store: ConcreteAcquireStor
     auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     store.seed.add(_obligation(None, info_hash="feed0008"))  # opens the store, so the web permit can read it
 
-    with patch.object(
-        type(store.seed), "unrecorded_under", side_effect=sqlite3.OperationalError("database is locked")
-    ):
+    with patch.object(type(store.seed), "unrecorded_under", side_effect=sqlite3.OperationalError("database is locked")):
         with pytest.raises(ObligationsUnreadable):
             auth.may_delete(folder)
         with pytest.raises(ObligationsUnreadable):

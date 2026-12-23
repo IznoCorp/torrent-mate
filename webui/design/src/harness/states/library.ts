@@ -341,6 +341,11 @@ export function libraryStates(): NamedState[] {
       () => keptAfterConfirming(["Les Animaniacs"], { "Les Animaniacs": ["seed_rules_unwritten", null] }),
     ],
     [
+      "lib-delete-kept-state-unrecorded",
+      "Médiathèque — suppression : gardé, état du partage non enregistré",
+      () => keptAfterConfirming(["Les Animaniacs"], { "Les Animaniacs": ["seed_state_unrecorded", null] }),
+    ],
+    [
       "lib-delete-kept-disk",
       "Médiathèque — suppression : gardé, disque débranché",
       () => keptAfterConfirming(["Les Animaniacs"], { "Les Animaniacs": ["disk_unreachable", null] }),
