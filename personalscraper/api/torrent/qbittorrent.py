@@ -267,6 +267,26 @@ class QBitClient(
         status = info.get("connection_status") if hasattr(info, "get") else None
         return status if isinstance(status, str) else ""
 
+    def transfer_rate(self) -> int | None:
+        """Read what the whole client transfers now, from its transfer info.
+
+        Returns:
+            The download and upload rates summed, in bytes per second, or ``None`` when the transfer info
+            does not carry both as whole numbers.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            info = self._client.transfer_info()
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("transfer_rate", exc)
+        rates = [info.get(key) if hasattr(info, "get") else None for key in ("dl_info_speed", "up_info_speed")]
+        if not all(isinstance(rate, int) and not isinstance(rate, bool) for rate in rates):
+            return None
+        return sum(rates)  # type: ignore[arg-type]
+
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the :class:`TorrentItem` records for a specific hash set.
 
@@ -1165,6 +1185,9 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
     )
     save_path_raw = getattr(t, "save_path", "")
     save_path = save_path_raw if isinstance(save_path_raw, str) else ""
+    # The incomplete folder: where an incomplete torrent writes (row 717). Anything but a path is not stated.
+    download_path_raw = getattr(t, "download_path", "")
+    download_path = download_path_raw if isinstance(download_path_raw, str) else ""
     # qBittorrent signals a broken torrent through its state string, not a
     # separate error field: "error" (generic) or "missingFiles" (the payload
     # vanished on disk). Surface a code so the download panel shows it as errored
@@ -1229,6 +1252,7 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
         tags=tags,
         added_on=datetime.fromtimestamp(t.added_on) if t.added_on else None,
         save_path=save_path,
+        download_path=download_path,
         completion_on=completion_on,
         error_code=error_code,
         swarm_seeds=swarm_seeds,

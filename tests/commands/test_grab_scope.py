@@ -7,6 +7,7 @@ instance and is neither read as ours nor deleted.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,10 +36,21 @@ _OWN_HASH = "a" * 40
 _FOREIGN_HASH = "b" * 40
 
 
+@pytest.fixture(autouse=True)
+def _positive_readings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every download root as a mounted volume with room to spare (row 717)."""
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: True)
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 10**15)
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
-    """Yield a store on a temp acquire.db and close it afterwards."""
+    """Yield a store on a temp acquire.db and close it afterwards.
+
+    A pass read the client connected a minute ago (row 717, R1): the reswitch passes these tests run are covered.
+    """
     s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    s.stall_watch.record_read_pass(int(time.time()) - 60)
     try:
         yield s
     finally:
@@ -71,6 +83,8 @@ def _dead(info_hash: str, category: str) -> TorrentItem:
         category=category,
         swarm_seeds=0,
         content_path=Path("/srv/downloads/Show.S01E01.mkv"),
+        save_path="/",  # a folder that exists, read mounted by the autouse readings (row 717)
+        download_path="/",  # the folder it writes to while incomplete, stated by the client (row 717 round 2)
         # Added long past the reswitch grace for a fresh torrent (torrent-mate#1256).
         added_on=datetime(2026, 1, 1, tzinfo=UTC),
     )
@@ -90,7 +104,9 @@ def _client(*items: TorrentItem) -> MagicMock:
     """A client answering ``get_by_hashes`` over *items*, recording ``delete``."""
     client = MagicMock()
     client.get_by_hashes.side_effect = lambda hashes: [i for i in items if i.hash in hashes]
+    client.get_all_hashes.return_value = {i.hash for i in items}  # the whole listing holds them (row 717, R2)
     client.connection_status.return_value = "connected"
+    client.transfer_rate.return_value = 1  # the client transfers: its network works (row 717)
     return client
 
 
@@ -215,3 +231,93 @@ def test_a_client_that_cannot_be_read_says_so_on_the_operator_line(store: Concre
     _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=None)
 
     assert t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=0) in console.export_text()
+
+
+def test_a_delete_that_raised_is_said_on_the_operator_line(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 717 R3: a delete that raised names its torrent and the error's class to the operator."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    client = _client(_dead(_OWN_HASH, "tm-dev"))
+    client.delete.side_effect = TimeoutError("qbit hiccup")
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = t("cli_acquisition.grab.reswitch_delete_unknown", name="Show.S01E01.mkv", error="TimeoutError")
+    assert said in console.export_text()
+
+
+def test_a_grab_of_unknown_size_is_said_on_the_operator_line(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 717 round 1: a dead grab whose size the client does not say stays, and the operator reads which one."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    unsized = _dead(_OWN_HASH, "tm-dev")
+    unsized.size_bytes = 0
+    client = _client(unsized)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_size_unknown", name="Show.S01E01.mkv") in console.export_text()
+
+
+def test_a_gap_pass_says_so_on_the_operator_line(tmp_path: Path) -> None:
+    """Row 717 round 1 finding 1: the first pass after a gap switches nothing and says why."""
+    gapped = build_acquire_store(AcquireConfig(db_path=tmp_path / "gapped.db"))
+    try:
+        _grab_row(gapped, _OWN_HASH, 2)
+        _owed(gapped, tmp_path, _OWN_HASH)
+        client = _client(_dead(_OWN_HASH, "tm-dev"))
+        console = Console(record=True, width=400)
+
+        _reswitch_before_run(_acquire(gapped, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+        client.delete.assert_not_called()
+        assert t("cli_acquisition.grab.reswitch_withheld_pass_gap", downloads=1) in console.export_text()
+    finally:
+        gapped.close()
+
+
+def test_grabs_of_unknown_size_are_counted_and_named_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Row 717 round 2, auditor's condition: the report COUNTS the grabs left for an unknown size, names each."""
+    hashes = {"c" * 40: "Show.S01E01.mkv", "d" * 40: "Show.S01E02.mkv"}
+    items = []
+    for tvdb_id, (info_hash, name) in enumerate(hashes.items(), start=10):
+        _grab_row(store, info_hash, tvdb_id)
+        _owed(store, tmp_path, info_hash)
+        unsized = _dead(info_hash, "tm-dev")
+        unsized.name = name
+        unsized.size_bytes = 0
+        items.append(unsized)
+    client = _client(*items)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_size_unknown_count", releases=2) in said
+    for name in hashes.values():
+        assert t("cli_acquisition.grab.reswitch_size_unknown", name=name) in said
+
+
+def test_a_grab_whose_download_path_is_not_stated_is_counted_and_named(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Row 717 round 2, auditor ruling 2: an unstated write folder: the grab stays, counted, named."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    unstated = _dead(_OWN_HASH, "tm-dev")
+    unstated.download_path = ""
+    client = _client(unstated)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_download_path_unknown_count", releases=1) in said
+    assert t("cli_acquisition.grab.reswitch_download_path_unknown", name="Show.S01E01.mkv") in said

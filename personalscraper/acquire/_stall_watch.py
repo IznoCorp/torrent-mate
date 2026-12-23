@@ -5,6 +5,9 @@ reading and the progress the torrent had then. The reswitch switches a torrent o
 lasted with no progress gained; a torrent read healthy loses its mark, and so does a hash no
 grabbed row holds any more.
 
+Beside the marks, the instant of the last pass that read the client connected (row 717, R1), one key of
+the ``watch_state`` key-value table: a mark counts only time such passes covered.
+
 Reads are lock-free (WAL). Writes use ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context
 manager from :mod:`personalscraper.acquire.store`.
 """
@@ -15,6 +18,9 @@ import sqlite3
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+
+#: The ``watch_state`` key of the last reswitch pass that read the client connected (row 717, R1).
+_READ_PASS_KEY = "reswitch_read_pass_at"
 
 
 @dataclass(frozen=True)
@@ -89,6 +95,37 @@ class _StallWatchSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute("DELETE FROM stall_watch WHERE info_hash = ?", (info_hash.lower(),))
+
+    def restamp_all(self, stalled_since: int) -> None:
+        """Date every mark *stalled_since*, its progress kept: time no pass could judge is no stall time (R1).
+
+        Args:
+            stalled_since: Unix epoch seconds of the pass.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("UPDATE stall_watch SET stalled_since = ?", (stalled_since,))
+
+    def read_pass(self) -> int | None:
+        """Return when a reswitch pass last read the client connected, or ``None`` when none is recorded.
+
+        Returns:
+            Unix epoch seconds, or ``None``.
+        """
+        row = self._conn.execute("SELECT value FROM watch_state WHERE key = ?", (_READ_PASS_KEY,)).fetchone()
+        return int(row[0]) if row else None
+
+    def record_read_pass(self, at: int) -> None:
+        """Record that a reswitch pass read the client connected at *at*.
+
+        Args:
+            at: Unix epoch seconds of the pass.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "INSERT INTO watch_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (_READ_PASS_KEY, float(at)),
+            )
 
     def prune(self, kept_hashes: Iterable[str]) -> int:
         """Delete the marks whose hash is not in *kept_hashes*.

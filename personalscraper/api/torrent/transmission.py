@@ -381,6 +381,14 @@ class TransmissionClient(
         """
         return ""
 
+    def transfer_rate(self) -> int | None:
+        """Say nothing of the whole client's rate: the reswitch never reaches it here (its connection is unknown).
+
+        Returns:
+            ``None``, which the reswitch pass reads as a rate not read and judges nothing on.
+        """
+        return None
+
     def add_tags(self, info_hash: str, tags: Sequence[str]) -> None:
         """Add tags to an existing Transmission torrent (idempotent, read-first).
 

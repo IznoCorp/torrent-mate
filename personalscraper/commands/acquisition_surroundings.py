@@ -215,25 +215,25 @@ class _ReswitchJournal:
         """
         self._row(path, "intent")
 
-    def close(self, path: Path, *, failed: bool) -> None:
-        """Close the intent: the act's own row, or the ``failed:`` row when the delete raised.
+    def close(self, path: Path, *, unknown: bool) -> None:
+        """Close the intent: the act's own row, or the ``unknown:`` row when the delete raised (row 717, R3).
 
         Args:
             path: The content path the intent named.
-            failed: Whether the delete raised.
+            unknown: Whether the delete raised: what it destroyed is not known.
         """
-        self._row(path, "failed" if failed else "done")
+        self._row(path, "unknown" if unknown else "done")
 
-    def _row(self, path: Path, stage: Literal["intent", "failed", "done"]) -> None:
+    def _row(self, path: Path, stage: Literal["intent", "unknown", "done"]) -> None:
         """Append one ``delete`` row, actor ``reswitch``.
 
         Args:
             path: The content path.
-            stage: ``intent`` (before the act), ``failed`` (the act raised), or ``done`` (the act's own row).
+            stage: ``intent`` (before the act), ``unknown`` (the act raised), or ``done`` (the act's own row).
         """
-        from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
+        from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_DELETE, UNKNOWN_PREFIX
 
-        prefix = {"intent": INTENT_PREFIX, "failed": FAILED_PREFIX, "done": ""}[stage]
+        prefix = {"intent": INTENT_PREFIX, "unknown": UNKNOWN_PREFIX, "done": ""}[stage]
         detail = f"{prefix}{_RESWITCH_DETAIL}"
         if stage == "intent":
             # The intent must be able to fail loudly: an act whose intent was not written is not done.
@@ -258,10 +258,16 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
     match reason:
         case "all_broken":
             return t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=downloads)
-        case "all_stalled":
-            return t("cli_acquisition.grab.reswitch_withheld_all_stalled", downloads=downloads)
         case "download_root_absent":
             return t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=downloads)
+        case "download_root_unknown":
+            return t("cli_acquisition.grab.reswitch_withheld_download_root_unknown", downloads=downloads)
+        case "download_root_unmounted":
+            return t("cli_acquisition.grab.reswitch_withheld_download_root_unmounted", downloads=downloads)
+        case "free_space_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_free_space_unreadable", downloads=downloads)
+        case "disk_full":
+            return t("cli_acquisition.grab.reswitch_withheld_disk_full", downloads=downloads)
         case "client_unavailable":
             return t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=downloads)
         case "client_disconnected":
@@ -270,6 +276,12 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
             return t("cli_acquisition.grab.reswitch_withheld_connection_unreadable", downloads=downloads)
         case "connection_unknown":
             return t("cli_acquisition.grab.reswitch_withheld_connection_unknown", downloads=downloads)
+        case "client_idle":
+            return t("cli_acquisition.grab.reswitch_withheld_client_idle", downloads=downloads)
+        case "transfer_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_transfer_unreadable", downloads=downloads)
+        case "pass_gap":
+            return t("cli_acquisition.grab.reswitch_withheld_pass_gap", downloads=downloads)
 
 
 def _kept_words(reason: KeptBecause) -> str:
@@ -349,6 +361,22 @@ def reswitch_before_run(
         because = _kept_words(reason)
         kept = t("cli_acquisition.grab.reswitch_files_kept", switched=summary.kept.count(reason), because=because)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
+    for name, error in summary.delete_raised:
+        # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
+        raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)
+        console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + raised)
+    # A grab judged dead whose size or write folder the client does not say stays: the operator reads how
+    # many, then which ones (row 717, the auditor's condition).
+    label = "[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] "
+    if summary.size_unknown:
+        console.print(label + t("cli_acquisition.grab.reswitch_size_unknown_count", releases=len(summary.size_unknown)))
+    for name in summary.size_unknown:
+        console.print(label + t("cli_acquisition.grab.reswitch_size_unknown", name=name))
+    if summary.download_path_unknown:
+        unstated = len(summary.download_path_unknown)
+        console.print(label + t("cli_acquisition.grab.reswitch_download_path_unknown_count", releases=unstated))
+    for name in summary.download_path_unknown:
+        console.print(label + t("cli_acquisition.grab.reswitch_download_path_unknown", name=name))
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)

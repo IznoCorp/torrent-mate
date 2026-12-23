@@ -187,6 +187,7 @@ For multi-file torrents: `Path(download_dir)`. The `files` array provides per-fi
 11. **No connection word, so no stalled grab is ever replaced on its deadline**: the RPC carries nothing like
     qBittorrent's `connection_status`, so `TransmissionClient.connection_status()` returns `""`. The reswitch pass
     reads that as an unknown connection and withholds every deadline switch, saying `connection_unknown` at each pass.
+    `TransmissionClient.transfer_rate()` returns `None` for the same reason (never reached behind the connection).
     A positive reading (from `session-stats`, for example) is owed before Transmission carries acquisition again.
 
 ## `transmission-rpc` library coverage

@@ -8,6 +8,7 @@ never strands a row whose hash was not recorded.
 
 from __future__ import annotations
 
+import itertools
 import sqlite3
 from collections.abc import Iterator
 from datetime import datetime
@@ -16,29 +17,54 @@ from types import SimpleNamespace
 
 import pytest
 
-from personalscraper.acquire._reswitch import DEFAULT_DEAD_AFTER_S, ReswitchSummary, reswitch_stalled
+from personalscraper.acquire._reswitch import (
+    DEFAULT_DEAD_AFTER_S,
+    MAX_PASS_GAP_S,
+    ReswitchSummary,
+    reswitch_stalled,
+)
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import GrabReswitched, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.api.torrent.qbittorrent import _torrent_item
+from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.commands.acquisition_surroundings import _ReswitchJournal
+from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.scheduler import next_fire
 from tests._follows import follow_of
 from tests.acquire._scoped_qbit import SANDBOX_CATEGORY, SANDBOX_SCOPE, raw_torrent, sandbox_client
 
 _NOW = 2_000_000_000.0
 
 
+#: Free space the readings answer by default: far more than any test torrent still has to receive.
+_ROOMY = 10**15
+
+
+@pytest.fixture(autouse=True)
+def _positive_readings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every download root as a mounted volume with room to spare, unless a test says otherwise (row 717)."""
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: True, raising=False)
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: _ROOMY, raising=False)
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
-    """Yield a store on a temp acquire.db and close it afterwards."""
+    """Yield a store on a temp acquire.db and close it afterwards.
+
+    A pass read the client connected twelve hours before ``_NOW`` (row 717, R1): every pass a test runs from
+    then to ``_NOW`` is covered, and a gap pass (which switches nothing) is one a test seeds itself.
+    """
     s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    s.stall_watch.record_read_pass(int(_NOW - 12 * 3_600))
     try:
         yield s
     finally:
@@ -80,6 +106,8 @@ def _torrent(
         swarm_seeds=swarm_seeds,
         error_code=error_code,
         added_on=datetime.fromtimestamp(added_on_ts),
+        save_path="/",  # a folder that exists, read mounted by the autouse readings (row 717)
+        download_path="/",  # the folder it writes to while incomplete, stated by the client (row 717 round 2)
     )
 
 
@@ -92,16 +120,23 @@ class _FakeClient:
         *,
         delete_raises: bool = False,
         connection: str | BaseException = "connected",
+        transfer: int | None | BaseException = 1,
     ) -> None:
         self._items = items
         self.deleted: list[str] = []
         self._delete_raises = delete_raises
         self._connection = connection
+        self._transfer = transfer
 
     def connection_status(self) -> str:
         if isinstance(self._connection, BaseException):
             raise self._connection
         return self._connection
+
+    def transfer_rate(self) -> int | None:
+        if isinstance(self._transfer, BaseException):
+            raise self._transfer
+        return self._transfer
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         return [t for t in self._items if t.hash.lower() in hashes]
@@ -173,6 +208,7 @@ def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore
         tags="",
         added_on=int(_NOW) - 5,
         save_path=str(tmp_path),  # an existing download root ([d95a32] point 2 withholds on an absent one)
+        download_path=str(tmp_path),  # the incomplete folder the client states (row 717 round 2)
         completion_on=0,
         tracker="",
         num_complete=0,
@@ -376,8 +412,8 @@ class _Journal:
         self.paths.append(path)
         self._trace.append(f"journal:{path}")
 
-    def close(self, path: Path, *, failed: bool) -> None:
-        self.closings.append("failed" if failed else "done")
+    def close(self, path: Path, *, unknown: bool) -> None:
+        self.closings.append("unknown" if unknown else "done")
         self._trace.append(f"close:{self.closings[-1]}")
 
 
@@ -538,8 +574,9 @@ class _ListingClient(_FakeClient):
         *,
         lookup_raises: bool = False,
         connection: str | BaseException = "connected",
+        transfer: int | None | BaseException = 1,
     ) -> None:
-        super().__init__(items, connection=connection)
+        super().__init__(items, connection=connection, transfer=transfer)
         self.deleted_with_files: list[tuple[str, bool]] = []
         self._lookup_raises = lookup_raises
 
@@ -629,6 +666,7 @@ def test_a_download_root_absent_switches_nothing(store: ConcreteAcquireStore, tm
     store.stall_watch.mark("gone0001", int(_NOW - 3 * _HOUR), 0.4)
     item = _stalled("gone0001", progress=0.4, added_on_ts=_NOW - 6 * _HOUR)
     item.save_path = str(tmp_path / "unmounted")
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     client = _FakeClient([item])
     bus, seen = _bus_capturing()
 
@@ -796,6 +834,7 @@ def test_a_lone_broken_grab_is_switched_once_its_mark_passed_the_deadline(
         "lone0001", state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
     )
     item.save_path = str(tmp_path)
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     client = _FakeClient([item])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=None)
@@ -848,6 +887,7 @@ def test_a_withheld_pass_restarts_the_stall_clock(store: ConcreteAcquireStore, t
         added_on_ts=_NOW - 48 * _HOUR,
     )
     item.save_path = str(folder)
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     client = _FakeClient([item])
 
     withheld = reswitch_stalled(store, client, _NOW - 12 * _HOUR, event_bus=EventBus(), scope=None, journal=None)
@@ -899,11 +939,18 @@ def _stalled_alive(info_hash: str, *, progress: float = 0.4) -> TorrentItem:
     """A stalled download with a live swarm, saved under a folder that exists, with a content path of its own."""
     item = _stalled(info_hash, progress=progress, added_on_ts=_OLD)
     item.save_path = "/"
+    item.download_path = item.save_path  # written where it is saved (row 717 round 2)
     return item
 
 
-def test_several_grabs_stalled_past_the_deadline_together_switch_none(store: ConcreteAcquireStore) -> None:
-    """RS-3: a lost connection stalls every download at once: no switch, no hash burnt, the reason said."""
+def test_several_grabs_stalled_past_the_deadline_beside_a_transferring_client_all_switch(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Row 717 (doubt d): the client transfers, its network works: grabs stalled past the deadline together are dead.
+
+    The all-stalled guess (RS-3) is replaced by positive readings; a client transferring nothing is withheld
+    (:func:`test_a_client_that_transfers_nothing_replaces_nothing`).
+    """
     hashes = ["lost0001", "lost0002", "lost0003"]
     rows = [_grab_row(store, h, tvdb_id=60 + i) for i, h in enumerate(hashes)]
     for h in hashes:
@@ -914,11 +961,9 @@ def test_several_grabs_stalled_past_the_deadline_together_switch_none(store: Con
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
 
-    assert summary == ReswitchSummary(checked=3, reswitched=0, withheld="all_stalled")
-    assert client.deleted == [] and seen == []
-    assert [store.wanted.get(r).tried_hashes for r in rows] == [(), (), ()]  # type: ignore[union-attr]
-    # The marks are kept (ruling D) and dated at this withheld pass: the clock restarts here.
-    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in hashes] == [int(_NOW)] * 3
+    assert summary == ReswitchSummary(checked=3, reswitched=3)
+    assert sorted(client.deleted) == hashes and len(seen) == 3
+    assert [store.wanted.get(r).tried_hashes for r in rows] == [(h,) for h in hashes]  # type: ignore[union-attr]
 
 
 def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_switched(
@@ -937,8 +982,10 @@ def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_swit
     assert client.deleted == ["slow0003"]
 
 
-def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_switches_nothing(store: ConcreteAcquireStore) -> None:
-    """RS-4 (c): two incomplete grabs, one still at metaDL 0 %, one broken: not « every one broken », yet no switch."""
+def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_is_judged_on_positive_readings(
+    store: ConcreteAcquireStore,
+) -> None:
+    """RS-4 (c), row 717 (doubt b): root mounted and roomy, client transferring: both past their deadline are dead."""
     _grab_row(store, "meta0001")
     _grab_row(store, "brok0001", tvdb_id=43)
     _owe(store, "brok0001")
@@ -949,12 +996,13 @@ def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_switches_nothing(stor
         "brok0001", state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
     )
     broken.save_path = "/"
+    broken.download_path = broken.save_path  # written where it is saved (row 717 round 2)
     client = _ListingClient([fresh, broken])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
-    assert summary.reswitched == 0 and summary.withheld == "all_stalled"
-    assert client.deleted == []
+    assert summary.reswitched == 2 and summary.withheld is None
+    assert sorted(client.deleted) == ["brok0001", "meta0001"]
 
 
 def test_the_reason_is_the_rule_that_decided_not_a_second_reading_of_the_torrent(store: ConcreteAcquireStore) -> None:
@@ -1035,20 +1083,21 @@ def test_the_intent_precedes_the_delete_and_the_act_row_closes_it(store: Concret
     assert journal.closings == ["done"]
 
 
-def test_a_delete_that_raised_closes_its_intent_failed(store: ConcreteAcquireStore) -> None:
-    """RS-5: the delete raised: the intent is closed ``failed``, never left as if the files had gone."""
+def test_a_delete_that_raised_closes_its_intent_unknown(store: ConcreteAcquireStore) -> None:
+    """RS-5, row 717 R3: the delete raised: the intent is closed ``unknown``, its torrent and error named."""
     _grab_row(store, "fail0001")
     _owe(store, "fail0001")
     item = _torrent("fail0001", swarm_seeds=0)
     item.content_path = Path("/downloads/fail0001")
     journal = _Journal([])
 
-    reswitch_stalled(
+    summary = reswitch_stalled(
         store, _FakeClient([item], delete_raises=True), _NOW, event_bus=EventBus(), scope=None, journal=journal
     )
 
     assert journal.paths == [Path("/downloads/fail0001")]
-    assert journal.closings == ["failed"]
+    assert journal.closings == ["unknown"]
+    assert summary.delete_raised == (("Show.S03E09.mkv", "RuntimeError"),)
 
 
 @pytest.mark.parametrize("case", ["no_journal", "journal_down", "no_content_path"])
@@ -1157,20 +1206,16 @@ def test_a_dead_grab_beside_one_that_only_now_reads_stalled_is_switched(store: C
     assert store.stall_watch.get("dead0002") is not None  # its own clock starts now
 
 
-def test_two_grabs_past_the_deadline_keep_their_marks_at_the_next_pass(store: ConcreteAcquireStore) -> None:
-    """RS-3 (review): the guard that fires keeps the marks; it never prunes them, and the clock restarts at it."""
+def test_two_grabs_past_the_deadline_are_both_switched_at_the_first_pass(store: ConcreteAcquireStore) -> None:
+    """Row 717 (doubt d): two dead grabs together are no longer restamped pass after pass: both go at once."""
     first, second = _stalled_pair(store, "pair0001", "pair0002")
     client = _ListingClient([first, second])
 
-    withheld = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
-    later = reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
-    assert withheld.withheld == "all_stalled" and withheld.reswitched == 0
-    assert later.withheld is None and later.reswitched == 0  # not a full deadline since the withheld pass
-    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in ("pair0001", "pair0002")] == [
-        int(_NOW)
-    ] * 2
-    assert client.deleted == []
+    assert summary.withheld is None and summary.reswitched == 2
+    assert sorted(client.deleted) == ["pair0001", "pair0002"]
+    assert [store.stall_watch.get(h) for h in ("pair0001", "pair0002")] == [None, None]
 
 
 @pytest.mark.parametrize(
@@ -1245,9 +1290,9 @@ def _journal_rows(app_db: Path) -> list[tuple[str, str, str, str]]:
         conn.close()
 
 
-@pytest.mark.parametrize("failed", [False, True], ids=["done", "failed"])
-def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path, failed: bool) -> None:
-    """RS-5: ``_ReswitchJournal`` over a migrated app.db: an ``intent:`` row, then the act's row or ``failed:``."""
+@pytest.mark.parametrize("unknown", [False, True], ids=["done", "unknown"])
+def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path, unknown: bool) -> None:
+    """RS-5, row 717 R3: an ``intent:`` row, then the act's row or ``unknown:``, never ``failed:``."""
     app_db = tmp_path / "app.db"
     ensure_app_schema(app_db)
     journal = _ReswitchJournal(app_db)
@@ -1255,15 +1300,15 @@ def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path,
 
     assert journal.reachable() is True
     journal.intent(path)
-    journal.close(path, failed=failed)
+    journal.close(path, unknown=unknown)
 
     rows = _journal_rows(app_db)
     assert [(op, p, actor) for op, p, actor, _ in rows] == [("delete", str(path), "reswitch")] * 2
     intent, closing = rows[0][3], rows[1][3]
     assert intent.startswith("intent: ")
-    assert closing.startswith("failed: ") is failed
-    assert not closing.startswith("intent: ")
-    assert intent.removeprefix("intent: ") == closing.removeprefix("failed: " if failed else "")
+    assert closing.startswith("unknown: ") is unknown
+    assert not closing.startswith(("intent: ", "failed: "))
+    assert intent.removeprefix("intent: ") == closing.removeprefix("unknown: " if unknown else "")
 
 
 def test_a_pass_whose_real_intent_cannot_be_written_keeps_the_files(
@@ -1302,6 +1347,7 @@ def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStor
         _owe(store, h)
         item = _torrent(h, swarm_seeds=0, added_on_ts=_OLD)
         item.save_path = "/"
+        item.download_path = item.save_path  # written where it is saved (row 717 round 2)
         item.content_path = Path("/downloads") / f"{h}.mkv"
         items.append(item)
     client = _ListingClient(items)
@@ -1309,3 +1355,445 @@ def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStor
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
     assert summary.withheld is None and summary.reswitched == 2
+
+
+# --- row 717: a download is replaced only on POSITIVE readings (RS-4 a b, R1 to R5) -------------------------------
+
+
+def _lone_broken_past_deadline(store: ConcreteAcquireStore, info_hash: str) -> tuple[int, TorrentItem]:
+    """Grab and owe one download read in ``error``, its mark past the deadline with no progress."""
+    rowid = _grab_row(store, info_hash)
+    _owe(store, info_hash)
+    store.stall_watch.mark(info_hash, int(_NOW - 3 * _HOUR), 0.5)
+    item = _torrent(info_hash, state="error", progress=0.5, error_code=TorrentErrorCode.CLIENT_ERROR, added_on_ts=_OLD)
+    item.size_bytes = 10_000
+    item.content_path = Path("/downloads") / f"{info_hash}.mkv"
+    return rowid, item
+
+
+def test_a_lone_grab_in_error_on_a_full_disk_is_not_replaced(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RS-4 (a): the disk has less room than the torrent still has to receive: nothing replaced, no release burnt."""
+    rowid, item = _lone_broken_past_deadline(store, "full0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 4_999, raising=False)
+    client = _ListingClient([item])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "disk_full" and summary.reswitched == 0
+    assert client.deleted == [] and seen == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_a_volume_unmounted_under_an_existing_folder_replaces_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RS-4 (b): the save folder exists but sits on no mounted volume (the system disk under /Volumes): withheld."""
+    rowid, item = _lone_broken_past_deadline(store, "umnt0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: False, raising=False)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "download_root_unmounted" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_free_space_that_cannot_be_read_replaces_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A free-space reading that fails is no reading: withheld, said."""
+    rowid, item = _lone_broken_past_deadline(store, "fsro0001")
+
+    def _refused(_path: str) -> int:
+        raise PermissionError("statfs refused")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", _refused, raising=False)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "free_space_unreadable" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_an_incomplete_grab_with_no_save_folder_replaces_nothing(store: ConcreteAcquireStore) -> None:
+    """A torrent whose save folder the client does not say cannot be read mounted nor roomy: withheld."""
+    rowid, item = _lone_broken_past_deadline(store, "nosv0001")
+    item.save_path = ""
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "download_root_unknown" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("transfer", "code"),
+    [
+        (0, "client_idle"),
+        (None, "transfer_unreadable"),
+        (RuntimeError("transfer info down"), "transfer_unreadable"),
+        (True, "transfer_unreadable"),
+        (-1, "transfer_unreadable"),
+        (1.5, "transfer_unreadable"),
+    ],
+    ids=["idle", "not-served", "raising", "bool", "negative", "not-whole"],
+)
+def test_a_client_that_transfers_nothing_replaces_nothing(
+    store: ConcreteAcquireStore, transfer: object, code: str
+) -> None:
+    """Doubt (d): a client read transferring nothing, or not read at all, gives no network to judge a stall by."""
+    first, second = _stalled_pair(store, "idle0001", "idle0002")
+    client = _ListingClient([first, second], transfer=transfer)  # type: ignore[arg-type]
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=2, reswitched=0, withheld=code)  # type: ignore[arg-type]
+    assert client.deleted == []
+    # The time it could not judge is no stall time: the marks are dated at this pass.
+    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in ("idle0001", "idle0002")] == [
+        int(_NOW)
+    ] * 2
+
+
+def test_a_pass_with_nothing_incomplete_withholds_nothing(store: ConcreteAcquireStore) -> None:
+    """Doubt (e): no incomplete grab, nothing to judge: no withheld line, whatever the connection reads."""
+    _grab_row(store, "done0001")
+    store.stall_watch.mark("done0001", int(_NOW - 3 * _HOUR), 0.9)
+    done = _torrent("done0001", state="uploading", progress=1.0, swarm_seeds=5)
+    client = _ListingClient([done], connection="disconnected", transfer=0)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    assert store.stall_watch.get("done0001") is None
+
+
+def test_a_client_unreadable_for_three_hours_then_one_stalled_grab_is_not_switched(store: ConcreteAcquireStore) -> None:
+    """R1: the hours the client could not be read are no stall time: the first readable pass switches nothing."""
+    rowid = _grab_row(store, "unrd0001")
+    _owe(store, "unrd0001")
+    store.stall_watch.record_read_pass(int(_NOW - 3 * _HOUR))
+    store.stall_watch.mark("unrd0001", int(_NOW - 3 * _HOUR), 0.4)
+    item = _stalled_alive("unrd0001")
+    for hours in (2, 1):
+        down = _ListingClient([item], lookup_raises=True)
+        out = reswitch_stalled(store, down, _NOW - hours * _HOUR, event_bus=EventBus(), scope=None, journal=None)
+        assert out.withheld == "client_unavailable"
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_the_first_pass_after_a_long_gap_switches_nothing(store: ConcreteAcquireStore) -> None:
+    """R1: no pass at all for longer than the bound: the mark's age is not stall time; the clock restarts."""
+    rowid = _grab_row(store, "gap00001")
+    _owe(store, "gap00001")
+    store.stall_watch.record_read_pass(int(_NOW - 14 * _HOUR))
+    # A mark the torrent's own life holds (added 6 h ago), older than the deadline, never re-read since.
+    store.stall_watch.mark("gap00001", int(_NOW - 5 * _HOUR), 0.4)
+    client = _ListingClient([_stalled_alive("gap00001")])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    mark = store.stall_watch.get("gap00001")
+    assert mark is not None and mark.stalled_since == int(_NOW)
+
+
+def test_a_pass_with_no_read_pass_recorded_counts_as_a_gap(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """R1 (ii): no record of the last pass that read the client (a fresh store): the marks' age is not stall time."""
+    fresh = build_acquire_store(AcquireConfig(db_path=tmp_path / "fresh.db"))
+    try:
+        _grab_row(fresh, "norc0001")
+        _owe(fresh, "norc0001")
+        fresh.stall_watch.mark("norc0001", int(_NOW - 3 * _HOUR), 0.4)
+        client = _ListingClient([_stalled_alive("norc0001")])
+
+        summary = reswitch_stalled(fresh, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+        assert summary.reswitched == 0 and client.deleted == []
+        assert fresh.stall_watch.read_pass() == int(_NOW)
+    finally:
+        fresh.close()
+
+
+@pytest.mark.parametrize("environment", list(Environment))
+def test_the_gap_bound_exceeds_the_grab_schedules_largest_interval(environment: Environment) -> None:
+    """R1 (i): the bound is the grab pass's cadence plus an hour; it falls when the schedule's interval reaches it."""
+    cron = cadence(JobId.GRAB, environment, SchedulesConfig()).cron
+    fires = [next_fire(cron, datetime(2026, 12, 1))]
+    for _ in range(60):
+        fires.append(next_fire(cron, fires[-1]))
+    largest = max((later - earlier).total_seconds() for earlier, later in itertools.pairwise(fires))
+
+    assert largest < MAX_PASS_GAP_S
+    assert MAX_PASS_GAP_S - largest <= _HOUR  # never a free literal far above the cadence
+
+
+@pytest.mark.parametrize("listed", [set(), {"othr0001"}], ids=["empty", "another-torrent-only"])
+def test_a_whole_listing_without_the_torrent_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, listed: set[str]
+) -> None:
+    """R2: the whole listing does not hold the torrent the pass just read: it is a failed listing, the files stay."""
+    payload = tmp_path / "Show.S01E12.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "part0001")
+    _owe(store, "part0001")
+    item = _torrent("part0001", swarm_seeds=0)
+    item.content_path = payload
+    other = _torrent("othr0001", state="uploading", progress=1.0, swarm_seeds=5)
+    other.content_path = tmp_path / "Other.Show.S02E01.mkv"
+    client = _ListingClient([item, other])
+    client.get_all_hashes = lambda: set(listed)  # type: ignore[method-assign]
+    journal = _Journal([])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert summary.kept == ("listing_failed",)
+    assert client.deleted_with_files == [("part0001", False)]
+    assert payload.exists() and journal.paths == []
+
+
+def test_a_footprint_reading_that_raises_requeues_and_burns_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R4: the reading of who else holds the files raised: the row stays grabbed, the hash unburnt, the torrent kept."""
+    rowid = _grab_row(store, "rais0001")
+    _owe(store, "rais0001")
+    item = _torrent("rais0001", swarm_seeds=0)
+    item.content_path = Path("/downloads/rais0001.mkv")
+    client = _ListingClient([item])
+
+    def _raises(*_args: object, **_kwargs: object) -> bool:
+        raise OSError("file listing refused")
+
+    monkeypatch.setattr("personalscraper.acquire.file_footprint.FileFootprints.held_elsewhere", _raises)
+
+    with pytest.raises(OSError, match="file listing refused"):
+        reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed" and row.tried_hashes == ()
+    assert client.deleted == []
+
+
+def test_an_owed_obligation_whose_sharing_cannot_be_read_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R5: unmet obligation, but whether a cross-seed shares the files could not be read: the files stay."""
+    payload = tmp_path / "Show.S01E13.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "owun0001")
+    _owe(store, "owun0001")
+    monkeypatch.setattr(
+        store.cross_seed_pairs, "of_source", lambda _hash: (_ for _ in ()).throw(RuntimeError("locked"))
+    )
+    item = _torrent("owun0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.kept == ("obligation_unknown",)
+    assert client.deleted_with_files == [("owun0001", False)]
+    assert payload.exists()
+
+
+@pytest.mark.parametrize("last_read_pass", [None, int(_NOW - 14 * _HOUR)], ids=["no-record", "gap"])
+def test_the_first_pass_after_a_gap_switches_not_even_a_dead_swarm(tmp_path: Path, last_read_pass: int | None) -> None:
+    """R1, round 1 finding 1: a gap pass restamps and switches NOTHING, a single-reading dead swarm included."""
+    gapped = build_acquire_store(AcquireConfig(db_path=tmp_path / "gapped.db"))
+    try:
+        if last_read_pass is not None:
+            gapped.stall_watch.record_read_pass(last_read_pass)
+        rowid = _grab_row(gapped, "gpds0001")
+        _owe(gapped, "gpds0001")
+        item = _torrent("gpds0001", swarm_seeds=0, added_on_ts=_OLD)
+        item.content_path = Path("/downloads/gpds0001.mkv")
+        client = _ListingClient([item])
+
+        summary = reswitch_stalled(gapped, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+        assert summary == ReswitchSummary(checked=1, reswitched=0, withheld="pass_gap")  # type: ignore[arg-type]
+        assert client.deleted == []
+        assert gapped.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+        assert gapped.stall_watch.read_pass() == int(_NOW)
+    finally:
+        gapped.close()
+
+
+def test_an_incomplete_grab_of_unknown_size_is_not_switched_and_the_others_are_judged(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1 finding 2: a size the client does not say is no reading of room: that grab stays, said; others go on."""
+    unsized_row, unsized = _lone_broken_past_deadline(store, "nosz0001")
+    unsized.size_bytes = 0
+    _grab_row(store, "dead0001", tvdb_id=43)
+    _owe(store, "dead0001")
+    store.stall_watch.mark("dead0001", int(_NOW - 3 * _HOUR), 0.4)
+    judged = _stalled_alive("dead0001")
+    judged.content_path = Path("/downloads/dead0001.mkv")
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 1)
+    client = _ListingClient([unsized, judged])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 1
+    assert client.deleted == ["dead0001"]
+    assert summary.size_unknown == ("Show.S03E09.mkv",)
+    assert store.wanted.get(unsized_row).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_a_store_error_after_the_connection_is_read_leaves_the_next_pass_uncovered(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1 finding 3: a pass that failed on the store is no read pass: the next one still reads the gap."""
+    rowid = _grab_row(store, "ster0001")
+    _owe(store, "ster0001")
+    store.stall_watch.record_read_pass(int(_NOW - 20 * _HOUR))
+    store.stall_watch.mark("ster0001", int(_NOW - 5 * _HOUR), 0.4)  # after the add (_OLD), never re-read since
+    item = _stalled_alive("ster0001")
+    restamp_all = store.stall_watch.restamp_all
+
+    def _locked(_stalled_since: int) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "restamp_all", _locked)
+    with pytest.raises(sqlite3.OperationalError):
+        reswitch_stalled(
+            store, _ListingClient([item]), _NOW - 4 * _HOUR, event_bus=EventBus(), scope=None, journal=None
+        )
+    monkeypatch.setattr(store.stall_watch, "restamp_all", restamp_all)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0 and client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_pass_that_judged_is_a_read_pass_for_the_next(store: ConcreteAcquireStore) -> None:
+    """R1: a pass that read the client connected and judged is recorded once its writes went through."""
+    rowid = _grab_row(store, "judg0001")
+    _owe(store, "judg0001")
+    item = _stalled_alive("judg0001")
+    item.content_path = Path("/downloads/judg0001.mkv")
+
+    first = reswitch_stalled(
+        store, _ListingClient([item]), _NOW - 3 * _HOUR, event_bus=EventBus(), scope=None, journal=None
+    )
+    assert first == ReswitchSummary(checked=1, reswitched=0)
+    assert store.stall_watch.read_pass() == int(_NOW - 3 * _HOUR)
+    # 14 h after the fixture's read pass, 5 h after this one: covered, and the stall it marked has lasted.
+    client = _ListingClient([item])
+    summary = reswitch_stalled(store, client, _NOW + 2 * _HOUR, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["judg0001"]
+    assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]
+
+
+def test_a_raise_inside_the_judging_loop_records_no_read_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2 finding 1: the read pass is recorded AFTER the loop: a raise inside it leaves the record unchanged."""
+    _grab_row(store, "loop0001")
+    _owe(store, "loop0001")
+    item = _torrent("loop0001", swarm_seeds=0)
+    item.content_path = Path("/downloads/loop0001.mkv")
+    before = store.stall_watch.read_pass()
+
+    def _raises(*_args: object, **_kwargs: object) -> bool:
+        raise OSError("file listing refused")
+
+    monkeypatch.setattr("personalscraper.acquire.file_footprint.FileFootprints.held_elsewhere", _raises)
+
+    with pytest.raises(OSError, match="file listing refused"):
+        reswitch_stalled(store, _ListingClient([item]), _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert before == int(_NOW - 12 * _HOUR)
+    assert store.stall_watch.read_pass() == before
+
+
+def _written_apart(tmp_path: Path, info_hash: str) -> tuple[TorrentItem, str]:
+    """An incomplete download in error, past its deadline, saved to one folder and written to another."""
+    complete, incomplete = tmp_path / "complete", tmp_path / "incomplete"
+    complete.mkdir()
+    incomplete.mkdir()
+    item = _torrent(info_hash, state="error", progress=0.5, error_code=TorrentErrorCode.CLIENT_ERROR, added_on_ts=_OLD)
+    item.size_bytes = 10_000
+    item.content_path = incomplete / f"{info_hash}.mkv"
+    item.save_path = str(complete)
+    item.download_path = str(incomplete)
+    return item, str(incomplete)
+
+
+def test_an_incomplete_download_written_to_a_full_volume_is_not_replaced(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2 (a), auditor ruling 2: the room read is the volume the torrent WRITES to, not its save folder's."""
+    rowid = _grab_row(store, "dlfl0001")
+    _owe(store, "dlfl0001")
+    store.stall_watch.mark("dlfl0001", int(_NOW - 3 * _HOUR), 0.5)
+    item, written = _written_apart(tmp_path, "dlfl0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda path: 0 if path == written else 10**15)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "disk_full" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_an_incomplete_download_written_to_an_unmounted_volume_is_not_replaced(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2 (b), auditor ruling 2: the mount read is the volume the torrent WRITES to, not its save folder's."""
+    rowid = _grab_row(store, "dlum0001")
+    _owe(store, "dlum0001")
+    store.stall_watch.mark("dlum0001", int(_NOW - 3 * _HOUR), 0.5)
+    item, written = _written_apart(tmp_path, "dlum0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda path: path != written)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "download_root_unmounted" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_an_incomplete_grab_whose_download_path_is_not_stated_is_not_switched_and_the_others_are_judged(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Round 2, auditor ruling 2: no stated download path is no reading of the volume written to; others go on."""
+    unstated_row, unstated = _lone_broken_past_deadline(store, "nodl0001")
+    unstated.download_path = ""
+    _grab_row(store, "dead0002", tvdb_id=43)
+    _owe(store, "dead0002")
+    store.stall_watch.mark("dead0002", int(_NOW - 3 * _HOUR), 0.4)
+    judged = _stalled_alive("dead0002")
+    judged.content_path = Path("/downloads/dead0002.mkv")
+    judged.download_path = "/"
+    client = _ListingClient([unstated, judged])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 1
+    assert client.deleted == ["dead0002"]
+    assert summary.download_path_unknown == ("Show.S03E09.mkv",)
+    assert store.wanted.get(unstated_row).tried_hashes == ()  # type: ignore[union-attr]
