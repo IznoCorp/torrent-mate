@@ -2992,6 +2992,7 @@
       },
       "left": "« {{title}} » mis de côté — il vous attend, replié en fin d'« À traiter ».",
       "resolved": "Identifié comme « {{choice}} » — le pipeline reprend jusqu'à la médiathèque.",
+      "closureSeen": "« {{title}} » marqué comme vu : sa carte quitte « À traiter ».",
       "closureSeenRefused": "« {{title}} » n'a pas pu être marqué comme vu : sa carte reste dans « À traiter ».",
       "held": "Hors connexion : l'action est gardée et partira au retour du réseau.",
       "failed": "Le réseau n'a pas répondu : l'action n'a pas été faite.",

@@ -2992,6 +2992,7 @@
       },
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",
       "resolved": "Identified as “{{choice}}” — the pipeline resumes through to the library.",
+      "closureSeen": "“{{title}}” marked as seen: its card leaves “To handle”.",
       "closureSeenRefused": "“{{title}}” could not be marked as seen: its card stays in “To handle”.",
       "held": "Offline: the action is kept and will go out when the network is back.",
       "failed": "The network did not answer: the action was not done.",

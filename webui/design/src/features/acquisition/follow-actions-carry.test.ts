@@ -173,3 +173,25 @@ describe("« Compléter → Acquisitions » (row 836, L1)", () => {
     expect(target?.[COMPLETE_SEARCH]).toBeUndefined();
   });
 });
+
+describe("« Abandonner » on a closed tunnel (row 869, iii)", () => {
+  // A SIBLING OF THE SAME TITLE IN ERROR is what sets `tunnelError` on the closed card's panel: the facts are read by title.
+  const IN_ERROR = { tunnelError: true, errorMedium: { name: "An Invented Folder" } as never };
+  const NOT_FOUND = { plexNotFound: true, journeyId: "tunnel-open" };
+
+  it("is not offered on a closed card whose sibling by title has a failed step", () => {
+    expect(actOf({ ...IN_ERROR, closure: "Severance|S02E01", closureJourneyId: "tunnel-closed" }, "journey-abandon")).toBeUndefined();
+  });
+
+  it("is not offered on a closed card whose Plex check found nothing", () => {
+    expect(actOf({ ...NOT_FOUND, closure: "Severance|S02E01", closureJourneyId: "tunnel-closed" }, "plex-abandon")).toBeUndefined();
+  });
+
+  it("stays offered on an open card with a failed step", () => {
+    expect(actOf({ ...IN_ERROR, closure: null }, "journey-abandon")).toBeDefined();
+  });
+
+  it("stays offered on an open card whose Plex check found nothing", () => {
+    expect(actOf({ ...NOT_FOUND, closure: null }, "plex-abandon")).toBeDefined();
+  });
+});
