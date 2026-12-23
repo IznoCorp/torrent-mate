@@ -8,6 +8,7 @@ never strands a row whose hash was not recorded.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -22,8 +23,10 @@ from personalscraper.acquire.events import GrabReswitched, SeedObligationRelease
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.api.torrent.qbittorrent import _torrent_item
+from personalscraper.commands.acquisition_surroundings import _ReswitchJournal
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests._follows import follow_of
@@ -83,10 +86,22 @@ def _torrent(
 class _FakeClient:
     """Minimal torrent client: canned get_by_hashes + a delete recorder."""
 
-    def __init__(self, items: list[TorrentItem], *, delete_raises: bool = False) -> None:
+    def __init__(
+        self,
+        items: list[TorrentItem],
+        *,
+        delete_raises: bool = False,
+        connection: str | BaseException = "connected",
+    ) -> None:
         self._items = items
         self.deleted: list[str] = []
         self._delete_raises = delete_raises
+        self._connection = connection
+
+    def connection_status(self) -> str:
+        if isinstance(self._connection, BaseException):
+            raise self._connection
+        return self._connection
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         return [t for t in self._items if t.hash.lower() in hashes]
@@ -345,9 +360,10 @@ _HOUR = 3_600.0
 class _Journal:
     """Records each destruction journaled (its intent, then its closing row), and the client's deletes, in one trace."""
 
-    def __init__(self, trace: list[str], *, answers: bool = True) -> None:
+    def __init__(self, trace: list[str], *, answers: bool = True, intent_raises: bool = False) -> None:
         self._trace = trace
         self._answers = answers
+        self._intent_raises = intent_raises
         self.paths: list[Path] = []
         self.closings: list[str] = []
 
@@ -355,11 +371,14 @@ class _Journal:
         return self._answers
 
     def intent(self, path: Path) -> None:
+        if self._intent_raises:
+            raise OSError("the intent row could not be written")
         self.paths.append(path)
         self._trace.append(f"journal:{path}")
 
     def close(self, path: Path, *, failed: bool) -> None:
         self.closings.append("failed" if failed else "done")
+        self._trace.append(f"close:{self.closings[-1]}")
 
 
 class _TracingClient(_FakeClient):
@@ -432,7 +451,7 @@ def test_a_stall_that_lasted_past_the_deadline_with_no_progress_is_switched_jour
 
     assert summary == ReswitchSummary(checked=1, reswitched=1)
     assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]
-    assert trace == ["journal:/downloads/pack0003.mkv", "delete:pack0003"]
+    assert trace == ["journal:/downloads/pack0003.mkv", "delete:pack0003", "close:done"]
     assert [e.reason for e in seen] == ["deadline"]
     assert store.stall_watch.get("pack0003") is None
 
@@ -513,8 +532,14 @@ _OLD = _NOW - 6 * _HOUR
 class _ListingClient(_FakeClient):
     """A fake client that lists every torrent it holds and removes files on a delete with files."""
 
-    def __init__(self, items: list[TorrentItem], *, lookup_raises: bool = False) -> None:
-        super().__init__(items)
+    def __init__(
+        self,
+        items: list[TorrentItem],
+        *,
+        lookup_raises: bool = False,
+        connection: str | BaseException = "connected",
+    ) -> None:
+        super().__init__(items, connection=connection)
         self.deleted_with_files: list[tuple[str, bool]] = []
         self._lookup_raises = lookup_raises
 
@@ -892,7 +917,8 @@ def test_several_grabs_stalled_past_the_deadline_together_switch_none(store: Con
     assert summary == ReswitchSummary(checked=3, reswitched=0, withheld="all_stalled")
     assert client.deleted == [] and seen == []
     assert [store.wanted.get(r).tried_hashes for r in rows] == [(), (), ()]  # type: ignore[union-attr]
-    assert all(store.stall_watch.get(h) is None for h in hashes)
+    # The marks are kept (ruling D) and dated at this withheld pass: the clock restarts here.
+    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in hashes] == [int(_NOW)] * 3
 
 
 def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_switched(
@@ -916,6 +942,7 @@ def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_switches_nothing(stor
     _grab_row(store, "meta0001")
     _grab_row(store, "brok0001", tvdb_id=43)
     _owe(store, "brok0001")
+    store.stall_watch.mark("meta0001", int(_NOW - 3 * _HOUR), 0.0)
     store.stall_watch.mark("brok0001", int(_NOW - 3 * _HOUR), 0.5)
     fresh = _torrent("meta0001", state="metaDL", progress=0.0, swarm_seeds=None, added_on_ts=_OLD)
     broken = _torrent(
@@ -1004,7 +1031,7 @@ def test_the_intent_precedes_the_delete_and_the_act_row_closes_it(store: Concret
 
     reswitch_stalled(store, _TracingClient([item], trace), _NOW, event_bus=EventBus(), scope=None, journal=journal)
 
-    assert trace == ["journal:/downloads/act00001", "delete:act00001"]
+    assert trace == ["journal:/downloads/act00001", "delete:act00001", "close:done"]
     assert journal.closings == ["done"]
 
 
@@ -1085,3 +1112,182 @@ def test_an_unmet_obligation_beside_a_running_cross_seed_keeps_the_files(
     assert summary.kept == ("shared",)
     assert client.deleted_with_files == [("both0001", False)]
     assert payload.exists()
+
+
+def test_an_intent_that_cannot_be_written_keeps_the_files(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """RS-5/RS-6: the journal answers its probe but the intent row raises: the torrent leaves, the files stay."""
+    payload = tmp_path / "Show.S01E09.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "intr0001")
+    _owe(store, "intr0001")
+    item = _torrent("intr0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+    journal = _Journal([], intent_raises=True)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert summary.kept == ("journal_unavailable",)
+    assert client.deleted_with_files == [("intr0001", False)]
+    assert payload.exists()
+    assert journal.closings == []  # nothing was traced, so there is nothing to close
+
+
+def _stalled_pair(store: ConcreteAcquireStore, *hashes: str) -> list[TorrentItem]:
+    """Grab and owe *hashes*, each a stalled download that read stalled 3 h ago with no progress since."""
+    items = []
+    for i, h in enumerate(hashes):
+        _grab_row(store, h, tvdb_id=70 + i)
+        _owe(store, h)
+        store.stall_watch.mark(h, int(_NOW - 3 * _HOUR), 0.4)
+        items.append(_stalled_alive(h))
+    return items
+
+
+def test_a_dead_grab_beside_one_that_only_now_reads_stalled_is_switched(store: ConcreteAcquireStore) -> None:
+    """RS-3 (review): « all stalled » counts grabs stalled WITHOUT progress past the deadline, not one reading."""
+    dead, fresh = _stalled_pair(store, "dead0001", "dead0002")
+    store.stall_watch.clear("dead0002")  # this one reads stalledDL for the first time at this pass
+    client = _ListingClient([dead, fresh])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 1
+    assert [h for h, _ in client.deleted_with_files] == ["dead0001"]
+    assert store.stall_watch.get("dead0002") is not None  # its own clock starts now
+
+
+def test_two_grabs_past_the_deadline_keep_their_marks_at_the_next_pass(store: ConcreteAcquireStore) -> None:
+    """RS-3 (review): the guard that fires keeps the marks; it never prunes them, and the clock restarts at it."""
+    first, second = _stalled_pair(store, "pair0001", "pair0002")
+    client = _ListingClient([first, second])
+
+    withheld = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    later = reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert withheld.withheld == "all_stalled" and withheld.reswitched == 0
+    assert later.withheld is None and later.reswitched == 0  # not a full deadline since the withheld pass
+    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in ("pair0001", "pair0002")] == [
+        int(_NOW)
+    ] * 2
+    assert client.deleted == []
+
+
+@pytest.mark.parametrize(
+    ("connection", "code"),
+    [
+        ("disconnected", "client_disconnected"),
+        (" Disconnected ", "client_disconnected"),
+        (RuntimeError("transfer info down"), "connection_unreadable"),
+        ("somethingelse", "connection_unknown"),
+        ("", "connection_unknown"),
+    ],
+    ids=["disconnected", "disconnected-spaced", "raising", "unknown-value", "no-value"],
+)
+def test_a_connection_not_read_up_switches_nothing(
+    store: ConcreteAcquireStore, connection: str | BaseException, code: str
+) -> None:
+    """Ruling B: the deadline rule runs only on a POSITIVE reading of the client's connection."""
+    (lone,) = _stalled_pair(store, "conn0001")
+    client = _ListingClient([lone], connection=connection)
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0, withheld=code)  # type: ignore[arg-type]
+    assert client.deleted == [] and seen == []
+    mark = store.stall_watch.get("conn0001")
+    assert mark is not None and mark.stalled_since == int(_NOW)
+
+
+@pytest.mark.parametrize("connection", ["connected", "firewalled"])
+def test_a_connection_read_up_lets_the_deadline_rule_run(store: ConcreteAcquireStore, connection: str) -> None:
+    """Ruling B: ``connected`` and ``firewalled`` are the two readings that let a stall be judged."""
+    (lone,) = _stalled_pair(store, "conn0002")
+    client = _ListingClient([lone], connection=connection)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 1
+
+
+def test_the_end_of_an_outage_switches_nothing_until_a_full_deadline_later(store: ConcreteAcquireStore) -> None:
+    """Ruling D: marks kept and dated at each withheld pass; the end of an outage deletes nothing."""
+    lost, moving = _stalled_pair(store, "outg0001", "outg0002")
+    bus, seen = _bus_capturing()
+    for hours in (0, 1, 2, 3):  # three hours of passes the client's lost connection withheld
+        down = _ListingClient([lost, moving], connection="disconnected")
+        out = reswitch_stalled(store, down, _NOW + hours * _HOUR, event_bus=bus, scope=None, journal=_Journal([]))
+        assert out.withheld == "client_disconnected"
+    back = _NOW + 3 * _HOUR + 60
+    resumed = _ListingClient([lost, _downloading("outg0002")])  # one grab moves again, the other is still stalled
+
+    first = reswitch_stalled(store, resumed, back, event_bus=bus, scope=None, journal=_Journal([]))
+    just_short = reswitch_stalled(
+        store, resumed, back + DEFAULT_DEAD_AFTER_S - 120, event_bus=bus, scope=None, journal=_Journal([])
+    )
+    full = reswitch_stalled(
+        store, resumed, back + DEFAULT_DEAD_AFTER_S + 60, event_bus=bus, scope=None, journal=_Journal([])
+    )
+
+    assert first.reswitched == 0 and just_short.reswitched == 0
+    assert full.reswitched == 1
+    assert [h for h, _ in resumed.deleted_with_files] == ["outg0001"]
+    assert [e.reason for e in seen] == ["deadline"]
+
+
+def _journal_rows(app_db: Path) -> list[tuple[str, str, str, str]]:
+    """Every ``destructive_op`` row of *app_db*, in the order written: (op, path, actor, detail)."""
+    conn = sqlite3.connect(app_db)
+    try:
+        return conn.execute("SELECT op, path, actor, detail FROM destructive_op ORDER BY rowid").fetchall()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("failed", [False, True], ids=["done", "failed"])
+def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path, failed: bool) -> None:
+    """RS-5: ``_ReswitchJournal`` over a migrated app.db: an ``intent:`` row, then the act's row or ``failed:``."""
+    app_db = tmp_path / "app.db"
+    ensure_app_schema(app_db)
+    journal = _ReswitchJournal(app_db)
+    path = Path("/downloads/Show.S01E10.mkv")
+
+    assert journal.reachable() is True
+    journal.intent(path)
+    journal.close(path, failed=failed)
+
+    rows = _journal_rows(app_db)
+    assert [(op, p, actor) for op, p, actor, _ in rows] == [("delete", str(path), "reswitch")] * 2
+    intent, closing = rows[0][3], rows[1][3]
+    assert intent.startswith("intent: ")
+    assert closing.startswith("failed: ") is failed
+    assert not closing.startswith("intent: ")
+    assert intent.removeprefix("intent: ") == closing.removeprefix("failed: " if failed else "")
+
+
+def test_a_pass_whose_real_intent_cannot_be_written_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RS-5/RS-6: the probe reads fine, the write is refused (a locked store): no row, and the files stay."""
+    app_db = tmp_path / "app.db"
+    ensure_app_schema(app_db)
+    payload = tmp_path / "Show.S01E11.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "lock0001")
+    _owe(store, "lock0001")
+    item = _torrent("lock0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    def _locked(db_path: Path) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("personalscraper.indexer.destructive_journal.connect_for_write", _locked)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_ReswitchJournal(app_db))
+
+    assert summary.kept == ("journal_unavailable",)
+    assert client.deleted_with_files == [("lock0001", False)]
+    assert payload.exists()
+    assert _journal_rows(app_db) == []

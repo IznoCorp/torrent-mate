@@ -373,6 +373,14 @@ class TransmissionClient(
         """
         self._client.remove_torrent(ids=hash, delete_data=delete_files)
 
+    def connection_status(self) -> str:
+        """Say nothing of the client's network connection: Transmission's RPC carries no such word.
+
+        Returns:
+            ``""``, which the reswitch pass reads as an unknown connection and judges nothing on.
+        """
+        return ""
+
     def add_tags(self, info_hash: str, tags: Sequence[str]) -> None:
         """Add tags to an existing Transmission torrent (idempotent, read-first).
 

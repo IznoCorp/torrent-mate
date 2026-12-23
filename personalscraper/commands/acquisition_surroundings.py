@@ -149,7 +149,7 @@ class _ReswitchJournal:
         return self._journal.reachable()
 
     def intent(self, path: Path) -> None:
-        """Write the intent to delete *path*, before the act.
+        """Write the intent to delete *path*, before the act; raises when the row could not be written.
 
         Args:
             path: The content path the client is about to delete.
@@ -175,9 +175,15 @@ class _ReswitchJournal:
         from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 
         prefix = {"intent": INTENT_PREFIX, "failed": FAILED_PREFIX, "done": ""}[stage]
-        self._journal.record(
-            op=OP_DELETE, path=path, actor=_RESWITCH_ACTOR, detail=f"{prefix}{_RESWITCH_DETAIL}", run_uid=self._run_uid
-        )
+        detail = f"{prefix}{_RESWITCH_DETAIL}"
+        if stage == "intent":
+            # The intent must be able to fail loudly: an act whose intent was not written is not done.
+            self._journal.record_strict(
+                op=OP_DELETE, path=path, actor=_RESWITCH_ACTOR, detail=detail, run_uid=self._run_uid
+            )
+        else:
+            # The closing row is best-effort: an intent no row closes reads as an act stopped part-way.
+            self._journal.record(op=OP_DELETE, path=path, actor=_RESWITCH_ACTOR, detail=detail, run_uid=self._run_uid)
 
 
 def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
@@ -199,6 +205,12 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
             return t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=downloads)
         case "client_unavailable":
             return t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=downloads)
+        case "client_disconnected":
+            return t("cli_acquisition.grab.reswitch_withheld_client_disconnected", downloads=downloads)
+        case "connection_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_connection_unreadable", downloads=downloads)
+        case "connection_unknown":
+            return t("cli_acquisition.grab.reswitch_withheld_connection_unknown", downloads=downloads)
 
 
 def _kept_words(reason: KeptBecause) -> str:

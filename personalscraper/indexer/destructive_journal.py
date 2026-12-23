@@ -68,6 +68,43 @@ PARTIAL_PREFIX = "partial: "
 NOTHING_DESTROYED_PREFIX = "nothing destroyed: "
 
 
+def record_destruction_strict(
+    db_path: Path,
+    *,
+    op: str,
+    path: Path | str,
+    actor: str,
+    detail: str | None = None,
+    run_uid: str | None = None,
+) -> None:
+    """Append one destructive-operation row, and RAISE when it could not be written.
+
+    For the caller that must not act untraced: its intent row is written through this, and an act whose
+    intent failed is not done. :func:`record_destruction` is the best-effort twin.
+
+    Args:
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
+        op: The operation kind (:data:`OP_OVERWRITE` / :data:`OP_DELETE`, or the
+            non-destructive :data:`OP_METADATA_REFRESH` / :data:`OP_MOVE`).
+        path: The absolute filesystem path that was acted on; for a move, the one before it.
+        actor: What performed it (``"dispatch"``, ``"disk-clean"``, …).
+        detail: Optional context.
+        run_uid: Optional correlating ``pipeline_run`` uid.
+
+    Raises:
+        AppStoreUnavailable: The store is refused or could not be ensured.
+        sqlite3.Error: The row could not be written.
+    """
+    conn = connect_for_write(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
+            (time.time(), op, str(path), actor, detail, run_uid),
+        )
+    finally:
+        conn.close()
+
+
 def record_destruction(
     db_path: Path,
     *,
@@ -89,14 +126,7 @@ def record_destruction(
         run_uid: Optional correlating ``pipeline_run`` uid.
     """
     try:
-        conn = connect_for_write(db_path)
-        try:
-            conn.execute(
-                "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
-                (time.time(), op, str(path), actor, detail, run_uid),
-            )
-        finally:
-            conn.close()
+        record_destruction_strict(db_path, op=op, path=path, actor=actor, detail=detail, run_uid=run_uid)
     except Exception:
         # A journal failure must never break the destruction it records.
         log.warning("destructive_journal.record_failed", op=op, path=str(path), actor=actor, exc_info=True)
@@ -326,6 +356,30 @@ class AppDestructionJournal:
         """
         record_destruction(self._db_path, op=op, path=path, actor=actor, detail=detail, run_uid=run_uid)
 
+    def record_strict(
+        self,
+        *,
+        op: str,
+        path: Path | str,
+        actor: str,
+        detail: str | None = None,
+        run_uid: str | None = None,
+    ) -> None:
+        """Append one row and raise when it could not be written (:func:`record_destruction_strict`).
+
+        Args:
+            op: The operation kind.
+            path: The absolute path acted on.
+            actor: What performed it.
+            detail: Optional context.
+            run_uid: Optional correlating ``pipeline_run`` uid.
+
+        Raises:
+            AppStoreUnavailable: The store is refused or could not be ensured.
+            sqlite3.Error: The row could not be written.
+        """
+        record_destruction_strict(self._db_path, op=op, path=path, actor=actor, detail=detail, run_uid=run_uid)
+
     def reachable(self) -> bool:
         """Say whether the journal answers (:func:`journal_reachable`).
 
@@ -337,6 +391,7 @@ class AppDestructionJournal:
 
 __all__ = [
     "AppDestructionJournal",
+    "record_destruction_strict",
     "OP_OVERWRITE",
     "OP_DELETE",
     "OP_METADATA_REFRESH",
