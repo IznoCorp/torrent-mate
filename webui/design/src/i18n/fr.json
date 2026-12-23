@@ -1333,7 +1333,6 @@
         "dispatch_refused": "Rangement sur les disques refusé ({{action}}) : {{reason}}",
         "no_medium": "Ce passage n'a pas encore de média dans la zone de tri : impossible d'aller plus loin."
       },
-      "options": "Options",
       "rawLog": "Journal brut",
       "noLog": "Sortie non conservée pour ce passage.",
       "notFound": "Ce passage n'existe pas ou n'est plus enregistré.",

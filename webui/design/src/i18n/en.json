@@ -1333,7 +1333,6 @@
         "dispatch_refused": "Filing on the disks refused ({{action}}): {{reason}}",
         "no_medium": "This run has no medium in the staging yet: it cannot go further."
       },
-      "options": "Options",
       "rawLog": "Raw log",
       "noLog": "Output not kept for this pass.",
       "notFound": "This pass does not exist or is no longer recorded.",

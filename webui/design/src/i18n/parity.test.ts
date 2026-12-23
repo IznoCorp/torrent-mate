@@ -104,7 +104,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.torrents.panel.obligation", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",
   "screens.releases.sourcesUnit", "screens.releases.scoreLabel", "screens.media.synopsis", "screens.media.catalogue",
   "screens.system.services", "screens.system.toAcquisitionLink", "screens.system.toMaintenanceLink",
-  "screens.system.pauseSentinel", "screens.run.step.scrape", "screens.run.options", "screens.library.lenses.anim",
+  "screens.system.pauseSentinel", "screens.run.step.scrape", "screens.library.lenses.anim",
   "screens.library.lenses.standup", "screens.library.lenses.anime", "screens.acquisition.swipePause",
   "screens.accountPage.transport", "screens.accountPage.notifications.heading", "screens.notFound.menuLink",
   "surfaces.decision.heading", "surfaces.card.automatic", "surfaces.card.automaticAlone",
