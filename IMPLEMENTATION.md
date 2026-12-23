@@ -89,9 +89,10 @@ admission, the acquisition engine's remainder, the interface's shell and setting
 is not an empty disk), the `served-state` amendment, the staging clean-up (660), the scraper (661), the
 library clean-up and deletion (662), the index repair (663), the library rescrape (664), the writer exclusion
 (665); then the interface (666), the acquisition engine (667) and a configuration row (668). The readings
-that followed opened rows 670 to 682 (`report-audit8-*.md`, `report-audit9-*.md`); three of them are file loss
-and go before the switchover: the episodes kept aside that the next dispatch merges over (677), the partial
-cross-volume ingest move (680), the structure check deleting on a name or a failed read (682). One standing rule
+that followed opened defect rows 670 to 684 (`report-audit8-*.md`, `report-audit9-*.md`, `report-audit10-*.md`);
+three go before the switchover: the episodes kept aside that the next dispatch merges over (677), the structure
+check deleting on a name or a failed read (682), both file loss, and the partial cross-volume ingest move (680), a
+possible file loss established by its red test first. One standing rule
 for every destroying row: the intent line is written before the act. The auditor reads the pull request of
 each of rows 645 to 648 and 659 to 665 before it is armed. The readings' reports, the audit's report and its
 orders are kept in the review archive under `audits/2026-12-22-torrentmate/`.
@@ -166,7 +167,8 @@ page needs:
 
 ## 6. Before the switchover
 
-1. R-645 to R-648, R-659 to R-665, R-677, R-680 and R-682 merged and read: the switchover does not carry a known file-loss path nor two
+1. R-645 to R-648, R-659 to R-665, R-677 and R-682 merged and read, and R-680 merged and read or closed « not
+   established » by its red test: the switchover does not carry a known file-loss path nor two
    writers on one folder.
 1. The `served-state` phases the audit placed before the switchover (§ 3): his answer of 2026-12-22 makes
    the switchover wait until he sees nothing incoherent, and this lot is the remedy of that incoherence.
