@@ -9,7 +9,7 @@ boundary.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.delete_authority import build_delete_authority
@@ -22,6 +22,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.acquire.service import AcquisitionService
     from personalscraper.acquire.store import ConcreteAcquireStore
@@ -29,12 +30,108 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.tracker._registry import OutcomeCallback
     from personalscraper.api.transport._policy import CircuitPolicy
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.ownership import OwnershipChecker
 
 logger = get_logger(__name__)
+
+
+class OrchestratorResolvers(TypedDict):
+    """The store-backed resolvers a :class:`GrabOrchestrator` reads, one key per constructor parameter.
+
+    Built by :func:`build_orchestrator_resolvers` alone and spread into BOTH orchestrators, the
+    grab's (:func:`build_acquire_context`) and the search pass's (:func:`build_search_service`):
+    the search pass records the verdict the grab acts on, so the two must judge a release by the
+    same facts. Two builders let them drift: the search pass lost the season-year window (row 769).
+    """
+
+    title_resolver: Callable[[WantedItem], str | None]
+    year_resolver: Callable[[WantedItem], int | None]
+    original_title_resolver: Callable[[WantedItem], str | None]
+    episode_count_resolver: Callable[[WantedItem], int | None]
+    season_years_resolver: Callable[[WantedItem], tuple[int, int] | None]
+    tracker_ratio_state_resolver: Callable[[str], str | None]
+
+
+def build_orchestrator_resolvers(
+    store: AcquireStore, economy: dict[str, TrackerEconomyConfig]
+) -> OrchestratorResolvers:
+    """Build the orchestrator's resolvers over *store*, for the grab and the search pass alike.
+
+    Every resolver reads the store when it is called, never at build time, so building them opens
+    no sub-store at boot.
+
+    Args:
+        store: The acquire store (follow rows, aired catalog, ratio state).
+        economy: Tracker name → its economy block, from :func:`tracker_economies`.
+
+    Returns:
+        The resolvers, keyed by the :class:`GrabOrchestrator` parameter each one fills.
+    """
+    from personalscraper.acquire.orchestrator import season_year_window  # noqa: PLC0415
+
+    # Follow D3 title resolver: the canonical series/movie title was resolved
+    # + stored on the followed_series row at `follow add`, so the grab query
+    # can be "{title} SxxEyy" (title-based trackers match that, not the bare
+    # provider ID). Store-backed keeps acquire/ self-contained (no
+    # metadata-registry import at grab time).
+    def _title_resolver(item: WantedItem) -> str | None:
+        row = store.follow.get(item.followed_id)
+        return row.title if row is not None else None
+
+    # Follow year resolver (#28): the followed_series row carries the release
+    # year chosen at `follow add`, which disambiguates an ambiguous movie
+    # title ("Wicker" → every "Wicker*" film). None for a missing row.
+    def _year_resolver(item: WantedItem) -> int | None:
+        row = store.follow.get(item.followed_id)
+        return row.year if row is not None else None
+
+    # Original-title resolver (#435): the followed_series row carries the
+    # movie's original-language title (captured at add / detect backfill),
+    # so the identity filter accepts releases named in the original
+    # language. None for a missing row or an un-healed follow.
+    def _original_title_resolver(item: WantedItem) -> str | None:
+        row = store.follow.get(item.followed_id)
+        return row.original_title if row is not None else None
+
+    # Season-pack coverage resolver (review F4): the number of aired
+    # episodes for a season item's season, from the aired catalog cache.
+    # None for an empty cache — filter_to_season then
+    # rejects episode-marker releases conservatively.
+    def _episode_count_resolver(item: WantedItem) -> int | None:
+        if item.season is None:
+            return None
+        aired = store.aired.list_for_followed(item.followed_id)
+        return len([r for r in aired if r.season == item.season]) or None
+
+    # Season-year resolver (prod audit 2026-12-12): the years a release of
+    # the item's season may carry, from the aired catalog cache, so the
+    # identity filters drop a release of another season and the spin-off
+    # guard holds (row 454). None for an empty cache — the year is then unchecked.
+    def _season_years_resolver(item: WantedItem) -> tuple[int, int] | None:
+        if item.season is None:
+            return None
+        return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
+
+    # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
+    # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``
+    # preview builds the same ``RatioStanding`` over the same ``tracker_economies`` (F4: its Top
+    # is the real run's); a call is made only when a ranking criterion names
+    # ``tracker_ratio_state``, and a tracker with no ``ratio_state`` row reads None.
+    def _tracker_ratio_state(tracker: str) -> str | None:
+        return RatioStanding(store.ratio, economy).of(tracker)
+
+    return OrchestratorResolvers(
+        title_resolver=_title_resolver,
+        year_resolver=_year_resolver,
+        original_title_resolver=_original_title_resolver,
+        episode_count_resolver=_episode_count_resolver,
+        season_years_resolver=_season_years_resolver,
+        tracker_ratio_state_resolver=_tracker_ratio_state,
+    )
 
 
 def build_acquire_context(
@@ -143,14 +240,6 @@ def build_acquire_context(
         event_bus=event_bus,
     )
 
-    # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
-    # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``
-    # preview builds the same ``RatioStanding`` over the same ``tracker_economies`` (F4: its Top
-    # is the real run's); a call is made only when a ranking criterion names
-    # ``tracker_ratio_state``, and a tracker with no ``ratio_state`` row reads None.
-    def _tracker_ratio_state(tracker: str) -> str | None:
-        return RatioStanding(store.ratio, economy).of(tracker)
-
     # GrabCore is the single grab handle (orchestrator + service). It is built
     # ONLY here — the only frame holding registry + config.ranking +
     # torrent_client + event_bus + store together. It is None when there is no
@@ -161,71 +250,21 @@ def build_acquire_context(
     # boot blip can't strand it in a stale snapshot.
     grab: GrabCore | None = None
     if torrent_client is not None:
-        from personalscraper.acquire.orchestrator import GrabOrchestrator, season_year_window  # noqa: PLC0415
+        from personalscraper.acquire.orchestrator import GrabOrchestrator  # noqa: PLC0415
         from personalscraper.acquire.service import (  # noqa: PLC0415
             AcquisitionService,
             GrabCore,
         )
-
-        # Follow D3 title resolver: the canonical series/movie title was resolved
-        # + stored on the followed_series row at `follow add`, so the grab query
-        # can be "{title} SxxEyy" (title-based trackers match that, not the bare
-        # provider ID). Store-backed keeps acquire/ self-contained (no
-        # metadata-registry import at grab time).
-        def _title_resolver(item: WantedItem) -> str | None:
-            row = store.follow.get(item.followed_id)
-            return row.title if row is not None else None
-
-        # Follow year resolver (#28): the followed_series row carries the release
-        # year chosen at `follow add`, which disambiguates an ambiguous movie
-        # title ("Wicker" → every "Wicker*" film). Store-backed like the title
-        # resolver.  None for a missing row.
-        def _year_resolver(item: WantedItem) -> int | None:
-            row = store.follow.get(item.followed_id)
-            return row.year if row is not None else None
-
-        # Original-title resolver (#435): the followed_series row carries the
-        # movie's original-language title (captured at add / detect backfill),
-        # so the identity filter accepts releases named in the original
-        # language. Store-backed like the title resolver; None for a missing row
-        # or an un-healed follow.
-        def _original_title_resolver(item: WantedItem) -> str | None:
-            row = store.follow.get(item.followed_id)
-            return row.original_title if row is not None else None
-
-        # Season-pack coverage resolver (review F4): the number of aired
-        # episodes for a season item's season, from the aired catalog cache.
-        # None for an empty cache — filter_to_season then
-        # rejects episode-marker releases conservatively.
-        def _episode_count_resolver(item: WantedItem) -> int | None:
-            if item.season is None:
-                return None
-            aired = store.aired.list_for_followed(item.followed_id)
-            return len([r for r in aired if r.season == item.season]) or None
-
-        # Season-year resolver (prod audit 2026-12-12): the years a release of
-        # the item's season may carry, from the aired catalog cache, so the
-        # identity filters drop a release of another season. None for
-        # an empty cache — the year is then unchecked.
-        def _season_years_resolver(item: WantedItem) -> tuple[int, int] | None:
-            if item.season is None:
-                return None
-            return season_year_window(store.aired.list_for_followed(item.followed_id), item.season)
 
         orchestrator = GrabOrchestrator(
             tracker_registry=tracker_registry,
             torrent_client=torrent_client,
             event_bus=event_bus,
             ranking=config.ranking,
-            title_resolver=_title_resolver,
-            year_resolver=_year_resolver,
-            original_title_resolver=_original_title_resolver,
-            episode_count_resolver=_episode_count_resolver,
-            season_years_resolver=_season_years_resolver,
             bandwidth=config.acquire.bandwidth,
             scope=config.torrent.active_scope(),
             sandbox_categories=config.torrent.active_sandbox_categories(),
-            tracker_ratio_state_resolver=_tracker_ratio_state,
+            **build_orchestrator_resolvers(store, economy),
         )
         service = AcquisitionService(
             store=store,
@@ -320,53 +359,17 @@ def build_search_service(
     store = acquire.store
     assert store is not None  # caller already checked
 
-    # Follow D3 title resolver: same pattern as the factory — resolves the
-    # followed-series title so tracker queries are "{title} SxxEyy", not a bare ID.
-    def _title_resolver(item: WantedItem) -> str | None:
-        row = store.follow.get(item.followed_id)
-        return row.title if row is not None else None
-
-    # #28 (review HIGH) — the search pass MUST resolve the year too, or its movie
-    # availability verdict counts the WRONG « Wicker* » film (query yearless +
-    # filter_to_movie year-disabled) while the grab pass, correctly year-wired,
-    # disagrees. Both feed the same _search_chain, so the wiring must match.
-    def _year_resolver(item: WantedItem) -> int | None:
-        row = store.follow.get(item.followed_id)
-        return row.year if row is not None else None
-
-    # Season-pack coverage resolver (review F4) — same wiring as the factory,
-    # so the search pass verdict and the grab never diverge on what counts as
-    # « the season ».
-    def _episode_count_resolver(item: WantedItem) -> int | None:
-        if item.season is None:
-            return None
-        aired = store.aired.list_for_followed(item.followed_id)
-        return len([r for r in aired if r.season == item.season]) or None
-
-    # Original-title resolver (#435) — same wiring as the factory, so the
-    # search pass verdict and the grab never diverge on which releases count
-    # as « the movie » (a cross-language release must not read as available
-    # to one pass and all_filtered to the other).
-    def _original_title_resolver(item: WantedItem) -> str | None:
-        row = store.follow.get(item.followed_id)
-        return row.original_title if row is not None else None
-
-    # Ratio standing of a tracker (K3 P10) — same RatioStanding over the same single-source
-    # tracker_economies as the factory and ``grab --dry-run``: the search pass records its top
-    # release as the item's ``best``, so it must rank by the standing the grab ranks by.
-    standing = RatioStanding(store.ratio, tracker_economies(config.tracker.providers))
+    # The grab's own resolvers (row 769): the search pass records the verdict the grab acts on,
+    # so it must judge a release by the same title, years, coverage and ratio standing.
+    resolvers = build_orchestrator_resolvers(store, tracker_economies(config.tracker.providers))
 
     orchestrator = GrabOrchestrator(
         tracker_registry=acquire.tracker_registry,
         torrent_client=None,  # the search pass adds nothing
         event_bus=event_bus,
         ranking=config.ranking,
-        title_resolver=_title_resolver,
-        year_resolver=_year_resolver,
-        original_title_resolver=_original_title_resolver,
-        episode_count_resolver=_episode_count_resolver,
         bandwidth=config.acquire.bandwidth,
-        tracker_ratio_state_resolver=standing.of,
+        **resolvers,
     )
     return AcquisitionService(
         store=store,
@@ -376,4 +379,4 @@ def build_search_service(
     )
 
 
-__all__ = ["build_acquire_context", "build_search_service"]
+__all__ = ["OrchestratorResolvers", "build_acquire_context", "build_orchestrator_resolvers", "build_search_service"]
