@@ -48,7 +48,7 @@ type ByTitle = Record<string, unknown>;
  */
 function titlesFor(provider: string, identifier: string, kind?: string | null): string[] {
   const found: string[] = [];
-  for (const [title, sheet] of Object.entries(MEDIA_SHEETS as Sheets)) {
+  for (const [title, sheet] of Object.entries({ ...(MEDIA_SHEETS as Sheets), ...(mockState().inventedSheets as Sheets) })) {
     const identifiers = sheet.ids as Record<string, unknown> | undefined;
     if (kind && sheet.kind !== kind) continue;
     if (identifiers && String(identifiers[provider] ?? "") === identifier) {
@@ -253,7 +253,7 @@ function yearOf(written: unknown): number | null {
 function sheet(request: MockRequest): unknown {
   const kind = kindOf(request);
   const titles = titlesFor(request.parameters.provider, request.parameters.providerId, kind);
-  const found = underAnyTitle(MEDIA_SHEETS as ByTitle, titles) as
+  const found = underAnyTitle({ ...(MEDIA_SHEETS as ByTitle), ...(mockState().inventedSheets as ByTitle) }, titles) as
     | Record<string, unknown>
     | undefined;
   if (found === undefined) return candidateSheet(request.parameters.provider, request.parameters.providerId, kind);
@@ -592,6 +592,8 @@ const FALLBACK_PROVIDER = "tmdb";
 /* The layer holds no library folder: every sheet it seeds names its poster by
    URL, so no medium has a folder poster to answer. */
 const NOT_FOUND = 404;
+const FORBIDDEN = 403;
+const OUTSIDE_SANDBOX = "the medium's folders lie outside this sandbox's own roots";
 const NO_FOLDER_POSTER = "the layer holds no library folder poster";
 
 /**
@@ -655,6 +657,12 @@ export function mediaRoutes(): MockRoute[] {
         // success here would be the « said, not done » defect this operation
         // exists to end, wearing the layer's clothes instead of the verb's.
         if (titles.length === 0) return null;
+        // A SANDBOX'S GUARD REFUSES A MEDIUM OUTSIDE ITS OWN FOLDERS (row 718): nothing is asked, nothing moves.
+        if (mockState().rescrapeOutsideSandbox)
+          return refused(FORBIDDEN, OUTSIDE_SANDBOX, "media.outside_sandbox", {
+            provider: request.parameters.provider,
+            providerId: request.parameters.providerId,
+          });
         // THE STATE THE ANSWER IS ABOUT MOVES, and it moves for EVERY title the
         // identity names — the sheets are keyed by title and twenty identities
         // carry two keys each (B-088), so writing under the first would leave

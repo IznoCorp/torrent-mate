@@ -81,6 +81,9 @@ export function reasonInWords(reason: StepReason): string {
  * @returns The failure in words; `null` when the passage recorded none.
  */
 export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams">): string | null {
+  // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
+  if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
+    return i18next.t("screens.run.dispatchOutsideSandbox");
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }
