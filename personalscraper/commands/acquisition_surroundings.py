@@ -10,12 +10,14 @@ commands run these on their direct path; the worker runs the same ones around a 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from rich.console import Console
 
 from personalscraper.api.torrent._base import lookup_scoped
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
@@ -33,6 +35,58 @@ search_log = get_logger("cli.search")
 #: The destruction journal's actor for the files a reswitch deletes.
 _RESWITCH_ACTOR = "reswitch"
 _RESWITCH_DETAIL = "Stalled grab switched: removed from the download client with its files"
+
+
+#: Each reason an ownership answer can be unknown for, with the call that words it (literal keys, so the catalogue
+#: test sees each one read).
+_REASON_WORDS: dict[str, Callable[[str], str]] = {
+    "no_index_configured": lambda _detail: t("cli_acquisition.ownership_reason.no_index_configured"),
+    "index_missing": lambda _detail: t("cli_acquisition.ownership_reason.index_missing"),
+    "never_scanned": lambda _detail: t("cli_acquisition.ownership_reason.never_scanned"),
+    "scan_running": lambda _detail: t("cli_acquisition.ownership_reason.scan_running"),
+    "disks_unfinished": lambda detail: t("cli_acquisition.ownership_reason.disks_unfinished", disks=detail),
+    "unreadable": lambda _detail: t("cli_acquisition.ownership_reason.unreadable"),
+    "reconcile_failed": lambda _detail: t("cli_acquisition.ownership_reason.reconcile_failed"),
+}
+
+
+def reason_words(reason: str) -> str:
+    """Word why the library could not answer, in the operator's language.
+
+    Args:
+        reason: An ``OwnershipUnknown`` reason with its detail after a colon (``reason_of``'s form), or
+            ``reconcile_failed``.
+
+    Returns:
+        The reason's sentence from the ``cli_acquisition.ownership_reason`` catalogue, the detail worked into
+        it where the reason has one (``unreadable`` for a reason the catalogue does not know).
+    """
+    code, _, detail = reason.partition(": ")
+    return _REASON_WORDS.get(code, _REASON_WORDS["unreadable"])(detail)
+
+
+def _reason_words(summary: ReconcileSummary) -> str:
+    """Word why a sweep was blind.
+
+    Args:
+        summary: A blind sweep.
+
+    Returns:
+        The sentence of its reason.
+    """
+    return reason_words(summary.blind_reason)
+
+
+def blind_error(summary: ReconcileSummary) -> str:
+    """The error a run row carries when its pass was refused for a blind sweep.
+
+    Args:
+        summary: A blind sweep.
+
+    Returns:
+        ``ownership_unknown (<reason>)``: the code and its detail, never a bare exit code.
+    """
+    return f"{OWNERSHIP_UNKNOWN} ({summary.blind_reason})"
 
 
 def reconcile_before_run(
@@ -63,8 +117,9 @@ def reconcile_before_run(
             ``None`` keeps today's sweep.
 
     Returns:
-        The pass summary (zeroes when the store is unavailable or the sweep
-        failed — a reconciliation problem must never abort the grab run).
+        The pass summary: zeroes when the store is unavailable; ``failed`` when the sweep raised and
+        ``unknown`` when the library could not be read (``blind``: the caller must grab nothing).
+        A reconciliation problem never aborts the run by itself — the caller decides.
     """
     from personalscraper.acquire.reconcile import ReconcileSummary, reconcile_wanted  # noqa: PLC0415
 
@@ -109,7 +164,11 @@ def reconcile_before_run(
         )
     except Exception as exc:  # noqa: BLE001 — reconciliation must never abort the grab
         grab_log.warning("cli.grab.reconcile_failed", error=str(exc))
-        return ReconcileSummary()
+        summary = ReconcileSummary(failed=True)
+    if summary.blind:
+        # A sweep that read nothing says nothing: the grab that follows would act on a library it could not read.
+        console.print("[red]" + t("cli_acquisition.grab.reconcile_blind", reason=_reason_words(summary)) + "[/red]")
+        return summary
     if summary.closed_owned or summary.requeued_missing or summary.confirmed_grabbed:
         reconciled = t(
             "cli_acquisition.grab.reconcile_summary",
@@ -319,8 +378,8 @@ def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, consol
         console: Rich console for the operator summary line.
 
     Returns:
-        The sweep summary (zeroes when the store is unavailable or the sweep
-        failed — a reconciliation problem must never abort the search run).
+        The sweep summary: zeroes when the store is unavailable; ``failed`` when the sweep raised and
+        ``unknown`` when the library could not be read (``blind``: the caller must search nothing).
     """
     from personalscraper.acquire.reconcile import ReconcileSummary, reconcile_wanted  # noqa: PLC0415
 
@@ -335,7 +394,10 @@ def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, consol
         summary = reconcile_wanted(store, acquire.ownership, client_items=None, event_bus=event_bus)
     except Exception as exc:  # noqa: BLE001 — reconciliation must never abort the search
         search_log.warning("cli.search.reconcile_failed", error=str(exc))
-        return ReconcileSummary()
+        summary = ReconcileSummary(failed=True)
+    if summary.blind:
+        console.print("[red]" + t("cli_acquisition.search.reconcile_blind", reason=_reason_words(summary)) + "[/red]")
+        return summary
     if summary.closed_owned:
         closed = t("cli_acquisition.search.reconcile_closed", closed=summary.closed_owned)
         console.print("[cyan]" + t("cli_acquisition.search.reconcile_label") + "[/cyan] " + closed)

@@ -39,6 +39,7 @@ from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
 from personalscraper.commands import acquisition_queue
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.commands.acquisition_surroundings import reason_words
 from personalscraper.core.identity import MediaRef
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
@@ -349,6 +350,13 @@ def follow_detect(
             )
             dry_suffix = " [dim]" + t("cli_acquisition.follow.dry_run_tag") + "[/dim]" if dry_run else ""
             console.print(counts + dry_suffix)
+            if s.ownership_unknown:
+                unknown = t(
+                    "cli_acquisition.follow.detect.ownership_unknown",
+                    items=s.ownership_unknown,
+                    reason=reason_words(s.ownership_unknown_reason),
+                )
+                console.print("[red]" + unknown + "[/red]")
             # §5 « résultat chiffré »: persist the run's numbers on its
             # pipeline_run row so the web surface shows a real result, never
             # a bare success badge.
@@ -379,6 +387,8 @@ def _detect_action_cell(action: DetectAction, *, dry_run: bool) -> str:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_dup") + "[/dim]"
     if outcome is DetectOutcome.SKIPPED_COVERED:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_covered") + "[/dim]"
+    if outcome is DetectOutcome.OWNERSHIP_UNKNOWN:
+        return "[red]" + t("cli_acquisition.follow.detect.cell_ownership_unknown") + "[/red]"
     if outcome is DetectOutcome.SKIPPED_PARTIAL:
         seasons = ", ".join(str(n) for n in action.unread_seasons)
         return "[yellow]" + t("cli_acquisition.follow.detect.cell_skipped_partial", seasons=seasons) + "[/yellow]"

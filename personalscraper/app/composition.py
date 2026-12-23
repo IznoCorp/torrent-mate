@@ -50,7 +50,7 @@ from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.ownership import NullOwnershipChecker
+from personalscraper.core.ownership import UnconfiguredOwnershipChecker
 from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home
@@ -259,8 +259,8 @@ def _finish_app_context(
     # green). The checker is INERT here — it opens NO connection and takes NO
     # lock at boot; its lazy, read-only, lock-free library.db connection opens on
     # the first owns() call, so the shared composition root never serializes
-    # unrelated commands. When library.db is unconfigured or absent, the acquire
-    # factory falls back to NullOwnershipChecker (always-False, fail-open).
+    # unrelated commands. When library.db is unconfigured, absent or never fully scanned, the checker answers
+    # « unknown » (never « not owned »), and the engine opens nothing for that pass.
     ownership = build_ownership_checker(config)
 
     # K5 P11b: the tracker health reads and writes ``acquire.db``, so the store is built first (inert, no I/O) and
@@ -1496,13 +1496,14 @@ def _build_library_services(
 def build_ownership_checker(config: Config) -> OwnershipChecker:
     """Build the RP6 ownership checker from the configured ``library.db`` path.
 
-    Returns an :class:`~personalscraper.indexer.ownership.IndexerOwnershipChecker`
-    when ``config.indexer.db_path`` is configured AND the file exists on disk;
-    otherwise a :class:`~personalscraper.core.ownership.NullOwnershipChecker`
-    (always-``False``, fail-open). Returning ``NullOwnershipChecker`` for a
-    missing/unconfigured DB keeps first-run / dry-run / no-library commands safe
-    (a wanted item is never silently skipped because ownership can't be
-    verified).
+    Returns a STRICT :class:`~personalscraper.indexer.ownership.IndexerOwnershipChecker`
+    whenever ``config.indexer.db_path`` is configured, whether the file exists or not: it answers
+    « owned / not owned » only from an index holding a completed full scan, and is otherwise
+    ``OwnershipUnknown`` (``index_missing``, ``never_scanned``, ``scan_running``, ``unreadable``).
+    A library with no index yet therefore serves no follow until its first full scan completes.
+    Only an unconfigured path (``None``, which the loader never leaves) gets the
+    :class:`~personalscraper.core.ownership.UnconfiguredOwnershipChecker` (always unknown, ``no_index_configured``;
+    the loader fills the path of every real :class:`Config`, so only a hand-built one reaches it).
 
     This helper lives at the TRUE composition root (``app.composition``), the only
     layer permitted to import ``indexer/`` while also seeing the config; it
@@ -1519,12 +1520,12 @@ def build_ownership_checker(config: Config) -> OwnershipChecker:
             the resolved ``library.db`` path (or ``None`` if unconfigured).
 
     Returns:
-        An ``OwnershipChecker`` port implementation — concrete indexer-backed
-        when the library exists, ``NullOwnershipChecker`` otherwise.
+        An ``OwnershipChecker`` port implementation — the strict indexer-backed one, or
+        ``UnconfiguredOwnershipChecker`` when no path is configured.
     """
     db_path = config.indexer.db_path
-    if db_path is None or not db_path.exists():
-        return NullOwnershipChecker()
+    if db_path is None:
+        return UnconfiguredOwnershipChecker()
     # Lazy import: indexer/ pulls the SQLite machinery; defer it so commands that
     # never build an AppContext stay import-light. app/composition is NOT subject to
     # the acquire/ layering guard, so this indexer import is legal here.
@@ -1532,4 +1533,5 @@ def build_ownership_checker(config: Config) -> OwnershipChecker:
         IndexerOwnershipChecker,
     )
 
-    return IndexerOwnershipChecker(db_path)
+    # Strict: the acquisition engine must tell an unreadable index from a library that holds nothing.
+    return IndexerOwnershipChecker(db_path, strict=True)

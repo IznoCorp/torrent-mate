@@ -45,6 +45,7 @@ from personalscraper.cli_helpers import (
 from personalscraper.cli_state import state
 from personalscraper.commands import acquisition_queue
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.commands.acquisition_surroundings import blind_error
 from personalscraper.commands.acquisition_surroundings import reconcile_before_search as _reconcile_before_search
 from personalscraper.i18n import t
 from personalscraper.subscribers.redis_stream import build_redis_publisher
@@ -122,6 +123,11 @@ def search(
                 # Reconcile before searching: an item already in the médiathèque
                 # closes ``done`` instead of costing a tracker query.
                 reconcile = _reconcile_before_search(acquire, app_context.event_bus, console)
+                if reconcile.blind:
+                    # The sweep could not read the library (it said so): no search on a blind library. The row
+                    # carries the code, not the bare « 1 » of the exit.
+                    run_rec.finalize(error=blind_error(reconcile))
+                    raise typer.Exit(1)
 
                 summary = service.run_search(limit=limit, followed_id=followed_id)
                 counts = t(

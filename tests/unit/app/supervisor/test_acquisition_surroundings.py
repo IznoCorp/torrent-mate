@@ -13,13 +13,17 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from personalscraper.acquire.detect import DetectResult, DetectStatus, DetectSummary
+from personalscraper.acquire.detect import DetectResult, DetectService, DetectStatus, DetectSummary
+from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.reconcile import ReconcileSummary
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.composition import build_ownership_checker
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine
@@ -33,8 +37,10 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.closures import VanishedTunnels
+from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.supervisor import test_acquisition_kind as kind
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -218,6 +224,7 @@ class TestTheRow:
             "skipped_covered": 0,
             "resurrected": 0,
             "closed_owned": 0,
+            "ownership_unknown": 0,
             "skipped_partial": 0,
         }
         assert search == {
@@ -241,6 +248,47 @@ class TestTheRow:
             "confirmed_grabbed": 5,
             "fell_back_to_episodes": 6,
         }
+
+    def test_a_detect_on_a_blind_index_records_what_it_left_untouched(
+        self, store: AppStore, test_config: Config, tmp_path: Path
+    ) -> None:
+        """A supervised detect over an index nobody can read says so on its row: not a bare success."""
+        library = tmp_path / "library.db"
+        library.write_bytes(b"this is not a sqlite database" * 64)
+        acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1184918), title="Film", added_at=1, kind="movie"))
+
+        class _RealDetect:
+            """The production detect service over the production checker, its poll faked."""
+
+            def run(self, **kwargs: Any) -> DetectResult:
+                """Run the real service.
+
+                Args:
+                    **kwargs: The pass's keywords.
+
+                Returns:
+                    The real result.
+                """
+                service = DetectService(
+                    store=acquire,
+                    ownership=build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library))),  # type: ignore[arg-type]
+                    registry=MagicMock(),
+                    event_bus=EventBus(),
+                    config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
+                )
+                with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+                    return service.run(**kwargs)
+
+        request = _running(store, AcquisitionJob(JobKind.DETECT))
+        try:
+            _run_worker(store, test_config, request.uid, _hooked([], _Fake([]), detect=_RealDetect()))
+        finally:
+            acquire.close()
+
+        (detect,) = (step["counts"] for step in _row(test_config, request.uid)["steps"])
+        assert detect["ownership_unknown"] == 1
+        assert detect["enqueued"] == 0
 
     def test_a_detect_that_polled_nothing_records_no_counts(self, store: AppStore, test_config: Config) -> None:
         """``no_active`` / ``no_match`` is a success row with no numbers, as the command's was."""
@@ -373,6 +421,7 @@ def _opened(
     context: _Context | None = None,
     settings: object | None = None,
     handed: _Handed | None = None,
+    reconciled: ReconcileSummary | None = None,
 ) -> Iterator[AcquisitionEngine]:
     """The default opener over a fake CLI boundary, its surroundings replaced by recorders.
 
@@ -383,6 +432,7 @@ def _opened(
         context: The boundary's context; a fresh one when ``None``.
         settings: The settings the opener is given.
         handed: Receives what each stand-in is handed, when a test reads it.
+        reconciled: What the reconcile stand-ins answer; one closed row when ``None``.
 
     Yields:
         The engine.
@@ -418,7 +468,7 @@ def _opened(
 
     context = context if context is not None else _Context(_Acquire(grab=_GrabCore()))
     surroundings = "personalscraper.commands.acquisition_surroundings"
-    reconciled = ReconcileSummary(closed_owned=1)
+    reconciled = reconciled if reconciled is not None else ReconcileSummary(closed_owned=1)
     with (
         patch("personalscraper.cli_helpers.per_step_boundary", kind.TestOpenEngine._boundary(context, [])),
         patch("personalscraper.acquire.build_search_service", lambda *_: _Fake([])),
@@ -464,6 +514,21 @@ class TestOpenEngineSurroundings:
             assert engine.before_grab() == ReconcileSummary(closed_owned=1)
 
         assert order == ["redis_built", "reconcile_before_run", "reswitch_before_run", "redis_closed"]
+
+    @pytest.mark.parametrize("kind_", [JobKind.GRAB, JobKind.PRIME])
+    def test_a_blind_reconcile_is_not_followed_by_the_reswitch(self, test_config: Config, kind_: JobKind) -> None:
+        """A grab (or a prime's grab) whose reconcile could not read the library reswitches nothing.
+
+        The reconcile closed no owned row, so a reswitch would requeue rows, burn a release and delete a
+        torrent on a pass that opens, closes and requeues nothing. The CLI exits before its reswitch; the
+        supervised pass answers the blind sweep the same way.
+        """
+        order: list[str] = []
+        blind = ReconcileSummary(unknown=1, unknown_reason="never_scanned")
+        with _opened(test_config, AcquisitionJob(kind_, followed_id=7), order, reconciled=blind) as engine:
+            assert engine.before_grab() is blind
+
+        assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
 
     def test_the_redis_publisher_is_closed_when_the_pass_raises(self, test_config: Config) -> None:
         """The publisher streams every event of the pass and is closed whatever happens."""

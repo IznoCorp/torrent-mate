@@ -274,11 +274,13 @@ def build_acquire_context(
                 client_type=type(torrent_client).__name__,
             )
 
-    # RP6: ownership handle (single field, anti-service-locator). The concrete
-    # IndexerOwnershipChecker is built+injected at the composition root; this
-    # frame only forwards it (acquire/ stays free of any indexer/ import). When
-    # no checker is injected, fall back to the fail-open NullOwnershipChecker so
-    # the field is always a valid port impl.
+    # RP6: ownership handle (single field, anti-service-locator). The engine's
+    # strict IndexerOwnershipChecker (owned, not owned, or OwnershipUnknown) is
+    # built+injected at the composition root; this frame only forwards it
+    # (acquire/ stays free of any indexer/ import). When no checker is injected
+    # (tests, the screens), fall back to NullOwnershipChecker so the field is
+    # always a valid port impl: it answers « not owned » to everything, so it
+    # never stands in for the engine's checker.
     return AcquireContext(
         tracker_registry=tracker_registry,
         store=store,

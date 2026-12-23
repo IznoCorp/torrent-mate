@@ -789,6 +789,41 @@ def _run_sequential_walk(
 # ----------------------------------------------------------------------------
 
 
+def unfinished_listed_disks(
+    disks: list[DiskRow],
+    completed_disk_ids: list[int],
+    listed_labels: frozenset[str] | None,
+) -> list[dict[str, int | str | None]]:
+    """List the disks the config names that a scan was to read and did not finish.
+
+    Every early return of :func:`_scan_one_disk` (no ``mount_path``, open breaker, unmounted, sentinel
+    mismatch), an I/O error that aborted a walk and a permission error that escaped it leave their disk out
+    of ``completed_disk_ids``, so one set difference covers them all. A configured disk with no ``disk`` row
+    (its volume was absent when the table was first filled) was never read either: it is listed with no id.
+    A row whose label the config no longer lists never counts: dropping a disk gone for good from the config
+    is the operator's remedy.
+
+    Args:
+        disks: The disk rows the scan was asked to walk.
+        completed_disk_ids: Ids of the disks whose walk ran to its end.
+        listed_labels: The ids the config lists (``DiskConfig.id`` is the row's ``label``), or ``None`` when
+            the caller gave no config: then every requested row counts.
+
+    Returns:
+        ``{"id", "label"}`` per unfinished disk, by label.
+    """
+    done = frozenset(completed_disk_ids)
+    unfinished: list[dict[str, int | str | None]] = [
+        {"id": d.id, "label": d.label}
+        for d in disks
+        if d.id not in done and (listed_labels is None or d.label in listed_labels)
+    ]
+    if listed_labels is not None:
+        rowed = {d.label for d in disks}
+        unfinished.extend({"id": None, "label": label} for label in listed_labels if label not in rowed)
+    return sorted(unfinished, key=lambda entry: str(entry["label"]))
+
+
 def _finalize_ok_scan_run(
     conn: sqlite3.Connection,
     mode: ScanMode,
@@ -797,6 +832,7 @@ def _finalize_ok_scan_run(
     *,
     budget_seconds: float | None,
     disk_ids: frozenset[int] = frozenset(),
+    disks_unfinished: list[dict[str, int | str | None]] | None = None,
 ) -> ScanRunResult:
     """Mark ``scan_run`` ok, persist stats, return the :class:`ScanRunResult`.
 
@@ -813,6 +849,8 @@ def _finalize_ok_scan_run(
         budget_seconds: The run's wall-clock ceiling, for the log line.
         disk_ids: Ids of every disk the run was asked to walk; those absent from
             ``state.completed_disk_ids`` are reported unfinished.
+        disks_unfinished: The listed disks the run did not finish (:func:`unfinished_listed_disks`); the clean
+            path persists them in ``stats_json`` for the ownership rule.
 
     Returns:
         The run's :class:`ScanRunResult`.
@@ -852,10 +890,11 @@ def _finalize_ok_scan_run(
     if mode == ScanMode.enrich:
         recompute_season_episode_counts(conn)
     finished_at = int(time.time())
-    final_stats: dict[str, int] = {
+    final_stats: dict[str, object] = {
         "files_visited": state.files_visited[0],
         "dirs_visited": state.dirs_visited[0],
         "disks_skipped": state.disks_skipped[0],
+        "disks_unfinished": disks_unfinished or [],
     }
     log_repo.update_scan_run_status(
         conn,

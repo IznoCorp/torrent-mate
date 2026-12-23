@@ -68,6 +68,7 @@ from personalscraper.indexer.scanner._scan_orchestrator import (
     _run_sequential_walk,
     _ScanState,
     _setup_scan_run,
+    unfinished_listed_disks,
 )
 from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, reset_shutdown
 from personalscraper.indexer.scanner._spotlight import SpotlightChangeDetector, probe_spotlight
@@ -549,6 +550,12 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
             state,
             budget_seconds=budget_seconds,
             disk_ids=frozenset(d.id for d in disks),
+            disks_unfinished=unfinished_listed_disks(
+                disks,
+                state.completed_disk_ids,
+                # A one-disk run knows nothing of the other listed disks: only a whole-library run checks the list.
+                None if config is None or disk_filter is not None else frozenset(d.id for d in config.disks),
+            ),
         )
 
     except DiskBulkChangeDetected:

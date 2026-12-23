@@ -16,14 +16,61 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 
+#: The reason code every engine site logs and shows when the library could not answer.
+OWNERSHIP_UNKNOWN = "ownership_unknown"
+
+
+class OwnershipUnknown(Exception):
+    """The library could not say whether it owns a work.
+
+    The third answer, beside owned (``True``) and not owned (``False``). An engine that meets it
+    opens, closes, absorbs and requeues nothing for that medium in that pass, and says so.
+
+    Attributes:
+        reason: Why it could not answer: ``no_index_configured`` (no index path is configured),
+            ``index_missing`` (no ``library.db``), ``never_scanned`` (no completed full scan in it),
+            ``scan_running`` (a full scan is under way and none completed), ``disks_unfinished`` (every
+            completed full scan left a disk the config lists unread), or ``unreadable`` (it cannot be opened or read).
+        detail: What the reason adds (the labels of the disks the latest full scan did not finish), empty when it
+            adds nothing.
+    """
+
+    def __init__(self, reason: str = "unreadable", detail: str = "") -> None:
+        """Say why the library could not answer.
+
+        Args:
+            reason: One of the reasons the class lists.
+            detail: What the reason adds.
+        """
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
+        self.detail = detail
+
+
+def reason_of(exc: BaseException) -> str:
+    """Name why a lookup gave no answer.
+
+    Args:
+        exc: What the ownership port raised.
+
+    Returns:
+        The reason of an :class:`OwnershipUnknown` followed by ``: <detail>`` when it has one (the engine's
+        summaries carry that one string to the operator), ``unreadable`` for any other error.
+    """
+    if not isinstance(exc, OwnershipUnknown):
+        return "unreadable"
+    return f"{exc.reason}: {exc.detail}" if exc.detail else exc.reason
+
+
 @runtime_checkable
 class OwnershipChecker(Protocol):
     """Protocol for ownership-check implementations.
 
     An ``OwnershipChecker`` answers "does the library already contain this
-    work?" Implementations MUST be fail-open: any lookup error → False
-    (not owned). False is only returned on a positively-known live file;
-    True means ownership is confirmed.
+    work?" ``True`` means ownership is confirmed, ``False`` that the library
+    was read and holds no live file for it. An implementation that cannot
+    read the library either raises :class:`OwnershipUnknown` (the engine's
+    checker) or, for a screen, answers ``False`` (lenient mode).
     """
 
     def owns(
@@ -81,7 +128,51 @@ class NullOwnershipChecker:
         return False
 
 
+class UnconfiguredOwnershipChecker:
+    """The engine's checker when no library index is configured: every question is unknown.
+
+    A library nobody pointed an index at is no proof that it owns nothing, so it never answers « not
+    owned » (that is :class:`NullOwnershipChecker`'s, for tests and screens).
+    """
+
+    def owns(
+        self,
+        media_ref: MediaRef,
+        *,
+        kind: Literal["movie", "episode"],
+        season: int | None = None,
+        episode: int | None = None,
+    ) -> bool:
+        """Say that the library cannot answer.
+
+        Args:
+            media_ref: Ignored.
+            kind: Ignored.
+            season: Ignored.
+            episode: Ignored.
+
+        Raises:
+            OwnershipUnknown: Always, ``no_index_configured``.
+        """
+        raise OwnershipUnknown("no_index_configured")
+
+    def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
+        """Say that the library cannot answer.
+
+        Args:
+            media_ref: Ignored.
+
+        Raises:
+            OwnershipUnknown: Always, ``no_index_configured``.
+        """
+        raise OwnershipUnknown("no_index_configured")
+
+
 __all__ = [
+    "OWNERSHIP_UNKNOWN",
     "NullOwnershipChecker",
+    "UnconfiguredOwnershipChecker",
     "OwnershipChecker",
+    "OwnershipUnknown",
+    "reason_of",
 ]

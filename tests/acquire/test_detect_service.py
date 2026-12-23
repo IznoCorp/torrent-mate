@@ -219,7 +219,7 @@ def test_detect_service_keeps_a_done_film_row_as_a_duplicate_when_ownership_cann
             series=None, dry_run=False, today=date(2024, 1, 1), now=300
         )
 
-    assert [a.outcome for a in result.actions] == [DetectOutcome.SKIPPED_DUP]
+    assert [a.outcome for a in result.actions] == [DetectOutcome.OWNERSHIP_UNKNOWN]
     assert store.wanted.list_pending() == []
     follow = store.follow.get(fid)
     assert follow is not None and follow.active is True and follow.removed_at is None

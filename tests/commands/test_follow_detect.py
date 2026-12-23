@@ -666,3 +666,37 @@ def test_detect_dry_run_does_not_write_cache() -> None:
     _run_detect(app_context, [_ep(tvdb_id=99)], dry_run=True)
 
     store.aired.replace_for_followed.assert_not_called()
+
+
+def test_detect_says_ownership_unknown_in_its_table_and_its_summary(monkeypatch) -> None:  # noqa: ANN001
+    """A medium the library could not read is reported « ownership unknown », never read as « enqueued ».
+
+    The cell of the action column and the red summary line (with the reason) are what tell the operator
+    the pass left that medium alone: without the ``OWNERSHIP_UNKNOWN`` branch the cell falls through to the
+    green « enqueued » label.
+    """
+    import io
+
+    from rich.console import Console
+
+    from personalscraper.cli_state import state
+    from personalscraper.commands.acquisition_surroundings import reason_words
+    from personalscraper.core.ownership import OwnershipUnknown
+    from personalscraper.i18n import t
+
+    app_context, store, _bus = _make_ctx([_fs()])
+    app_context.acquire.ownership.owns.side_effect = OwnershipUnknown("never_scanned")
+    out = io.StringIO()
+    monkeypatch.setitem(state, "console", Console(file=out, width=400, force_terminal=False))
+
+    _run_detect(app_context, [_ep()])
+
+    shown = out.getvalue()
+    store.wanted.add.assert_not_called()
+    rows = [line for line in shown.splitlines() if "Test Show" in line]
+    assert len(rows) == 2  # the aired episode and its season, each reported
+    for row in rows:
+        assert t("cli_acquisition.follow.detect.cell_ownership_unknown") in row
+        assert t("cli_acquisition.follow.detect.cell_enqueued") not in row
+    reason = reason_words("never_scanned")
+    assert t("cli_acquisition.follow.detect.ownership_unknown", items=2, reason=reason) in shown

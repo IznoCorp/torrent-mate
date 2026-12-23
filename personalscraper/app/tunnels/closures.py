@@ -42,6 +42,7 @@ from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone, identity_of
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelState
 from personalscraper.app.tunnels.steps import TunnelStore, tunnel_lock_key
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
@@ -107,7 +108,7 @@ def held_folder(tunnel: Tunnel) -> str | None:
     return None
 
 
-def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool:
+def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool | None:
     """Whether the library owns the medium of the tunnel's acquisition, by its provider ids.
 
     Read on a torrent gone (DESIGN § 2.6): an owned medium ends its tunnel ``done``, with no closure.
@@ -118,8 +119,8 @@ def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool:
 
     Returns:
         The sweep's own answer (:func:`~personalscraper.acquire.reconcile.row_owned`) over the
-        tunnel's wanted row; ``False`` for a direct add, without an acquire lobe, or on a read
-        that failed.
+        tunnel's wanted row; ``False`` for a direct add or without an acquire lobe; ``None`` when the
+        library could not say (``ownership_unknown``): the tunnel is then left as it is.
     """
     from personalscraper.acquire.reconcile import row_owned  # noqa: PLC0415 — the acquire lobe loads only here
 
@@ -130,9 +131,15 @@ def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool:
     try:
         row = store.wanted.get(tunnel.wanted_id)
         return row is not None and row_owned(store, ownership, row)
-    except Exception:  # fail-soft: a blind spot is no ownership
-        log.warning("tunnel.ownership_unread", tunnel_id=tunnel.id, exc_info=True)
-        return False
+    except Exception as exc:  # a blind spot is neither owned nor gone: no verdict
+        log.warning(
+            "tunnel.ownership_unknown",
+            tunnel_id=tunnel.id,
+            reason=OWNERSHIP_UNKNOWN,
+            detail=reason_of(exc),
+            exc_info=True,
+        )
+        return None
 
 
 class VanishedTunnels:
@@ -207,13 +214,13 @@ class VanishedTunnels:
         finally:
             store.close()
 
-    def torrent_removed(self, info_hash: str, *, owned: bool) -> bool:
+    def torrent_removed(self, info_hash: str, *, owned: bool | None) -> bool:
         """Close the tunnel of a torrent gone from the client, or end it when the library owns its medium.
 
         Args:
             info_hash: The torrent's hash.
             owned: Whether the library owns the medium by its provider ids: the tunnel ends ``done``,
-                with no closure.
+                with no closure. ``None`` when the library could not say: the tunnel stays open.
 
         Returns:
             Whether a tunnel still carries the release — its medium staged or filed, or its execution
@@ -223,6 +230,10 @@ class VanishedTunnels:
         tunnel = self._tunnels.by_hash(info_hash)
         if tunnel is None or tunnel.state in (TunnelState.CLOSED, TunnelState.DONE):
             return False
+        if owned is None:
+            # Neither owned nor gone for certain: closing it would write « torrent removed » on a guess.
+            log.warning("tunnel.left_open", tunnel_id=tunnel.id, info_hash=info_hash, reason=OWNERSHIP_UNKNOWN)
+            return True
         if carries_its_medium(tunnel):
             return True
         locks_dir = tunnel_locks_dir_for(self._data_dir)

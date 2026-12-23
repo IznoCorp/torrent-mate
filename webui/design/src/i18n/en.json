@@ -1286,6 +1286,7 @@
         "skipped_partial": "shows not read in full",
         "resurrected": "resumed",
         "closed_owned": "closed, already owned",
+        "ownership_unknown": "left untouched, library unreadable",
         "available": "available",
         "waiting": "waiting",
         "grabbed": "grabbed",

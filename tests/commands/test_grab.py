@@ -342,6 +342,7 @@ def test_grab_dry_run_no_close_when_publisher_is_none(tmp_path: Path, monkeypatc
 def test_grab_hands_the_environment_s_tunnels_to_the_reconcile(monkeypatch) -> None:
     """The real grab's reconcile gets what ``VanishedTunnels.for_environment`` opens, closed after."""
     from personalscraper.acquire.context import AcquireContext
+    from personalscraper.acquire.reconcile import ReconcileSummary
     from personalscraper.acquire.service import RunSummary
     from personalscraper.app.tunnels.closures import VanishedTunnels
 
@@ -358,7 +359,7 @@ def test_grab_hands_the_environment_s_tunnels_to_the_reconcile(monkeypatch) -> N
 
     def _reconcile(acquire, event_bus, console, **kwargs):
         handed.update(kwargs, open=opened[:])
-        return MagicMock()
+        return ReconcileSummary()
 
     grab_core = MagicMock()
     grab_core.service.run.return_value = RunSummary()
