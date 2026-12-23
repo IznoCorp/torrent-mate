@@ -55,6 +55,26 @@ function titleOnScreen(): string | null {
 }
 
 /**
+ * The one acquisition id the takeable cards of a title serve.
+ *
+ * Two cards share a title (two episodes of a show, two films of one name), so the card a take leaves the
+ * queue by is named only when the title names a single id.
+ *
+ * Args:
+ *     title: The title the picker is open on.
+ *
+ * Returns:
+ *     The id; null when no card answers or the one that does serves none (a direct add), in which case no card
+ *     is taken out; undefined when cards of several ids answer, which refuses the act.
+ */
+function oneAcquisitionOf(title: string): string | null | undefined {
+  const served = new Set(queueNow().takeable.filter((one) => one.title === title).map((one) => one.acquisitionId ?? null));
+  if (served.size > 1) return undefined;
+  const [only] = served;
+  return only ?? null;
+}
+
+/**
  * Takes the release the tapped row names.
  *
  * THE ACT HAPPENS IN THE TAP'S OWN COMMIT. The branch this replaces popped the
@@ -75,19 +95,32 @@ registerVerb("pick-release", (value) => {
   const chosen = (releases?.(title) ?? [])[value as unknown as number];
   if (chosen === undefined) return;
   bridge.back();
-  // THE SCREEN IS ADDRESSED BY A TITLE UNTIL ITS ROUTE IS BY ID (served-state P4): the follow's key and the
-  // card's acquisition id are crossed from it HERE, at the door, and the take itself is by those two ids.
-  const acquisitionId = queueNow().takeable.find((one) => one.title === title)?.acquisitionId ?? null;
-  void followKeyOfTitle(title).then((followKey) => {
-    if (followKey !== null) queueActions?.take({ followKey, acquisitionId }, chosen.id);
-  });
-  redraw();
-  toast?.show({
-    message: i18next.t("verbs.releases.taken", {
-      quality: `${chosen.resolution} ${chosen.source} ${chosen.language}`,
-      title: baseTitle(title),
-    }),
-  });
+  // THE SCREEN IS ADDRESSED BY A TITLE UNTIL ITS ROUTE IS BY ID (served-state P4): the card's acquisition id and
+  // the follow's key are crossed from it HERE, at the door, once, and the take itself is by those two ids. A
+  // title that two cards of different ids answer to is refused, never taken for the first of them.
+  const acquisitionId = oneAcquisitionOf(title);
+  if (acquisitionId === undefined) {
+    toast?.show({ message: i18next.t("verbs.acquisition.refused") });
+    return;
+  }
+  // « TAKEN » IS SAID ONLY ONCE THE KEY IS KNOWN: a title no read identifies has no key, and the operator is told
+  // the act did not leave, as the take by title told him before.
+  void followKeyOfTitle(title)
+    .then((followKey) => {
+      if (followKey === null) {
+        toast?.show({ message: i18next.t("verbs.acquisition.refused") });
+        return;
+      }
+      queueActions?.take({ followKey, acquisitionId }, chosen.id);
+      redraw();
+      toast?.show({
+        message: i18next.t("verbs.releases.taken", {
+          quality: `${chosen.resolution} ${chosen.source} ${chosen.language}`,
+          title: baseTitle(title),
+        }),
+      });
+    })
+    .catch(() => toast?.show({ message: i18next.t("verbs.acquisition.failed") }));
 });
 
 /* THE TWO SURFACE-OPENERS. Each opens its screen at once: the screen's door
