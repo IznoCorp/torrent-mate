@@ -62,6 +62,7 @@ def detect_counts(summary: DetectSummary) -> dict[str, int]:
         "skipped_covered": summary.skipped_covered,
         "resurrected": summary.resurrected,
         "closed_owned": summary.closed_owned,
+        "skipped_partial": summary.skipped_partial,
     }
 
 

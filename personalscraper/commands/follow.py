@@ -379,6 +379,9 @@ def _detect_action_cell(action: DetectAction, *, dry_run: bool) -> str:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_dup") + "[/dim]"
     if outcome is DetectOutcome.SKIPPED_COVERED:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_covered") + "[/dim]"
+    if outcome is DetectOutcome.SKIPPED_PARTIAL:
+        seasons = ", ".join(str(n) for n in action.unread_seasons)
+        return "[yellow]" + t("cli_acquisition.follow.detect.cell_skipped_partial", seasons=seasons) + "[/yellow]"
     if outcome is DetectOutcome.RESURRECTED:
         return (
             "[dim]" + t("cli_acquisition.follow.detect.cell_resurrect_dry") + "[/dim]"
@@ -409,6 +412,9 @@ def _detect_row(action: DetectAction, *, dry_run: bool) -> tuple[str | None, ...
         A 6-tuple ``(series, season, episode, air_date, title, action_cell)``.
     """
     cell = _detect_action_cell(action, dry_run=dry_run)
+    if action.kind == "show":
+        # A whole show withheld has no season, episode or date of its own.
+        return (action.title, "—", "—", "—", "", cell)
     if action.kind == "movie":
         return (action.title, "—", "—", "—", "", cell)
     if action.kind == "season":
