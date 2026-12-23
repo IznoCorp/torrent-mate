@@ -25,8 +25,9 @@ from personalscraper.text_utils import sanitize_filename
 log = get_logger("enforce.structure")
 #: Artwork is an image: a file of another kind is never grouped, nor unlinked, for what its name holds.
 _IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tbn"})
-#: The counter a file manager appends to a copy (``Film-poster (1).jpg``): the marker still ends the stem.
-_COPY_COUNTER_RE = re.compile(r" \(\d+\)$")
+#: The counter a file manager appends to a copy (``Film-poster (1).jpg``): the marker still ends the stem. A
+#: year (``Film-poster (2019).jpg``) is not a counter: four digits never match.
+_COPY_COUNTER_RE = re.compile(r" \(\d{1,3}\)$")
 _ARTWORK_SUFFIXES = (
     "-poster",
     "-fanart",

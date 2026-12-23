@@ -61,3 +61,25 @@ def test_a_sample_directory_holding_a_full_size_video_stays_with_a_reason(tmp_pa
     assert not small.parent.exists()
     kept = [r for r in report.reasons if r.code is StepReasonCode.CLEAN_SAMPLE_DIR_KEPT]
     assert [r.params["path"] for r in kept] == [real.parent.relative_to(tmp_path).as_posix()]
+
+
+def test_a_sample_directory_holding_a_folder_that_cannot_be_listed_stays_with_a_reason(tmp_path: Path) -> None:
+    """A listing that fails is no proof of a clip: ``Sample/`` with an unlistable subfolder stays, told.
+
+    ``rglob`` skips a folder it cannot list without an error, so a full video behind it read as absent.
+    """
+    movies = tmp_path / "001-MOVIES"
+    sample = movies / "Movie (2020)" / "Sample"
+    (sample / "clip.mkv").parent.mkdir(parents=True)
+    (sample / "clip.mkv").write_bytes(b"clip")
+    locked = sample / "locked"
+    _full_size_video(locked / "full.mkv")
+    locked.chmod(0)
+    try:
+        report = strip_sample_artifacts(movies, journal=RecordingJournal())
+    finally:
+        locked.chmod(0o755)
+
+    assert (locked / "full.mkv").is_file()
+    kept = [r for r in report.reasons if r.code is StepReasonCode.CLEAN_SAMPLE_DIR_KEPT]
+    assert [r.params["path"] for r in kept] == [sample.relative_to(tmp_path).as_posix()]

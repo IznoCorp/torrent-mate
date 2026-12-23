@@ -25,6 +25,7 @@ Both are idempotent and ``--dry-run`` aware.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from pathlib import Path
@@ -283,17 +284,25 @@ def _holds_full_size_video(directory: Path) -> bool:
         directory: The directory, searched whole.
 
     Returns:
-        True when a video in it weighs :data:`_SAMPLE_MAX_BYTES` or more, or its size cannot be read (an
-        unknown is kept).
+        True when a video in it weighs :data:`_SAMPLE_MAX_BYTES` or more, or when any folder, entry type or
+        size in it cannot be read (an unknown is kept). Symbolic links are not followed.
     """
-    for path in directory.rglob("*"):
-        if not path.is_file() or path.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
-            continue
-        try:
-            if path.stat().st_size >= _SAMPLE_MAX_BYTES:
-                return True
-        except OSError:
-            return True
+    # Not rglob: it skips a folder it cannot list without an error, so a full video behind it would read
+    # as absent and the directory would go.
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    if _holds_full_size_video(Path(entry.path)):
+                        return True
+                elif (
+                    entry.is_file(follow_symlinks=False)
+                    and Path(entry.name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+                    and entry.stat(follow_symlinks=False).st_size >= _SAMPLE_MAX_BYTES
+                ):
+                    return True
+    except OSError:
+        return True
     return False
 
 
